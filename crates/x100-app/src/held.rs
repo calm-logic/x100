@@ -1,7 +1,3 @@
-//! Held actions: what is waiting for the builder, why it was flagged, and Approve and Deny. The
-//! app mock shows no place for them, so they sit as a strip above the chat's composer, where the
-//! builder is already looking when an agent needs an answer.
-
 use std::collections::HashMap;
 
 use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*, px};
@@ -22,16 +18,11 @@ pub struct HeldModel {
     pub id: ActionId,
     pub agent: String,
     pub look: x100_core::appearance::Appearance,
-    /// What it is, as a phrase after the agent's name: "run `rm -rf build`".
     pub what: String,
-    /// Concrete details of what approving will carry out (for example, each proposed team change
-    /// and its reason).
     pub details: Vec<String>,
-    /// The kind of action, when it has been classified.
     pub kind: String,
     pub risk: Option<Risk>,
     pub why: String,
-    /// A merge, whose Deny sends its task back, and which the Tasks tab reviews.
     pub merge: bool,
 }
 
@@ -108,7 +99,6 @@ impl HeldStrip {
         view
     }
 
-    /// The actions waiting, oldest first.
     pub fn shown(&self) -> &[HeldModel] {
         &self.held
     }
@@ -141,7 +131,6 @@ impl HeldStrip {
             async move { client.decide_action(project, action, decision).await },
             move |this, result, cx| {
                 match result {
-                    // The action leaves the strip when the state says it is no longer held.
                     Ok(()) => this.outcomes.remove(&action),
                     Err(outcome) => this.outcomes.insert(action, outcome),
                 };
@@ -175,8 +164,6 @@ impl Render for HeldStrip {
                             .gap(px(8.))
                             .child(face::face(18., h.look))
                             .child(
-                                // Free to shrink, so a long request, such as a path and what is
-                                // there, wraps inside the card.
                                 div()
                                     .flex_1()
                                     .min_w_0()
@@ -266,7 +253,6 @@ mod tests {
     use x100_core::fold::DaemonState;
     use x100_core::testing::{daemon_log, fernleaf};
 
-    /// While an action waits, the strip shows what it is, why it was flagged, and its risk.
     #[test]
     fn a_held_action_shows_what_it_is_and_why_it_was_flagged() {
         let f = fernleaf();
@@ -285,7 +271,6 @@ mod tests {
         assert!(!h.agent.is_empty() && !h.what.is_empty(), "{h:?}");
         assert!(h.risk.is_some(), "{h:?}");
         assert!(!h.why.is_empty(), "{h:?}");
-        // Once decided, it is not in the strip.
         for e in f.log.iter().skip(state.seq().unwrap().0 as usize) {
             state.apply(e).unwrap();
         }

@@ -1,13 +1,3 @@
-//! The first run's opening: a glass orb at the centre spreads at its edges, squares off and grows
-//! into the box for the first message, while a rim grows from it out to the window's edges and the
-//! window comes up from black behind it. It lasts under a second, any click or key ends it, and it
-//! is not played under reduced motion or once a project exists.
-//!
-//! It is painted on a canvas laid over the box, in window coordinates, so its last frame is the
-//! box itself and the real box is there when the glass fades. GPUI has no shader or blur for a
-//! liquid surface, so the glass is a rounded shape with a soft rim, an inner glow and a highlight,
-//! and the "liquid" is its edges wobbling out of round as it spreads.
-
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -20,14 +10,12 @@ use crate::theme;
 
 pub const LENGTH: Duration = Duration::from_millis(750);
 
-/// The box's own corners and fill, which the glass ends on.
 const BOX_RADIUS: f32 = 12.;
 
 fn white(a: f32) -> Hsla {
     hsla(0., 0., 1., a)
 }
 
-/// Where in `from..to` of the whole the time `t` is, eased out, 0 before and 1 after.
 fn phase(t: f32, from: f32, to: f32) -> f32 {
     bezier(0.22, 1., 0.36, 1., ((t - from) / (to - from)).clamp(0., 1.))
 }
@@ -44,10 +32,7 @@ fn mix(a: Bounds<Pixels>, b: Bounds<Pixels>, k: f32) -> Bounds<Pixels> {
     )
 }
 
-/// The canvas, to lay over the box with `absolute().inset_0()`. `started` is when the first frame
-/// was drawn.
 pub fn overlay(started: Instant) -> impl IntoElement {
-    // Painted after everything else, so the window behind it, the sidebar included, rises from it.
     let frames = canvas(
         |_, _, _| (),
         move |boxed, (), window, _| {
@@ -65,19 +50,16 @@ pub fn overlay(started: Instant) -> impl IntoElement {
         .child(gpui::deferred(frames))
 }
 
-/// One frame at `t` from 0 to 1, the box at `boxed`.
 pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
     let view = window.viewport_size();
     let whole = Bounds::new(point(px(0.), px(0.)), view);
 
-    // The window rises from black behind the glass.
     let veil = 1. - phase(t, 0.45, 0.95);
     if veil > 0. {
         let bg = Hsla::from(theme::bg());
         window.paint_quad(gpui::fill(whole, hsla(bg.h, bg.s, bg.l, veil)));
     }
 
-    // A rim leaves the box and grows to the window's edges, fading as it reaches them.
     let reach = phase(t, 0.3, 0.85);
     if reach > 0. && reach < 1. {
         let rim = mix(boxed, whole.dilate(px(-1.)), reach);
@@ -91,8 +73,6 @@ pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
         ));
     }
 
-    // The orb: it swells in, its edges wobble out of round as it spreads, and it squares off into
-    // the box.
     let born = phase(t, 0., 0.3);
     let spread = phase(t, 0.18, 0.7);
     let d = 88. * lerp(0.55, 1., bezier(0.34, 1.56, 0.64, 1., born.min(1.)));
@@ -120,7 +100,6 @@ pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
             inset: false,
         }],
     );
-    // Glass at first, the box's own fill by the end.
     let glassy = 1. - spread;
     let top = hsla(0., 0., lerp(0.095, 0.24, glassy), solid);
     let bottom = hsla(0., 0., lerp(0.095, 0.05, glassy), solid);
@@ -157,7 +136,6 @@ pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
             },
         ],
     );
-    // A highlight in the top left, the light the glass catches, gone as it becomes the box.
     if glassy > 0.3 {
         let h = shape.size.height;
         let hl = Bounds::new(

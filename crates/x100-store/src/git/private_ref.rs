@@ -1,4 +1,3 @@
-//! Access to an assigned branch while git in the sandbox can rename its parent directories.
 use rustix::fs::{Mode, OFlags, mkdirat, openat, renameat};
 use std::fs::File;
 use std::io::{self, BufRead, Read, Write};
@@ -124,7 +123,6 @@ pub(super) fn set(
         let actual = match loose(&dir, Path::new(name)) {
             Ok(tip) => Some(tip),
             Err(e) if e.kind() == io::ErrorKind::NotFound => packed_tip(base, &path)?,
-            // A leaf symlink can be replaced by rename without reading its target.
             Err(e) if e.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()) => None,
             Err(e) => return Err(e),
         };

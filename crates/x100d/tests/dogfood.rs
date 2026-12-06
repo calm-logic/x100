@@ -1,24 +1,3 @@
-//! R12's check, its first part, through the daemon as a child process on the fake harness: x100
-//! builds a Rust workspace of its own repository's shape.
-//!
-//! - The repository opens as a project on its existing folder: its history, branches, remote,
-//!   ignored and uncommitted files are as before, nothing is pushed, and the log says what x100
-//!   added.
-//! - The project's sandbox setup shows the Rust toolchain read-only and tells cargo where it is;
-//!   a path that would show cargo's credentials is refused, or that leads to them by a link, and
-//!   the credentials beside what is shown cannot be seen inside.
-//! - A scripted worker builds and tests the workspace inside its sandbox, with no network but
-//!   loopback, and what it printed is cargo's own output.
-//! - Its start pack carries the repository's `AGENTS.md`.
-//! - With a check command before every merge, its change reaches its lead's branch with the
-//!   check's output in its task's thread, the merge into main is gated the same way, and the
-//!   worker's build output is gone from its worktree once its work has merged.
-//!
-//! `standin` is a one-crate workspace, so the test takes seconds. `x100s_own_repository_by_hand`
-//! runs the same on a clone of this repository, which takes many minutes and tens of gigabytes:
-//! it is run by hand, with `X100_DOGFOOD_CLONE` naming the clone and `X100_DOGFOOD_DATA` a
-//! short path for the daemon's data.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -121,7 +100,6 @@ const LIB_BEFORE: &str = "pub fn add(a: u32, b: u32) -> u32 {\n    a + b\n}\n\n#
 
 const LIB_AFTER: &str = "pub fn add(a: u32, b: u32) -> u32 {\n    a + b\n}\n\npub fn double(a: u32) -> u32 {\n    add(a, a)\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds() {\n        assert_eq!(super::add(2, 2), 4);\n    }\n\n    #[test]\n    fn doubles() {\n        assert_eq!(super::double(21), 42);\n    }\n}\n";
 
-/// Marks where in the worker's command output each part starts.
 const HOST: &str = "sandbox host:";
 const NET: &str = "network interfaces:";
 const BESIDE: &str = "beside the shown bin:";
@@ -138,9 +116,6 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-/// A repository of the shape of x100's own: a Cargo workspace with its `AGENTS.md`, history on
-/// `main`, a second branch, a remote named `origin` (a bare repository beside it), an ignored
-/// build directory, an ignored private file, and uncommitted work.
 fn standin(base: &Path) -> PathBuf {
     let origin = base.join("origin.git");
     let repo = base.join("standin");
@@ -187,7 +162,6 @@ fn standin(base: &Path) -> PathBuf {
     repo
 }
 
-/// What a developer finds in a repository: compared before and after x100 worked in it.
 #[derive(Debug, PartialEq, Eq)]
 struct Found {
     branches: String,
@@ -214,7 +188,6 @@ fn found(repo: &Path) -> Found {
         .join("\n"),
         remotes: git(repo, &["remote", "-v"]),
         pushed: git(Path::new(&origin), &["for-each-ref"]),
-        // Changed, untracked and ignored files, x100's own folder aside.
         status: git(
             repo,
             &[
@@ -231,8 +204,6 @@ fn found(repo: &Path) -> Found {
     }
 }
 
-/// A home for the daemon, with credentials where cargo and git keep them: what the project's
-/// setup must never show.
 fn home_with_credentials(base: &Path) -> PathBuf {
     let home = base.join("home");
     std::fs::create_dir_all(home.join(".cargo/bin")).unwrap();
@@ -246,7 +217,6 @@ fn home_with_credentials(base: &Path) -> PathBuf {
     home
 }
 
-/// The builder's own Rust toolchain, shown read-only: never `~/.cargo` whole.
 fn toolchain() -> (Vec<PathBuf>, Vec<(String, String)>) {
     let home = PathBuf::from(std::env::var("HOME").expect("a home"));
     let cargo_home = std::env::var("CARGO_HOME").map_or(home.join(".cargo"), PathBuf::from);
@@ -266,7 +236,6 @@ fn toolchain() -> (Vec<PathBuf>, Vec<(String, String)>) {
     (show, env)
 }
 
-/// What the worker runs: where it is, then the commands.
 fn work(home: &Path, commands: &str) -> String {
     format!(
         "echo \"{HOST} $(hostname)\"; echo \"{NET} $(tail -n +3 /proc/net/dev | cut -d: -f1 | \
@@ -276,7 +245,6 @@ fn work(home: &Path, commands: &str) -> String {
     )
 }
 
-/// The script, with the worker writing `change`'s file before it runs `work`.
 fn script(work: &str, change: (&str, &str)) -> String {
     let toml = |s: &str| {
         s.replace('\\', "\\\\")
@@ -302,9 +270,6 @@ struct Run {
     home: PathBuf,
 }
 
-/// A daemon whose home holds credentials, and the repository opened as a project with the
-/// toolchain shown. `open_on_folder` false makes the project on a fresh folder instead, as a
-/// project that is not opened on the repository would be.
 async fn open(
     repo: impl FnOnce(&Path) -> PathBuf,
     open_on_folder: bool,
@@ -376,7 +341,6 @@ impl Run {
             .collect()
     }
 
-    /// What the worker's `run` printed.
     async fn printed(&self, agent: AgentId) -> String {
         self.transcript(agent)
             .await
@@ -406,8 +370,6 @@ impl Run {
             .unwrap_or_default()
     }
 
-    /// Ships the builder's task: the worker changes, builds and tests the workspace, and the
-    /// change merges up to main.
     async fn ship(&self, limit: Duration) {
         self.client
             .send_chat(self.project, "Ship it", vec![], None)
@@ -437,7 +399,6 @@ fn opened_on(events: &[ProjectEvent]) -> Option<&x100_core::project::Opened> {
     })
 }
 
-/// Everything the check asks of x100 on a repository, shown on one run.
 async fn builds_itself(
     run: &Run,
     (check, check_limit, check_says): (&str, Duration, &str),
@@ -464,7 +425,6 @@ async fn builds_itself(
         opened.added
     );
 
-    // A path that would show cargo's credentials is refused; the toolchain's parts are not.
     let whole = SandboxSetup {
         show: vec![run.home.join(".cargo")],
         ..SandboxSetup::default()
@@ -496,7 +456,6 @@ async fn builds_itself(
     let p = run.client.project(run.project).unwrap();
     let worker = p.agents().find(|a| a.role == "Rust").unwrap();
 
-    // The worker built and tested inside its sandbox, with loopback alone, and cargo printed it.
     let printed = run.printed(worker.id).await;
     assert!(printed.contains(&format!("{HOST} x100")), "{printed}");
     assert!(printed.contains(&format!("{NET} lo \n")), "{printed}");
@@ -508,7 +467,6 @@ async fn builds_itself(
         );
     }
 
-    // Its start pack carried the repository's rules.
     let driver = *worker.drivers.first().expect("the worker had a driver");
     let pack = run
         .client
@@ -529,8 +487,6 @@ async fn builds_itself(
     assert!(pack.contains("THE REPOSITORY'S RULES"), "{pack}");
     assert!(pack.contains(&first_rule), "{pack}");
 
-    // Its change landed on main with the check's output in its task's thread. The builder's task,
-    // whose work landed through it, has nothing more to land and nothing to check.
     assert!(
         run.checks("Ship it").is_empty(),
         "the builder's close lands nothing and runs no check"
@@ -569,8 +525,6 @@ async fn builds_itself(
     assert_ne!(after, head, "main moved");
     git(&run.repo, &["merge-base", "--is-ancestor", &head, &after]);
 
-    // The worker's build output went once its work merged, with its worktree for the task once
-    // no driver works in it; its branch for the task keeps the work.
     let p = run.client.project(run.project).unwrap();
     let branch = p
         .branches()
@@ -587,7 +541,6 @@ async fn builds_itself(
         "the branch keeps the work: {files}"
     );
 
-    // The repository is as a developer left it, but for main and x100's branches.
     assert_eq!(found(&run.repo), before);
 }
 
@@ -635,9 +588,6 @@ async fn a_repository_opens_as_a_project_and_a_worker_builds_tests_and_lands_a_c
     run.daemon.terminate();
 }
 
-/// A path in the sandbox setup is judged by where it leads: a link to a credential, or to a
-/// folder that holds one, is refused naming the credential, and so is the home's real path when
-/// the daemon is told its home by a link, as a home under a linked `/home` is.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_link_that_leads_to_credentials_is_refused_naming_them() {
     let env = Env::new();
@@ -706,8 +656,6 @@ async fn a_link_that_leads_to_credentials_is_refused_naming_them() {
     daemon.terminate();
 }
 
-/// A checkout with no branch is refused, saying so, since the builder's tasks merge into the branch
-/// checked out; the daemon adds no project and the repository is as it was, its exclude file too.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_detached_checkout_is_refused_and_left_as_it_was() {
     let env = Env::new();
@@ -750,12 +698,6 @@ async fn a_detached_checkout_is_refused_and_left_as_it_was() {
     daemon.terminate();
 }
 
-/// The tests of this workspace that fail inside a sandbox and pass on the host (`docs/STATUS.md`,
-/// R12): those that need a browser, which here is a snap that cannot start in a user namespace
-/// (the recorder's, the app's evidence test and the benchmark's runs and suite),
-/// Docker's socket, which no sandbox may see, or the machine's own network, which a sandbox does
-/// not have, so a sandbox inside one that asks for the network finds loopback alone.
-/// `docs/DOGFOOD.md` gives the same list to the check.
 const CANNOT_RUN_NESTED: &[&str] = &[
     "a_recorded_page_shows_in_files_as_evidence_of_its_task",
     "a_page_in_a_working_directory_is_served_for_the_recording_alone",
@@ -768,7 +710,6 @@ const CANNOT_RUN_NESTED: &[&str] = &[
     "at_every_decision_nothing_listens_until_the_builder_approves",
     "an_eval_given_the_network_reaches_it_and_is_otherwise_contained_as_before",
     "bubblewrap::the_network_is_there_only_when_asked_for",
-    // The benchmark's runs and its suite, which play the task in a browser.
     "the_three_arms_run_to_their_budget_and_the_report_draws_each_curve",
     "a_question_is_answered_by_the_script_and_without_an_answer_the_run_is_blocked",
     "a_run_in_which_nothing_happens_with_money_left_ends_idle",
@@ -785,19 +726,12 @@ const CANNOT_RUN_NESTED: &[&str] = &[
     "the_suite_scores_the_starting_state_and_each_reference_part_exactly",
 ];
 
-/// The same on a clone of this repository: `X100_DOGFOOD_CLONE` names the clone, whose `origin`
-/// must be a local path. The worker builds the workspace and runs its tests; the check before
-/// every merge is the four checks, as `docs/DOGFOOD.md` gives them.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "by hand: a full build and test of x100 inside a sandbox, twice, an hour or more and tens of gigabytes"]
 async fn x100s_own_repository_by_hand() {
     let clone = PathBuf::from(std::env::var("X100_DOGFOOD_CLONE").expect("X100_DOGFOOD_CLONE"));
-    // The check's sandbox has its home under the daemon's data directory, and the daemon tests it
-    // runs put sockets under that home: a data directory at a short path keeps them under the
-    // 107 bytes a socket's path may have, as the owner's `~/.local/share/x100` does.
     let data = PathBuf::from(std::env::var("X100_DOGFOOD_DATA").expect("X100_DOGFOOD_DATA"));
     let mut run = open(|_| clone.clone(), true, Some(data)).await;
-    // A full test run is one long command, and a tool that runs is given six stall timeouts.
     run.client
         .request(x100_proto::SetDaemonSetting {
             setting: x100_core::settings::DaemonSetting::StallTimeout(Duration::from_secs(3600)),
@@ -811,9 +745,6 @@ async fn x100s_own_repository_by_hand() {
     let tests = format!(
         "CARGO_BUILD_JOBS=8 cargo test --workspace --no-fail-fast -- --test-threads=8{skips}"
     );
-    // The scratch clone's path is too long for the daemon tests' sockets under its worktree, so
-    // the worker's tests build in its sandbox's `/tmp`, which they do not expect: three of them
-    // then fail for that alone. The check builds in its sandbox's home, as the owner's would.
     let work = work(
         &run.home,
         &format!(

@@ -1,5 +1,3 @@
-//! The scheduler on the fake clock: nothing fires until the test moves the clock.
-
 mod common;
 
 use common::*;
@@ -80,7 +78,6 @@ fn a_repeating_job_fires_at_each_interval() {
         assert_eq!(got.len(), 1, "round {round}");
         assert_eq!(got[0].job.id, id);
         assert_eq!(got[0].at, at(START + 100 * round));
-        // Not twice at the same instant.
         assert!(fired(&sched).is_empty());
     }
     assert_eq!(sched.next_due(), Some(at(START + 600)));
@@ -179,7 +176,6 @@ fn a_job_due_across_a_restart_fires_once_not_once_per_missed_interval() {
     clock.advance(ms(1_000));
     assert_eq!(fired_ids(&sched), [repeating]);
 
-    // The daemon stops, and 50 intervals pass.
     drop((log, sched));
     clock.advance(ms(50_400));
     let (log, sched) = open_project(dir.path(), &clock);
@@ -201,7 +197,6 @@ fn a_job_due_across_a_restart_fires_once_not_once_per_missed_interval() {
     );
     log.with_state(|s: &ProjectState| assert_eq!(s.job(repeating).unwrap().fired, 2));
 
-    // It carries on from its series, not from the time it was late.
     assert_eq!(sched.next_due(), Some(at(START + 52_000)));
     clock.advance(ms(600));
     assert_eq!(fired_ids(&sched), [repeating]);
@@ -241,7 +236,6 @@ fn a_repeat_shorter_than_the_minimum_is_refused_and_writes_nothing() {
     ));
     assert_eq!(log.last(), before);
 
-    // Exactly the minimum is allowed, and a one-off is not a repeat.
     sched
         .schedule(
             Actor::Builder,
@@ -338,7 +332,6 @@ fn a_pause_that_lands_while_jobs_fire_holds_the_rest_and_nothing_panics() {
     sched
         .fire_due(|f| {
             seen.push(f.job.id);
-            // The builder pauses the project as the first job is handed over.
             log.append(Actor::Builder, x100_core::event::ProjectEvent::Paused)
                 .unwrap();
         })

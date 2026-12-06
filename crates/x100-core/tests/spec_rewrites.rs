@@ -1,5 +1,3 @@
-//! Whole-document curation must keep the records the chief curated individually.
-
 use x100_core::comment::{Comment, Target};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
@@ -385,8 +383,6 @@ fn a_rewrite_follows_a_relink_and_drops_the_item_a_task_replaced() {
             opening: x100_core::task::Opening::Raised,
         },
     );
-    // The holder's relink is an override: the opening list still names BRD-1, but the task now
-    // serves BRD-2, which is a generated item named by its legacy id.
     push(
         &mut state,
         ProjectEvent::Task {
@@ -439,12 +435,10 @@ fn comments_through_both_entry_points_share_one_thread_across_rewrites_and_snaps
     assert_eq!(state.thread(via_code.clone()).unwrap(), both.as_slice());
     assert_eq!(state.thread(Target::Spec(by_id)).unwrap().len(), 2);
 
-    // A rewrite that omits both items keeps them, with their threads.
     push(&mut state, write(3, "- BRD-4 Something else.\n"));
     assert_eq!(state.thread(via_code.clone()).unwrap(), both.as_slice());
     assert_eq!(state.thread(Target::Spec(by_id)).unwrap().len(), 2);
 
-    // A snapshot, which replay also reads, keeps the same single thread.
     state = serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
     push(&mut state, write(4, "- BRD-5 Again.\n"));
     assert_eq!(state.thread(via_code).unwrap(), both.as_slice());
@@ -468,7 +462,6 @@ fn append(log: &mut Vec<Envelope<ProjectEvent>>, event: ProjectEvent) {
 
 #[test]
 fn comments_through_both_entry_points_replay_from_the_log_into_one_thread() {
-    // The log as a daemon stored it, folded from the start, not a snapshot of a fold.
     let mut log = fernleaf().log;
     append(&mut log, write(2, BODY));
     let folded = ProjectState::fold(&log).unwrap();
@@ -529,14 +522,12 @@ fn a_task_line_link_keeps_its_record_and_whole_or_section_links_keep_nothing() {
             },
         );
     };
-    // A line-item link, as a task names it in its serves (not an id).
     let line = SpecPart {
         spec: SpecKind::Brd,
         section: None,
         item: Some("BRD-2".into()),
     };
     open(&mut state, 7810, Some(line));
-    // A whole-document link and a section link name no line.
     open(
         &mut state,
         7811,
@@ -576,7 +567,6 @@ fn a_task_line_link_keeps_its_record_and_whole_or_section_links_keep_nothing() {
         "the task still names the line"
     );
 
-    // A rewrite that names the line again keeps the same record, under its code.
     push(&mut state, write(4, "- BRD-2 The daemon owns state.\n"));
     assert_eq!(
         state.spec_entity(linked).unwrap().spec.code.as_deref(),

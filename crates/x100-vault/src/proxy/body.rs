@@ -1,5 +1,3 @@
-//! A body that passes through a transform chunk by chunk, so nothing is buffered whole.
-
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
 
@@ -75,7 +73,6 @@ where
                         }
                     }
                     Err(frame) => {
-                        // Trailers end the body: release what was held back first.
                         this.trailers = frame.into_trailers().ok();
                         let out = this.transform.finish();
                         if !out.is_empty() {

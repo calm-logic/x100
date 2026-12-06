@@ -1,9 +1,3 @@
-//! The chief hands all of the work out. One that writes files itself, or commits them with git,
-//! lands none of them: it works on no task of its own and only a task's branch lands on main, so
-//! its agents start from main without those files and only their work reaches main. A lead may
-//! change files on a task it holds, which land as any task's do. In-process, on the fake harness
-//! and the fake clock.
-
 mod common;
 
 use common::*;
@@ -142,8 +136,6 @@ fn is_call(request: &Request, tool: &str) -> bool {
     }
 }
 
-/// Why each of `agent`'s calls named by `tool` was refused, in the order it made them; `None` for
-/// one allowed.
 fn refusals(w: &World, agent: AgentId, tool: &str) -> Vec<Option<String>> {
     let s = w.state();
     w.log()
@@ -174,8 +166,6 @@ async fn a_chiefs_own_files_and_commits_never_reach_main() {
         "nothing the chief did itself stops its report: it lands nothing"
     );
 
-    // The worker started from main, without the chief's committed file, and only its work is on
-    // main.
     let branch = s
         .branches()
         .find(|b| b.worker == page)

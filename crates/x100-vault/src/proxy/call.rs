@@ -1,19 +1,3 @@
-//! A request the daemon makes itself, such as the gate's call to a decision model or a call to an
-//! integration's API.
-//!
-//! It takes the proxy's own way out: the host must not be refused, the upstream's certificate is
-//! checked against the same trust, `resolve` applies, references are swapped by the same rule,
-//! and the answer is redacted before the caller sees it. It differs from a driver's request in
-//! three ways. Only the one credential the call names is swapped, and only in its headers: the
-//! body may quote an agent's text, and a reference an agent wrote there must stay a reference.
-//! The gate is not asked, since the daemon chose the host. And nothing is reported on the
-//! proxy's channel: the caller records the call and the credential's use itself.
-//!
-//! Plain HTTP goes only to a port on the host's loopback that the daemon opened for its own calls
-//! with [`Proxy::open_loopback`], such as a Homebox on this machine. Loopback stays refused to
-//! every driver's route whatever is opened here: that check is in `forward` and does not read
-//! this list.
-
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,8 +16,6 @@ use super::{EnvironmentCall, Proxy, Shared};
 use crate::refs::{self, Decide};
 use crate::store::Denied;
 
-/// The most of an answer that is read. A decision model's answer is a few hundred bytes, and an
-/// integration's list of projects a few hundred kilobytes at most.
 const MAX_ANSWER: usize = 4 << 20;
 
 pub use x100_core::environment::http::HttpMethod as CallMethod;
@@ -41,25 +23,19 @@ pub use x100_core::environment::http::HttpMethod as CallMethod;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scheme {
     Https,
-    /// Only to a loopback port opened with [`Proxy::open_loopback`].
     Http,
 }
 
-/// One request the daemon makes.
 #[derive(Clone)]
 pub struct DaemonCall {
     pub method: CallMethod,
     pub scheme: Scheme,
     pub host: String,
-    /// `None` for the scheme's own: 443 or 80.
     pub port: Option<u16>,
-    /// The path and query, such as `/v1/decisions`.
     pub path: String,
-    /// The one credential whose reference may be swapped for its value, in the headers only.
     pub credential: Option<CredentialRef>,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
-    /// For the whole call: connecting, sending and reading the answer.
     pub timeout: Duration,
     pub environment: Option<EnvironmentCall>,
 }
@@ -72,9 +48,6 @@ impl DaemonCall {
         })
     }
 
-    /// The host, with the port when it is not the scheme's own: what a credential's scope names
-    /// and what the `Host` header carries. A key for a Homebox on `127.0.0.1:7765` reaches no
-    /// other service on loopback.
     pub fn authority(&self) -> String {
         let default = match self.scheme {
             Scheme::Https => 443,
@@ -87,17 +60,11 @@ impl DaemonCall {
     }
 }
 
-/// What came of a call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Called {
-    /// What became of the credential: put in, or refused because its scope does not allow the
-    /// host. `None` when its reference was not in the headers, or the credential is unknown.
     pub used: Option<UseOutcome>,
-    /// The answer's status and its body, redacted of every value the vault knows; or why there
-    /// was no answer.
     pub answer: Result<(u16, Vec<u8>), String>,
     pub attempted: bool,
-    /// The environment credential was looked up and could not be used.
     pub(super) credential_refused: bool,
     pub output: Option<x100_core::environment::http::HttpOutput>,
 }
@@ -119,7 +86,6 @@ impl Called {
 }
 
 impl Proxy {
-    /// Sends `call` to its host: over TLS, or as plain HTTP to an opened loopback port.
     pub async fn call(&self, mut call: DaemonCall) -> Called {
         if let Some(scope) = call.environment.take() {
             call.host = super::canonical_host(&call.host);
@@ -192,8 +158,6 @@ impl Proxy {
         }
     }
 
-    /// From now on the daemon's own calls may send plain HTTP to `port` on this machine's
-    /// loopback. No driver's route is affected.
     pub fn open_loopback(&self, port: u16) {
         self.shared
             .daemon_loopback
@@ -210,7 +174,6 @@ impl Proxy {
             .remove(&port);
     }
 
-    /// The loopback address a plain call goes to, if its host is loopback and its port opened.
     fn opened(&self, call: &DaemonCall) -> Option<IpAddr> {
         let bare = call.host.trim_start_matches('[').trim_end_matches(']');
         let ip = match bare {
@@ -300,7 +263,6 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
         .map_err(|e| format!("{host}: {e}"))?;
-    // Ends when the connection does, which is when this call is done with it.
     tokio::spawn(async move {
         let _ = conn.await;
     });
@@ -317,12 +279,9 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     Ok((status, body.to_vec()))
 }
 
-/// Swaps the call's own credential, if its scope allows the host, and leaves every other
-/// reference as it is.
 pub(super) struct Swap {
     shared: Arc<Shared>,
     credential: Option<CredentialRef>,
-    /// The call's authority: the host, with its port when not the scheme's own.
     host: String,
     used: Option<UseOutcome>,
 }

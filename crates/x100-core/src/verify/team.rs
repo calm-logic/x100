@@ -1,6 +1,3 @@
-//! "An agent has exactly one parent and the tree has one root", over every sequence of team changes
-//! among a CEO and three other agents, reverts of retirements and promotions included.
-
 use stateright::{Model, Property};
 
 use super::{prove, refute};
@@ -117,7 +114,6 @@ impl Model for Teams {
     }
 }
 
-/// Bug: moving a worker skips the check that it is not being put below itself.
 fn move_skips_cycle_check(team: &Team, op: &TeamOp) -> Result<Team, TeamError> {
     match op {
         TeamOp::Move { agent, under } if team.members.contains_key(under) => {

@@ -1,9 +1,3 @@
-//! What the gate looks up on every request, kept up to date as events are folded, so a lookup costs
-//! the same however long the project's log is.
-//!
-//! It is not serialised: everything in it follows from the actions and tasks, so a snapshot read
-//! back rebuilds it with [`GateIndex::of`], and a restart rebuilds it by folding the log.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::action::{Action, ActionState, Permit, Request, normal_host};
@@ -12,20 +6,12 @@ use crate::id::{ActionId, AgentId, TaskId};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct GateIndex {
-    /// Approved commands and requests out that were not carried out or failed, by agent and
-    /// exact permit. Ordered by id, which is the order the old scan of every action found them.
     unused: BTreeMap<AgentId, BTreeMap<Permit, BTreeSet<ActionId>>>,
-    /// Hosts, in their normal form, that the builder approved a request to. Only the builder's
-    /// decision counts: if a request the classifier allowed made its host familiar, an agent could
-    /// make any host familiar with a harmless read and then send to it.
     familiar: BTreeSet<String>,
-    /// Agents that have been assigned a task. An assignment never changes hands and never goes
-    /// away, so this only grows.
     assigned: BTreeSet<AgentId>,
 }
 
 impl GateIndex {
-    /// The index the fold would have built, from the records alone.
     pub(crate) fn of(
         actions: &BTreeMap<ActionId, ActionRecord>,
         tasks: &BTreeMap<TaskId, TaskRecord>,
@@ -34,7 +20,6 @@ impl GateIndex {
         for record in actions.values() {
             match record.state {
                 ActionState::Approved => index.approved(&record.action),
-                // Only an Approve or a Deny sets `decided`, and a denied action never runs.
                 ActionState::CarriedOut | ActionState::Failed if record.decided.is_some() => {
                     index.approved(&record.action);
                     index.left_approved(&record.action);
@@ -50,7 +35,6 @@ impl GateIndex {
         index
     }
 
-    /// The builder approved `action`.
     pub(crate) fn approved(&mut self, action: &Action) {
         if let Request::Egress { host, .. } = &action.request {
             self.familiar.insert(normal_host(host));
@@ -65,7 +49,6 @@ impl GateIndex {
         }
     }
 
-    /// An approved `action` was carried out or failed, so it lets nothing more through.
     pub(crate) fn left_approved(&mut self, action: &Action) {
         let Some(permit) = Permit::of(&action.request) else {
             return;
@@ -75,7 +58,6 @@ impl GateIndex {
         };
         if let Some(ids) = by_permit.get_mut(&permit) {
             ids.remove(&action.id);
-            // Empty entries are dropped so the index equals the one `of` rebuilds.
             if ids.is_empty() {
                 by_permit.remove(&permit);
             }
@@ -190,8 +172,6 @@ mod tests {
         )
     }
 
-    /// The lookups answer from the index alone: with the actions and tasks taken out of the state,
-    /// they give the same answers, so their cost cannot depend on how many there are.
     #[test]
     fn the_gate_lookups_read_no_action_and_no_task() {
         let mut state = ProjectState::default();
@@ -220,8 +200,6 @@ mod tests {
         act(&mut state, 10, command("npm publish"), &approve);
         act(&mut state, 11, command("npm publish"), &approve);
         act(&mut state, 12, post("api.acme.example"), &approve);
-        // A long history the old scan read on every request: classifier-allowed requests to a host
-        // that never becomes familiar, approvals used up, and tasks.
         for n in 0..2_000u128 {
             let allowed = [ActionEvent::Allowed, ActionEvent::CarriedOut];
             act(&mut state, 1_000 + n, post("history.example"), &allowed);

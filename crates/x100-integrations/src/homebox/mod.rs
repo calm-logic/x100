@@ -1,10 +1,3 @@
-//! Homebox's admin API, as far as x100 uses it. Its OpenAPI document has no response schemas, so
-//! each answer is typed here by hand from Homebox's route handlers, with only the fields x100
-//! reads; an id is a number there and a string here.
-//!
-//! Every call is under `/api`, with an `hbk_` key as `Authorization: Bearer`. An edit key can do
-//! all of these.
-
 pub mod deploy;
 pub mod local;
 
@@ -14,11 +7,8 @@ use x100_vault::Proxy;
 
 use crate::api::{self, ApiError, Endpoint};
 
-/// The title of Homebox's OpenAPI document, by which a local server is told from anything else
-/// on the same port.
 pub const TITLE: &str = "Homebox Admin API";
 
-/// An id, as a number or a string, kept as a string.
 fn id<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     match Value::deserialize(d)? {
         Value::String(s) => Ok(s),
@@ -36,7 +26,6 @@ fn some_id<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> 
     }
 }
 
-/// A project: one repository. `environments` is filled only when it is managed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
     #[serde(deserialize_with = "id")]
@@ -56,10 +45,8 @@ pub struct Environment {
     #[serde(deserialize_with = "id")]
     pub id: String,
     pub name: String,
-    /// The environment's latest deployment that was not canceled.
     #[serde(default)]
     pub deployment: Option<DeploymentSummary>,
-    /// Those of the latest deployment.
     #[serde(default)]
     pub instances: Vec<Instance>,
 }
@@ -77,11 +64,8 @@ pub struct DeploymentSummary {
 pub struct Instance {
     #[serde(default)]
     pub service_name: Option<String>,
-    /// `https://<host>` for a public service; none for an internal one.
     #[serde(default)]
     pub url: Option<String>,
-    /// `running` once Homebox's probe got an answer; `unreachable` when it got none, as for a
-    /// container that keeps crashing; also `unknown`, `provisioning`, `remote` and `stopped`.
     pub status: String,
 }
 
@@ -99,7 +83,6 @@ pub struct Deployment {
 }
 
 impl Deployment {
-    /// Still on its way: queued, building, or waiting for checks or a promotion.
     pub fn in_progress(&self) -> bool {
         matches!(
             self.status.as_str(),
@@ -115,7 +98,6 @@ impl Deployment {
     }
 }
 
-/// A source-code integration of Homebox's, such as a GitHub account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Integration {
     #[serde(deserialize_with = "id")]
@@ -130,7 +112,6 @@ pub struct Integration {
 }
 
 impl Integration {
-    /// Whether it can see repositories of `owner`: its own account or one of its organisations.
     pub fn covers(&self, owner: &str) -> bool {
         self.provider == "github"
             && (self
@@ -148,7 +129,6 @@ struct Domain {
     is_primary: bool,
 }
 
-/// What adding a repository did: the first deploy it queued in each environment.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Added {
     #[serde(default)]
@@ -192,14 +172,12 @@ fn read<T: for<'de> Deserialize<'de>>(value: Value, what: &str) -> Result<T, Api
     })
 }
 
-/// One Homebox, reached at `at` with its key's credential.
 pub struct Homebox<'a> {
     pub proxy: &'a Proxy,
     pub at: &'a Endpoint,
 }
 
 impl Homebox<'_> {
-    /// Who the key is and its role: the check a pasted key passes before it is kept.
     pub async fn me(&self) -> Result<Me, ApiError> {
         read(
             api::get(self.proxy, self.at, "/api/auth/me").await?,
@@ -226,7 +204,6 @@ impl Homebox<'_> {
         )
     }
 
-    /// The domain a deploy is public under, if one is marked primary.
     pub async fn primary_domain(&self) -> Result<Option<String>, ApiError> {
         let domains: Vec<Domain> = read(
             api::get(self.proxy, self.at, "/api/domains").await?,
@@ -235,14 +212,11 @@ impl Homebox<'_> {
         Ok(domains.into_iter().find(|d| d.is_primary).map(|d| d.name))
     }
 
-    /// Makes Homebox look again at the repositories an integration can see, so a new one becomes
-    /// a project it can add.
     pub async fn sync(&self, integration: &str) -> Result<(), ApiError> {
         let path = format!("/api/integrations/{integration}/sync");
         api::post(self.proxy, self.at, &path, None).await.map(drop)
     }
 
-    /// Makes a project managed. Homebox makes its environments and queues a first deploy in each.
     pub async fn add(&self, project: &str) -> Result<Added, ApiError> {
         let path = format!("/api/projects/{project}/add");
         read(
@@ -251,7 +225,6 @@ impl Homebox<'_> {
         )
     }
 
-    /// Tears down a managed project's stacks and releases it from Homebox management.
     pub async fn release(&self, project: &str) -> Result<(), ApiError> {
         let path = format!("/api/projects/{project}/release");
         api::post(self.proxy, self.at, &path, Some(&json!({})))
@@ -259,8 +232,6 @@ impl Homebox<'_> {
             .map(drop)
     }
 
-    /// Deploys the head of the environment's branch; no commit can be named. Returns the
-    /// deployment's id.
     pub async fn deploy(&self, project: &str, environment: &str) -> Result<String, ApiError> {
         let path = format!("/api/projects/{project}/environments/{environment}/deploy");
         let queued: Queued = read(
@@ -275,7 +246,6 @@ impl Homebox<'_> {
         read(api::get(self.proxy, self.at, &path).await?, "deployment")
     }
 
-    /// The environment's newest deployments, newest first.
     pub async fn deployments(
         &self,
         project: &str,
@@ -289,16 +259,12 @@ impl Homebox<'_> {
     }
 }
 
-/// What a name the CEO or the builder gave finds among Homebox's projects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Found {
     One(Project),
-    /// Several fit, or none did: the names to choose from.
     Choose(Vec<String>),
 }
 
-/// Finds a project by its repository's full name, `owner/name`, or by its name, ignoring case;
-/// an exact repository name wins over a name.
 pub fn find(projects: &[Project], wanted: &str) -> Found {
     let wanted = wanted.trim();
     if let Some(p) = projects
@@ -318,7 +284,6 @@ pub fn find(projects: &[Project], wanted: &str) -> Found {
     }
 }
 
-/// A project as a choice: its name and repository, and whether Homebox manages it.
 pub fn described(p: &Project) -> String {
     let unmanaged = if p.managed { "" } else { ", not managed" };
     format!("{} ({}{unmanaged})", p.name, p.repo_full_name)

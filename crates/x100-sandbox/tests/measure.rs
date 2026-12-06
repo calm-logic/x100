@@ -1,9 +1,3 @@
-//! The measurements M10 records, in `MEASUREMENTS.md`. Ignored by default: they are slow, and
-//! the numbers only mean something on a quiet machine.
-//!
-//! `X100_MEASURE=bubblewrap|container` picks the backend (both by default).
-//! `cargo test -p x100-sandbox --test measure -- --ignored --nocapture --test-threads 1`
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -84,8 +78,6 @@ async fn create_and_start() {
     }
 }
 
-/// A clean build of the workspace without the desktop app, from a warm dependency cache, once
-/// outside any sandbox and once inside each backend.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "a measurement, run by hand: several clean builds"]
 async fn workspace_build() {
@@ -94,7 +86,6 @@ async fn workspace_build() {
     let rustup_home = std::env::var("RUSTUP_HOME").map_or(home.join(".rustup"), PathBuf::from);
     let base = scratch();
     let tree = dir(base.path().join("x100"));
-    // The committed workspace, not the working files other agents are changing.
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let archive = std::process::Command::new("sh")
         .arg("-c")
@@ -128,8 +119,6 @@ async fn workspace_build() {
         .and_then(|r| r.parse().ok())
         .unwrap_or(2);
     let backends = backends().await;
-    // `None` builds outside any sandbox. Every other round runs in the opposite order, so a
-    // machine that gets busier or quieter during the run favours no side.
     let places: Vec<Option<usize>> = std::iter::once(None)
         .chain((0..backends.len()).map(Some))
         .collect();
@@ -156,8 +145,6 @@ async fn workspace_build() {
                 }
                 Some(b) => {
                     let mut spec = spec("build", base.path(), &tree);
-                    // Only what a build needs of the builder's toolchain: not `~/.cargo` whole,
-                    // which can hold a registry token.
                     spec.programs = ["bin", "registry", "git"]
                         .iter()
                         .map(|d| cargo_home.join(d))

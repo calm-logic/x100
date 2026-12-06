@@ -1,6 +1,3 @@
-//! What becomes of a warm driver between turns: kept, or ended by the daemon's thresholds or by the
-//! builder turning its model off.
-
 mod common;
 
 use std::time::Duration;
@@ -20,7 +17,6 @@ use x100_core::time::Timestamp;
 use x100_router::{LONG_CACHE_LIFETIME, Upkeep, hand_off, upkeep, warm_until, warm_until_with};
 
 struct Case {
-    /// The lead still holds the task its driver worked on.
     mid_task: bool,
     context_used: u64,
     carried: usize,
@@ -53,7 +49,6 @@ fn run(c: &Case) -> Upkeep {
     if c.mid_task {
         p.task(Effort::Low);
     } else {
-        // Woken by a job, with no task open: between tasks.
         p.deliver(
             p.lead,
             InboxItem::Job {
@@ -193,7 +188,6 @@ fn the_warm_period_is_the_models_cache_lifetime() {
     );
 }
 
-/// A driver at Low on `small()` whose lead is mid-task: why it hands the task off.
 fn hand_off_of(
     allowed: &[HarnessId],
     task_needs: Effort,

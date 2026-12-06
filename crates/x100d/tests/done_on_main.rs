@@ -1,14 +1,3 @@
-//! A builder's task that ends Done has its work on main, when every manager's `wait` is held and
-//! answered inside its turn. A model may end its turn after reading what answered its wait,
-//! without a report or another wait, as the scripted models of `x100-app`'s `real_e2e` do. That
-//! turn left its task, so it is nudged like any other. Counting it as one that waited left Tech
-//! idle for ever with its worker's report already read, and the brief's run never finished
-//! (tsk_01M8JJVSTY92NFNZE6SKAFR9BD).
-//!
-//! The chief hands the brief to Tech, Tech to a worker, Page, which writes `shipped.txt`. Each
-//! manager accepts, the work lands on main in the accept, and it reports; the work is checked on
-//! main by the commit Page's task landed as.
-
 mod common;
 
 use common::{DaemonProc, Env, create_project, until};
@@ -101,8 +90,6 @@ async fn a_done_builder_task_has_its_work_on_main_when_waits_are_answered_inside
     ))));
     let client = env.client().await;
     let project = create_project(&client, &env, "ship").await;
-    // Tech's turn that ends after its wait is answered is nudged once; `create_project`'s limit
-    // of one turn would give the task up instead.
     client
         .request(x100_proto::SetDaemonSetting {
             setting: x100_core::settings::DaemonSetting::TurnsWithoutProgress(3),
@@ -129,7 +116,6 @@ async fn a_done_builder_task_has_its_work_on_main_when_waits_are_answered_inside
     })
     .await;
     let dir = env.project_dir("ship");
-    // Page's task's landing: the one squash commit its accept put on main.
     let commit = p
         .task(page)
         .and_then(|t| t.merged.clone())

@@ -1,5 +1,3 @@
-//! A terminal's chunks survive the trip to JSON and back, whatever bytes the program wrote.
-
 use x100_core::bytes::Bytes;
 use x100_core::terminal::{Chunk, ChunkKind};
 use x100_core::time::Timestamp;
@@ -16,7 +14,6 @@ fn every_byte_value_and_a_resize_survive_json() {
             bytes: Bytes(all.clone()),
         },
         ChunkKind::Output {
-            // A character cut in half and an escape sequence cut short, as a read can leave them.
             bytes: Bytes(vec![0xe2, 0x82, 0x1b, b'[']),
         },
         ChunkKind::Output {

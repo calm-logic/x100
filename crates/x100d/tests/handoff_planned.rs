@@ -1,15 +1,3 @@
-//! M9's check, the planned handoffs, through the daemon as a child process on the fake harness
-//! posing as two providers, on the fake clock with a seed: for each planned reason with a last
-//! turn, a healthy driver whose agent is mid-task hands off after a last turn that brings its
-//! progress note up to date, and the next driver starts from that note. A driver whose context is
-//! past the daemon's share gets no last turn, which would run past it: `x100-orch`'s
-//! `context_share` tests cover it.
-//!
-//! Each scenario's first driver works on the CEO's task and ends its turn mid-task. One reason
-//! comes from the turn itself: the effort it says the task needs. The other two come from the
-//! builder while the turn runs: the turn waits on a file the test writes once the change is
-//! made.
-
 mod common;
 #[path = "handoff/rig.rs"]
 mod rig;
@@ -26,7 +14,6 @@ use x100_core::project::SettingChange;
 use x100_core::task::TaskState;
 use x100_core::tool::ToolCall;
 
-/// The scenario's turns: `work` is the first driver's turn on the task, which ends mid-task.
 fn turns(word: &str, work: &str) -> String {
     format!(
         r#"{set_up}
@@ -55,14 +42,10 @@ steps = [
     )
 }
 
-/// What the builder does while a turn runs.
 type Change<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + 'a>>;
 
-/// The turn waits for the test to write `release` in its worktree.
 const HELD: &str = r#"  { run = "while [ ! -e release ]; do sleep 0.05; done; rm -f release" },"#;
 
-/// Runs a scenario through its handoff and checks everything every planned reason shares.
-/// `change` is what the builder does while the first driver's turn runs, if anything.
 async fn planned(
     word: &str,
     work: &str,
@@ -70,7 +53,6 @@ async fn planned(
     change: Option<fn(&Rig) -> Change<'_>>,
 ) -> (Rig, TaskId, x100_core::fold::DriverRecord) {
     let rig = Rig::start(&word.to_lowercase(), &turns(word, work)).await;
-    // The whole range, so a task can come to need more than its first driver runs at.
     rig.client
         .set_effort_range(rig.project, rig.ceo, EffortRange::FULL)
         .await

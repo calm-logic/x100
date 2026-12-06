@@ -1,10 +1,3 @@
-//! R3 through the daemon as a child process, on the fake harness: a climb on a score that never
-//! moves stalls at round 3, and the stall's reflection proposes a Research lead. With the
-//! project's setting on, the chief's change is applied at once and round 4's work goes to the new
-//! lead; with it off, the same change waits for Approve, after which round 4's work goes to it
-//! too, and the whole team, workers included, is the same. Each is killed and restarted after the
-//! change, which is then in the log once.
-
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,7 +18,6 @@ use x100_core::signal::{SignalKind, Trigger};
 use x100_core::task::TaskState;
 use x100_core::tool::{Proposal, ToolCall};
 
-/// The climb with the setting on; the round 4 turn is the one that differs with it off.
 const ON: &str = include_str!("scripts/reshape.toml");
 
 const ROUND_FOUR_OFF: &str = r#"
@@ -45,8 +37,6 @@ steps = [
 ]
 "#;
 
-/// The climb with its round 4 turn swapped for one that proposes the lead and waits for the
-/// builder, and a turn that gives the approved lead the same work.
 fn off() -> String {
     let (head, rest) = ON
         .split_once("# Round 4, with the stall's reflection.\n")
@@ -55,8 +45,6 @@ fn off() -> String {
     format!("{head}{ROUND_FOUR_OFF}{others}")
 }
 
-/// Kills the daemon, waits until the drivers and sandboxes it started are gone, since one still
-/// holding the data directory keeps a new daemon from starting, and starts it again.
 async fn restart(env: &Env, daemon: &mut common::DaemonProc, client: Client) -> common::DaemonProc {
     let pids: Vec<u32> = env
         .recorded_pids()
@@ -118,7 +106,6 @@ fn dump(p: &ProjectState) -> String {
     )
 }
 
-/// The leads as the builder sees them: role, charter, range and budget, ids aside.
 fn leads(p: &ProjectState) -> BTreeSet<String> {
     let team = &p.project().unwrap().team;
     p.agents()
@@ -135,8 +122,6 @@ fn leads(p: &ProjectState) -> BTreeSet<String> {
         .collect()
 }
 
-/// The whole live team as the builder sees it: every agent not retired, under its parent, with
-/// its role, charter, effort range and budget, ids aside. Agents alike are counted.
 fn whole_team(p: &ProjectState) -> BTreeMap<String, usize> {
     let team = &p.project().unwrap().team;
     let role = |a| p.agent(a).map_or("?".to_owned(), |r| r.role.clone());
@@ -154,8 +139,6 @@ fn whole_team(p: &ProjectState) -> BTreeMap<String, usize> {
     out
 }
 
-/// The whole team when Research has done round 4's work, read from the log: the same moment with
-/// the setting on and off, before round 5 hands out any more.
 async fn team_when_found(client: &Client, project: ProjectId) -> BTreeMap<String, usize> {
     let page = x100_proto::Page::OldestFirst {
         after: None,
@@ -174,8 +157,6 @@ async fn team_when_found(client: &Client, project: ProjectId) -> BTreeMap<String
     panic!("Research never did round 4's work")
 }
 
-/// The team both settings give once Research has done round 4's work: the chief, Tech with a
-/// Writer for each of rounds 1 to 3, and Research with the Writer it started for round 4.
 fn expected_team() -> BTreeMap<String, usize> {
     [
         (
@@ -192,7 +173,6 @@ fn expected_team() -> BTreeMap<String, usize> {
     .into()
 }
 
-/// The proposals of a team change, and how each stands.
 fn team_proposals(p: &ProjectState) -> Vec<ActionState> {
     p.actions()
         .filter(|a| {
@@ -264,7 +244,6 @@ async fn with_the_setting_on_the_stalls_reflection_adds_a_lead_that_round_four_w
         .find(|r| r.reflection.trigger == Trigger::Stalled { round: RoundNo(3) })
         .expect("the stall's reflection");
     assert!(reflection.proposals.len() == 1);
-    // Round 4's work went to the new lead, under round 4's task.
     let round_four = p
         .tasks()
         .find(|t| t.task.title.starts_with("Round 4"))
@@ -294,7 +273,6 @@ async fn with_the_setting_on_the_stalls_reflection_adds_a_lead_that_round_four_w
         "{refused}"
     );
 
-    // Killed and started again, the change is in the log once.
     let _daemon = restart(&env, &mut daemon, client).await;
     let client = env.client().await;
     let p = client.project(project).unwrap();
@@ -306,7 +284,6 @@ async fn with_the_setting_on_the_stalls_reflection_adds_a_lead_that_round_four_w
     assert_eq!(changes, 1);
     assert_eq!(team_when_found(&client, project).await, expected_team());
 
-    // Once Research is idle, the builder reverts the change and the team is as it was.
     let seq = change.seq;
     client
         .wait_for(WAIT, |s| {
@@ -335,8 +312,6 @@ async fn with_the_setting_on_the_stalls_reflection_adds_a_lead_that_round_four_w
         "{again}"
     );
 
-    // The revert reverted, and that reverted too: the first revert is undone, so the refusal and
-    // the history name the last of the chain as the one to revert.
     let mut last = first;
     for _ in 0..2 {
         let target = last;
@@ -386,8 +361,6 @@ async fn with_the_setting_off_the_same_change_waits_for_approve_and_gives_the_sa
     let mut daemon = env.spawn();
     let client = env.client().await;
     let project = climb(&client, &env, false).await;
-    // The kill lands once the chief's turn has ended, on its wait for the decision: killed in the
-    // turn, a new driver would play the turn again and propose a second time.
     let held = client
         .wait_for(Duration::from_secs(180), |s| {
             let p = s.projects.get(&project)?;
@@ -419,8 +392,6 @@ async fn with_the_setting_off_the_same_change_waits_for_approve_and_gives_the_sa
         p.team_history()
     );
 
-    // Killed while it is held, the daemon starts again with it still held, and Approve applies
-    // it once.
     let _daemon = restart(&env, &mut daemon, client).await;
     let client = env.client().await;
     let p = client.project(project).unwrap();
@@ -468,7 +439,6 @@ async fn with_the_setting_off_the_same_change_waits_for_approve_and_gives_the_sa
     assert_eq!(applied, 1);
 }
 
-/// The stall's reflection held open, and the chief citing the events the builder names.
 const CITES: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: Round 4 of the objective" }
@@ -492,10 +462,6 @@ steps = [
 ]
 "#;
 
-/// Through the daemon: with the setting on and the stall's reflection open, a proposal that cites
-/// the stall and a signal an earlier reflection was given is held for the builder, naming that
-/// event, and the team is unchanged; the same proposal citing the stall alone is applied. An
-/// event that made no signal at all is refused before the gate, by the tool itself.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cited_event_its_reflection_was_not_given_holds_the_chiefs_change() {
     let (head, rest) = ON
@@ -596,9 +562,6 @@ async fn a_cited_event_its_reflection_was_not_given_holds_the_chiefs_change() {
     assert!(p.agents().any(|a| a.role == "Research"));
 }
 
-/// Round 4's turn cut off by a restart just after its proposal, then played again in full by the
-/// chief's next driver, whose start pack names the driver before it. `{after}` is what the second
-/// playing does once it has proposed.
 fn played_again(after: &str) -> String {
     let (head, rest) = ON
         .split_once("# Round 4, with the stall's reflection.\n")
@@ -628,8 +591,6 @@ steps = [{{ text = "Noted." }}]
     )
 }
 
-/// Climbs to round 4, kills the daemon once the first proposal is in the log, and starts it
-/// again, so the chief's next driver plays the turn again.
 async fn proposed_twice(env: &Env, reshape: bool) -> (common::DaemonProc, Client, ProjectId) {
     let mut daemon = env.spawn();
     let client = env.client().await;
@@ -644,10 +605,6 @@ async fn proposed_twice(env: &Env, reshape: bool) -> (common::DaemonProc, Client
     (daemon, env.client().await, project)
 }
 
-/// A restart in the middle of the chief's turn plays the turn again, and with the setting off
-/// the same change is held twice. The builder approves both: the first adds Research, and the
-/// second, planned again on approval, is refused with why, so the team has one Research lead and
-/// the change is applied once.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_held_twice_by_a_restart_adds_its_lead_once_when_both_are_approved() {
     let env = Env::new();
@@ -700,8 +657,6 @@ async fn a_change_held_twice_by_a_restart_adds_its_lead_once_when_both_are_appro
     );
 }
 
-/// With the setting on, the first playing's change is applied at once; the second playing's is
-/// refused by the plan before the gate is asked, so nothing is held and the change is applied once.
 #[tokio::test(flavor = "multi_thread")]
 async fn with_the_setting_on_a_change_played_again_after_a_restart_is_applied_once() {
     let env = Env::new();
@@ -755,8 +710,6 @@ async fn with_the_setting_on_a_change_played_again_after_a_restart_is_applied_on
     );
 }
 
-/// Round 4's turn, with the stall's reflection, waits inside the turn for the test's word
-/// (`go.txt` in its worktree) before it proposes, so the pause can land while the turn runs.
 const IN_THE_TURN: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: Round 4 of the objective" }
@@ -773,13 +726,6 @@ repeat = true
 steps = [{ text = "Noted." }]
 "#;
 
-/// With R8's pause. A reflection does not start in a pause (`x100-orch/tests/reflection.rs`), so
-/// the chief's change reaches a paused project only from a turn already running when the pause
-/// landed, which R8 lets end. With the setting on, that change is held for the builder, saying the
-/// project is paused, and is in the list of what needs the builder as a team change with why it
-/// waits. Resumed, it stays held, as any held action does, until the builder decides it; approved,
-/// it is applied as the builder's and leaves the list. The chief's own change applied at once is
-/// in no list (the setting-on test of the Check).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_proposed_in_a_turn_running_when_the_pause_lands_is_held_until_the_builder_decides()
  {
@@ -826,8 +772,6 @@ async fn a_change_proposed_in_a_turn_running_when_the_pause_lands_is_held_until_
     assert!(p.agents().all(|a| a.role != "Research"));
     assert!(p.team_history().iter().all(|c| c.by == ChangedBy::Formed));
 
-    // In the list, as a team change and why it waits, in the words the app, the terminal
-    // interface, `x100 waiting` and the notification share.
     let listed = |p: &x100_core::fold::ProjectState| {
         p.waiting()
             .into_iter()
@@ -842,7 +786,6 @@ async fn a_change_proposed_in_a_turn_running_when_the_pause_lands_is_held_until_
     );
     assert_eq!(x100_client::waiting::label(&item), "Held action");
 
-    // Resumed, it stays held for the builder.
     client
         .request(x100_proto::ResumeProject { project })
         .await

@@ -1,14 +1,5 @@
-//! How an agent looks: the outline of its face and the colour it is drawn in. Both are closed
-//! sets, so a look the app cannot draw cannot be recorded.
-//!
-//! The CEO starts as a circle with no colour. An agent another creates gets its creator's colour
-//! and an outline chosen at random from the others, preferring one its siblings do not have. The
-//! choice is made once, by the daemon, and recorded in the event that adds the agent, so folding
-//! the log never rolls anything. The builder may change any agent's look later.
-
 use serde::{Deserialize, Serialize};
 
-/// The outline of an agent's face. Each still reads as itself at row size with two eyes inside.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
 )]
@@ -38,7 +29,6 @@ impl Outline {
     ];
 }
 
-/// A colour an agent's face may be drawn in. Without one it is drawn in the text colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Hue {
@@ -65,7 +55,6 @@ impl Hue {
     ];
 }
 
-/// An agent's look. The default is the CEO's: a circle with no colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Appearance {
     pub outline: Outline,
@@ -73,9 +62,6 @@ pub struct Appearance {
 }
 
 impl Appearance {
-    /// The look of an agent `creator` makes, whose other agents have `siblings`' outlines: the
-    /// creator's colour, and an outline other than the creator's, one no sibling has while any is
-    /// left. `roll` is any random number; the same roll gives the same look.
     pub fn child(creator: Appearance, siblings: &[Outline], roll: u64) -> Appearance {
         let others: Vec<Outline> = Outline::ALL
             .into_iter()
@@ -116,14 +102,12 @@ mod tests {
     fn siblings_get_outlines_none_of_them_has_while_any_is_left() {
         let ceo = Appearance::default();
         let mut taken = Vec::new();
-        // Seven outlines other than the CEO's circle, so seven children differ from each other.
         for roll in [3, 3, 3, 3, 3, 3, 3] {
             let child = Appearance::child(ceo, &taken, roll);
             assert!(!taken.contains(&child.outline), "{taken:?} {child:?}");
             assert_eq!(child.hue, None);
             taken.push(child.outline);
         }
-        // An eighth must repeat one, and still not take the creator's.
         let eighth = Appearance::child(ceo, &taken, 3);
         assert_ne!(eighth.outline, Outline::Circle);
     }

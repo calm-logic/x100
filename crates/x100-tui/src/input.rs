@@ -1,11 +1,8 @@
-//! A line editor for the message box and the prompts.
-
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 #[derive(Debug, Clone, Default)]
 pub struct Input {
     text: String,
-    /// In characters, not bytes.
     cursor: usize,
 }
 
@@ -22,7 +19,6 @@ impl Input {
         self.cursor
     }
 
-    /// Hands back the text and starts again empty.
     pub fn take(&mut self) -> String {
         self.cursor = 0;
         std::mem::take(&mut self.text)
@@ -45,7 +41,6 @@ impl Input {
         self.cursor += 1;
     }
 
-    /// Replaces the `chars` characters before the cursor with `with`.
     pub fn replace_before_cursor(&mut self, chars: usize, with: &str) {
         let from = self.cursor.saturating_sub(chars);
         let (a, b) = (self.byte(from), self.byte(self.cursor));
@@ -53,7 +48,6 @@ impl Input {
         self.cursor = from + with.chars().count();
     }
 
-    /// Makes sure a `"` follows the cursor, and moves past it when `past`.
     pub fn close_quote(&mut self, past: bool) {
         let at = self.byte(self.cursor);
         if !self.text[at..].starts_with('"') {
@@ -64,7 +58,6 @@ impl Input {
         }
     }
 
-    /// The text before the cursor.
     pub fn before_cursor(&self) -> &str {
         &self.text[..self.byte(self.cursor)]
     }
@@ -75,7 +68,6 @@ impl Input {
         }
     }
 
-    /// Handles an editing key; false for a key that is not one.
     pub fn key(&mut self, key: KeyEvent) -> bool {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {

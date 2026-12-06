@@ -1,7 +1,3 @@
-//! Files attached to messages: choosing them, uploading them through the
-//! protocol, and how each is previewed. An image shows as itself; anything else as its name,
-//! kind and size.
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -12,13 +8,11 @@ use x100_core::id::ProjectId;
 
 use crate::{theme, words};
 
-/// A file read from disk and recorded by the daemon, with its bytes for a preview.
 pub struct Uploaded {
     pub file: FileRef,
     pub bytes: Vec<u8>,
 }
 
-/// Reads `path` and uploads it to the project.
 pub async fn upload(
     client: Client,
     project: ProjectId,
@@ -38,7 +32,6 @@ pub async fn upload(
     Ok(Uploaded { file, bytes })
 }
 
-/// A file's preview. `image` is its picture once there is one.
 pub fn preview(file: &FileRef, image: Option<Arc<Image>>) -> AnyElement {
     let frame = div()
         .flex_none()

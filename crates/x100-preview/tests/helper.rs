@@ -1,7 +1,3 @@
-//! The helper's lifetime and conversation, with a shell script standing in for the WebKitGTK
-//! helper: it is told its parent window, hears each command as a line, its events reach the app,
-//! and dropping the handle stops it, even one that ignores its closed input.
-
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -13,9 +9,6 @@ mod program;
 
 const WAIT: Duration = Duration::from_secs(10);
 
-/// A helper that logs its arguments and every line it hears to `log`, answers a load with a page
-/// event, and logs "eof" when its input closes. With `stubborn` it then carries on regardless, as
-/// the same process, so its output stays open until it is killed.
 fn fake(dir: &Path, stubborn: bool) -> (PathBuf, PathBuf) {
     let log = dir.join("heard.log");
     let script = dir.join("helper.sh");

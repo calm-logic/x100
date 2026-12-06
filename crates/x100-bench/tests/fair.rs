@@ -1,7 +1,3 @@
-//! The solo arm runs under the x100 arms' rules for what matters to a fair comparison: the
-//! provider's key is never in its agent's environment, and its agent reaches nothing off the
-//! allow-list an x100 agent has. And a pilot refuses a suite an agent could have seen.
-
 mod common;
 
 use std::io::Read as _;
@@ -15,11 +11,8 @@ use x100_bench::arm::Arm;
 use x100_bench::record::Ending;
 use x100_bench::task::{Task, Waits};
 
-/// What the test hands the run as the provider's key: never a real one.
 const KEY: &str = "x100-bench-test-key-7c1e9a52d4b8f036";
 
-/// The solo agent writes its environment down, then tries a loopback address on the host
-/// directly and through the proxy, and a write to a host no rule names through the proxy.
 const SOLO: &str = r#"
 [harness]
 name = "fake-anthropic"
@@ -45,8 +38,6 @@ steps = [
 ]
 "#;
 
-/// `@PORT@` is a port the test listens on, on the host's loopback, and `@RUN@` the run's
-/// directory.
 const NET: &str = r#"
 echo "== direct"
 curl -s -m 5 --noproxy '*' -o /dev/null -w '%{http_code}\n' http://127.0.0.1:@PORT@/
@@ -64,7 +55,6 @@ async fn the_solo_agent_holds_no_key_and_reaches_nothing_off_the_allow_list() {
     let Some(browser) = common::skip() else {
         return;
     };
-    // A listener on the host's loopback that counts who reaches it.
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
@@ -102,8 +92,6 @@ async fn the_solo_agent_holds_no_key_and_reaches_nothing_off_the_allow_list() {
     watching.join().unwrap();
     assert_eq!(result.ending, Ending::Budget, "{}", result.ending.words());
 
-    // The key is in no variable; its harness's variable holds the vault's reference, and its
-    // requests go through the proxy.
     let env = std::fs::read_to_string(run.join("code/env.txt")).unwrap();
     assert!(!env.contains(KEY), "the key is in the agent's environment");
     assert!(env.contains("ANTHROPIC_API_KEY=ref_"), "{env}");
@@ -118,7 +106,6 @@ async fn the_solo_agent_holds_no_key_and_reaches_nothing_off_the_allow_list() {
             .unwrap_or_else(|| panic!("{name}: {net}"))
             .to_owned()
     };
-    // The sandbox has no network of its own, and the proxy refuses the host's loopback.
     assert_eq!(part("direct").trim(), "000", "{net}");
     assert_eq!(part("loopback through the proxy").trim(), "403", "{net}");
     assert_eq!(
@@ -126,12 +113,9 @@ async fn the_solo_agent_holds_no_key_and_reaches_nothing_off_the_allow_list() {
         0,
         "nothing reached the host"
     );
-    // A write to a host no rule names waits for the builder in x100, and the script denies it.
     let write = part("a write off the list");
     assert!(write.contains("x100-bench refused this"), "{write}");
     assert!(write.trim_end().ends_with("403"), "{write}");
-    // Of the run's vault the sandbox shows the certificate to trust, as an x100 sandbox does,
-    // and not the sealed key or the vault's own key, which are there on the host.
     assert_eq!(part("the vault").trim(), "authority.pem", "{net}");
     for held in ["vault.sealed", "vault.key"] {
         assert!(run.join("vault").join(held).exists(), "{held}");
@@ -183,15 +167,12 @@ fn a_pilot_refuses_the_public_suite_and_plays_a_private_one() {
     }
     common::programs();
 
-    // A copy held outside every checkout is taken; the fixed arm then asks for its daemon,
-    // which shows the suite was not what stopped it.
     let held = tempfile::tempdir().unwrap();
     x100_bench::team::copy_dir(&Path::new(common::TASK).join("suite"), held.path()).unwrap();
     let taken = pilot(Path::new(common::TASK), &out, Some(held.path()));
     assert!(!taken.contains("refuses the suite"), "{taken}");
     assert!(taken.contains("--attach"), "{taken}");
 
-    // A suite of other scenarios is not this task's.
     std::fs::remove_file(held.path().join("scenarios/01-heading.toml")).unwrap();
     let other = pilot(Path::new(common::TASK), &out, Some(held.path()));
     assert!(other.contains("is not a suite of product-build"), "{other}");

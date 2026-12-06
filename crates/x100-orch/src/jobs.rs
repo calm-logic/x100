@@ -1,8 +1,3 @@
-//! What a job that fired does in a project. The job clock has already written the firing; this is
-//! the reaction, appended after it: the waits it ends, the note it delivers, the fresh task it
-//! delegates, the tasks given up when a wait for a driver runs out. Ending a warm period stops a
-//! process, so the turn loop does that part.
-
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::TaskId;
@@ -42,8 +37,6 @@ pub(crate) fn fired(
                 out.push(deliver(clock, *agent, what));
             }
         }
-        // As if the agent that scheduled it delegated a fresh task, so only while the assignee
-        // is still one of its agents.
         ProjectJob::Delegate {
             scheduled_by,
             to,
@@ -78,7 +71,6 @@ pub(crate) fn fired(
                     handed_from: None,
                     fresh: false,
                 };
-                // Pending, as any assignment: the scheduler starts the worker on it.
                 out.push((
                     Actor::Agent(*scheduled_by),
                     ProjectEvent::TaskOpened {
@@ -102,8 +94,6 @@ pub(crate) fn fired(
             let reflection = crate::reflect::scheduled(state, clock, &out);
             out.extend(reflection);
         }
-        // A wait's own deadline is closed by `settle`, like any other event that ends a wait. The
-        // turn loop lets a held agent go, which records nothing, and starts an after-merge run.
         ProjectJob::Routine(
             ProjectRoutine::WaitDeadline { .. }
             | ProjectRoutine::AfterMerge

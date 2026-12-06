@@ -1,7 +1,3 @@
-//! The pages of the Team tab against a real daemon on the Fernleaf script: the chief's page is a
-//! headerless table of the organisation, a worker's page is its header over its own thread with a
-//! link to its current task, and chat, task, spec and agent threads are drawn by one set of parts.
-
 mod common;
 
 use common::*;
@@ -24,7 +20,6 @@ struct Open {
     vcx: VisualTestContext,
 }
 
-/// The window on a project whose script has run to its end.
 fn settled() -> Open {
     let mut run = Run::start();
     let client = run.client();
@@ -81,7 +76,6 @@ fn leak(s: String) -> &'static str {
     Box::leak(s.into_boxed_str())
 }
 
-/// How far in the label of `role` is drawn, from the chief's.
 fn indent(o: &mut Open, selector: String, base: gpui::Pixels) -> f32 {
     let b = bounds(&mut o.vcx, leak(selector.clone())).unwrap_or_else(|| panic!("{selector}"));
     f32::from(b.left() - base)
@@ -96,7 +90,6 @@ fn the_chiefs_page_is_a_headerless_table_by_hierarchy_with_one_grey_idle_row() {
     assert!(rows.len() >= 2 && rows[0].depth == 0, "{} rows", rows.len());
     assert!(rows.iter().any(|r| r.depth >= 1));
 
-    // Headerless: no head, name or breadcrumb of an agent above the rows.
     for none in ["crumb-0", "drill-name", "thread-list-agent", "thread-input"] {
         assert!(bounds(&mut o.vcx, none).is_none(), "{none} above the table");
     }
@@ -120,10 +113,8 @@ fn the_chiefs_page_is_a_headerless_table_by_hierarchy_with_one_grey_idle_row() {
             row.depth
         );
     }
-    // One idle agent is listed, the most recently used, and it is the grey one.
     assert_eq!(rows.iter().filter(|r| r.idle).count(), 1);
 
-    // The ellipsis lists the rest of the idle agents, each by its depth.
     click(&mut o.vcx, "idle-agents");
     let (all, _) = x100_client::team_view::hierarchy(&p, true);
     assert!(all.iter().filter(|r| r.idle).count() >= 2);
@@ -136,14 +127,12 @@ fn the_chiefs_page_is_a_headerless_table_by_hierarchy_with_one_grey_idle_row() {
         );
     }
 
-    // A row opens that agent's page.
     let worker = all.iter().rev().find(|r| r.depth >= 2).expect("a worker");
     click(&mut o.vcx, leak(format!("agent-{}", role(worker.agent))));
     let team = o.team();
     assert_eq!(o.vcx.read(|cx| team.read(cx).focus()), Some(worker.agent));
 }
 
-/// The agent that holds a task while the script is over: Product, with the PRD.
 fn product(o: &Open) -> (AgentId, x100_core::id::TaskId) {
     let p = o.state();
     let id = p
@@ -169,8 +158,6 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     o.open_agent(agent);
     let team = o.team();
 
-    // The header row, the link to the current task, the thread over the whole height, then the
-    // composer, in that order; no table of agents.
     let head = bounds(&mut o.vcx, "head").expect("the header row");
     let link = bounds(&mut o.vcx, "current-task").expect("the link to the task");
     let list = bounds(&mut o.vcx, "thread-list-agent").expect("the thread");
@@ -189,7 +176,6 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     );
     assert!(list.size.height > gpui::px(250.), "{list:?}");
     assert!(bounds(&mut o.vcx, "team-table").is_none());
-    // Scrolling the thread leaves the link where it is.
     let at = list.center();
     o.vcx.simulate_event(gpui::ScrollEvent {
         position: at,
@@ -198,7 +184,6 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     });
     pump(&mut o.vcx);
     assert_eq!(bounds(&mut o.vcx, "current-task"), Some(link));
-    // An agent without a task has no link.
     let idle = o.state().agents().find(|a| a.role == "Backend").unwrap().id;
     assert!(o.state().current_task(idle).is_none());
     team.update(&mut o.vcx, |t, cx| t.open(Some(idle), cx));
@@ -208,8 +193,6 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     team.update(&mut o.vcx, |t, cx| t.open(Some(agent), cx));
     pump(&mut o.vcx);
 
-    // Sent to the agent: the daemon takes it as a message from the builder to that agent, the
-    // thread shows it and the box empties.
     type_and_send(&mut o, "Check the new copy.");
     let want = "Check the new copy.";
     let (client, project) = (o.client.clone(), o.project);
@@ -229,7 +212,6 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     });
     assert_eq!(o.vcx.read(|cx| team.read(cx).draft(cx)), "");
 
-    // Sent to the task: a comment on its thread, and no message to the agent.
     click(&mut o.vcx, "message-target");
     type_and_send(&mut o, "Is the audience named?");
     let main = o.main();
@@ -266,7 +248,6 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
 fn chat_task_spec_and_agent_threads_are_drawn_by_one_list_of_message_blocks() {
     let mut o = settled();
     let (agent, task) = product(&o);
-    // Each thread has something said in it.
     let prd = x100_core::spec::SpecKind::Prd;
     let spec = x100_app::specs::SpecModel::read(&o.state(), prd)
         .and_then(|m| m.items.into_iter().next())
@@ -279,7 +260,6 @@ fn chat_task_spec_and_agent_threads_are_drawn_by_one_list_of_message_blocks() {
             .expect("the comment");
     }
 
-    // The chief's chat, beside whatever else is open.
     assert!(bounds(&mut o.vcx, "thread-list-chat").is_some(), "chat");
     assert!(bounds(&mut o.vcx, "thread-message").is_some());
     o.open_agent(agent);
@@ -316,7 +296,6 @@ fn a_message_aimed_at_a_task_the_agent_left_is_steering_not_lost() {
         .expect("another task");
     o.open_agent(agent);
     let team = o.team();
-    // The box was pointed at a task, and the agent has since moved to another.
     team.update(&mut o.vcx, |t, cx| t.aim_at_task(Some(other), cx));
     type_and_send(&mut o, "Is the audience named?");
     let (client, project) = (o.client.clone(), o.project);
@@ -365,7 +344,6 @@ fn a_link_to_a_run_of_the_chief_opens_the_chiefs_thread_and_a_way_back_to_the_ta
         bounds(vcx, "thread-list-agent").is_some()
     });
     assert!(bounds(&mut o.vcx, "team-table").is_none());
-    // The table is one click away.
     click(&mut o.vcx, "crumb-0");
     pump_until(&mut o.vcx, "the table is back", |vcx| {
         bounds(vcx, "team-table").is_some()

@@ -1,5 +1,3 @@
-//! Search a projection scoped to the authenticated run before SQLite sees any words.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, params};
@@ -37,8 +35,6 @@ impl Reader {
             } => {
                 current == Some(task)
                     || state.task(task).is_some_and(|t| {
-                        // The shared record of finished work that landed is open to every run.
-                        // Only the record: a run's own transcript is never read for it below.
                         (t.merged.is_some() && TaskStatus::of(state, t) == TaskStatus::Done)
                             || t.task.raised_by == Party::Agent(agent)
                             || t.state.assignment().is_some_and(|a| {
@@ -121,7 +117,6 @@ fn visible(q: &Query, p: &Passage, state: &ProjectState, reader: Reader) -> bool
             .is_none_or(|a| a.thread == r.thread && a.thread_kind == r.thread_kind)
 }
 
-/// A delegation exposes the shared task record. Reading the worker's private driver requires a separate grant.
 fn delegated_task(
     state: &ProjectState,
     reader: Reader,
@@ -354,8 +349,6 @@ impl ProjectStore {
                 }
                 for (pos, entry) in entries {
                     cursor = Some(pos);
-                    // A run reads its own agent's earlier drivers on the same task, such as the one
-                    // a handoff or a crash replaced, and nothing of any other agent's.
                     if matches!(reader, Reader::Run { task, .. } if entry.task != task) {
                         continue;
                     }
@@ -531,7 +524,6 @@ impl ProjectStore {
                 .collect::<Vec<_>>()
                 .join(" AND ");
             if self.indexed.load(std::sync::atomic::Ordering::Acquire) {
-                // Rank only the authorized corpus. Global document frequencies would leak private text.
                 let location = |p: &Passage| {
                     let source = if p.reference.run.is_some() {
                         p.reference.agent.map(|a| a.to_string()).unwrap_or_default()
@@ -542,7 +534,6 @@ impl ProjectStore {
                 };
                 let authorized = rows.iter().map(location).collect();
                 let matches = self.log.matching_passages(&expression, &authorized)?;
-                // A child summary also quotes the linked task or later lifecycle entries.
                 rows.retain(|p| p.kind == BlockKind::Subagent || matches.contains(&location(p)));
             }
             let mut db = Connection::open_in_memory()?;

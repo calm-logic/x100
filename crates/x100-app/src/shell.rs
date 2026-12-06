@@ -1,8 +1,3 @@
-//! The window's root: the projects sidebar, the chat with the selected project's CEO, and the
-//! main panel. Before a project's first message the main panel is hidden and the chat fills the
-//! rest of the window. With no project selected, a new one is being started: the CEO and the box
-//! for its first message.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -25,13 +20,11 @@ use crate::sidebar::Sidebar;
 use crate::tabs::MainPanel;
 use crate::theme;
 
-/// A project's views, made the first time it is selected and kept while the window is open.
 pub struct ProjectViews {
     pub chat: Entity<ChatView>,
     pub main: Entity<MainPanel>,
 }
 
-/// A project's tab, an agent and a merge to review, to show once its views are drawn.
 #[derive(Debug, Clone, Copy)]
 struct Pending {
     project: ProjectId,
@@ -40,7 +33,6 @@ struct Pending {
     review: Option<x100_core::id::TaskId>,
 }
 
-/// Narrowest width the sidebar, chat panel and main panel can be dragged to, in pixels.
 const MIN_SIDEBAR_WIDTH: f32 = 120.;
 const MAX_SIDEBAR_WIDTH: f32 = 360.;
 const MIN_CHAT_WIDTH: f32 = 220.;
@@ -50,23 +42,15 @@ pub struct Shell {
     session: Entity<Session>,
     sidebar: Entity<Sidebar>,
     projects: HashMap<ProjectId, ProjectViews>,
-    /// The start of a new project, made the first time it is shown.
     start: Option<Entity<StartView>>,
-    /// What needs the builder, made the first time it is opened.
     needs: Option<Entity<NeedsView>>,
-    /// The daemon's own settings, made the first time they are opened.
     settings: Option<Entity<DaemonSettingsView>>,
-    /// What to show once the project's views are drawn.
     pending: Option<Pending>,
-    /// Whether the selected project had its first message when last drawn.
     started: bool,
-    /// The project whose main panel was last drawn.
     drawn: Option<ProjectId>,
-    /// Width of the left projects sidebar, in pixels.
     sidebar_width: f32,
     resizing_sidebar: Rc<Cell<bool>>,
     shell_bounds: Rc<RefCell<Bounds<Pixels>>>,
-    /// Fraction of the area beside the sidebar given to the chat panel.
     chat_share: f32,
     resizing_chat: Rc<Cell<bool>>,
     body_bounds: Rc<RefCell<Bounds<Pixels>>>,
@@ -87,7 +71,6 @@ impl Shell {
                 if changes.parts.contains(&ProjectPart::Chat)
                     && Some(*project) == this.session.read(cx).selected() =>
             {
-                // The first message opens the main panel, and a name changes the title.
                 if this.started != this.selected_started(cx) || this.title != this.title_of(cx) {
                     cx.notify();
                 }
@@ -125,7 +108,6 @@ impl Shell {
         }
     }
 
-    /// Current width of the left projects sidebar, in pixels.
     pub fn sidebar_width(&self) -> f32 {
         self.sidebar_width
     }
@@ -165,7 +147,6 @@ impl Shell {
         cx.notify();
     }
 
-    /// Fraction of the area beside the sidebar currently given to the chat panel.
     pub fn chat_share(&self) -> f32 {
         self.chat_share
     }
@@ -212,28 +193,22 @@ impl Shell {
         &self.sidebar
     }
 
-    /// The views of a project, once it has been selected.
     pub fn project(&self, project: ProjectId) -> Option<&ProjectViews> {
         self.projects.get(&project)
     }
 
-    /// The start of a new project, once it has been shown.
     pub fn start(&self) -> Option<&Entity<StartView>> {
         self.start.as_ref()
     }
 
-    /// What needs the builder, once it has been opened.
     pub fn needs(&self) -> Option<&Entity<NeedsView>> {
         self.needs.as_ref()
     }
 
-    /// The daemon's own settings, once they have been opened.
     pub fn daemon_settings(&self) -> Option<&Entity<DaemonSettingsView>> {
         self.settings.as_ref()
     }
 
-    /// Shows a project, on `tab` and with `agent` open where they are named. The project must be
-    /// selected already.
     pub fn show(
         &mut self,
         project: ProjectId,
@@ -250,7 +225,6 @@ impl Shell {
         cx.notify();
     }
 
-    /// Opens the project's Tasks tab on the review of `task`'s merge.
     pub fn review(
         &mut self,
         project: ProjectId,
@@ -266,7 +240,6 @@ impl Shell {
         cx.notify();
     }
 
-    /// The window's title as last set.
     pub fn title(&self) -> &str {
         &self.title
     }
@@ -279,7 +252,6 @@ impl Shell {
             .unwrap_or(false)
     }
 
-    /// The window title includes the selected project's name.
     fn title_of(&self, cx: &Context<Self>) -> String {
         let session = self.session.read(cx);
         match session.selected() {
@@ -294,7 +266,6 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // A notification is not sent for what the builder is looking at, which needs the focus.
         let active = window.is_window_active();
         self.session.update(cx, |s, _| s.set_active(active));
         let session = self.session.read(cx);
@@ -306,7 +277,6 @@ impl Render for Shell {
         let instead = self.says(cx);
         self.started = self.selected_started(cx);
         let title = self.title_of(cx);
-        // Told to the platform only when it changes: this runs on every frame.
         if title != self.title {
             window.set_window_title(&title);
             self.title = title;
@@ -349,7 +319,6 @@ impl Render for Shell {
             });
         }
 
-        // A main panel that stops being drawn is told, for the preview's page over it.
         let drawn = selected
             .filter(|_| self.started && aside.is_none() && !settings_open && !choosing_project);
         if drawn != self.drawn {
@@ -397,8 +366,6 @@ impl Render for Shell {
             Some((chat, _)) if !self.started => {
                 body.child(chat.cached(StyleRefinement::default().size_full()))
             }
-            // The main panel is not cached: its rows change often, and a dirty cached view
-            // redraws everything under it, row caches included.
             Some((chat, main)) => {
                 let share = self.chat_share;
                 body.child(
@@ -417,9 +384,6 @@ impl Render for Shell {
                         .h_full()
                         .child(main),
                 )
-                // Records the split container's bounds and tracks pointer drags across the whole
-                // window. Listeners stay attached while the split view is shown so fast drags that
-                // move before the next paint are never dropped.
                 .child(
                     canvas(
                         |_, _, _| (),
@@ -455,8 +419,6 @@ impl Render for Shell {
                     .absolute()
                     .inset_0(),
                 )
-                // Invisible 8px hit strip straddling the 1px hairline between chat and main so it
-                // is easy to grab without adding visual clutter.
                 .child(
                     div()
                         .id("chat-resize-handle")
@@ -578,8 +540,6 @@ impl Render for Shell {
                             .absolute()
                             .inset_0(),
                         )
-                        // Invisible 8px hit strip between the sidebar and the chat/body area so
-                        // resizing stays borderless at rest and highlights subtly on hover/drag.
                         .child(
                             div()
                                 .id("sidebar-resize-handle")
@@ -615,8 +575,6 @@ impl Render for Shell {
 }
 
 impl Shell {
-    /// What the main area says in place of the projects, while there are none to show yet: the
-    /// daemon has not answered, or the first connection failed.
     pub fn says(&self, cx: &gpui::App) -> Option<gpui::SharedString> {
         let session = self.session.read(cx);
         match session.link() {

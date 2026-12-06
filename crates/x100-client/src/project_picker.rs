@@ -1,5 +1,3 @@
-//! Navigation shared by the desktop and terminal project pickers.
-
 use x100_proto::{ProjectSource, RepositoryProvider};
 
 pub fn connected(list: &x100_proto::IntegrationList) -> (bool, bool) {

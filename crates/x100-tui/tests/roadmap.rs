@@ -1,9 +1,3 @@
-//! The Tasks tab as a living roadmap in the terminal, against a real daemon on the fake harness,
-//! at 80 columns: the scripted shop's work in progress and planned shows and its finished work
-//! does not until `f`; a branch folds with Space, ← and →; Enter opens a task's thread, and a
-//! comment left there with `c` reaches the task's owner, whose answer joins the thread. A tree
-//! five levels deep still fits.
-
 mod common;
 
 use common::*;
@@ -35,7 +29,6 @@ fn task(s: &ProjectState, title: &str) -> TaskId {
         .id
 }
 
-/// The scripted Fernleaf shop, settled, with Deploy stopped, on a terminal 80 columns wide.
 fn shop() -> Open {
     let run = Run::scripted(SCRIPT, &[]);
     run.long_waits();
@@ -115,7 +108,6 @@ impl Open {
     }
 }
 
-/// The titles on the screen, top to bottom, of `titles`.
 fn order<'a>(screen: &str, titles: &[&'a str]) -> Vec<&'a str> {
     let mut at: Vec<(usize, &str)> = titles
         .iter()
@@ -125,7 +117,6 @@ fn order<'a>(screen: &str, titles: &[&'a str]) -> Vec<&'a str> {
     at.into_iter().map(|(_, t)| t).collect()
 }
 
-/// Every task of the shop, in the tree's order.
 fn titles() -> Vec<&'static str> {
     vec![
         "Launch the Fernleaf shop",
@@ -305,8 +296,6 @@ fn standalone_file_comments_are_rejected_by_daemon() {
     );
 }
 
-/// Five levels under an epic at 80 columns: each level is set in two columns, the title is cut to
-/// what is left, and the status stays on the line.
 #[test]
 fn a_tree_five_levels_deep_reads_at_80_columns() {
     const DEEP_SCRIPT: &str = r##"

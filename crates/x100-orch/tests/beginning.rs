@@ -23,7 +23,6 @@ when = { input_contains = "hi there" }
 steps = [{ call = { message = { to = "builder", body = "Hello!", attachments = [], in_reply_to = "{{input:Message}}" } } }]
 "#;
 
-/// A file the builder uploaded, as the daemon's upload records it.
 fn upload(w: &World) -> FileId {
     let file = FileId::from_u128(77);
     let added = ProjectEvent::FileAdded(FileRef {

@@ -1,7 +1,3 @@
-//! The Tasks view in Chart form: how many tasks stood in each status over time, a stacked bar a
-//! bucket, with the range to show and a legend that reads the latest bar. The series is the
-//! daemon's `tasks.series`, under the view's own filter.
-
 use std::time::Duration;
 
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px, relative};

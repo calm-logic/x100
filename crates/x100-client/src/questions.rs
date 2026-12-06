@@ -1,4 +1,3 @@
-//! The decision cards every client reads, and the text the asking agent receives.
 use x100_core::fold::ProjectState;
 use x100_core::id::MessageId;
 use x100_core::message::Choice;
@@ -32,7 +31,6 @@ pub fn cards(p: &ProjectState) -> Vec<Card> {
 }
 
 impl Card {
-    /// Choices are numbered from one in all clients. No choice is implicitly submitted.
     pub fn answer(&self, choice: Option<usize>, text: &str) -> Result<String, String> {
         match choice {
             Some(n) => self
@@ -61,7 +59,6 @@ impl Card {
     }
 }
 
-/// The question and choices also stay readable in chat history after the card is answered.
 pub fn display(message: &x100_core::message::Message) -> String {
     match &message.question {
         Some(q) => Card {
@@ -124,8 +121,6 @@ mod tests {
     }
 }
 
-/// Resolve a particular reply entirely from one snapshot. An obsolete choice must never become
-/// an ordinary chat message. Plain questions can still be answered with an attachment alone.
 pub fn prepare(
     p: &ProjectState,
     reply: Option<MessageId>,
@@ -147,7 +142,6 @@ pub fn prepare(
     Ok((reply, text.to_owned()))
 }
 
-/// A terminal's number/text answer and its reply id are chosen from the same project snapshot.
 pub fn terminal_answer(
     p: &ProjectState,
     text: &str,

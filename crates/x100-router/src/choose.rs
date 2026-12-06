@@ -1,6 +1,3 @@
-//! Choose a compatible driver in task-list or tier order, then by price, keeping a warm driver
-//! at the same priority.
-
 use std::collections::BTreeSet;
 
 use x100_core::capacity::Account;
@@ -18,52 +15,33 @@ use crate::rules::{self, Ask, Candidate, RULES};
 use crate::upkeep::worn;
 use crate::world::{World, slot};
 
-/// A driver to start: the harness, model and effort, and where it runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
     pub harness: HarnessId,
     pub model: ModelName,
     pub effort: Effort,
     pub machine: MachineId,
-    /// What chose it: the router, the builder's pick, or an entry of the task's list.
     pub chosen: Chosen,
 }
 
-/// The agent's live driver, between turns, as the orchestrator knows it. A driver never outlives
-/// the daemon, so what the orchestrator holds in memory about it is complete.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Warm {
     pub driver: DriverId,
-    /// Every task it has had a turn on.
     pub carried: BTreeSet<TaskId>,
-    /// A task it carried was accepted since it last compacted.
     pub accepted: bool,
-    /// It compacted since its last turn.
     pub compacted: bool,
 }
 
-/// Whose turn is being decided.
 #[derive(Debug, Clone)]
 pub struct Need {
     pub agent: AgentId,
-    /// A parallel driver's task, if pinned to a task's items.
     pub task: Option<TaskId>,
     pub purpose: Purpose,
     pub warm: Option<Warm>,
-    /// Harnesses and models whose drivers already failed on the agent's current task. A new
-    /// driver avoids them while anything else is compatible, and falls back on them when nothing
-    /// is, so the limit of three failures is what ends the attempts.
     pub avoid: BTreeSet<HarnessModel>,
-    /// The agent's last driver ended mid-task, so its next turn carries on work in flight.
     pub in_flight: bool,
-    /// What the builder's chat pick holds this turn to ([`crate::pick_for`]). It comes before
-    /// the task's list and tier.
     pub pick: crate::Pick,
-    /// The decision model's effort for an automatic choice.
     pub advisory_effort: Option<Effort>,
-    /// The context window of a model whose driver was refused the agent's prompt as too long on
-    /// this task. A model with a larger window is preferred over every other order, so the same
-    /// prompt can fit; with none, the next driver is given a shorter prompt.
     pub wider_than: Option<u64>,
 }
 
@@ -81,41 +59,29 @@ impl Need {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
-    /// Give the turn to the agent's warm driver, compacting it first if it must.
     Reuse {
         driver: DriverId,
         compact: Option<Compact>,
     },
-    /// Start this driver, after ending the agent's warm one if there is one.
     Start {
         choice: Choice,
         ending: Option<Ending>,
     },
 }
 
-/// Why a warm driver compacts before its agent's next turn. The turn is decided again once it
-/// has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Compact {
-    /// A task it carried was accepted, and its context reached the daemon's
-    /// `compact_at_context`.
     Accepted,
-    /// Its context is past the daemon's `retire_at_context`.
     OverShare(OverShare),
 }
 
-/// A warm driver that must be retired before its agent's next driver starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ending {
     pub driver: DriverId,
     pub why: RetireReason,
-    /// Its context is past the daemon's `retire_at_context`, and compacting cannot bring it
-    /// under.
     pub over: Option<OverShare>,
 }
 
-/// Decides `need`'s next turn. `Err` lists, rule by rule, every reason that excluded a driver, so
-/// whoever is told can see what would help.
 pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>> {
     let project = world
         .project
@@ -159,8 +125,6 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
                 team.is_manager(need.agent),
             )
         });
-    // An agent held to a picked model keeps the decision model's advice on its effort when that
-    // model offers the level; otherwise rule 1 chooses among the levels it does offer.
     if list.is_empty() && ask.effort.is_none() {
         ask.effort = need
             .advisory_effort
@@ -177,7 +141,6 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         ask.effort = rules::picked_model_effort(world, model, range, needs);
     }
 
-    // The loop may still offer a warm driver that ended and already returned its room.
     let warm = need.warm.as_ref().and_then(|warm| {
         let rec = world.project.driver(warm.driver)?;
         rec.state.is_live().then_some((warm, rec))
@@ -216,7 +179,6 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
             why,
             over,
         });
-        // A replacement can take the room this driver gives back.
         ask.occupancy
             .free(&slot(world.daemon, d.harness, d.machine));
     }
@@ -247,9 +209,6 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     Ok(decision)
 }
 
-/// A picked model that no allowed harness offers leaves no candidate any rule could pass, which
-/// the rules give as nothing being allowed or no level in range. Named as the pick it is, the
-/// builder sees what to change.
 fn not_offered(world: &World, need: &Need, why: Vec<Incompatible>) -> Vec<Incompatible> {
     let Some(model) = &need.pick.model else {
         return why;
@@ -266,16 +225,6 @@ fn not_offered(world: &World, need: &Need, why: Vec<Incompatible>) -> Vec<Incomp
     vec![Incompatible::PickNotOffered(model.clone())]
 }
 
-/// Whether the warm driver may take the next turn: rules 1 to 5 (it holds its room, and the
-/// budget is the same for any driver), and, if the turn begins a task it has not carried, not
-/// worn out by the daemon's thresholds. `Ok(Some(_))` if it must compact first. Compaction
-/// waits for the next turn, so a driver never needed again is not paid to compact.
-///
-/// No turn starts on a driver whose context is past the daemon's `retire_at_context`, whoever
-/// its agent is and whether or not it is mid-task. It compacts, and once it has, the turn is
-/// decided again; one whose harness cannot compact, or still past the share after compacting,
-/// is retired for a new driver. Below the share, one whose task was accepted compacts once its
-/// context reaches `compact_at_context`, and is retired if its harness cannot.
 fn keep(
     ask: &Ask,
     c: &Candidate,
@@ -327,9 +276,6 @@ fn keep(
     }
 }
 
-/// Whether a warm driver whose task was accepted has reached the daemon's `compact_at_context`
-/// threshold. Below it, keeping the raw history preserves the provider's prompt cache; a threshold
-/// of 0 compacts after every accepted task.
 fn should_compact(world: &World, rec: &x100_core::fold::DriverRecord) -> bool {
     let share = world.daemon.settings().compact_at_context.value();
     if share == 0 {
@@ -341,9 +287,6 @@ fn should_compact(world: &World, rec: &x100_core::fold::DriverRecord) -> bool {
     })
 }
 
-/// Rules 2 to 5 for a driver that is already running: one the builder turned off, one whose
-/// harness is blocked, one whose harness and model are cooling off, or one whose account is past
-/// where this work stops, takes no more turns.
 pub(crate) fn unfit(ask: &Ask, c: &Candidate) -> Result<(), RetireReason> {
     rules::allowed(ask, c).map_err(|_| RetireReason::Unfit(Unfit::Disallowed))?;
     rules::blocked(ask, c).map_err(|_| RetireReason::Unfit(Unfit::HarnessBlocked))?;
@@ -368,8 +311,6 @@ fn allocate(
     if let Some(warm) = warm
         && rules::effort(&ask, &warm.candidate).is_ok()
     {
-        // An otherwise usable warm driver has its room. When a budget or round stops it,
-        // the room or login caps on cold candidates cannot be what the agent is waiting for.
         ask.budget().map_err(|why| vec![why])?;
         if list.is_empty()
             && target.is_none()
@@ -435,7 +376,6 @@ fn options<'a>(
             warm: None,
         }))
         .collect();
-    // An entry can match more than one harness. A warm match already holds its room.
     options.sort_by(|a, b| {
         let narrow = |c: &Candidate| {
             ask.wider_than
@@ -451,7 +391,6 @@ fn options<'a>(
     (options, no_level)
 }
 
-/// The first option that every rule passes, or every reason none does.
 fn first_compatible(
     ask: &Ask,
     options: &[OptionToRun],

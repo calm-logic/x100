@@ -1,7 +1,3 @@
-//! Every script that starts the real app for a capture keeps its notifications off the desktop it
-//! inherits: it sources `screenshots/lib.sh` before it starts `x100-app`, and that turns the app's
-//! desktop notifications off, unless the script makes a session bus of its own.
-
 use std::path::Path;
 
 use x100_app::session::{NOTIFICATIONS_ENV, notifications_allowed};
@@ -23,7 +19,6 @@ fn scripts() -> Vec<(String, String)> {
     out
 }
 
-/// The line that starts the app: a command, not a comment or a check that the file is there.
 fn starts_app(line: &str) -> bool {
     let line = line.trim_start();
     !line.starts_with('#') && line.contains(r#"/x100-app" --"#)

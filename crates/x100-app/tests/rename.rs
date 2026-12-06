@@ -1,7 +1,3 @@
-//! The Settings tab's view of what the project is: its name, intent and code directory, which the
-//! CEO set when it set the project up, read-only but for the name, which the builder may change;
-//! and at its foot, which x100 it is: the version and the build.
-
 mod common;
 
 use common::*;
@@ -48,7 +44,6 @@ fn settings_show_the_project_and_the_builder_renames_it() {
     let code = run.daemon.projects_root().join("fernleaf");
     assert_eq!(shown.name.as_deref(), Some("Fernleaf"));
     assert_eq!(shown.code_dir, Some(code.display().to_string()));
-    // The foot of the page, under everything else, names the version and the build.
     assert_eq!(
         vcx.read(|cx| settings.read(cx).version_tag().to_string()),
         format!("x100 {VERSION} \u{b7} build {BUILD}")
@@ -64,7 +59,6 @@ fn settings_show_the_project_and_the_builder_renames_it() {
     );
     click(&mut vcx, "name-field");
     vcx.simulate_input(" Shop");
-    // Blurring the field saves immediately without a Set button.
     click(&mut vcx, "tab-Settings");
     pump_until(&mut vcx, "the new name is everywhere", |vcx| {
         let name = vcx.read(|cx| settings.read(cx).shown().and_then(|m| m.name.clone()));
@@ -75,7 +69,6 @@ fn settings_show_the_project_and_the_builder_renames_it() {
         vcx.read(|cx| settings.read(cx).outcome(Control::Name).cloned()),
         None
     );
-    // Renaming moves nothing.
     let p = client.project(project).unwrap();
     assert_eq!(
         p.project().unwrap().code_dir.as_deref(),

@@ -1,7 +1,3 @@
-//! A builder's message the chief leaves unanswered, through the daemon as a child process: the
-//! chief is reminded until the limit of turns without progress, then the chat tells the builder.
-//! Its log is saved as a replay fixture, for the reminder it holds.
-
 mod common;
 
 use common::*;
@@ -25,7 +21,6 @@ async fn a_message_the_chief_leaves_unanswered_brings_a_reminder_then_a_notice_i
         })
         .await
         .unwrap();
-    // The script's chief sets a preview for this and says nothing to the builder.
     client
         .request(SendChat {
             project,

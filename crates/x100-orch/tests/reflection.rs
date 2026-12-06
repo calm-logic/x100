@@ -1,17 +1,3 @@
-//! R2: reflection without a button. In-process, on the fake harness and the fake clock, with a real
-//! store and real git.
-//!
-//! A score that stalls for two rounds starts a reflection by itself, carrying the signals since the
-//! last one; a round with nothing new starts none. The builder's task accepted starts one, and the
-//! builder's next request is taken up and answered while the reflection is still open; a question
-//! answered in a line opens no task and starts none, and a message the chief leaves unanswered
-//! while it holds only a reflection brings a reminder. A trigger the builder turns off starts
-//! nothing, and the schedule fires on the fake clock.
-//!
-//! With R8's controls: a paused project starts no reflection, and its schedule reflects once after
-//! the resume; a stopped reflection ends its driver, holds the next, and carries on when started
-//! again; a chief holding only a reflection is on no task for what needs the builder.
-
 mod common;
 
 use std::path::PathBuf;
@@ -40,9 +26,6 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 "#;
 
-/// The chief reports each round's task at once, so each round's score is the eval's constant. Its
-/// reflection, which comes with the next round's task, is reported in the same turn; at round 4 it
-/// stops the climb by reporting that round failed, which merges nothing.
 const ROUNDS: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: Round 4" }
@@ -70,8 +53,6 @@ steps = [
 ]
 "#;
 
-/// The builder's task goes to a Tech lead, whose report the chief accepts first time. The chief's
-/// reflection is either reported at once or held open, waiting on a job far ahead, by `REFLECT`.
 const WORK: &str = r#"
 [[turn]]
 when = { input_contains = "Build the shop." }
@@ -141,7 +122,6 @@ fn triggers(s: &ProjectState) -> Vec<Trigger> {
         .collect()
 }
 
-/// What the chief wrote down of its turns' input, from the transcript.
 fn given(w: &World) -> String {
     w.store
         .transcripts
@@ -193,8 +173,6 @@ async fn a_score_stalled_for_two_rounds_starts_a_reflection_with_the_signals_sin
     })
     .await;
     let s = w.state();
-    // Round 1 rose and was reflected on; round 2 made no signal, so nothing new started one;
-    // round 3 stalled.
     assert_eq!(
         triggers(&s),
         [
@@ -223,8 +201,6 @@ async fn a_score_stalled_for_two_rounds_starts_a_reflection_with_the_signals_sin
     let said = given(&w);
     assert!(said.contains(&format!("#{stall} score stalled")), "{said}");
     assert!(said.contains("SIGNALS SINCE THE LAST REFLECTION"), "{said}");
-    // Each reflection ended by its report with nothing merged, and ended no round: the next
-    // round was already open.
     for r in s.reflections() {
         let t = s.task(r.reflection.task).unwrap();
         assert!(matches!(t.state, TaskState::Done(..)), "{:?}", t.state);
@@ -267,16 +243,12 @@ async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_
     );
     let accepted = seq_of(&w, SignalKind::AcceptedFirstTime);
     assert!(given(&w).contains(&format!("#{accepted} accepted first time")));
-    // A new driver for the chief starts from a start pack, which carries the open reflection.
     let replaced = w
         .orch
         .replace_driver(w.project, w.ceo)
         .await
         .expect("the chief's driver is replaced");
 
-    // The builder writes while the reflection is open, and the chief takes it up as the builder's
-    // work, which `send` stands in for, since a message opens no task. It reaches the chief,
-    // whose next turn answers it.
     let footer = w.send("Now add a footer.").await;
     let s = w.state();
     assert_eq!(builder_task(&s), Some(footer), "the builder's work");
@@ -334,7 +306,6 @@ async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_
     w.finish().await;
 }
 
-/// The builder's task the chief holds now, a reflection aside.
 fn builder_task(s: &ProjectState) -> Option<x100_core::id::TaskId> {
     s.tasks()
         .filter(|t| {
@@ -345,7 +316,6 @@ fn builder_task(s: &ProjectState) -> Option<x100_core::id::TaskId> {
         .last()
 }
 
-/// The chief answers a question in a line, and leaves another without an answer.
 const CHAT: &str = r#"
 [[turn]]
 when = { input_contains = "What is it called?" }
@@ -362,7 +332,6 @@ steps = [
 ]
 "#;
 
-/// The builder's message as the chat holds it.
 fn messages(s: &ProjectState) -> Vec<x100_core::id::MessageId> {
     s.chat()
         .iter()
@@ -525,7 +494,6 @@ async fn the_schedule_fires_on_the_clock_and_finds_nothing_new_the_second_time()
     w.finish().await;
 }
 
-/// When the scheduled reflection is next due.
 fn reflect_job(s: &ProjectState) -> Option<x100_core::time::Timestamp> {
     s.jobs()
         .filter(|j| j.job.does == ProjectJob::Routine(ProjectRoutine::Reflect))
@@ -535,9 +503,6 @@ fn reflect_job(s: &ProjectState) -> Option<x100_core::time::Timestamp> {
         })
 }
 
-/// The chief reports each round's task at once. A reflection that comes with a round's task is
-/// reported in the same turn, which costs half as much again as a round's alone, so the
-/// reflections' share of the spend shows.
 const CLIMB: &str = r#"
 [[turn]]
 when = { input_contains = "Reflection: " }
@@ -558,14 +523,11 @@ steps = [
 ]
 "#;
 
-/// What the objective's command prints each round: the same, or one score until a round and
-/// another from it on.
 enum Scores {
     Flat(u32),
     ChangesAt { round: u32, before: u32, after: u32 },
 }
 
-/// Climbs until round `upto` is scored, on `scores` read in `direction`, and returns the world.
 async fn climb(
     reflection: ReflectionSettings,
     scores: Scores,
@@ -573,8 +535,6 @@ async fn climb(
     upto: u32,
 ) -> World {
     let w = World::new(setup(script(&[HARNESS, CLIMB]), reflection)).await;
-    // The chief changes no files, so the command counts its own runs, one a round, in the test's
-    // directory, which it reaches since these tests run uncontained.
     let runs = w.dir.path().join("evals");
     let command = match scores {
         Scores::Flat(n) => format!("echo {n}"),
@@ -608,7 +568,6 @@ async fn climb(
     w
 }
 
-/// The scores of the rounds up to `upto`, as the evals gave them.
 fn scores(s: &ProjectState, upto: u32) -> Vec<f64> {
     (1..=upto)
         .map(|n| {
@@ -618,8 +577,6 @@ fn scores(s: &ProjectState, upto: u32) -> Vec<f64> {
         .collect()
 }
 
-/// The reflections a round's score started, up to round `upto`, which are all decided once its
-/// score is in, since each starts in its score's own append; and any started by anything else.
 fn started_up_to(s: &ProjectState, upto: u32) -> Vec<Trigger> {
     triggers(s)
         .into_iter()
@@ -651,14 +608,10 @@ async fn a_flat_score_is_reflected_on_every_second_round_from_the_stall_not_ever
     let w = climb(WORK_TRIGGERS, Scores::Flat(5), Direction::Higher, 10).await;
     let s = w.state();
     assert_eq!(scores(&s, 10), [5.0; 10]);
-    // Round 1 rose. Round 3 is the first stall, and each stall after a reflection was told of it
-    // needs two more flat rounds; a round with nothing else new starts none, though its end is a
-    // trigger too.
     assert_eq!(
         started_up_to(&s, 10),
         [round_end(1), stalled(3), stalled(5), stalled(7), stalled(9)]
     );
-    // The signal still says every flat round, and how long the score has been flat.
     let stalls: Vec<(u32, u32, bool)> = s
         .signals()
         .iter()
@@ -681,7 +634,6 @@ async fn a_flat_score_is_reflected_on_every_second_round_from_the_stall_not_ever
             (10, 9, true)
         ]
     );
-    // The reflection at round 5 is told how long, and given round 4's stall beside its own.
     let fifth = s
         .reflections()
         .iter()
@@ -773,9 +725,6 @@ async fn a_rounds_task_accepted_starts_no_reflection_so_the_stall_at_its_score_s
         every: ReflectEvery::Off,
         reshape_team: false,
     };
-    // Round 1 rises and round 2 falls, so each of rounds 2 and 3 ends with something new: had its
-    // task's acceptance started a reflection, round 3's would be open at its score, which would
-    // find one open and start no stall reflection.
     let w = climb(
         on,
         Scores::ChangesAt {
@@ -799,7 +748,6 @@ async fn a_rounds_task_accepted_starts_no_reflection_so_the_stall_at_its_score_s
     w.finish().await;
 }
 
-/// The builder thanks the chief after its report, which reads as a correction: something new.
 const THANKS: &str = r#"
 [[turn]]
 when = { input_contains = "Thanks." }
@@ -812,7 +760,6 @@ fn at(t: x100_core::time::Timestamp, hours: i64) -> x100_core::time::Timestamp {
     x100_core::time::Timestamp::from_millis(ms as u64)
 }
 
-/// When each scheduled reflection job is due.
 fn reflect_jobs(s: &ProjectState) -> Vec<x100_core::time::Timestamp> {
     s.jobs()
         .filter(|j| j.job.does == ProjectJob::Routine(ProjectRoutine::Reflect))
@@ -859,7 +806,6 @@ async fn a_daemon_restarted_in_the_middle_of_a_period_reflects_once_at_its_end()
     })
     .await;
     assert_eq!(triggers(&w.state()), [Trigger::Schedule]);
-    // Something new, so a second job made at the restart would start a reflection when due.
     w.say("Thanks.").await;
     w.settle().await;
     assert!(
@@ -879,11 +825,6 @@ async fn a_daemon_restarted_in_the_middle_of_a_period_reflects_once_at_its_end()
     w.finish().await;
 }
 
-/// The Tech lead waits on a job due when the builder's schedule is, so the chief accepts its work
-/// at the moment the schedule falls due. The two jobs fire in either order, so the chief sees the
-/// reflection alone, which `HOLD_IT` holds open, or with the lead's report, which it accepts first;
-/// either way the reflection is still open when it accepts. `HOLD_LEFT` holds a reflection left
-/// current once the builder's task is done.
 const SAME_MOMENT: &str = r#"
 [[turn]]
 when = { input_contains = "Built." }
@@ -929,7 +870,6 @@ async fn the_schedule_falling_due_as_the_builders_task_is_accepted_starts_one_re
         },
     ))
     .await;
-    // The setting was in the project from its start, so the job comes when the project attaches.
     w.until("the schedule is a job", |s| reflect_job(s).is_some())
         .await;
     let due = reflect_job(&w.state()).unwrap();
@@ -977,8 +917,6 @@ async fn the_schedule_falling_due_as_the_builders_task_is_accepted_starts_one_re
     w.finish().await;
 }
 
-/// The chief holds its reflection open until an hour on, well before its wait's deadline, and
-/// woken then, reports it.
 const HOLD_AN_HOUR: &str = r#"
 [[turn]]
 when = { input_contains = "Reflection: " }
@@ -1038,9 +976,6 @@ async fn turning_a_trigger_off_leaves_the_reflection_it_started_running() {
     w.finish().await;
 }
 
-// Where R8's controls meet reflection: a pause starts none, a stop holds one and starting it
-// again carries it on, and a chief holding only a reflection is on no task for the list.
-
 fn reflections_after(w: &World, seq: u64) -> usize {
     w.log()
         .iter()
@@ -1081,7 +1016,6 @@ fn reflect_fired(w: &World) -> usize {
         .count()
 }
 
-/// What the chief is told of a merge the builder approved needs nothing of it.
 const NOTED: &str = r#"
 [[turn]]
 repeat = true
@@ -1091,8 +1025,6 @@ steps = [{ text = "Noted." }]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_after_the_resume() {
     use x100_core::action::{AskMeAbout, Decision, Request};
-    // Tech writes a file, so its task lands on main when the chief accepts it, and that landing
-    // is held; the chief reports the builder's task once it has landed.
     let work = WORK.replace(
         r#"  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built." } } },"#,
         r#"  { write = "shop.txt", content = "the shop" },
@@ -1153,9 +1085,6 @@ steps = [
         refused.contains("paused") && refused.contains("resume it"),
         "Reflect now tells the builder why: {refused}"
     );
-    // The builder approves the landing in the pause. No landing is made in a pause (R7), so the
-    // builder's task is accepted only once it lands after the resume and the chief reports, which
-    // is when its reflection starts.
     let merge = w
         .state()
         .held_actions()
@@ -1175,7 +1104,6 @@ steps = [
             x100_core::task::ReviewState::Approved
         ))
     ));
-    // The schedule falls due in the pause, and a day more passes.
     let due = reflect_job(&w.state()).unwrap();
     w.clock_to(at(due, 24)).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -1227,8 +1155,6 @@ steps = [
     w.finish().await;
 }
 
-/// The chief's reflection runs a long turn, so a stop or a pause finds it mid-turn; the driver
-/// that takes it over reports it.
 const LONG_REFLECTION: &str = r#"
 [[turn]]
 when = { start_pack_contains = "You take over", input_contains = "Reflection: " }
@@ -1308,7 +1234,6 @@ async fn a_stopped_reflection_ends_its_driver_holds_the_next_and_carries_on_when
                 .any(|i| i.key() == x100_core::fold::Key::Stopped(target)),
             "the stop is listed"
         );
-        // The next reflection waits for this one, and the builder is told how to go on.
         let refused = w.orch.reflect(w.project).await.unwrap_err().to_string();
         assert!(
             refused.contains("is stopped") && refused.contains("start it again"),
@@ -1320,15 +1245,12 @@ async fn a_stopped_reflection_ends_its_driver_holds_the_next_and_carries_on_when
         })
         .await;
         assert_eq!(reported(&w.state(), task).as_deref(), Some("Carried on."));
-        // The driver that took the reflection over ends with its warm period, so the next
-        // reflection starts on a driver of its own and not on one that took work over.
         week += 1;
         w.clock_to(at(START, 24 * 8 * week)).await;
         w.until("the chief's warm driver ended", |s| !chief_live(s, ceo))
             .await;
     }
 
-    // Stop everything pauses the project and ends the driver; resuming carries the reflection on.
     let task = w.orch.reflect(w.project).await.unwrap();
     w.until("the chief is mid-turn on its third reflection", |s| {
         reflecting(s, ceo) == Some(task)
@@ -1354,16 +1276,12 @@ async fn a_stopped_reflection_ends_its_driver_holds_the_next_and_carries_on_when
     w.finish().await;
 }
 
-/// Every driver of the chief's fails at once, on its reflection as on anything else.
 const CRASHES: &str = r#"
 [[turn]]
 repeat = true
 steps = [{ crash = 3 }]
 "#;
 
-/// A chief whose drivers fail on its reflection is held with it: the reflection stays open, the
-/// chief is listed from the third failure on, at every event after it, and word of its own turn
-/// failing takes it off the list at no point.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chief_whose_drivers_fail_on_a_reflection_keeps_it_and_is_listed_from_the_third_failure()
 {
@@ -1412,8 +1330,6 @@ async fn a_chief_whose_drivers_fail_on_a_reflection_keeps_it_and_is_listed_from_
             },
         }]
     );
-    // Folding the log event by event: from the third failure on it is listed, so no moment hides
-    // it and no item comes and goes.
     let log = w.log();
     let mut state = ProjectState::default();
     let mut failures = 0;
@@ -1484,7 +1400,6 @@ async fn a_chief_waiting_in_its_only_reflection_is_listed_once_its_reminders_ran
     w.finish().await;
 }
 
-/// What needs the builder, by key.
 fn listed(w: &World) -> Vec<x100_core::fold::Key> {
     w.state().waiting().iter().map(|i| i.key()).collect()
 }
@@ -1500,7 +1415,6 @@ async fn stop_everything_on_the_chiefs_only_reflection_and_a_stop_then_a_pause_l
     .await;
     let ceo = w.ceo;
 
-    // Stop everything while the reflection is the chief's only task.
     let task = w.orch.reflect(w.project).await.unwrap();
     w.until("the chief is mid-turn on its reflection", |s| {
         reflecting(s, ceo) == Some(task)
@@ -1522,7 +1436,6 @@ async fn stop_everything_on_the_chiefs_only_reflection_and_a_stop_then_a_pause_l
         [Key::Paused],
         "the pause, and nothing of the chief's"
     );
-    // A day in the pause starts nothing and lists nothing more.
     w.clock_to(at(START, 24)).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(turns_after(&w, stopped), 0, "no turn in the pause");
@@ -1537,12 +1450,10 @@ async fn stop_everything_on_the_chiefs_only_reflection_and_a_stop_then_a_pause_l
     assert_eq!(s.reflections().len(), 1, "nothing lost and nothing doubled");
     assert!(listed(&w).is_empty(), "{:?}", listed(&w));
 
-    // The driver that took it over ends with its warm period.
     w.clock_to(at(START, 24 * 8)).await;
     w.until("the chief's warm driver ended", |s| !chief_live(s, ceo))
         .await;
 
-    // Stop the reflection, then pause, then resume: the resume does not lift the stop.
     let task = w.orch.reflect(w.project).await.unwrap();
     w.until("the chief is mid-turn on its second reflection", |s| {
         reflecting(s, ceo) == Some(task)
@@ -1583,7 +1494,6 @@ async fn stop_everything_on_the_chiefs_only_reflection_and_a_stop_then_a_pause_l
 async fn a_stall_and_a_rounds_end_scored_in_a_pause_reach_the_next_reflection() {
     use x100_core::objective::RoundState;
     let w = World::new(setup(script(&[HARNESS, CLIMB]), WORK_TRIGGERS)).await;
-    // Each eval takes long enough for a pause to land between round 3's end and its score.
     let objective = Objective {
         command: "sleep 2; echo 5".into(),
         dir: PathBuf::new(),

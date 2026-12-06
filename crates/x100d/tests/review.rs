@@ -1,22 +1,3 @@
-//! R7's check through the daemon as a child process, on the fake harness, every driver and every
-//! check in a sandbox of its own where this machine can make one. A worker writes a page, its lead
-//! accepts it, and that landing on main is the one reviewed; the chief reports the builder's task
-//! once it is there:
-//!
-//! - held by the project's setting, set through the protocol, the landing's diff (`merges.diff`)
-//!   is the difference `git diff` reads between main and the landing made ready, and main does not
-//!   move until Approve, which lands exactly that commit;
-//! - a comment on a line of it (`comments.post` with `at`) reaches the worker that wrote the line,
-//!   which answers; Send back (`merges.send_back`) returns the worker's task, and its lead's accept
-//!   of its next report makes a new held landing whose diff has the line changed;
-//! - a check command that fails stops the landing, and the worker is told why with the end of the
-//!   output, which the task's thread keeps. The check runs contained: it cannot see the daemon's
-//!   data;
-//! - with the check before every merge, a failing check stops the worker's landing and the worker
-//!   is told why; the lead waits on the landing, the worker's fix passes, and the work reaches main;
-//! - an approved merge made again on a main that moved, carrying another change than the one
-//!   read, lands nothing and waits for review again, with the new diff, until approved again.
-
 mod common;
 
 use std::path::Path;
@@ -174,14 +155,12 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// The builder's task.
 fn builders_task(p: &ProjectState) -> Option<TaskId> {
     p.tasks()
         .find(|t| t.task.title == "One page")
         .map(|t| t.task.id)
 }
 
-/// The worker's task, whose landing on main is the one checked and reviewed.
 fn workers_task(p: &ProjectState) -> Option<TaskId> {
     p.tasks()
         .find(|t| t.task.title == "Write the site")
@@ -204,7 +183,6 @@ fn dump(client: &Client, project: ProjectId) -> String {
     format!("{tasks:#?}\n{errors:#?}")
 }
 
-/// The worker's task, its landing on main held for review and made ready.
 async fn shipped(client: &Client, project: ProjectId) -> (TaskId, x100_core::id::ActionId) {
     client
         .send_chat(project, "Ship it", vec![], None)
@@ -234,7 +212,6 @@ async fn a_held_merge_shows_its_diff_and_a_line_comment_comes_back_up_the_tree()
     let main_before = git(&dir, &["rev-parse", "HEAD"]).trim().to_owned();
     let (task, _) = shipped(&client, project).await;
 
-    // The diff is what git reads between main and the merge made ready; main has not moved.
     let diff = client.merge_diff(project, task, 0).await.unwrap();
     assert_eq!(diff.base.0, main_before);
     assert_eq!(git(&dir, &["rev-parse", "HEAD"]).trim(), main_before);
@@ -253,7 +230,6 @@ async fn a_held_merge_shows_its_diff_and_a_line_comment_comes_back_up_the_tree()
     let file = git(&dir, &["show", &format!("{}:site.html", diff.commit.0)]);
     assert_eq!(added, file.lines().collect::<Vec<_>>());
 
-    // A comment on line 3 reaches the worker that wrote it, which answers.
     let comment = client
         .comment_on_line(
             project,
@@ -294,7 +270,6 @@ async fn a_held_merge_shows_its_diff_and_a_line_comment_comes_back_up_the_tree()
         .await
         .expect("the worker answers on the line");
 
-    // Sent back, the worker makes the change and its lead's accept makes a new landing.
     client
         .send_back(project, task, "One change before it ships.")
         .await
@@ -348,7 +323,6 @@ async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
         .change_setting(project, SettingChange::MergeReview(Some(false)))
         .await
         .unwrap();
-    // The daemon writes down its drivers' processes here; the check must not see it.
     let data = env.data.display().to_string();
     let command = format!(
         "if [ -e '{data}/drivers.json' ]; then echo 'the check saw the daemon data'; else echo \
@@ -424,8 +398,6 @@ async fn an_approved_merge_made_again_on_a_moved_main_with_another_change_waits_
     let dir = Path::new(&env.project_dir("fernleaf")).to_path_buf();
     let (task, first) = shipped(&client, project).await;
     let reviewed = client.merge_diff(project, task, 0).await.unwrap().commit;
-    // While the landing waits, the builder commits the same page on main by hand: the landing
-    // made again brings only the zone file, which is another change than the one read.
     std::fs::write(dir.join("site.html"), FIRST).unwrap();
     git(&dir, &["add", "site.html"]);
     git(
@@ -487,9 +459,6 @@ async fn an_approved_merge_made_again_on_a_moved_main_with_another_change_waits_
     daemon.terminate();
 }
 
-/// The lead accepts a report and waits on its merge before it reports; a merge that does not land
-/// sends it back to waiting on the next report. The worker makes the page pass when it is told
-/// why its merge failed.
 const EVERY_MERGE: &str = r#"
 [harness]
 name = "fake-anthropic"
@@ -586,7 +555,6 @@ async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
         .await
         .unwrap();
     let data = env.data.display().to_string();
-    // The builder chose every merge.
     let check = CheckCommand {
         command: format!(
             "if [ -e '{data}/drivers.json' ]; then echo 'the check saw the daemon data'; else \
@@ -616,7 +584,6 @@ async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
                     Said::Check(r) => Some(r.clone()),
                     _ => None,
                 })?;
-            // The reason stays in the log; the fold clears it once the worker reports again.
             Some((t.task.id, run))
         })
         .await
@@ -634,8 +601,6 @@ async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
         .await
         .unwrap_or_else(|_| panic!("the fixed work reaches main\n{}", dump(&client, project)));
     let p = client.project(project).unwrap();
-    // The worker was told why in the words it was sent back with, and its lead that the work
-    // did not reach its branch; the lead reported once it had.
     let (worker, tech) = (
         p.agents().find(|a| a.role == "Site").unwrap().id,
         p.agents().find(|a| a.role == "Tech").unwrap().id,
@@ -692,9 +657,6 @@ async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
     daemon.terminate();
 }
 
-/// A daemon killed while a check ran, or while a merge was being made, leaves the check's copy of
-/// the files and the merge's worktree in the project's store; the next daemon clears both as it
-/// starts, the worktree's registration with it, whether or not that merge is ever made again.
 #[tokio::test(flavor = "multi_thread")]
 async fn leftovers_of_a_killed_daemons_checks_and_merges_are_cleared_at_the_next_start() {
     let env = env();

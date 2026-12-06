@@ -1,17 +1,3 @@
-//! Real programs through the proxy: `curl`, and the real `claude` and `codex` binaries with a
-//! reference as their API key, against the drivers crate's fake provider behind TLS from a test
-//! authority. Nothing reaches a real provider: the base URL is a made-up host the proxy sends to
-//! loopback, the proxy trusts only the test authority upstream, the hosts these programs are
-//! known to reach otherwise are refused, the environment is built from nothing, the key is a
-//! dummy, and every report is checked to name only the fake provider.
-//!
-//! These settle what HARNESSES.md left open: whether each harness's own authority setting
-//! (`NODE_EXTRA_CA_CERTS`, `CODEX_CA_CERTIFICATE`) makes it trust the proxy, and whether each
-//! sends the route's token as `Proxy-Authorization`.
-//!
-//! A test fails when its program is not installed, unless the run names the program in
-//! `X100_SKIP`.
-
 #[path = "../../x100-sandbox/tests/common/available.rs"]
 mod available;
 mod common;
@@ -39,8 +25,6 @@ use x100_drivers::{
 };
 use x100_vault::{EgressOutcome, sandbox_env};
 
-/// Hosts the two programs are known to reach besides their provider. Refused, so that even a
-/// change in either program cannot open a connection to them from a test.
 const ELSEWHERE: &[&str] = &[
     "api.anthropic.com",
     "statsig.anthropic.com",
@@ -103,7 +87,6 @@ async fn curl_goes_through_the_proxy_trusting_only_its_authority() {
     let report = s.report().await;
     assert_eq!(report.uses, vec![(s.reference, UseOutcome::Injected)]);
 
-    // A client that sends its credentials only after a challenge, as git does, gets one.
     let out = tokio::process::Command::new("curl")
         .env_clear()
         .args([
@@ -127,7 +110,6 @@ async fn curl_goes_through_the_proxy_trusting_only_its_authority() {
     );
     s.report().await;
 
-    // Without the authority, curl refuses the proxy's certificate: nothing else trusts it.
     let out = tokio::process::Command::new("curl")
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap())
@@ -146,7 +128,6 @@ async fn curl_goes_through_the_proxy_trusting_only_its_authority() {
 }
 
 impl Setup {
-    /// The test upstream authority as a file, standing in for some other trust store.
     fn ca_file(&self) -> PathBuf {
         let path = self.dir.path().join("test-upstream-ca.pem");
         let pem = format!(
@@ -158,7 +139,6 @@ impl Setup {
     }
 }
 
-/// The fake provider behind TLS for `provider.x100.test`, as a real provider would be.
 struct TlsFront {
     port: u16,
     task: JoinHandle<()>,
@@ -199,7 +179,6 @@ fn spec(dir: &std::path::Path, model: &str, env: Vec<(String, String)>) -> Drive
         model: ModelName(model.to_owned()),
         effort: Effort::Low,
         dir: dir.to_owned(),
-        // Beside the worktree, in the test's own directory.
         state: dir.with_file_name("driver"),
         wrap: CommandWrapper::identity(),
         expose: Expose::nothing(),
@@ -253,8 +232,6 @@ impl Run {
         self.dirs.path().join(name)
     }
 
-    /// Drains the reports and checks that each was for the fake provider and swapped the value
-    /// in, and that nothing else was asked for.
     fn check_reports(&mut self) -> usize {
         let mut n = 0;
         while let Ok(report) = self.s.reports.try_recv() {
@@ -335,7 +312,6 @@ async fn claude_code_with_a_reference_for_its_key_reaches_the_provider_with_the_
     assert!(
         outputs.iter().any(|o| match o {
             DriverOutput::Text(t) => t == "done",
-            // A word read from a session file comes with the file's own id for it.
             DriverOutput::Placed {
                 parent: None,
                 output,

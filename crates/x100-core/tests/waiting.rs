@@ -1,7 +1,3 @@
-//! What waits for the builder, derived by the fold: each kind appears from the events that make it
-//! and leaves by its own rule; a pause holds the jobs that start turns and moves the deadlines it
-//! lived through; a stop holds its agents until it is lifted.
-
 use std::time::Duration;
 
 use x100_core::action::{ActionKind, ClassifiedBy, Request};
@@ -50,7 +46,6 @@ fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_answe
     };
     assert!(spent >= limit);
 
-    // Clients send the chosen question as the reply-to when the builder answers it.
     b.push(
         Actor::Builder,
         ProjectEvent::MessageSent(Message {
@@ -82,11 +77,6 @@ fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_answe
     assert!(!has(b.state(), marketing), "{:?}", keys(b.state()));
 }
 
-/// The questions of the chief's the builder never saw (2026-11-29): one is listed only while the
-/// chief waits on its reply, and a message of the builder's about anything answered them all. Now
-/// each one waits, waited on or asked in words, until the builder answers it: a message sent in
-/// reply answers its own. Clients select the chief's newest for an ordinary send, while a new
-/// thread answers none. A message that asks nothing, or says it needs no reply, never waits.
 #[test]
 fn every_question_of_the_chiefs_waits_until_the_builder_answers_it() {
     let f = fernleaf();
@@ -126,7 +116,6 @@ fn every_question_of_the_chiefs_waits_until_the_builder_answers_it() {
         );
         id
     };
-    // Fernleaf's chief waits on its budget question; the next two it asks and does not wait on.
     let waited = f.budget_question;
     let revoke = say(
         &mut b,
@@ -160,7 +149,6 @@ fn every_question_of_the_chiefs_waits_until_the_builder_answers_it() {
     assert_eq!(questions(b.state()), [waited, revoke, disk]);
     assert_eq!(open(b.state()), [waited, revoke, disk], "one rule for both");
 
-    // An unrelated thread answers none. Clients supply a reply-to for an ordinary send.
     say(&mut b, 89, Route::BuilderToCeo, "A separate task.", None);
     assert_eq!(questions(b.state()), [waited, revoke, disk]);
     say(
@@ -232,7 +220,6 @@ fn a_held_action_and_a_held_merge_wait_until_decided() {
 fn a_stuck_agent_waits_until_a_driver_is_found_or_its_report_is_reviewed() {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log);
-    // Backend is working on the API. Nothing it may run on is allowed any more.
     b.push(
         Actor::Daemon,
         ProjectEvent::Agent {
@@ -248,7 +235,6 @@ fn a_stuck_agent_waits_until_a_driver_is_found_or_its_report_is_reviewed() {
         .find(|w| w.key() == Key::NoDriver(f.backend))
         .expect("an agent no setting lets run is stuck");
     assert_eq!(item.since, since);
-    // A refusal the daemon waits out by itself is queued work, not stuck.
     b.push(
         Actor::Daemon,
         ProjectEvent::Agent {
@@ -268,7 +254,6 @@ fn a_stuck_agent_waits_until_a_driver_is_found_or_its_report_is_reviewed() {
         },
     );
 
-    // The daemon gives the API up for Backend: Tech, its delegator, has to review it.
     let report = Report {
         outcome: Outcome::Failed(TaskFailure::NoProgress { turns: 5 }),
         summary: "It took 5 turns in a row without reporting or waiting.".into(),
@@ -335,7 +320,6 @@ fn stopped_work_and_a_paused_project_wait_until_started_again_and_resumed() {
         b.state(),
         Key::Budget(BudgetReached::Lead(f.marketing))
     ));
-    // A client's snapshot carries both, and reads back the same.
     let json = serde_json::to_string(b.state()).expect("a snapshot serialises");
     let back: ProjectState = serde_json::from_str(&json).unwrap();
     assert_eq!(&back, b.state());
@@ -385,7 +369,6 @@ fn the_fold_refuses_a_second_pause_a_resume_unpaused_and_lifting_what_is_not_sto
     assert!(s.apply(&next(&s, lift)).is_err());
 }
 
-/// Every job of the project with when it is due, if it is still to fire.
 fn dues(s: &ProjectState) -> Vec<(x100_core::id::JobId, ProjectJob, x100_core::time::Timestamp)> {
     s.jobs()
         .filter_map(|j| match j.state {
@@ -448,7 +431,6 @@ fn a_pause_holds_the_jobs_that_start_turns_and_moves_the_deadlines_it_lived_thro
         "only a warm period's end fires in a pause"
     );
 
-    // A deadline that starts in the pause, as a round opened by a score would.
     b.advance(Duration::from_secs(3600));
     let late_at = b.now() + Duration::from_secs(600);
     let late = b.schedule_routine(
@@ -490,7 +472,6 @@ fn a_pause_holds_the_jobs_that_start_turns_and_moves_the_deadlines_it_lived_thro
     assert_eq!(b.state().runnable_jobs().count(), b.state().jobs().count());
 }
 
-/// One reason of each kind the router gives.
 fn every_reason() -> Vec<Incompatible> {
     use x100_core::capacity::{Account, ByteCount};
     use x100_core::harness::{HarnessModel, Login, ModelName};
@@ -531,7 +512,6 @@ fn every_reason() -> Vec<Incompatible> {
     ]
 }
 
-/// Whether a reason is one only a setting clears. Written out, not asked of the code under test.
 fn only_a_setting(w: &Incompatible) -> bool {
     matches!(
         w,
@@ -539,10 +519,6 @@ fn only_a_setting(w: &Incompatible) -> bool {
     )
 }
 
-/// What an agent waits for, by its reasons. One row for each arm alone and for every pair of
-/// arms in both orders, so the order of the arms is pinned: a budget holds every driver alike and
-/// is its own item, so it comes before capacity; capacity clears by itself, so it comes before
-/// the round's end; and a blocked harness comes before a setting.
 #[test]
 fn what_a_wait_for_a_driver_waits_for_is_decided_by_its_reasons_in_a_fixed_order() {
     use x100_core::capacity::ByteCount;
@@ -563,8 +539,6 @@ fn what_a_wait_for_a_driver_waits_for_is_decided_by_its_reasons_in_a_fixed_order
     let round = Incompatible::RoundOver(RoundNo(1));
     let blocked = Incompatible::HarnessBlocked(harness);
     let allowed = Incompatible::NothingAllowed;
-    // A rated effort that no allowed model of the chief's tier offers: R5's Known limits. The
-    // router names it by rule 1, and only a setting clears it.
     let no_level = Incompatible::NoEffortInRange;
     let queued = Queued { expected: None };
     let rows: Vec<(Vec<&Incompatible>, DriverWait)> = vec![
@@ -634,7 +608,6 @@ fn an_agent_waiting_for_a_driver_is_stuck_only_when_every_reason_needs_a_setting
     assert!(wrong.is_empty(), "listed wrongly: {wrong:#?}");
 }
 
-/// Ends the chief's live drivers as a restart does, which counts as no failure.
 fn chief_without_drivers(f: &x100_core::testing::Fernleaf) -> LogBuilder {
     use x100_core::driver::{DriverEvent, Failure};
     let mut b = LogBuilder::after(f.log.clone());
@@ -664,8 +637,6 @@ fn on_of(s: &ProjectState) -> x100_core::harness::HarnessModel {
     }
 }
 
-/// `agent`'s wait for a driver reaches its deadline: the job is scheduled when the wait begins
-/// and fires later, as the daemon's clock fires it.
 fn driver_wait_deadline_passes(b: &mut LogBuilder, agent: x100_core::id::AgentId) {
     let due = b.now() + Duration::from_secs(60);
     let job = b.schedule_routine(
@@ -683,9 +654,6 @@ fn driver_wait_deadline_passes(b: &mut LogBuilder, agent: x100_core::id::AgentId
     );
 }
 
-/// The owner's rule: infrastructure never fails a task. A wait for a driver that passes its
-/// deadline leaves the agent waiting with its task in progress, listed with the reasons since the
-/// wait began, until a driver is found.
 #[test]
 fn an_agent_that_waited_for_a_driver_past_its_deadline_is_listed_until_a_driver_is_found() {
     use x100_core::driver::StartReason;
@@ -734,7 +702,6 @@ fn an_agent_that_waited_for_a_driver_past_its_deadline_is_listed_until_a_driver_
         "it goes on waiting"
     );
     assert_eq!(chief.open_tasks, open_before, "its tasks stay with it");
-    // A driver is found: the wait ends, and the item with it.
     b.push(
         Actor::Daemon,
         ProjectEvent::Agent {
@@ -774,9 +741,6 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
             },
         );
     };
-    // The chief is on the builder's brief: three failures hold it, and the brief stays with it,
-    // since nothing about the work failed. It is listed with the brief and the last failure in
-    // the daemon's own words.
     let brief = b
         .state()
         .current_task(f.ceo)
@@ -825,7 +789,6 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
         ),
         "the brief stays with the chief"
     );
-    // Word that its own turn failed is no reason to try again, and leaves it listed.
     b.deliver(
         f.ceo,
         InboxItem::TurnFailed {
@@ -835,7 +798,6 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
         },
     );
     assert_eq!(stuck(&b, f.ceo), Some(held));
-    // The daemon's own retry is listed with it.
     let retry_at = x100_core::time::Timestamp::from_millis(9_000_000_000_000);
     b.push(
         Actor::Daemon,
@@ -860,7 +822,6 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
         })
     );
 
-    // An agent on no task, with something unread.
     let agent = b
         .state()
         .agents()
@@ -883,7 +844,6 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
     );
     fail(&mut b, agent, Failure::StreamBroke);
     fail(&mut b, agent, Failure::StreamBroke);
-    // A restart is not the driver failing, and does not count.
     fail(&mut b, agent, Failure::DaemonRestarted);
     assert!(!has(b.state(), failed), "two failures are not three");
     fail(&mut b, agent, Failure::ProcessExited { code: Some(1) });
@@ -905,7 +865,6 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
             }
         }
     );
-    // Something new reaching it is a reason to try again; failing once more stops it again.
     b.deliver(
         agent,
         InboxItem::Message {
@@ -915,7 +874,6 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
     assert!(!has(b.state(), failed), "it tries again");
     fail(&mut b, agent, Failure::StreamBroke);
     assert!(has(b.state(), failed), "and stops again");
-    // A driver that gets a turn through takes it off.
     let d = b.start_driver(
         agent,
         on,
@@ -927,9 +885,6 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
     assert!(!has(b.state(), failed), "{:?}", keys(b.state()));
 }
 
-/// A harness with no program or no login is listed at once; a refused key only once the builder
-/// is told it outlasted the daemon's tries, and a refusal for another reason after that is
-/// listed again at once.
 #[test]
 fn a_blocked_harness_is_the_daemons_item_while_a_project_allows_it() {
     use x100_core::event::DaemonEvent;
@@ -1012,7 +967,6 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_chief() 
     );
     let gave_up = Key::GaveUp(f.brief);
     assert!(has(b.state(), gave_up), "{:?}", keys(b.state()));
-    // Something else happens in the chat: the chief's own message does not take it off.
     b.push(
         Actor::Agent(f.ceo),
         ProjectEvent::MessageSent(Message {
@@ -1039,10 +993,6 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_chief() 
     assert!(!has(b.state(), gave_up), "{:?}", keys(b.state()));
 }
 
-/// With R3's team changes: a retired agent is never listed as stuck, and one a revert brings back
-/// is not listed for what came before its retirement, though what reached it then still waits
-/// unread in its inbox for its next driver: its drivers' failures end with its retirement, and so
-/// does its wait for a driver past its deadline.
 #[test]
 fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_before() {
     use x100_core::driver::{DriverEvent, Failure, StartReason};
@@ -1104,7 +1054,6 @@ fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_bef
         keys(b.state())
     );
 
-    // Retired, as an approved change before R3 appended it, once idle: never listed as stuck.
     b.push(
         Actor::Daemon,
         ProjectEvent::Agent {
@@ -1127,7 +1076,6 @@ fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_bef
     };
     assert_eq!(stuck(b.state()), 0, "{:?}", keys(b.state()));
 
-    // Brought back by the builder's revert, with the old message still unread.
     let retired = b.state().team_history().last().unwrap().seq;
     let undo = b.state().revert(retired).expect("revertible");
     b.push(Actor::Builder, ProjectEvent::TeamChanged(undo));
@@ -1137,8 +1085,6 @@ fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_bef
     assert_eq!(stuck(s), 0, "{:?}", keys(s));
 }
 
-/// An assignee's own failed report waits for its delegator as one the daemon made does: listed
-/// until the delegator reviews it, and gone after.
 #[test]
 fn a_failed_report_waits_until_its_delegator_reviews_it() {
     let f = fernleaf();
@@ -1178,7 +1124,6 @@ fn a_failed_report_waits_until_its_delegator_reviews_it() {
             },
         }]
     );
-    // A message in the chat is no review.
     b.push(
         Actor::Builder,
         ProjectEvent::MessageSent(Message {
@@ -1204,8 +1149,6 @@ fn a_failed_report_waits_until_its_delegator_reviews_it() {
     assert!(!has(b.state(), Key::GaveUp(f.api)), "{:?}", keys(b.state()));
 }
 
-/// The watchdog's nudge to a manager about an agent waiting for a driver lists the agent for the
-/// builder too, until its wait ends; the nudge is what the manager was last told.
 #[test]
 fn an_agent_the_watchdog_told_its_manager_of_is_listed_as_waiting_too_long() {
     use x100_core::inbox::InboxItem;

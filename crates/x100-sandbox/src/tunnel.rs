@@ -1,23 +1,3 @@
-//! The tunnel between a sandbox and its host.
-//!
-//! A sandbox has no network of its own, and neither harness can reach the daemon or the proxy
-//! through a Unix socket. So the helper that anchors the sandbox listens inside on the same
-//! loopback address and port as each mapped endpoint has on the host, and carries every
-//! connection over its own standard input and output, where the host end connects it to the real
-//! address. A URL is then the same inside and out, and the bytes, a `Host` header among them,
-//! arrive untouched. The same tunnel serves both backends: a pipe to a process works with
-//! bubblewrap and with a container runtime on any platform, where a socket in a shared directory
-//! does not cross into a virtual machine.
-//!
-//! The other way, the host end can ask the helper to connect to a port on the sandbox's own
-//! loopback ([`Host::dial`]), which is how a server an agent runs is reached from the builder's
-//! machine. Only the host can ask: nothing inside can open a connection out this way.
-//!
-//! Frames are `stream: u32, kind: u8, length: u32, payload`, big-endian. A stream the inside
-//! opens is numbered from 1 and one the host opens has the top bit set, so the two never meet.
-//! There is no flow control per stream: data waits in memory until its socket takes it, so one
-//! slow reader never holds up the others, at the cost of memory if a reader stops reading.
-
 use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
@@ -35,15 +15,11 @@ const LISTENED: u8 = 3;
 const OPEN: u8 = 4;
 const DATA: u8 = 5;
 const EOF: u8 = 6;
-/// From the host: connect this stream to the port in the payload on the sandbox's loopback.
 const DIAL: u8 = 7;
-/// From the host: stop listening at the address in the payload.
 const UNLISTEN: u8 = 8;
 
-/// Set on the number of every stream the host opens.
 const HOST_OPENED: u32 = 1 << 31;
 
-/// No frame from either end is near this, so a larger length means the stream is corrupt.
 const MAX_FRAME: usize = 1 << 20;
 const CHUNK: usize = 64 * 1024;
 
@@ -86,7 +62,6 @@ async fn read_frame(from: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<Fr
 
 type Inbox = mpsc::UnboundedSender<Option<Vec<u8>>>;
 
-/// Both ends' shared half: one writer of frames, and the streams open through it.
 #[derive(Clone)]
 struct Mux {
     out: mpsc::UnboundedSender<Frame>,
@@ -100,7 +75,6 @@ impl Mux {
             let mut to = BufWriter::new(to);
             while let Some(first) = frames.recv().await {
                 let mut next = Some(first);
-                // Everything already queued goes out in one flush.
                 while let Some(f) = next {
                     let len = u32::try_from(f.payload.len()).expect("frames are small");
                     let mut head = [0u8; 9];
@@ -126,11 +100,9 @@ impl Mux {
     }
 
     fn send(&self, frame: Frame) {
-        // A closed writer means the other end is gone, which the reader also sees.
         let _ = self.out.send(frame);
     }
 
-    /// Registers `stream` before anything can arrive for it.
     fn register(&self, stream: u32) -> mpsc::UnboundedReceiver<Option<Vec<u8>>> {
         let (tx, rx) = mpsc::unbounded_channel();
         self.streams.lock().expect("tunnel lock").insert(stream, tx);
@@ -145,13 +117,11 @@ impl Mux {
         }
     }
 
-    /// Ends a stream that found nothing to connect to: the other end sees its connection closed.
     fn refuse(&self, stream: u32) {
         self.send(Frame::new(stream, EOF, []));
         self.streams.lock().expect("tunnel lock").remove(&stream);
     }
 
-    /// Carries `socket` both ways until each direction has ended.
     async fn pump(
         self,
         stream: u32,
@@ -183,7 +153,6 @@ impl Mux {
     }
 }
 
-/// The end inside the sandbox: runs until the host closes its side.
 pub async fn inside(
     from_host: impl AsyncRead + Unpin,
     to_host: impl AsyncWrite + Unpin + Send + 'static,
@@ -215,13 +184,10 @@ pub async fn inside(
             UNLISTEN => {
                 if let Some(task) = address(&frame.payload).and_then(|a| listening.remove(&a)) {
                     task.abort();
-                    // The listener is closed when the task is gone, and only then is the next
-                    // frame read: a LISTEN at the same address that follows finds it free.
                     let _ = task.await;
                 }
             }
             DIAL => {
-                // Registered before the next frame is read, so the data that follows it waits.
                 let inbox = mux.register(frame.stream);
                 let port = <[u8; 2]>::try_from(frame.payload.as_slice()).map(u16::from_be_bytes);
                 tokio::spawn(dial(mux.clone(), frame.stream, port.ok(), inbox));
@@ -233,8 +199,6 @@ pub async fn inside(
     Ok(())
 }
 
-/// Connects a stream the host opened to `port` on the sandbox's loopback. A server bound to
-/// `localhost` may be on either address family, so both are tried.
 async fn dial(
     mux: Mux,
     stream: u32,
@@ -283,7 +247,6 @@ async fn accept(
     }
 }
 
-/// The host's end: connects what arrives for each mapped port to its real address.
 pub(crate) struct Host {
     mux: Mux,
     routes: Arc<Mutex<HashMap<u16, SocketAddr>>>,
@@ -302,7 +265,6 @@ impl Drop for Host {
 }
 
 impl Host {
-    /// Starts the host's end on the helper's pipes and waits until the helper says it is ready.
     pub(crate) async fn start(
         from_inside: impl AsyncRead + Unpin + Send + 'static,
         to_inside: impl AsyncWrite + Unpin + Send + 'static,
@@ -359,7 +321,6 @@ impl Host {
         }
     }
 
-    /// Makes `to`, a loopback address on the host, reachable at the same address inside.
     pub(crate) async fn forward(&self, to: SocketAddr) -> io::Result<()> {
         if !to.ip().is_loopback() {
             return Err(io::Error::new(
@@ -392,8 +353,6 @@ impl Host {
         }
     }
 
-    /// Stops listening inside at `to`. The host may give its port to something else once the
-    /// server there has closed, and a later [`Host::forward`] of that port must find it free.
     pub(crate) fn unforward(&self, to: SocketAddr) {
         let mut routes = self.routes.lock().expect("tunnel lock");
         if routes.get(&to.port()) == Some(&to) {
@@ -406,8 +365,6 @@ impl Host {
 }
 
 impl Host {
-    /// Carries `socket`, a connection made on the host, to `port` on the sandbox's own loopback,
-    /// until both directions have ended. If nothing listens there the socket is closed.
     pub(crate) async fn dial(&self, port: u16, socket: TcpStream) {
         let n = self
             .next_dial

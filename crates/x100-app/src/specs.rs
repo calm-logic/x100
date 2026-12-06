@@ -1,8 +1,3 @@
-//! The Specs tab: the BRD, PRD and ADD, each with its author, revision and status, as Markdown.
-//! The chief maintains the specs; the builder clicks any spec item directly inside the document to
-//! open its comments and linked active tasks. Items with unread comments display a green dot on
-//! their bullet.
-
 use std::collections::HashMap;
 
 use gpui::{
@@ -26,14 +21,11 @@ use crate::{face, theme, widgets, words};
 
 const KINDS: [SpecKind; 3] = [SpecKind::Brd, SpecKind::Prd, SpecKind::Add];
 
-/// Events the Specs tab emits to [`crate::tabs::MainPanel`].
 pub enum SpecsEvent {
     OpenTask(TaskId),
-    /// An id a comment names was clicked.
     OpenRef(crate::markdown::Ref),
 }
 
-/// What the tab shows of one spec.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpecModel {
     pub kind: SpecKind,
@@ -62,7 +54,6 @@ impl SpecModel {
     }
 }
 
-/// One first-class specification inside a [`SpecDocModel`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpecEntityModel {
     pub id: SpecId,
@@ -76,7 +67,6 @@ pub struct SpecEntityModel {
     pub latest_comment_from_agent: bool,
 }
 
-/// One first-class specification document (free-form, chief-owned).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpecDocModel {
     pub id: SpecDocId,
@@ -147,11 +137,8 @@ pub struct SpecsView {
     open: SpecKind,
     model: Option<SpecModel>,
     docs: Vec<SpecDocModel>,
-    /// The open spec's body, parsed once for each revision drawn.
     parsed: Option<(u32, SpecKind, Markdown)>,
-    /// Comment counts the builder has already opened and read, per spec target.
     seen_comments: HashMap<Target, usize>,
-    /// The spec-item thread open beside the document.
     thread: Option<(Entity<ThreadView>, Subscription)>,
     _subscription: Subscription,
 }
@@ -190,17 +177,14 @@ impl SpecsView {
         view
     }
 
-    /// The spec shown, or `None` while the open one is not written.
     pub fn shown(&self) -> Option<&SpecModel> {
         self.model.as_ref()
     }
 
-    /// The spec-item thread open beside the spec, if any.
     pub fn thread(&self) -> Option<&Entity<ThreadView>> {
         self.thread.as_ref().map(|(t, _)| t)
     }
 
-    /// Whether `target` has comments the builder has not yet opened and seen.
     pub fn is_unread(&self, target: &Target, comments: usize, latest_from_agent: bool) -> bool {
         if comments == 0 || !latest_from_agent {
             return false;
@@ -244,7 +228,6 @@ impl SpecsView {
         }
     }
 
-    /// Transitions to a spec (and opens a specific item's thread when linked from a task).
     pub fn open_spec_link(
         &mut self,
         kind: SpecKind,
@@ -280,14 +263,12 @@ impl SpecsView {
         }
     }
 
-    /// Ensures a spec's thread is open, leaving it open if it already is.
     pub fn show_thread(&mut self, target: Target, cx: &mut Context<Self>) {
         if self.thread().is_none_or(|t| t.read(cx).on() != target) {
             self.open_thread(target, cx);
         }
     }
 
-    /// Opens a spec item's thread beside the spec, or closes it when it is already open.
     pub fn open_thread(&mut self, target: Target, cx: &mut Context<Self>) {
         if self.thread().is_some_and(|t| t.read(cx).on() == target) {
             self.thread = None;

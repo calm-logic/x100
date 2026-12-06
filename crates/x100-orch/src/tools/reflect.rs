@@ -94,10 +94,6 @@ fn check_change(change: &SkillChange) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// A team change: each step checked against the team as the steps before it leave it, and the
-/// one event that carries it out, appended whole. The gate decides whether that waits for the
-/// builder or, under the project's setting, is the chief's to apply now; either way it is
-/// checked here against the same limits.
 fn team(
     at: &At,
     changes: &[TeamChange],
@@ -122,13 +118,9 @@ fn team(
     for change in changes {
         match change {
             TeamChange::AddLead(lead) => {
-                // Asked here so the chief hears what is missing now, not when the builder
-                // approves a change the log would refuse.
                 if lead.role.trim().is_empty() {
                     return Err("every lead needs a role".into());
                 }
-                // The plan runs again when the builder approves, so a proposal made twice, as a
-                // turn played again after a restart makes it, adds its lead once.
                 let role_of = |a: AgentId| {
                     joined
                         .get(&a)
@@ -199,7 +191,6 @@ fn team(
             }
             TeamChange::Fold { lead, into } => {
                 retirable(at, *lead)?;
-                // Folding into the chief would hand it workers, and the chief runs no workers.
                 if !matches!(team.position(*into), Some(Position::Lead { .. })) {
                     return Err(format!(
                         "a lead's workers fold into another lead, and {} is not a lead",
@@ -284,7 +275,6 @@ fn charter_fits(charter: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Checks `step` against the team as the steps before it leave it, and keeps it.
 fn push(team: &mut Team, steps: &mut Vec<TeamStep>, step: TeamStep) -> Result<(), Refusal> {
     if let Some(op) = TeamOp::from_event(&step.event()) {
         *team = team.apply(&op).map_err(|e| e.to_string())?;
@@ -293,7 +283,6 @@ fn push(team: &mut Team, steps: &mut Vec<TeamStep>, step: TeamStep) -> Result<()
     Ok(())
 }
 
-/// An agent is retired only between tasks: one at work would lose its task.
 fn retirable(at: &At, agent: AgentId) -> Result<(), Refusal> {
     at.live_agent(agent)?;
     if at.project.team.ceo() == agent {
@@ -308,8 +297,6 @@ fn retirable(at: &At, agent: AgentId) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// A stop keeps its agent's work for the builder's start again, so the team change waits until
-/// that agent is started again and its work is done.
 fn not_stopped(at: &At, agent: AgentId) -> Result<(), Refusal> {
     match at.state.stop_holding(agent) {
         Some(_) => Err(format!(

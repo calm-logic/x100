@@ -1,6 +1,3 @@
-//! The window does not wait for the daemon: it opens on the app, sidebar and all, saying it is
-//! connecting, while nothing answers, and the projects fill in when the daemon does.
-
 mod common;
 
 use std::cell::Cell;

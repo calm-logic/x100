@@ -1,7 +1,3 @@
-//! The roadmap both interfaces draw, from a log with a task in every status: what shows, what is
-//! folded away and how much, a collapsed branch with what waits under it, and a task's thread in
-//! the order it happened.
-
 use std::collections::BTreeSet;
 
 use x100_client::roadmap::{Folding, Roadmap, Row, Status, Thread, What, Who};
@@ -42,8 +38,6 @@ const CHIEF: AgentId = AgentId::from_u128(1);
 const TECH: AgentId = AgentId::from_u128(2);
 const UI: AgentId = AgentId::from_u128(3);
 
-/// Opened in this order. The first epic is finished whole; the second is in progress with a story
-/// in each status under it; the third is planned.
 const SHIPPED: TaskId = TaskId::from_u128(10);
 const SHIPPED_STORY: TaskId = TaskId::from_u128(11);
 const SHIPPED_STEP: TaskId = TaskId::from_u128(12);
@@ -166,7 +160,6 @@ impl Log {
                 None => Opening::Raised,
             },
         });
-        // An agent's assignee starts what it is given; the builder's work starts at once.
         if to.is_some() && delegator != Party::Builder {
             self.task(id, TaskEvent::Started);
         }
@@ -208,7 +201,6 @@ impl Log {
         self.merge(task);
     }
 
-    /// The task reaches `agent`'s inbox, which sets it Working.
     fn deliver(&mut self, agent: AgentId, task: TaskId) -> InboxItemId {
         let item = InboxItemId::from_u128(1_000 + u128::from(self.seq));
         self.push(ProjectEvent::Agent {
@@ -221,7 +213,6 @@ impl Log {
         item
     }
 
-    /// A driver of `agent` starts for `task`, as a lead's or a worker's always does.
     fn start_driver(&mut self, agent: AgentId, task: Option<TaskId>) -> DriverId {
         let id = DriverId::from_u128(2_000 + u128::from(self.seq));
         let on = opus();
@@ -245,8 +236,6 @@ impl Log {
         self.push(ProjectEvent::Driver { driver, event });
     }
 
-    /// `agent` starts a turn on `task`: the task reaches it, and a driver started for the task is
-    /// given it.
     fn turn_on(&mut self, agent: AgentId, task: TaskId) -> DriverId {
         let item = self.deliver(agent, task);
         let driver = self.start_driver(agent, Some(task));
@@ -275,8 +264,6 @@ fn failed() -> Outcome {
     })
 }
 
-/// Every status: Open, In progress, Stopped, In review with a failed report, approved, Done,
-/// Failed and accepted, and a finished story with a follow-up open under it.
 fn every_status() -> Log {
     let mut log = Log::new();
     log.open(SHIPPED, "Shipped epic", None, Some(CHIEF));
@@ -337,8 +324,6 @@ fn every_status() -> Log {
     log.open(FOLLOW_UP, "Email only", Some(FORM), None);
 
     log.open(LATER, "Later epic", None, None);
-    // The chief is in a turn on the site epic, on a driver started for no task, which acts for the
-    // task it took up last.
     let item = log.deliver(CHIEF, SITE);
     let chief = log.start_driver(CHIEF, None);
     log.driver(chief, DriverEvent::TurnStarted { given: vec![item] });
@@ -578,8 +563,6 @@ fn a_tasks_thread_is_its_ask_then_its_evidence_reports_and_comments_in_order() {
     assert_eq!(file.entries.len(), 1);
 }
 
-/// A log an earlier build wrote holds its tasks flat, with no parent and no spec: each is at the
-/// top of the roadmap, folded or shown by its own status.
 #[test]
 fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
     let mut log = Log::new();
@@ -625,8 +608,6 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
 
 const LOSING: TaskId = TaskId::from_u128(60);
 
-/// A report its delegator discards at review ends the task Discarded, not Done: its row says so,
-/// it folds away with finished work, and the roll-up above it does not count it as done.
 #[test]
 fn a_report_discarded_at_review_shows_discarded_and_is_not_counted_done() {
     let mut log = every_status();
@@ -677,10 +658,6 @@ fn a_report_discarded_at_review_shows_discarded_and_is_not_counted_done() {
 
 const STEP: TaskId = TaskId::from_u128(70);
 
-/// A worker with a task and no turn on it is not on it: the task stays In progress and shows waiting. While its turn on it
-/// runs, and between turns while its driver lives, it is In progress, and so is the task above it.
-/// Once that driver fails and nothing replaces it, nobody is on it again, and once the worker goes
-/// idle with the task still open, nobody is either.
 #[test]
 fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
     let mut log = Log::new();
@@ -694,7 +671,6 @@ fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
             TaskStatus::of(&log.state, rec).name(),
         )
     };
-    // In progress stays In progress: whether anyone is on it is its liveness, shown apart.
     let waiting = (Status::InProgress, "in_progress", false);
     let on_it = (Status::InProgress, "in_progress", true);
     let status = |log: &Log, task| {
@@ -756,8 +732,6 @@ fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
     );
 }
 
-/// A lead given several tasks works one at a time: the one its turn runs on shows In progress and
-/// the others waiting, though all are In progress.
 #[test]
 fn a_lead_holding_several_tasks_is_on_only_the_one_it_works() {
     let mut log = Log::new();
@@ -878,7 +852,6 @@ fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
     );
     assert!(tasks_for_spec(&log.state, SpecKind::Prd).is_empty());
 
-    // Dropping the item from BRD marks that link as missing.
     log.push(ProjectEvent::SpecWritten(SpecRevision {
         kind: SpecKind::Brd,
         author: CHIEF,
@@ -941,7 +914,6 @@ fn spec_items_list_numbered_lettered_and_bulleted_points_with_threads() {
     assert_eq!(thread.reaches, "Lead");
     assert_eq!(thread.entries.len(), 2);
 
-    // Revising the spec to drop PRD-1 keeps the thread visible as removed.
     log.push(ProjectEvent::SpecWritten(SpecRevision {
         kind: SpecKind::Prd,
         author: CHIEF,
@@ -1015,8 +987,6 @@ fn a_task_linked_to_a_first_class_spec_by_id_shows_the_spec_in_its_row() {
     );
 }
 
-/// A Specs row shows the first-class title: a generated item's own words, a curated one as it was
-/// written, and a curated item the Markdown no longer says is still listed, by its title.
 #[test]
 fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits() {
     use x100_client::roadmap::spec_items;
@@ -1046,7 +1016,6 @@ fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits()
         author: Some(CHIEF),
         revision: 1,
     }));
-    // The curated item has a thread, so it is listed as the document does not say it.
     log.comment(
         60,
         Target::Spec(curated),
@@ -1082,7 +1051,6 @@ fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits()
     );
 }
 
-/// Well after the log's last event, so the timeline's span dwarfs a planned task's slot.
 fn later_now(log: &Log) -> Timestamp {
     Timestamp::from_millis(1_000 * (log.seq + 10_000))
 }
@@ -1101,8 +1069,6 @@ fn lines(lane: &Lane) -> Vec<(usize, TaskId, bool)> {
         .collect()
 }
 
-/// One lane per worker, each task grouped under the tasks it is under, and the work not started
-/// laid after now in the order it will run.
 #[test]
 fn the_timeline_has_a_lane_per_worker_grouped_by_the_tree() {
     let log = every_status();
@@ -1159,7 +1125,6 @@ fn the_timeline_has_a_lane_per_worker_grouped_by_the_tree() {
 const QUEUED_FIRST: TaskId = TaskId::from_u128(50);
 const QUEUED_NEXT: TaskId = TaskId::from_u128(51);
 
-/// Two steps queued for UI under the site, the first queued first.
 fn queued(log: &mut Log) {
     for (id, title) in [(QUEUED_FIRST, "Queued first"), (QUEUED_NEXT, "Queued next")] {
         log.push(ProjectEvent::TaskOpened {
@@ -1189,8 +1154,6 @@ fn queued(log: &mut Log) {
     }
 }
 
-/// In a lane, what is done comes first, then what runs, then the queue: longest queued first,
-/// unless one is urgent.
 #[test]
 fn a_lane_runs_in_queue_order_and_an_urgent_task_goes_first() {
     let mut log = every_status();
@@ -1267,8 +1230,6 @@ fn the_timeline_takes_the_filter_the_log_s_times_and_folds_a_lane() {
     assert!(tech.collapsed && tech.lines.is_empty() && tech.tasks > 0);
 }
 
-/// The status control offers the core's statuses in its order, a column says when one of its
-/// fields is set, and clearing the column shows everything again.
 #[test]
 fn a_field_s_choices_toggle_the_shared_filter_and_its_column_clears_it() {
     let log = every_status();
@@ -1337,7 +1298,6 @@ fn a_field_s_choices_toggle_the_shared_filter_and_its_column_clears_it() {
 #[test]
 fn an_opened_choice_stays_chosen_as_time_passes_and_turns_off_again() {
     let log = every_status();
-    // A clock of today's: a week back from it is long after the epoch.
     let now = Timestamp::from_millis(1_764_547_200_000);
     let week = task_view::OPENED[1].1;
     let mut filter = TaskFilter::default();

@@ -1,7 +1,3 @@
-//! A plain text box: typing, IME composition, mouse click cursor placement, drag selection,
-//! double/triple-click selection, keyboard selection, copy/cut/paste, and Enter to submit. GPUI
-//! has no text field of its own, and Zed's editor is GPL, so the app keeps this small one.
-
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -50,7 +46,6 @@ actions!(
 
 const CONTEXT: &str = "TextInput";
 
-/// The keys a text box answers. Called once when the app starts.
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, Some(CONTEXT)),
@@ -94,16 +89,11 @@ pub fn bind_keys(cx: &mut App) {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputEvent {
-    /// Enter was pressed.
     Submit,
-    /// The user changed the text by typing, deleting, cutting, or pasting (not via `set_text`).
     Changed,
-    /// The input lost focus.
     Blur,
 }
 
-/// Shared layout snapshot captured during paint so mouse events and IME queries map points to
-/// character offsets accurately without re-shaping.
 #[derive(Default)]
 struct PaintedLayout {
     layout: Option<TextLayout>,
@@ -116,15 +106,11 @@ struct PaintedLayout {
 pub struct TextInput {
     focus: FocusHandle,
     text: String,
-    /// Selected byte range into `text`, always `start <= end` on UTF-8 character boundaries.
     selection: Range<usize>,
-    /// True when the active caret sits at `selection.start` rather than `selection.end`.
     selection_reversed: bool,
-    /// What an input method is composing, in bytes.
     marked: Option<Range<usize>>,
     placeholder: SharedString,
     multiline: bool,
-    /// Drawn as dots, for a credential's value. Masked fields refuse Copy and Cut.
     masked: bool,
     was_focused: bool,
     selecting: bool,
@@ -164,7 +150,6 @@ impl TextInput {
         }
     }
 
-    /// Draws what is typed as dots. The text is still held and returned by [`Self::text`].
     pub fn masked(mut self) -> Self {
         self.masked = true;
         self
@@ -174,7 +159,6 @@ impl TextInput {
         &self.text
     }
 
-    /// Current caret byte offset into [`Self::text`].
     pub fn cursor(&self) -> usize {
         if self.selection_reversed {
             self.selection.start
@@ -183,7 +167,6 @@ impl TextInput {
         }
     }
 
-    /// Current selection byte range into [`Self::text`].
     pub fn selection(&self) -> Range<usize> {
         self.selection.clone()
     }
@@ -193,7 +176,6 @@ impl TextInput {
         cx.notify();
     }
 
-    /// Currently selected substring, or empty when nothing is selected.
     pub fn selected_text(&self) -> &str {
         &self.text[self.selection.clone()]
     }
@@ -575,15 +557,12 @@ impl TextInput {
     }
 
     fn copy(&mut self, _: &Copy, window: &mut Window, cx: &mut Context<Self>) {
-        // Never copy masked credential values to the clipboard.
         if !self.masked && !self.selection.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.text[self.selection.clone()].to_owned(),
             ));
             return;
         }
-        // Fall back to any active output/label selection in the window when nothing is selected
-        // inside this input.
         let _ = select::copy(window, cx);
     }
 
@@ -771,9 +750,6 @@ impl EntityInputHandler for TextInput {
     }
 }
 
-/// Custom element that lays out the input's text, paints selection highlights behind glyphs,
-/// draws the vertical caret without shifting text, registers the platform IME handler, and
-/// tracks pointer drags even after the cursor leaves the box.
 struct TextFieldElement {
     entity: Entity<TextInput>,
     focus: FocusHandle,
@@ -875,8 +851,6 @@ impl Element for TextFieldElement {
             ));
         }
 
-        // Track drags across the whole window so dragging past the box edge still selects to the
-        // start or end, and releasing outside ends the drag cleanly.
         if self.selecting {
             let entity = self.entity.clone();
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {

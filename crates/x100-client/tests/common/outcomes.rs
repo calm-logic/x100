@@ -1,4 +1,3 @@
-//! One mixed audit log used by all three presentation tests.
 use x100_core::action::{
     Action, ActionEvent, ActionKind, Classification, ClassifiedBy, Request, Risk,
 };
@@ -23,7 +22,6 @@ pub fn fixture() -> (Vec<Envelope<ProjectEvent>>, ProjectState, usize) {
             event,
         });
     };
-    // Two identical reads, another actor, another action, then all important outcomes.
     for (i, agent, call, risk, ending) in [
         (
             1,

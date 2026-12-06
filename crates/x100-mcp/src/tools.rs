@@ -1,6 +1,3 @@
-//! The builder's tools: one table of what each is called, what it does and what it takes, from
-//! which both the listing and the argument checks are made, so the two cannot disagree.
-
 use serde_json::{Map, Value, json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +60,6 @@ pub enum Kind {
     Object,
     Items,
     List,
-    /// One value, text or a whole number, or a list of them.
     OneOrMany,
     OneOf(&'static [&'static str]),
 }
@@ -1098,7 +1094,6 @@ impl Tool {
     }
 }
 
-/// The JSON schema of a tool's arguments: plain, with no references.
 pub fn schema(spec: &Spec) -> Map<String, Value> {
     let mut properties = Map::new();
     for p in spec.params {
@@ -1137,7 +1132,6 @@ pub fn schema(spec: &Spec) -> Map<String, Value> {
     schema
 }
 
-/// A call's arguments, checked against its tool's parameters before any is read.
 pub struct Args(Map<String, Value>);
 
 impl Args {
@@ -1190,7 +1184,6 @@ impl Args {
         self.0.get(name).and_then(Value::as_str)
     }
 
-    /// A parameter the table marks required, so present once checked.
     pub fn needed(&self, name: &str) -> &str {
         self.text(name).unwrap_or_default()
     }
@@ -1215,7 +1208,6 @@ impl Args {
             .unwrap_or_default()
     }
 
-    /// The arguments among `names` that were given, as they were given.
     pub fn given(&self, names: &[&str]) -> Map<String, Value> {
         names
             .iter()
@@ -1228,7 +1220,6 @@ impl Args {
             .collect()
     }
 
-    /// An object, or the same written as a JSON string, which some clients send.
     pub fn object(&self, name: &str) -> Result<Value, String> {
         match self.0.get(name) {
             Some(Value::String(s)) => {
@@ -1317,8 +1308,6 @@ mod tests {
             _ => unreachable!(),
         };
         assert!(args(json!({ "message": "hi" })).is_ok());
-        // A send answers a card with `choice` or says something in `message`: neither is required
-        // by the table, and the call refuses a send with neither (the message is empty).
         assert!(args(json!({ "choice": 1 })).is_ok());
         assert!(args(json!({})).is_ok());
         let change = Tool::named("change_setting").unwrap();

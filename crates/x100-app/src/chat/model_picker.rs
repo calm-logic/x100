@@ -1,9 +1,3 @@
-//! Three-pane dynamic model and effort picker for the chat composer:
-//! - Left rail: icons for Auto plus every LLM provider configured and allowed for the project.
-//! - Center pane: live search and model choices for the selected provider (or all providers under
-//!   Auto / search).
-//! - Right pane: the exact effort levels supported by the selected model.
-
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
@@ -21,9 +15,6 @@ use crate::input::TextInput;
 use crate::session::Session;
 use crate::theme;
 
-/// The builder's model and effort choice for the chief's next turn. Both default to `None` (Auto).
-/// With `fix_subagents`, every other agent of the project runs on the model too; it is off
-/// whenever no model is chosen.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelSelection {
     pub model: Option<ModelName>,
@@ -31,7 +22,6 @@ pub struct ModelSelection {
     pub fix_subagents: bool,
 }
 
-/// Which provider family a model belongs to, for the left icon rail.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ProviderGroup {
     ClaudeCode,
@@ -53,9 +43,6 @@ impl ProviderGroup {
         }
     }
 
-    /// Groups a model by its own model family so hosted cross-provider models (such as
-    /// `claude-opus-5-5` or `claude-sonnet-5-5` offered via Antigravity) appear under their true
-    /// provider icon rather than under Antigravity.
     fn for_model(model: &ModelName, harness_kind: &HarnessKind) -> Self {
         let lower = model.0.to_ascii_lowercase();
         if lower.starts_with("claude-") {
@@ -93,14 +80,12 @@ impl ProviderGroup {
     }
 }
 
-/// Which left-rail tab is active inside the popover.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Rail {
     Auto,
     Provider(ProviderGroup),
 }
 
-/// One deduplicated model available in the current project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelOption {
     pub provider: ProviderGroup,
@@ -111,8 +96,6 @@ pub struct ModelOption {
     pub efforts: Vec<Effort>,
 }
 
-/// Dynamic catalog of providers, models and effort levels available for a project (or a new
-/// project from the daemon's configured harnesses).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelCatalog {
     pub providers: Vec<ProviderGroup>,
@@ -134,9 +117,6 @@ impl ModelCatalog {
             on_machine && h.is_configured()
         });
 
-        // Key by ModelName so a model offered by multiple allowed harnesses (for example
-        // `claude-opus-5-5` on both Claude Code and Antigravity) appears once under its provider
-        // family with the union of supported effort levels.
         let mut by_model: BTreeMap<ModelName, (ProviderGroup, Tier, Vec<Effort>, usize)> =
             BTreeMap::new();
         let mut order = 0usize;
@@ -199,7 +179,6 @@ impl ModelCatalog {
         }
         providers.sort();
         all_efforts.sort();
-        // Strongest tier first, preserving the agent CLI's recency order within each tier.
         staged.sort_by(|(idx_a, a), (idx_b, b)| {
             a.provider
                 .cmp(&b.provider)
@@ -219,8 +198,6 @@ impl ModelCatalog {
         self.models.iter().find(|m| &m.model == model)
     }
 
-    /// Reconciles `selection` against the current catalog so a disallowed model or unsupported
-    /// effort falls back cleanly to Auto.
     pub fn sanitize(&self, selection: &ModelSelection) -> ModelSelection {
         let Some(ref model) = selection.model else {
             let effort = selection.effort.filter(|e| self.all_efforts.contains(e));
@@ -331,8 +308,6 @@ impl ModelPicker {
         cx.notify();
     }
 
-    /// Fixes every other agent to the chosen model, or lets the router choose theirs again. The
-    /// picker stays open, as the model and effort may still be changed.
     fn toggle_fix_subagents(&mut self, cx: &mut Context<Self>) {
         if self.selection.model.is_none() {
             return;
@@ -354,7 +329,6 @@ pub fn read_catalog(
     })
 }
 
-/// Human-friendly label for the trigger button beside Send.
 pub fn trigger_label(selection: &ModelSelection, catalog: &ModelCatalog) -> String {
     let base = match &selection.model {
         None => "Auto".to_owned(),
@@ -374,7 +348,6 @@ pub fn trigger_label(selection: &ModelSelection, catalog: &ModelCatalog) -> Stri
     }
 }
 
-/// Provider icon for the trigger button beside Send.
 pub fn trigger_icon(selection: &ModelSelection, catalog: &ModelCatalog) -> AnyElement {
     match selection
         .model
@@ -396,8 +369,6 @@ pub fn effort_label(effort: Effort) -> &'static str {
     }
 }
 
-/// Formats a wire model identifier like `claude-opus-5-5`, `gpt-6.2-sol`, or
-/// `gemini-pro-orchestrator-neon` for display.
 pub fn display_model_name(raw: &str) -> String {
     match raw {
         "gemini-pro-orchestrator-neon" => return "Orchestrator (Neon)".into(),
@@ -410,7 +381,6 @@ pub fn display_model_name(raw: &str) -> String {
     if parts.is_empty() {
         return raw.to_owned();
     }
-    // Trim trailing 8-digit release date stamps such as `20251001` from Claude model IDs.
     let len = if parts.len() > 2
         && parts
             .last()
@@ -422,7 +392,6 @@ pub fn display_model_name(raw: &str) -> String {
     };
     let parts = &parts[..len];
 
-    // Codex models read cleanest as `GPT-6.2-Sol` / `GPT-6-Astra`.
     if parts.len() >= 3 && parts[0].eq_ignore_ascii_case("gpt") {
         let mut segs = vec!["GPT".to_owned()];
         for &p in &parts[1..] {
@@ -435,7 +404,6 @@ pub fn display_model_name(raw: &str) -> String {
     let mut i = 0;
     while i < parts.len() {
         let part = parts[i];
-        // Join adjacent numeric version segments such as `5` + `5` -> `5.5`.
         if part.chars().all(|c| c.is_ascii_digit())
             && i + 1 < parts.len()
             && parts[i + 1].chars().all(|c| c.is_ascii_digit())
@@ -469,7 +437,6 @@ fn short_model_name(label: &str) -> String {
     label.to_owned()
 }
 
-/// Crisp 4-point sparkle icon for Auto.
 pub fn auto_icon(size: f32, active: bool) -> AnyElement {
     let color = if active {
         theme::text()
@@ -510,12 +477,10 @@ pub fn auto_icon(size: f32, active: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// Crisp vector provider icon for the left rail and model rows.
 pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyElement {
     let dim = |c: Rgba| -> Rgba { if active { c } else { Rgba { a: 0.72, ..c } } };
     match provider {
         ProviderGroup::ClaudeCode => {
-            // Warm coral-orange Anthropic starburst.
             let color = dim(rgb(0xd97757));
             div()
                 .flex_none()
@@ -552,7 +517,6 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
                 .into_any_element()
         }
         ProviderGroup::Codex => {
-            // Crisp hexagonal OpenAI/Codex knot.
             let color = dim(rgb(0xe5e5ea));
             div()
                 .flex_none()
@@ -578,7 +542,6 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
                             if let Ok(path) = outer.build() {
                                 window.paint_path(path, color);
                             }
-                            // Inner ring / triad spokes.
                             let r_in = s * 0.16;
                             for i in [0, 2, 4] {
                                 let a = (i as f32) * std::f32::consts::FRAC_PI_3
@@ -600,8 +563,6 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
                 .into_any_element()
         }
         ProviderGroup::Antigravity => {
-            // Official Google Antigravity emblem rendered crisply via SVG with the 4-color
-            // Google gradient (red/orange -> yellow -> green -> blue).
             let icon = antigravity_svg();
             div()
                 .flex_none()
@@ -636,7 +597,6 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
     }
 }
 
-/// Cached official Google Antigravity SVG emblem.
 fn antigravity_svg() -> Arc<Image> {
     static SVG: OnceLock<Arc<Image>> = OnceLock::new();
     Arc::clone(SVG.get_or_init(|| {
@@ -700,15 +660,12 @@ impl Render for ModelPicker {
         let query = self.search.read(cx).text().trim().to_ascii_lowercase();
         let searching = !query.is_empty();
 
-        // Keep the active rail valid if a provider was turned off in project settings.
         if let Rail::Provider(ref p) = self.rail
             && !catalog.providers.contains(p)
         {
             self.rail = Rail::Auto;
         }
 
-        // Models shown in the center column: all configured models when searching or on Auto,
-        // otherwise only the selected provider's models.
         let visible_models: Vec<ModelOption> = catalog
             .models
             .iter()
@@ -730,9 +687,6 @@ impl Render for ModelPicker {
         let show_auto_row =
             (!searching && self.rail == Rail::Auto) || (searching && "auto".contains(&query));
 
-        // The right-hand Effort pane always targets the selected model (or all supported efforts
-        // when Auto is active). Hovering another model row on the way to the Effort pane must not
-        // retarget it or leave a second row highlighted.
         let selected_model: Option<&ModelOption> = active_selection
             .model
             .as_ref()
@@ -747,7 +701,6 @@ impl Render for ModelPicker {
 
         let accent = rgb(0x3b82f6);
 
-        // Left provider icon rail.
         let auto_rail_active = self.rail == Rail::Auto;
         let mut rail = div()
             .flex_none()
@@ -827,7 +780,6 @@ impl Render for ModelPicker {
             );
         }
 
-        // Center column: search bar + scrollable model list.
         let mut model_list = div()
             .id("model-picker-list")
             .flex_1()
@@ -946,7 +898,6 @@ impl Render for ModelPicker {
             )
             .child(model_list);
 
-        // Right column: Effort level choices for the selected model.
         let mut effort_list = div()
             .flex_1()
             .min_h_0()
@@ -1062,8 +1013,6 @@ impl Render for ModelPicker {
             )
             .child(effort_list);
 
-        // Bottom left: whether every other agent runs on the chosen model too. Auto has no model
-        // to fix them to, so there it is off and cannot be turned on.
         let can_fix = active_selection.model.is_some();
         let fixed = can_fix && active_selection.fix_subagents;
         let tip = if can_fix {
@@ -1224,7 +1173,6 @@ mod tests {
             passed_over: Vec::new(),
         }));
 
-        // Project allows only Claude Code (not Codex).
         let mut project = ProjectState::default();
         let settings = Settings {
             ask_me_about: AskMeAbout::HighRiskOnly,
@@ -1253,7 +1201,6 @@ mod tests {
 
         let cat = ModelCatalog::read(&daemon, Some(&project));
         assert_eq!(cat.providers, vec![ProviderGroup::ClaudeCode]);
-        // Strongest tier appears first.
         assert_eq!(
             cat.models
                 .iter()
@@ -1269,7 +1216,6 @@ mod tests {
         );
         assert_eq!(cat.models[1].efforts, vec![Effort::Low, Effort::Medium]);
 
-        // Unsupported effort on Haiku drops back to Auto effort while keeping Haiku.
         let sanitized = cat.sanitize(&ModelSelection {
             model: Some(ModelName("claude-haiku-5-5".into())),
             effort: Some(Effort::Max),
@@ -1284,7 +1230,6 @@ mod tests {
             }
         );
 
-        // Disallowed Codex model drops back to Auto.
         let sanitized_disallowed = cat.sanitize(&ModelSelection {
             model: Some(ModelName("gpt-6-astra".into())),
             effort: Some(Effort::High),

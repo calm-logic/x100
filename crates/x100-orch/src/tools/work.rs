@@ -1,6 +1,3 @@
-//! Tasks: `delegate`, `review`, `report`, `raise_task` and `update_task`, and what a merge's
-//! outcome does to an accepted task.
-
 use x100_core::agent::{Agent, Position};
 use x100_core::capacity::Priority;
 use x100_core::comment::Target as CommentTarget;
@@ -107,8 +104,6 @@ pub(super) fn delegate(
     assignment.models = super::team::validate_models(at, models, range)?;
     assignment.parent_tier = at.driver_tier();
     assignment.fresh = fresh;
-    // Every assignment is Pending: x100 starts the worker on it when it has room, oldest first,
-    // and the worker starts it.
     let given = TaskEvent::Delegated;
     let id = match task {
         Delegated::New {
@@ -203,9 +198,6 @@ pub(super) fn delegate(
             TaskEvent::PrioritySet(priority),
         ));
     }
-    // The delegator estimates what it hands out. A task handed on already has the estimate of
-    // whoever gave it, which only that delegator or the builder changes; naming the size it has
-    // already changes nothing, so it is accepted and nothing is recorded.
     let had = match task {
         Delegated::Held(held) | Delegated::Raised(held) => {
             at.state.task(*held).and_then(|t| t.size)
@@ -241,17 +233,12 @@ pub(super) fn delegate(
     })
 }
 
-/// Giving out work under a task the caller holds Pending is its start of that task: `Started`,
-/// before the work it gives out.
 fn started_by(at: &At, task: TaskId) -> Option<(Actor, ProjectEvent)> {
     let rec = at.state.task(task)?;
     matches!(&rec.state, TaskState::Pending(a) if a.assignee == at.id())
         .then(|| task_event(Actor::Agent(at.id()), task, TaskEvent::Started))
 }
 
-/// What a delegator is told of a task it assigned: it is Pending, its place among the worker's
-/// Pending tasks, counting those of its priority or above already there, and how the worker's
-/// room stands.
 fn pending_reply(state: &ProjectState, task: TaskId, agent: AgentId, priority: Priority) -> String {
     let place = 1 + state
         .queue(agent)
@@ -276,8 +263,6 @@ fn pending_reply(state: &ProjectState, task: TaskId, agent: AgentId, priority: P
 
 pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, Refusal> {
     let me = at.id();
-    // What the caller may see is decided before anything of the task is said, and a task that
-    // is not there and one that is not the caller's are refused alike.
     let rec = at
         .state
         .task(task)
@@ -285,9 +270,6 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
         .ok_or_else(|| unseen_task(task))?;
     let assignment = match &rec.state {
         TaskState::InReview(a, _, ReviewState::Requested) => a.clone(),
-        // Not a report to review now. Whoever may see the task is told where it stands and what
-        // happens next, and nothing is recorded: the call asked for a review that cannot happen
-        // yet, or that already has.
         other => return early_review(at, task, other),
     };
     if assignment.delegator != Party::Agent(me) {
@@ -349,7 +331,6 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
                     InboxItem::Task { task },
                 ));
             }
-            // Only the assignee's: a task handed on has its holder's branch too, which goes on.
             for b in at
                 .state
                 .task_branches(task)
@@ -373,8 +354,6 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
     }
 }
 
-/// The refusal for a task the caller may not see, which is also the one for a task that is not
-/// there: it says nothing of the task, its state or its reviewer.
 fn unseen_task(task: TaskId) -> Refusal {
     format!(
         "there is no task {task} that you may see: you review tasks you delegated, and watch \
@@ -382,9 +361,6 @@ fn unseen_task(task: TaskId) -> Refusal {
     )
 }
 
-/// What `review` says of a task that is not In review with a report to review: where it stands
-/// and who gets what next, to the caller that reviews it or may see it. Only the task's actual
-/// reviewer is told its report will reach it; anyone else is told whose it is.
 fn early_review(at: &At, task: TaskId, state: &TaskState) -> Result<Plan, Refusal> {
     let me = at.id();
     let assignment = state.assignment();
@@ -443,14 +419,12 @@ fn early_review(at: &At, task: TaskId, state: &TaskState) -> Result<Plan, Refusa
     })
 }
 
-/// The operation a retry repeats: `report`, or `comment` with `request_review`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Op {
     Report,
     Comment,
 }
 
-/// A report call with every argument that is recorded with it, as it is compared.
 #[derive(Clone, PartialEq, Eq)]
 struct Said {
     op: Op,
@@ -483,7 +457,6 @@ impl Said {
         }
     }
 
-    /// What the caller said in a call it made earlier, when it was a report of `task`.
     fn of(call: &ToolCall, task: TaskId) -> Option<Said> {
         match call {
             ToolCall::Report {
@@ -521,8 +494,6 @@ impl Said {
     }
 }
 
-/// The report call the caller made last of `task`, as the log recorded it: the operation and
-/// every argument, which is what a retry is held against.
 fn recorded_report(at: &At, task: TaskId) -> Option<Said> {
     at.state
         .actions()
@@ -545,13 +516,6 @@ fn recorded_report(at: &At, task: TaskId) -> Option<Said> {
         .map(|(_, _, said)| said)
 }
 
-/// A report the caller already made of this task in this review round. A call that repeats the
-/// recorded one in its operation and every argument (outcome, summary, coverage, the evidence it
-/// attached and the reason it gave for none) returns what was recorded and does nothing more,
-/// so a retry after a lost answer makes no second merge, notification or attachment. One that
-/// differs in any of them is refused, saying how to add to the report. A task sent back is the
-/// assignee's again, so its next report is a new round; a failed task the chief resumes takes a
-/// fresh report.
 fn already_reported(at: &At, task: TaskId, said: Said) -> Option<Result<Plan, Refusal>> {
     let rec = at.state.task(task)?;
     let (a, report) = match &rec.state {
@@ -562,8 +526,6 @@ fn already_reported(at: &At, task: TaskId, said: Said) -> Option<Result<Plan, Re
     if a.assignee != at.id() {
         return None;
     }
-    // The call that made the report; with none recorded (a report the daemon made), what the
-    // report itself says.
     let same = match recorded_report(at, task) {
         Some(recorded) => recorded == said,
         None => {
@@ -600,7 +562,6 @@ fn already_reported(at: &At, task: TaskId, said: Said) -> Option<Result<Plan, Re
             ..Plan::default()
         }));
     }
-    // The failed task the chief resumes by reporting again is not refused.
     if failed_builder_task(at, task).is_some() {
         return None;
     }
@@ -612,9 +573,6 @@ fn already_reported(at: &At, task: TaskId, said: Said) -> Option<Result<Plan, Re
     )))
 }
 
-/// A top-level builder task that failed into `InReview` while assigned to the caller. The builder
-/// has no `review` tool, so the chief needs to be able to resume or re-report it without getting
-/// deadlocked in `InReview`.
 pub(super) fn failed_builder_task(at: &At, task: TaskId) -> Option<Assignment> {
     let rec = at.state.task(task)?;
     if at.state.reflection_of(task).is_some() {
@@ -698,9 +656,6 @@ pub(super) fn report(
     )
 }
 
-/// Posts a comment (with optional evidence) and atomically requests a review (reporting `task`
-/// completed) so the delegator receives a single `InboxItem::Report` notification with the
-/// comment and evidence already attached.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn comment_and_request_review(
     at: &At,
@@ -798,12 +753,9 @@ fn report_with_prefix(
         }),
     };
     let completed = outcome == Outcome::Completed;
-    // Its report says what landed on main, which must hold the work it accepted.
     if completed && let Some(t) = at.state.merging_into(me) {
         return Err(merging_words(at.state, t));
     }
-    // Nor may it go up while work delegated under the task is still out: the task would be done
-    // without it. A failed report always goes, so an agent can give up.
     if completed {
         let open = open_below(at.state, task);
         if !open.is_empty() {
@@ -826,7 +778,6 @@ fn report_with_prefix(
         summary: summary.to_owned(),
         shown,
         coverage: coverage.to_vec(),
-        // The daemon reads it from the repository once the report's commit is made.
         change: None,
     };
     if resumed {
@@ -846,14 +797,10 @@ fn report_with_prefix(
     ));
     let mut merge = None;
     match assignment.delegator {
-        // A reflection changed no code, so its report ends it with nothing to merge, completed
-        // or not, and the next reflection may start.
         _ if at.state.reflection_of(task).is_some() => {
             events.push(task_event(Actor::Daemon, task, TaskEvent::Closed));
         }
         Party::Agent(d) => events.push(deliver(at.ctx.clock, d, InboxItem::Report { task })),
-        // The builder has no review step: a completed task is accepted as it is reported, and
-        // the CEO's branch merged into main. A failed one stays in review, shown in the chat.
         Party::Builder if completed => {
             events.push(task_event(
                 Actor::Daemon,
@@ -877,9 +824,6 @@ fn report_with_prefix(
     })
 }
 
-/// Why a report waits for the landing of task `t` on main, and what to do: wait on it, which
-/// ends when it lands or goes back, so the turn that waits is not one without progress and the
-/// report speaks of work that is on main.
 fn merging_words(state: &ProjectState, t: TaskId) -> String {
     let title = state
         .task(t)
@@ -901,10 +845,6 @@ fn merging_words(state: &ProjectState, t: TaskId) -> String {
     )
 }
 
-/// The tasks under `task` that were delegated and are not finished: queued, in progress, or
-/// reported and waiting for review. A task only planned, never delegated, holds no work, and a
-/// discarded one is done with, so neither keeps the task open. Below an open task, its assignee
-/// answers for the rest, so the walk stops there.
 fn open_below(state: &ProjectState, task: TaskId) -> Vec<TaskId> {
     let mut open = Vec::new();
     let mut next: Vec<TaskId> = state
@@ -923,8 +863,6 @@ fn open_below(state: &ProjectState, task: TaskId) -> Vec<TaskId> {
     open
 }
 
-/// Why a completed report of `task` is refused while `open` is still out under it, naming each
-/// open task by number, id and assignee, and what to do about each.
 fn open_below_words(state: &ProjectState, me: AgentId, task: TaskId, open: &[TaskId]) -> String {
     let who = |a: AgentId| match state.agent(a) {
         Some(r) => format!("{a} ({})", r.role),
@@ -982,8 +920,6 @@ fn open_below_words(state: &ProjectState, me: AgentId, task: TaskId, open: &[Tas
     )
 }
 
-/// Whether the caller may hand `task` on whole: it holds the task and has not broken it down.
-/// A task with parts is handed out part by part, so each part's report comes back to it.
 fn handed_on(at: &At, task: TaskId) -> Result<(), Refusal> {
     at.held_task(task)?;
     if at.state.reflection_of(task).is_some() {
@@ -1002,8 +938,6 @@ fn handed_on(at: &At, task: TaskId) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Where a task the caller delegates goes: under `parent`, which must be in a branch it holds,
-/// or under the one task it holds. Delegated work is always part of the delegator's own.
 fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> {
     let me = at.id();
     if let Some(p) = parent {
@@ -1026,14 +960,12 @@ fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> 
         }
         return Ok(p);
     }
-    // A driver on one of its tasks delegates a part of that task, which is where its work is.
     if let Some(t) = at.driver_task()
         && at.me.open_tasks.contains(&t)
         && at.state.reflection_of(t).is_none()
     {
         return Ok(t);
     }
-    // A reflection changes notes and skills and merges nothing, so no work goes under it.
     let work: Vec<TaskId> = at
         .me
         .open_tasks
@@ -1068,7 +1000,6 @@ const REFLECTION_DELEGATES_NOTHING: &str = "A reflection changes notes and skill
      `propose_change`. Work on the product goes under the task it serves: `raise_task` at the \
      top of the tree with `serves`, then take it up with `start_task`.";
 
-/// The tasks the caller holds, for a refusal that asks it to name one.
 fn held(at: &At) -> String {
     let tasks: Vec<String> = at
         .me
@@ -1107,8 +1038,6 @@ pub(super) fn raise(
             return Err(format!("there is no codebase {cid}"));
         }
     }
-    // A reference that names a specification by its code or title is linked to it, and one that
-    // matches nothing is kept in the ask for correction instead of refusing the task.
     let linked = crate::tree::link_specs(at.state, spec_links)?;
     for id in &linked.ids {
         if !named_ids.contains(id) {
@@ -1172,7 +1101,6 @@ pub(super) fn raise(
             },
         ));
     }
-    // Whoever would hand it out hears of it, so a bug a worker finds is not lost.
     if let Some(owner) = parent.and(at.state.hands_out(parent))
         && owner != at.id()
     {
@@ -1196,7 +1124,6 @@ pub(super) fn raise(
     })
 }
 
-/// Change a task's size, for its delegator, with the reason the timeline shows.
 pub(super) fn set_size(at: &At, task: TaskId, size: Size, why: &str) -> Result<Plan, Refusal> {
     let why = why.trim();
     if why.is_empty() {
@@ -1224,9 +1151,6 @@ pub(super) fn set_size(at: &At, task: TaskId, size: Size, why: &str) -> Result<P
     })
 }
 
-/// The chief takes up planned work as the builder's: a task at the top of the tree, a follow-up
-/// under work that is finished, or a failed builder task left in `InReview`. Anything under live
-/// work is a lead's to be given.
 pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
     if at.state.task(task).is_some_and(|r| r.assigned_to_builder) {
         return Err("this task is assigned to the builder".into());
@@ -1248,9 +1172,6 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
         .state
         .task(task)
         .ok_or_else(|| format!("there is no task {task}"))?;
-    // The chief takes up the builder's work from the top of the tree: the work the chief raised
-    // there names the part of a spec it serves, which a raise that left a reference to correct
-    // did not yet.
     if matches!(rec.state, TaskState::Open)
         && rec.task.parent.is_none()
         && rec.task.raised_by != Party::Builder
@@ -1324,10 +1245,6 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
     })
 }
 
-/// A progress note on a task the caller no longer holds, because it was reported or is done: it
-/// goes on the task's thread as the caller's comment, through the same path as any comment, and
-/// changes no state. Only the agents that may see the task, and no one for a task nobody was
-/// given, so a late note neither refuses nor reaches where it should not.
 fn late_note(
     at: &At,
     task: TaskId,
@@ -1337,7 +1254,6 @@ fn late_note(
 ) -> Option<Result<Plan, Refusal>> {
     let rec = at.state.task(task)?;
     let a = rec.state.assignment()?;
-    // A failed builder task the chief may resume is told how, not given a comment.
     if failed_builder_task(at, task).is_some() {
         return None;
     }
@@ -1400,10 +1316,6 @@ pub(super) fn update(
     spec_links: Option<&[SpecPart]>,
     spec_ids: Option<&[x100_core::tool::SpecRef]>,
 ) -> Result<Plan, Refusal> {
-    // The agent holding the task notes its progress and may change its effort. A manager that
-    // handed the task on whole, and gets it back once the work below is accepted, may relink it
-    // alone: its progress note would overwrite the holder's, so none is recorded. The agent that
-    // raised a task nobody holds yet may relink it too, to correct a reference.
     let relinks = (spec_links.is_some() || spec_ids.is_some()) && effort.is_none();
     let (assignment, holder) = match at.held_task(task) {
         Ok(assignment) => (Some(assignment), true),
@@ -1487,10 +1399,6 @@ pub(super) fn update(
     })
 }
 
-/// What the merge of an accepted task did: the task is Done, with the commit its target now
-/// points at, or back with the agent that handed it on, or back with its assignee with why it
-/// failed. `merge` is the merge's action, whose
-/// end is recorded with it.
 pub(crate) fn merged(
     state: &ProjectState,
     clock: &dyn Clock,
@@ -1510,8 +1418,6 @@ pub(crate) fn merged(
                 ),
                 gate::finished(merge, None),
             ];
-            // The task is Done, a task handed on included: the agent that handed it on reviewed
-            // it, and nobody above reviews it again. Every branch of the task is done with.
             for b in state
                 .task_branches(plan.task)
                 .filter(|b| b.status == x100_core::codebase::BranchStatus::Active)
@@ -1529,9 +1435,6 @@ pub(crate) fn merged(
                     },
                 ));
             }
-            // Nobody is woken by a merge but the holder of the parent whose last open task it
-            // was, when someone else accepted it: the reviewer that accepted it knows, and the
-            // worker and the levels above see it at their next turn.
             if let Some((parent, holder)) = last_child_in(state, plan.task)
                 && holder != plan.by
             {
@@ -1539,7 +1442,6 @@ pub(crate) fn merged(
             }
             if plan.builders {
                 let round_ended = crate::rounds::ended_by_report(state, plan.task);
-                // A round's end is reflected on once its score is in, not twice.
                 let accepted = round_ended.is_empty();
                 events.extend(round_ended);
                 if accepted {
@@ -1572,8 +1474,6 @@ pub(crate) fn merged(
     ]
 }
 
-/// When `task`, merging now, is the last open task under its parent: the parent, and its
-/// assignee, whose turn it is to ask for the parent's review.
 fn last_child_in(state: &ProjectState, task: TaskId) -> Option<(TaskId, AgentId)> {
     let parent = state.task(task)?.task.parent?;
     let rec = state.task(parent)?;
@@ -1585,9 +1485,6 @@ fn last_child_in(state: &ProjectState, task: TaskId) -> Option<(TaskId, AgentId)
         .then_some((parent, holder))
 }
 
-/// The scheduler's sweep: x100 starts each worker with room on its oldest Pending task, and a
-/// task's new assignee on it after a reassignment, each marked and delivered in one append, so a
-/// restart neither loses a delivery nor makes one twice. The worker then starts the task.
 pub(crate) fn promoted(state: &ProjectState, clock: &dyn Clock) -> Events {
     state
         .promotions()
@@ -1601,8 +1498,6 @@ pub(crate) fn promoted(state: &ProjectState, clock: &dyn Clock) -> Events {
         .collect()
 }
 
-/// The daemon reports a task failed on its assignee's behalf, so it ends in a report to its
-/// delegator even when the assignee cannot make one.
 pub(crate) fn report_failed(
     state: &ProjectState,
     clock: &dyn Clock,

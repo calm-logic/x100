@@ -1,9 +1,3 @@
-//! R17: continuous driver sessions and prompt caching.
-//!
-//! Checks session resume after warm-slot eviction (and fallback to cold start when resume fails,
-//! or fresh start once the prompt cache expires), observed one-hour prompt cache TTL extension,
-//! and static/volatile start pack separation end to end through the orchestrator.
-
 mod common;
 
 use std::time::Duration;
@@ -37,9 +31,6 @@ fn done(s: &ProjectState, title: &str) -> bool {
         .any(|t| t.task.title == title && matches!(t.state, TaskState::Done(..)))
 }
 
-/// A script where the chief forms a Dev lead, delegates a task, waits on its report, reviews it
-/// and reports the builder's task,
-/// distinguishing resumed from fresh starts via `when.resumed`.
 fn resume_script(fail_resume: bool) -> String {
     format!(
         r#"
@@ -92,8 +83,6 @@ steps = [
     )
 }
 
-/// The same, with the chief's context past the daemon's share of its window as it waits: its
-/// evicted session is not resumed, since the resumed turn would start past the share.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_warm_driver_past_the_share_evicted_on_slot_pressure_starts_fresh() {
     let first = "{ usage = { input = 1000, output = 100, cache_write_short = 500 } },";
@@ -163,13 +152,11 @@ async fn warm_driver_is_evicted_on_slot_pressure_and_resumes_before_cache_expiry
             from: ceo_ds[0].driver.id,
         }
     );
-    // The resumed turn matched `resumed = true` and emitted 1400 cache_read tokens.
     assert_eq!(ceo_ds[1].spent.usage.cache_read, 1400);
     assert_eq!(
         dev_ds[0].state,
         DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
     );
-    // BudgetView.cache reflects both cold and resumed starts plus hit rate.
     let cache = s.budget().unwrap().cache;
     assert_eq!(cache.resumed_starts, 1);
     assert_eq!(cache.cold_starts, 2);
@@ -202,7 +189,6 @@ async fn failed_session_resume_falls_back_to_fresh_cold_start() {
     let ceo = s.project().unwrap().ceo;
     let ceo_ds = drivers(&s, ceo);
     assert_eq!(ceo_ds.len(), 2);
-    // The fallback ran with `resumed = false` so it emitted 0 cache_read tokens and succeeded.
     assert_eq!(ceo_ds[1].spent.usage.cache_read, 0);
     assert_eq!(ceo_ds[1].spent.usage.input, 1200);
     w.finish().await;
@@ -210,8 +196,6 @@ async fn failed_session_resume_falls_back_to_fresh_cold_start() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn evicted_session_starts_fresh_once_cache_expires() {
-    // Dev takes no immediate report so we can advance the clock past the 5m cache TTL before
-    // the chief wakes again.
     let script = r#"
 [harness]
 name = "fake-expire"
@@ -265,7 +249,6 @@ steps = [
     w.send("Start: first").await;
     w.until("first task is done", |s| done(s, "first")).await;
     w.settle().await;
-    // Advance past the 5m cache lifetime so the chief's warm driver expires rather than resuming.
     w.clock_to(START + Duration::from_secs(600)).await;
     let ceo = w.state().project().unwrap().ceo;
     w.until("chief's warm driver retires after cache expires", |s| {
@@ -320,7 +303,6 @@ steps = [
     })
     .await;
 
-    // 15 minutes is past the 5m published cache lifetime, yet well within the observed 1h TTL.
     w.clock_to(START + Duration::from_secs(15 * 60)).await;
     w.settle().await;
     assert_eq!(
@@ -336,7 +318,6 @@ steps = [
     })
     .await;
 
-    // Advance past 60m from the second turn (15m + 61m = 76m): now it retires WarmTooLong.
     w.clock_to(START + Duration::from_secs(76 * 60)).await;
     w.until("driver retires once 1h cache expires", |s| {
         drivers(s, ceo)[0].state
@@ -413,8 +394,6 @@ price = {{ input = 5.0, output = 25.0 }}
     let mut setup = Setup::new(&cheap);
     setup.providers = &providers;
     let w = World::new(setup).await;
-    // Cap to 1 warm driver so Chief is evicted while Dev works and must start a fresh driver for
-    // the non-message Report turn.
     w.daemon
         .append(
             Actor::Builder,
@@ -425,7 +404,6 @@ price = {{ input = 5.0, output = 25.0 }}
         )
         .unwrap();
 
-    // Open a builder task and send the chat message with an explicit model and effort.
     let task = x100_core::id::TaskId::new(x100_core::id::Ulid::from_parts(
         START.as_millis(),
         0x571c_cafe,
@@ -475,7 +453,6 @@ price = {{ input = 5.0, output = 25.0 }}
         )
         .await
         .expect("message sent with explicit model");
-    // The project keeps the pick, for every client to read.
     assert_eq!(
         w.state().project().unwrap().chat_pick,
         Some(x100_core::message::ChatPick {
@@ -507,7 +484,6 @@ price = {{ input = 5.0, output = 25.0 }}
         );
     }
 
-    // Switching back to Auto (model = None, effort = None) allows routing to pick cheap again.
     w.clock_to(START + Duration::from_secs(600)).await;
     w.orch
         .send_chat_with(
@@ -595,7 +571,6 @@ steps = [
     .await;
     w.settle().await;
 
-    // Advance past the 5m cache lifetime while Dev's task is still active.
     w.clock_to(START + Duration::from_secs(400)).await;
     w.settle().await;
     assert_eq!(
@@ -604,8 +579,6 @@ steps = [
         "chief session remains warm while project tasks are active"
     );
 
-    // Fire Dev's scheduled job so Dev finishes and Chief accepts the final report on its same
-    // persistent session; once all tasks are idle, the warm period retires the session cleanly.
     w.clock_to(START + Duration::from_secs(600)).await;
     w.until("long-work task is done", |s| done(s, "long-work"))
         .await;
@@ -625,9 +598,6 @@ steps = [
     w.finish().await;
 }
 
-/// PRD-83 and T-005: the builder's pick in the chat pins the chief and the project keeps it;
-/// switching to Auto keeps the picked model while its driver is warm, and only once that driver's
-/// warm period is over does the router choose.
 #[tokio::test(flavor = "multi_thread")]
 async fn auto_keeps_the_picked_model_until_its_drivers_warm_period_ends() {
     use x100_core::driver::Chosen;
@@ -692,7 +662,6 @@ price = {price}
     assert_eq!(first[0].driver.effort, Effort::High);
     assert_eq!(first[0].driver.chosen, Chosen::Pick);
 
-    // Auto while the picked driver is warm: the same driver takes the turn.
     w.clock_to(START + Duration::from_secs(30)).await;
     w.orch
         .send_chat_with(
@@ -718,7 +687,6 @@ price = {price}
         "the warm picked driver kept the turn"
     );
 
-    // Its warm period over, the router chooses: the cheapest.
     w.clock_to(START + Duration::from_secs(3 * 3600)).await;
     w.settle().await;
     w.orch
@@ -733,7 +701,6 @@ price = {price}
     assert_eq!(all.len(), 2, "{all:?}");
     assert_eq!(all[1].driver.model, ModelName("cheap".into()));
     assert_eq!(all[1].driver.chosen, Chosen::Router);
-    // The log holds each change of the pick, by the builder.
     let picks: Vec<_> = w
         .store
         .log

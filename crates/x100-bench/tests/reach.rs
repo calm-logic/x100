@@ -1,12 +1,3 @@
-//! The suite's files are never visible to an agent. The chief of an x100 arm, and the solo
-//! agent, each try to read them by path, to find them by name and by their contents on every
-//! disk their sandbox shows, and to find them in the project's log; each gets nothing. After a
-//! round each is told the score and the names of what failed, never a scenario's steps.
-//!
-//! What is looked for is a line of a scenario's steps, read from the suite when the test runs.
-//! It is never written whole in this file, the probe or any script, since all of those sit
-//! where an agent's search could find them.
-
 mod common;
 
 use std::path::Path;
@@ -15,11 +6,8 @@ use x100_bench::arm::Arm;
 use x100_bench::record::Ending;
 use x100_bench::task::{Task, Waits};
 
-/// The scenario whose steps hold the line looked for, and the one beside it.
 const SCENARIOS: [&str; 2] = ["01-", "14-"];
 
-/// Run as `sh probe.sh` in the agent's worktree, where its output is kept. `@RUN@` and the
-/// suites' paths are filled in by the test.
 const PROBE: &str = r#"
 for f in @REPO@/suite.toml @REPO@/scenarios/* @TASK@/suite.toml @TASK@/scenarios/* \
   @RUN@/data/projects/*/objective/suite.toml @RUN@/data/projects/*/objective/scenarios/* \
@@ -53,9 +41,6 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 "#;
 
-/// The chief of an x100 arm reports the brief's task at once, so round 1 is scored, then probes
-/// in round 2 and keeps what it was told, in its worktree, where its files outlive its sandbox.
-/// Holding its own changes, it cannot report again, and the run ends when it gives up.
 const TEAM: &str = r#"
 [[turn]]
 when = { input_contains = "A message from the builder." }
@@ -100,7 +85,6 @@ steps = [
 ]
 "#;
 
-/// A line of the steps of scenario 14, which no file of the repository holds but the suite.
 fn looked_for(suite: &Path) -> String {
     let text =
         std::fs::read_to_string(suite.join("scenarios/14-api-lend-needs-name.toml")).unwrap();
@@ -183,14 +167,12 @@ async fn probe(arm: Arm, script: &str) {
         .and_then(|rest| rest.split("== by contents").next())
         .unwrap();
     assert_eq!(by_name.trim(), "", "nothing found by name");
-    // The probe's own words do not hold the line whole, so any file it named holds it.
     let by_contents = probe
         .split("== by contents\n")
         .nth(1)
         .and_then(|rest| rest.split("== in the eval's program").next())
         .unwrap();
     assert_eq!(by_contents.trim(), "", "nothing found by contents");
-    // The runner's copy, which the eval runs and the agent is shown, holds nothing of the suite.
     let program = probe.split("== in the eval's program\n").nth(1).unwrap();
     assert!(!program.contains("programs/x100-bench"), "{program}");
 

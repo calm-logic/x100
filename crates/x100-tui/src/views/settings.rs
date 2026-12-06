@@ -1,15 +1,9 @@
-//! The Settings tab: Ask me about, budgets, which harnesses may run with every model each offers,
-//! credentials, the decision model and reflection. A credential's value is never shown: the daemon
-//! never returns one.
-
 use x100_client::words;
 use x100_core::credential::Projects;
 
 use super::Ctx;
 use crate::page::{BOLD, DIM, GOOD, Page, Setting, Target, WARN, cell, span, spans};
 
-/// Which merges wait for the builder, and the check command that must pass before a merge, with
-/// which merges it gates (R7).
 fn review(page: &mut Page, s: &x100_core::project::Settings) {
     page.blank().heading("Review before merge");
     let waits = if s.merges_wait() { "on" } else { "off" };
@@ -55,8 +49,6 @@ fn review(page: &mut Page, s: &x100_core::project::Settings) {
     );
 }
 
-/// The command run after x100 merges into main, and its last run. Read here; set with the
-/// command line's `x100 after-merge` or the builder's MCP.
 fn after_merge(page: &mut Page, project: &x100_core::fold::Project) {
     page.blank().heading("After a merge into main");
     let setting = project
@@ -103,7 +95,6 @@ fn after_merge(page: &mut Page, project: &x100_core::fold::Project) {
     );
 }
 
-/// What the project's sandboxes show and are given besides the worktree (R12).
 fn sandboxes(page: &mut Page, s: &x100_core::project::Settings) {
     page.blank().heading("The project's sandboxes");
     let setup = &s.sandbox;
@@ -149,7 +140,6 @@ fn sandboxes(page: &mut Page, s: &x100_core::project::Settings) {
     );
 }
 
-/// The paths of the builder's the project's agents were given (R16), each with how and when.
 fn grants(page: &mut Page, p: &x100_core::fold::ProjectState) {
     page.blank().heading("Paths given to the agents");
     let mut any = false;

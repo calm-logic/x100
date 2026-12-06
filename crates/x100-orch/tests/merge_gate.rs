@@ -1,7 +1,3 @@
-//! A landing on main the gate holds, in-process on the fake clock. At "Medium and up" the lead's
-//! accept of its worker's task leaves the task Promoting, with its landing held. Approve lands it
-//! and Deny sends the task back to the worker; either way the lead is told through its inbox.
-
 mod common;
 
 use common::*;
@@ -139,7 +135,6 @@ async fn an_approved_landing_on_main_is_done_and_the_lead_told() {
         Some("<p>Fernleaf</p>")
     );
     assert_eq!(told(&w, merge), Some(Some("It landed on main.".into())));
-    // Decided once, it cannot be decided again.
     assert!(
         w.orch
             .decide(w.project, merge, Decision::Denied)
@@ -160,7 +155,6 @@ async fn a_denied_landing_sends_the_task_back_and_the_lead_is_told() {
         .unwrap();
     let s = w.state();
     assert_eq!(s.action(merge).unwrap().state, ActionState::Denied);
-    // Denied, it stays In review with changes requested of its worker.
     assert!(
         s.task(task)
             .unwrap()

@@ -1,5 +1,3 @@
-//! `message`, `wait`, `schedule` and `cancel_job`.
-
 use x100_core::agent::AgentEvent;
 use x100_core::event::ProjectEvent;
 use x100_core::id::{FileId, JobId, MessageId, TaskId, WaitId};
@@ -35,7 +33,6 @@ pub(super) fn message(
         let Some(replied) = at.state.message(m) else {
             return Err(format!("there is no message {m} to reply to"));
         };
-        // A reply joins the conversation it answers, so only a party to it may make one.
         if !at.party_to(&replied.message.route) {
             return Err(format!(
                 "message {m} is not one you sent or received, so you cannot reply to it"
@@ -82,7 +79,6 @@ pub(super) fn message(
 }
 
 impl At<'_> {
-    /// Whether the caller is a party to a message on `route`: its sender or its recipient.
     pub(super) fn party_to(&self, route: &Route) -> bool {
         let me = self.id();
         match *route {
@@ -101,16 +97,11 @@ pub(super) fn wait(
     observe: Option<Subject>,
 ) -> Result<Plan, Refusal> {
     let me = at.id();
-    // What the caller asked to see is decided first and writes nothing: a subject it may not see
-    // refuses the whole call, and one that has happened already is answered at once.
     let observed = observe.map(|s| observe::of(at, s)).transpose()?;
-    // An agent that handed its task on to one of its own agents still waits in it, for that
-    // agent's report: the task is its own again once it accepts the work.
     let handed = handed_on_by(at, task);
     if !handed {
         at.held_task(task)?;
     }
-    // The note goes on the task while it is in progress; one handed on and reported is in review.
     let in_progress = at
         .state
         .task(task)
@@ -134,8 +125,6 @@ pub(super) fn wait(
         }
         reply.to_string()
     };
-    // What the caller observes has happened already: it learns that at once. Nothing is waited
-    // for on it, and the turn goes on, since the wait was for that and it is over.
     if let Some(o) = observed.as_ref().filter(|o| o.finished) {
         return Ok(Plan {
             events,
@@ -151,8 +140,6 @@ pub(super) fn wait(
             ..Plan::default()
         });
     }
-    // A `wait` while the agent waits already resumes that wait: a held `wait` that answered
-    // "nothing yet" is called again so, and opens no second one.
     if let Some(open) = agent.and_then(|a| a.waits.values().next()) {
         return Ok(Plan {
             events,
@@ -160,15 +147,11 @@ pub(super) fn wait(
                 "wait": open.id,
                 "deadline": open.deadline.as_millis(),
                 "resumed": true,
-                // A harness that holds the call says what comes next itself, after the hold.
                 "next": END_THE_TURN,
             }))),
             ..Plan::default()
         });
     }
-    // What reached the inbox already, and waits for a turn, is what a wait would wake on: there
-    // is nothing to wait for. A harness that holds the call gives it in this turn; any other
-    // gives it in the next.
     if agent.is_some_and(|a| a.inbox.has_waking_item()) {
         return Ok(Plan {
             events,
@@ -214,8 +197,6 @@ pub(super) fn wait(
     })
 }
 
-/// Whether `task` is one the caller held and handed on, which it has not had back yet: to one of
-/// its own agents, or further down by that agent handing it on again.
 fn handed_on_by(at: &At, task: TaskId) -> bool {
     at.state.task(task).is_some_and(|t| match &t.state {
         TaskState::Pending(a) | TaskState::InProgress(a) | TaskState::InReview(a, ..) => {
@@ -225,7 +206,6 @@ fn handed_on_by(at: &At, task: TaskId) -> bool {
     })
 }
 
-/// The job that ends `wait` at its deadline.
 fn job_of(agent: x100_core::id::AgentId, wait: &Wait) -> Job<ProjectJob> {
     Job {
         id: wait.deadline_job,
@@ -289,7 +269,6 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
             if title.trim().is_empty() {
                 return Err("a task needs a title".into());
             }
-            // Each firing's task is part of the work the scheduler is doing now.
             let parent = at
                 .driver_task()
                 .or_else(|| at.state.current_task(me).map(|t| t.task.id))

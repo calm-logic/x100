@@ -1,12 +1,3 @@
-//! Settings for every project in the terminal, against a real daemon on the fake clock. Ctrl-G
-//! opens the page from the first message's box, with no project at all, and it shows every setting
-//! `daemon.set_setting` takes with its value and default. A value typed at Enter reaches the
-//! daemon, and the row then shows what the daemon holds, not what was typed; a value the interface
-//! cannot read and one the daemon refuses are each said under their row with nothing changed; `d`
-//! puts a setting back; running without a sandbox asks first; and Esc goes back.
-//!
-//! What the screen says is compared with what the client holds, which is what the daemon wrote.
-
 mod common;
 
 use std::time::Duration;
@@ -24,7 +15,6 @@ fn settings(client: &Client) -> DaemonSettings {
     client.with_state(|s| s.daemon.settings().clone())
 }
 
-/// The row of `field` as the screen shows it.
 fn row(text: &str, field: Field) -> String {
     text.lines()
         .find(|l| {
@@ -36,14 +26,11 @@ fn row(text: &str, field: Field) -> String {
         .to_owned()
 }
 
-/// The row of `field` without the default it ends with, which for this setting is "default Off"
-/// whatever the value is.
 fn value(text: &str, field: Field) -> String {
     let row = row(text, field);
     row.split("default").next().unwrap_or_default().to_owned()
 }
 
-/// Types a new value for `field` at its prompt, in place of the one it is filled with.
 fn answer(screen: &mut Screen, field: Field, text: &str) {
     assert!(screen.select(&Target::DaemonSetting(field)), "{field:?}");
     screen.press(KeyCode::Enter);
@@ -70,7 +57,6 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_on_its_own_page() {
     }
     assert!(row(&text, Field::StallTimeout).contains("the default"));
 
-    // 600 seconds is ten minutes, which the daemon holds and the row then says its own way.
     answer(&mut screen, Field::StallTimeout, "600s");
     screen.wait_for("the row shows the daemon's value", |t| {
         row(t, Field::StallTimeout).contains("10m")
@@ -88,12 +74,10 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_on_its_own_page() {
     });
     assert_eq!(settings(&client).disk_floor, ByteCount::gib(70));
 
-    // Refused here: nothing is sent, and why shows under the row.
     answer(&mut screen, Field::StallTimeout, "soon");
     let text = screen.text();
     assert!(text.contains("! “soon” is not a length of time"), "{text}");
     assert_eq!(settings(&client).stall_timeout, Duration::from_secs(600));
-    // Refused by the daemon, in its words.
     answer(&mut screen, Field::NewWorkBelow, "40");
     screen.wait_for("the daemon's refusal shows", |t| {
         t.contains("! a usage threshold below half a window")
@@ -113,7 +97,6 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_on_its_own_page() {
 
 #[test]
 fn running_without_a_sandbox_asks_before_it_turns_on_from_the_page() {
-    // Where no sandbox can be made, these tests' daemon already runs drivers without one.
     if available::skip_without_sandbox() {
         return;
     }
@@ -139,7 +122,6 @@ fn running_without_a_sandbox_asks_before_it_turns_on_from_the_page() {
     screen.press(KeyCode::Enter);
     screen.wait_for("the row says it is on", |t| value(t, field).contains("On"));
     assert!(settings(&client).run_without_sandbox);
-    // Off needs no question.
     screen.press(KeyCode::Enter);
     screen.wait_for("the row says it is off", |t| {
         value(t, field).contains("Off") && !settings(&client).run_without_sandbox

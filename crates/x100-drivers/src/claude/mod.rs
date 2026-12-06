@@ -1,11 +1,3 @@
-//! Claude Code, run headless on stream-json in both directions.
-//!
-//! Each driver gets a clean environment, its own `CLAUDE_CONFIG_DIR`, `--bare` (no hooks, plugins,
-//! CLAUDE.md discovery or keychain), automatic updates and compaction off, retries set low, and an
-//! MCP configuration for this run alone that points at the daemon's tools. The start pack is
-//! appended to the system prompt through the `initialize` control request, so its size is not
-//! limited by the command line.
-
 mod rows;
 mod stream;
 mod terminal;
@@ -34,23 +26,14 @@ use crate::version::VersionPolicy;
 
 pub(crate) const VERSIONS: VersionPolicy = VersionPolicy {
     harness: "Claude Code",
-    // `--bare`, `--effort`, stream-json input and the permission prompt tool are all present
-    // in 2.1; nothing older was tried.
     minimum: "2.1.0",
     tested: "2.1.322",
 };
 
-/// The MCP server name x100's tools appear under, so the model sees `mcp__x100__<tool>`.
 pub const TOOLS_SERVER: &str = "x100";
 
-/// Anthropic's API, where a key goes unless a base URL names another host.
 const API_HOST: &str = "api.anthropic.com";
 
-/// Claude Code's own switches for what it sends besides the work: every driver, in a terminal or
-/// headless, starts with all of them on. Claude Code 2.1.332 checks the first three for its
-/// telemetry and feature flags (`essential-traffic` and `no-telemetry` in its code), the next for
-/// error reports, and the last for its feedback survey; the updater is off as well. The proxy
-/// still holds any host no rule covers, so whatever sends anyway is seen, not let through.
 pub(crate) const QUIET: &[(&str, &str)] = &[
     ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
     ("DISABLE_TELEMETRY", "1"),
@@ -59,36 +42,20 @@ pub(crate) const QUIET: &[(&str, &str)] = &[
     ("CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY", "1"),
     ("DISABLE_AUTOUPDATER", "1"),
 ];
-/// What Claude Code is known to send as telemetry whatever its switches say: the log intake it
-/// was seen to post to when run by hand in a sandbox without them (`docs/HARNESSES.md`). The
-/// endpoint only; the host serves Datadog's log intake for anyone's key, so no other path on it
-/// and no other site's host is listed.
 pub(crate) const TELEMETRY: &[(&str, &str, &str)] =
     &[("POST", "http-intake.logs.us5.datadoghq.com", "/api/v2/logs")];
 
-/// What keeps a call to one of x100's tools in the turn for as long as the daemon holds it. Claude
-/// Code 2.1.332 moves a call to an MCP tool still open after about two minutes (measured: 114 s)
-/// into the background, tells the model to keep working, and later brings the answer in as a
-/// notification outside the turn x100 gave. A held `wait` then stops holding the turn (a chief
-/// went on to report with its lead's work still open, tsk_01M8JJVSTY92NFNZE6SKAFR9BD). The first
-/// switch turns that timer off; the second, read in its code and not measured, turns off moving a
-/// call aside when a message arrives while it runs.
 pub(crate) const HELD: &[(&str, &str)] = &[
     ("CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS", "0"),
     ("CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND", "1"),
 ];
-/// The variable Claude Code reads an API key from.
 const KEY_ENV: &str = "ANTHROPIC_API_KEY";
 
 #[derive(Debug, Clone)]
 pub struct ClaudeCodeConfig {
-    /// The `claude` executable.
     pub program: PathBuf,
-    /// Where the provider is reached, if not Anthropic's own API: the fake provider in tests.
     pub base_url: Option<String>,
-    /// Variables taken from the daemon's environment. Keys are never among them.
     pub inherit_env: Vec<String>,
-    /// Claude Code's own retries of a failing request, kept low so the router moves work on.
     pub max_retries: u32,
     pub models: Vec<ModelOffer>,
 }
@@ -118,8 +85,6 @@ const fn micros(n: u64) -> Money {
     Money::from_micros(n)
 }
 
-/// Input, output and cache read per million tokens; cache writes are 1.25 times input for five
-/// minutes and twice input for an hour.
 fn rates(input: u64, output: u64, cache_read: u64) -> Rates {
     Rates {
         input: micros(input),
@@ -130,9 +95,6 @@ fn rates(input: u64, output: u64, cache_read: u64) -> Rates {
     }
 }
 
-/// The context window Claude Code gives a Claude model, in tokens. The 5 models and later run at
-/// a million; the 4 models and earlier at 200,000, and Claude Code refuses a longer prompt for them
-/// as too long, so a pack sized for a million would never start.
 pub fn context_window(model: &str) -> u64 {
     match model.split('-').find_map(|part| part.parse::<u32>().ok()) {
         Some(major) if major < 5 => 200_000,
@@ -140,15 +102,11 @@ pub fn context_window(model: &str) -> u64 {
     }
 }
 
-/// The listed prices of the current Claude models, 2026-11, and each one's tier: Fable and Opus at
-/// the top, Sonnet in the middle, Haiku below. Claude Code reports its own cost, so the prices
-/// serve the router's choice, not the ledger.
 pub fn models() -> Vec<ModelOffer> {
     let offer = |model: &str, tier: Tier, price: Price| ModelOffer {
         model: ModelName(model.to_owned()),
         tier,
         context_window: context_window(model),
-        // Claude Code writes the five-minute cache.
         cache_lifetime: Duration::from_secs(5 * 60),
         levels: Effort::ALL.iter().map(|e| (*e, price)).collect(),
     };
@@ -205,7 +163,6 @@ impl ClaudeCode {
         Self { config, clock }
     }
 
-    /// The driver's environment before the project's own variables, which come last.
     fn environment(&self, config_dir: &Path) -> Vec<(String, String)> {
         let mut env: Vec<(String, String)> = self
             .config
@@ -215,15 +172,10 @@ impl ClaudeCode {
             .collect();
         let set = [
             ("CLAUDE_CONFIG_DIR", config_dir.display().to_string()),
-            // x100 compacts between turns, past `retire_at_context`; this is the backstop for a
-            // single turn that grows past the window, which would otherwise fail on "Prompt is
-            // too long" with nothing left to compact it.
             (
                 "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
                 crate::AUTOCOMPACT_PCT.to_string(),
             ),
-            // Claude Code ends a call to an MCP tool after 60 s without this, which a held `wait`
-            // outlasts; measured on 2.1.332.
             ("MCP_TOOL_TIMEOUT", crate::MCP_TOOL_TIMEOUT_MS.to_string()),
             (
                 "CLAUDE_CODE_MAX_RETRIES",
@@ -270,7 +222,6 @@ impl Harness for ClaudeCode {
             context_fill: true,
             permission_hook: true,
             session_resume: true,
-            // Measured: with the timeout x100 sets, a call stays open past the hold.
             holds_calls: true,
         }
     }
@@ -293,8 +244,6 @@ impl Harness for ClaudeCode {
     async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
         let driver_dir = spec.state.clone();
-        // When a persistent session directory is provided, keep Claude's session files there so
-        // a later driver can `--resume` the conversation before the prompt cache expires.
         let (config_dir, persist) = match &spec.session_dir {
             Some(dir) => (dir.clone(), true),
             None => (driver_dir.join("claude-config"), false),
@@ -348,13 +297,11 @@ impl Harness for ClaudeCode {
                     "headers": { "Authorization": format!("Bearer {}", tools.token) },
                 }}
             });
-            // A file only this user can read, so the token is not on the command line.
             let path = driver_dir.join("mcp.json");
             write_private(&path, &mcp.to_string()).map_err(StartError::Prepare)?;
             args.extend([
                 "--mcp-config".to_owned(),
                 path.display().to_string(),
-                // The daemon gates its own tools, so the harness never asks about them.
                 "--allowedTools".to_owned(),
                 format!("mcp__{TOOLS_SERVER}"),
             ]);
@@ -408,9 +355,6 @@ mod tests {
 
     use x100_core::time::{FakeClock, Timestamp};
 
-    /// Every Claude Code driver compacts by itself within a turn at 75% of its window, the backstop
-    /// to x100's compaction between turns: with auto-compaction off, one long turn on a 200k-token
-    /// model failed on "Prompt is too long".
     #[test]
     fn every_claude_code_driver_compacts_by_itself_within_a_turn() {
         let clock = Arc::new(FakeClock::new(Timestamp::from_millis(0)));
@@ -433,7 +377,6 @@ mod tests {
         }
     }
 
-    /// What is dropped is exact endpoints, never a host, and only what has been seen sent.
     #[test]
     fn claude_codes_known_telemetry_is_an_exact_endpoint_and_nothing_wider() {
         assert_eq!(
@@ -445,8 +388,6 @@ mod tests {
         }
     }
 
-    /// Every Claude Code driver, headless or in a terminal, starts with all of Claude Code's own
-    /// switches for its telemetry, error reports, feature flags, survey and updater on.
     #[test]
     fn every_claude_code_driver_starts_with_its_telemetry_off() {
         let clock = Arc::new(FakeClock::new(Timestamp::from_millis(0)));

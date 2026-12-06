@@ -1,14 +1,3 @@
-//! The shared toolchain through the daemon as a child process on the fake harness, with a real
-//! sandbox: the daemon finds the newest long-term Node among `nvm`'s installs and x100's
-//! Playwright ready in the builder's cache folder with its Chromium in the builder's Playwright
-//! cache,
-//! and the chief's sandbox runs that Node first on its `PATH`, is pointed at that Playwright and
-//! sees its browsers, and its start pack says both are there. Stand-ins for each, so nothing is
-//! fetched: `x100-sandbox`'s `toolchain` test runs the real ones.
-//!
-//! Before this a sandbox's `node` was whichever came first on the daemon's `PATH`, and its start
-//! pack said nothing, so agents probed for a Node and installed a browser of their own.
-
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
@@ -57,8 +46,6 @@ fn executable(path: &Path, body: &str) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// Node installs as `nvm` keeps them: an old default, the newest long-term one and a newer odd
-/// one, each a stand-in that says which it is.
 fn nvm(home: &Path) -> PathBuf {
     let versions = home.join(".nvm/versions/node");
     for v in ["v14.18.3", "v40.0.0", "v41.0.0"] {
@@ -71,8 +58,6 @@ fn nvm(home: &Path) -> PathBuf {
     versions.join("v40.0.0")
 }
 
-/// x100's Playwright as the daemon leaves it once installed in the cache folder `cache`, and the
-/// builder's Playwright cache with its Chromium builds complete.
 fn playwright(cache: &Path, browsers: &Path) -> PathBuf {
     let prefix = x100_sandbox::toolchain::playwright_prefix(&cache.join("x100/toolchain"));
     let modules = prefix.join("lib/node_modules");
@@ -116,7 +101,6 @@ async fn the_chiefs_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_
             ("HOME", home.display().to_string()),
             ("NVM_DIR", home.join(".nvm").display().to_string()),
             ("XDG_CACHE_HOME", cache.display().to_string()),
-            // Named, so one the test's own environment holds is not the daemon's.
             ("PLAYWRIGHT_BROWSERS_PATH", browsers.display().to_string()),
         ],
     );

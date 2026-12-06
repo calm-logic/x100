@@ -1,6 +1,3 @@
-//! Drawing. Everything on screen is built from the client's state each time, so what is shown is
-//! what the client holds.
-
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
@@ -13,7 +10,6 @@ use crate::input::Input;
 use crate::page::{ACCENT, BAD, BOLD, DIM, GOOD, WARN, clip, wrap};
 use crate::pages::follows_end;
 
-/// The text of an input broken to `width` columns, and where its cursor falls in it.
 fn layout(input: &Input, width: usize, masked: bool) -> (Vec<String>, (u16, u16)) {
     let width = width.max(1);
     let mut lines = vec![String::new()];
@@ -134,8 +130,6 @@ fn hints(app: &App) -> String {
 impl App {
     pub fn draw(&mut self, frame: &mut Frame) {
         let mut area = frame.area();
-        // Held state the daemon has moved on from is never shown as if it were now: the notice
-        // says so above whatever view, and how to recover.
         if let Some(stale) = self.client.stale() {
             let text = stale.says(x100_client::link::RESTART_TERMINAL);
             let lines: Vec<Line> = wrap(&text, area.width.max(1) as usize)
@@ -300,7 +294,6 @@ impl App {
             .copied()
             .unwrap_or(0)
             .min(targets.len().saturating_sub(1));
-        // A selection on its way to the end (see `ON_THE_NEWEST`) stays there as the page grows.
         if ui
             .sel
             .get(&ui.tab)
@@ -311,11 +304,6 @@ impl App {
         let selected_line = targets.get(want).map(|(i, _)| *i);
         let off = ui.off.entry(ui.tab).or_insert(0);
         let max_top = len.saturating_sub(h);
-        // A page that follows its end and says what it is of is held to that: lines added while
-        // the reader is paged up do not move what is read, and another page, a subagent's thread
-        // or another run's, has a place of its own, which a way back finds as it was left. A
-        // thread shown again fills in as its rows come, so its place is shown, and not clamped
-        // to the part that has come, until it is as long as it was.
         let mut loading = false;
         match (tail, &page.anchor) {
             (true, Some(anchor)) => {
@@ -325,8 +313,6 @@ impl App {
                         loading = ui.restoring.is_some_and(|(_, had)| len < had);
                         if !loading {
                             ui.restoring = None;
-                            // What came while the place was being found again is the thread
-                            // filling in, not lines added below the reader.
                             if !restored && *off > 0 && len > *before {
                                 *off += len - *before;
                             }
@@ -351,7 +337,6 @@ impl App {
             if !loading {
                 *off = (*off).min(max_top);
             }
-            // After the selection moved, the offset that shows it.
             if std::mem::take(&mut ui.reveal)
                 && let Some(line) = selected_line
             {
@@ -446,12 +431,9 @@ impl App {
     }
 }
 
-/// A one-line question and its answer box, which shows the line the cursor is on; returns where
-/// the cursor goes.
 pub(crate) fn prompt_lines(frame: &mut Frame, p: &Prompt, area: Rect) -> Position {
     let (lines, (cx, cy)) = layout(&p.input, (area.width as usize).saturating_sub(3), p.masked);
     let shown = lines.get(cy as usize).cloned().unwrap_or_default();
-    // A question with its choices can be longer than the screen is wide; it wraps above the box.
     let mut text: Vec<Line> = wrap(&p.title, area.width as usize)
         .into_iter()
         .map(|l| Line::styled(l, WARN))

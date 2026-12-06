@@ -1,14 +1,3 @@
-//! A server an agent runs in its sandbox, reached from the builder's machine, through the daemon
-//! as a child process on the fake harness and the fake clock, with real sandboxes.
-//!
-//! - `start_process` with a port answers with an address on 127.0.0.1 where the server answers,
-//!   and nowhere else; the project's preview is that address. Two projects serving the same port
-//!   in their sandboxes get different addresses.
-//! - The address closes, and the preview is cleared, when the process is stopped, when it exits by
-//!   itself, and when its sandbox ends with the daemon, stopped or killed. A daemon started again
-//!   shows no preview: the server went with its sandbox, so nothing would answer there.
-//! - At "Every decision" the call waits for the builder and nothing listens until it is approved.
-
 mod common;
 
 use std::collections::BTreeSet;
@@ -104,8 +93,6 @@ async fn project(
     (id, ceo)
 }
 
-/// Sends `body` and returns the CEO's next message that starts with `reply`. Under the fake clock
-/// ids do not grow with time, so a new message is told apart by its id, not its place.
 async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) -> String {
     let before: BTreeSet<MessageId> = client
         .project(project)
@@ -120,11 +107,8 @@ async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) -> St
     .await
 }
 
-/// The address in the CEO's "serving at" message.
 async fn serve(client: &Client, project: ProjectId, body: &str) -> SocketAddr {
     let said = ask(client, project, body, "serving at").await;
-    // The message comes mid-turn. A daemon stopped before the turn ends gives its items to the
-    // next driver, which would start the server again after the restart.
     common::until(
         client,
         project,
@@ -142,12 +126,10 @@ fn state(client: &Client, project: ProjectId) -> ProjectState {
     client.project(project).unwrap()
 }
 
-/// Waits until the project's state satisfies `f`.
 async fn until(client: &Client, project: ProjectId, what: &str, f: impl Fn(&ProjectState) -> bool) {
     common::until(client, project, what, |p| f(p).then_some(())).await;
 }
 
-/// Whether the chief has a process the daemon records as running.
 fn serving(s: &ProjectState) -> bool {
     s.project()
         .and_then(|p| s.agent(p.ceo))
@@ -158,9 +140,6 @@ fn preview(s: &ProjectState) -> Option<String> {
     s.project()?.preview.clone()
 }
 
-/// The body of `path` at `at`, once the server behind it answers. Nothing says when a server is
-/// ready, so it asks again while the daemon still has a process exposed there; one that ended
-/// without answering fails at once.
 async fn fetch(client: &Client, project: ProjectId, at: SocketAddr, path: &str) -> String {
     let hung = std::time::Instant::now() + common::HUNG;
     loop {
@@ -196,7 +175,6 @@ async fn get(at: SocketAddr, path: &str) -> Option<String> {
         .map(|(_, body)| body.to_owned())
 }
 
-/// Waits until nothing takes connections at `at`.
 async fn closed(at: SocketAddr) {
     for _ in 0..200 {
         if tokio::net::TcpStream::connect(at).await.is_err() {
@@ -207,8 +185,6 @@ async fn closed(at: SocketAddr) {
     panic!("{at} still takes connections");
 }
 
-/// The address is on the loopback only: the machine's own address on its network does not answer
-/// at that port, and every socket listening on it is bound to 127.0.0.1.
 async fn loopback_only(at: SocketAddr) {
     assert_eq!(at.ip(), IpAddr::from(Ipv4Addr::LOCALHOST));
     let udp = UdpSocket::bind("0.0.0.0:0").unwrap();
@@ -229,7 +205,6 @@ async fn loopback_only(at: SocketAddr) {
     assert_eq!(on_port, [IpAddr::from(Ipv4Addr::LOCALHOST)]);
 }
 
-/// The listening TCP sockets in this machine's network, or only `pid`'s, read from `/proc`.
 fn listening(pid: Option<u32>) -> BTreeSet<SocketAddr> {
     let owned: Option<BTreeSet<String>> = pid.map(|pid| {
         std::fs::read_dir(format!("/proc/{pid}/fd"))
@@ -261,7 +236,6 @@ fn listening(pid: Option<u32>) -> BTreeSet<SocketAddr> {
             let Ok(port) = u16::from_str_radix(port, 16) else {
                 continue;
             };
-            // The table prints each 32-bit word of the address as the host reads it from memory.
             let words: Vec<[u8; 4]> = (0..ip.len() / 8)
                 .filter_map(|i| u32::from_str_radix(&ip[i * 8..i * 8 + 8], 16).ok())
                 .map(u32::to_ne_bytes)
@@ -317,7 +291,6 @@ async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_pr
     let (a, ceo_a) = project(&client, &env, "a", AskMeAbout::MediumAndUp).await;
     let (b, _) = project(&client, &env, "b", AskMeAbout::MediumAndUp).await;
 
-    // Both serve port 8000 in their own sandboxes.
     let at_a = serve(&client, a, "SERVE\nWho: a").await;
     let at_b = serve(&client, b, "SERVE ONCE\nWho: b").await;
     assert_ne!(at_a.port(), at_b.port());
@@ -329,7 +302,6 @@ async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_pr
     let exposed = s.agent(ceo_a).unwrap().processes[&web()].exposed.unwrap();
     assert_eq!((exposed.port, exposed.address), (8000, at_a));
 
-    // Stopped: the address closes and the preview goes.
     ask(&client, a, "STOP", "stopped").await;
     closed(at_a).await;
     until(&client, a, "a's preview is cleared", |s| {
@@ -337,14 +309,10 @@ async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_pr
     })
     .await;
 
-    // Exited by itself after its one request: the end is recorded, the address closes and the
-    // preview goes.
     assert_eq!(
         fetch(&client, b, at_b, "/page.txt").await,
         "served once for b"
     );
-    // Its end comes with nothing else working: the daemon records it once the process exits,
-    // so the wait lasts while the daemon still has it running.
     common::until_while(
         &client,
         b,
@@ -360,7 +328,6 @@ async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_pr
         |e| matches!(e, ProjectEvent::PortExposed { exposed, .. } if exposed.address == at_b)
     ));
 
-    // With the sandbox, when the daemon stops.
     let at_a = serve(&client, a, "SERVE\nWho: a-again").await;
     assert_eq!(
         fetch(&client, a, at_a, "/page.txt").await,
@@ -379,7 +346,6 @@ async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_pr
         1
     );
 
-    // And when the daemon is killed, the next one records the end and clears the preview.
     let at_b = serve(&client, b, "SERVE\nWho: b-again").await;
     assert_eq!(
         fetch(&client, b, at_b, "/page.txt").await,

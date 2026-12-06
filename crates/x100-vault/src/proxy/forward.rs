@@ -1,5 +1,3 @@
-//! Serving one route: authorising, tunnelling, swapping references, forwarding, redacting.
-
 use std::convert::Infallible;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -31,9 +29,6 @@ use crate::store::Denied;
 type Body = BoxBody<Bytes, BoxError>;
 type Upstream = tokio::sync::Mutex<Option<SendRequest<Body>>>;
 
-/// A request body up to this size is read whole, so the length it goes out with stays exact
-/// after references are swapped. A larger one with a declared length passes through unchanged,
-/// so a large upload keeps its length; a chunked one is swapped as it streams.
 const BUFFER_LIMIT: usize = 4 << 20;
 
 pub(crate) struct RouteCtx {
@@ -41,16 +36,12 @@ pub(crate) struct RouteCtx {
     pub(crate) requester: Requester,
     pub(crate) token: String,
     pub(crate) pass_through: std::collections::BTreeSet<String>,
-    /// The driver's own model provider, which the admission is not asked about.
     pub(crate) provider: std::collections::BTreeSet<String>,
-    /// Exact requests, as upper-case method, lower-case host and path, that the driver's harness
-    /// sends as telemetry and that are dropped here.
     pub(crate) drops: Vec<(String, String, String)>,
     pub(crate) closed: watch::Receiver<()>,
 }
 
 impl RouteCtx {
-    /// Runs `work` until it ends or the route is dropped.
     fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) {
         let mut closed = self.closed.clone();
         tokio::spawn(async move {
@@ -155,7 +146,6 @@ async fn outer(req: Request<Incoming>, ctx: Arc<RouteCtx>) -> Response<Body> {
     }
 }
 
-/// `Proxy-Authorization: Basic` with any user name and the route's token as the password.
 fn authorised(headers: &HeaderMap, token: &str) -> bool {
     let Some(given) = headers
         .get(header::PROXY_AUTHORIZATION)
@@ -173,7 +163,6 @@ fn authorised(headers: &HeaderMap, token: &str) -> bool {
         .iter()
         .position(|&b| b == b':')
         .map_or(&given[..0], |i| &given[i + 1..]);
-    // Compared in constant time, since the sandbox could otherwise time its guesses.
     password.len() == token.len()
         && password
             .iter()
@@ -182,8 +171,6 @@ fn authorised(headers: &HeaderMap, token: &str) -> bool {
             == 0
 }
 
-/// Connects first, so a host that cannot be reached is a 502 rather than a tunnel that closes,
-/// then splices the client's bytes to it.
 async fn relay(req: Request<Incoming>, target: Target, ctx: &Arc<RouteCtx>) -> Response<Body> {
     let report = Report::new(ctx, "CONNECT", &target.host, target.port);
     let mut upstream = match tokio::time::timeout(CONNECT_TIMEOUT, tcp(&target, ctx)).await {
@@ -244,11 +231,7 @@ async fn forward(
     ctx: &RouteCtx,
     upstream: &Upstream,
 ) -> Response<Body> {
-    // Read before any reference in the target is swapped for its value, and kept without its
-    // query, which may carry a token.
     let raw = req.uri().to_string();
-    // Every value of the header, each read whole, so a second line or a byte that is not
-    // visible ASCII cannot hide git's push type behind one that reads as something else.
     let header = |name: header::HeaderName| {
         let values: Vec<_> = req
             .headers()
@@ -269,8 +252,6 @@ async fn forward(
         report.finish(EgressOutcome::HostRefused);
         return plain(StatusCode::FORBIDDEN, "host refused");
     }
-    // Compared as sent: the method as the request spells it and the path of the parsed target,
-    // never the logged form, which is redacted and cut and read from the whole of the target.
     let host = target.host.to_ascii_lowercase();
     if ctx
         .drops
@@ -278,8 +259,6 @@ async fn forward(
         .any(|(m, h, p)| m == req.method().as_str() && *h == host && p == req.uri().path())
     {
         report.finish(EgressOutcome::Dropped);
-        // Accepted, with an empty JSON body, so a client that retries a failure or reads a
-        // reply is not set off by telemetry it did not need to send.
         return plain(StatusCode::ACCEPTED, "{}");
     }
     if !ctx.provider.contains(&target.host.to_ascii_lowercase()) {
@@ -317,7 +296,6 @@ async fn forward(
     };
     strip_hop_by_hop(&mut parts.headers);
     swap_headers(&mut parts.headers, &mut decide);
-    // The response is redacted on its way back, which a compressed body would hide from it.
     parts.headers.insert(
         header::ACCEPT_ENCODING,
         HeaderValue::from_static("identity"),
@@ -407,7 +385,6 @@ fn redact_response(
     if bodiless {
         return Response::from_parts(parts, body.map_err(BoxError::from).boxed());
     }
-    // Redaction can change the length, so the body goes back chunked.
     parts.headers.remove(header::CONTENT_LENGTH);
     Response::from_parts(parts, Transformed::new(body, redactor.stream()).boxed())
 }
@@ -434,7 +411,6 @@ async fn send(
         .map_err(|e| format!("upstream: {e}"))
 }
 
-/// A host that never answers fails the request after this, rather than holding the driver.
 pub(super) const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 async fn connect(target: &Target, ctx: &RouteCtx) -> Result<SendRequest<Body>, String> {
@@ -470,7 +446,6 @@ where
     Ok(sender)
 }
 
-/// Headers that belong to one connection and are not forwarded, by RFC 9110.
 pub(super) fn strip_hop_by_hop(headers: &mut HeaderMap) {
     let named: Vec<HeaderName> = headers
         .get_all(header::CONNECTION)
@@ -503,14 +478,12 @@ fn swap_headers(headers: &mut HeaderMap, decide: &mut Swap) {
             continue;
         }
         let swapped = refs::swap_all(value.as_bytes(), decide);
-        // A value that cannot be a header (it holds a line break) leaves the reference in place.
         if let Ok(v) = HeaderValue::from_bytes(&swapped) {
             *value = v;
         }
     }
 }
 
-/// The path and query to send upstream, with references in the query swapped.
 fn origin_form(uri: &Uri, decide: &mut Swap) -> Option<Uri> {
     let pq = uri.path_and_query().map_or("/", |pq| pq.as_str());
     let (path, query) = match pq.split_once('?') {
@@ -525,7 +498,6 @@ fn origin_form(uri: &Uri, decide: &mut Swap) -> Option<Uri> {
     Uri::try_from(out).ok()
 }
 
-/// Swaps references for values the credential allows, and records each outcome.
 #[derive(Clone)]
 struct Swap {
     shared: Arc<Shared>,
@@ -570,8 +542,6 @@ impl Transform for BodySwap {
     }
 }
 
-/// A report under construction. It is sent when the last holder lets go: the handler once the
-/// response head is in, and a streaming request body once it has gone out.
 struct Pending {
     shared: Arc<Shared>,
     report: Mutex<EgressReport>,

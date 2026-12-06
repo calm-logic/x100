@@ -1,7 +1,3 @@
-//! Actions: what an agent wants to do, with its classification and decision. Every daemon tool call
-//! is an action, and so are commands a harness's permission hook stops, network egress, and branch
-//! merges.
-
 use serde::{Deserialize, Serialize};
 
 use crate::id::{ActionId, AgentId, DriverId, OneOffCallId, TaskId};
@@ -11,53 +7,37 @@ use crate::tool::ToolCall;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Action {
     pub id: ActionId,
-    /// The agent that wants it done, or for a merge, the agent whose acceptance causes it.
     pub agent: AgentId,
     pub request: Request,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-// `Tool` carries the full `ToolCall` payload and is the common variant; boxing it would churn
-// exhaustive matches across every crate without reducing JSON size.
 #[allow(clippy::large_enum_variant)]
 pub enum Request {
-    /// A call to one of the daemon's tools, from the driver at whose address it arrived.
     Tool {
         driver: DriverId,
         call: ToolCall,
     },
-    /// A command a harness's permission hook stopped. On Approve it is allowed once, for this
-    /// agent.
     Command {
         driver: DriverId,
         command: String,
     },
-    /// A request out of the sandbox through the proxy.
     Egress {
         driver: DriverId,
         host: String,
         method: String,
-        /// The request's path, as [`egress_path`] keeps it: no query, no fragment, nothing of
-        /// the address before it. Empty where it is not known, as in a log from before it was
-        /// kept.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         path: String,
-        /// What git over HTTPS the request is, told from its path and query by [`git_service`].
         #[serde(default, skip_serializing_if = "Option::is_none")]
         git: Option<GitService>,
     },
     EnvironmentHttp(Box<crate::environment::http::HttpOperation>),
-    /// Merging the assignee's branch into the delegator's when a task is accepted, or the CEO's
-    /// into main.
     Merge {
         task: TaskId,
     },
 }
 
-/// What git's smart HTTP a request out is: a fetch or clone (`git-upload-pack`) or a push
-/// (`git-receive-pack`), or a request whose path does not decode cleanly, which could be either
-/// and is not guessed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GitService {
@@ -66,14 +46,12 @@ pub enum GitService {
     Unclear,
 }
 
-/// Safe read methods for ordinary HTTP traffic.
 pub fn http_is_read(method: &str) -> bool {
     ["GET", "HEAD", "OPTIONS"]
         .iter()
         .any(|m| method.eq_ignore_ascii_case(m))
 }
 
-/// Whether the request is a read, taking git's smart HTTP service into account.
 pub fn egress_is_read(method: &str, git: Option<GitService>) -> bool {
     match git {
         Some(service) => service == GitService::Fetch,
@@ -81,25 +59,16 @@ pub fn egress_is_read(method: &str, git: Option<GitService>) -> bool {
     }
 }
 
-/// The headers of a request that git's smart HTTP sets, as the proxy sees them, for
-/// [`git_service`]: each one's every value, joined, with bytes that are not visible ASCII read
-/// in place. Read there and kept nowhere.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GitHeaders<'a> {
     pub content_type: Option<&'a str>,
     pub accept: Option<&'a str>,
 }
 
-/// The longest path an egress line keeps, in characters; a longer one ends in `…`.
 const PATH_KEPT: usize = 200;
 
-/// What a segment that looks like a secret is shown as.
 const CUT: &str = "<cut>";
 
-/// A request target as the log and the gate keep it: the path as sent, without the query string
-/// or fragment, which may carry a token, and without the scheme, user information and host an
-/// absolute target starts with, with what looks like a secret in it cut (see [`cut_secrets`]),
-/// and cut at [`PATH_KEPT`] characters.
 pub fn egress_path(target: &str) -> String {
     let path = cut_secrets(path_of(target));
     if path.chars().count() <= PATH_KEPT {
@@ -110,10 +79,7 @@ pub fn egress_path(target: &str) -> String {
     cut
 }
 
-/// The path of a request target, as sent: no scheme, user information or host, query or fragment.
 fn path_of(target: &str) -> &str {
-    // The query and fragment go first: a URL inside them is no part of the path, and an absolute
-    // target starts with a scheme and nothing else before its `://`.
     let target = target.split(['?', '#']).next().unwrap_or_default();
     match target.split_once("://") {
         Some((scheme, after))
@@ -128,12 +94,6 @@ fn path_of(target: &str) -> &str {
     }
 }
 
-/// Some services take a secret in the path itself, which an agent holding its own secret would
-/// send there: a webhook's last segment (`/services/T…/B…/<secret>` at Slack,
-/// `/api/webhooks/<id>/<token>` at Discord) and a bot's token (`/bot<id>:<token>/…` at Telegram).
-/// Those are cut, and so is any segment that looks like a token: 24 characters or more, letters
-/// and digits both, and close to random (over 3.5 bits a character), which cuts a commit's name
-/// too. A vault credential is still a reference in the path when it is read, so never a value.
 pub fn cut_secrets(path: &str) -> String {
     let parts: Vec<&str> = path.split('/').collect();
     let named: Vec<&str> = parts.iter().copied().filter(|p| !p.is_empty()).collect();
@@ -189,8 +149,6 @@ fn looks_like_token(segment: &str) -> bool {
     entropy > 3.5
 }
 
-/// `text` with its percent-escapes decoded, or `None` when one is broken or what they decode to
-/// is not UTF-8: such a path could name anything a server makes of it.
 fn percent_decoded(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -208,14 +166,6 @@ fn percent_decoded(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// What git's smart HTTP a request is, from its path as a server would read it and from git's own
-/// headers, the higher risk winning where they disagree. The path is percent-decoded, its empty
-/// segments dropped (so `//` and a trailing `/` count for nothing) and each segment's `;params`
-/// cut, then named by its last segment, or for the discovery (`info/refs`) by its query's
-/// `service`, read here and kept nowhere. A POST whose `Content-Type` is git's push request is a
-/// push whatever its path, and so is a request that asks for git's push advertisement. git's
-/// fetch headers alone never make a request a fetch, since a fetch is ruled lower than the row
-/// its host and method would find. A path that does not decode is [`GitService::Unclear`].
 pub fn git_service(target: &str, headers: GitHeaders<'_>) -> Option<GitService> {
     let rest = match target.split_once("://") {
         Some((_, after)) => after.find('/').map_or("", |i| &after[i..]),
@@ -223,7 +173,6 @@ pub fn git_service(target: &str, headers: GitHeaders<'_>) -> Option<GitService> 
     };
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     let path = path.split('#').next().unwrap_or_default();
-    // A server whose routes ignore case would take `GIT-RECEIVE-PACK` as git's own.
     let by_name = |name: &str| match name.to_ascii_lowercase().as_str() {
         "git-upload-pack" => Some(GitService::Fetch),
         "git-receive-pack" => Some(GitService::Push),
@@ -271,7 +220,6 @@ pub fn git_service(target: &str, headers: GitHeaders<'_>) -> Option<GitService> 
     }
 }
 
-/// A request out in words: its method, its path and its host, as every line about it reads.
 pub fn egress_line(method: &str, host: &str, path: &str) -> String {
     let method = method.to_uppercase();
     if path.is_empty() {
@@ -281,8 +229,6 @@ pub fn egress_line(method: &str, host: &str, path: &str) -> String {
     }
 }
 
-/// A request out as words follow a verb, "send" or "sent": `a GET request to host` where its path
-/// is not known, else its method and path, `POST /o/r.git/git-upload-pack to github.com`.
 pub fn egress_phrase(method: &str, host: &str, path: &str) -> String {
     if path.is_empty() {
         format!("a {} request to {host}", method.to_uppercase())
@@ -291,8 +237,6 @@ pub fn egress_phrase(method: &str, host: &str, path: &str) -> String {
     }
 }
 
-/// What an Approve of a command or a request out lets through once: exactly the same command, or
-/// exactly the same host, method and path, whichever driver sends it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Permit {
     EnvironmentHttp(String),
@@ -305,7 +249,6 @@ pub enum Permit {
 }
 
 impl Permit {
-    /// A tool call is carried out by the daemon and a merge is done, so neither leaves a permit.
     pub fn of(request: &Request) -> Option<Permit> {
         match request {
             Request::Command { command, .. } => Some(Permit::Command(command.clone())),
@@ -324,7 +267,6 @@ impl Permit {
     }
 }
 
-/// A host as the gate compares it: no port, no trailing dot, lower case.
 pub fn normal_host(host: &str) -> String {
     let host = host.trim().to_lowercase();
     let host = host.rsplit_once(':').map_or(host.as_str(), |(h, port)| {
@@ -337,7 +279,6 @@ pub fn normal_host(host: &str) -> String {
     host.trim_end_matches('.').to_owned()
 }
 
-/// The kinds the gate's rules know. Anything else is `Other`, which the classifier labels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionKind {
@@ -347,15 +288,9 @@ pub enum ActionKind {
     SendOutside,
     ChangeCredentials,
     ForcePush,
-    /// Any change to the team after the first, held whatever the level, but for
-    /// [`ActionKind::TeamChangeByChief`].
     TeamChange,
-    /// A team change the project lets the chief apply itself, from a reflection and within the
-    /// gate's bounds. It waits only where the level holds its risk.
     TeamChangeByChief,
     Merge,
-    /// Showing the project's sandboxes a path of the builder's outside the project, which an
-    /// agent asked for. Held whatever the level: only the builder grants a path.
     PathAccess,
     Other,
 }
@@ -373,7 +308,6 @@ pub struct Classification {
     pub kind: ActionKind,
     pub risk: Risk,
     pub by: ClassifiedBy,
-    /// Why, in a sentence the builder sees on a held action.
     pub why: String,
 }
 
@@ -384,7 +318,6 @@ pub enum ClassifiedBy {
     Classifier(OneOffCallId),
 }
 
-/// The builder's "Ask me about" setting: which actions wait for the builder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AskMeAbout {
@@ -395,7 +328,6 @@ pub enum AskMeAbout {
 }
 
 impl AskMeAbout {
-    /// Whether an action at `risk` waits for the builder at this setting.
     pub fn holds(self, risk: Risk) -> bool {
         match self {
             AskMeAbout::Nothing => false,
@@ -406,7 +338,6 @@ impl AskMeAbout {
     }
 }
 
-/// The builder's answer to a held action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Decision {
@@ -472,7 +403,6 @@ impl ActionEvent {
     }
 }
 
-/// How an action that went ahead ended.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ended {
@@ -498,12 +428,6 @@ impl Ended {
     }
 }
 
-/// A request out of the sandbox that the rule table let through at low risk, recorded as one
-/// event once it ended. Every other action is recorded step by step. Nothing was asked of the
-/// builder or the decision model and no approval was used, so the steps between would say nothing
-/// this does not, and a package install sends hundreds of these.
-///
-/// The risk is Low and the rating the rules', by what this is, so neither is stored.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct RoutineEgress {
     pub action: ActionId,
@@ -515,16 +439,12 @@ pub struct RoutineEgress {
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git: Option<GitService>,
-    /// The rule's kind of action.
     pub kind: ActionKind,
-    /// The rule's words, its id and what it matched, as the gate rated it.
     pub why: String,
     pub ended: Ended,
 }
 
 impl RoutineEgress {
-    /// The one record of `action`, let through as `rated` and ended as `ended`, if it is routine:
-    /// a request out that the rules rated Low. `None` for anything else.
     pub fn of(action: &Action, rated: &Classification, ended: Ended) -> Option<Self> {
         let Request::Egress {
             driver,
@@ -564,8 +484,6 @@ impl RoutineEgress {
         }
     }
 
-    /// The steps the action took after it was proposed, which the fold puts through the action
-    /// machine as it would the separate events.
     pub fn steps(&self) -> [ActionEvent; 3] {
         let rated = Classification {
             kind: self.kind,
@@ -581,8 +499,6 @@ impl RoutineEgress {
     }
 }
 
-/// The action machine. Proposed → Classified → Allowed, or Held → Approved or Denied. Allowed or
-/// Approved → Carried out or Failed. Only an Allowed or Approved action is ever carried out.
 pub fn next(state: &ActionState, event: &ActionEvent) -> Result<ActionState, Rejected> {
     use ActionEvent as E;
     use ActionState as S;
@@ -608,9 +524,6 @@ pub fn next(state: &ActionState, event: &ActionEvent) -> Result<ActionState, Rej
 mod tests {
     use super::{GitHeaders, GitService, cut_secrets, egress_line, egress_path, git_service};
 
-    /// A push is told however its path is spelled for a server that normalises it, and from
-    /// git's own headers whatever its path; a path that does not decode is not guessed at; git's
-    /// fetch headers alone never lower a request to a fetch.
     #[test]
     fn a_push_is_told_from_a_normalised_path_and_from_gits_headers() {
         let none = GitHeaders::default();
@@ -625,7 +538,6 @@ mod tests {
                 Some(GitService::Push),
             ),
             ("/o/r.git/git%2Dupload-pack", Some(GitService::Fetch)),
-            // A server whose routes ignore case takes these as git's own.
             ("/o/r.git/GIT-RECEIVE-PACK", Some(GitService::Push)),
             ("/o/r.git/Git-Receive-Pack", Some(GitService::Push)),
             (
@@ -668,8 +580,6 @@ mod tests {
         assert_eq!(git_service("/repos/o/r/issues", fetch), None);
     }
 
-    /// A secret an agent sends in a path itself is cut from the line: a webhook's last segment,
-    /// a Telegram bot's token, and anything long and close to random.
     #[test]
     fn secrets_in_a_path_are_cut() {
         for (path, kept) in [
@@ -698,14 +608,11 @@ mod tests {
         }
     }
 
-    /// What an egress line keeps of a request target: the path, never the query, the fragment
-    /// or the address before it, where a token may be.
     #[test]
     fn a_url_in_the_query_or_fragment_is_no_part_of_the_path() {
         assert_eq!(egress_path("/other?next=https://h.test/log"), "/other");
         assert_eq!(egress_path("/other#https://h.test/log"), "/other");
         assert_eq!(egress_path("https://h.test/a?next=http://x.test/log"), "/a");
-        // Only a scheme makes a target absolute: a `://` inside a path is part of it.
         assert_eq!(
             egress_path("/proxy/https://h.test/log"),
             "/proxy/https://h.test/log"

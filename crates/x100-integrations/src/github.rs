@@ -1,11 +1,3 @@
-//! GitHub, where a project's repository goes so Homebox can deploy it.
-//!
-//! Two ways to connect. "Use local" runs the builder's own `gh` command line, logged in on this
-//! machine, for the few things x100 needs: who is logged in, creating a private repository, and
-//! pushing with `gh` as git's credential helper. The daemon never reads or holds `gh`'s token.
-//! The other is GitHub's device flow for an OAuth app registered for x100, whose token goes to the
-//! vault; it needs the app's client id, which does not exist until the owner registers one.
-
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -18,37 +10,24 @@ use x100_vault::{CallMethod, DaemonCall, Proxy, Scheme, SecretValue};
 
 use crate::api::{self, Endpoint};
 
-/// The hosts a device-flow token may be sent to.
 pub const OAUTH_HOSTS: [&str; 2] = ["github.com", "api.github.com"];
 
-/// The scope a device-flow token asks for: creating and pushing to private repositories.
 const SCOPE: &str = "repo";
 
-/// How long one command may take. A push of a small project takes seconds.
 const WITHIN: Duration = Duration::from_secs(120);
 
 #[async_trait]
 pub trait GitHubCli: Send + Sync {
-    /// Whether `gh` is installed and logged in: `gh auth status`'s exit code alone.
     async fn logged_in(&self) -> bool;
-    /// The account `gh` is logged in as.
     async fn account(&self) -> Result<String, String>;
-    /// Creates `owner/name` as a private repository.
     async fn create_private(&self, full_name: &str) -> Result<(), String>;
-    /// Pushes the local `branch` of the repository at `dir` to the same branch of `full_name`,
-    /// never forcing.
     async fn push(&self, dir: &Path, full_name: &str, branch: &str) -> Result<(), String>;
-    /// Pulls (fast-forward only) the remote `branch` of `full_name` into the repository at `dir`.
-    /// Succeeds as a no-op if the remote branch does not exist yet.
     async fn pull(&self, dir: &Path, full_name: &str, branch: &str) -> Result<(), String>;
-    /// Permanently deletes `owner/name` on GitHub.
     async fn delete_repo(&self, full_name: &str) -> Result<(), String>;
 }
 
-/// The real one: the `gh` and `git` command lines.
 pub struct Gh {
     pub program: PathBuf,
-    /// Where repositories are pushed: `https://github.com` unless a test names another.
     pub git_base: String,
 }
 
@@ -57,8 +36,6 @@ impl Gh {
         format!("{}/{full_name}.git", self.git_base.trim_end_matches('/'))
     }
 
-    /// The commands `push` runs, for a reader and a test: git with `gh` as its only credential
-    /// helper.
     pub(crate) fn push_args(&self, dir: &Path, full_name: &str, branch: &str) -> Vec<String> {
         let helper = format!(
             "credential.helper=!'{}' auth git-credential",
@@ -68,7 +45,6 @@ impl Gh {
             "-C".into(),
             dir.display().to_string(),
             "-c".into(),
-            // An empty helper first clears any the builder configured, so only gh's is asked.
             "credential.helper=".into(),
             "-c".into(),
             helper,
@@ -79,7 +55,6 @@ impl Gh {
         ]
     }
 
-    /// The commands `pull` runs: fast-forward only, with `gh` as git's only credential helper.
     pub(crate) fn pull_args(&self, dir: &Path, full_name: &str, branch: &str) -> Vec<String> {
         let helper = format!(
             "credential.helper=!'{}' auth git-credential",
@@ -111,7 +86,6 @@ impl GitHubCli for Gh {
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .status();
-        // Asked whenever Settings shows Integrations, so it may not take long.
         let within = Duration::from_secs(10);
         matches!(tokio::time::timeout(within, status).await, Ok(Ok(s)) if s.success())
     }
@@ -145,7 +119,6 @@ impl GitHubCli for Gh {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         match run(Path::new("git"), &args).await {
             Ok(_) => Ok(()),
-            // A freshly created remote has no branch yet; treat that as already up to date.
             Err(why)
                 if why.contains("couldn't find remote ref")
                     || why.contains("does not have any commits yet") =>
@@ -163,7 +136,6 @@ impl GitHubCli for Gh {
     }
 }
 
-/// Runs a command with prompts off, and returns its output or why it failed.
 async fn run(program: &Path, args: &[&str]) -> Result<String, String> {
     let out = tokio::process::Command::new(program)
         .args(args)
@@ -190,10 +162,8 @@ async fn run(program: &Path, args: &[&str]) -> Result<String, String> {
     }
 }
 
-/// What the builder is shown to approve x100 on GitHub.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct DeviceCode {
-    /// Not a credential, but it is what the polling presents, so it stays in the daemon.
     pub device_code: String,
     pub user_code: String,
     pub verification_uri: String,
@@ -216,7 +186,6 @@ fn github() -> Endpoint {
     }
 }
 
-/// Starts GitHub's device flow for the OAuth app `client_id`.
 pub async fn device_start(proxy: &Proxy, client_id: &str) -> Result<DeviceCode, String> {
     let answer = api::post_form(
         proxy,
@@ -230,19 +199,12 @@ pub async fn device_start(proxy: &Proxy, client_id: &str) -> Result<DeviceCode, 
         .map_err(|_| "GitHub's answer to the device flow is not one it documents".to_owned())
 }
 
-/// One poll of the device flow.
 pub enum Polled {
-    /// The builder has not approved yet; ask again after the interval, longer if `slower`.
-    Waiting {
-        slower: bool,
-    },
+    Waiting { slower: bool },
     Token(SecretValue),
-    /// Denied, expired, or refused: the flow is over.
     Over(String),
 }
 
-/// Asks whether the builder approved. The token arrives in the answer's body, which is read into
-/// a value that wipes itself and then wiped.
 pub async fn device_poll(proxy: &Proxy, client_id: &str, device_code: &str) -> Polled {
     let at = github();
     let body = format!(
@@ -297,7 +259,6 @@ pub async fn device_poll(proxy: &Proxy, client_id: &str, device_code: &str) -> P
     }
 }
 
-/// The account a device-flow token belongs to.
 pub async fn oauth_account(proxy: &Proxy, credential: CredentialRef) -> Result<String, String> {
     let at = Endpoint {
         scheme: Scheme::Https,

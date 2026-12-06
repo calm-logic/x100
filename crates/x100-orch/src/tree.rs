@@ -1,15 +1,8 @@
-//! Where a new task may go in the tree, the rules `raise_task`, `delegate` and `update_task`
-//! share. Only the chief and leads raise tasks: every task at the top of the tree (chief only)
-//! names one or more parts or line items of the project's specs it serves, and every other task
-//! sits under one (and may also link to specific spec line items), so nothing in the list is
-//! detached from what the project is for.
-
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, SpecId, TaskId};
 use x100_core::spec::{ItemLookupError, SpecKind, SpecPart};
 use x100_core::tool::SpecRef;
 
-/// Combines a single optional `serves` and a list of `spec_links` into one ordered list.
 pub(crate) fn combine_links(serves: Option<&SpecPart>, extra: &[SpecPart]) -> Vec<SpecPart> {
     let mut out = Vec::with_capacity(usize::from(serves.is_some()) + extra.len());
     if let Some(p) = serves {
@@ -19,7 +12,6 @@ pub(crate) fn combine_links(serves: Option<&SpecPart>, extra: &[SpecPart]) -> Ve
     out
 }
 
-/// Where a raised task goes: its parent, and the validated spec parts/line items it serves.
 pub(crate) fn raised(
     state: &ProjectState,
     by: AgentId,
@@ -40,8 +32,6 @@ pub(crate) fn raised(
     let Some(parent) = parent else {
         return match (is_chief(state, by), links.is_empty() && spec_ids.is_empty()) {
             (false, _) => Err(not_at_the_top(state, by)),
-            // A reference that matched nothing is kept for correction, on the task, and the
-            // link is required when the chief takes the task up: see `top_needs_a_link`.
             (true, true) if !unresolved => Err(TOP_NEEDS_A_SPEC.into()),
             (true, _) => Ok((None, links)),
         };
@@ -50,7 +40,6 @@ pub(crate) fn raised(
     Ok((Some(parent), links))
 }
 
-/// A task that can have new work under it.
 pub(crate) fn parent_task(
     state: &ProjectState,
     parent: TaskId,
@@ -66,7 +55,6 @@ pub(crate) fn parent_task(
     Ok(task)
 }
 
-/// Validates and canonicalizes every spec link in `parts`, deduplicating in order.
 pub(crate) fn spec_parts(
     state: &ProjectState,
     parts: &[SpecPart],
@@ -81,9 +69,6 @@ pub(crate) fn spec_parts(
     Ok(out)
 }
 
-/// The first-class specifications an agent named, by id (`spc_...`) or by code (`PRD-105`, in any
-/// case), as they are written now. A code is looked up among every spec there is, including a
-/// legacy spec's items and one written earlier in the same turn, and it must name exactly one.
 pub(crate) fn resolve_spec_refs(
     state: &ProjectState,
     named: &[SpecRef],
@@ -124,15 +109,12 @@ pub(crate) fn resolve_spec_refs(
     Ok(out)
 }
 
-/// The part or line item of a spec as it is written now, or why it cannot be named.
 pub(crate) fn spec_part(state: &ProjectState, part: &SpecPart) -> Result<SpecPart, String> {
     resolve_part(state, part).map_err(|e| match e {
         PartError::NoItem(why) | PartError::Other(why) => why,
     })
 }
 
-/// Why a spec part could not be named: nothing matched its line item (which may be a reference
-/// to a specification of its own, or one to correct), or anything else.
 enum PartError {
     NoItem(String),
     Other(String),
@@ -144,18 +126,13 @@ impl From<String> for PartError {
     }
 }
 
-/// What `raise_task` made of the spec references it was given.
 #[derive(Debug, Default)]
 pub(crate) struct Linked {
     pub parts: Vec<SpecPart>,
-    /// First-class specifications that a reference named by code or title.
     pub ids: Vec<SpecId>,
-    /// References that matched nothing, kept for correction, each with what the lookup offered
-    /// in their place (the line items available in that part of the spec).
     pub unresolved: Vec<(String, String)>,
 }
 
-/// The loose forms of a name, letters and digits only: `PRD 105`, `prd-105` and `PRD105` are one.
 fn squash(text: &str) -> String {
     text.chars()
         .filter(|c| c.is_alphanumeric())
@@ -163,11 +140,6 @@ fn squash(text: &str) -> String {
         .collect()
 }
 
-/// Resolves each spec reference of a raised task. A part that names a section or line item is
-/// resolved as it is for any link. A line item that matches nothing may be the id, the code or the
-/// full title of a specification of the named document: exact first, then the same with case and
-/// punctuation ignored, taken only when exactly one specification matches. Several that match are
-/// listed for the caller to choose from, and one that matches none is kept for correction.
 pub(crate) fn link_specs(state: &ProjectState, links: &[SpecPart]) -> Result<Linked, String> {
     let mut out = Linked::default();
     for part in links {
@@ -177,9 +149,6 @@ pub(crate) fn link_specs(state: &ProjectState, links: &[SpecPart]) -> Result<Lin
             .spec_entities()
             .filter(|r| r.spec.doc == doc)
             .collect();
-        // An exact id of a specification of this document is that specification, before any
-        // reading of the line item, whose looser steps may match its text as part of another's.
-        // An exact code is the line item's own, which the lookup reads first.
         let exact: Vec<_> = named
             .iter()
             .filter(|r| !raw.is_empty() && r.spec.id.to_string() == raw)
@@ -215,7 +184,6 @@ pub(crate) fn link_specs(state: &ProjectState, links: &[SpecPart]) -> Result<Lin
                     out.ids.push(one.spec.id);
                 }
             }
-            // Nothing matched: the reference is kept, with what the lookup offered in its place.
             [] => out.unresolved.push((raw.to_owned(), why)),
             many => {
                 let choices: Vec<String> = many
@@ -380,8 +348,6 @@ const ONLY_MANAGERS_RAISE: &str = "Only managers (the project lead, team leads a
      If you find a bug or follow-up outside your task, comment on your task thread (or include it \
      in your `report`) so your manager can raise a task if needed.";
 
-/// Why an agent other than the chief cannot open work at the top, with the task its own work is
-/// part of, which is where an idea of its usually belongs.
 fn not_at_the_top(state: &ProjectState, agent: x100_core::id::AgentId) -> String {
     let head = "Only the project lead opens work at the top of the tree. Raise it under the task it \
                 belongs to with `parent`";

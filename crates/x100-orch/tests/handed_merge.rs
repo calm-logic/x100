@@ -1,11 +1,3 @@
-//! A task handed on whole (T-064, T-128), on the fake harness, real git and the real store. The
-//! chief gives Tech a task, Tech hands it on whole to Coder, and the check fails Coder's first
-//! merge. Each agent is told what is its to do: Tech that the task is back with Coder to resolve,
-//! Coder that it is back with it to resolve, and the task stays In review with changes requested.
-//! Coder's fix merges once, and the task is Done: Tech, which handed it on, reviewed it, and
-//! nobody above Tech is asked to review it again (T-128 was merged three times for one commit
-//! before this, 2026-12-02).
-
 mod common;
 
 use std::time::Duration;
@@ -106,7 +98,6 @@ fn task_titled(s: &ProjectState, title: &str) -> Option<TaskId> {
     s.tasks().find(|t| t.task.title == title).map(|t| t.task.id)
 }
 
-/// What `agent` reads of each of its items about `task`, worded as now.
 fn read(s: &ProjectState, agent: AgentId, task: TaskId) -> Vec<String> {
     s.agent(agent)
         .unwrap()
@@ -137,7 +128,6 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
     );
     w.send("Ship it").await;
 
-    // The check failed Coder's first merge: changes are requested of Coder.
     w.until("Coder's first merge failed", |s| {
         task_titled(s, "Ship the marker").is_some_and(|t| {
             let r = s.task(t).unwrap();
@@ -167,7 +157,6 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
         "Coder is told it is back with it to resolve: {coders}"
     );
 
-    // Coder's fix merges, and the task is Done with it.
     w.until("the task is Done", |s| {
         matches!(s.task(marker).unwrap().state, TaskState::Done(..))
     })
@@ -191,7 +180,6 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
         })
         .count();
     assert_eq!(reports, 2, "Coder's two reports, and none of Tech's");
-    // Nobody above Tech, its reviewer, is asked to review it.
     let asked_above = log.iter().any(|e| {
         matches!(&e.event, ProjectEvent::Agent {
             agent,
@@ -199,8 +187,6 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
         } if *agent == ceo && *task == marker)
     });
     assert!(!asked_above, "the chief is asked to review nothing");
-    // Its landing was the last open work under the builder's task, which the chief holds and
-    // Tech accepted: the chief is woken to report the builder's task, and nobody else.
     let landed = merged[0].seq.0;
     let woken: Vec<_> = log
         .iter()
@@ -230,7 +216,6 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
             .iter()
             .any(|e| matches!(&e.said, x100_core::comment::Said::Report { by, .. } if *by == tech))
     );
-    // A task item of Coder's read now tells it nothing is its to do.
     let told = x100_orch::pack::describe(&s, coder, &InboxItem::Task { task: marker });
     assert!(
         !told.contains("You handed it to") && !told.contains("your turn"),

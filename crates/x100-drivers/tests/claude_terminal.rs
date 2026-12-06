@@ -1,9 +1,3 @@
-//! The real `claude` program in a pseudo-terminal, driven end to end against the fake provider on
-//! localhost. The login is a dummy subscription login written here into a throwaway directory that
-//! stands in for the builder's `~/.claude`; the base URL is the fake provider; the environment is
-//! built from nothing; and the proxy is the fake provider, which refuses and records any attempt to
-//! reach another host.
-
 mod common;
 
 use std::path::PathBuf;
@@ -46,7 +40,6 @@ async fn setup() -> Option<Setup> {
     for d in [&work, &login] {
         std::fs::create_dir(d).unwrap();
     }
-    // A subscription login as Claude Code writes it, good for hours.
     let expires = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -88,9 +81,6 @@ impl Setup {
 
     async fn start(&self, spec: DriverSpec) -> Watched {
         let handle = self.harness.start(spec).await.unwrap();
-        // Claude Code updates itself, so the installed version is whatever this machine has.
-        // A version other than the tested one is allowed its one warning, and the tests that
-        // follow say whether the newer program still behaves.
         let other: Vec<_> = handle
             .info()
             .warnings
@@ -101,9 +91,6 @@ impl Setup {
         Watched::new(handle)
     }
 
-    /// On a subscription login Claude Code fetches the account's profile from its OAuth host,
-    /// which the base URL does not move. The fake provider, as the proxy, refuses it, and the
-    /// driver works without it. Nothing else is tried.
     fn assert_nothing_left_the_machine(&self) {
         self.assert_only_tried(&["api.anthropic.com:443"]);
     }
@@ -122,7 +109,6 @@ fn spent(outputs: &[DriverOutput]) -> Vec<x100_drivers::Spent> {
         .iter()
         .filter_map(|o| match o {
             DriverOutput::Spent(s) => Some(*s),
-            // A charge with the id of its request, which is how it is charged once.
             DriverOutput::Placed {
                 parent: None,
                 source: Some(source),
@@ -197,7 +183,6 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
         first.pop(),
         Some(DriverOutput::TurnEnded(TurnEnd::Completed))
     );
-    // Three model requests, each with the fake provider's tokens, at Haiku's listed price.
     let usage = Usage {
         input: 3 * REPLY_INPUT,
         output: 3 * REPLY_OUTPUT,
@@ -205,7 +190,6 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
         cache_write_short: 3 * REPLY_CACHE_WRITE,
         cache_write_long: 0,
     };
-    // Each is charged on its own, under the id of its request.
     let turn_spent = spent(&first);
     assert_eq!(turn_spent.len(), 3);
     assert_eq!(
@@ -216,7 +200,6 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
         usage
     );
     assert!(turn_spent.iter().all(|s| s.basis == CostBasis::Listed));
-    // Each request is priced on its own, since the long-prompt tier applies per request.
     let listed = models()
         .into_iter()
         .find(|m| m.model.0 == MODEL)
@@ -252,7 +235,6 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
                 && c.authorization.as_deref() == Some("Bearer drv-token-123"))
     );
 
-    // A resize in the middle is recorded where the program starts to follow it.
     w.handle
         .control()
         .resize(Size {
@@ -262,7 +244,6 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
         .await
         .unwrap();
 
-    // The second turn is typed into the same program and sends the first back to the model.
     s.provider.reply(Reply::Text("Second turn.".into()));
     w.handle
         .turn("What did you do? SECOND-TURN-MARKER")
@@ -328,8 +309,6 @@ async fn claude_in_a_terminal_holds_a_command_for_the_daemon() {
     };
     assert_eq!(request.tool, "Bash");
     assert_eq!(request.input["command"], json!(command));
-    // The turn cannot end while the command is held, so what the terminal shows now arrived
-    // while the turn was running.
     w.until_screen_shows("touch").await;
     w.handle
         .control()
@@ -388,7 +367,6 @@ async fn claude_in_a_terminal_interrupted_mid_command_ends_the_turn() {
     let Some(s) = setup().await else { return };
     s.provider.reply(Reply::Tool {
         name: "Bash".into(),
-        // Claude Code refuses a bare `sleep` and suggests its own waiting tools.
         input: json!({ "command": "python3 -c 'import time; time.sleep(300)'", "description": "wait" }),
     });
     let mut w = s.start(s.spec(4)).await;
@@ -410,7 +388,6 @@ async fn claude_in_a_terminal_interrupted_mid_command_ends_the_turn() {
 async fn stopping_claude_in_a_terminal_leaves_nothing_running() {
     let Some(s) = setup().await else { return };
     let pid_file = s.work.join("pid.txt");
-    // A background command runs in a session of its own, outside Claude Code's process group.
     s.provider.reply(Reply::Tool {
         name: "Bash".into(),
         input: json!({
@@ -467,7 +444,6 @@ async fn claude_in_a_terminal_reports_each_provider_error_as_the_right_failure()
         })
         .await;
         if status == 401 {
-            // A refused subscription token is refreshed at Anthropic's OAuth host first.
             s.assert_only_tried(&["api.anthropic.com:443", "platform.claude.com:443"]);
         } else {
             s.assert_nothing_left_the_machine();
@@ -478,7 +454,6 @@ async fn claude_in_a_terminal_reports_each_provider_error_as_the_right_failure()
 #[tokio::test]
 async fn claude_in_a_terminal_loads_nothing_of_the_builders_setup() {
     let Some(s) = setup().await else { return };
-    // The builder's own setup, in the login's directory, as Claude Code would find it.
     let marker = s.work.join("BUILDER-HOOK-RAN");
     let builder_settings = json!({
         "hooks": { "UserPromptSubmit": [{ "hooks": [{ "type": "command",
@@ -574,9 +549,6 @@ async fn claude_in_a_terminal_loads_nothing_of_the_builders_setup() {
     s.assert_nothing_left_the_machine();
 }
 
-/// A held `wait` outlasts Claude Code's own 60 s limit on a tool call, and the two minutes after
-/// which it moves a call to the background, so the terminal's program runs with x100's longer
-/// limit and with that timer off.
 #[tokio::test]
 async fn claude_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one() {
     let Some(s) = setup().await else { return };
@@ -602,8 +574,6 @@ async fn claude_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one()
     );
 }
 
-/// Two subagents started together with one description, the second slow to answer, and a thought
-/// the model seals: what the real program writes and says of them, with nothing called a provider.
 async fn two_subagents(s: &Setup) {
     use x100_drivers::testing::Block;
     let agent = |p: &str| Block::Tool {
@@ -640,7 +610,6 @@ async fn two_subagents(s: &Setup) {
         Reply::After(4000, Box::new(Reply::Text("child B says ANSWER-B".into()))),
     );
     s.provider.reply(Reply::Text("Both done.".into()));
-    // What the program says to itself when each subagent reports back after the turn.
     s.provider.reply(Reply::Text("Noted the first.".into()));
     s.provider.reply(Reply::Text("Noted the second.".into()));
 }
@@ -655,7 +624,6 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
     let mut w = s.start(spec).await;
     w.handle.turn("Spawn two helpers.").await.unwrap();
     let mut seen = w.until_end().await;
-    // The slow child outlives the turn: what it does is read on until both have ended.
     let ended = |seen: &[DriverOutput]| {
         seen.iter()
             .filter(|o| {
@@ -676,7 +644,6 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
         seen.push(w.next().await.expect("the driver goes on"));
     }
 
-    // The turn is the driver's alone: one end, no failure, and the two requests of its own.
     let ends: Vec<_> = seen
         .iter()
         .filter(|o| matches!(o, DriverOutput::TurnEnded(_) | DriverOutput::Failed(_)))
@@ -693,7 +660,6 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
         "only the driver's own two requests are charged"
     );
 
-    // The driver's own calls are the two spawns, and no call a subagent made is among them.
     let own_calls: Vec<(String, String)> = seen
         .iter()
         .filter_map(|o| match o {
@@ -715,7 +681,6 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
     let (a, b) = (call_for("CHILD-A-PROMPT"), call_for("CHILD-B-PROMPT"));
     assert_ne!(a, b);
 
-    // Each subagent's own work is under its own call, though both were given one description.
     let under = |call: &str| -> Vec<DriverOutput> {
         seen.iter()
             .filter_map(|o| match placed(o) {
@@ -760,7 +725,6 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
             .iter()
             .any(|o| matches!(o, DriverOutput::ToolCall { .. }))
     );
-    // Their lifecycles are the driver's, named by the call.
     let lifecycle = |call: &str| -> Vec<SubEvent> {
         seen.iter()
             .filter_map(|o| match placed(o) {
@@ -788,7 +752,6 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
         );
     }
 
-    // The driver's own thinking is kept as thinking, and what the model sealed is nowhere.
     assert!(seen.iter().any(|o| matches!(placed(o),
         Some((None, DriverOutput::Thinking(t))) if t == "PARENT-THOUGHT-SUMMARY")));
     let everything = format!("{seen:?}");
@@ -800,7 +763,6 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
     }
 }
 
-/// An output with the place it was put in: its parent call, and what it is.
 fn placed(o: &DriverOutput) -> Option<(Option<String>, &DriverOutput)> {
     match o {
         DriverOutput::Placed { parent, output, .. } => Some((parent.clone(), output)),

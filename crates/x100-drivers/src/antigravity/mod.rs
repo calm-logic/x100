@@ -1,18 +1,3 @@
-//! Antigravity (`agy`), run headless over ACP (JSON-RPC 2.0 on stdio).
-//!
-//! Two harnesses use the same binary and protocol:
-//! - [`Antigravity`] runs on a Gemini API key (`GEMINI_API_KEY`) sent through the vault proxy to
-//!   `generativelanguage.googleapis.com`.
-//! - [`AntigravityLogin`] runs on the builder's local Google login (`~/.gemini/antigravity-cli`),
-//!   symlinking its OAuth token file into each driver's isolated `HOME` without ever reading it. A
-//!   sandbox shows that file alone ([`Harness::login_files`]).
-//!
-//! Each driver gets its own `HOME` under its state directory, so personal customizations under the
-//! builder's `~/.gemini` never leak in, and telemetry and built-in customizations are disabled.
-//! When a persistent `session_dir` is provided, `conversations` and `brain` are symlinked there so
-//! `session/resume` works across driver restarts before the prompt cache expires. Antigravity
-//! reports tokens only, so cost is computed here from each model's listed price.
-
 mod acp;
 
 use std::path::{Path, PathBuf};
@@ -35,19 +20,13 @@ use crate::version::VersionPolicy;
 
 pub(crate) const VERSIONS: VersionPolicy = VersionPolicy {
     harness: "Antigravity",
-    // ACP stdio mode with `systemPrompt.append`, `session/resume`, and `session/set_config_option`
-    // is present in 1.5; nothing older was tried.
     minimum: "1.5.0",
     tested: "1.5.14",
 };
 
-/// Google's Gemini API host, where an API key goes unless a base URL names another host.
 const API_HOST: &str = "generativelanguage.googleapis.com";
-/// The variable `agy` reads a Gemini API key from.
 const KEY_ENV: &str = "GEMINI_API_KEY";
-/// The variable `agy` reads to override the Gemini API base URL.
 const BASE_URL_ENV: &str = "GOOGLE_GEMINI_BASE_URL";
-/// Hosts `agy` reaches when running on the builder's Google login.
 const LOGIN_HOSTS: &[&str] = &[
     "daily-cloudcode-pa.googleapis.com",
     "cloudcode-pa.googleapis.com",
@@ -56,24 +35,15 @@ const LOGIN_HOSTS: &[&str] = &[
     "www.googleapis.com",
     "generativelanguage.googleapis.com",
 ];
-/// What `agy` is known to send as telemetry: Google's usage log, `POST /log` on
-/// `play.googleapis.com`. The endpoint only, since the host serves other Google clients too.
 const TELEMETRY: &[(&str, &str, &str)] = &[("POST", "play.googleapis.com", "/log")];
-/// Relative directory under `$HOME/.gemini/` that `agy` uses by default.
 const APP_DATA_DIR: &str = "antigravity-cli";
-/// The OAuth token file inside the builder's Antigravity login directory. x100 symlinks it and
-/// never opens it.
 const OAUTH_TOKEN_FILE: &str = "antigravity-oauth-token";
 
 #[derive(Debug, Clone)]
 pub struct AntigravityConfig {
-    /// The `agy` executable.
     pub program: PathBuf,
-    /// Where the Gemini API is reached, if not Google's own API: the fake provider in tests.
     pub base_url: Option<String>,
-    /// The environment variable holding the Gemini API key, set through [`DriverSpec::env`].
     pub key_env: String,
-    /// Variables taken from the daemon's environment. Keys are never among them.
     pub inherit_env: Vec<String>,
     pub models: Vec<ModelOffer>,
 }
@@ -101,11 +71,8 @@ impl AntigravityConfig {
 
 #[derive(Debug, Clone)]
 pub struct AntigravityLoginConfig {
-    /// The `agy` executable.
     pub program: PathBuf,
-    /// Where requests go, if not Google's own endpoints: a test server.
     pub base_url: Option<String>,
-    /// Variables taken from the daemon's environment. Keys are never among them.
     pub inherit_env: Vec<String>,
     pub models: Vec<ModelOffer>,
 }
@@ -130,8 +97,6 @@ impl AntigravityLoginConfig {
     }
 }
 
-/// Cached reads at a tenth of input, cache writes at the input price, and twice everything above
-/// 200K input tokens for Gemini models.
 fn gemini_price(input: u64, output: u64) -> Price {
     let rates = |input: u64, output: u64| Rates {
         input: Money::from_micros(input),
@@ -162,7 +127,6 @@ fn flat_price(input: u64, output: u64, cache_read: u64) -> Price {
     }
 }
 
-/// Gemini models available through `agy` on a Gemini API key.
 pub fn models() -> Vec<ModelOffer> {
     let offer = |model: &str, tier: Tier, price: Price| ModelOffer {
         model: ModelName(model.to_owned()),
@@ -195,7 +159,6 @@ pub fn models() -> Vec<ModelOffer> {
     ]
 }
 
-/// Models available through `agy` on the builder's Google login, including hosted Claude models.
 pub fn login_models() -> Vec<ModelOffer> {
     let mut out = models();
     let offer = |model: &str, tier: Tier, window: u64, price: Price| ModelOffer {
@@ -237,8 +200,6 @@ fn support() -> Support {
     }
 }
 
-/// Creates an isolated `HOME` for one `agy` process, symlinking persistent session storage and,
-/// for login drivers, the builder's OAuth token file without opening it.
 fn prepare_home(
     driver_dir: &Path,
     login: Option<&Path>,
@@ -282,7 +243,6 @@ fn build_env(
     if let Some(url) = base_url {
         env.push((BASE_URL_ENV.into(), url.to_owned()));
     }
-    // Keep the driver's isolated HOME even if the caller passed a HOME in spec.env.
     env.extend(spec_env.iter().filter(|(k, _)| k != "HOME").cloned());
     env.push(("HOME".into(), home.display().to_string()));
     env
@@ -304,7 +264,6 @@ fn build_args(permissions: Permissions, cloud_code_endpoint: Option<&str>) -> Ve
     args
 }
 
-/// Antigravity run headless as `agy acp` on a Gemini API key.
 pub struct Antigravity {
     config: AntigravityConfig,
     clock: Arc<dyn Clock>,
@@ -390,7 +349,6 @@ impl Harness for Antigravity {
     }
 }
 
-/// Antigravity run headless as `agy acp` on the builder's local Google login.
 pub struct AntigravityLogin {
     config: AntigravityLoginConfig,
     clock: Arc<dyn Clock>,
@@ -426,8 +384,6 @@ impl Harness for AntigravityLogin {
         hosts
     }
 
-    /// Only the token file, bound alone: a program that renames over it on a refresh gets
-    /// `EBUSY`, and the driver says so (see `failure::login_not_saved`).
     fn login_files(&self) -> &'static [&'static str] {
         &[OAUTH_TOKEN_FILE]
     }
@@ -485,7 +441,6 @@ mod quiet_tests {
         assert_eq!(super::TELEMETRY, &[("POST", "play.googleapis.com", "/log")]);
     }
 
-    /// Every Antigravity driver starts `agy` with its telemetry off, its one switch for it.
     #[test]
     fn every_antigravity_driver_starts_with_its_telemetry_off() {
         for permissions in [

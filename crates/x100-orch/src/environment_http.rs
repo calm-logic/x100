@@ -1,5 +1,3 @@
-//! Validates the builder's capability and builds the one origin-form request the gate sees.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -174,8 +172,6 @@ fn default_port(scheme: Scheme) -> u16 {
     }
 }
 
-/// Permit only a canonical spelling. Decoders cannot turn one admitted segment into several or
-/// give it a different routing meaning.
 fn path(target: &str) -> Result<(), String> {
     let valid = target.strip_prefix('/').is_some_and(|tail| {
         tail.is_empty()

@@ -1,9 +1,3 @@
-//! The project's sandboxes in the desktop app's Settings (R12), against a real daemon on the fake
-//! harness and without a display: paths are chosen via the folder/file picker (not a naked text
-//! input) and save in real time without a Set button; `~/.cargo` whole is refused for the registry
-//! token it holds, a size the app cannot read is refused before the daemon is asked, and the
-//! toolchain's parts with their variables and a build room are taken and shown again.
-
 mod common;
 
 use std::path::PathBuf;
@@ -123,7 +117,6 @@ fn the_toolchain_is_shown_to_the_projects_sandboxes_from_settings_and_cargo_whol
         "no Set button; sandbox settings save in real time"
     );
 
-    // Picking `~/.cargo` whole through the folder picker is refused immediately for its credentials.
     let home = std::env::var("HOME").expect("a home");
     let cargo_home = PathBuf::from(format!("{home}/.cargo"));
     click(&mut vcx, "sandbox-show-add-folder");
@@ -138,7 +131,6 @@ fn the_toolchain_is_shown_to_the_projects_sandboxes_from_settings_and_cargo_whol
         other => panic!("refused, not {other:?}"),
     }
 
-    // An invalid build room size is refused on Enter/blur without sending anything.
     click(&mut vcx, "sandbox-room");
     for _ in 0..8 {
         vcx.simulate_keystrokes("backspace");
@@ -152,7 +144,6 @@ fn the_toolchain_is_shown_to_the_projects_sandboxes_from_settings_and_cargo_whol
     }
     assert_eq!(sandbox(), Default::default(), "nothing was taken");
 
-    // Pick valid folders, set env and room, each saving in real time.
     click(&mut vcx, "sandbox-room");
     for _ in 0..8 {
         vcx.simulate_keystrokes("backspace");

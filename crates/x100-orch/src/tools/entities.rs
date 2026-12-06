@@ -1,6 +1,3 @@
-//! First-class entity tools: specification documents and specifications (chief writes, all read),
-//! codebases, local/Homebox environments, and first-class evidence items.
-
 use std::path::PathBuf;
 
 use serde_json::json;

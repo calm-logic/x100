@@ -1,16 +1,12 @@
-//! A real `x100d` as a child process on the fake clock, running the Fernleaf script, and helpers to
-//! read what the interface shows.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-// One rule for every package that starts a daemon: see the file.
 #[path = "../../../x100-sandbox/tests/common/available.rs"]
 pub mod available;
 
-// Stand-in programs are written so that running one cannot fail as "Text file busy": see the file.
 #[path = "../../../x100-sandbox/tests/common/program.rs"]
 pub mod program;
 
@@ -31,14 +27,12 @@ use x100_tui::run::Tui;
 
 pub const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
 pub const SEED: u64 = 7;
-/// Bounds a hang; a whole run takes seconds.
 pub const WAIT: Duration = Duration::from_secs(60);
 const DEFERRED_WIRE_KEYS: [&str; 1] = ["chief_and_leads_below"];
 pub const BRIEF: &str =
     "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.";
 const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../x100-orch/tests/scripts");
 
-// A workspace binary beside the test executable, with a build-id check for x100d: see the file.
 #[path = "../../../x100d/tests/common/binary.rs"]
 mod binary_helper;
 pub use binary_helper::binary;
@@ -50,26 +44,20 @@ pub use dump::dump;
 pub struct Daemon {
     pub dir: tempfile::TempDir,
     child: Option<Child>,
-    /// What it was started with, to start it again the same way.
     scripts: PathBuf,
     env: Vec<(String, String)>,
 }
 
 impl Daemon {
-    /// A daemon that runs the Fernleaf script's harness, on a clock that moves only when told.
     pub fn fernleaf() -> Daemon {
         Daemon::start(None, &[])
     }
 
-    /// A daemon that runs `script`, a fake harness's script of the test's own, with `env` on top
-    /// of the usual. Without it the daemon is pointed at `docker` and `gh` programs that do not
-    /// exist, so it finds none of the builder's.
     pub fn scripted(script: &str, env: &[(&str, String)]) -> Daemon {
         Daemon::start(Some(script), env)
     }
 
     fn start(script: Option<&str>, env: &[(&str, String)]) -> Daemon {
-        // Under the build's own directory, not `/tmp`, which a sandbox replaces with its own.
         let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a temporary directory");
         let scripts = match script {
             Some(script) => {
@@ -97,7 +85,6 @@ impl Daemon {
         Command::new(binary("x100d"))
             .arg("--data-dir")
             .arg(dir.join("data"))
-            // Code directories go under the test's own directory, never the builder's `~/x100`.
             .arg("--projects-root")
             .arg(dir.join("projects"))
             .arg("--scripts-dir")
@@ -106,10 +93,8 @@ impl Daemon {
             .arg(binary("x100d-fake-harness"))
             .arg("--fake-clock")
             .arg(START.as_millis().to_string())
-            // The same looks for the same team on every run.
             .arg("--seed")
             .arg(SEED.to_string())
-            // The vault's key is a file in the test's data directory, never in a keychain.
             .env("X100_NO_KEYCHAIN", "1")
             .env("X100_DOCKER", "/nonexistent/x100-test/docker")
             .env("X100_GH", "/nonexistent/x100-test/gh")
@@ -120,12 +105,10 @@ impl Daemon {
             .expect("x100d starts")
     }
 
-    /// Stops it as the builder does, and waits until it has.
     pub fn stop_now(&mut self) {
         self.stop();
     }
 
-    /// The same build started again on the same data, once it has stopped.
     pub fn start_again(&mut self) {
         assert!(self.child.is_none(), "the daemon was stopped first");
         self.child = Some(Daemon::spawn(self.dir.path(), &self.scripts, &self.env));
@@ -135,7 +118,6 @@ impl Daemon {
         self.dir.path().join("data/x100d.sock")
     }
 
-    /// SIGTERM lets the daemon stop its drivers; SIGKILL would leave them behind.
     fn stop(&mut self) {
         if let Some(mut child) = self.child.take() {
             let _ = Command::new("kill")
@@ -160,7 +142,6 @@ impl Drop for Daemon {
     }
 }
 
-/// The daemon, a Tokio runtime for the client, and a client on it.
 pub struct Run {
     pub rt: tokio::runtime::Runtime,
     pub daemon: Daemon,
@@ -183,7 +164,6 @@ impl Run {
         let client = rt
             .block_on(Client::connect(options))
             .expect("the daemon answers");
-        // Where no sandbox can be made, drivers run without one so these tests can run at all.
         if !available::sandbox_works() {
             rt.block_on(client.request(SetDaemonSetting {
                 setting: DaemonSetting::RunWithoutSandbox(true),
@@ -193,7 +173,6 @@ impl Run {
         Run { rt, daemon, client }
     }
 
-    /// Waits long enough not to expire when the clock moves, as the daemon's Fernleaf test does.
     pub fn long_waits(&self) {
         self.rt
             .block_on(self.client.request(SetDaemonSetting {
@@ -202,8 +181,6 @@ impl Run {
             .expect("the setting is taken");
     }
 
-    /// A new project for the Fernleaf script, every agent on the script's short-lived model. Its
-    /// first message is the test's to send.
     pub fn fernleaf_project(&self) -> ProjectId {
         self.long_waits();
         let client = &self.client;
@@ -250,8 +227,6 @@ impl Run {
         })
     }
 
-    /// Waits until the client holds everything the daemon has written and nothing more happens
-    /// without the builder or the clock.
     pub fn settle(&self, project: ProjectId) {
         let client = &self.client;
         self.rt.block_on(async {
@@ -263,8 +238,6 @@ impl Run {
             let deadline = Instant::now() + Duration::from_secs(600);
             let mut seen = None;
             loop {
-                // Work can take longer under parallel test load. Still bound stalls between
-                // project events and cap the total so endless activity fails as well.
                 let timeout = WAIT.min(deadline.saturating_duration_since(Instant::now()));
                 let (seq, settled) = client
                     .wait_for(timeout, |s| {
@@ -288,9 +261,6 @@ impl Run {
         });
     }
 
-    /// The client's copy of `project` once it holds everything the daemon had written when asked.
-    /// A request's answer, or another client's, can arrive before the events that record what was
-    /// done: the protocol orders a connection's answers and its notifications in no way.
     pub fn caught_up(&self, project: ProjectId) -> ProjectState {
         let client = &self.client;
         self.rt.block_on(async {
@@ -309,12 +279,10 @@ impl Run {
         })
     }
 
-    /// An interface on this run's client, as the full screen is, without a terminal.
     pub fn tui(&self, remember: Remember) -> Screen {
         self.tui_sized(remember, 200, 60)
     }
 
-    /// The same, on a terminal of `width` columns and `height` rows.
     pub fn tui_sized(&self, remember: Remember, width: u16, height: u16) -> Screen {
         let tui = Tui::new(self.client.clone(), self.rt.handle().clone(), remember);
         Screen {
@@ -324,7 +292,6 @@ impl Run {
     }
 }
 
-/// No turn running or starting, and nothing in any inbox waiting for one.
 pub fn quiet(s: &ProjectState) -> bool {
     use x100_core::driver::DriverState;
     let busy = s.drivers().any(|d| {
@@ -336,8 +303,6 @@ pub fn quiet(s: &ProjectState) -> bool {
     !busy && s.agents().all(|a| a.inbox.waiting().next().is_none())
 }
 
-/// An interface on `client`, drawn on a test terminal of `width` columns and `height` rows, for a
-/// test whose daemon is not the real one.
 pub fn screen_on(
     client: &Client,
     handle: &tokio::runtime::Handle,
@@ -352,8 +317,6 @@ pub fn screen_on(
     }
 }
 
-/// Saves what a screen showed as `name.txt` in the folder `X100_SCREENS` names, if the run names one.
-/// Cells the interface cleared are blanks to the terminal; the saved text has none at ends.
 pub fn capture(name: &str, text: &str) {
     if let Some(dir) = std::env::var_os("X100_SCREENS") {
         let dir = std::path::PathBuf::from(dir);
@@ -363,21 +326,18 @@ pub fn capture(name: &str, text: &str) {
     }
 }
 
-/// The interface and a terminal it draws on.
 pub struct Screen {
     pub tui: Tui,
     terminal: Terminal<TestBackend>,
 }
 
 impl Screen {
-    /// What the screen shows now, each cell with its style.
     pub fn buffer(&mut self) -> ratatui::buffer::Buffer {
         self.tui.drain();
         self.terminal.draw(|f| self.tui.app.draw(f)).expect("draws");
         self.terminal.backend().buffer().clone()
     }
 
-    /// What the screen shows now, one string per row with trailing blanks cut.
     pub fn text(&mut self) -> String {
         let buffer = self.buffer();
         let width = buffer.area.width as usize;
@@ -416,8 +376,6 @@ impl Screen {
         }
     }
 
-    /// Moves the selection to the line that stands for `target`, from the top, and says whether
-    /// it is listed.
     pub fn select(&mut self, target: &x100_tui::page::Target) -> bool {
         use ratatui::crossterm::event::KeyCode;
         self.text();
@@ -431,7 +389,6 @@ impl Screen {
         false
     }
 
-    /// Redraws until `done` holds for the screen, applying what arrives meanwhile.
     pub fn wait_for(&mut self, what: &str, mut done: impl FnMut(&str) -> bool) -> String {
         let until = Instant::now() + WAIT;
         loop {

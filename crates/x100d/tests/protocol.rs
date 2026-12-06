@@ -1,6 +1,3 @@
-//! The protocol against a daemon in this process: its limits, the methods one by one, and the
-//! jobs clock. Raw sockets where the client library would hide what is being tested.
-
 mod common;
 
 use std::time::Duration;
@@ -61,7 +58,6 @@ fn rpc_code(e: ClientError) -> ErrorCode {
     }
 }
 
-/// A connection with no client library: lines in, lines out.
 struct Raw {
     lines: tokio::io::Lines<BufReader<tokio::net::unix::OwnedReadHalf>>,
     write: tokio::net::unix::OwnedWriteHalf,
@@ -104,7 +100,6 @@ impl Raw {
         Some(Message::parse(&line).expect("the daemon speaks the protocol"))
     }
 
-    /// The response to `id`, collecting the notices before it.
     async fn answer(&mut self, id: &Id) -> (Response, Vec<Notice>) {
         let mut notices = Vec::new();
         loop {
@@ -132,7 +127,6 @@ impl Raw {
         .unwrap();
     }
 
-    /// Sends a hello as another build would, whatever its shape, and reads the answer.
     async fn hello_as(&mut self, params: serde_json::Value) -> Response {
         let line =
             serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": params});
@@ -179,8 +173,6 @@ async fn hello_comes_first_and_the_same_build_is_welcomed() {
     d.finish().await;
 }
 
-/// A client of another build, the owner's of 2026-11-14 among them, is refused with the daemon's
-/// welcome, which names its build, and the connection ends. Nothing else is read from it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_of_another_build_is_told_this_daemons_build_and_the_connection_ends() {
     let d = Local::start(|_| {}).await;
@@ -214,7 +206,6 @@ async fn a_line_over_the_limit_is_refused_and_ends_the_connection() {
     let d = Local::start(|c| c.max_line = 4096).await;
     let mut raw = Raw::connect(&d.env).await;
     raw.hello().await;
-    // Under the limit is fine.
     let ok = raw
         .call(UploadFile {
             project: ProjectId::from_u128(1),
@@ -235,7 +226,6 @@ async fn a_line_over_the_limit_is_refused_and_ends_the_connection() {
         other => panic!("{other:?}"),
     }
     assert!(raw.read().await.is_none(), "the connection is closed");
-    // Another connection is unaffected.
     let mut other = Raw::connect(&d.env).await;
     other.hello().await;
     d.finish().await;
@@ -272,8 +262,6 @@ async fn a_subscriber_that_lags_is_cut_off_and_resumes_without_a_gap() {
     raw.hello().await;
     let sub = raw.call(Subscribe { resume: None }).await.unwrap();
     let mut state = sub.snapshot.unwrap().projects.remove(&project).unwrap();
-    // The client reads nothing while a few megabytes of events pass: far more than the socket
-    // buffers and the queue hold.
     for _ in 0..100 {
         let log = log.clone();
         tokio::task::spawn_blocking(move || {
@@ -284,7 +272,6 @@ async fn a_subscriber_that_lags_is_cut_off_and_resumes_without_a_gap() {
         .unwrap();
     }
     let last = log.last().unwrap();
-    // Long enough for the full queue to pass the limit and the cut to be made.
     tokio::time::sleep(Duration::from_secs(1)).await;
 
     let mut applied = state.seq().unwrap();
@@ -304,7 +291,6 @@ async fn a_subscriber_that_lags_is_cut_off_and_resumes_without_a_gap() {
     assert_eq!(closed.subscription, sub.subscription);
     assert!(applied < last, "it was cut off before the end");
 
-    // Subscribing again with a cursor gives the rest, once, on the same connection.
     let cursor = Cursor {
         daemon: None,
         projects: [(project, applied)].into(),
@@ -341,8 +327,6 @@ async fn a_project_created_later_is_followed_from_its_first_event() {
     let client = d.client().await;
     let mut changes = client.changes();
     let project = create_project(&client, &d.env, "late").await;
-    // The client had no state for it, and applied its log from `Created`: no fold error, so the
-    // state was never replaced.
     assert_eq!(
         client.project(project).unwrap().seq().map(|s| s.0 >= 1),
         Some(true)
@@ -350,7 +334,6 @@ async fn a_project_created_later_is_followed_from_its_first_event() {
     while let Ok(c) = changes.try_recv() {
         assert_ne!(c, Change::Reset);
     }
-    // A cursor that does not name the project reads it from the start.
     let mut raw = Raw::connect(&d.env).await;
     raw.hello().await;
     let id = raw
@@ -373,7 +356,6 @@ async fn a_project_created_later_is_followed_from_its_first_event() {
 
 #[test]
 fn every_method_is_real_and_listed_here() {
-    // A method added to the protocol has to be added here, so nothing ships that answers nothing.
     let real = [
         "hello",
         "events.subscribe",
@@ -381,7 +363,6 @@ fn every_method_is_real_and_listed_here() {
         "events.read",
         "transcript.read",
         "transcript.subscribe",
-        // Shown through the daemon in `threads.rs`.
         "threads.list",
         "threads.read",
         "threads.search",
@@ -460,17 +441,12 @@ fn every_method_is_real_and_listed_here() {
         "projects.start_again",
         "daemon.stop_everything",
         "team.revert",
-        // R7's, shown through the daemon in `review.rs`.
         "merges.diff",
         "merges.send_back",
         "merges.check_again",
-        // R16's, shown through the daemon in `access.rs`.
         "projects.revoke_access",
-        // Shown through the daemon in `after_merge.rs`.
         "projects.run_after_merge",
-        // Shown through the daemon in x100-mcp's `builder.rs`, with the CLI.
         "tasks.throughput",
-        // Shown through the daemon in `environment_http.rs`.
         "environments.set_http",
         "environments.reconcile_http",
     ];
@@ -487,7 +463,6 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     let d = Local::start(|_| {}).await;
     let c = d.client().await;
 
-    // Starting on a folder: a relative path, a missing folder and a folder twice are refused.
     for dir in ["relative".to_owned(), d.env.project_dir("missing")] {
         let bad = c
             .request(CreateProject {
@@ -510,7 +485,6 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .unwrap_err();
     assert_eq!(rpc_code(again), ErrorCode::Rejected);
 
-    // A local project takes its folder name and can be renamed before the chief runs.
     let list = c.request(ListProjects {}).await.unwrap();
     assert_eq!(list.projects.len(), 1);
     let plants = std::fs::canonicalize(d.env.project_dir("plants")).unwrap();
@@ -530,8 +504,6 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     .await
     .unwrap();
     let got = c.request(GetProject { project }).await.unwrap();
-    // The client follows the log on its own, so compare once it has applied what the daemon
-    // answered from.
     c.wait_for(WAIT, |s| {
         (s.projects.get(&project)?.seq() == got.seq()).then_some(())
     })
@@ -551,7 +523,6 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
             .exists()
     );
 
-    // Settings of the project and of the daemon.
     c.request(ChangeProjectSetting {
         project,
         change: SettingChange::Budget(x100_core::money::Money::from_dollars(7)),
@@ -585,7 +556,6 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     .await
     .unwrap();
 
-    // Files: upload, read, attach to a message, remove.
     let up = c
         .request(UploadFile {
             project,
@@ -618,7 +588,6 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     )
     .await
     .unwrap();
-    // The scripted CEO replies to the message with its attachment and opens no task.
     let s = c
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];
@@ -642,8 +611,6 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         reply.message.body
     );
 
-    // Standalone file comments are refused under Rule 1 (comments belong on tasks and
-    // specifications only). A reply to nothing is rejected too.
     let on = x100_core::comment::Target::File(up.file.id);
     let refused = c
         .request(PostComment {
@@ -697,7 +664,6 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .unwrap_err();
     assert_eq!(rpc_code(gone), ErrorCode::NotFound);
 
-    // Commenting on a spec item before that spec is written is refused as NotFound.
     let missing_spec = c
         .request(PostComment {
             project,
@@ -714,7 +680,6 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .unwrap_err();
     assert_eq!(rpc_code(missing_spec), ErrorCode::NotFound);
 
-    // The log reads back a page at a time, newest first.
     let page = c
         .request(ReadLog {
             log: LogId::Project(project),
@@ -753,10 +718,8 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         })
         .await
         .unwrap();
-    // Its message and the builder's comment, at most, each waiting for or in a turn.
     assert!(inbox.items.len() <= 2, "{:?}", inbox.items);
 
-    // The CEO's driver started from a start pack, which reads back as it was given.
     let driver = s.agent(ceo).unwrap().drivers[0];
     let pack = c.request(ReadStartPack { project, driver }).await.unwrap();
     assert!(
@@ -844,7 +807,6 @@ async fn a_job_that_wakes_an_agent_fires_and_a_cancelled_one_does_not() {
         .await
         .unwrap()
     };
-    // Firing delivers the note to the CEO, whose driver answers it.
     let reply = c
         .wait_for(WAIT, |s| {
             s.projects[&project]
@@ -873,7 +835,6 @@ async fn the_builders_controls_for_drivers_work_through_the_protocol() {
     let project = create_project(&c, &d.env, "plants").await;
     let code = |r: Result<Done, ClientError>| rpc_code(r.unwrap_err());
 
-    // A machine's cap: known machines only.
     let machine = c.with_state(|s| s.daemon.machines().next().unwrap().id);
     c.request(SetMachineCap { machine, cap: 3 }).await.unwrap();
     c.wait_for(WAIT, |s| {
@@ -893,13 +854,11 @@ async fn the_builders_controls_for_drivers_work_through_the_protocol() {
         ErrorCode::NotFound
     );
 
-    // The machine's room, measured now, with the drivers live on it.
     let room = c.request(x100_proto::GetRoom {}).await.unwrap();
     assert_eq!(room.machine, machine);
     let measured = room.room.expect("this machine can be measured");
     assert!(measured.memory_free <= measured.memory_total && measured.memory_total.0 > 0);
     assert!(measured.disk_free <= measured.disk_total && measured.disk_total.0 > 0);
-    // The reserve for the chief and the leads stays above where new work stops.
     use x100_core::settings::DaemonSetting;
     let set = |setting| x100_proto::SetDaemonSetting { setting };
     let pct = |n| x100_core::money::Percent::new(n).unwrap();
@@ -918,12 +877,10 @@ async fn the_builders_controls_for_drivers_work_through_the_protocol() {
         .await
         .unwrap();
 
-    // A rescan finds the same harnesses again, under the ids the log already gave them.
     let known: Vec<_> = c.with_state(|s| s.daemon.harnesses().map(|h| h.id).collect());
     let found = c.request(RescanHarnesses {}).await.unwrap();
     assert_eq!(found.harnesses, known);
 
-    // An effort range for the CEO, and a budget only for a lead, inside the project's total.
     let ceo = c.with_state(|s| s.projects[&project].project().unwrap().ceo);
     let range = x100_core::effort::EffortRange::new(
         x100_core::effort::Effort::Low,
@@ -977,15 +934,12 @@ async fn start_preview_runs_the_recorded_command_on_main_and_stop_preview_clears
     let c = d.client().await;
     let project = create_project(&c, &d.env, "site").await;
 
-    // Without a recorded preview command, starting preview is refused as wrong_state.
     let err = c
         .request(StartPreview { project })
         .await
         .expect_err("no preview command yet");
     assert_eq!(rpc_code(err), ErrorCode::WrongState);
 
-    // Put a page in the project's code directory (main) and simulate a previously exposed process
-    // that ended when an earlier daemon stopped.
     let (ceo, code_dir) = c.with_state(|s| {
         let p = s.projects[&project].project().unwrap();
         (p.ceo, p.code_dir.clone().unwrap())
@@ -1039,7 +993,6 @@ async fn start_preview_runs_the_recorded_command_on_main_and_stop_preview_clears
     .await
     .unwrap();
 
-    // After the process stopped, `preview` is cleared but `preview_command` is remembered.
     c.wait_for(WAIT, |s| {
         let p = s.projects.get(&project)?.project()?;
         (p.preview.is_none()
@@ -1049,7 +1002,6 @@ async fn start_preview_runs_the_recorded_command_on_main_and_stop_preview_clears
     .await
     .expect("preview_command persisted after process stopped");
 
-    // Starting the preview launches the command on main, exposes it, and serves the page.
     let started = c
         .request(StartPreview { project })
         .await
@@ -1080,7 +1032,6 @@ async fn start_preview_runs_the_recorded_command_on_main_and_stop_preview_clears
         .unwrap();
     assert!(body.contains("hello preview"), "{body}");
 
-    // Stopping the preview clears `project.preview` while keeping `preview_command`.
     c.request(StopPreview { project })
         .await
         .expect("preview stops");
@@ -1100,8 +1051,6 @@ async fn send_chat_with_effort_override_starts_chief_outside_standing_range() {
     let c = d.client().await;
     let project = create_project(&c, &d.env, "override").await;
     let ceo = c.with_state(|s| s.projects[&project].project().unwrap().ceo);
-    // Default chief effort range is Medium..=High; selecting Low in chat overrides that turn
-    // without the event log refusing DriverStarted as out of range.
     c.send_chat_with(
         project,
         "Run this turn at low effort.",

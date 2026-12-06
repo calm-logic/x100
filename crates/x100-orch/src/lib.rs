@@ -1,28 +1,3 @@
-//! Agents at work as an organisation: the CEO, leads and workers, delegation down the tree and
-//! reports back up, the inbox, waits, jobs, and the start pack every driver starts from.
-//!
-//! - Each project has a turn loop ([`project`]) that gives an agent's waiting inbox items to its
-//!   warm driver, or starts one, and a driver task per driver ([`driver`]) that records its turns.
-//! - Agents act through the daemon's tools, which arrive at the [`Desk`] whatever carries them:
-//!   MCP for the real harnesses ([`ToolServer`]), a callback for the fake one.
-//!   [`tools`] decides each call from the folded state alone; the desk records it as an action,
-//!   does the git work it needs, and appends what happened.
-//! - Every append goes through one writer per project, which closes the waits its events end
-//!   ([`settle`]), so the rule in `Wait::ended_by` has one home.
-//!
-//! - Every turn, a further turn on a warm driver included, runs on what the router in
-//!   `x100-router` decides ([`route`]), with the room drivers take on the machine and on logins
-//!   counted across every project ([`fleet`]).
-//!
-//! - Every driver runs in its agent's sandbox, reaching the outside only through its own route on
-//!   the vault's proxy ([`sandbox`]), and everything a driver emits is redacted of credential
-//!   values before it is recorded.
-//!
-//! - Every tool call, merge, request out through the proxy and command a permission hook stops
-//!   is an action the gate of `x100-gate` allows or holds for the builder ([`gate`], [`admit`]),
-//!   with the connected decision model asked about what no rule covers ([`classify`]), and the
-//!   builder's decision is carried out and told to the agent ([`decide`]).
-
 mod access;
 mod admit;
 mod after_merge;
@@ -114,7 +89,6 @@ use ctx::ProjectCtx;
 use store::blocking;
 use x100_vault::Redactor;
 
-/// Records that each agent's processes ended with its sandbox.
 pub(crate) async fn processes_ended(
     ctx: &Arc<ProjectCtx>,
     ended: Vec<(AgentId, Vec<x100_core::process::ProcessName>)>,
@@ -143,7 +117,6 @@ pub(crate) async fn processes_ended(
     }
 }
 
-/// A decision that is all or nothing: the events to append, or why none are.
 fn split(decided: Result<ctx::Events, Refused>) -> (ctx::Events, Result<(), Refused>) {
     match decided {
         Ok(events) => (events, Ok(())),
@@ -151,54 +124,30 @@ fn split(decided: Result<ctx::Events, Refused>) -> (ctx::Events, Result<(), Refu
     }
 }
 
-/// The daemon's settings as they are now, read whenever one is needed so a change reaches the
-/// next decision.
 pub type Settings = Arc<dyn Fn() -> DaemonSettings + Send + Sync>;
 
-/// Everything the orchestrator is built from.
 pub struct Config {
     pub clock: Arc<dyn Clock>,
-    /// What a new agent's look is rolled with: [`OsDice`], or a seeded one for a run that must
-    /// repeat.
     pub dice: Arc<dyn Dice>,
-    /// The harnesses this run can start, by the id the daemon's log gives each.
     pub harnesses: HashMap<HarnessId, Arc<dyn Harness>>,
-    /// The machine those harnesses run on.
     pub machine: MachineId,
-    /// The daemon's log: harnesses, machines, cool-offs and settings, which the router reads and
-    /// a cool-off is written to.
     pub daemon: DaemonLog,
-    /// The daemon log's job clock, told of each cool-off's end.
     pub daemon_jobs: Scheduler<DaemonState>,
     pub settings: Settings,
-    /// Where each driver's process is written down, so a killed daemon's drivers can be found.
     pub processes: Arc<ProcessRegistry>,
-    /// Where drivers' tool calls arrive. The harnesses are given it too, so it is made first.
     pub desk: Arc<Desk>,
     pub containment: Containment,
-    /// Replaces every credential value it knows in what drivers emit, before it is recorded.
     pub redactor: Redactor,
-    /// One turn at a time in each project, the agent whose oldest waiting item came first going
-    /// next. Agents' processes run concurrently, so only this makes a log made on the fake
-    /// harness the same on every run. The daemon runs turns side by side.
     pub serial: bool,
-    /// The machine's free memory and disk, read before a driver starts: [`measure_room`], or a
-    /// stand-in in tests.
     pub room: RoomProbe,
-    /// How often an agent waiting for memory or disk is tried again. Room can free by itself,
-    /// as another program on the machine ends, so the end of a driver is not the only cue.
     pub room_recheck: std::time::Duration,
-    /// How long a `wait` is held open in the turn: [`WAIT_HOLD`], or shorter in tests.
     pub wait_hold: std::time::Duration,
-    /// The daemon's data directory, where its socket is, which an after-merge command run on the
-    /// host is told so it can use x100's command line.
     pub data_dir: std::path::PathBuf,
 }
 
 pub(crate) struct Shared {
     pub clock: Arc<dyn Clock>,
     pub dice: Arc<dyn Dice>,
-    /// Replaced whole when the builder asks for a rescan.
     pub harnesses: RwLock<HashMap<HarnessId, Arc<dyn Harness>>>,
     pub machine: MachineId,
     pub daemon: DaemonLog,
@@ -214,21 +163,11 @@ pub(crate) struct Shared {
     pub room_recheck: std::time::Duration,
     pub wait_hold: std::time::Duration,
     pub data_dir: std::path::PathBuf,
-    /// Requests out the gate let go whose report must do more than end an action already
-    /// recorded: one using an approval, and one recorded only once it has ended.
     pub in_flight: Mutex<HashMap<ActionId, admit::LetOut>>,
-    /// Held while a harness's block is read and a change to it recorded, so drivers ending at
-    /// once record one block, or one unblock, between them.
     pub blocks: Mutex<()>,
-    /// The checks that may run at once on this machine, across its projects.
     pub checks: tokio::sync::Semaphore,
-    /// Held while idle agents' build output is removed for want of disk, so two projects' loops
-    /// do not both remove for the same shortage.
     pub cleaning: tokio::sync::Mutex<()>,
-    /// The daemon moves onto a new build: no project's loop starts a turn while this is set.
     pub turns_held: AtomicBool,
-    /// The daemon drains to move onto a new build: a held `wait` ends its turn, and no `wait` is
-    /// held from now on.
     pub draining: AtomicBool,
 }
 
@@ -241,7 +180,6 @@ impl Shared {
             .cloned()
     }
 
-    /// What this daemon can start now.
     pub fn installed(&self) -> Installed {
         Installed {
             machine: self.machine,
@@ -256,10 +194,8 @@ impl Shared {
     }
 }
 
-/// Name used for a project's daemon-managed preview server process on the CEO agent.
 pub(crate) const PREVIEW_PROCESS: &str = "x100-preview";
 
-/// Why a project's preview server could not be started or stopped.
 #[derive(Debug, thiserror::Error)]
 pub enum PreviewError {
     #[error("{0}")]
@@ -272,7 +208,6 @@ pub enum PreviewError {
     Store(#[from] x100_store::Error),
 }
 
-/// Why a request for one driver, to stop it or to resize its terminal, was not carried out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum DriverError {
     #[error("no such driver")]
@@ -287,7 +222,6 @@ struct ProjectHandle {
     task: tokio::task::JoinHandle<()>,
 }
 
-/// Runs the turn loop of every attached project. Clones share it.
 #[derive(Clone)]
 pub struct Orchestrator {
     shared: Arc<Shared>,
@@ -340,10 +274,6 @@ impl Orchestrator {
         made
     }
 
-    /// Starts the turn loop of a project whose store is open. Any driver the log shows as live
-    /// must have been dealt with by [`recover`] first. An agent that already has inbox items gets
-    /// a driver at once. `jobs` is the scheduler that fires the project's jobs, told of each job
-    /// the orchestrator appends.
     pub fn attach(&self, project: ProjectId, store: ProjectStore, jobs: Scheduler<ProjectState>) {
         let ctx = ProjectCtx::new(
             project,
@@ -386,8 +316,6 @@ impl Orchestrator {
             .map(|p| p.ctl.clone())
     }
 
-    /// The builder's message to the chief, which opens no task: the chief decides whether it is
-    /// answered in the chat, joins work under way, or opens new work.
     pub async fn send_chat(
         &self,
         project: ProjectId,
@@ -399,9 +327,6 @@ impl Orchestrator {
             .await
     }
 
-    /// Like [`Self::send_chat`], with the builder's pick in the chat for the chief: `None` leaves
-    /// the project's pick as it is, and a pick with neither model nor effort sets it back to
-    /// Auto. A pick that changes it is recorded in the same append as the message.
     pub async fn send_chat_with(
         &self,
         project: ProjectId,
@@ -427,8 +352,6 @@ impl Orchestrator {
         .await
     }
 
-    /// The builder takes back a path given to the project's agents: every driver of the project
-    /// ends, and every sandbox that shows it goes, before the agents' next turns.
     pub async fn revoke_access(
         &self,
         project: ProjectId,
@@ -445,15 +368,11 @@ impl Orchestrator {
         Ok(())
     }
 
-    /// The builder renames a project.
     pub async fn rename(&self, project: ProjectId, name: String) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || builder::rename(&ctx, name)).await
     }
 
-    /// The builder comments on a spec item, a task or a file (evidence files share their task's
-    /// thread), and its owner is woken to act on it; or on a line of a task's merge, and the agent
-    /// that wrote the line is woken.
     pub async fn comment(
         &self,
         project: ProjectId,
@@ -467,7 +386,6 @@ impl Orchestrator {
             .map(|(id, _)| id)
     }
 
-    /// Like [`Self::comment`], creating and linking `evidence` items to the comment atomically.
     pub async fn comment_with_evidence(
         &self,
         project: ProjectId,
@@ -481,7 +399,6 @@ impl Orchestrator {
         blocking(move || builder::comment(&ctx, on, body, in_reply_to, at, evidence)).await
     }
 
-    /// The diff of a task's merge made ready, one page of it, from the project's repository.
     pub async fn merge_diff(
         &self,
         project: ProjectId,
@@ -492,8 +409,6 @@ impl Orchestrator {
         blocking(move || builder::merge_diff(&ctx, task, page)).await
     }
 
-    /// The builder sends a task's merge back with a note, and the comments on its lines go with
-    /// it to the agents that wrote them.
     pub async fn send_back(
         &self,
         project: ProjectId,
@@ -504,7 +419,6 @@ impl Orchestrator {
         blocking(move || builder::send_back(&ctx, task, note)).await
     }
 
-    /// The builder sets or changes a task's size, with the reason its timeline shows.
     pub async fn set_task_size(
         &self,
         project: ProjectId,
@@ -516,8 +430,6 @@ impl Orchestrator {
         blocking(move || builder::set_task_size(&ctx, task, size, why)).await
     }
 
-    /// The builder approves or cancels a report that waits on its review, such as the chief's
-    /// report on the builder's own task. An approved one lands what it holds.
     pub async fn review(
         &self,
         project: ProjectId,
@@ -533,7 +445,6 @@ impl Orchestrator {
         Ok(())
     }
 
-    /// The builder runs a check that could not run once more.
     pub async fn check_again(&self, project: ProjectId, task: TaskId) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         let c = Arc::clone(&ctx);
@@ -588,15 +499,11 @@ impl Orchestrator {
         .await
     }
 
-    /// Reflect now: the builder gives the CEO a reflection task over the work since the last
-    /// one. Returns the task.
     pub async fn reflect(&self, project: ProjectId) -> Result<TaskId, Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || reflect::reflect(&ctx)).await
     }
 
-    /// The builder sets the project's objective, changes it, or clears it with `None`. Setting it
-    /// opens a round if none is going, and gives the chief a task for it.
     pub async fn set_objective(
         &self,
         project: ProjectId,
@@ -606,7 +513,6 @@ impl Orchestrator {
         blocking(move || rounds::set(&ctx, objective)).await
     }
 
-    /// The builder reverts the change to the team made at event `change`.
     pub async fn revert_team_change(
         &self,
         project: ProjectId,
@@ -616,14 +522,11 @@ impl Orchestrator {
         blocking(move || builder::revert_team_change(&ctx, change)).await
     }
 
-    /// The builder cancels a job. Any wait on it ends.
     pub async fn cancel_job(&self, project: ProjectId, job: JobId) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || builder::cancel_job(&ctx, job)).await
     }
 
-    /// A job the project's clock has fired: its `Fired` event is in the log, and this acts on
-    /// it. Returns once the reaction is in the log.
     pub async fn job_fired(
         &self,
         project: ProjectId,
@@ -640,7 +543,6 @@ impl Orchestrator {
             .map_err(|_| Refused::WrongState("the project's turn loop has stopped".into()))
     }
 
-    /// What the agent is waiting for, each with its deadline.
     pub fn waits(&self, project: ProjectId, agent: AgentId) -> Option<Vec<Wait>> {
         let ctx = self.ctx(project).ok()?;
         ctx.store
@@ -648,15 +550,11 @@ impl Orchestrator {
             .with_state(|s| s.agent(agent).map(|a| a.waits.values().cloned().collect()))
     }
 
-    /// The start pack a driver was given, from its agent's transcript. Blocks on the store.
     pub fn start_pack(&self, project: ProjectId, driver: DriverId) -> Option<String> {
         let ctx = self.ctx(project).ok()?;
         pack::recorded(&ctx.store, driver)
     }
 
-    /// Replaces the driver acting for `agent`, as the builder asks from the agent's view: it is
-    /// stopped as [`Orchestrator::stop_driver`] stops one, and the agent's next driver takes its
-    /// work over. Returns the driver it replaced, once that driver's process is gone.
     pub async fn replace_driver(
         &self,
         project: ProjectId,
@@ -673,8 +571,6 @@ impl Orchestrator {
         Ok(driver)
     }
 
-    /// Stops `agent`'s running turn now, as the builder asks, keeping its driver. What the turn was
-    /// given waits for its next. `WrongState` when no turn of the agent's is running.
     pub async fn interrupt_turn(
         &self,
         project: ProjectId,
@@ -694,9 +590,6 @@ impl Orchestrator {
         }
     }
 
-    /// How many of the project's driver tasks the turn loop has not yet seen end, asked of the loop
-    /// itself, so the answer follows everything it has handled. Tests read it to know a loop is
-    /// done with its drivers without waiting on the clock. `None` when the project is not attached.
     pub async fn drivers_running(&self, project: ProjectId) -> Option<usize> {
         let ctl = self.ctl(project)?;
         let (ack, done) = oneshot::channel();
@@ -704,9 +597,6 @@ impl Orchestrator {
         done.await.ok()
     }
 
-    /// How many turns and compactions run now in every project, asked of each loop, so a loop
-    /// mid-way through starting one answers once it has. While [`Orchestrator::hold_turns`]
-    /// holds them, no loop starts another after it has answered.
     pub async fn turns_in_flight(&self) -> usize {
         let ctls: Vec<_> = self
             .projects
@@ -729,22 +619,16 @@ impl Orchestrator {
         turns
     }
 
-    /// Holds every project's turns, or lets them start again, and answers how many run now. A loop
-    /// that passed over a turn while held decides it again as it answers.
     pub async fn hold_turns(&self, held: bool) -> usize {
         self.shared.turns_held.store(held, Ordering::SeqCst);
         self.turns_in_flight().await
     }
 
-    /// The daemon drains to move onto a new build: turns stay held for good, and every held
-    /// `wait` ends its turn. Answers how many turns run now.
     pub async fn drain(&self) -> usize {
         self.shared.draining.store(true, Ordering::SeqCst);
         self.hold_turns(true).await
     }
 
-    /// Stops a driver the builder chose, and records it. Whatever turn it was in is lost and its
-    /// inbox items go to the next driver. Returns once the driver's process is gone.
     pub async fn stop_driver(
         &self,
         project: ProjectId,
@@ -760,8 +644,6 @@ impl Orchestrator {
         }
     }
 
-    /// A viewer's pane, in cells, for a live driver's terminal: its program redraws at that size,
-    /// and the resize is recorded among its chunks. Returns once the terminal has been told.
     pub async fn resize_terminal(
         &self,
         project: ProjectId,
@@ -778,8 +660,6 @@ impl Orchestrator {
         }
     }
 
-    /// The builder sets a lead's budget. Refused if the leads' budgets would pass the project's
-    /// total. The next decision for any of the lead's agents reads it.
     pub async fn set_budget(
         &self,
         project: ProjectId,
@@ -790,8 +670,6 @@ impl Orchestrator {
         blocking(move || builder::set_budget(&ctx, lead, budget)).await
     }
 
-    /// The builder sets an agent's effort range. A warm driver outside it is replaced at the
-    /// agent's next turn.
     pub async fn set_effort(
         &self,
         project: ProjectId,
@@ -802,7 +680,6 @@ impl Orchestrator {
         blocking(move || builder::set_effort(&ctx, agent, range)).await
     }
 
-    /// The builder changes how an agent looks.
     pub async fn set_appearance(
         &self,
         project: ProjectId,
@@ -813,23 +690,15 @@ impl Orchestrator {
         blocking(move || builder::set_appearance(&ctx, agent, look)).await
     }
 
-    /// Something in the daemon's log changed that could let an agent waiting for a driver find
-    /// one: a machine's cap, a rescan of the harnesses. Every project tries its waiting agents
-    /// again.
     pub fn reconsider(&self) {
         self.shared.fleet.changed();
     }
 
-    /// The daemon's tries of blocked harnesses: lets each try that fell due start, and tells the
-    /// builder of a refused key that outlasted them. The daemon calls it every few seconds on the
-    /// real clock, and after it moves the fake one.
     pub async fn retry_blocked(&self) {
         let shared = Arc::clone(&self.shared);
         blocking(move || route::retry_blocked(&shared)).await;
     }
 
-    /// The harnesses this run can start, and the programs a sandbox shows for them, after a
-    /// rescan found them again.
     pub fn set_harnesses(
         &self,
         harnesses: HashMap<HarnessId, Arc<dyn Harness>>,
@@ -840,30 +709,20 @@ impl Orchestrator {
         self.reconsider();
     }
 
-    /// The shared Node and Playwright sandboxes made from now on are given, once the daemon has
-    /// its Playwright ready.
     pub fn set_toolchain(&self, toolchain: x100_sandbox::Toolchain) {
         self.shared.sandboxes.set_toolchain(toolchain);
     }
 
-    /// The builder pauses the project: no turn starts and no driver is started until it is
-    /// resumed. A turn already running is left to end, so nothing it was doing is lost.
     pub async fn pause(&self, project: ProjectId) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || ctx.commit(|s, _| split(control::pause(s)))?).await
     }
 
-    /// The builder resumes a paused project. The same agents carry on with the same tasks, the
-    /// queued first in their order, and the deadlines the pause held move later by its length.
     pub async fn resume(&self, project: ProjectId) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || ctx.commit(|s, _| split(control::resume(s)))?).await
     }
 
-    /// The builder stops a task with its whole branch, or an agent with every task it holds.
-    /// The stop is recorded first; then every driver working under it ends at once, a turn in
-    /// progress with it, and its worktree is checkpointed and left as it is. Returns once those
-    /// drivers have ended.
     pub async fn stop(
         &self,
         project: ProjectId,
@@ -881,8 +740,6 @@ impl Orchestrator {
         Ok(())
     }
 
-    /// The builder starts stopped work again: the same agents carry on with the same tasks, each
-    /// on a new driver that takes its work over.
     pub async fn start_again(
         &self,
         project: ProjectId,
@@ -892,9 +749,6 @@ impl Orchestrator {
         blocking(move || ctx.commit(|s, _| split(control::start_again(s, target)))?).await
     }
 
-    /// The builder stops everything: every project not yet paused is paused, and every driver of
-    /// every project ends at once, the turns in progress with them. Resuming a project starts
-    /// its work again, each interrupted agent on a new driver that takes its work over.
     pub async fn stop_everything(&self) {
         let projects: Vec<ProjectId> = self
             .projects
@@ -917,7 +771,6 @@ impl Orchestrator {
                 }
             }
         }
-        // Every project is told before any is waited on, so their drivers end side by side.
         let mut ending = Vec::new();
         for project in projects {
             let Some(ctl) = self.ctl(project) else {
@@ -933,7 +786,6 @@ impl Orchestrator {
         }
     }
 
-    /// Ends the drivers of `agents` in `project`, or all of them, and returns when they have.
     async fn halt(&self, project: ProjectId, agents: Option<Vec<AgentId>>) {
         let Some(ctl) = self.ctl(project) else {
             return;
@@ -944,8 +796,6 @@ impl Orchestrator {
         }
     }
 
-    /// The builder approves or denies a held action. What it calls for is done before this
-    /// returns, and the agent is told through its inbox.
     pub async fn decide(
         &self,
         project: ProjectId,
@@ -957,9 +807,6 @@ impl Orchestrator {
         blocking(move || decide::decide(&shared, &ctx, action, decision)).await
     }
 
-    /// A job of the daemon's log fired: a cool-off ends, if that job is still what ends it, or a
-    /// usage window resets, if its reset is still due; and agents waiting for a driver try again,
-    /// queued ones first by rank. Blocks on the store briefly.
     pub async fn daemon_job_fired(&self, job: Job<DaemonJob>) {
         let shared = Arc::clone(&self.shared);
         blocking(move || {
@@ -978,12 +825,10 @@ impl Orchestrator {
         self.reconsider();
     }
 
-    /// The machine this daemon's drivers run on.
     pub fn machine(&self) -> MachineId {
         self.shared.machine
     }
 
-    /// The machine's room as the router sees it now, and how many drivers are live on it.
     pub fn room(&self) -> (Option<x100_core::capacity::Room>, u32) {
         (
             (self.shared.room)(),
@@ -991,8 +836,6 @@ impl Orchestrator {
         )
     }
 
-    /// The builder runs the project's after-merge command now, on main as it is, and gets the
-    /// commit it runs for. Refused when the project has no command or a run is under way.
     pub async fn run_after_merge(
         &self,
         project: ProjectId,
@@ -1009,8 +852,6 @@ impl Orchestrator {
             .map_err(Refused::WrongState)
     }
 
-    /// Starts or restarts the project's preview server on its main branch using its recorded
-    /// preview command and port, and returns the loopback URL where the builder reaches it.
     pub async fn start_preview(&self, project: ProjectId) -> Result<String, PreviewError> {
         let ctx = self.ctx(project).map_err(|e| match e {
             Refused::NotFound(m) => PreviewError::NotFound(m),
@@ -1087,9 +928,6 @@ impl Orchestrator {
             .await
             .map_err(PreviewError::Unavailable)?;
 
-        // Wait briefly so the server inside the sandbox is actually accepting requests (the
-        // sandbox's host-side listener accepts TCP connections immediately and closes them with
-        // EOF until the inner port is bound), and catch an immediate crash with its output.
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             if preview_ready(started.exposed.address).await {
@@ -1202,7 +1040,6 @@ impl Orchestrator {
         Ok(url)
     }
 
-    /// Stops the project's daemon-managed preview server, if one is running.
     pub async fn stop_preview(&self, project: ProjectId) -> Result<(), PreviewError> {
         let ctx = self.ctx(project).map_err(|e| match e {
             Refused::NotFound(m) => PreviewError::NotFound(m),
@@ -1245,8 +1082,6 @@ impl Orchestrator {
         Ok(())
     }
 
-    /// Stops and detaches one project (its turn loop, drivers, preview server, and sandboxes)
-    /// without shutting down other projects. Used when permanently deleting a project.
     pub async fn detach_project(&self, project: ProjectId) {
         let _ = self.shared.sandboxes.stop_project_preview(project).await;
         let handle = self
@@ -1262,13 +1097,9 @@ impl Orchestrator {
             let _ = p.task.await;
             let _ = self.shared.sandboxes.destroy_project(p.ctx.id).await;
         }
-        // After its loop has stopped, which would otherwise say who its managers are again.
         self.shared.fleet.forget(project);
     }
 
-    /// Stops every driver, recording a warm one as ended and a running one as failed, both
-    /// because the daemon stopped, and returns when no driver process of ours is left and every
-    /// driver's task, a crashed one's included, has finished, so none is still on record.
     pub async fn shutdown(&self) {
         let handles: Vec<_> = self
             .projects
@@ -1282,7 +1113,6 @@ impl Orchestrator {
             if p.ctl.send(project::Ctl::Shutdown(ack)).is_ok() {
                 let _ = done.await;
             }
-            // The loop returns once it has acknowledged; waiting for it leaves nothing behind.
             let _ = p.task.await;
             let ended = self.shared.sandboxes.destroy_project(p.ctx.id).await;
             processes_ended(&p.ctx, ended).await;
@@ -1291,8 +1121,6 @@ impl Orchestrator {
     }
 }
 
-/// The end of a preview's log, read only if it is a file of its own: the preview's command could
-/// have left a link there to any file the daemon can read, and this goes back to the agent.
 fn preview_log_tail(path: &std::path::Path) -> String {
     use std::io::Read;
     use std::os::unix::fs::OpenOptionsExt;
@@ -1321,8 +1149,6 @@ fn preview_log_tail(path: &std::path::Path) -> String {
     trimmed[start..].trim().to_owned()
 }
 
-/// Checks that a preview server behind `addr` is listening, not merely that a sandbox's host-side
-/// forwarder accepted the socket and dropped it with EOF because the inner port is not bound yet.
 async fn preview_ready(addr: std::net::SocketAddr) -> bool {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let Ok(Ok(mut stream)) = tokio::time::timeout(

@@ -1,8 +1,3 @@
-//! A client and a daemon of different builds: the client library ends the connection and names
-//! both builds, at the start and when a daemon of another build takes the socket later, and
-//! connects again once the daemon is its own build. The other build is the daemon the owner ran
-//! on 2026-11-14, whose answer to a hello is played here.
-
 #[path = "../../x100-proto/tests/common/old_daemon.rs"]
 mod old_daemon;
 
@@ -76,7 +71,6 @@ async fn a_daemon_of_another_build_that_takes_the_socket_later_is_named_until_it
     daemon.terminate();
 }
 
-/// Sends a single `hello` line to `socket` and reads back the response JSON.
 async fn raw_hello(socket: &std::path::Path, params: serde_json::Value) -> serde_json::Value {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let stream = tokio::net::UnixStream::connect(socket)
@@ -98,8 +92,6 @@ async fn an_idle_daemon_stops_on_replace_if_idle_and_a_busy_daemon_stays_up() {
     let env = Env::new();
     let mut daemon = env.spawn();
 
-    // While another client is connected, an outdated client with `replace_if_idle: true` must not
-    // stop the daemon, and the refusal names why.
     let other_client = env.client().await;
     let busy_reply = raw_hello(
         &env.socket(),
@@ -114,13 +106,11 @@ async fn an_idle_daemon_stops_on_replace_if_idle_and_a_busy_daemon_stays_up() {
     let data = &busy_reply["error"]["data"];
     assert_eq!(data["replacing"], false, "{busy_reply}");
     assert_eq!(data["busy"], "1 other client connected", "{busy_reply}");
-    // The existing client still works untouched.
     other_client
         .request(x100_proto::GetDaemon {})
         .await
         .expect("busy daemon stayed alive");
 
-    // Once no other client is connected, `replace_if_idle: true` shuts the daemon down cleanly.
     drop(other_client);
     let until = std::time::Instant::now() + WAIT;
     loop {
@@ -144,7 +134,6 @@ async fn an_idle_daemon_stops_on_replace_if_idle_and_a_busy_daemon_stays_up() {
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
 
-    // The daemon exits cleanly on its own.
     let until = std::time::Instant::now() + WAIT;
     loop {
         if let Some(status) = daemon.try_wait() {
@@ -166,8 +155,6 @@ async fn client_connect_replaces_an_idle_mismatched_daemon_and_starts_the_new_on
     let sock = env.socket();
     let listener = UnixListener::bind(&sock).unwrap();
 
-    // A fake older daemon that honors `replace_if_idle: true`, replies with `replacing: true`,
-    // and removes its socket as it exits.
     let sock_for_old = sock.clone();
     let old_thread = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
@@ -225,7 +212,6 @@ async fn client_connect_replaces_an_idle_mismatched_daemon_and_starts_the_new_on
         .await
         .expect("new daemon answers");
 
-    // Stop the spawned daemon cleanly via its pid file and wait for it to exit.
     let pid: i32 = std::fs::read_to_string(env.data.join("x100d.pid"))
         .unwrap()
         .trim()

@@ -1,8 +1,3 @@
-//! What a held action shows the builder, as data for the interface to render.
-//!
-//! Built from the folded state and the action's record, which the app already has, so the gate
-//! stores nothing for it and a client can build the same card the daemon would.
-
 use x100_core::action::{ActionKind, Classification, ClassifiedBy, Request, Risk};
 use x100_core::fold::{ActionRecord, ProjectState};
 use x100_core::id::{ActionId, AgentId, TaskId};
@@ -15,18 +10,13 @@ use crate::command::shorten;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shown {
     pub action: ActionId,
-    /// What it is, in plain words.
     pub what: String,
     pub kind: ActionKind,
     pub risk: Risk,
-    /// Why it was flagged: the rule and what matched it, or what the classifier said.
     pub why: String,
-    /// Whether a rule or the classifier decided.
     pub judged_by: ClassifiedBy,
     pub who: Who,
-    /// The task the agent was working on (for a merge, the task being merged).
     pub task: Option<TaskLine>,
-    /// Set for a change to the team and a request for a path, held whatever the level.
     pub always_held: bool,
 }
 
@@ -43,7 +33,6 @@ pub struct TaskLine {
 }
 
 impl Shown {
-    /// `None` until the action has been classified.
     pub fn of(state: &ProjectState, record: &ActionRecord) -> Option<Shown> {
         let Classification {
             kind,
@@ -146,7 +135,6 @@ fn what(state: &ProjectState, request: &Request) -> String {
     }
 }
 
-/// A tool call in plain words. No wildcard: a new tool needs a sentence here too.
 fn describe(state: &ProjectState, call: &ToolCall) -> String {
     use ToolCall as T;
     match call {
@@ -467,7 +455,6 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
     }
 }
 
-/// One change to the team, in words.
 fn team_change(state: &ProjectState, change: &x100_core::team::TeamChange) -> String {
     use x100_core::team::TeamChange as C;
     match change {
@@ -485,7 +472,6 @@ fn team_change(state: &ProjectState, change: &x100_core::team::TeamChange) -> St
     }
 }
 
-/// What a deploy will do, from where the project stands: published and linked, or not yet.
 fn deploy(state: &ProjectState, environment: Option<&str>) -> String {
     let project = state.project();
     let link = project.and_then(|p| p.homebox.as_ref());

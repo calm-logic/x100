@@ -1,6 +1,3 @@
-//! The Infra tab: shown only when the project has remote infrastructure (Homebox link or
-//! non-local environments). Displays the linked Homebox project and remote environments.
-
 use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_core::environment::{Environment, EnvironmentKind};
@@ -11,7 +8,6 @@ use x100_core::integration::HomeboxLink;
 use crate::session::{Session, SessionEvent};
 use crate::{select, theme, widgets};
 
-/// Whether `project` has infrastructure details worth showing in the Infra tab.
 pub fn has_infra(p: &ProjectState) -> bool {
     let linked = p.project().is_some_and(|pr| pr.homebox.is_some());
     let remote_env = p

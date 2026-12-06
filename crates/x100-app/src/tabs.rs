@@ -1,8 +1,3 @@
-//! The main panel: the tab bar and the open tab. A tab shows a dot when something in it changed
-//! while it was not open, from the parts core's `Changes` names.
-//!
-//! Each tab's view is made in [`MainPanel::make`], the first time the tab is opened, and kept.
-
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
@@ -38,8 +33,6 @@ pub enum Tab {
 }
 
 impl Tab {
-    /// In the order `PRODUCT.md` gives. `Infra` is hidden from the tab bar when the project has
-    /// no remote infrastructure yet.
     pub const ALL: [Tab; 8] = [
         Tab::Team,
         Tab::Specs,
@@ -64,8 +57,6 @@ impl Tab {
         }
     }
 
-    /// The tab a part of the project's state is shown in. Files and evidence are folded into
-    /// task threads on the Tasks tab.
     pub fn showing(part: ProjectPart) -> Option<Tab> {
         Some(match part {
             ProjectPart::Team => Tab::Team,
@@ -75,7 +66,6 @@ impl Tab {
             ProjectPart::Log => Tab::Log,
             ProjectPart::Preview => Tab::Preview,
             ProjectPart::Settings => Tab::Settings,
-            // A look shows wherever a face is drawn, so it dots no one tab.
             ProjectPart::Chat
             | ProjectPart::HeldActions
             | ProjectPart::Sidebar
@@ -106,7 +96,6 @@ impl Render for PauseTooltip {
     }
 }
 
-/// Crisp pause (two vertical bars) or resume (play triangle) icon drawn in vector paths.
 fn pause_icon(paused: bool) -> impl IntoElement {
     let colour = if paused { theme::ask() } else { theme::text() };
     div().flex_none().size(px(14.)).child(
@@ -149,7 +138,6 @@ pub struct MainPanel {
     team: Entity<TeamView>,
     others: HashMap<Tab, AnyView>,
     tab_subs: HashMap<Tab, Subscription>,
-    /// What the pause button says beside itself while its request is out or was refused.
     pausing: Option<crate::notice::Outcome>,
     _subscription: Subscription,
 }
@@ -186,12 +174,10 @@ impl MainPanel {
         self.open
     }
 
-    /// The tabs showing a dot.
     pub fn unseen(&self) -> &BTreeSet<Tab> {
         &self.unseen
     }
 
-    /// Tabs currently visible in this project's tab bar.
     pub fn visible_tabs(&self, cx: &gpui::App) -> Vec<Tab> {
         let show_infra = self
             .session
@@ -213,7 +199,6 @@ impl MainPanel {
         cx.notify();
     }
 
-    /// Opens the Tasks tab on the review of `task`'s merge.
     pub fn review(&mut self, task: x100_core::id::TaskId, cx: &mut Context<Self>) {
         self.open(Tab::Tasks, cx);
         let view = self.view(Tab::Tasks, cx);
@@ -222,7 +207,6 @@ impl MainPanel {
         }
     }
 
-    /// Transitions to the Tasks tab and opens `task`'s full-panel detail.
     pub fn open_task(&mut self, task: x100_core::id::TaskId, cx: &mut Context<Self>) {
         self.open(Tab::Tasks, cx);
         let view = self.view(Tab::Tasks, cx);
@@ -231,7 +215,6 @@ impl MainPanel {
         }
     }
 
-    /// Opens what an id in a message or a comment names, as [`crate::refs::place`] says.
     pub fn open_ref(&mut self, found: crate::markdown::Ref, cx: &mut Context<Self>) {
         let place = self
             .session
@@ -243,7 +226,6 @@ impl MainPanel {
         }
     }
 
-    /// Opens a run of an agent: the Team tab on that agent, on that run's thread.
     pub fn open_run(&mut self, key: x100_core::thread::ThreadKey, cx: &mut Context<Self>) {
         self.open(Tab::Team, cx);
         let agent = Some(key.agent);
@@ -253,13 +235,11 @@ impl MainPanel {
             .project(self.project, |p, _| p.project().map(|pr| pr.ceo))
             .flatten();
         self.team.update(cx, |t, cx| {
-            // The chief's page is its table; a run of the chief opens its thread instead.
             if chief == agent {
                 t.open_thread(key.agent, cx);
             } else {
                 t.open(agent, cx);
             }
-            // Wide enough to see it: the thread is what was asked for.
 
             if let Some(pane) = t.threads() {
                 pane.update(cx, |p, cx| p.pick_run(key, cx));
@@ -267,7 +247,6 @@ impl MainPanel {
         });
     }
 
-    /// Opens a thread: a task's or a file's in Tasks, a spec's or a spec item's in Specs.
     pub fn open_thread(&mut self, on: x100_core::comment::Target, cx: &mut Context<Self>) {
         use x100_core::comment::Target;
         match on {
@@ -290,7 +269,6 @@ impl MainPanel {
         }
     }
 
-    /// Transitions to the Specs tab and opens a specific spec (and item thread if given).
     pub fn open_spec(
         &mut self,
         spec: x100_core::spec::SpecKind,
@@ -305,7 +283,6 @@ impl MainPanel {
         }
     }
 
-    /// Pauses the project, or resumes it when it is paused.
     pub fn toggle_pause(&mut self, cx: &mut Context<Self>) {
         let client = self.session.read(cx).client().clone();
         let project = self.project;
@@ -334,15 +311,12 @@ impl MainPanel {
         );
     }
 
-    /// The panel is no longer drawn, or its Preview tab is not. The preview's page is a window
-    /// of its own over the panel, so it must be told.
     pub fn hidden(&mut self, cx: &mut Context<Self>) {
         if let Some(preview) = self.tab_view::<PreviewView>(Tab::Preview) {
             preview.update(cx, |p, _| p.hide());
         }
     }
 
-    /// The view of a tab that has been opened, as its own type.
     pub fn tab_view<V: 'static>(&self, tab: Tab) -> Option<Entity<V>> {
         self.others.get(&tab)?.clone().downcast().ok()
     }
@@ -411,7 +385,6 @@ impl MainPanel {
                 .filter_map(|p| Tab::showing(*p))
                 .filter(|t| *t != open),
         );
-        // Pause reads Sidebar; Infra visibility reads Settings and Preview.
         let bar_changed = changes.parts.contains(&ProjectPart::Sidebar)
             || changes.parts.contains(&ProjectPart::Settings)
             || changes.parts.contains(&ProjectPart::Preview);

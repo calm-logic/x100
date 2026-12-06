@@ -1,11 +1,3 @@
-//! TypeSafe AI's Jev, `POST /v1/systemone`. Pinned to `jev-1.14.0`: `jev-latest` moves.
-//!
-//! The input is `state`. Questions are a map from name to question, and a choice's `criteria` a
-//! map from option to description; the question's name is not shown to the model, the options'
-//! names and descriptions are. Answers come back under the questions' names. Input tokens are
-//! `usage.input_tokens`. Errors are `{"detail": ...}`: a string for 400, a list of what failed
-//! validation for 422. 429 and 529 are to be retried after a short wait.
-
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -155,7 +147,6 @@ impl DecisionModel for Jev {
     }
 }
 
-/// A 400's text, or the first thing a 422 says failed.
 fn detail(detail: &Value) -> String {
     match detail {
         Value::String(s) => s.clone(),

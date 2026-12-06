@@ -1,15 +1,3 @@
-//! The container backend, on Docker or Podman: the default on macOS and an option on Linux.
-//!
-//! The sandbox is one container with no network (an eval the builder gave the network has the
-//! runtime's own), anchored by the helper's tunnel as its first process, attached to the daemon
-//! by the runtime's standard input and output. That works the same where the runtime runs in a
-//! virtual machine (macOS), where neither a host port without a network nor a Unix socket in a
-//! shared directory would. Each command runs through the
-//! helper's `exec` on the host, which starts it with `<runtime> exec` under the helper's `run`
-//! inside. A runtime does not stop what `exec` started when its client is killed, so `run` keeps
-//! a record of the command, and `exec` has it end the command, and everything the command
-//! started, when the client is told to stop.
-
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -23,20 +11,14 @@ use crate::{
     mounts, sandbox_env,
 };
 
-/// The base image: the system a driver needs, and nothing of the builder's. The programs and
-/// toolchains come from the host as read-only mounts, which on Linux run as they are. Remove it
-/// with `docker rmi x100-sandbox-base:1` (or `podman rmi`).
 pub(crate) const IMAGE: &str = "x100-sandbox-base:1";
 
-/// The same release as this machine's host, so programs bound in from the host find the C
-/// library they were built against.
 const DOCKERFILE: &str = "FROM ubuntu:22.04\n\
 RUN apt-get update \\\n \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \\\n \
     git ca-certificates build-essential pkg-config curl \\\n \
  && rm -rf /var/lib/apt/lists/*\n";
 
-/// What the runtime's own command line needs from the daemon's environment to find its engine.
 const RUNTIME_ENV: &[&str] = &[
     "PATH",
     "HOME",
@@ -51,7 +33,6 @@ const RUNTIME_ENV: &[&str] = &[
 #[derive(Debug, Clone)]
 pub struct Runtime {
     pub program: PathBuf,
-    /// Podman maps the builder's own user id into a rootless container only when asked.
     pub podman: bool,
 }
 
@@ -88,7 +69,6 @@ impl Runtime {
 pub struct Container {
     pub runtime: Runtime,
     pub image: String,
-    /// The `x100-sandbox` helper program, built for Linux. It is mounted into each container.
     pub helper: PathBuf,
 }
 
@@ -101,7 +81,6 @@ impl Container {
         }
     }
 
-    /// Builds the base image if the runtime does not have it yet.
     pub async fn ensure_image(&self) -> Result<(), Error> {
         let have = self
             .runtime
@@ -147,9 +126,6 @@ impl Container {
 }
 
 impl Container {
-    /// Kills every running container of a sandbox whose name starts with `prefix`, which is
-    /// what a daemon killed before it could destroy its sandboxes leaves behind: killing the
-    /// runtime's client does not stop a container. Returns how many were found.
     pub async fn kill_leftovers(&self, prefix: &str) -> Result<usize, Error> {
         let out = self
             .runtime
@@ -209,7 +185,6 @@ impl Backend for Container {
             nix::unistd::getuid(),
             nix::unistd::getgid()
         ));
-        // The runtime's own network when the builder turned it on for an eval, else none.
         if !spec.network {
             args.extend(["--network".into(), "none".into()]);
         }
@@ -227,7 +202,6 @@ impl Backend for Container {
             match &m.source {
                 Source::Same => args.extend(bind(&m.path, &m.path, m.access)?),
                 Source::Host(from) => args.extend(bind(from, &m.path, m.access)?),
-                // Not writable by the builder's uid, which the container runs as.
                 Source::Nothing if m.path.is_dir() => args.extend([
                     "--mount".into(),
                     format!("type=tmpfs,target={},tmpfs-mode=0555", no_comma(&m.path)?),
@@ -275,7 +249,6 @@ impl Backend for Container {
             runtime: self.runtime.clone(),
             name,
         };
-        // A runtime in a virtual machine can take seconds to start a container.
         Sandbox::assemble(
             spec,
             layout,
@@ -287,9 +260,6 @@ impl Backend for Container {
     }
 }
 
-/// A path mounted at itself under `/tmp` lands in the sandbox's own `/tmp`, which is `tmp` on the
-/// host. Its mount point is made there now, as the builder: the runtime would make what is missing
-/// as root, and the builder could not remove it once the sandbox is gone.
 fn make_mount_point(tmp: &Path, path: &Path, dir: bool) -> Result<(), Error> {
     let Ok(inside) = path.strip_prefix("/tmp") else {
         return Ok(());
@@ -357,16 +327,12 @@ impl Enter for Enterer {
         let mut c = std::process::Command::new(&self.runtime.program);
         c.env_clear()
             .envs(Runtime::env())
-            // SIGKILL at once: as process 1 the helper ignores the SIGTERM that `podman rm -f` sends
-            // first and waits on. `--rm` then removes the container.
             .args(["kill", &self.name])
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         Some(c)
     }
 
-    /// The helper's `exec` stops the command inside through the runtime, which can take seconds
-    /// under load; killed first, it would leave the command running in the container.
     fn stop_grace(&self) -> Duration {
         crate::helper::STOP_TAKES.saturating_add(Duration::from_secs(1))
     }

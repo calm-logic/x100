@@ -1,9 +1,3 @@
-//! `x100d [--data-dir DIR] [--scripts-dir DIR] [--fake-harness PROGRAM] [--fake-clock MILLIS]
-//! [--seed N]`, or `x100d relay [the same]` to reach that daemon over standard input and output.
-//!
-//! A daemon that stops to move onto the program installed over its own starts that program in its
-//! place, with the same arguments, once nothing of its own runs.
-
 use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -51,14 +45,11 @@ fn main() -> ExitCode {
         });
         Some(daemon.run().await)
     });
-    // Every task goes with the runtime, and the daemon's log and its lock with them, before the
-    // new build is started to take them.
     runtime.shutdown_timeout(Duration::from_secs(10));
     match ended {
         None => ExitCode::FAILURE,
         Some(Ended::Stopped) => ExitCode::SUCCESS,
         Some(Ended::Upgrade(program)) => {
-            // In the same process group as this one, so it is stopped as this one would be.
             match x100d::restart_command(program.clone(), &args).spawn() {
                 Ok(_) => ExitCode::SUCCESS,
                 Err(e) => {
@@ -76,7 +67,6 @@ fn relay(args: Vec<OsString>) -> ExitCode {
         .build()
         .expect("a runtime");
     let relayed = runtime.block_on(x100d::relay(args));
-    // Reading standard input blocks a thread, which must not hold the exit up.
     runtime.shutdown_background();
     match relayed {
         Ok(()) => ExitCode::SUCCESS,

@@ -1,12 +1,3 @@
-//! R8's check, first part, through the daemon as a child process on the fake harness and the fake
-//! clock: each kind of item a run can make appears in the list across projects, as the client
-//! makes it from the states it already holds, and leaves when the builder handles it.
-//!
-//! Two projects run side by side. Alpha asks the builder a question, spends past its budget and
-//! is left with nothing allowed; beta's merge into main and a tool call are held for the builder,
-//! and beta is paused. The test looks from beta: every one of alpha's items is in the one list
-//! with beta's, though nothing about alpha was asked for.
-
 mod common;
 #[path = "handoff/rig.rs"]
 mod rig;
@@ -151,7 +142,6 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
     )
     .await;
 
-    // Beta: its chief accepts its lead's work, and that landing on main waits for the builder.
     rig.client
         .send_chat(beta, "SCENARIO BETA", vec![], None)
         .await
@@ -168,7 +158,6 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         unreachable!()
     };
 
-    // Alpha: a question, from beta's point of view.
     rig.client
         .send_chat(alpha, "SCENARIO ALPHA", vec![], None)
         .await
@@ -189,7 +178,6 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         "one list holds both projects' items"
     );
 
-    // Answering it takes it off.
     rig.client
         .send_chat(alpha, "Ocean blues.", vec![], Some(message))
         .await
@@ -202,7 +190,6 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
     )
     .await;
 
-    // Approving the merge takes it off.
     approve(&rig, beta, merge_action).await;
     gone(
         &rig,
@@ -212,7 +199,6 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
     )
     .await;
 
-    // Alpha spends past its budget of $100.
     rig.client
         .send_chat(alpha, "SPEND", vec![], None)
         .await
@@ -242,7 +228,6 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
     )
     .await;
 
-    // Nothing alpha's chief may run on is allowed: its next turn is stuck.
     let allowed: Vec<_> = rig
         .client
         .project(alpha)
@@ -297,7 +282,6 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
     }
     gone(&rig, "the chief finds a driver", alpha, Key::NoDriver(ceo)).await;
 
-    // Beta at every decision: a tool call of its chief's is held.
     set(
         &rig,
         beta,
@@ -318,7 +302,6 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
     approve(&rig, beta, action).await;
     gone(&rig, "the write is approved", beta, Key::Action(action)).await;
 
-    // A paused project is an item until it is resumed.
     rig.client
         .request(PauseProject { project: beta })
         .await
@@ -333,7 +316,6 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         .unwrap();
     gone(&rig, "beta is resumed", beta, Key::Paused).await;
 
-    // The app's switch for notifications is the daemon's to keep, in its log.
     rig.client
         .request(x100_proto::SetDaemonSetting {
             setting: x100_core::settings::DaemonSetting::DesktopNotifications(false),

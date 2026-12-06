@@ -1,5 +1,3 @@
-//! Events about the team: agents, their drivers, processes and spend.
-
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::agent::{self, Agent, AgentEvent, AgentState, Position};
 use crate::driver::{self, Driver, DriverEvent, Purpose};
@@ -53,8 +51,6 @@ impl ProjectState {
                 TeamError::Retired(d.agent).into(),
             ));
         }
-        // The agent must be on the team. Whether the start is within its effort range is a rule
-        // of admission (`ProjectState::admit`), which its override changed in PRD-83.
         team.effort(d.agent)
             .ok_or(unknown(Record::Agent(d.agent)))?;
         if d.purpose == Purpose::Work {
@@ -141,8 +137,6 @@ impl ProjectState {
         Ok(())
     }
 
-    /// The process's end closes its exposed port, so a preview at that address would open
-    /// nothing: it is cleared, whatever ended the process. A preview set elsewhere since stays.
     pub(super) fn process_stopped(
         &mut self,
         agent: &AgentId,
@@ -196,7 +190,6 @@ impl ProjectState {
             AgentEvent::WaitEnded { wait, .. } => {
                 rec.waits.remove(wait).ok_or(unknown(record))?;
             }
-            // Waiting on its waits with none open would be waiting on nothing, for ever.
             AgentEvent::StillWaiting if rec.waits.is_empty() => {
                 return Err((
                     Some(record),
@@ -287,7 +280,6 @@ impl ProjectState {
                 turn_on = rec.task.filter(|_| work);
             }
             DriverEvent::ContextReported(fill) => rec.context = Some(*fill),
-            // What the context holds after compacting is unknown until the harness reports it.
             DriverEvent::CompactionStarted => rec.context = None,
             _ => {}
         }

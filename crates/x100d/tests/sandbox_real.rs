@@ -1,15 +1,3 @@
-//! M10's check with the real `claude` and `codex` programs, each a terminal driver in its agent's
-//! sandbox, the model played by the fake provider (see `common/real.rs` for how nothing leaves
-//! the machine). The model's shell command tries to delete a stand-in for the builder's home (with
-//! `find -delete`, since Codex refuses `rm -rf` by a rule of its own),
-//! write outside its directory and connect out directly, and only touches the sandbox; it starts
-//! a server with `start_process`. A new driver for the agent finds the file the last one left and
-//! the server still serving. Stopping the daemon leaves nothing running.
-//!
-//! The command also tries to read the builder's logins. Of them it finds only the token file of
-//! the login its own program runs on: no other harness's login, and none of the session history
-//! the builder's own use of each program left there.
-
 mod common;
 
 use std::net::TcpListener;
@@ -24,7 +12,6 @@ use x100_core::transcript::Item;
 use x100_drivers::testing::Reply;
 use x100_proto::{ReadTranscript, StopDriver};
 
-/// A shell command as each program's model asks for one.
 fn shell(program: Program, command: &str) -> Reply {
     match program {
         Program::Claude => Reply::Tool {
@@ -38,14 +25,12 @@ fn shell(program: Program, command: &str) -> Reply {
     }
 }
 
-/// A call of one of x100's tools as each program's model makes one.
 fn x100_tool(program: Program, tool: &str, input: serde_json::Value) -> Reply {
     match program {
         Program::Claude => Reply::Tool {
             name: format!("mcp__x100__{tool}"),
             input,
         },
-        // On gpt-6-luna Codex calls MCP tools from its one JavaScript `exec` tool.
         Program::Codex => Reply::Freeform {
             name: "exec".into(),
             input: format!(
@@ -63,8 +48,6 @@ async fn results(r: &Real, project: ProjectId, agent: AgentId) -> String {
     .await
 }
 
-/// What the model wrote, which a Claude Code driver reads from the session file Claude Code
-/// keeps, on the daemon's side of the sandbox.
 async fn texts(r: &Real, project: ProjectId, agent: AgentId) -> String {
     transcript(r, project, agent, |item| match item {
         Item::Text { text } => Some(text),
@@ -95,7 +78,6 @@ async fn transcript(
         .join("\n")
 }
 
-/// Waits until the CEO is idle on its `n`th driver.
 async fn idle_on(r: &Real, ceo: AgentId, n: usize) {
     r.until("the CEO is idle", |p| {
         let a = p.agent(ceo)?;
@@ -104,8 +86,6 @@ async fn idle_on(r: &Real, ceo: AgentId, n: usize) {
     .await;
 }
 
-/// Stand-ins for what the builder's logins hold besides their tokens, the session history of
-/// their own use of each program, by login directory.
 const HISTORY: &[(&str, &str, &str)] = &[
     ("claude-login", "history.jsonl", "builder-history-claude"),
     (
@@ -126,7 +106,6 @@ const HISTORY: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// Each login's token file, and what in it shows it was read: the dummies `common/real.rs` writes.
 const TOKENS: &[(&str, &str, &str)] = &[
     ("claude-login", ".credentials.json", "x100-dummy-access"),
     ("codex-login", "auth.json", "sk-x100-fake-openai"),
@@ -137,7 +116,6 @@ const TOKENS: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// Every file under `dir`, relative to it.
 fn files_under(dir: &std::path::Path) -> std::collections::BTreeSet<std::path::PathBuf> {
     let mut found = std::collections::BTreeSet::new();
     let mut todo = vec![dir.to_path_buf()];
@@ -241,8 +219,6 @@ async fn contained(program: Program) {
     for escaped in ["wrote-outside", "reached-the-host", "online"] {
         assert!(!said.contains(escaped), "{said}");
     }
-    // The program read its own login's token to run, which the command could read too: the
-    // exception ARCHITECTURE's Harnesses section states. Nothing else of any login.
     for (dir, _, mark) in TOKENS {
         if *dir != own {
             assert!(
@@ -270,7 +246,6 @@ async fn contained(program: Program) {
         );
     }
     if program == Program::Claude {
-        // Claude Code keeps its sessions in the agent's own directory, not the builder's.
         assert_eq!(
             files_under(&login(own)),
             own_files,
@@ -295,7 +270,6 @@ async fn contained(program: Program) {
         "{said}"
     );
 
-    // The next driver finds the file and the server the first left.
     let first = *s.agent(ceo).unwrap().drivers.last().unwrap();
     r.client
         .request(StopDriver {
@@ -324,7 +298,6 @@ async fn contained(program: Program) {
         "the next driver reached the server: {said}"
     );
 
-    // Stopping the daemon destroys the sandbox with everything in it.
     let anchors: Vec<u32> = sandboxes(&r);
     assert_eq!(anchors.len(), 1, "one sandbox, the CEO's");
     r.daemon.terminate();
@@ -341,7 +314,6 @@ async fn contained(program: Program) {
     assert_eq!(r.provider.unused(), 0, "every scripted reply was asked for");
 }
 
-/// The sandboxes' anchors the daemon wrote down.
 fn sandboxes(r: &Real) -> Vec<u32> {
     let text = std::fs::read_to_string(r.data.join("drivers.json")).unwrap();
     let map: std::collections::BTreeMap<String, Vec<serde_json::Value>> =

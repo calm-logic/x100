@@ -1,8 +1,3 @@
-//! What needs the builder, in the window, against a real daemon on the fake clock: the sidebar's
-//! row counts every project's items and marks the new ones, the list shows them with what can be
-//! done, a button there handles one, and the desktop is notified once for each item added while
-//! the window is open, never for what waited when it opened, and not with notifications off.
-
 mod common;
 
 use std::sync::{Arc, Mutex};
@@ -43,7 +38,6 @@ fn the_list_spans_projects_and_the_desktop_hears_of_each_new_item_once() {
     let first = project(&run, &client);
     let second = project(&run, &client);
     let third = project(&run, &client);
-    // Waiting before the window opens: listed, never notified.
     pause(&run, &client, first);
 
     let sent: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
@@ -60,14 +54,10 @@ fn the_list_spans_projects_and_the_desktop_hears_of_each_new_item_once() {
         "nothing waiting at the start is notified"
     );
 
-    // The window shows the first project, as the builder chose it. The window opens on the
-    // lowest project id, and ids made in the same millisecond come in no set order, so the test
-    // chooses rather than relies on it.
     let session = vcx.read(|cx| window.read(cx).unwrap().session().clone());
     session.update(&mut vcx, |s, cx| s.select(first, cx));
     pump(&mut vcx);
 
-    // The second is paused elsewhere.
     pause(&run, &client, second);
     pump_until(&mut vcx, "the second project's pause is listed", |vcx| {
         vcx.read(|cx| window.read(cx).unwrap().session().read(cx).needs().len()) == 2
@@ -81,8 +71,6 @@ fn the_list_spans_projects_and_the_desktop_hears_of_each_new_item_once() {
     assert_eq!(unseen, 1, "the sidebar marks the new item");
     assert!(bounds(&mut vcx, "needs-you").is_some());
 
-    // A new item in the project in front, in a window with the focus, is not notified: the
-    // builder is looking at it. Out of focus, it is.
     let front = vcx
         .read(|cx| window.read(cx).unwrap().session().read(cx).selected())
         .expect("a project is in front");
@@ -123,7 +111,6 @@ fn the_list_spans_projects_and_the_desktop_hears_of_each_new_item_once() {
     vcx.update(|window, _| window.activate_window());
     pump(&mut vcx);
 
-    // With notifications off, a new item is listed and nothing is sent.
     run.rt
         .block_on(client.request(SetDaemonSetting {
             setting: DaemonSetting::DesktopNotifications(false),
@@ -140,7 +127,6 @@ fn the_list_spans_projects_and_the_desktop_hears_of_each_new_item_once() {
     });
     assert_eq!(sent.lock().unwrap().len(), 2, "notifications are off");
 
-    // The list, opened from the sidebar, shows all three and clears the mark.
     click(&mut vcx, "needs-you");
     pump(&mut vcx);
     let unseen = vcx.read(|cx| window.read(cx).unwrap().session().read(cx).unseen());
@@ -159,7 +145,6 @@ fn the_list_spans_projects_and_the_desktop_hears_of_each_new_item_once() {
             .all(|r| r.item.waiting.kind == WaitingKind::Paused)
     );
 
-    // Resume, from the list, takes the second project's item off.
     let at = rows
         .iter()
         .position(|r| r.item.project == Some(second))
@@ -186,7 +171,6 @@ fn the_list_spans_projects_and_the_desktop_hears_of_each_new_item_once() {
     });
 }
 
-/// The provider refuses its key on the builder's first message, every time.
 const REFUSED: &str = r#"
 [harness]
 name = "fake-anthropic"
@@ -203,8 +187,6 @@ repeat = true
 steps = [{ fail = "key_refused" }]
 "#;
 
-/// A refused key reaches the window only once it outlasted the daemon's tries: then it is listed
-/// and the desktop hears of it, and its row has no button, since the daemon tries it by itself.
 #[test]
 fn a_refused_key_that_lasts_is_listed_and_notified_with_nothing_to_press() {
     let mut run = Run::scripted(REFUSED);

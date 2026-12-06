@@ -1,10 +1,3 @@
-//! A driver's terminal: the emulator that keeps its screen and answers the queries its program
-//! makes, and the state reports the program writes to it.
-//!
-//! The daemon records a terminal as [`Chunk`]s: every byte the program wrote and every resize, the
-//! starting size first. [`Emulator::replay`] turns a recording back into a screen, which is how a
-//! client draws one and how tests check that a recording is complete.
-
 pub(crate) mod pty;
 
 use std::sync::{Arc, Mutex};
@@ -20,16 +13,12 @@ use alacritty_terminal::vte::ansi::{Processor, Rgb};
 use base64::Engine;
 use x100_core::terminal::{Chunk, ChunkKind};
 
-/// A terminal's size in character cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Size {
     pub cols: u16,
     pub rows: u16,
 }
 
-/// The size a terminal starts at, before any viewer has said what its pane holds: what the app's
-/// terminal pane holds whole at its usual 1400 by 900 window, so a driver nobody watched while it
-/// ran is still readable at the app's normal font.
 impl Default for Size {
     fn default() -> Self {
         Self {
@@ -39,10 +28,8 @@ impl Default for Size {
     }
 }
 
-/// A cell's assumed size in pixels, for programs that ask for the window's size in pixels.
 const CELL: (u16, u16) = (8, 16);
 
-/// Collects what the terminal must write back to the program while bytes are fed to it.
 #[derive(Default, Clone)]
 struct Answers(Arc<Mutex<Vec<u8>>>);
 
@@ -66,8 +53,6 @@ impl EventListener for Answers {
     }
 }
 
-/// The colours a program is told when it asks: a dark theme, which matches the theme x100 seeds
-/// in Claude Code's configuration, and the xterm palette.
 fn palette(index: usize) -> Rgb {
     const ANSI: [(u8, u8, u8); 16] = [
         (0, 0, 0),
@@ -99,14 +84,11 @@ fn palette(index: usize) -> Rgb {
             let v = (8 + (index - 232) * 10) as u8;
             rgb((v, v, v))
         }
-        // Alacritty numbers the background after the 256 indexed colours and the foreground.
         257 => rgb((24, 24, 24)),
         _ => rgb((229, 229, 229)),
     }
 }
 
-/// A terminal emulator fed a program's output. It answers the program's queries (device
-/// attributes, cursor position, colours, modes) and holds the screen.
 pub struct Emulator {
     term: Term<Answers>,
     answers: Answers,
@@ -117,7 +99,6 @@ pub struct Emulator {
 impl Emulator {
     pub fn new(size: Size) -> Self {
         let config = term::Config {
-            // Without it the program sends plain keys, which is all x100 ever types.
             kitty_keyboard: false,
             ..Default::default()
         };
@@ -135,8 +116,6 @@ impl Emulator {
         self.size
     }
 
-    /// Feeds the program's output and returns what the terminal answers, to be written back to
-    /// the program.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
         self.parser.advance(&mut self.term, bytes);
         std::mem::take(&mut *self.answers.0.lock().expect("answers"))
@@ -162,7 +141,6 @@ impl Emulator {
         }
     }
 
-    /// The screen a recording ends on, or `None` if it does not start with its size.
     pub fn replay<'a>(chunks: impl IntoIterator<Item = &'a Chunk>) -> Option<Self> {
         let mut chunks = chunks.into_iter();
         let ChunkKind::Resize { cols, rows } = chunks.next()?.what else {
@@ -175,7 +153,6 @@ impl Emulator {
         Some(emulator)
     }
 
-    /// The visible screen as text: one line per row, trailing spaces and blank rows removed.
     pub fn text(&self) -> String {
         let grid = self.term.grid();
         let mut lines = Vec::with_capacity(grid.screen_lines());
@@ -201,14 +178,11 @@ impl Emulator {
     }
 }
 
-/// A state a program reported on its terminal with OSC 7501, the program status protocol.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Reported {
-    /// The program asked whether the terminal understands the protocol.
     Probe,
     Status {
         state: Status,
-        /// The message the program attached, decoded.
         message: Option<String>,
     },
 }
@@ -219,12 +193,10 @@ pub(crate) enum Status {
     Working,
     Done,
     Error,
-    /// Waiting on a person: `permission`, `question` or `auth`.
     Blocked(String),
     Clear,
 }
 
-/// The answer to [`Reported::Probe`]: the states and kinds x100 understands.
 pub(crate) const PROBE_ANSWER: &[u8] =
     b"\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
 
@@ -262,7 +234,6 @@ fn parse_report(payload: &[u8]) -> Option<Reported> {
     Some(Reported::Status { state, message })
 }
 
-/// Finds OSC 7501 reports in a byte stream that may split them anywhere.
 #[derive(Default)]
 pub(crate) struct ReportScanner {
     state: Scan,
@@ -277,11 +248,9 @@ enum Scan {
     OscEscape(Vec<u8>),
 }
 
-/// An OSC longer than this is not one x100 reads; it is dropped rather than buffered.
 const OSC_LIMIT: usize = 64 * 1024;
 
 impl ReportScanner {
-    /// The reports that end in `bytes`, each with the offset just past its end.
     pub fn scan(&mut self, bytes: &[u8]) -> Vec<(usize, Reported)> {
         let mut found = Vec::new();
         for (i, &b) in bytes.iter().enumerate() {
@@ -308,7 +277,6 @@ impl ReportScanner {
                     found.extend(Self::finish(&body).map(|r| (i + 1, r)));
                     Scan::Ground
                 }
-                // An escape that does not end the OSC starts a new sequence.
                 (Scan::OscEscape(_), b']') => Scan::Osc(Vec::new()),
                 (Scan::OscEscape(_), _) => Scan::Ground,
             };

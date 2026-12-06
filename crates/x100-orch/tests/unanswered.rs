@@ -1,9 +1,3 @@
-//! A builder's message the chief leaves neither answered nor taken up as work, on the fake
-//! harness. The chief is woken again with a reminder, up to the daemon's limit of turns without
-//! progress; then the chat tells the builder, and nothing more happens. A message answered in a
-//! line, one that joins work the chief holds, and one that arrives during a turn bring no false
-//! alarm, and a second message does not double the reminders.
-
 mod common;
 
 use std::path::PathBuf;
@@ -137,7 +131,6 @@ steps = [
 ]
 "##;
 
-/// The reminders delivered, in order: who, which messages, how many turns.
 fn reminders(log: &[Envelope<ProjectEvent>]) -> Vec<(AgentId, Vec<MessageId>, u32)> {
     log.iter()
         .filter_map(|e| match &e.event {
@@ -154,7 +147,6 @@ fn reminders(log: &[Envelope<ProjectEvent>]) -> Vec<(AgentId, Vec<MessageId>, u3
         .collect()
 }
 
-/// The daemon's notices in the chat.
 fn notices(s: &ProjectState) -> Vec<String> {
     s.chat()
         .iter()
@@ -201,7 +193,6 @@ async fn a_chief_that_never_answers_is_reminded_up_to_the_limit_then_the_builder
     );
     assert_eq!(chief_turns(&s, w.ceo), 3);
 
-    // Nothing more: no further turn, reminder or notice.
     let length = w.log().len();
     w.settle().await;
     assert_eq!(w.log().len(), length);
@@ -209,8 +200,6 @@ async fn a_chief_that_never_answers_is_reminded_up_to_the_limit_then_the_builder
     w.finish().await;
 }
 
-/// The owner's decision of 2026-11-28: a message that says it needs no reply never counts as
-/// unanswered, so the chief's silence costs no reminder and tells the builder nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_that_needs_no_reply_is_never_unanswered() {
     let w = world().await;
@@ -224,8 +213,6 @@ async fn a_message_that_needs_no_reply_is_never_unanswered() {
     w.finish().await;
 }
 
-/// A reminder delivered as a turn ends keeps the chief at work: the Team tab never shows it idle
-/// with a reminder waiting for it, from the reminder's delivery to the turn it is given to.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reminded_chief_is_never_idle_while_its_reminder_waits() {
     let w = world().await;
@@ -303,7 +290,6 @@ async fn a_message_that_arrives_during_a_turn_is_judged_by_the_turn_that_reads_i
         chief_turns(s, s.project().unwrap().ceo) == 1
     })
     .await;
-    // Arrives before the chief's answer to the question, which does not answer it.
     let banner = w.say("Add a banner.").await;
     w.settle().await;
     let s = w.state();
@@ -355,8 +341,6 @@ async fn a_message_that_joins_work_the_chief_holds_brings_no_reminder() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_no_turn_was_given_is_never_brought_up() {
     let w = world().await;
-    // As a log an earlier build wrote holds it: a message of the builder's that a turn of the
-    // chief's was given and ended without answering, before the rule existed.
     let message = MessageId::from_u128(5);
     let item = InboxItemId::from_u128(7);
     let driver = DriverId::from_u128(8);
@@ -479,9 +463,6 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
     w.finish().await;
 }
 
-/// A round of the objective that ends at its budget during the very turn in which the chief reads
-/// the builder's message and leaves it: the chief holds no task then, since it reported the
-/// round's task failed, which ends no round.
 const ROUNDS: &str = r##"
 [harness]
 name = "fake-rounds"
@@ -524,7 +505,6 @@ async fn a_reminder_at_a_rounds_end_waits_for_the_score_and_comes_with_the_next_
         .set_objective(
             w.project,
             Some(Objective {
-                // Long enough that the chief's turn ends while the round is scored.
                 command: "sleep 2; echo 1".into(),
                 dir: PathBuf::new(),
                 direction: Direction::Higher,

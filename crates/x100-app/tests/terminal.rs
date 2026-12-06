@@ -1,11 +1,3 @@
-//! The terminal widget against real recordings, on GPUI's test platform with no display.
-//!
-//! `tests/data` holds two terminals recorded by M3T's research: the real `claude` (`claude.raw`)
-//! and `codex` (`codex.raw`) programs at 120x40, run against a fake provider with dummy logins
-//! inside a scratch directory, each with its timing (`seconds bytes` per read). Set
-//! `X100_RECORDINGS` to a directory of such runs (`*/term.raw` with `term.raw.timing`) to replay
-//! more of them too.
-
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -27,7 +19,6 @@ const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data");
 struct Recording {
     name: String,
     bytes: Vec<u8>,
-    /// The sizes of the reads the program's output arrived in.
     reads: Vec<usize>,
 }
 
@@ -68,7 +59,6 @@ fn recordings() -> Vec<Recording> {
     all
 }
 
-/// Counts what a terminal would write back to the program.
 #[derive(Clone, Default)]
 struct Replies(std::rc::Rc<std::cell::Cell<usize>>);
 
@@ -87,7 +77,6 @@ impl EventListener for Replies {
     }
 }
 
-/// The recording replayed into a bare emulator, with nothing between: what the widget must show.
 fn bare(bytes: &[u8]) -> (Term<Replies>, usize) {
     let replies = Replies::default();
     let mut term = Term::new(
@@ -107,7 +96,6 @@ fn bare(bytes: &[u8]) -> (Term<Replies>, usize) {
     (term, n)
 }
 
-/// Every cell of the screen with its colours and attributes.
 fn cells<T>(term: &Term<T>) -> Vec<String> {
     (0..term.screen_lines() as i32)
         .flat_map(|l| {
@@ -128,7 +116,6 @@ fn window(cx: &mut TestAppContext, sizing: Sizing) -> (Entity<TerminalView>, Vis
     (view, vcx)
 }
 
-/// Feeds `bytes` in pieces of the given sizes, then lets any held update show.
 fn replay(
     view: &Entity<TerminalView>,
     vcx: &mut VisualTestContext,
@@ -159,13 +146,11 @@ fn real_recordings_replay_as_a_bare_terminal_shows_them(cx: &mut TestAppContext)
             let grid = view.read(cx).grid();
             assert_eq!(grid.screen_text(), screen_text(&want), "{}", rec.name);
             assert_eq!(cells(grid.term()), cells(&want), "{}", rec.name);
-            // Each reply the program asked for was raised and dropped: none can leave the view.
             assert_eq!(grid.swallowed(), replies, "{}", rec.name);
         });
         let text = vcx.read(|cx| view.read(cx).grid().screen_text().join("\n"));
         assert!(!text.trim().is_empty(), "{} replayed to nothing", rec.name);
     }
-    // Both programs ask their terminal questions, which a bare replay would answer.
     let claude = recordings().remove(0);
     assert!(bare(&claude.bytes).1 > 0);
 }
@@ -190,21 +175,17 @@ fn a_change_rebuilds_only_its_lines(cx: &mut TestAppContext) {
     replay(&view, &mut vcx, &rec.bytes, &rec.reads);
     let before = vcx.read(|cx| view.read(cx).stats());
     assert!(before.frames > 0 && before.rows_built >= 40, "{before:?}");
-    // One line written somewhere on the screen.
     replay(&view, &mut vcx, b"\x1b[12;3Hone line", &[64]);
     let after = vcx.read(|cx| view.read(cx).stats());
     assert_eq!(after.renders, before.renders + 1, "{before:?} {after:?}");
-    // The line written, and the cursor's line before and after.
     assert!(
         after.rows_built - before.rows_built <= 3,
         "{before:?} {after:?}"
     );
-    // Nothing fed, nothing drawn.
     vcx.run_until_parked();
     assert_eq!(vcx.read(|cx| view.read(cx).stats()), after);
 }
 
-/// Two terminals side by side, each a cached view.
 struct Two {
     a: Entity<TerminalView>,
     b: Entity<TerminalView>,
@@ -237,7 +218,6 @@ fn output_in_one_terminal_leaves_another_alone(cx: &mut TestAppContext) {
     assert!(vcx.read(|cx| a.read(cx).stats().renders) > 20);
 }
 
-/// Each pane size the view announces, in order.
 fn announced(
     view: &Entity<TerminalView>,
     vcx: &mut VisualTestContext,
@@ -252,7 +232,6 @@ fn announced(
     (seen, subscription)
 }
 
-/// Lets a pane size settle: past [`SETTLE`] on the test clock.
 fn settle(vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
     vcx.executor()
@@ -272,7 +251,6 @@ fn the_view_asks_for_its_panes_size_in_cells_once_and_again_only_when_it_changes
     settle(&mut vcx);
     let first = vcx.read(|cx| view.read(cx).pane()).unwrap();
     assert_eq!(*seen.borrow(), [first]);
-    // The cells the pane holds at the normal font: as many as fit, inside the padding.
     let cell = vcx
         .read(|cx| {
             view.read(cx)
@@ -289,14 +267,12 @@ fn the_view_asks_for_its_panes_size_in_cells_once_and_again_only_when_it_changes
     assert_eq!(first.rows, fits(600., cell.1), "{first:?}");
     assert_eq!(vcx.read(|cx| view.read(cx).font_size()), Some(FONT));
 
-    // Frames and time without a change announce nothing more.
     for _ in 0..3 {
         vcx.update(|window, _| window.refresh());
         settle(&mut vcx);
     }
     assert_eq!(seen.borrow().len(), 1);
 
-    // A window edge dragged through several sizes announces only where it stops.
     for width in [950., 900., 850., 800.] {
         vcx.simulate_resize(size(px(width), px(500.)));
         vcx.run_until_parked();
@@ -306,12 +282,10 @@ fn the_view_asks_for_its_panes_size_in_cells_once_and_again_only_when_it_changes
     assert_eq!(*seen.borrow(), [first, stopped]);
     assert!(stopped.cols < first.cols && stopped.rows < first.rows);
 
-    // A pixel less that is not a cell less announces nothing.
     vcx.simulate_resize(size(px(799.), px(499.)));
     settle(&mut vcx);
     assert_eq!(vcx.read(|cx| view.read(cx).pane()), Some(stopped));
     assert_eq!(seen.borrow().len(), 2, "{:?} cell {cell:?}", seen.borrow());
-    // Changed and changed back before it held: nothing either.
     vcx.simulate_resize(size(px(600.), px(400.)));
     vcx.run_until_parked();
     vcx.simulate_resize(size(px(800.), px(500.)));
@@ -323,7 +297,6 @@ fn the_view_asks_for_its_panes_size_in_cells_once_and_again_only_when_it_changes
 fn a_recorded_screen_is_shown_whole_and_moved_sideways_when_wider_than_the_room(
     cx: &mut TestAppContext,
 ) {
-    // A driver that has ended cannot redraw at the room's size: its screen stays as recorded.
     let (view, mut vcx) = window(cx, Sizing::Recorded(None));
     let rec = recordings().remove(0);
     replay(&view, &mut vcx, &rec.bytes, &rec.reads);
@@ -337,8 +310,6 @@ fn a_recorded_screen_is_shown_whole_and_moved_sideways_when_wider_than_the_room(
             rows: 40
         }
     );
-    // Unshrunk and uncut: the view is as tall as its scrollback and screen, from its top, and
-    // the stream around it scrolls over what the room does not hold.
     let lines = vcx.read(|cx| view.read(cx).lines());
     let history = vcx.read(|cx| view.read(cx).grid().history());
     assert_eq!(lines, history + 40);
@@ -350,7 +321,6 @@ fn a_recorded_screen_is_shown_whole_and_moved_sideways_when_wider_than_the_room(
     assert_eq!(height, cell * lines as f32 + px(16.));
     assert_eq!(vcx.read(|cx| view.read(cx).panned()), Some(px(0.)));
 
-    // The wheel up and down is the stream's: the screen does not move under it.
     vcx.simulate_event(ScrollEvent {
         position: first,
         delta: ScrollDelta::Lines(point(0., 5.)),
@@ -359,7 +329,6 @@ fn a_recorded_screen_is_shown_whole_and_moved_sideways_when_wider_than_the_room(
     vcx.run_until_parked();
     assert_eq!(vcx.read(|cx| view.read(cx).cell_center(0, 0)), Some(first));
 
-    // Sideways it moves the room over the screen, no further than its right edge.
     vcx.simulate_event(ScrollEvent {
         position: first,
         delta: ScrollDelta::Pixels(point(px(-10_000.), px(0.))),
@@ -386,17 +355,13 @@ fn every_line_of_a_log_is_shown_and_one_in_its_scrollback_is_copied(cx: &mut Tes
     let rows = vcx.read(|cx| view.read(cx).grid().size().rows);
     let last = vcx.read(|cx| view.read(cx).grid().screen_text());
     assert_eq!(last[rows - 2], "line 199 of the log");
-    // The scrollback and the screen down to the last line written, and nothing under it.
     assert_eq!(vcx.read(|cx| view.read(cx).lines()), 200);
 
-    // "line 12" is in the scrollback: select "12 of" and copy it.
-    // A press on a cell's left half starts the selection with that cell.
     let from = vcx.read(|cx| view.read(cx).cell_center(12, 5)).unwrap() - point(px(2.), px(0.));
     let to = vcx.read(|cx| view.read(cx).cell_center(12, 9)).unwrap();
     vcx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
     vcx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
     vcx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
-    // The platform's own copy key: Cmd on macOS, Ctrl elsewhere.
     vcx.simulate_keystrokes(if cfg!(target_os = "macos") {
         "cmd-c"
     } else {
@@ -421,7 +386,6 @@ fn only_the_lines_the_room_shows_are_built(cx: &mut TestAppContext) {
     let room = (px(300.) / cell).ceil() as usize + 1;
     let before = vcx.read(|cx| view.read(cx).stats());
     assert_eq!(vcx.read(|cx| view.read(cx).lines()), 2_000);
-    // A frame after the log was written builds what is on view, not the two thousand lines.
     replay(&view, &mut vcx, b"one more\r\n", &[64]);
     let after = vcx.read(|cx| view.read(cx).stats());
     assert!(after.rows_built > before.rows_built, "{before:?} {after:?}");
@@ -451,9 +415,6 @@ fn a_log_rewraps_to_the_pane_and_keeps_its_top(cx: &mut TestAppContext) {
     }
 }
 
-/// A real program's terminal as the daemon recorded it, each resize included: Claude Code 2.1.325
-/// or Codex 0.167.1 on the fake provider, over three turns at several sizes, ending at 70x20 with
-/// its box at the bottom. The client's rule is checked on the same programs' screens.
 fn recorded_terminal(program: &str) -> Vec<x100_core::terminal::Chunk> {
     let path = format!(
         "{}/../x100-client/tests/data/screens/{program}-ended-70x20.jsonl",
@@ -493,7 +454,6 @@ fn a_programs_input_box_is_not_drawn_and_its_rows_are_asked_for_on_top_of_the_pa
         vcx.executor().advance_clock(Duration::from_secs(1));
         settle(&mut vcx);
 
-        // The screen holds the box; the pane draws the 15 rows above it.
         let screen = vcx.read(|cx| view.read(cx).grid().screen_text());
         assert_eq!(screen.len(), 20, "{program}");
         assert!(screen.iter().any(|r| r.contains(hint)), "{program}");
@@ -502,7 +462,6 @@ fn a_programs_input_box_is_not_drawn_and_its_rows_are_asked_for_on_top_of_the_pa
         assert_eq!(shown, screen[..15], "{program}");
         assert!(!shown.iter().any(|r| r.contains(hint)), "{program}");
 
-        // The program is asked for the rows the pane holds and its box's rows under them.
         let cell = vcx.read(|cx| {
             let v = view.read(cx);
             v.cell_center(1, 0).unwrap().y - v.cell_center(0, 0).unwrap().y
@@ -511,7 +470,6 @@ fn a_programs_input_box_is_not_drawn_and_its_rows_are_asked_for_on_top_of_the_pa
         assert_eq!(pane.rows, (px(500. - 16.) / cell).floor() as u16 + 5);
         assert_eq!(*seen.borrow(), [pane], "{program}");
 
-        // The view ends under the row above the box, its scrollback above the screen.
         let history = vcx.read(|cx| view.read(cx).grid().history());
         assert_eq!(
             vcx.read(|cx| view.read(cx).lines()),
@@ -529,8 +487,6 @@ fn a_programs_input_box_is_not_drawn_and_its_rows_are_asked_for_on_top_of_the_pa
             "{program}: {last:?} in {height:?}"
         );
 
-        // A selection dragged into the padding under the last row, where the box's first row
-        // would be, stops at that row: the box is never copied.
         let from = vcx
             .read(|cx| view.read(cx).cell_center(history + 13, 0))
             .unwrap()

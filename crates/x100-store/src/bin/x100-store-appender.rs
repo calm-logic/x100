@@ -1,8 +1,3 @@
-//! Test helper for the crash tests, not part of x100. Appends events and transcript entries to the
-//! project store in the directory it is given, forever, and prints each committed number as it
-//! learns it (every third round appends a batch, whose numbers are printed together once it commits): `event N` once the event is durable, `transcript N` likewise. The test kills it with
-//! SIGKILL and checks that nothing it printed was lost.
-
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -63,9 +58,7 @@ fn main() {
     let mut i = 0usize;
     loop {
         i += 1;
-        // Rows of very different sizes, so a kill lands in the middle of writes of every shape.
         let url = format!("http://preview/{i}/{}", "x".repeat(i * 37 % 4000));
-        // Every third round is a batch, tagged so the test can tell whether all of it is there.
         let events = if i.is_multiple_of(3) {
             (0..BATCH)
                 .map(|k| {

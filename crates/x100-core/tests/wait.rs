@@ -1,5 +1,3 @@
-//! Which events end a wait: anything delivered to the waiter, or its deadline.
-
 use x100_core::action::{ActionEvent, Decision};
 use x100_core::agent::AgentEvent;
 use x100_core::event::ProjectEvent;

@@ -1,8 +1,3 @@
-//! The Tasks view's filter controls, as both interfaces offer them: one control per field of the
-//! shared [`TaskFilter`], each with the choices the project gives it, and which column of the
-//! table holds it. The choices come from the fold and the core's own lists, so a status renamed or
-//! added there shows here with nothing to change.
-
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -15,7 +10,6 @@ use x100_core::time::Timestamp;
 
 use crate::words;
 
-/// How the Tasks view lays the tasks out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Form {
     #[default]
@@ -36,7 +30,6 @@ impl Form {
     }
 }
 
-/// A column of the table, whose header opens the filters of its fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Column {
     Task,
@@ -70,7 +63,6 @@ impl Column {
         }
     }
 
-    /// Whether any of its fields narrows the filter.
     pub fn is_set(self, filter: &TaskFilter) -> bool {
         self.fields().iter().any(|f| f.is_set(filter))
     }
@@ -82,7 +74,6 @@ impl Column {
     }
 }
 
-/// One field of the filter, with a control of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Field {
     Status,
@@ -95,30 +86,24 @@ pub enum Field {
     Opened,
 }
 
-/// How far back the Opened field reaches.
 pub const OPENED: [(&str, Duration); 3] = [
     ("Last 24 hours", Duration::from_secs(24 * 3600)),
     ("Last 7 days", Duration::from_secs(7 * 24 * 3600)),
     ("Last 30 days", Duration::from_secs(30 * 24 * 3600)),
 ];
 
-/// A value a field's control offers.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Value {
     Status(TaskStatus),
-    /// An agent's role.
     Assignee(String),
     Level(Level),
     Priority(Priority),
     Size(Size),
-    /// A task's id, as text, as the filter takes it.
     Under(String),
     Spec(String),
-    /// Opened within this long of now.
     Opened(Duration),
 }
 
-/// One choice of a field's control: what it says, the value it sets, and whether it is set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
     pub label: String,
@@ -151,7 +136,6 @@ impl Field {
         }
     }
 
-    /// A short name for selectors and keys: "status", "under".
     pub fn key(self) -> &'static str {
         match self {
             Field::Status => "status",
@@ -165,7 +149,6 @@ impl Field {
         }
     }
 
-    /// The column whose header holds it.
     pub fn column(self) -> Column {
         Column::EVERY
             .into_iter()
@@ -173,7 +156,6 @@ impl Field {
             .expect("every field has a column")
     }
 
-    /// It takes any of several values; the others take one.
     pub fn takes_many(self) -> bool {
         !matches!(self, Field::Under | Field::Spec | Field::Opened)
     }
@@ -204,7 +186,6 @@ impl Field {
         }
     }
 
-    /// What a pill says of it once set: "Status: In progress, In review", or "Status: 3 of 8".
     pub fn summary(self, p: &ProjectState, f: &TaskFilter, now: Timestamp) -> String {
         let on: Vec<String> = self
             .choices(p, f, now)
@@ -221,7 +202,6 @@ impl Field {
         format!("{}: {said}", self.label())
     }
 
-    /// The choices the project gives this field, each marked when `f` sets it.
     pub fn choices(self, p: &ProjectState, f: &TaskFilter, now: Timestamp) -> Vec<Choice> {
         let choice = |label: String, value: Value, on: bool| Choice { label, value, on };
         match self {
@@ -318,8 +298,6 @@ impl Field {
     }
 }
 
-/// Turns a value on, or off when it is on. A field that takes one value takes this one in place
-/// of any other.
 pub fn toggle(f: &mut TaskFilter, value: &Value, now: Timestamp) {
     fn flip<T: PartialEq + Clone>(list: &mut Vec<T>, v: &T) {
         match list.iter().position(|x| x == v) {
@@ -335,7 +313,6 @@ pub fn toggle(f: &mut TaskFilter, value: &Value, now: Timestamp) {
     match value {
         Value::Status(s) => {
             flip(&mut f.status, s);
-            // Kept in the core's order, so the same choices make the same filter.
             f.status.sort_by_key(|s| ALL.iter().position(|a| a == s));
         }
         Value::Assignee(r) => match f.assignee.iter().position(|a| a.eq_ignore_ascii_case(r)) {
@@ -358,8 +335,6 @@ pub fn toggle(f: &mut TaskFilter, value: &Value, now: Timestamp) {
     }
 }
 
-/// The Opened choice the filter's bound was set from: the one nearest it, now that time has
-/// passed since.
 fn opened_choice(f: &TaskFilter, now: Timestamp) -> Option<Duration> {
     let gap = now.since(f.opened_after?);
     OPENED

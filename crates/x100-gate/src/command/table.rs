@@ -1,6 +1,3 @@
-//! The deny-list as data: the patterns a command is matched against, and the programs that
-//! decide whether the hook asks and whether the classifier is consulted.
-
 use crate::rule::{self, Rule};
 
 pub(super) struct Pattern {
@@ -10,7 +7,6 @@ pub(super) struct Pattern {
     pub(super) with: &'static [&'static str],
     pub(super) prefix: &'static [&'static str],
     pub(super) contains: &'static [&'static str],
-    /// A softer row for the same command when it names a target that is not production.
     pub(super) soften: Option<&'static Rule>,
 }
 
@@ -62,8 +58,6 @@ const SQL_CLIENTS: &[&str] = &[
     "cockroach",
 ];
 
-/// The deny-list, as data. When several rows match one command the riskiest wins, and the first
-/// of equals.
 pub(super) const PATTERNS: &[Pattern] = &[
     pat(&CMD_FORCE_PUSH, &["git"])
         .sub(&["push"])
@@ -231,15 +225,10 @@ pub(super) const PATTERNS: &[Pattern] = &[
     pat(&CMD_SPEND, &["stripe"]).with(&["create", "charge", "refund", "payout", "transfers"]),
 ];
 
-/// Programs the hook should stop that no pattern names: the readers of deletes and of pipes into
-/// a shell, and the elevators, which `simple` reports on its own.
 pub(super) const WATCHED_BESIDES: &[&str] = &[
     "rm", "rmdir", "unlink", "shred", "find", "eval", "sh", "bash", "zsh", "dash", "ksh", "fish",
     "sudo", "doas", "su", "pkexec",
 ];
-/// Programs with no safe default use: reaching a cloud, a database or a payment account. When one
-/// runs and no pattern matched, the classifier is asked. Programs not here and not matched, such
-/// as `git status` or `cargo test`, are ordinary.
 pub(super) const ASK_WHEN_UNMATCHED: &[&str] = &[
     "aws",
     "gcloud",

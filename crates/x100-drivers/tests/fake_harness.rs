@@ -1,5 +1,3 @@
-//! The scripted fake harness, run as a real child process: replay, branching, posing and input.
-
 mod common;
 
 use std::sync::Arc;
@@ -104,7 +102,6 @@ async fn the_fake_replays_a_script_deterministically() {
             output: "wrote 16 bytes to out/hello.txt".into(),
             is_error: false,
         },
-        // 1000 at $1, 200 at $5 and 5000 at $0.10 per million: $0.0025.
         DriverOutput::Spent(Spent {
             usage: Usage {
                 input: 1000,
@@ -180,7 +177,6 @@ async fn a_script_branches_on_markers_in_the_start_pack_and_the_input() {
         texts(&until_end(&mut ceo).await),
         ["the CEO read the brief"]
     );
-    // Both entries a CEO can match are used up, and nothing repeats for it.
     ceo.turn("another brief").await.unwrap();
     match until_end(&mut ceo).await.last() {
         Some(DriverOutput::Failed(Failure::Error {
@@ -227,13 +223,11 @@ async fn a_script_reads_labelled_lines_of_its_input_and_start_pack() {
         .await
         .unwrap();
     let seen = until_end(&mut handle).await;
-    // The first matching line gives the first word of its value, indented or not.
     assert_eq!(texts(&seen), ["I am agt_7, on tsk_3 from agt_1"]);
     let calls = s.tools.calls.lock().unwrap().clone();
     assert!(
         matches!(&calls[0].2, x100_core::tool::ToolCall::SetPreview { url } if url == "http://localhost/tsk_3")
     );
-    // A label the input lacks fails the driver, and says which lookup found nothing.
     match seen.last() {
         Some(DriverOutput::Failed(Failure::Error {
             detail,
@@ -307,7 +301,6 @@ steps = [{ usage = { input = 1000, output = 1000 } }]
             }
         }
     }
-    // 1000 in and 1000 out: $1 + $5 per million, against $2 + $8.
     assert_eq!(cost, [Money::from_micros(6000), Money::from_micros(10_000)]);
     assert!(matches!(
         b.start(spec(10, &a.work, "fake-mini", Effort::Medium))
@@ -337,7 +330,6 @@ async fn a_permission_request_waits_for_the_daemons_answer() {
     };
     assert_eq!(request.tool, "Bash");
     assert_eq!(request.input, json!({ "command": "rm -rf build" }));
-    // Waiting on the daemon is not the driver's silence.
     s.clock.advance(Duration::from_secs(3600));
     assert!(!control.check_stall().await);
     control
@@ -362,7 +354,6 @@ async fn a_permission_request_waits_for_the_daemons_answer() {
         )))
     );
 
-    // With nothing to hold, the driver never asks.
     let mut handle = s
         .harness
         .start(spec(2, &s.work, "fake-small", Effort::Low))
@@ -416,7 +407,6 @@ steps = [{ sleep_ms = 60000 }, { text = "never" }]"#,
         Err(InputError::Unsupported("take a further turn"))
     );
 
-    // A turn cannot start while one runs; an interrupt ends the running one.
     let mut handle = s
         .harness
         .start(spec(2, &s.work, "fake-small", Effort::Low))
@@ -469,7 +459,6 @@ async fn the_spawn_hook_is_called_with_a_live_pid_before_start_returns() {
         "called once, with the child's pid"
     );
     assert!(seen[0] > 0);
-    // Signal 0 only asks whether the process exists; the child is still running.
     nix::sys::signal::kill(nix::unistd::Pid::from_raw(seen[0] as i32), None).expect("alive");
     handle.stop().await;
 }

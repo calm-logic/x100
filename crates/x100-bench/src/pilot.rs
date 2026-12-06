@@ -1,7 +1,3 @@
-//! The pilot: the product build's three arms on a real provider, one run each. It spends money,
-//! so it waits for the owner's yes; this says what it would run and the most it could cost, and
-//! refuses a suite an agent could have seen.
-
 use std::path::{Path, PathBuf};
 
 use x100_core::harness::ModelName;
@@ -11,7 +7,6 @@ use crate::arm::Arm;
 use crate::record::{RoundEnding, RunResult, dollars};
 use crate::task::Task;
 
-/// Where a pilot's suite belongs and how to make one, said before anything else.
 pub(crate) const PRIVATE_SUITE: &str = "A pilot plays a suite held outside every git checkout. The \
     task's own suite is in the public repository, where a model may have read it in training and \
     an agent may fetch it, so a pilot that plays it measures what was read, not what was built. \
@@ -21,8 +16,6 @@ pub(crate) const PRIVATE_SUITE: &str = "A pilot plays a suite held outside every
     against the reference solution's parts; keep the copy private. Then give it to every arm's \
     run with --suite DIR.";
 
-/// Refuses a suite inside a git checkout or under the repository this program was built from:
-/// one an agent could have seen.
 pub fn private_suite(suite: &Path) -> Result<(), String> {
     let real = suite
         .canonicalize()
@@ -45,8 +38,6 @@ pub fn private_suite(suite: &Path) -> Result<(), String> {
     ))
 }
 
-/// The pilot's plan in words: where its suite must be, the commands, the models and budgets, the
-/// most it can spend, and, given its runs so far, whether its rounds end by their budget.
 pub fn plan(task: &Task, task_dir: &str, so_far: &[RunResult]) -> String {
     let p = &task.pilot;
     let price = x100_drivers::claude::models()
@@ -113,9 +104,6 @@ pub fn plan(task: &Task, task_dir: &str, so_far: &[RunResult]) -> String {
     out
 }
 
-/// What the rounds of the runs so far cost against their round budget. A round that spends its
-/// budget ends before the chief reports, so main, and the score, lag a round: a pilot whose
-/// rounds end so measures its round budget, not its team.
 fn rounds_so_far(runs: &[RunResult]) -> String {
     let rounds: Vec<_> = runs
         .iter()
@@ -162,7 +150,6 @@ mod tests {
 
     #[test]
     fn the_pilot_refuses_a_suite_an_agent_could_have_seen() {
-        // The task's own suite, in this repository.
         let task = Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../bench/tasks/product-build/suite"
@@ -174,7 +161,6 @@ mod tests {
             "it says how to make one: {refused}"
         );
 
-        // A copy inside some other git checkout.
         let other = tempfile::tempdir().unwrap();
         std::fs::create_dir(other.path().join(".git")).unwrap();
         let inside = other.path().join("private/suite");
@@ -182,7 +168,6 @@ mod tests {
         let refused = private_suite(&inside).unwrap_err();
         assert!(refused.contains("inside the git checkout"), "{refused}");
 
-        // A copy held privately, in no checkout.
         let held = tempfile::tempdir().unwrap();
         assert_eq!(private_suite(held.path()), Ok(()));
     }

@@ -1,7 +1,3 @@
-//! Reflection's settings in the terminal interface, against a real daemon: each of the three
-//! triggers is turned off and on again from Settings, and the schedule is set to each of its
-//! choices, and the daemon holds each change and nothing else.
-
 mod common;
 
 use common::*;
@@ -23,7 +19,6 @@ fn held(run: &Run, project: ProjectId) -> ReflectionSettings {
         .reflection
 }
 
-/// Waits until the daemon holds `want`.
 fn until_held(run: &Run, project: ProjectId, want: ReflectionSettings) {
     let reached = run.rt.block_on(run.client.wait_for(WAIT, |s| {
         let p = s.projects.get(&project)?.project()?;

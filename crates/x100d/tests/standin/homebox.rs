@@ -1,14 +1,3 @@
-//! A stand-in for Homebox's admin API, the part x100 calls, typed after Homebox's route handlers,
-//! and for GitHub's device flow. It serves plain HTTP on loopback, as a local Homebox does, and
-//! the same answers over any stream a test hands it, such as TLS for a Homebox elsewhere.
-//!
-//! Keys are `hbk_` keys with a role, sent as `Authorization: Bearer`; a read key may only GET. A
-//! project is one repository among the bare repositories under `remotes`, as
-//! `<owner>/<name>.git`. A managed project with `auto_deploy` deploys what is pushed to its main
-//! branch as a webhook would, noticed whenever the stand-in is next asked about it. A deployment
-//! goes from queued through building to running, or to failed for a project set to fail, one
-//! step each time it is read; a project set to crash runs with an instance that does not answer.
-//! Self-contained, so the app's tests include it too.
 #![allow(dead_code)]
 
 use std::collections::HashMap;
@@ -19,11 +8,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-/// The domain a deploy is public under.
 pub const DOMAIN: &str = "box.x100.test";
-/// The GitHub account Homebox's integration covers, and the one `gh` is logged in as.
 pub const ACCOUNT: &str = "builder";
-/// What GitHub's device flow gives, invented for the tests.
 pub const DEVICE_TOKEN: &str = "gho_standin_token_5d1c9a7e3b2f";
 
 #[derive(Debug, Clone)]
@@ -33,7 +19,6 @@ pub struct Spec {
     pub auto_deploy: bool,
     pub fails: bool,
     pub crashes: bool,
-    /// Its deployments stay queued.
     pub stalls: bool,
 }
 
@@ -60,9 +45,7 @@ struct Project {
     fails: bool,
     crashes: bool,
     stalls: bool,
-    /// Production first, then dev, once managed.
     envs: Vec<(u64, String)>,
-    /// The head of main the webhook last saw.
     seen: Option<String>,
 }
 
@@ -76,7 +59,6 @@ pub struct Deployment {
     reads: u32,
 }
 
-/// One request the stand-in was sent.
 #[derive(Debug, Clone)]
 pub struct Received {
     pub method: String,
@@ -91,13 +73,10 @@ struct State {
     keys: HashMap<String, &'static str>,
     projects: Vec<Project>,
     deployments: Vec<Deployment>,
-    /// Deploys asked for, by project id.
     deploy_calls: HashMap<u64, usize>,
-    /// What projects found by a sync start with.
     new_auto_deploy: bool,
     received: Vec<Received>,
     next: u64,
-    /// Device-flow polls answered so far: the first is pending.
     polls: u32,
 }
 
@@ -116,7 +95,6 @@ pub struct HomeboxStandIn {
 }
 
 impl HomeboxStandIn {
-    /// Listens on a loopback port. Repositories are the bare ones under `remotes`.
     pub async fn start(remotes: &Path) -> HomeboxStandIn {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -146,8 +124,6 @@ impl HomeboxStandIn {
         self.state.lock().unwrap().keys.insert(key.into(), role);
     }
 
-    /// A project of a repository `builder/<name>`, which is made bare under `remotes` if it is
-    /// not there.
     pub fn project(&self, spec: Spec) -> u64 {
         let repo = format!("{ACCOUNT}/{}", spec.name);
         let bare = self.bare(&repo);
@@ -182,7 +158,6 @@ impl HomeboxStandIn {
         id
     }
 
-    /// Whether a project a sync finds deploys on push.
     pub fn new_projects_auto_deploy(&self, on: bool) {
         self.state.lock().unwrap().new_auto_deploy = on;
     }
@@ -200,7 +175,6 @@ impl HomeboxStandIn {
             .unwrap_or(0)
     }
 
-    /// Every deployment of the project's production environment of `commit`.
     pub fn deployments_of(&self, name: &str, commit: &str) -> Vec<Deployment> {
         let s = self.state.lock().unwrap();
         let Some(p) = s.projects.iter().find(|p| p.name == name) else {
@@ -227,8 +201,6 @@ impl HomeboxStandIn {
         self.remotes.join(format!("{repo}.git"))
     }
 
-    /// What the public address `host` serves, as a static site would: `index.html` of the commit
-    /// the project's production deployment runs, once it runs.
     pub fn site(&self, host: &str) -> Option<String> {
         let name = host
             .split(':')
@@ -254,7 +226,6 @@ impl HomeboxStandIn {
             .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
-    /// Answers one connection's requests, plain or over TLS.
     pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(&self, mut s: S) {
         let Some(req) = read(&mut s).await else {
             return;
@@ -409,7 +380,6 @@ fn repo_of(s: &State, id: u64) -> String {
     s.projects.iter().find(|p| p.id == id).unwrap().repo.clone()
 }
 
-/// A deployment's status, from how often it was read: queued, building, then running or failed.
 fn status(s: &State, d: &Deployment) -> &'static str {
     let p = s.projects.iter().find(|p| p.id == d.project);
     let fails = p.is_some_and(|p| p.fails);
@@ -435,7 +405,6 @@ fn queue(s: &mut State, project: u64, env: u64, commit: Option<String>, trigger:
     id
 }
 
-/// Makes the project managed with its two environments, and notes what its webhook has seen.
 fn manage(s: &mut State, p: &mut Project, remotes: &Path) {
     p.managed = true;
     let (prod, dev) = (s.id(), s.id());
@@ -468,7 +437,6 @@ fn add(s: &mut State, id: u64, remotes: &Path) -> (u16, Value) {
     )
 }
 
-/// A deployment of production for each new head of main of a managed project with auto-deploy.
 fn webhook(s: &mut State, id: u64, remotes: &Path) {
     let i = s.projects.iter().position(|p| p.id == id).unwrap();
     let p = s.projects[i].clone();
@@ -482,7 +450,6 @@ fn webhook(s: &mut State, id: u64, remotes: &Path) {
     }
 }
 
-/// Projects for the bare repositories of the account that have none yet.
 fn sync(s: &mut State, remotes: &Path) -> usize {
     let Ok(dir) = std::fs::read_dir(remotes.join(ACCOUNT)) else {
         return 0;
@@ -543,7 +510,6 @@ fn project_json(s: &mut State, id: u64, remotes: &Path) -> Value {
                     json!({"service_name": "web", "url": format!("https://{host}"),
                            "status": if p.crashes { "unreachable" } else { "running" },
                            "container_name": "web-1"}),
-                    // A database has no address, and Homebox never probes it.
                     json!({"service_name": "db", "url": null, "status": "unknown",
                            "container_name": "db-1"}),
                 ]
@@ -561,7 +527,6 @@ fn project_json(s: &mut State, id: u64, remotes: &Path) -> Value {
     })
 }
 
-/// GitHub's device flow: a code, one pending poll, then a token; and whose token it is.
 fn github(s: &mut State, host: &str, req: &Received) -> (u16, Value) {
     match (host, req.method.as_str(), req.path.as_str()) {
         ("github.com", "POST", "/login/device/code") => (
@@ -592,10 +557,6 @@ fn github(s: &mut State, host: &str, req: &Received) -> (u16, Value) {
     }
 }
 
-/// A stand-in `docker` program: `docker port` names the stand-in's `port` when the container is
-/// `running`; `docker exec` logs its first six arguments, the command without its script, to
-/// `docker.log` in `bin`, and prints `key` when the script mints an edit key, as "Use local"'s
-/// does.
 pub fn docker_program(running: bool, port: u16, bin: &Path, key: &str) -> String {
     let log = bin.join("docker.log");
     let port_line = if running {
@@ -614,8 +575,6 @@ pub fn docker_program(running: bool, port: u16, bin: &Path, key: &str) -> String
     )
 }
 
-/// A stand-in `gh` program, logged in as [`ACCOUNT`] or not at all. It logs each command to
-/// `gh.log` in `bin` and makes a created repository a bare one under `remotes`.
 pub fn gh_program(logged_in: bool, remotes: &Path, bin: &Path) -> String {
     if !logged_in {
         return "echo 'You are not logged into any GitHub hosts.' >&2\nexit 1\n".into();
@@ -634,7 +593,6 @@ pub fn gh_program(logged_in: bool, remotes: &Path, bin: &Path) -> String {
     )
 }
 
-/// The commit main points at in a bare repository, if it has one.
 pub fn head(remotes: &Path, repo: &str) -> Option<String> {
     let bare = remotes.join(format!("{repo}.git"));
     let out = std::process::Command::new("git")

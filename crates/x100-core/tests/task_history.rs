@@ -1,6 +1,3 @@
-//! Tasks over time, worked out by replaying a log on the fake clock: the tasks in each status at
-//! each bucket's end, the bucket following the range or chosen, and each task's times.
-
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -24,7 +21,6 @@ use x100_core::testing::{MACHINE, opus};
 use x100_core::time::Timestamp;
 
 const HOUR: u64 = 3_600_000;
-/// Where the log starts, far enough from the epoch that a day back from it is still after it.
 const T0: u64 = 100 * HOUR;
 
 const CHIEF: AgentId = AgentId::from_u128(1);
@@ -103,7 +99,6 @@ impl Log {
         )
     }
 
-    /// The worker starts a turn on `task`, so it is on it.
     fn turn_on(&mut self, task: TaskId) -> &mut Self {
         let item = InboxItemId::from_u128(1_000 + self.events.len() as u128);
         let driver = DriverId::from_u128(2_000 + self.events.len() as u128);
@@ -135,9 +130,6 @@ impl Log {
     }
 }
 
-/// From the log's start: an idea and a task later discarded opened at 1 h; a task delegated at
-/// 3 h that nobody is on until a turn starts on it at 4.5 h; reported at 5 h, sent back at 5.5 h,
-/// reported again at 6 h, accepted and merged at 7 h; the second idea discarded at 8 h.
 fn project() -> Log {
     let mut log = Log::default();
     log.at(0.0).push(ProjectEvent::Created {
@@ -214,7 +206,6 @@ fn series(range: Range, bucket_hours: Option<u64>, until_hours: f64) -> Series {
     .expect("the series is worked out")
 }
 
-/// Each bucket's end, in hours from the log's start, with its counts.
 fn bars(series: &Series) -> Vec<(i64, Vec<(TaskStatus, u32)>)> {
     series
         .buckets
@@ -245,11 +236,8 @@ fn each_bucket_stacks_the_tasks_by_the_status_each_had_at_its_end() {
             (-2, vec![]),
             (0, vec![]),
             (2, vec![(Open, 2)]),
-            // Given by the builder at 3 h, In progress at once, though nobody is on it until 4.5 h.
             (4, vec![(Open, 2), (InProgress, 1)]),
-            // Reported at 6 h after being sent back at 5.5 h.
             (6, vec![(Open, 2), (InReview, 1)]),
-            // An event at a bucket's very end counts in it.
             (8, vec![(Open, 1), (Done, 1), (Cancelled, 1)]),
             (10, vec![(Open, 1), (Done, 1), (Cancelled, 1)]),
         ]
@@ -347,8 +335,6 @@ fn each_task_s_times_are_when_its_state_changed() {
             TaskTimes {
                 task: BUILT,
                 opened: h(3.0),
-                // Delegated straight to its worker: its work starts when it is opened, and being
-                // sent back does not move it.
                 started: Some(h(3.0)),
                 reported: Some(h(6.0)),
                 finished: Some(h(7.0)),
@@ -357,8 +343,6 @@ fn each_task_s_times_are_when_its_state_changed() {
     );
 }
 
-/// The chart counts the tasks the view's filter passes at each bucket's end: a status filter
-/// keeps a task only while it is in that status, and free text keeps only the tasks it finds.
 #[test]
 fn a_series_counts_only_the_tasks_the_filter_passes_at_each_end() {
     use TaskStatus::*;

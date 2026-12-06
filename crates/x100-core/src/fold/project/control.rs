@@ -1,6 +1,3 @@
-//! The builder's controls as the fold keeps them: whether the project is paused and since when,
-//! the stops in force, and which deadlines a pause moves.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -12,7 +9,6 @@ use crate::id::{AgentId, TaskId};
 use crate::job::{JobState, ProjectJob, ProjectRoutine};
 use crate::time::Timestamp;
 
-/// A stop in force.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StopRecord {
     pub stop: Stop,
@@ -20,7 +16,6 @@ pub struct StopRecord {
 }
 
 impl ProjectState {
-    /// Since when the project is paused, if it is.
     pub fn paused_since(&self) -> Option<Timestamp> {
         self.project.as_ref()?.paused
     }
@@ -29,24 +24,18 @@ impl ProjectState {
         self.paused_since().is_some()
     }
 
-    /// The stops in force, each by what the builder named.
     pub fn stops(&self) -> &BTreeMap<StopTarget, StopRecord> {
         &self.stops
     }
 
-    /// The stop that holds `agent`, if one does: it starts no turn until that is lifted.
     pub fn stop_holding(&self, agent: AgentId) -> Option<&StopRecord> {
         self.stops.values().find(|s| s.stop.agents.contains(&agent))
     }
 
-    /// The stop that covers `task`, if one does.
     pub fn stop_covering(&self, task: TaskId) -> Option<&StopRecord> {
         self.stops.values().find(|s| s.stop.tasks.contains(&task))
     }
 
-    /// The jobs the clock may fire now. While the project is paused only a warm driver's end
-    /// fires, since it starts no turn and a warm period is the provider's cache, which keeps
-    /// real time. Everything else waits for the resume.
     pub fn runnable_jobs(&self) -> impl Iterator<Item = &crate::fold::JobRecord<ProjectJob>> + '_ {
         let paused = self.is_paused();
         self.jobs.values().filter(move |j| {
@@ -68,9 +57,6 @@ impl ProjectState {
         Ok(())
     }
 
-    /// Every deadline still to come moves later by the part of the pause it lived through, so a
-    /// wait, a wait for a driver and a round's time limit lose nothing to it. A job that started
-    /// in the pause, such as a round opened by a score, moves by the time since it was scheduled.
     pub(super) fn resumed(&mut self, s: Stamp, ch: &mut Ch) -> Result<(), Fail> {
         let project = self.project_mut()?;
         let since = project.paused.take().ok_or((None, Corrupt::NotPaused))?;
@@ -82,8 +68,6 @@ impl ProjectState {
             let ProjectJob::Routine(routine) = &j.job.does else {
                 continue;
             };
-            // The schedule's reflection is work, not a deadline: like a scheduled delegation, one
-            // that fell due in the pause fires once on resume, and the next keeps its interval.
             if matches!(
                 routine,
                 ProjectRoutine::EndWarmPeriod { .. } | ProjectRoutine::Reflect

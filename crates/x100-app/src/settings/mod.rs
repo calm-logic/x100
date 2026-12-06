@@ -1,7 +1,3 @@
-//! The Settings tab: compact single-line rows with `(?)` tooltip icons, right-floating values,
-//! dropdown selects, plain flat buttons, and configured harnesses (one entry per harness account,
-//! with `+` to connect additional Claude Code, Codex or Antigravity accounts).
-
 mod access;
 mod credentials;
 mod daemon;
@@ -63,35 +59,26 @@ pub struct LeadModel {
     pub budget: Money,
 }
 
-/// One configured harness account shown in the Harnesses list (one row per harness x account).
-/// Allowing it allows every model it offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarnessChoice {
     pub id: HarnessId,
     pub label: String,
     pub detail: String,
     pub allowed: bool,
-    /// True when the builder added this account via `harnesses.connect`, so it can be removed here.
     pub removable: bool,
 }
 
-/// What the tab shows, read from the folded state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsModel {
-    /// `None` until the CEO sets the project up.
     pub name: Option<String>,
     pub code_dir: Option<String>,
-    /// Whether the team may be formed: the chief initializes the project once it is ready.
     pub archived: bool,
     pub remote_infra: Option<String>,
     pub remote_repo: Option<String>,
     pub ask: AskMeAbout,
     pub budget: Money,
     pub leads: Vec<LeadModel>,
-    /// Configured harnesses on this machine, one per harness x account.
     pub harnesses: Vec<HarnessChoice>,
-    /// The command run after x100 merges into main, and its last run, in words. Shown, not yet
-    /// edited here: the command line and the builder's MCP set it.
     pub after_merge: String,
 }
 
@@ -203,7 +190,6 @@ fn after_merge_words(project: &x100_core::fold::Project) -> String {
     out
 }
 
-/// A control, to say what came back beside it and to find its text field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Control {
     Name,
@@ -295,7 +281,6 @@ pub struct SettingsView {
     sandboxes: Entity<SandboxesPart>,
     access: Entity<AccessPart>,
     environments: Entity<environments::EnvironmentsPart>,
-    /// The foot of the page, from the wording the terminal's Settings uses too.
     version_tag: SharedString,
     _subscription: Subscription,
 }
@@ -361,7 +346,6 @@ impl SettingsView {
         view
     }
 
-    /// What the foot of the page says: x100's version and build.
     pub fn version_tag(&self) -> &SharedString {
         &self.version_tag
     }
@@ -370,7 +354,6 @@ impl SettingsView {
         self.model.as_ref()
     }
 
-    /// What came back beside a control, if anything.
     pub fn outcome(&self, control: Control) -> Option<&Outcome> {
         self.outcomes.get(&control)
     }
@@ -521,7 +504,6 @@ impl SettingsView {
         }
     }
 
-    /// Sends a request for `control` and keeps what came back beside it.
     fn send(
         &mut self,
         control: Control,
@@ -566,7 +548,6 @@ impl SettingsView {
         );
     }
 
-    /// Toggles configured harness `id`, and so every model it offers, on or off for this project.
     pub fn allow_harness(&mut self, id: HarnessId, allowed: bool, cx: &mut Context<Self>) {
         let (client, project) = (self.client(cx), self.project);
         self.send(
@@ -586,7 +567,6 @@ impl SettingsView {
         );
     }
 
-    /// Disconnects a builder-connected harness account.
     pub fn disconnect_harness(&mut self, id: HarnessId, cx: &mut Context<Self>) {
         let client = self.client(cx);
         self.send(
@@ -714,13 +694,11 @@ impl SettingsView {
         );
     }
 
-    /// Renames the project to what the name's field holds, if it changed.
     pub fn rename(&mut self, cx: &mut Context<Self>) {
         self.debounces.remove(&Control::Name);
         let Some((field, _)) = self.fields.get(&Control::Name) else {
             return;
         };
-        // An empty name is the daemon's to refuse, and its answer shows beside the field.
         let name = field.read(cx).text().trim().to_owned();
         if self.model.as_ref().and_then(|m| m.name.as_deref()) == Some(name.as_str()) {
             self.outcomes.remove(&Control::Name);
@@ -735,7 +713,6 @@ impl SettingsView {
         );
     }
 
-    /// Sets the budget `control` names to what its field holds (or renames the project), when changed.
     pub fn apply_budget(&mut self, control: Control, cx: &mut Context<Self>) {
         self.debounces.remove(&control);
         if control == Control::Name {
@@ -820,7 +797,6 @@ impl SettingsView {
         field
     }
 
-    /// A compact auto-saving text field with its live status notice.
     fn amount(
         &mut self,
         control: Control,

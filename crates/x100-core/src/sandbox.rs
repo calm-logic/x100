@@ -1,7 +1,3 @@
-//! What a project's sandboxes are given besides an agent's worktree: host paths shown read-only,
-//! such as a toolchain and its package cache, the variables that tell the tools where those are,
-//! and how much disk one agent's build may take. The builder's alone (R12).
-
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
@@ -10,42 +6,26 @@ use serde::{Deserialize, Serialize};
 use crate::capacity::ByteCount;
 use crate::time::Timestamp;
 
-/// The project's setup for its sandboxes. A project stored before R12 has none of it, which is
-/// what every project had then: the daemon's `sandbox_programs` only, no variables, no reserve.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct SandboxSetup {
-    /// Host paths every sandbox of the project shows read-only at the same path: each agent's,
-    /// and the check command's and the objective's. Added to the daemon's `sandbox_programs`.
     #[serde(default)]
     pub show: Vec<PathBuf>,
-    /// Variables every command in those sandboxes is given, on top of what the harness sets:
-    /// `CARGO_HOME` and `RUSTUP_HOME` pointing at a toolchain shown above, for instance.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
-    /// How much disk one agent's build output may take. A driver of the project starts only
-    /// while the disk has the daemon's floor free and this much again for it and for each of the
-    /// project's live drivers, which may each be building. `None` reserves nothing.
     #[serde(default)]
     pub build_room: Option<ByteCount>,
 }
 
-/// A cargo target directory in an agent's worktree, sandbox home or sandbox `/tmp`, and how much
-/// disk it takes. Found by what cargo writes in it, never by guessing at a folder's name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct BuildDir {
     pub path: PathBuf,
     pub bytes: ByteCount,
 }
 
-/// What an agent's builds leave on the disk, as the daemon measured it after the agent's turn
-/// (ADD-29): its cargo target directories, largest first. Recorded as a fact, so every client
-/// shows the same figure, and a turn's input says to clean up once the total passes the daemon's
-/// `build_output_cap`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct BuildOutput {
     pub at: Timestamp,
     pub dirs: Vec<BuildDir>,
-    /// The walk stopped at its bound, so the figures are least values.
     #[serde(default)]
     pub partial: bool,
 }
@@ -55,8 +35,6 @@ impl BuildOutput {
         ByteCount(self.dirs.iter().map(|d| d.bytes.0).sum())
     }
 
-    /// The note that tells an agent its build output passed `cap`, naming each directory and
-    /// what to do. `None` while it is under the cap or the cap is 0, which limits nothing.
     pub fn over(&self, cap: ByteCount) -> Option<String> {
         let total = self.total();
         if cap.0 == 0 || total <= cap {
@@ -77,8 +55,6 @@ impl BuildOutput {
     }
 }
 
-/// Where credentials live under a home directory. A path shown to a sandbox may not be one of
-/// these, inside one, or hold one: showing `~/.cargo` whole would show cargo's registry token.
 pub const CREDENTIAL_PATHS: &[&str] = &[
     ".cargo/credentials",
     ".cargo/credentials.toml",
@@ -99,7 +75,6 @@ pub const CREDENTIAL_PATHS: &[&str] = &[
     ".local/share/x100",
 ];
 
-/// Variables x100 or a harness sets itself in a sandbox, which a project may not replace.
 const SET_BY_X100: &[&str] = &[
     "HOME",
     "PATH",
@@ -120,20 +95,16 @@ const SET_BY_X100: &[&str] = &[
     "CODEX_CA_CERTIFICATE",
     "CODEX_HOME",
     "CLAUDE_CONFIG_DIR",
-    // A harness's own switches for what it sends besides the work, which x100 turns on.
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
     "DISABLE_TELEMETRY",
     "DO_NOT_TRACK",
     "DISABLE_ERROR_REPORTING",
     "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY",
     "DISABLE_AUTOUPDATER",
-    // The harness's compaction within a turn, the backstop to x100's own between turns.
     "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
     "DISABLE_AUTO_COMPACT",
 ];
 
-/// Words in a variable's name that say it holds a secret. Agents never hold credentials, so a
-/// project cannot hand one to them this way.
 const SECRET_WORDS: &[&str] = &[
     "TOKEN",
     "SECRET",
@@ -147,8 +118,6 @@ const SECRET_WORDS: &[&str] = &[
 ];
 
 impl SandboxSetup {
-    /// Why the builder's setup cannot be used, in words for the builder, as far as it can be told
-    /// without the file system. `home` is the builder's home directory.
     pub fn check(&self, home: &Path) -> Result<(), String> {
         for p in &self.show {
             if !p.is_absolute() || p.components().any(|c| c == Component::ParentDir) {
@@ -192,14 +161,11 @@ impl SandboxSetup {
         Ok(())
     }
 
-    /// The variables as a command's environment.
     pub fn vars(&self) -> impl Iterator<Item = (String, String)> + '_ {
         self.env.iter().map(|(k, v)| (k.clone(), v.clone()))
     }
 }
 
-/// The credential location under `home` that showing `path` would show: one it is, one inside
-/// it, or one it is inside.
 pub fn shows_credentials(path: &Path, home: &Path) -> Option<PathBuf> {
     CREDENTIAL_PATHS
         .iter()
@@ -207,8 +173,6 @@ pub fn shows_credentials(path: &Path, home: &Path) -> Option<PathBuf> {
         .find(|c| c.starts_with(path) || path.starts_with(c))
 }
 
-/// The free disk a driver of a project needs before it starts: the daemon's floor, and the
-/// project's build room for it and for each of the project's `live` drivers.
 pub fn disk_needed(floor: ByteCount, build_room: Option<ByteCount>, live: u32) -> ByteCount {
     let room = build_room.map_or(0, |r| r.0);
     ByteCount(
@@ -298,8 +262,6 @@ mod tests {
         }
     }
 
-    /// Written out rather than read from `CREDENTIAL_PATHS`, so that an entry dropped there fails
-    /// here.
     const EVERY_CREDENTIAL: &[&str] = &[
         ".cargo/credentials",
         ".cargo/credentials.toml",
@@ -344,7 +306,6 @@ mod tests {
         }
     }
 
-    /// Written out rather than read from `SECRET_WORDS`, so that a word dropped there fails here.
     const EVERY_SECRET_WORD: &[&str] = &[
         "TOKEN",
         "SECRET",

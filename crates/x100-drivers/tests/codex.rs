@@ -1,8 +1,3 @@
-//! The real Codex binary, driven end to end against the fake provider on localhost. No request
-//! leaves the machine: the provider is a custom one at the fake provider's URL with a dummy key,
-//! the environment is built from nothing, and the proxy is the fake provider, which refuses and
-//! records any attempt to reach another host.
-
 mod common;
 
 use std::path::PathBuf;
@@ -71,9 +66,6 @@ impl Setup {
 
     async fn start(&self, spec: DriverSpec) -> DriverHandle {
         let handle = self.harness.start(spec).await.unwrap();
-        // Codex is updated on this machine from time to time, so the installed version is whatever
-        // it has. A version other than the tested one is allowed its one warning, and the tests
-        // that follow say whether the newer program still behaves.
         let other: Vec<_> = handle
             .info()
             .warnings
@@ -142,7 +134,6 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
         }
     )));
     assert!(first.contains(&DriverOutput::Text("Edited.".into())));
-    // Each request reports its tokens; x100 prices each at the listed rate.
     let request = Usage {
         input: REPLY_INPUT,
         output: REPLY_OUTPUT,
@@ -184,8 +175,6 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
         Some(format!("Bearer {KEY}").as_str())
     );
     assert_eq!(requests[0].body["reasoning"]["effort"], "low");
-    // Codex 0.171 still offered its sub-agent tools with `[features].multi_agent` off; only
-    // `[agents].enabled = false` takes them away.
     assert!(
         !requests[0]
             .body
@@ -199,8 +188,6 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
             .contains("START-PACK-MARKER")
     );
 
-    // A second turn on the same thread, calling one of the daemon's tools through Codex's
-    // JavaScript `exec` tool, which is how gpt-6-luna reaches MCP tools.
     s.provider.reply(Reply::Freeform {
         name: "exec".into(),
         input: "const r = await tools.mcp__x100__ping({ msg: \"hi\" }); text(JSON.stringify(r));"
@@ -379,8 +366,6 @@ async fn codex_reports_each_provider_error_as_the_right_provider_failure() {
     ];
     for (status, expected) in cases {
         let Some(s) = setup().await else { return };
-        // The harness's own retries are set to one, but how many requests that makes differs by
-        // status and harness, so every request it makes is answered with the error.
         for _ in 0..4 {
             s.provider.reply(Reply::Status(status));
         }
@@ -409,13 +394,9 @@ async fn codex_reports_each_provider_error_as_the_right_provider_failure() {
     }
 }
 
-/// PRD-84: a Codex install without its `codex-code-mode-host`, as the sandbox once showed it,
-/// offers the model no way to reach x100's tools, and the model answers in its own words in a
-/// turn that ends as completed. Codex's warning makes it a missing program before that.
 #[tokio::test]
 async fn codex_without_its_code_mode_host_fails_as_a_missing_program() {
     let Some(mut s) = setup().await else { return };
-    // A copy of the install with only the `codex` program in it.
     let real = std::fs::canonicalize(installed("codex").unwrap()).unwrap();
     let bin = s.home.parent().unwrap().join("bin");
     std::fs::create_dir(&bin).unwrap();
@@ -457,11 +438,6 @@ async fn codex_without_its_code_mode_host_fails_as_a_missing_program() {
     s.assert_nothing_left_the_machine();
 }
 
-/// By hand, to choose the daemon's bound on a blocking `wait`: how long Codex keeps a call of one
-/// of the daemon's tools open, through its `exec` tool as the drivers' model reaches them,
-/// measured on the fake provider (no model is paid for). The tool answers after
-/// `X100_HOLD_SECS` seconds (900 by default); the test prints when, and with what, Codex took
-/// the call's result.
 #[tokio::test]
 #[ignore = "by hand: holds a tool call open for many minutes to measure Codex's limit"]
 async fn how_long_codex_keeps_a_tool_call_open() {
@@ -474,8 +450,6 @@ async fn how_long_codex_keeps_a_tool_call_open() {
         name: "exec".into(),
         input: format!(
             "{}const r = await tools.mcp__x100__hold({{ secs: {hold} }}); text(JSON.stringify(r));",
-            // How long `exec` waits before it hands the model a running cell, as its first line
-            // may ask, to see what limits the call behind it.
             std::env::var("X100_YIELD_MS")
                 .map(|ms| format!("// @exec: {{\"yield_time_ms\": {ms}}}\n"))
                 .unwrap_or_default()
@@ -517,7 +491,6 @@ async fn how_long_codex_keeps_a_tool_call_open() {
             break;
         }
     }
-    // What Codex gave its model for the call, in the request after it.
     if let Some(last) = s.provider.requests().last() {
         let outputs: Vec<_> = last.body["input"]
             .as_array()

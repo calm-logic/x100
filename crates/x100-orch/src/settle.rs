@@ -1,10 +1,3 @@
-//! Waits ending, and the inbox items that wake an agent.
-//!
-//! `Wait::ended_by` in core says which events end a wait: anything delivered to the waiter, or its
-//! deadline. This applies it: each event a writer appends is checked against every open wait, and
-//! a wait it ends is closed and its deadline job cancelled, in the same append. Nothing else closes
-//! a wait, so the rule has one home.
-
 use std::collections::BTreeSet;
 
 use x100_core::agent::AgentEvent;
@@ -20,8 +13,6 @@ use x100_core::wait::{Wait, WaitEnd};
 use crate::ctx::Events;
 use crate::ids::new_id;
 
-/// The event that puts `what` in `agent`'s inbox. Anything new wakes a waiting or idle agent, and
-/// ends its wait.
 pub(crate) fn deliver(clock: &dyn Clock, agent: AgentId, what: InboxItem) -> (Actor, ProjectEvent) {
     let item = new_id(clock, InboxItemId::new);
     (
@@ -33,12 +24,7 @@ pub(crate) fn deliver(clock: &dyn Clock, agent: AgentId, what: InboxItem) -> (Ac
     )
 }
 
-/// The waits `batch` ends, as the events that close them. `state` is the state before the batch.
-/// What closing a wait delivers is looked at too, so an agent that holds more than one wait has
-/// them all ended by the first thing that reaches it.
 pub(crate) fn settle(state: &ProjectState, batch: &Events, clock: &dyn Clock) -> Events {
-    // A wait the batch ends itself, as a job's firing ends its deadline's, is not ended again by
-    // the word of it that the batch delivers.
     let mut ended: BTreeSet<_> = batch
         .iter()
         .filter_map(|(_, e)| match e {
@@ -96,8 +82,6 @@ fn open_waits(state: &ProjectState) -> impl Iterator<Item = (AgentId, &Wait)> {
         .flat_map(|a| a.waits.values().map(move |w| (a.id, w)))
 }
 
-/// Ends `wait`. A wait that something arrived for needs no word of its own, since what arrived is
-/// in the inbox; one whose deadline came is told, so the agent has a turn to carry on in.
 fn close(
     state: &ProjectState,
     agent: AgentId,
@@ -145,7 +129,6 @@ mod tests {
 
     use super::*;
 
-    /// Fernleaf ends with the CEO waiting on its inbox, after its question to the builder.
     fn waiting_chief() -> (ProjectState, AgentId, Wait) {
         let f = fernleaf();
         let state = ProjectState::fold(&f.log).unwrap();
@@ -179,7 +162,6 @@ mod tests {
             message: x100_core::id::MessageId::from_u128(900),
         };
         let ended = settle(&state, &vec![deliver(&clock, ceo, message)], &clock);
-        // What arrived is in the inbox itself, so no item says the wait ended.
         assert_eq!(kinds(&ended), ["Agent.WaitEnded", "Job.Cancelled"]);
         assert!(matches!(
             &ended[0].1,

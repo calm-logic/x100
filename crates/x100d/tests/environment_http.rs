@@ -1,6 +1,3 @@
-//! The fake harness calls environment tools through the daemon. The only upstreams are local
-//! test servers, including the production environment's HTTPS service.
-
 mod common;
 mod standin;
 
@@ -446,7 +443,6 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
     });
     set(&client, project, development, dev_config).await;
     let mut production_config = config(format!("https://{HOST}:{}", prod.port));
-    // DNS answered with loopback. No explicit grant yet, so the allowed origin must receive zero.
     production_config.allowed_addresses.clear();
     set(&client, project, production, production_config.clone()).await;
 

@@ -1,5 +1,3 @@
-//! The daemon as a child process, and the client library as the only way in.
-
 mod common;
 
 use common::*;
@@ -35,7 +33,6 @@ async fn a_message_to_the_ceo_is_answered_as_events() {
         })
         .await
         .expect("the reply arrives");
-    // The scripted CEO replies without opening a task.
     let tasks = client.with_state(|s| s.projects[&project].tasks().count());
     assert_eq!(tasks, 0);
     assert_eq!(
@@ -47,7 +44,6 @@ async fn a_message_to_the_ceo_is_answered_as_events() {
     );
     assert_eq!(reply.message.in_reply_to, Some(sent.message));
 
-    // The turn is over and recorded: the driver is warm, the item handled, the cost charged.
     let done = client
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];
@@ -61,7 +57,6 @@ async fn a_message_to_the_ceo_is_answered_as_events() {
     assert_eq!(done.spent.cost.micros(), 1234);
     assert!(done.context.is_some());
 
-    // And the log says it in order.
     let page = client
         .request(ReadLog {
             log: LogId::Project(project),
@@ -114,7 +109,6 @@ async fn killing_the_daemon_mid_turn_fails_that_driver_and_ends_the_warm_ones() 
     client.request(say(busy, "SLEEP now")).await.unwrap();
     client.request(say(calm, "ping")).await.unwrap();
 
-    // One driver is in the middle of a turn that will not end, the other is warm.
     let (busy_driver, calm_driver) = client
         .wait_for(WAIT, |s| {
             let b = ceo_driver(&s.projects[&busy])?;
@@ -132,7 +126,6 @@ async fn killing_the_daemon_mid_turn_fails_that_driver_and_ends_the_warm_ones() 
         .find(|(d, _)| *d == busy_driver.to_string())
         .unwrap()
         .1;
-    // What the busy driver left running in its group, which is the part that can outlive it.
     let mut stragglers = Vec::new();
     for _ in 0..200 {
         stragglers = group_members(busy_pid)
@@ -153,9 +146,6 @@ async fn killing_the_daemon_mid_turn_fails_that_driver_and_ends_the_warm_ones() 
     drop(client);
 
     daemon.kill9();
-    // A killed daemon cannot stop what its drivers started, but each driver runs in its agent's
-    // sandbox, which ends when the daemon's end of its tunnel closes and takes everything in it
-    // along: the background process too, before any daemon starts again.
     gone(
         &[busy_pid, pids[0], pids[1]]
             .into_iter()
@@ -189,7 +179,6 @@ async fn killing_the_daemon_mid_turn_fails_that_driver_and_ends_the_warm_ones() 
         assert!(!before(old.0, old.1).is_live());
     }
 
-    // The mid-turn agent still has its message, so it gets a new driver by the ordinary rule.
     let again = client
         .wait_for(WAIT, |s| {
             let d = ceo_driver(&s.projects[&busy])?;
@@ -199,7 +188,6 @@ async fn killing_the_daemon_mid_turn_fails_that_driver_and_ends_the_warm_ones() 
         .expect("a new driver takes the unhandled message");
     assert_ne!(again, busy_driver);
 
-    // A new message to the other CEO gets a reply, on a new driver.
     client.request(say(calm, "ping again")).await.unwrap();
     let reply = client
         .wait_for(WAIT, |s| {
@@ -222,7 +210,6 @@ async fn killing_the_daemon_mid_turn_fails_that_driver_and_ends_the_warm_ones() 
         .unwrap();
     assert_ne!(driver, calm_driver);
 
-    // A clean stop settles the sleeping driver too, and leaves nothing running.
     let pids: Vec<u32> = env.recorded_pids().into_iter().map(|(_, p)| p).collect();
     assert_eq!(pids.len(), 2);
     let everything: Vec<u32> = pids.iter().flat_map(|p| group_members(*p)).collect();
@@ -253,9 +240,6 @@ async fn two_clients_see_the_same_events() {
             .await
             .expect("both see the whole exchange");
     }
-    // A turn's end is several events written together, and either client may be part way
-    // through them, or behind on the daemon's own log. Read where every log ends once, and
-    // compare only when both clients have applied exactly that much of each.
     let daemon_last = one.request(x100_proto::GetDaemon {}).await.unwrap().seq();
     let project_last = one
         .request(x100_proto::GetProject { project })
@@ -284,13 +268,10 @@ async fn a_client_that_reconnects_resumes_without_a_gap_or_a_repeat() {
     let first = client.with_state(|s| s.projects[&project].seq().unwrap());
     let mut changes = client.changes();
 
-    // Events keep arriving while the connection is dropped again and again.
     let sender = {
         let client = client.clone();
         tokio::spawn(async move {
             for n in 0..30 {
-                // A request in flight when the connection drops is refused, not retried by the
-                // client: it may or may not have happened, and a duplicate message is harmless.
                 while let Err(e) = client.request(say(project, &format!("message {n}"))).await {
                     assert!(matches!(e, x100_client::ClientError::Disconnected), "{e}");
                     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -303,7 +284,6 @@ async fn a_client_that_reconnects_resumes_without_a_gap_or_a_repeat() {
         tokio::time::sleep(std::time::Duration::from_millis(120)).await;
     }
     sender.await.unwrap();
-    // The CEO answers, and has nothing left.
     client
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];
@@ -316,8 +296,6 @@ async fn a_client_that_reconnects_resumes_without_a_gap_or_a_repeat() {
         .await
         .expect("the CEO caught up");
 
-    // Each event of the project's log was applied once: one change per event, and never the
-    // replacement of the state, which is what a missed or repeated event would have caused.
     let fresh = env.client().await;
     let last = client
         .wait_for(WAIT, |s| {
@@ -376,7 +354,6 @@ async fn closing_every_client_does_not_stop_a_running_turn() {
         })
         .await
         .expect("the turn went on without a client");
-    // What it wrote as it worked stays in its transcript: only its message is a reply.
     assert_eq!(finished.0, "done thinking");
     assert_eq!(finished.1.driver.id, driver, "the same driver finished it");
     daemon.terminate();
@@ -429,8 +406,6 @@ async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
             other => panic!("unexpected {other:?}"),
         })
         .collect();
-    // The script answers with `message` after its text, then writes a file before its usage: each
-    // shows as a call and its result.
     assert_eq!(
         kinds,
         [
@@ -447,7 +422,6 @@ async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
             "turn_ended"
         ]
     );
-    // Reading the page back gives the same entries.
     let page = client
         .request(x100_proto::ReadTranscript {
             project,
@@ -474,7 +448,6 @@ async fn a_message_soon_after_another_goes_to_the_same_warm_driver() {
         })
         .await
         .unwrap();
-    // This one arrives mid-turn: it waits, and is given to the same driver between turns.
     client.request(say(project, "ping")).await.unwrap();
     let ceo = client
         .wait_for(WAIT, |s| {
@@ -505,8 +478,6 @@ async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept
     let client = env.client().await;
     let project = create_project(&client, &env, "crash").await;
     client.request(say(project, "CRASH")).await.unwrap();
-    // A driver that fails is replaced, and after three failures in a row the agent is held.
-    // The scripted turn crashes while answering a chat message with no task.
     let failed = client
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];
@@ -532,7 +503,6 @@ async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept
         })
         .await
         .unwrap();
-    // The message waits for the next driver, with word of each turn that failed on it.
     assert!(
         inbox.items.iter().all(|i| !i.being_handled),
         "everything waits for the next driver"
@@ -557,7 +527,6 @@ async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept
         failed,
         vec![(None, Failure::ProcessExited { code: Some(3) }); 3]
     );
-    // Failed drivers are not started again without end: nothing new reached the agent.
     assert_eq!(drivers(&client.state(), project).len(), 3);
     let page = client
         .request(x100_proto::ReadTranscript {
@@ -698,7 +667,6 @@ async fn a_client_that_finds_no_daemon_starts_one() {
     uncontained_if_no_sandbox(&client).await;
     let project = create_project(&client, &env, "auto").await;
     drop(client);
-    // The daemon outlives the client that started it.
     let again = env.client().await;
     assert!(again.state().projects.contains_key(&project));
     let pid: i32 = std::fs::read_to_string(env.data.join("x100d.pid"))
@@ -713,9 +681,6 @@ async fn a_client_that_finds_no_daemon_starts_one() {
     gone(&[pid as u32]).await;
 }
 
-/// The fake harness cannot pause in its handshake by script, so the program the daemon starts is a
-/// shell script that sleeps first and then becomes the fake harness. The sleeping script is the
-/// driver's process: the daemon has spawned it and the handshake cannot finish.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_driver_killed_with_the_daemon_during_its_handshake_is_reaped_on_the_next_start() {
     let env = Env::new();
@@ -730,8 +695,6 @@ async fn a_driver_killed_with_the_daemon_during_its_handshake_is_reaped_on_the_n
 
     let mut daemon = env.spawn_with(&slow);
     let client = env.client().await;
-    // Without a sandbox, as the daemon's setting allows: in one, the driver would end with the
-    // daemon, and this is about the list the next daemon reaps from.
     client
         .request(x100_proto::SetDaemonSetting {
             setting: x100_core::settings::DaemonSetting::RunWithoutSandbox(true),
@@ -741,7 +704,6 @@ async fn a_driver_killed_with_the_daemon_during_its_handshake_is_reaped_on_the_n
     let project = create_project(&client, &env, "slow").await;
     client.request(say(project, "ping")).await.unwrap();
 
-    // The process is written down while it is still asleep, long before any handshake.
     let mut recorded = Vec::new();
     for _ in 0..400 {
         recorded = env.recorded_pids();

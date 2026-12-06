@@ -1,7 +1,3 @@
-//! Settings, The project's sandboxes (R12): the host paths every sandbox of the project shows
-//! read-only (chosen with a folder/file picker), the variables every command there is given, and
-//! the disk each agent's build may take. Changes save in real time.
-
 use std::path::PathBuf;
 
 use gpui::{Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*, px};
@@ -74,12 +70,10 @@ impl SandboxesPart {
         self.outcome.as_ref()
     }
 
-    /// The host paths currently held in the picker.
     pub fn paths(&self) -> &[PathBuf] {
         &self.show
     }
 
-    /// The two text fields: variables and build room.
     pub fn inputs(&self) -> [&Entity<TextInput>; 2] {
         [&self.env, &self.room]
     }
@@ -212,7 +206,6 @@ impl SandboxesPart {
         }
     }
 
-    /// Sends what the fields hold.
     pub fn set(&mut self, cx: &mut Context<Self>) {
         self.debounce = None;
         let show = self
@@ -249,7 +242,6 @@ impl SandboxesPart {
                 match result {
                     Ok(()) => this.outcome = None,
                     Err(o) => {
-                        // Restore the picker to what the daemon still holds when a path is refused.
                         this.show = this.setup.show.clone();
                         this.outcome = Some(o);
                     }

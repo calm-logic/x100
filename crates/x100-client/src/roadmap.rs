@@ -1,12 +1,3 @@
-//! The Tasks tab as a living roadmap, as both interfaces draw it: the task tree, opened on what is
-//! being worked on now and what is planned next, with finished work folded away behind one
-//! control that says how much there is, and any branch collapsed or opened by the builder. Each
-//! task, and each file, opens to its thread: the ask, the comments and the evidence in the order
-//! they happened.
-//!
-//! What is shown is worked out from the folded state and the builder's [`Folding`] alone, so the
-//! desktop app and the terminal interface show the same rows and say the same words.
-
 use std::collections::{BTreeSet, HashMap};
 
 use x100_core::comment::{Said, Target};
@@ -21,25 +12,15 @@ use x100_core::task_search::{Matcher, Numbered, OPEN, TaskFilter, TaskStatus, an
 
 use crate::words;
 
-/// A task's own status, as its row shows it: the status, with the review state beside In review.
-/// Whether anyone is on it now is the row's `live` flag, apart from the status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Cancelled,
     Open,
-    /// Assigned, and its assignee has not started it.
     Pending,
     InProgress,
-    /// In progress, and a stop of the builder's covers it.
     Stopped,
-    /// Its merge request is open, with its review state; `failed` when the report says it could
-    /// not be done.
-    InReview {
-        review: ReviewState,
-        failed: bool,
-    },
+    InReview { review: ReviewState, failed: bool },
     Done,
-    /// Closed with a failed report its delegator accepted: finished, and nothing it asked for done.
     Failed,
 }
 
@@ -87,7 +68,6 @@ impl Status {
     }
 }
 
-/// How the tasks under a task stand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Below {
     pub tasks: usize,
@@ -97,7 +77,6 @@ pub struct Below {
 }
 
 impl Below {
-    /// "1 of 5 done, 1 failed · 3 recordings". A task that failed is closed but not done.
     pub fn words(&self) -> String {
         let mut out = format!(
             "{} of {} done",
@@ -116,7 +95,6 @@ impl Below {
     }
 }
 
-/// One worker assigned to or actively working on a task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkerBadge {
     pub id: AgentId,
@@ -125,53 +103,35 @@ pub struct WorkerBadge {
     pub working: bool,
 }
 
-/// One row of the roadmap.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub id: TaskId,
-    /// Its place in the order the tasks were opened, from 1, which never changes.
     pub number: usize,
-    /// How deep it is: 0 at the top of the tree.
     pub depth: usize,
     pub level: Level,
     pub title: String,
     pub status: Status,
-    /// How its branch stands, itself included: live, planned, or finished.
     pub branch: Phase,
-    /// An agent is at work on it.
     pub live: bool,
-    /// The signals about it, oldest first, in words: "sent back", "accepted first time".
     pub signals: Vec<String>,
     pub part: String,
     pub raised_by: String,
-    /// Short labels of the spec sections or line items this task links to.
     pub serves: Vec<String>,
-    /// Workers assigned to this task (plus active workers on subtasks).
     pub workers: Vec<WorkerBadge>,
-    /// The tasks under it, `None` when it has none.
     pub below: Option<Below>,
-    /// The builder collapsed it: nothing under it is shown.
     pub collapsed: bool,
-    /// What waits for the builder on this task, and on the tasks under it.
     pub needs_you: usize,
     pub needs_you_below: usize,
-    /// Comments in its thread.
     pub comments: usize,
-    /// Its place in the queue, which a list marks when it is urgent or later.
     pub priority: x100_core::capacity::Priority,
-    /// Its estimated size, 1 to 5, which a list shows next to its priority as a badge such as
-    /// "S3". `None` for a task nobody sized.
     pub size: Option<x100_core::size::Size>,
-    /// The filter does not pass it: it is shown for the tasks under it that it does pass.
     pub context: bool,
 }
 
-/// Every task in the order it was opened, which is what numbers it: the first is `T-001`.
 pub(crate) fn opened_order(p: &ProjectState) -> Vec<&TaskRecord> {
     p.opened_tasks()
 }
 
-/// Each task's number, from 1, in [`opened_order`]. A number never changes.
 pub fn task_numbers(p: &ProjectState) -> HashMap<TaskId, usize> {
     opened_order(p)
         .iter()
@@ -182,8 +142,6 @@ pub fn task_numbers(p: &ProjectState) -> HashMap<TaskId, usize> {
 
 pub use x100_core::task::task_code;
 
-/// A priority and a size as a list shows them: the priority only when it is not normal, then the
-/// size as a badge.
 pub fn marks(
     priority: x100_core::capacity::Priority,
     size: Option<x100_core::size::Size>,
@@ -199,19 +157,14 @@ pub fn marks(
 }
 
 impl Row {
-    /// The task's number as the builder sees it: `T-007`.
     pub fn code(&self) -> String {
         task_code(self.number)
     }
 
-    /// The marks after its status in a list: its priority when it is urgent or later, and its
-    /// size as a badge, such as `urgent, S3`. Empty for a normal task nobody sized.
     pub fn marks(&self) -> String {
         marks(self.priority, self.size)
     }
 
-    /// What its line says of what waits for the builder: on it, or hidden under it when it is
-    /// collapsed.
     pub fn needs_words(&self) -> Option<String> {
         match (self.needs_you, self.collapsed, self.needs_you_below) {
             (0, true, n) if n > 0 => Some(format!("{n} below need you")),
@@ -221,9 +174,6 @@ impl Row {
     }
 }
 
-/// What the builder chose to see: the tasks the filter passes, with the tasks they are under for
-/// context, and the branches it collapsed. Held by the interface, per project, for as long as it
-/// runs; the log holds none of it. It opens on the work not yet finished.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folding {
     pub filter: TaskFilter,
@@ -240,7 +190,6 @@ impl Default for Folding {
 }
 
 impl Folding {
-    /// Every task, finished or not, under no other condition.
     pub fn everything() -> Folding {
         Folding {
             filter: TaskFilter::default(),
@@ -248,19 +197,16 @@ impl Folding {
         }
     }
 
-    /// Collapses an open branch, or opens a collapsed one.
     pub fn toggle(&mut self, task: TaskId) {
         if !self.collapsed.remove(&task) {
             self.collapsed.insert(task);
         }
     }
 
-    /// Finished work is shown: the filter's statuses take Done, or it names none.
     pub fn showing_finished(&self) -> bool {
         self.filter.status.is_empty() || self.filter.status.contains(&TaskStatus::Done)
     }
 
-    /// Shows every status, or only the work not yet finished.
     pub fn toggle_finished(&mut self) {
         self.filter.status = if self.showing_finished() {
             OPEN.to_vec()
@@ -270,21 +216,14 @@ impl Folding {
     }
 }
 
-/// The roadmap as drawn: the rows in tree order, and how much finished work there is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Roadmap {
     pub rows: Vec<Row>,
-    /// Tasks whose whole branch is finished, shown or not.
     pub finished: usize,
-    /// They are shown, in place in the tree.
     pub showing_finished: bool,
 }
 
 impl Roadmap {
-    /// The tasks `folding`'s filter passes, each with the tasks it is under, so a finished task
-    /// with a follow-up open under it stays in sight as context. A collapsed branch keeps its row
-    /// and leaves out what is under it. A filter naming a task or an agent the project lacks
-    /// passes nothing.
     pub fn read(p: &ProjectState, folding: &Folding) -> Roadmap {
         let numbers = task_numbers(p);
         let mut keep: HashMap<TaskId, bool> = HashMap::new();
@@ -325,7 +264,6 @@ impl Roadmap {
         walk.out
     }
 
-    /// The words on the control that shows or hides finished work: `None` when there is none.
     pub fn finished_words(&self) -> Option<String> {
         match self.finished {
             0 => None,
@@ -340,19 +278,14 @@ struct Walk<'a> {
     folding: &'a Folding,
     numbers: HashMap<TaskId, usize>,
     needs: HashMap<TaskId, usize>,
-    /// The tasks shown, each `true` when the filter passes it and `false` when it is shown only
-    /// for what is under it.
     keep: HashMap<TaskId, bool>,
     out: Roadmap,
 }
 
 impl Walk<'_> {
-    /// Adds `t` and what is under it, drawn where `drawn`, and returns what waits for the
-    /// builder in its branch.
     fn visit(&mut self, t: &TaskRecord, depth: usize, drawn: bool) -> usize {
         let p = self.p;
         let id = t.task.id;
-        // A planned task closed holds no work to show; one cancelled at review shows as Cancelled.
         if matches!(t.state, TaskState::Cancelled(_, None)) {
             return 0;
         }
@@ -402,7 +335,6 @@ impl Walk<'_> {
         if let Some(a) = t.state.assignment() {
             push_worker(a.assignee, p.task_is_live(id));
         }
-        // Also surface active workers running subtasks under this task.
         let mut stack: Vec<TaskId> = p.subtasks(id).map(|s| s.task.id).collect();
         while let Some(sub_id) = stack.pop() {
             if let Some(sub) = p.task(sub_id) {
@@ -463,9 +395,6 @@ impl Walk<'_> {
     }
 }
 
-/// The task a waiting item is about, where it is about one: a held merge's task, a task the
-/// daemon gave up or the builder stopped, or the task the agent it concerns is on. A budget, a
-/// pause and a blocked harness are about no one task.
 pub(crate) fn waits_on(p: &ProjectState, w: &Waiting) -> Option<TaskId> {
     let on = |a: AgentId| p.current_task(a).map(|t| t.task.id);
     match &w.kind {
@@ -490,15 +419,10 @@ pub(crate) fn waits_on(p: &ProjectState, w: &Waiting) -> Option<TaskId> {
     }
 }
 
-/// Who said or did something in a thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Who {
     Builder,
-    Agent {
-        id: AgentId,
-        role: String,
-    },
-    /// x100 itself: a check it ran.
+    Agent { id: AgentId, role: String },
     Daemon,
 }
 
@@ -512,7 +436,6 @@ impl Who {
     }
 }
 
-/// A file attached to an evidence item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachedFile {
     pub id: FileId,
@@ -520,7 +443,6 @@ pub struct AttachedFile {
     pub media_type: String,
 }
 
-/// A first-class evidence item attached to a comment or posted on a task thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachedEvidence {
     pub id: EvidenceId,
@@ -531,21 +453,18 @@ pub struct AttachedEvidence {
     pub file: Option<AttachedFile>,
 }
 
-/// What one entry of a thread is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum What {
-    /// The task as it was opened: what it asks.
-    Asked { title: String, body: String },
+    Asked {
+        title: String,
+        body: String,
+    },
     Comment {
         body: String,
-        /// The first line of the comment it answers.
         answers: Option<String>,
-        /// The line of the task's merge it is on, in words: "src/site.html, line 12".
         line: Option<String>,
-        /// Evidence items created and linked directly to this comment.
         evidence: Vec<AttachedEvidence>,
     },
-    /// A recording of the work, with the comments on its file.
     Recording {
         file: FileId,
         name: String,
@@ -558,70 +477,55 @@ pub enum What {
         summary: String,
         recordings: usize,
     },
-    /// The task's approved merge, made again on a target that moved since the review: "made
-    /// again on main, which had moved 1 commit since the review: it carries the change approved,
-    /// so the approval holds".
-    Remade { words: String },
-    /// The task's size was set or changed: "size set to 3 (Medium): a review round is likely".
-    Size { words: String },
-    /// A run of the project's check command on the task's merge.
+    Remade {
+        words: String,
+    },
+    Size {
+        words: String,
+    },
     Check {
         passed: bool,
-        /// The command and what came of it: "`cargo test` passed in 14m 2s".
         words: String,
-        /// The end of what it printed.
         output: String,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
-    /// When it happened, in words.
     pub at: String,
     pub who: Who,
     pub what: What,
 }
 
-/// One link from a task to a spec (whole spec, section, or line item).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpecLink {
     pub spec: SpecKind,
     pub section: Option<String>,
     pub item: Option<String>,
     pub label: String,
-    /// True when the spec is written and no longer holds the named section or line item.
     pub missing: bool,
 }
 
-/// A task linked to one or more sections or line items of a spec.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpecTaskLink {
     pub id: TaskId,
     pub code: String,
     pub title: String,
     pub status: Status,
-    /// The sections or line items in that spec this task links to.
     pub targets: Vec<String>,
 }
 
-/// One numbered, lettered or bulleted point in a spec, with its comment count and linked tasks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpecItemRow {
     pub target: Target,
     pub section: Option<String>,
     pub marker: Option<String>,
     pub code: Option<String>,
-    /// The item's text as the Markdown says it: how a document's line is matched to this row.
     pub text: String,
-    /// The first-class title the row shows: a curated one as written, a generated one from the
-    /// item's words, never its code.
     pub title: String,
     pub comments: usize,
-    /// True when the latest comment on this item came from an agent (not the builder), so it
-    /// starts unread until the builder opens the item.
     pub latest_comment_from_agent: bool,
     pub linked_tasks: Vec<String>,
-    /// True when the item was removed from the latest spec revision but still has comments.
     pub removed: bool,
 }
 
@@ -634,8 +538,6 @@ impl SpecItemRow {
     }
 }
 
-/// Every commentable item in `kind`, plus the first-class items the document no longer says, which
-/// the record keeps: a curated item, or one with a comment thread or a task linked to it.
 pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
     let Some(rec) = p.spec(kind) else {
         return Vec::new();
@@ -701,8 +603,6 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
             removed: false,
         });
     }
-    // An item the document no longer says still has its thread, and is shown as removed. A coded
-    // one is named by its code, the way the document named it; one without a code by its id.
     for r in p.spec_entities() {
         if r.spec.doc != SpecDocId::legacy(kind) || seen.contains(&r.spec.id) {
             continue;
@@ -735,7 +635,6 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
     rows
 }
 
-/// Every task linked to `kind`, in the order tasks were opened.
 pub fn tasks_for_spec(p: &ProjectState, kind: SpecKind) -> Vec<SpecTaskLink> {
     let order = opened_order(p);
     order
@@ -767,31 +666,20 @@ pub fn tasks_for_spec(p: &ProjectState, kind: SpecKind) -> Vec<SpecTaskLink> {
         .collect()
 }
 
-/// A task's or a file's thread, as the panel or page that opens it shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Thread {
     pub on: Target,
     pub title: String,
-    /// What it is and how it stands: "Story · T-004 · In progress · serves BRD: Waitlist".
     pub about: String,
-    /// Every spec section or line item this task links to.
     pub spec_links: Vec<SpecLink>,
-    /// Active (not finished) tasks linked to this spec or spec item.
     pub active_tasks: Vec<SpecTaskLink>,
-    /// Who a comment left here reaches.
     pub reaches: String,
-    /// The task is finished: a comment reopens nothing.
     pub finished: bool,
-    /// Oldest first. A task's opens with its ask.
     pub entries: Vec<Entry>,
-    /// The task's merge, while it waits for the builder or its check: "Waits for your review to
-    /// merge into main", "Its check holds the merge into main, since 14:02". The thread offers
-    /// Review beside it.
     pub merge: Option<String>,
 }
 
 impl Thread {
-    /// `None` when the project holds no such task, file or spec item.
     pub fn read(p: &ProjectState, on: Target) -> Option<Thread> {
         let said = p.thread(on.clone())?;
         let reaches = p
@@ -1054,7 +942,6 @@ impl Thread {
         })
     }
 
-    /// What the comment box says of where a comment goes.
     pub fn reaches_words(&self) -> String {
         if self.finished {
             format!(
@@ -1068,7 +955,6 @@ impl Thread {
     }
 }
 
-/// An evidence item's kind as the clients name it, and what it shows, where it says.
 pub fn evidence_kind(kind: &EvidenceKind) -> (String, Option<String>) {
     match kind {
         EvidenceKind::BrowserRecording { of, steps } => {
@@ -1127,7 +1013,6 @@ fn attached_evidence(p: &ProjectState, id: EvidenceId) -> Option<AttachedEvidenc
     })
 }
 
-/// Where a recording was played from and what was done on it, in words.
 pub fn recorded(e: &x100_core::evidence::Evidence) -> String {
     let steps: Vec<String> = e.steps.iter().map(Step::describe).collect();
     if steps.is_empty() {

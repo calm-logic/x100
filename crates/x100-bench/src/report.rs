@@ -1,6 +1,3 @@
-//! The report of a task's runs: one HTML file a person opens in any browser, the curves drawn in
-//! it as SVG, with nothing fetched from anywhere.
-
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -10,7 +7,6 @@ use crate::curve::{Spread, spread, steps};
 use crate::record::{RoundEnding, RunResult, dollars};
 use crate::task::Task;
 
-/// Every finished run under `out`, in the order of their directories' names.
 pub fn results(out: &Path) -> Result<Vec<RunResult>, String> {
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(out)
         .map_err(|e| format!("{} cannot be read: {e}", out.display()))?
@@ -21,7 +17,6 @@ pub fn results(out: &Path) -> Result<Vec<RunResult>, String> {
     dirs.iter().map(|d| RunResult::read(d)).collect()
 }
 
-/// Writes `out/report.html` from the runs in `out`, and gives its path.
 pub fn write(task: &Task, out: &Path) -> Result<PathBuf, String> {
     let runs = results(out)?;
     if runs.is_empty() {
@@ -33,8 +28,6 @@ pub fn write(task: &Task, out: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// The colours of the arms: the first three slots of the dataviz skill's validated categorical
-/// palette, light and dark, each arm also drawn with a dash of its own so colour is never alone.
 const COLOURS: [(&str, &str, &str); 3] = [
     ("#2a78d6", "#3987e5", ""),
     ("#eb6834", "#d95926", "6 4"),
@@ -381,7 +374,6 @@ fn section_curves(
             ends.push((y(last), label, slot(*arm)));
         }
     }
-    // The direct labels at the right edge, nudged apart where curves end together.
     ends.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut at = f64::MIN;
     for (ly, label, _) in ends {
@@ -398,7 +390,6 @@ fn section_curves(
     h.push_str("</svg></div>\n");
 }
 
-/// How many of a run's rounds ended by their budget, of how many ended.
 fn by_budget(r: &RunResult) -> String {
     let ended: Vec<_> = r
         .rounds

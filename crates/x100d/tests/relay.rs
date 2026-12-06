@@ -1,6 +1,3 @@
-//! `x100d relay`, which a Windows client runs through `wsl.exe` to reach the daemon inside WSL.
-//! Here it is the client's subprocess directly: `wsl.exe` adds only the hop into WSL.
-
 mod common;
 
 use std::ffi::OsString;
@@ -16,8 +13,6 @@ use x100_proto::{
     BUILD, ErrorCode, Hello, Id, Message, PROTOCOL_VERSION, Request, Response, SendChat,
 };
 
-/// The relay as the client starts it, with the test's environment given through `env`, which the
-/// daemon it starts inherits.
 fn relay(env: &Env) -> Launch {
     let mut args: Vec<OsString> = vec![format!("{}=1", x100d::NO_KEYCHAIN_ENV).into()];
     args.extend(no_integrations().map(|(k, v)| format!("{k}={v}").into()));
@@ -71,7 +66,6 @@ async fn a_client_reaches_the_daemon_through_the_relay_which_starts_it() {
     let project = create_project(&client, &env, "relayed").await;
     answered(&client, project, "hello").await;
 
-    // A lost connection starts a new relay, and the client resumes where it was.
     let mut changes = client.changes();
     client.reconnect();
     let back = async {
@@ -86,7 +80,6 @@ async fn a_client_reaches_the_daemon_through_the_relay_which_starts_it() {
         .expect("the client connects again");
     answered(&client, project, "again").await;
 
-    // The daemon outlives the relay and the client.
     drop(client);
     let direct = env.client().await;
     assert!(direct.state().projects.contains_key(&project));
@@ -106,7 +99,6 @@ async fn a_client_reaches_the_daemon_through_the_relay_which_starts_it() {
 async fn the_relay_carries_lines_both_ways_and_ends_when_its_input_does() {
     let env = Env::new();
     let mut daemon = env.spawn();
-    // Waits for the daemon to be up.
     drop(env.client().await);
     let mut relay = Command::new(env!("CARGO_BIN_EXE_x100d"))
         .arg("relay")
@@ -153,8 +145,6 @@ async fn the_relay_carries_lines_both_ways_and_ends_when_its_input_does() {
     daemon.terminate();
 }
 
-/// The relay carries a refusal of another build like any other line, and ends with the
-/// connection the daemon closes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_of_another_build_is_refused_through_the_relay() {
     let env = Env::new();
@@ -168,7 +158,6 @@ async fn a_client_of_another_build_is_refused_through_the_relay() {
         .spawn()
         .expect("the relay starts");
     let mut input = relay.stdin.take().unwrap();
-    // The hello of the build the owner's daemon ran on 2026-11-14.
     writeln!(
         input,
         r#"{{"jsonrpc":"2.0","id":7,"method":"hello","params":{{"client":"x100-app","protocol":1}}}}"#

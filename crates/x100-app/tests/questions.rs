@@ -1,4 +1,3 @@
-//! Decision cards above the composer, driven through the same window events as a builder.
 mod common;
 use common::*;
 use x100_core::message::Route;

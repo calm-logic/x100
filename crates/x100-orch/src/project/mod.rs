@@ -1,31 +1,3 @@
-//! One project's turn loop: it watches the project's log and decides, for every agent, whether
-//! its waiting inbox items go to its warm driver or need a new one. It is the only place that
-//! decides, so a driver is never given two turns at once and an agent never has two drivers.
-//!
-//! Every turn is put to the router first, a further turn on a warm driver included, so a budget
-//! that is reached stops the next turn and a warm driver that no longer fits gives way. Between
-//! turns the router also says whether a warm driver is kept, compacted or ended. An agent no
-//! driver fits waits for one until something that could help happens: a setting, a range, a
-//! budget, a cool-off ending, a usage window resetting, room freeing on the machine. One that
-//! waits for free memory or disk is also tried again every little while, since room can free
-//! by itself.
-//!
-//! Agents queued for capacity are tried first when anything frees, in the order of their
-//! [`x100_router::Rank`]: work in flight, then the chief, the leads and the workers, then what is
-//! marked urgent, then the longest waiting first. Room is
-//! taken one start at a time, so a reset that frees a window starts queued work in that order up
-//! to the caps, not all at once.
-//!
-//! It also takes what the job clock fires, ends a warm driver when its warm period is over, and
-//! holds an agent whose drivers fail three times in a row, trying it again after a backoff or
-//! when something new reaches it. A driver failing never gives the agent's task up.
-//!
-//! When a driver ends while its agent is mid-task, it is told how: failed, replaced by the
-//! builder, or handed off. The agent's next driver is started as that handoff, with the old
-//! driver's id, the cause and what was in flight, and for a failure it avoids the harness and
-//! model that failed on the task. After a restart, the log says which agents were working when the
-//! daemon stopped, and each is taken over the same way.
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -73,54 +45,38 @@ pub(crate) enum Ctl {
         size: Size,
         ack: oneshot::Sender<bool>,
     },
-    /// Stop the agent's running turn now, keeping its driver. Acknowledged with whether a turn
-    /// was running to stop.
     Interrupt {
         agent: AgentId,
         task: Option<TaskId>,
         ack: oneshot::Sender<bool>,
     },
-    /// The builder stopped work: the drivers of these agents, or of every agent for `None`, end
-    /// now, a turn in progress with them. Acknowledged once every one has ended.
     Halt {
         agents: Option<Vec<AgentId>>,
         ack: oneshot::Sender<()>,
     },
-    /// A job the clock fired, whose `Fired` event is in the log. Acknowledged once the reaction is.
     Fired {
         job: Job<ProjectJob>,
         at: Timestamp,
         ack: oneshot::Sender<()>,
     },
-    /// The builder took a grant back, which is in the log. Acknowledged once no driver or
-    /// sandbox of the project shows it.
     TakeBack(oneshot::Sender<()>),
-    /// The builder runs the after-merge command now, on main as it is. Acknowledged with the
-    /// commit it runs for, or why it does not run.
     RunAfterMerge(oneshot::Sender<Result<x100_core::git::CommitId, String>>),
-    /// How many driver tasks have not been seen to end.
     Running(oneshot::Sender<usize>),
-    /// How many of its drivers run a turn or a compaction, or are ending.
     InFlight(oneshot::Sender<usize>),
     Shutdown(oneshot::Sender<()>),
 }
 
-/// What a driver's task tells the loop.
 pub(crate) enum Msg {
-    /// The turn it was given did not start, since a round of the objective stopped after it was
-    /// decided. The driver is warm and its items wait.
     TurnHeld {
         agent: AgentId,
         driver: DriverId,
         task: Option<TaskId>,
     },
-    /// The harness reported its provider session or thread id on start.
     Session {
         agent: AgentId,
         driver: DriverId,
         task: Option<TaskId>,
         session: String,
-        /// Where its harness keeps the session's files.
         dir: Option<std::path::PathBuf>,
     },
     TurnEnded {
@@ -129,7 +85,6 @@ pub(crate) enum Msg {
         task: Option<TaskId>,
         after: crate::turns::After,
     },
-    /// A compaction finished and the driver is warm again.
     Compacted {
         agent: AgentId,
         driver: DriverId,
@@ -143,11 +98,8 @@ pub(crate) enum Msg {
     },
 }
 
-/// A directory the cleanup left alone, and why: said once.
 type KeptDir = (AgentId, std::path::PathBuf, &'static str);
 
-/// Key for a live or resumable driver slot: `(agent, Some(task))` for a lead's or a worker's
-/// driver on a task, `(agent, None)` for the chief's and for one on no task.
 pub(super) type Slot = (AgentId, Option<TaskId>);
 
 struct Live {
@@ -155,39 +107,27 @@ struct Live {
     choice: x100_router::Choice,
     cmds: mpsc::UnboundedSender<Cmd>,
     state: LiveState,
-    /// Every task it has had a turn on.
     carried: BTreeSet<TaskId>,
-    /// A task it carried was accepted since it last compacted.
     accepted: bool,
-    /// It compacted since its last turn.
     compacted: bool,
-    /// Provider session or thread id reported on start, if the harness supports resume.
     session: Option<String>,
-    /// Where its harness keeps the session's files, as its start reported.
     session_dir: Option<std::path::PathBuf>,
-    /// When this driver last went warm, for LRU slot eviction.
     warm_since: Option<Timestamp>,
-    /// When this driver's prompt cache is expected to expire.
     warm_until: Option<Timestamp>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LiveState {
-    /// A turn or a compaction is running or about to start.
     Busy,
     Warm,
-    /// Stop was sent. The next driver needs the handoff the loop gets from Exited.
     Ending,
 }
 
-/// A stopped healthy driver's provider session that may be resumed before its prompt cache expires.
 struct Resumable {
     driver: DriverId,
     choice: x100_router::Choice,
     session: String,
-    /// Where its harness kept the session's files.
     dir: Option<std::path::PathBuf>,
-    /// The task of the slot the session ran in.
     task: Option<TaskId>,
     expires_at: Timestamp,
     carried: BTreeSet<TaskId>,
@@ -204,16 +144,12 @@ impl Live {
         }
     }
 
-    /// As [`Live::warm`], judged for its agent's next task. A task ending is where a driver
-    /// compacts once its context reaches `compact_at_context`, as after an accepted task, unless
-    /// it has just compacted.
     fn moving_on(&self) -> Warm {
         let mut warm = self.warm();
         warm.accepted |= !self.compacted;
         warm
     }
 
-    /// Its session as a later driver resumes it, if it has one whose prompt cache is still warm.
     fn resumable(&self, task: Option<TaskId>, now: Timestamp) -> Option<Resumable> {
         let (session, expires_at) = (self.session.clone()?, self.warm_until?);
         (now < expires_at).then(|| Resumable {
@@ -240,72 +176,32 @@ struct Loop {
     shared: Arc<Shared>,
     ctx: Arc<ProjectCtx>,
     live: HashMap<Slot, Live>,
-    /// Every driver whose actor has not exited yet, with its slot: one ended or retired is out of
-    /// `live` at once, but still checkpoints its worktree on its way out.
     running: HashMap<DriverId, Slot>,
-    /// Provider sessions of healthy warm drivers that gave up their OS process (for example on
-    /// `SlotNeeded` or `SandboxChanged`), kept until their prompt cache expires.
     resumable: HashMap<Slot, Resumable>,
-    /// Agents no driver fits, until something that could help happens or something new reaches
-    /// them.
     no_driver: HashSet<AgentId>,
-    /// Agents whose last start the log refused, decided on a state that changed before it was
-    /// written. Tried again once one of their drivers ends, something new reaches them, or
-    /// something that could help happens, not at once, which would refuse it again.
     refused: HashSet<AgentId>,
-    /// An agent waits for free memory or disk, so the loop tries again after the daemon's
-    /// recheck interval.
     room_wait: bool,
-    /// Agents whose drivers failed three times running, until something new reaches them or their
-    /// retry job fires. It keeps a driver that fails at once from being started again without end.
     held: HashMap<AgentId, takeover::Hold>,
-    /// Where in the log each agent was last given something, and each driver failed: a driver's
-    /// end reaches the loop on its own channel, after events logged later than it, and what came
-    /// after the failure is still something new.
     delivered: HashMap<AgentId, u64>,
     failed_at: HashMap<DriverId, u64>,
-    /// Each agent's driver failures since its last completed turn.
     failing: HashMap<AgentId, takeover::Failing>,
-    /// The handoff each slot's next driver starts in, from the driver that ended mid-task.
     handoffs: HashMap<Slot, Handoff>,
-    /// The task each agent's drivers last failed on, or none for an agent with no task, and the
-    /// harnesses and models that failed.
     failed_on: HashMap<AgentId, (Option<TaskId>, BTreeSet<HarnessModel>)>,
-    /// The prompt a model last refused as too long, and the task it was on, until a turn of the
-    /// agent's completes: the next driver prefers a larger window, or is given less.
     too_long: HashMap<AgentId, (Option<TaskId>, driver::TooLong)>,
-    /// The last usage limit each agent's driver stopped on, on which task and pair, and the reset
-    /// it was held until, until a turn of the agent's completes.
     limited: HashMap<AgentId, (Option<TaskId>, HarnessModel, Option<Timestamp>)>,
-    /// A change to the project's settings or team since warm drivers were last put to the router.
-    /// A driver is put to it as its turn ends, in the same append, and otherwise only after such
-    /// a change, so what the orchestrator does stays tied to what the log shows.
     tidy: bool,
-    /// Tasks an agent accepted whose merge has not finished. The builder's tasks are accepted as
-    /// the CEO reports them, so the CEO's driver is not compacted for those.
     reviewed: HashSet<TaskId>,
     msgs: mpsc::UnboundedSender<Msg>,
-    /// Every driver's task, the ended ones until they are reaped. A task still runs its last
-    /// lines after its driver has ended, so shutdown waits on these, not on the drivers.
     drivers: JoinSet<()>,
-    /// Room freed on the machine, or a change in the daemon's log that could help.
     changes: watch::Receiver<u64>,
-    /// Rounds whose eval this loop has started, and the evals under way.
     scoring: HashSet<RoundNo>,
     scorers: JoinSet<()>,
-    /// The agents whose build output is being measured, and the measures under way.
     measuring: HashSet<AgentId>,
     measures: JoinSet<AgentId>,
-    /// The removal of idle agents' build output, while the disk is low. One at a time.
     cleaners: JoinSet<()>,
-    /// Keeps a turn from starting on an agent whose build output is being removed.
     gate: Arc<crate::buildout::Gate>,
-    /// Agents whose turn waits for a removal to end.
     waiting_for_removal: HashSet<AgentId>,
-    /// What the cleanup has said it left alone, so that it says it once.
     kept: Arc<std::sync::Mutex<HashSet<KeptDir>>>,
-    /// The after-merge run this loop carries, while it does. Dropped with the loop, which leaves
-    /// a run on the host running for the next daemon to follow.
     after_merges: JoinSet<()>,
 }
 
@@ -352,13 +248,6 @@ pub(crate) fn spawn(
     (ctl_tx, tokio::spawn(lp.run(events, ctl_rx, msgs_rx)))
 }
 
-/// An agent's waiting items by the slot whose driver takes them. The chief takes all of its items
-/// on one driver started for no task. A lead or a worker takes each task's items on a driver of its
-/// own, which works in that task's worktree, so each task's work stays on its own branch; an item
-/// about another task goes with the task of its own above it, or with one it handed on whole. Items
-/// on no task of its own, such as a message, go to a driver the agent has, or else with its current
-/// task's, so a word from its lead does not end the driver working on the task; only an agent with
-/// neither takes them on a driver for no task, in its own worktree.
 fn by_task(
     s: &x100_core::fold::ProjectState,
     a: &x100_core::fold::AgentRecord,
@@ -372,10 +261,6 @@ fn by_task(
         return grouped;
     }
     for id in items {
-        // An item about another task, such as a report on one it delegated or a comment in a
-        // thread it was named in, is for the task of its own that task is part of, if any. A
-        // task it handed on whole is still its own while its branch for it is active: the report
-        // on it merges there, and it comes back to report it.
         let own = |task: &TaskId| {
             s.ancestry(*task).into_iter().find(|t| {
                 a.open_tasks.contains(t)
@@ -402,10 +287,6 @@ fn by_task(
         grouped.entry(task).or_default().push(id);
     }
     if let Some(loose) = grouped.remove(&None) {
-        // A driver on a task it holds first, then any it has, such as one still warm on a task
-        // just done: an answer needs no worktree of its own. With no driver, the task it holds,
-        // then one whose items wait, then the last it handed on whole, whose wait may be what
-        // ended.
         let open = |t: &Option<TaskId>| t.is_none_or(|t| a.open_tasks.contains(&t));
         let handed = s
             .branches()
@@ -428,7 +309,6 @@ fn by_task(
     grouped
 }
 
-/// Whether `event` could let an agent waiting for a driver find one.
 fn could_help(event: &ProjectEvent) -> bool {
     match event {
         ProjectEvent::SettingChanged(_) => true,
@@ -443,7 +323,6 @@ fn could_help(event: &ProjectEvent) -> bool {
             event: TaskEvent::EffortChanged(_),
             ..
         } => true,
-        // A round that opens, is scored or goes lets turns start again.
         ProjectEvent::RoundOpened(_)
         | ProjectEvent::Round { .. }
         | ProjectEvent::ObjectiveSet { .. }
@@ -464,10 +343,7 @@ impl Loop {
             let mut events = settle::reconcile(s, clock);
             events.extend(crate::decide::unfinished(s, clock));
             events.extend(crate::reflect::schedule_job(s, clock));
-            // Promotions a daemon stopped before it appended them.
             events.extend(crate::tools::promoted(s, clock));
-            // The watchdog's tick as the log and the settings now have it: what it told before
-            // the restart is in the log, so it tells nobody again.
             events.extend(crate::watchdog::armed(s, clock, limits));
             events
         })
@@ -475,7 +351,6 @@ impl Loop {
         self.adopt().await;
         self.after_restart().await;
         self.sweep().await;
-        // A round that ended before a restart and was not scored is scored now.
         let ctx = Arc::clone(&self.ctx);
         let unscored = blocking(move || {
             ctx.store.log.with_state(|s| {
@@ -488,13 +363,10 @@ impl Loop {
         if let Some(round) = unscored {
             self.score(round);
         }
-        // Merges a stopped daemon left underway are carried on from where each stands.
         self.merges();
-        // A run a stopped daemon left under way is followed to its end, or one owed is started.
         self.carry_after_merge(false);
         self.after_merge().await;
         self.evaluate().await;
-        // The disk is looked at, and a start waiting for room tried again, on one beat.
         let mut cleanup = tokio::time::interval(
             self.shared
                 .room_recheck
@@ -509,8 +381,6 @@ impl Loop {
                         ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what, .. } } => {
                             self.no_driver.remove(agent);
                             self.refused.remove(agent);
-                            // Word that its own turn failed is not new: were it, each failure
-                            // would start the next driver.
                             if !what.is_failure_notice() {
                                 self.delivered.insert(*agent, event.seq.0);
                                 self.release(*agent).await;
@@ -549,8 +419,6 @@ impl Loop {
                         ProjectEvent::SettingChanged(SettingChange::ReflectEvery(_)) => {
                             self.commit(crate::reflect::schedule_job).await;
                         }
-                        // A merge that waited for the resume, or for a check that is no longer
-                        // asked for, goes on.
                         ProjectEvent::Resumed => self.merges(),
                         ProjectEvent::SettingChanged(SettingChange::Check(_)) => {
                             self.merges();
@@ -583,8 +451,6 @@ impl Loop {
                         self.failing.remove(&agent);
                         self.too_long.remove(&agent);
                         self.limited.remove(&agent);
-                        // What failed between tasks is not held against the next request's
-                        // driver once a turn has gone through: a task's failures stay with it.
                         if self.failed_on.get(&agent).is_some_and(|(on, _)| on.is_none()) {
                             self.failed_on.remove(&agent);
                         }
@@ -601,7 +467,6 @@ impl Loop {
                                 }
                                 self.resumable.remove(&slot);
                             }
-                            // Its last turn runs now, and it is busy until it exits.
                             crate::turns::After::HandOff(_) => {}
                         }
                     }
@@ -617,7 +482,6 @@ impl Loop {
                         self.idle(slot, driver, None);
                     }
                     Msg::Exited { agent, driver, task, exit } => {
-                        // One of its drivers ended, which may be what its refused start met.
                         if !matches!(exit, Exit::Refused) {
                             self.refused.remove(&agent);
                         }
@@ -627,7 +491,6 @@ impl Loop {
                             self.live.remove(&slot);
                         }
                         self.exited(agent, task, driver, exit).await;
-                        // A done task's worktree waits for its last driver to end.
                         if task.is_some() {
                             self.sweep().await;
                         }
@@ -640,7 +503,6 @@ impl Loop {
                         Ok(agent) => {
                             self.measuring.remove(&agent);
                         }
-                        // Not known which agent it was: measure them all again after the next turn.
                         Err(_) => self.measuring.clear(),
                     }
                 }
@@ -649,10 +511,6 @@ impl Loop {
                 _ = self.gate.released.notified(), if !self.waiting_for_removal.is_empty() => self.waiting_for_removal.clear(),
                 _ = cleanup.tick() => {
                     self.clean_builds();
-                    // Room frees by itself as other programs end, so a turn queued on it is
-                    // decided again on this beat, not on the next event. A sleep made afresh
-                    // each time round the loop never fired while anything else, this beat
-                    // included, woke the loop sooner.
                     if std::mem::take(&mut self.room_wait) {
                         self.no_driver.clear();
                     }
@@ -693,7 +551,6 @@ impl Loop {
         }
     }
 
-    /// Carries every merge that is underway on, each in a task of its own.
     fn merges(&self) {
         let underway = self.ctx.store.log.with_state(crate::merging::underway);
         for task in underway {
@@ -705,7 +562,6 @@ impl Loop {
         }
     }
 
-    /// Starts the eval of a round that ended, once.
     fn score(&mut self, round: RoundNo) {
         if self.scoring.insert(round) {
             self.scorers.spawn(crate::eval::score(
@@ -717,7 +573,6 @@ impl Loop {
     }
 
     fn idle(&mut self, slot: Slot, driver: DriverId, until: Option<Timestamp>) {
-        // A turn or compaction may have finished just before the driver handled Stop.
         if let Some(l) = self
             .live
             .get_mut(&slot)
@@ -728,15 +583,10 @@ impl Loop {
             if let Some(until) = until {
                 l.warm_until = Some(until);
             }
-            // A warm driver can be retired for an agent queued on the room it holds, so the
-            // queued agents are put to the router again now, not when its warm period ends: for
-            // the chief's warm driver, kept open while work is under way, that was never.
             self.no_driver.clear();
         }
     }
 
-    /// A task was accepted: the driver that carried it is compacted, or retired, before its next
-    /// turn.
     fn accepted(&mut self, task: TaskId) {
         for l in self.live.values_mut() {
             if l.carried.contains(&task) {
@@ -763,8 +613,6 @@ impl Loop {
         }
     }
 
-    /// Starts the after-merge run main is owed, if it is owed one now, or schedules the look for
-    /// when it will be.
     async fn after_merge(&mut self) {
         let ctx = Arc::clone(&self.ctx);
         let started = blocking(move || {
@@ -787,7 +635,6 @@ impl Loop {
         }
     }
 
-    /// The builder's run, now, on main as it is.
     async fn run_after_merge(&mut self) -> Result<x100_core::git::CommitId, String> {
         let ctx = Arc::clone(&self.ctx);
         let head = blocking(move || {
@@ -806,8 +653,6 @@ impl Loop {
         Ok(head)
     }
 
-    /// Carries the run the log has under way: one just started when `fresh`, else one a daemon
-    /// before this one left.
     fn carry_after_merge(&mut self, fresh: bool) {
         if let Some(run) = self.ctx.store.log.with_state(crate::after_merge::Run::of) {
             self.after_merges.spawn(crate::after_merge::carry(
@@ -850,8 +695,6 @@ impl Loop {
                 }
             }
             ProjectJob::Routine(ProjectRoutine::AfterMerge) => self.after_merge().await,
-            // A held agent's backoff passed: it is tried again. A retry an earlier hold left
-            // scheduled lets nothing go.
             ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent })
                 if self.held.get(&agent).is_some_and(|h| h.job == job.id) =>
             {
@@ -876,8 +719,6 @@ impl Loop {
         });
     }
 
-    /// Ends the drivers of `agents`, or of every agent, without waiting here: the loop goes on
-    /// while they end, and the acknowledgement follows the last one.
     fn halt(&mut self, agents: Option<&[AgentId]>, ack: oneshot::Sender<()>) {
         let mut ending = Vec::new();
         for ((agent, _), live) in &mut self.live {
@@ -896,7 +737,6 @@ impl Loop {
         });
     }
 
-    /// Told to each of the agent's drivers with a turn running. No running turn answers no.
     fn interrupt(&self, agent: AgentId, task: Option<TaskId>, ack: oneshot::Sender<bool>) {
         let asked: Vec<_> = self
             .live
@@ -920,11 +760,9 @@ impl Loop {
         });
     }
 
-    /// Told to the driver's task, which owns its terminal. A driver that is not live answers no.
     fn resize(&self, driver: DriverId, size: Size, ack: oneshot::Sender<bool>) {
         match self.live.values().find(|l| l.driver == driver) {
             Some(live) => {
-                // If the task is gone, the ack is dropped with the command, which reads as no.
                 let _ = live.cmds.send(Cmd::Resize(size, ack));
             }
             None => {
@@ -933,12 +771,6 @@ impl Loop {
         }
     }
 
-    /// Ends `slot`'s warm driver and waits until its end is recorded and its process is gone.
-    /// When the driver is healthy and only stepped aside for a slot or sandbox change, or for
-    /// its agent's other task, remember its provider session so the next turn on its own task
-    /// before cache expiry can resume it, unless its context is past the daemon's share: a
-    /// resumed session would start a turn past it. A session carried to the agent's next task
-    /// is the caller's to place.
     async fn end(&mut self, slot: Slot, why: RetireReason, over: Option<OverShare>) {
         let Some(live) = self.live.remove(&slot) else {
             return;
@@ -970,15 +802,9 @@ impl Loop {
         if live.cmds.send(Cmd::End(why, over, ack)).is_ok() {
             let _ = done.await;
         }
-        // Release the slot synchronously so an immediate retry in `turn` sees the freed room.
         self.shared.fleet.release(live.driver);
     }
 
-    /// The oldest idle warm driver belonging to another slot, for LRU slot eviction when a
-    /// working agent hits a concurrency or memory cap. Prefers evicting non-chief drivers first
-    /// so the chief session keeps higher permanence while project work is active. A worker held
-    /// back by a login never retires a chief's or a lead's driver: the login would keep the slot
-    /// that frees for that manager, so the worker would still wait.
     fn lru_warm_victim(&self, exclude: &[Slot], login_blocked: bool) -> Option<Slot> {
         let (ceo, managers) = self.ctx.store.log.with_state(|s| {
             let managers: HashSet<AgentId> = s
@@ -1017,9 +843,6 @@ impl Loop {
         self.shared.sandboxes.current(slot.0, slot.1, &wanted).await
     }
 
-    /// After the builder took a grant back: every driver of the project ends, a turn under way
-    /// too, and every sandbox that still shows the path goes with what runs in it. A grant can
-    /// wait for an agent's next turn; taking one back cannot.
     async fn take_back(&mut self) {
         let mut stopping = Vec::new();
         let mut slots: Vec<Slot> = self.live.keys().copied().collect();
@@ -1049,7 +872,6 @@ impl Loop {
     }
 
     async fn shutdown(&mut self) {
-        // An eval cut off here is run again when the project is next attached.
         self.scorers.abort_all();
         while self.scorers.join_next().await.is_some() {}
         self.measures.abort_all();
@@ -1064,14 +886,9 @@ impl Loop {
         for rx in stopped {
             let _ = rx.await;
         }
-        // Drivers that crashed or were just stopped may still be finishing, their process still
-        // on record. Once every task has returned, nothing of this project's runs.
         while self.drivers.join_next().await.is_some() {}
     }
 
-    /// After a change to the project's settings or team: every warm driver is kept or ended, as
-    /// the router says, one after another. Not while a turn runs, when the orchestrator runs
-    /// serially.
     async fn tidy(&mut self) {
         if self.shared.serial && self.live.values().any(|l| l.state != LiveState::Warm) {
             return;
@@ -1097,12 +914,7 @@ impl Loop {
         }
     }
 
-    /// For every agent with items waiting: give them to its warm driver, or start one, as the
-    /// router decides. A lead's or a worker's items are taken by task, as [`by_task`] says, each on
-    /// a driver of its own in that task's worktree and sandbox, up to `max_concurrency` at once:
-    /// one that runs one at a time ends its idle driver on one task before it starts on the next.
     async fn evaluate(&mut self) {
-        // The daemon is moving onto a new build: what waits is decided by the next daemon.
         if self
             .shared
             .turns_held
@@ -1111,8 +923,6 @@ impl Loop {
             return;
         }
         let serial = self.shared.serial;
-        // One time for every agent of this pass, so the order of the ranking is the order they
-        // start in even when the clock moves past a window's reset in the middle of it.
         let now = self.shared.clock.now();
         if serial && self.live.values().any(|l| l.state != LiveState::Warm) {
             return;
@@ -1137,12 +947,9 @@ impl Loop {
         let shared = Arc::clone(&self.shared);
         let (managers, mut waiting): (_, Vec<_>) = blocking(move || {
             ctx.store.log.with_state(|s| {
-                // Read with the pass, so a pause, a stop or a new lead reaches the slots each
-                // login keeps for managers before any project's worker is decided again.
                 let managers = shared
                     .daemon
                     .with_state(|d| x100_router::Managers::of(s, d));
-                // A paused project starts no turn, and work the builder stopped waits for it.
                 if s.is_paused() {
                     return (managers, Vec::new());
                 }
@@ -1190,13 +997,10 @@ impl Loop {
         })
         .await;
         self.shared.fleet.managers(self.ctx.id, managers);
-        // Across agents by rank and how long each waited; an agent's own tasks by priority, then
-        // oldest first, so one that runs a task at a time takes the most pressing next.
         waiting.sort_by_key(|(_, _, _, since, rank)| {
             (rank.is_none(), std::cmp::Reverse(*rank), *since)
         });
         for (slot, max_c, items, _, _) in waiting {
-            // Its build output is being removed: the turn starts when the removal is over.
             if self.gate.claimed(slot.0) {
                 self.waiting_for_removal.insert(slot.0);
                 continue;
@@ -1212,8 +1016,6 @@ impl Loop {
             if !self.live.contains_key(&slot) {
                 let active = self.live.keys().filter(|(a, _)| *a == slot.0).count();
                 if active >= max_c as usize {
-                    // The agent runs no more drivers at once: it moves on from the task its
-                    // longest idle driver sits warm on, if one does, and otherwise waits.
                     let idle_same = self
                         .live
                         .iter()
@@ -1234,9 +1036,6 @@ impl Loop {
         }
     }
 
-    /// Puts `slot`'s next turn to the router and acts on the answer. `true` if a turn or a
-    /// compaction began. `moving_from` is the agent's idle driver on another of its tasks, which
-    /// gives way for this one since the agent runs no more drivers at once.
     async fn turn(
         &mut self,
         slot: Slot,
@@ -1247,8 +1046,6 @@ impl Loop {
         let (agent, slot_task) = slot;
         let rated = crate::rate::before_turn(&self.shared, &self.ctx, agent).await;
         if rated {
-            // A pause or a stop that landed while the rating was asked holds the turn, as it
-            // would have before: it starts on the resume or the start again, rated already.
             let ctx = Arc::clone(&self.ctx);
             let held = blocking(move || {
                 ctx.store
@@ -1260,14 +1057,9 @@ impl Loop {
                 return false;
             }
         }
-        // A warm driver's sandbox shows what the project showed when it was made: after a grant,
-        // the turn is on a new driver in a new sandbox, which shows it.
         if self.live.contains_key(&slot) && !self.sandbox_current(slot).await {
             self.end(slot, RetireReason::SandboxChanged, None).await;
         }
-        // The router judges the driver the agent moves on from as it would the agent's own warm
-        // driver on this task: kept, its conversation goes on in this task's driver; compacted
-        // first; or ended for its own reason, and the task starts clean.
         let moving_from = match moving_from {
             Some(from) => self.moving_on(from, slot_task).await,
             None => None,
@@ -1321,7 +1113,6 @@ impl Loop {
             let mine = [Some(slot), moving_from];
             let mine: Vec<Slot> = mine.into_iter().flatten().collect();
             if slot_blocked && let Some(victim) = self.lru_warm_victim(&mine, login_blocked) {
-                // The wording tells another agent's need from the agent's own.
                 let why = if victim.0 == agent {
                     RetireReason::NextTask(NextTask::Kept)
                 } else {
@@ -1334,7 +1125,6 @@ impl Loop {
         };
         let task = slot_task.or(task);
         match planned {
-            // The turn is decided again once the driver has compacted.
             Ok(Planned::Reuse {
                 compact: Some(compact),
             }) => {
@@ -1352,7 +1142,6 @@ impl Loop {
                 }
                 true
             }
-            // The wait for a driver, if the agent had one, ends when the turn is written.
             Ok(Planned::Reuse { compact: None }) => {
                 if !self.begin_turn(agent) {
                     return false;
@@ -1379,9 +1168,6 @@ impl Loop {
                     return false;
                 }
                 if let Some(from) = moving_from {
-                    // Not kept for this task: it ends for the router's reason. One about this
-                    // task alone, such as its model or effort, leaves its conversation
-                    // resumable on its own task, as a slot given up for another agent does.
                     let (why, over) = ending
                         .filter(|e| self.live.get(&from).is_some_and(|l| l.driver == e.driver))
                         .map_or((RetireReason::NextTask(NextTask::Kept), None), |e| {
@@ -1395,9 +1181,6 @@ impl Loop {
                     self.end(from, why, over).await;
                     self.resumable.extend(session.map(|r| (from, r)));
                 } else if let Some(e) = ending {
-                    // A driver past the daemon's share whose agent is mid-task gives its work to
-                    // the new one as a planned handoff with no last turn, which would run past
-                    // the share: the new driver starts from the progress note and the transcript.
                     if e.over.is_some() && task.is_some() {
                         self.handoffs.insert(
                             slot,
@@ -1410,7 +1193,6 @@ impl Loop {
                     }
                     self.end(slot, e.why, e.over).await;
                 }
-                // The wait for a driver, if the agent had one, ends when the driver is written.
                 self.start(slot, driver, choice, items, task);
                 true
             }
@@ -1437,9 +1219,6 @@ impl Loop {
         }
     }
 
-    /// Whether the conversation of `from`'s warm driver can go on in its agent's driver on
-    /// `task`. When it cannot, since the task was delegated to start fresh or there is no session
-    /// to resume, the driver ends now, saying so, and the task starts clean.
     async fn moving_on(&mut self, from: Slot, task: Option<TaskId>) -> Option<Slot> {
         let live = self.live.get(&from)?;
         let fresh = task.is_some_and(|t| {
@@ -1464,10 +1243,6 @@ impl Loop {
         None
     }
 
-    /// The router keeps `from`'s warm driver for the agent's task of `to`. A driver works in its
-    /// task's worktree and sandbox, which are fixed when it starts, so it cannot move there: a new
-    /// driver on `to` resumes its provider session, on the same harness, model, effort and
-    /// machine, in the room it held, carrying every task it carried.
     async fn carry(
         &mut self,
         from: Slot,
@@ -1481,7 +1256,6 @@ impl Loop {
         let (old, choice) = (live.driver, live.choice.clone());
         let session = live.resumable(from.1, self.ctx.clock.now());
         let driver = new_id(&*self.shared.clock, DriverId::new);
-        // Its room passes to the new driver first, so no other start takes it as it ends.
         if session.is_none() || !self.shared.fleet.hand_over(old, driver) {
             self.end(from, RetireReason::NextTask(NextTask::NoSession), None)
                 .await;
@@ -1515,8 +1289,6 @@ impl Loop {
             d.harness(choice.harness)
                 .is_some_and(|h| h.support.session_resume)
         });
-        // Resume requires the same harness, model, and machine (where the session files live and
-        // the prompt cache applies); effort may change per turn on both Claude Code and Codex.
         let resumed = if handoff.is_none() && can_resume {
             self.resumable.remove(&slot).filter(|r| {
                 r.choice.harness == choice.harness
@@ -1595,9 +1367,6 @@ mod tests {
 
     use super::*;
 
-    /// A worker that handed two tasks on whole holds neither, but has a driver warm on each. The
-    /// report on each goes to its slot for that task, where the report merges and from where it
-    /// reports the task once it is back, never to its driver on the other.
     #[test]
     fn a_report_on_a_task_handed_on_whole_goes_to_that_tasks_slot() {
         let f = fernleaf();

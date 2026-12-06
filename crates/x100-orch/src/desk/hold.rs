@@ -1,28 +1,3 @@
-//! A `wait` held open inside the turn, and steering on any other call's answer.
-//!
-//! For a harness that keeps one of the daemon's tool calls open ([`Support::holds_calls`]), the
-//! desk does not answer a `wait` as soon as it is recorded. It holds the call until something
-//! reaches the agent's inbox, and answers with it, in the words a turn's input uses, so the agent
-//! deals with it in the same turn. What it answers with is given to the turn
-//! ([`DriverEvent::ItemsGiven`]), so the inbox hands it out once, and a turn that does not end
-//! gives it back. After [`HOLD`] it answers that nothing came yet, and the agent calls `wait`
-//! again, which resumes the wait it has. A session that has waited for
-//! [`IDLE_LIMIT`] with nothing is told to end its turn, as every `wait` did before. So is one whose
-//! context is past the daemon's `retire_at_context` share, with nothing given to it: a turn held
-//! open can grow for half an hour, and before the next turn x100 brings the driver back under the
-//! share, by compacting it or by giving the agent a new driver.
-//!
-//! No lock is held while the call is open: the desk follows the log, as a client does, and takes
-//! the writer lock only to give what arrived. A driver that is ending is not held up: a closed
-//! pass ends the hold, so [`super::Desk::close`] waits a second at most. Nor is a daemon that drains
-//! to start again on a new build: a held `wait` ends its turn within a second, and none is held
-//! while it drains.
-//!
-//! Any other call's answer carries what the agent's supervisor or the builder said on its task
-//! since its turn began, as a steer to act on now, given to the turn the same way.
-//!
-//! [`Support::holds_calls`]: x100_core::harness::Support::holds_calls
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -41,58 +16,38 @@ use crate::store::blocking;
 use crate::tools::END_THE_TURN;
 use crate::{Shared, pack};
 
-/// How long one `wait` is held open: inside the 600 s x100's `MCP_TOOL_TIMEOUT` gives a Claude
-/// Code call (60 s without it), with Claude Code's move of a call to the background after two
-/// minutes turned off (`HELD` in `x100-drivers`), and inside Codex's own; inside the providers'
-/// five minute prompt cache, so a `wait` called again reads its context from the cache; and far
-/// inside the driver's stall limit while a tool runs.
 pub const HOLD: Duration = Duration::from_secs(240);
 
-/// How long a session waits with nothing before its turn ends. Then its driver goes warm and
-/// retires as after any turn, so a quiet agent costs a few cached calls, not a session for ever.
 pub(crate) const IDLE_LIMIT: Duration = Duration::from_secs(30 * 60);
 
-/// How often a held call looks at the project's clock and the desk, between events of the log.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
-/// What `wait` answers with, besides what the recorded wait said.
 pub(crate) const CARRY_ON: &str = "This is what reached your inbox while you waited. Your turn \
      goes on: deal with it now, then `report` or `wait` again.";
 
-/// What `wait` answers after [`HOLD`] with nothing.
 pub(crate) const NOTHING_YET: &str = "Nothing has reached your inbox yet. Call `wait` again to \
      keep waiting: it resumes the wait you have, in this turn.";
 
-/// What `wait` answers when the driver's context is past the daemon's share of its window.
 pub(crate) const OVER_SHARE: &str = "Your context is past the share of its window x100 keeps it \
      under. End the turn now, with at most one short sentence: your wait stays open, whatever \
      reaches your inbox brings your next turn, and before it x100 compacts your context or gives \
      your work to a new driver.";
 
-/// The line before a steer added to a call's answer.
 pub(crate) const STEER: &str = "STEER (act on this now):";
 
 enum Held {
-    /// The input text of what was given to the turn.
     Arrived(String),
     NothingYet,
-    /// The driver is ending, or what arrived needs a turn of its own.
     EndTurn,
-    /// The driver's context is past the daemon's share of its window.
     OverShare,
 }
 
-/// Whether a `wait`'s answer is final as it stands, so a harness that holds calls returns it at
-/// once: it says it is `over` and gives no `next`, as when what the call observes has happened
-/// already and the inbox holds nothing to wait for. An answer that gives a `next` waits for
-/// the inbox as before.
 pub(super) fn answers_now(reply: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(reply)
         .is_ok_and(|v| v.get("over").is_some() && v.get("next").is_none())
 }
 
 impl Desk {
-    /// Whether `driver`'s harness keeps a tool call open long enough to hold a `wait`.
     pub(super) fn holds(
         &self,
         shared: Option<&Arc<Shared>>,
@@ -102,8 +57,6 @@ impl Desk {
         let Some(shared) = shared else {
             return false;
         };
-        // One turn at a time, as on the fake clock: a held `wait` would keep every other agent's
-        // turn from starting, so `wait` ends the turn as it always did.
         if shared.serial || shared.draining.load(std::sync::atomic::Ordering::SeqCst) {
             return false;
         }
@@ -116,11 +69,8 @@ impl Desk {
             .is_some_and(|h| h.supports().holds_calls)
     }
 
-    /// Holds a recorded `wait` open, and answers it with what arrived, or that nothing did.
     pub(super) async fn hold(&self, ticket: &Ticket, reply: String) -> String {
         let (ctx, driver) = (Arc::clone(&ticket.ctx), ticket.driver);
-        // The turn it was called in, by number: a call left open after that turn stopped gives
-        // nothing to the next one.
         let Some((agent, task, turn)) = ctx.store.log.with_state(|s| {
             let agent = fence(s, driver).ok()?;
             let d = s.driver(driver)?;
@@ -128,8 +78,6 @@ impl Desk {
         }) else {
             return reply;
         };
-        // Followed from the last event, so an event after it is heard and none before is missed:
-        // what arrived meanwhile is still waiting in the inbox, which is read first.
         let Ok(mut follow) = ctx.store.log.follow_after(ctx.store.log.last()) else {
             return reply;
         };
@@ -139,7 +87,6 @@ impl Desk {
         let until = ctx.clock.now() + hold;
         let mut look = tokio::time::interval(LOOK_EVERY);
         let held = loop {
-            // Checked before anything is given, so a driver past the share takes nothing more.
             let past = share.is_some_and(|share| {
                 ctx.store.log.with_state(|s| {
                     s.driver(driver)
@@ -158,13 +105,11 @@ impl Desk {
                 Some(Err(())) => break Held::EndTurn,
                 None => {}
             }
-            // Ending, or its turn is over, stopped on request: nobody reads the answer now.
             let running = ctx.store.log.with_state(|s| {
                 s.driver(driver).is_some_and(|d| {
                     d.state == x100_core::driver::DriverState::Running && d.turns == turn
                 })
             });
-            // A daemon draining for a new build waits for this turn to end.
             let draining = self
                 .shared
                 .get()
@@ -206,12 +151,8 @@ impl Desk {
         serde_json::Value::Object(answer).to_string()
     }
 
-    /// Adds to a call's answer what the agent's supervisor or the builder said on its task since
-    /// its turn began, given to the turn as a steer.
     pub(super) async fn steer(&self, ticket: &Ticket, reply: String) -> String {
         let (ctx, driver) = (Arc::clone(&ticket.ctx), ticket.driver);
-        // The turn it was called in, by number: a call left open after that turn stopped gives
-        // nothing to the next one.
         let Some((agent, task, turn)) = ctx.store.log.with_state(|s| {
             let agent = fence(s, driver).ok()?;
             let d = s.driver(driver)?;
@@ -228,7 +169,6 @@ impl Desk {
         }
     }
 
-    /// Whether `driver`'s pass is closed or gone: it is ending.
     fn closed(&self, driver: DriverId) -> bool {
         self.passes
             .lock()
@@ -237,7 +177,6 @@ impl Desk {
             .is_none_or(|p| p.closed)
     }
 
-    /// Counts `more` as waited with nothing, or starts again for `None`, and says the total.
     fn waited(&self, driver: DriverId, more: Option<Duration>) -> Duration {
         let mut passes = self.passes.lock().expect("desk lock");
         let Some(pass) = passes.get_mut(&driver) else {
@@ -250,10 +189,6 @@ impl Desk {
         pass.idle
     }
 
-    /// Gives the running turn what waits in the agent's inbox, or only the steers among it, and
-    /// says it in the words of a turn's input. `None` when there is nothing to give, or the turn
-    /// is not running; `Err` when what waits needs a turn of its own, because the branch could
-    /// not be made ready for it here.
     async fn take(
         &self,
         ctx: &Arc<ProjectCtx>,
@@ -274,7 +209,6 @@ impl Desk {
             if which == Take::Everything && !a.inbox.has_waking_item() {
                 return Vec::new();
             }
-            // A comment that stopped the turn is for the next one, never this one.
             a.inbox
                 .waiting()
                 .filter(|i| !stops(s, a.items.get(i)))
@@ -295,7 +229,6 @@ impl Desk {
         let give_ctx = Arc::clone(ctx);
         let given = blocking(move || {
             give_ctx.commit(|s, _| {
-                // Read again under the lock: another call of the same turn may have taken them.
                 let still: Vec<InboxItemId> =
                     pick(s).into_iter().filter(|i| items.contains(i)).collect();
                 if still.is_empty() {
@@ -341,7 +274,6 @@ enum Take {
     Steers,
 }
 
-/// A comment with `stop`, which stopped the turn it arrived in.
 fn stops(s: &ProjectState, item: Option<&InboxItem>) -> bool {
     let Some(InboxItem::Comment { on, comment }) = item else {
         return false;
@@ -353,9 +285,6 @@ fn stops(s: &ProjectState, item: Option<&InboxItem>) -> bool {
     })
 }
 
-/// What the agent is steered with while it works: a comment on one of its tasks by its supervisor
-/// or the builder, a direct steer from the builder, or a direct message from an agent above it in
-/// its own branch.
 fn is_steer(s: &ProjectState, agent: AgentId, item: Option<&InboxItem>) -> bool {
     if let Some(InboxItem::Message { message }) = item {
         return s.message(*message).is_some_and(|m| match m.message.route {

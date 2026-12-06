@@ -1,5 +1,3 @@
-//! Manual reflection runs beside project work.
-
 mod common;
 
 use common::*;
@@ -60,15 +58,12 @@ struct Open {
 }
 
 impl Open {
-    /// A project on a folder of its own whose CEO was sent `first`, once the project is quiet, and
-    /// the window open on it.
     fn start(first: &str, done: impl Fn(&ProjectState) -> bool) -> Open {
         let mut run = Run::scripted(SCRIPT);
         let client = run.client();
         let dir = run.daemon.dir.path().join("reflection");
         std::fs::create_dir_all(&dir).expect("the project's folder");
         let project = run.rt.block_on(async {
-            // A turn that makes no progress gives its task up at once, as in the daemon's test.
             client
                 .request(SetDaemonSetting {
                     setting: DaemonSetting::TurnsWithoutProgress(1),
@@ -132,7 +127,6 @@ impl Open {
         })
     }
 
-    /// Opens Settings and returns its Reflection part.
     fn reflection_part(&mut self) -> Entity<ReflectionPart> {
         click(&mut self.vcx, "tab-Settings");
         let main = self.main();
@@ -143,7 +137,6 @@ impl Open {
         self.vcx.read(|cx| settings.read(cx).reflection().clone())
     }
 
-    /// Clicks Reflect now and waits for what came back.
     fn reflect_now(&mut self, part: &Entity<ReflectionPart>) -> Reflected {
         click(&mut self.vcx, "reflect-now");
         let mut said = None;
@@ -155,7 +148,6 @@ impl Open {
     }
 }
 
-/// Waits until the CEO has nothing waiting and no turn is running.
 fn idle(run: &Run, client: &Client, project: ProjectId, ceo: AgentId) {
     run.rt
         .block_on(client.wait_for(WAIT, |s| {
@@ -177,10 +169,6 @@ fn reflect_now_runs_beside_the_builders_task() {
     let part = o.reflection_part();
     let before = o.state().tasks().count();
 
-    // The chief is on the builder's task, and a reflection opens beside it, the builder's task
-    // still the chief's. That a second waits for the first is the orchestrator's test
-    // `a_reflection_starts_only_with_a_signal_since_the_last_and_one_at_a_time`, since this
-    // script's chief reports a reflection at once.
     let Reflected::Opened(first) = o.reflect_now(&part) else {
         panic!("Reflect now was refused beside the builder's task");
     };
@@ -192,7 +180,6 @@ fn reflect_now_runs_beside_the_builders_task() {
             .any(|t| t.task.title == "HOLD" && matches!(t.state, TaskState::InProgress(..))),
         "the builder's task is still the chief's"
     );
-    // Once the reflection has run its turn, the builder's task is still the chief's.
     o.run
         .rt
         .block_on(o.client.wait_for(WAIT, |st| {

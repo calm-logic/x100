@@ -1,9 +1,3 @@
-//! The daemon's own settings, the ones that hold for every project, as both interfaces show and
-//! change them: what each is called and does, how its value reads, how a value the builder typed
-//! becomes the change `daemon.set_setting` takes, and the change that puts it back to its
-//! default. Only what the daemon takes through `daemon.set_setting` is here: connecting a decision
-//! model, Homebox or GitHub needs a key or a sign-in and has a part of its own.
-
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -14,7 +8,6 @@ use x100_core::settings::{DaemonSetting, DaemonSettings};
 
 use crate::words;
 
-/// The headings the settings are shown under, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Group {
     Agents,
@@ -53,7 +46,6 @@ impl Group {
     }
 }
 
-/// How a setting's value is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Share,
@@ -66,7 +58,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// What to type, for a field's placeholder and a prompt.
     pub fn hint(self) -> &'static str {
         match self {
             Kind::Share => "a share from 0 to 100, such as 70",
@@ -80,7 +71,6 @@ impl Kind {
     }
 }
 
-/// One of the daemon's settings that `daemon.set_setting` takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Field {
     RetireAtContext,
@@ -117,14 +107,11 @@ pub enum Field {
     DesktopNotifications,
 }
 
-/// What the daemon's own default for the projects root is, which the client cannot see.
 const DAEMON_ROOT: &str = "~/x100, or the folder the daemon was started with";
 
-/// What the build slots' folder is when none is set.
 const OWN_SLOTS: &str = "x100's own, in its data folder";
 
 impl Field {
-    /// Every one, in the order they are shown: group by group, as [`Group::ALL`] orders them.
     pub const ALL: [Field; 32] = [
         Field::RetireAtContext,
         Field::CompactAtContext,
@@ -269,7 +256,6 @@ impl Field {
         }
     }
 
-    /// What it does, in a sentence.
     pub fn about(self) -> &'static str {
         use Field as F;
         match self {
@@ -394,7 +380,6 @@ impl Field {
         }
     }
 
-    /// For a setting that is unsafe to turn on, what to ask before it is.
     pub fn ask_before_on(self) -> Option<&'static str> {
         (self == Field::RunWithoutSandbox).then_some(
             "Run every driver as you, with no sandbox? Anything an agent runs could then read \
@@ -402,7 +387,6 @@ impl Field {
         )
     }
 
-    /// Its value in `s`, as it reads.
     pub fn shown(self, s: &DaemonSettings) -> String {
         use Field as F;
         let share = |p: Percent| format!("{}%", p.value());
@@ -450,7 +434,6 @@ impl Field {
         }
     }
 
-    /// Its value in `s` as the builder would type it, to fill a field with.
     pub fn typed(self, s: &DaemonSettings) -> String {
         match self {
             Field::ProjectsRoot if s.projects_root.is_none() => String::new(),
@@ -460,7 +443,6 @@ impl Field {
         }
     }
 
-    /// Its name in the protocol and the daemon's state.
     pub fn name(self) -> &'static str {
         use Field as F;
         match self {
@@ -499,7 +481,6 @@ impl Field {
         }
     }
 
-    /// The change that turns a switch on or off; `None` for a setting that is not a switch.
     pub fn switched(self, on: bool) -> Option<DaemonSetting> {
         match self {
             Field::RunWithoutSandbox => Some(DaemonSetting::RunWithoutSandbox(on)),
@@ -508,7 +489,6 @@ impl Field {
         }
     }
 
-    /// A switch's state in `s`; `None` for a setting that is not a switch.
     pub fn is_on(self, s: &DaemonSettings) -> Option<bool> {
         match self {
             Field::RunWithoutSandbox => Some(s.run_without_sandbox),
@@ -517,8 +497,6 @@ impl Field {
         }
     }
 
-    /// The change that sets it to its value in `s`. `None` only for the projects root left to
-    /// the daemon's own default, which no change can name.
     pub fn setting(self, s: &DaemonSettings) -> Option<DaemonSetting> {
         use DaemonSetting as S;
         use Field as F;
@@ -558,19 +536,14 @@ impl Field {
         })
     }
 
-    /// The change that puts it back to its default. `None` for the projects root, whose default
-    /// is the daemon's own and cannot be named in a change.
     pub fn reset(self) -> Option<DaemonSetting> {
         self.setting(&DaemonSettings::default())
     }
 
-    /// Whether its value in `s` is its default.
     pub fn at_default(self, s: &DaemonSettings) -> bool {
         self.shown(s) == self.shown(&DaemonSettings::default())
     }
 
-    /// The change a typed value asks for, or what is wrong with it. Only its form is checked:
-    /// the daemon says whether it takes the value.
     pub fn parse(self, text: &str) -> Result<DaemonSetting, String> {
         use DaemonSetting as S;
         use Field as F;
@@ -615,21 +588,17 @@ impl Field {
     }
 }
 
-/// One setting as an interface shows it, read from the daemon's state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub field: Field,
     pub now: String,
-    /// What a field for it is filled with.
     pub typed: String,
     pub default: String,
     pub at_default: bool,
-    /// A switch's state; `None` for a setting that is not a switch.
     pub on: Option<bool>,
 }
 
 impl Row {
-    /// Whether it is at its default, and the default when it is not.
     pub fn default_words(&self) -> String {
         if self.at_default {
             "the default".to_owned()
@@ -639,7 +608,6 @@ impl Row {
     }
 }
 
-/// Every setting, in the order of [`Field::ALL`].
 pub fn rows(s: &DaemonSettings) -> Vec<Row> {
     let defaults = DaemonSettings::default();
     Field::ALL
@@ -655,8 +623,6 @@ pub fn rows(s: &DaemonSettings) -> Vec<Row> {
         .collect()
 }
 
-/// The decision models, which `daemon.set_setting` does not take: each is connected with its key,
-/// and once connected is turned on or off with `decision_model.set_enabled`.
 pub mod decision {
     use x100_core::decision::DecisionProvider;
     use x100_core::settings::DaemonSettings;
@@ -669,7 +635,6 @@ pub mod decision {
          covers and rates each new project's first message. With none on, an unruled read goes \
          through and an unruled write waits for you.";
 
-    /// Why connecting or removing one is not a change like the others.
     pub const NEEDS_KEY: &str = "Connecting a decision model, or removing one, takes its key, \
          which only the desktop app takes.";
 
@@ -679,7 +644,6 @@ pub mod decision {
         DecisionProvider::Jev,
     ];
 
-    /// The name a typed change gives it, as the protocol does.
     pub fn name(p: DecisionProvider) -> &'static str {
         match p {
             DecisionProvider::Gemini => "gemini",
@@ -688,7 +652,6 @@ pub mod decision {
         }
     }
 
-    /// Each connected one, and whether it is on.
     pub fn connected(s: &DaemonSettings) -> Vec<(DecisionProvider, bool)> {
         s.decision_models
             .iter()
@@ -696,7 +659,6 @@ pub mod decision {
             .collect()
     }
 
-    /// Each connected one as it reads: "Gemini Decision 1, on".
     pub fn shown(s: &DaemonSettings) -> String {
         let all = connected(s);
         if all.is_empty() {
@@ -714,7 +676,6 @@ pub mod decision {
             .join("; ")
     }
 
-    /// A typed change: a model's name and on or off, such as `gemini off`.
     pub fn parse(text: &str) -> Result<(DecisionProvider, bool), String> {
         let mut parts = text.split_whitespace();
         let (Some(model), Some(state), None) = (parts.next(), parts.next(), parts.next()) else {
@@ -805,7 +766,6 @@ fn switch(text: &str) -> Result<bool, String> {
     }
 }
 
-/// A size as the builder writes one: `50G`, `512M`, or bytes for a size that is neither.
 pub fn bytes(b: ByteCount) -> String {
     const MIB: u64 = 1 << 20;
     const GIB: u64 = 1 << 30;
@@ -816,7 +776,6 @@ pub fn bytes(b: ByteCount) -> String {
     }
 }
 
-/// A size the builder typed: a whole number with `G`, `M` or `B`, as [`bytes`] writes one.
 pub(crate) fn parse_bytes(text: &str) -> Result<ByteCount, String> {
     let t = text.trim().to_ascii_lowercase();
     let strip = |ends: &[&str]| ends.iter().find_map(|e| t.strip_suffix(e));
@@ -859,8 +818,6 @@ mod tests {
         }
     }
 
-    /// Every field set to something other than its default. Written out whole, so a field added
-    /// to the daemon's settings stops this compiling until it is here too.
     fn changed() -> DaemonSettings {
         DaemonSettings {
             retire_at_context: Percent::new(60).unwrap(),
@@ -893,7 +850,6 @@ mod tests {
             build_memory_floor: ByteCount::gib(4),
             build_output_cap: ByteCount::gib(40),
             build_cleanup_margin: ByteCount::gib(15),
-            // Each of these has a method of its own, so no field here sets it.
             decision_models: Vec::new(),
             homebox: None,
             gitlab: false,

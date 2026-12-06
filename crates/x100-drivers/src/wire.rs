@@ -1,6 +1,3 @@
-//! How a started harness is handed to the supervisor: its processes, the channel everything it
-//! says arrives on, and where lines and keys for it go.
-
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -24,46 +21,29 @@ use crate::terminal::{Reported, Size};
 
 const STDERR_LINES: usize = 20;
 
-/// What the supervisor hears from a running harness, from whichever source.
 #[derive(Debug)]
 pub(crate) enum Incoming {
-    /// A line of the harness's structured stream: stdout, or a WebSocket frame.
     Line(String),
-    /// The structured stream ended; `broken` if it ended with an error.
-    Closed {
-        broken: bool,
-    },
-    /// One of the driver's processes exited.
-    Exited {
-        code: Option<i32>,
-    },
-    /// Bytes the program wrote to its terminal.
+    Closed { broken: bool },
+    Exited { code: Option<i32> },
     Output(Vec<u8>),
-    /// The terminal has this size from here on.
     Resized(Size),
     Reported(Reported),
     Hook(HookCall),
-    /// Nothing holds the terminal open any more.
     TerminalClosed,
-    /// The screen asked for with [`crate::DriverControl::screen`], once every chunk before it is emitted.
     Screen(String, oneshot::Sender<(TermPos, String)>),
 }
 
-/// The last lines a driver's processes wrote to stderr, for the failure report.
 pub(crate) type Tail = Arc<Mutex<VecDeque<String>>>;
 
-/// A started harness, handed to [`launch`]: its processes, how it is heard and how it is told.
 pub(crate) struct Wire {
     pub(crate) children: Vec<Child>,
     pub tx: mpsc::UnboundedSender<Incoming>,
     pub(crate) rx: mpsc::UnboundedReceiver<Incoming>,
-    /// Where [`Effects::send`] lines go.
     pub lines: Option<mpsc::UnboundedSender<String>>,
-    /// Whether closing `lines` asks the harness to exit, so a stop waits for that first.
     pub closing_lines_stops: bool,
     pub terminal: Option<Terminal>,
     pub stderr: Tail,
-    /// Tasks that serve the driver, such as its hook endpoint, ended with it.
     pub tasks: Vec<JoinHandle<()>>,
 }
 
@@ -82,12 +62,10 @@ impl Wire {
         }
     }
 
-    /// A process of the driver's, the leader of its own process group.
     pub fn add_child(&mut self, child: Child) {
         self.children.push(child);
     }
 
-    /// Keeps the last lines `reader` writes in the stderr tail.
     pub fn tail(&self, reader: impl AsyncRead + Unpin + Send + 'static) {
         let keep = Arc::clone(&self.stderr);
         tokio::spawn(async move {
@@ -102,7 +80,6 @@ impl Wire {
         });
     }
 
-    /// Kills what was started when the driver cannot be launched after all.
     pub async fn abandon(mut self) {
         for child in &mut self.children {
             if let Some(pid) = child.id() {
@@ -116,8 +93,6 @@ impl Wire {
     }
 }
 
-/// Spawns `line` with piped stdio and launches it: lines on stdout are the harness's stream, and
-/// closing stdin asks it to exit. For the headless harnesses and the fake.
 pub(crate) async fn launch_piped(
     launch: Launch,
     line: &CommandLine,
@@ -166,7 +141,6 @@ fn spawn_writer(mut stdin: tokio::process::ChildStdin) -> mpsc::UnboundedSender<
                 break;
             }
         }
-        // Dropping stdin here closes it, which is how both headless harnesses are asked to exit.
     });
     tx
 }
@@ -177,8 +151,6 @@ pub(crate) async fn remove_dir(dir: Option<&PathBuf>) {
     }
 }
 
-/// Starting a harness whose process has to be reached before the supervisor runs: how long to
-/// wait for it, polled on the real clock.
 pub(crate) async fn wait_for<T>(
     limit: Duration,
     mut ready: impl FnMut() -> Option<T>,

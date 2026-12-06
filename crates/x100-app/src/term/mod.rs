@@ -1,16 +1,3 @@
-//! A terminal for watching, not for typing into: an alacritty_terminal grid fed bytes and resizes
-//! that the daemon recorded, and a view that paints it.
-//!
-//! The terminal belongs to the daemon. Its own emulator answered the program's queries live, so
-//! nothing here ever writes back: the grid's listener swallows every reply the emulator would send
-//! (device attributes, cursor reports, colours, clipboard), and the view forwards no keys, mouse
-//! or focus to the program, whatever modes it asks for.
-//!
-//! - [`TermGrid`]: the emulator and what changed since it was last painted.
-//! - [`TerminalView`]: the GPUI view, with scrollback, selection and copy.
-//! - `paint`: the cells, drawn one by one at fixed positions.
-//! - `palette`: the 16, 256 and true colours.
-
 mod paint;
 mod palette;
 mod view;
@@ -31,10 +18,8 @@ use alacritty_terminal::vte::ansi::Processor;
 pub use palette::BACKGROUND;
 pub use view::{FONT, PaneCells, SETTLE, Sizing, TerminalStats, TerminalView};
 
-/// How many lines a log keeps above the screen.
 const HISTORY: usize = 10_000;
 
-/// The grid's size, as alacritty asks for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Size {
     pub cols: usize,
@@ -53,9 +38,6 @@ impl Dimensions for Size {
     }
 }
 
-/// Takes every event the emulator raises and acts on none of them. A reply to the program would
-/// reach no one, a clipboard write or a bell would act on the builder's own desktop, and a title
-/// belongs to the program's terminal, not the app's window: only the title is kept, to show.
 #[derive(Clone, Default)]
 pub struct Quiet(Arc<QuietState>);
 
@@ -82,7 +64,6 @@ impl EventListener for Quiet {
     }
 }
 
-/// Which screen lines need building again before the next paint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Dirty {
     All,
@@ -103,7 +84,6 @@ impl Dirty {
     }
 }
 
-/// The emulator, fed only what the program wrote.
 pub struct TermGrid {
     term: Term<Quiet>,
     parser: Processor,
@@ -116,7 +96,6 @@ impl TermGrid {
         let quiet = Quiet::default();
         let config = Config {
             scrolling_history: HISTORY,
-            // Neither is ever answered, so neither is turned on.
             osc52: Osc52::Disabled,
             kitty_keyboard: false,
             ..Config::default()
@@ -133,18 +112,15 @@ impl TermGrid {
         }
     }
 
-    /// Takes bytes as the program wrote them, split anywhere.
     pub fn feed(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut self.term, bytes);
         self.collect_damage();
     }
 
-    /// When a synchronized update the program began must be drawn even if it never ends it.
     pub fn sync_deadline(&self) -> Option<Instant> {
         self.parser.sync_timeout().sync_timeout()
     }
 
-    /// Draws what a synchronized update has held back so far.
     pub fn end_sync(&mut self) {
         if self.sync_deadline().is_some() {
             self.parser.stop_sync(&mut self.term);
@@ -176,7 +152,6 @@ impl TermGrid {
         self.term.reset_damage();
     }
 
-    /// The lines to build again, and from now on none.
     pub fn take_dirty(&mut self) -> Dirty {
         std::mem::replace(&mut self.dirty, Dirty::Lines(BTreeSet::new()))
     }
@@ -185,7 +160,6 @@ impl TermGrid {
         &self.term
     }
 
-    /// How many replies to the program were dropped: answers to its queries and the like.
     pub fn swallowed(&self) -> usize {
         self.quiet.0.swallowed.load(Ordering::Relaxed)
     }
@@ -194,13 +168,10 @@ impl TermGrid {
         self.quiet.0.title.lock().expect("title lock").clone()
     }
 
-    /// The screen as text, one string per line, trailing blanks trimmed.
     pub fn screen_text(&self) -> Vec<String> {
         screen_text(&self.term)
     }
 
-    /// Everything still held, the scrollback first, as text: a line the terminal wrapped is one
-    /// line here.
     pub fn all_text(&self) -> String {
         let grid = self.term.grid();
         let last = Column(self.term.columns() - 1);
@@ -217,18 +188,15 @@ impl TermGrid {
         out
     }
 
-    /// How many lines the scrollback holds above the screen.
     pub fn history(&self) -> usize {
         self.term.grid().history_size()
     }
 
-    /// The cursor's screen line and column.
     pub fn cursor(&self) -> (usize, usize) {
         let at = self.term.grid().cursor.point;
         (usize::try_from(at.line.0).unwrap_or(0), at.column.0)
     }
 
-    /// The grid point at `line`, negative in the scrollback, and column `col`.
     pub fn point(&self, line: i32, col: usize) -> Point {
         let col = col.min(self.term.columns().saturating_sub(1));
         Point::new(Line(line), Column(col))
@@ -249,7 +217,6 @@ impl TermGrid {
     }
 }
 
-/// A screen's text, for any listener: the widget's and a bare replay's are compared by it.
 pub fn screen_text<T>(term: &Term<T>) -> Vec<String> {
     (0..term.screen_lines() as i32)
         .map(|line| line_text(term, Line(line)).trim_end().to_owned())
@@ -279,7 +246,6 @@ mod tests {
     #[test]
     fn queries_are_swallowed_and_the_title_kept() {
         let mut grid = TermGrid::new(20, 4);
-        // Primary device attributes, cursor position report, a colour query, an OSC 52 write.
         grid.feed(b"\x1b[c\x1b[6n\x1b]10;?\x07\x1b]52;c;aGk=\x07\x1b]0;Claude Code\x07hello");
         assert!(grid.swallowed() >= 3, "{}", grid.swallowed());
         assert_eq!(grid.title().as_deref(), Some("Claude Code"));
@@ -295,7 +261,6 @@ mod tests {
         let Dirty::Lines(lines) = grid.take_dirty() else {
             panic!("everything dirtied")
         };
-        // The cursor's old line and its new one.
         assert_eq!(lines, BTreeSet::from([1, 2]));
         assert_eq!(grid.screen_text()[1], "xyz");
     }

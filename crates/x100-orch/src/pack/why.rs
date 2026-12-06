@@ -1,8 +1,3 @@
-//! Why a driver is starting, in the words its pack ends with, and the input of a planned
-//! handoff's last turn. A takeover says why the last driver stopped and what it was doing: a
-//! daemon tool call, which the daemon finished and whose result is given here, or a command,
-//! whose outcome nobody knows.
-
 use std::fmt::Write as _;
 
 use x100_core::driver::{
@@ -47,9 +42,6 @@ pub(super) fn reason(
     text
 }
 
-/// What a driver that resumes the conversation of its agent's driver on another task is told
-/// before its first turn's items. Its sandbox and working directory are the new task's, and the
-/// conversation names the old ones' paths.
 pub(crate) fn moved_on(from: Option<TaskId>, to: Option<TaskId>) -> String {
     let from = from.map_or_else(|| "your last work".to_owned(), |t| format!("task {t}"));
     let to = to.map_or_else(|| "what reached you".to_owned(), |t| format!("task {t}"));
@@ -61,8 +53,6 @@ pub(crate) fn moved_on(from: Option<TaskId>, to: Option<TaskId>) -> String {
     )
 }
 
-/// The input of a planned handoff's last turn. Labelled, as every turn's input is, so a model
-/// finds the task's id.
 pub(crate) fn last_turn(reason: PlannedReason, task: Option<TaskId>) -> String {
     let mut text = format!(
         "HAND OFF: this is the last turn of this driver, since {}. Another driver carries the task \
@@ -109,7 +99,6 @@ fn planned(reason: PlannedReason) -> &'static str {
     }
 }
 
-/// How a driver failed, in words, with what it last said where it said anything.
 pub(super) fn failure(f: &Failure) -> String {
     match f {
         Failure::ProcessExited { code: Some(code) } => {
@@ -135,7 +124,6 @@ pub(super) fn failure(f: &Failure) -> String {
     }
 }
 
-/// The kind of a driver failure, as the log names it.
 pub(super) fn kind(f: &Failure) -> &'static str {
     match f {
         Failure::ProcessExited { .. } => "process_exited",
@@ -177,9 +165,7 @@ fn in_flight(h: &Handoff, history: &History) -> String {
     }
 }
 
-/// How the agent's previous driver ended, for a start that is not a handoff.
 fn previous(state: &ProjectState, agent: AgentId) -> String {
-    // The driver being started is in the record already, and live.
     let previous = state.agent(agent).and_then(|a| {
         a.drivers
             .iter()

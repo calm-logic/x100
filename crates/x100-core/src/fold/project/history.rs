@@ -1,10 +1,3 @@
-//! The history of the team: every change to its shape after the chief was created, as the log
-//! records it, and what undoing one would take.
-//!
-//! Since R3 a change is one [`ProjectEvent::TeamChanged`]. Before it, `form_team` and an approved
-//! team change were bare agent events, appended together; the history takes each run of adjacent
-//! ones as one change, so an older project shows its first team and its approved changes too.
-
 use serde::{Deserialize, Serialize};
 
 use super::{Ch, ProjectPart, ProjectState, Stamp};
@@ -19,45 +12,31 @@ use crate::party::Actor;
 use crate::team::{Team, TeamChanged, TeamError, TeamOp, TeamStep};
 use crate::time::Timestamp;
 
-/// Who made a change to the team.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChangedBy {
-    /// The chief's first team, with `form_team`. It is not reverted.
     Formed,
-    /// The builder approved the chief's proposal.
     Approved,
-    /// The chief, by the project's setting, from a reflection.
     Chief,
-    /// The builder reverted an earlier change.
     Reverted,
 }
 
-/// One change in the history of the team.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamChangeRecord {
-    /// The event that made it, by which it is reverted. For a change from before R3, the first
-    /// of its events.
     pub seq: Seq,
-    /// The last of its events: itself since R3, the last of the run before.
     pub ends: Seq,
     pub at: Timestamp,
     pub by: ChangedBy,
-    /// The round of the objective that was open when it was made. It takes effect at once, so
-    /// the rest of that round runs with it.
     pub round: Option<RoundNo>,
     pub change: TeamChanged,
-    /// The revert that undid it.
     pub reverted_by: Option<Seq>,
 }
 
-/// Why a change cannot be reverted now, in words the builder can act on.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct CannotRevert(pub String);
 
 impl ProjectState {
-    /// Every change to the team, oldest first.
     pub fn team_history(&self) -> &[TeamChangeRecord] {
         &self.team_history
     }
@@ -66,9 +45,6 @@ impl ProjectState {
         self.team_history.iter().find(|c| c.seq == seq)
     }
 
-    /// Whether `agent` holds work: an open or queued task, a state other than idle or planned, or
-    /// a merge of a task it accepted still on its way into its branch (R7). Such an agent is not
-    /// retired or demoted, since it would lose its task or the work coming to it.
     pub fn holds_work(&self, agent: AgentId) -> bool {
         self.agents.get(&agent).is_some_and(|a| {
             !a.open_tasks.is_empty()
@@ -77,8 +53,6 @@ impl ProjectState {
         }) || self.merging_into(agent).is_some()
     }
 
-    /// A task `agent` delegated whose merge into its branch has not landed: it waits for its
-    /// review, or is landing.
     pub fn merging_into(&self, agent: AgentId) -> Option<crate::id::TaskId> {
         self.tasks.values().find_map(|t| match &t.state {
             crate::task::TaskState::InReview(a, ..)
@@ -90,9 +64,6 @@ impl ProjectState {
         })
     }
 
-    /// The last revert in the chain that starts at change `seq`: the revert of it, the revert of
-    /// that, and so on. Reverting it is how the builder changes the team back again. `seq` itself
-    /// if it was never reverted.
     pub fn last_revert(&self, seq: Seq) -> Seq {
         let mut at = seq;
         while let Some(by) = self.team_change(at).and_then(|c| c.reverted_by) {
@@ -101,11 +72,6 @@ impl ProjectState {
         at
     }
 
-    /// The change that undoes change `seq`, on the team as it is now: each of its steps undone,
-    /// last first. It is refused whole when the team has moved on from what the change left:
-    /// an agent it touched is at work, has moved, or has had its charter rewritten since, or
-    /// the leads' budgets would pass the project's. A lead it added goes with the idle workers
-    /// it has taken on since.
     pub fn revert(&self, seq: Seq) -> Result<TeamChanged, CannotRevert> {
         let no = |why: String| Err(CannotRevert(why));
         let Some(record) = self.team_change(seq) else {
@@ -138,8 +104,6 @@ impl ProjectState {
                 .map_or(a.to_string(), |r| r.role.clone())
         };
         let busy = |a: AgentId| format!("{} is at work: revert once its tasks are done", name(a));
-        // A stop keeps its agent's work for the builder's start again, which would find the agent
-        // retired or demoted under it.
         let stopped = |a: AgentId| {
             format!(
                 "{} is stopped by the builder: start it again, and revert once its work is done",
@@ -153,8 +117,6 @@ impl ProjectState {
             let agent = undo.agent();
             match &undo {
                 TeamStep::Retire { .. } => {
-                    // Workers a lead took on since it joined or came back go with it, deepest
-                    // first, if none of them is at work.
                     let mut below: Vec<AgentId> = team
                         .members()
                         .map(|(a, _)| a)
@@ -252,16 +214,12 @@ impl ProjectState {
                     .actions
                     .get(&action)
                     .ok_or(unknown(Record::Action(action)))?;
-                // Only while its action is being carried out, so one proposal changes the team
-                // once at most, whatever a restart does.
                 if !matches!(a.state, ActionState::Allowed | ActionState::Approved) {
                     return Err((Some(Record::Action(action)), Corrupt::Duplicate));
                 }
                 if a.decided.is_some() {
                     ChangedBy::Approved
                 } else {
-                    // As the gate requires, so a later build's planner cannot record a reason
-                    // the chief was never given.
                     let signal = |q: &Seq| self.signals.iter().any(|g| g.seq == *q);
                     if change.signals.is_empty() || !change.signals.iter().all(signal) {
                         return Err((Some(Record::Action(action)), Corrupt::NotSignals));
@@ -297,8 +255,6 @@ impl ProjectState {
         Ok(())
     }
 
-    /// A step's record of what it replaced must be what the log has, so a revert worked out from
-    /// it restores what was there.
     fn replaced_as_stated(&self, step: &TeamStep) -> Result<(), Fail> {
         let agent = step.agent();
         let record = Some(Record::Agent(agent));
@@ -342,8 +298,6 @@ impl ProjectState {
         }
     }
 
-    /// The step an older log's bare event stands for, read before it is applied: a lead joining
-    /// (from `form_team` or an approved change), a worker moved or promoted, or an agent retired.
     pub(super) fn bare_team_step(&self, event: &ProjectEvent) -> Option<TeamStep> {
         let team = &self.project.as_ref()?.team;
         match event {
@@ -378,8 +332,6 @@ impl ProjectState {
         }
     }
 
-    /// Adds an older log's bare step to the history: to the change just before it if that one
-    /// ended at the event before this, since one change's events were appended together.
     pub(super) fn bare_team_history(&mut self, s: Stamp, step: TeamStep) {
         if let Some(last) = self.team_history.last_mut()
             && last.change.action.is_none()
@@ -390,7 +342,6 @@ impl ProjectState {
             last.ends = s.seq;
             return;
         }
-        // The first leads ever to join are the first team.
         let formed = matches!(step, TeamStep::Join(_))
             && !self.team_history.iter().any(|c| {
                 c.change
@@ -427,7 +378,6 @@ impl ProjectState {
     }
 }
 
-/// The change to the team's shape a step makes. A charter is not part of the shape.
 fn op_of(step: &TeamStep) -> Option<TeamOp> {
     TeamOp::from_event(&step.event())
 }

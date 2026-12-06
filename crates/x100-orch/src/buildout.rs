@@ -1,13 +1,3 @@
-//! An agent's build output (ADD-29): the cargo target directories its builds leave in its
-//! worktree, in its sandbox's home and in its sandbox's `/tmp`. Measured after each of its turns,
-//! said to it in the next turn's input once past the daemon's cap, and removed by the daemon
-//! when the disk runs low and the agent is idle.
-//!
-//! A directory is a cargo target when cargo wrote its marks in it: a `CACHEDIR.TAG` that carries
-//! the cache-directory signature and says cargo made it, or a `debug/.fingerprint`. Never a
-//! folder's name or size: a Java project's `target` is not one. Nothing here follows a symlink,
-//! so a link planted in a sandbox's home to a folder elsewhere is neither measured nor removed.
-
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Read;
@@ -22,31 +12,20 @@ use x100_core::id::AgentId;
 use x100_core::sandbox::BuildDir;
 use x100_core::settings::DaemonSettings;
 
-/// The first line of every `CACHEDIR.TAG`, from the cache directory tagging specification.
 const SIGNATURE: &str = "Signature: 8a477f597d28d172789f06886806bc55";
 
-/// How deep below a root a target directory is looked for.
 const DEPTH: usize = 6;
 
-/// How many directory entries one walk reads before it stops and says its figures are least
-/// values. A workspace's `target` holds a few hundred thousand.
 pub(crate) const ENTRIES: usize = 4_000_000;
 
-/// The file in a sandbox's home that the cargo shim holds, shared, for as long as a build it
-/// took a slot for runs (`x100d::contain`). The daemon takes it exclusively before it removes
-/// anything there, so a build never starts or runs in a directory being removed.
 pub(crate) const BUILDING: &str = ".x100-building";
 
-/// What a measure found.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Measured {
-    /// Largest first.
     pub dirs: Vec<BuildDir>,
-    /// The walk stopped at its bound.
     pub partial: bool,
 }
 
-/// Whether `dir` is a cargo target directory, by what cargo wrote in it. A symlink is not.
 pub(crate) fn is_cargo_target(dir: &Path) -> bool {
     match fs::symlink_metadata(dir) {
         Ok(m) if m.is_dir() => {}
@@ -69,7 +48,6 @@ pub(crate) fn is_cargo_target(dir: &Path) -> bool {
     })
 }
 
-/// The cargo target directories under `roots` and the disk each takes, largest first.
 pub(crate) fn measure(roots: &[PathBuf]) -> Measured {
     measure_within(roots, ENTRIES)
 }
@@ -111,7 +89,6 @@ fn find(dir: &Path, depth: usize, budget: &mut usize, out: &mut Vec<PathBuf>) {
             return;
         }
         *budget -= 1;
-        // `file_type` does not follow a link.
         if !entry.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
@@ -122,7 +99,6 @@ fn find(dir: &Path, depth: usize, budget: &mut usize, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The disk `path` takes: the blocks its files hold, a file with several links once.
 fn size(path: &Path, budget: &mut usize, seen: &mut HashSet<(u64, u64)>) -> u64 {
     let mut total = 0;
     let mut stack = vec![path.to_owned()];
@@ -146,25 +122,17 @@ fn size(path: &Path, budget: &mut usize, seen: &mut HashSet<(u64, u64)>) -> u64 
     total
 }
 
-/// Why a directory was not removed.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Refused {
-    /// It is not under one of the agent's own roots, or a link lies on the way to it.
     Outside,
-    /// It is not a cargo target directory now, whatever it was when measured.
     NotATarget,
-    /// A build of the agent holds its building lock.
     Building,
-    /// The agent is working, running a process or has a turn under way (or starting) now.
     NotIdle,
-    /// Git tracks files under it: they are source, whatever cargo wrote beside them.
     Tracked,
     Failed(String),
 }
 
 impl Refused {
-    /// Why, for the Log, when it is something the builder could want to know: not a directory
-    /// that merely went away or a build that is running, which come and go.
     pub(crate) fn reason(&self) -> Option<&'static str> {
         match self {
             Refused::Tracked => Some("git tracks files in it"),
@@ -186,31 +154,12 @@ impl std::fmt::Display for Refused {
     }
 }
 
-/// Where an agent's build output may be removed from, and what must not be.
 pub(crate) struct Own<'a> {
-    /// Every folder a removal may lie in: the agent's worktrees, its sandboxes' homes and `/tmp`.
     pub roots: &'a [PathBuf],
-    /// The roots that are git worktrees: what git tracks there is never removed, and a worktree
-    /// git cannot be asked about is left alone.
     pub worktrees: &'a [PathBuf],
-    /// The sandboxes' `.x100-building` files.
     pub locks: &'a [PathBuf],
 }
 
-/// Removes `path`, a cargo target directory of the agent's, and says how much disk it took.
-///
-/// In this order, so that what is checked is what is removed: (1) the agent's `locks` are taken
-/// exclusively without waiting, which a build running through the cargo shim refuses, and a
-/// build that starts meanwhile waits for; (2) `idle` is asked, still holding them: it takes
-/// whatever keeps the agent from starting a turn until the removal is over, and answers `None`
-/// if the agent is not idle now, which a lock cannot know of a cargo that is not the shim;
-/// (3) the path must lie inside a root by a path with no link in it, be a cargo target now, and
-/// have no file git tracks under it; (4) it is removed.
-///
-/// A lock file that is not there is a sandbox in which no build has ever taken a slot: the shim's
-/// `flock` makes the file when the first build starts. Nothing can start one afterwards without
-/// a turn or a process of the agent's, which `idle` has stopped, so it is safe to go on without
-/// it, and it is not made here: a file made in a home that is gone would be a stray.
 pub(crate) fn remove<G>(
     own: &Own<'_>,
     path: &Path,
@@ -244,9 +193,6 @@ pub(crate) fn remove<G>(
     Ok(ByteCount(bytes))
 }
 
-/// Whether git tracks a file under `dir`, asked of the checkout it lies in on the host. Where git
-/// cannot say, it is not tracked outside a worktree and tracked inside one: an unknown is never
-/// taken for source that is not there.
 fn tracked(worktrees: &[PathBuf], dir: &Path) -> bool {
     let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
         return true;
@@ -265,34 +211,23 @@ fn tracked(worktrees: &[PathBuf], dir: &Path) -> bool {
     }
 }
 
-/// The lock file as the daemon opens it: only where the sandbox's home exists, and never made
-/// by the daemon, whose open would otherwise make a file in a home that is gone.
 fn lock_file(lock: &Path) -> Option<File> {
     File::open(lock).ok()
 }
 
-/// Which agents' turns may start, between the loop that starts them and the cleanup that removes
-/// build output of agents that are idle. A lock cannot keep a turn of a cargo that is not the
-/// shim from starting in a directory being removed; this does. The loop marks an agent busy
-/// before it starts a turn on it; the cleanup claims an agent that is not marked and, while it
-/// holds the claim, the loop starts no turn on it. Both are decided under one mutex.
 #[derive(Default)]
 pub(crate) struct Gate {
     state: std::sync::Mutex<GateState>,
-    /// A claim ended: the turns held for it may start.
     pub released: tokio::sync::Notify,
 }
 
 #[derive(Default)]
 struct GateState {
-    /// Agents with a driver that is not warm, or about to have one.
     busy: HashSet<AgentId>,
     claimed: HashSet<AgentId>,
 }
 
 impl Gate {
-    /// Marks `agent` busy for a turn about to start. `false` while the cleanup holds it: the turn
-    /// waits, and the loop is told when it may.
     pub(crate) fn begin_turn(&self, agent: AgentId) -> bool {
         let mut s = self.state.lock().expect("gate lock");
         if s.claimed.contains(&agent) {
@@ -302,7 +237,6 @@ impl Gate {
         true
     }
 
-    /// Whether the cleanup holds `agent` now.
     pub(crate) fn claimed(&self, agent: AgentId) -> bool {
         self.state
             .lock()
@@ -311,12 +245,10 @@ impl Gate {
             .contains(&agent)
     }
 
-    /// The agents whose drivers are not warm, as the loop sees them now. Replaces the marks.
     pub(crate) fn publish(&self, busy: HashSet<AgentId>) {
         self.state.lock().expect("gate lock").busy = busy;
     }
 
-    /// Holds `agent` for a removal, unless a turn is under way or about to start on it.
     pub(crate) fn claim(self: &Arc<Self>, agent: AgentId) -> Option<Claim> {
         let mut s = self.state.lock().expect("gate lock");
         if s.busy.contains(&agent) || !s.claimed.insert(agent) {
@@ -329,7 +261,6 @@ impl Gate {
     }
 }
 
-/// A hold on an agent that keeps its turns from starting, until it is dropped.
 pub(crate) struct Claim {
     gate: Arc<Gate>,
     agent: AgentId,
@@ -347,7 +278,6 @@ impl Drop for Claim {
     }
 }
 
-/// Whether `path` lies below `root` with no symlink anywhere from `root` down to it.
 fn inside(root: &Path, path: &Path) -> bool {
     let Ok(rest) = path.strip_prefix(root) else {
         return false;
@@ -368,8 +298,6 @@ fn inside(root: &Path, path: &Path) -> bool {
     true
 }
 
-/// Whether `free` disk is under the daemon's start floor and the margin above it, which is when
-/// idle agents' build output goes. Exactly at it is not short.
 pub(crate) fn short_of_disk(settings: &DaemonSettings, free: ByteCount) -> bool {
     free.0
         < settings
@@ -378,10 +306,6 @@ pub(crate) fn short_of_disk(settings: &DaemonSettings, free: ByteCount) -> bool 
             .saturating_add(settings.build_cleanup_margin.0)
 }
 
-/// The cargo target directories the daemon may remove for want of disk: those last measured for
-/// agents that are idle or between tasks, largest first. Not an agent that is working, one that
-/// is `busy` (a driver mid-turn, starting or stopping), or one running a process: it is building,
-/// or may be.
 pub(crate) fn idle_targets(
     state: &ProjectState,
     busy: &HashSet<AgentId>,
@@ -422,7 +346,6 @@ mod tests {
         fs::write(path, vec![7u8; bytes]).unwrap();
     }
 
-    /// A target directory as cargo leaves one, holding `files` files of 64 KiB.
     fn target(at: &Path, files: usize) {
         fs::create_dir_all(at.join("debug/.fingerprint")).unwrap();
         fs::write(at.join("CACHEDIR.TAG"), CARGO_TAG).unwrap();
@@ -441,10 +364,8 @@ mod tests {
         let root = dir.path();
         target(&root.join("a/target"), 1);
         assert!(is_cargo_target(&root.join("a/target")));
-        // Cargo's marks without the tag: an older cargo's directory.
         fs::create_dir_all(root.join("old/release/.fingerprint")).unwrap();
         assert!(is_cargo_target(&root.join("old")));
-        // The name is not enough, nor the size, nor another tool's cache tag.
         write(&root.join("java/target/classes/A.class"), 1024);
         assert!(!is_cargo_target(&root.join("java/target")));
         fs::create_dir_all(root.join("cache")).unwrap();
@@ -457,7 +378,6 @@ mod tests {
         fs::create_dir_all(root.join("faked")).unwrap();
         fs::write(root.join("faked/CACHEDIR.TAG"), "cargo made this\n").unwrap();
         assert!(!is_cargo_target(&root.join("faked")), "no signature");
-        // A link to a target is not one, so it is neither measured nor removed through.
         std::os::unix::fs::symlink(root.join("a/target"), root.join("link")).unwrap();
         assert!(!is_cargo_target(&root.join("link")));
     }
@@ -591,7 +511,6 @@ mod tests {
         let lock = root.join("home/.x100-building");
         write(&lock, 0);
         let roots = [root.join("work")];
-        // The cargo shim holds it shared for as long as a build runs.
         let build = Flock::lock(File::open(&lock).unwrap(), FlockArg::LockSharedNonblock)
             .map_err(|(_, e)| e)
             .unwrap();
@@ -615,15 +534,11 @@ mod tests {
         let lock = root.join("home/.x100-building");
         write(&lock, 0);
         let (roots, locks) = ([root.join("work")], [lock]);
-        // It was idle when its directories were chosen and has a turn under way by the time the
-        // removal asks: the lock is free (a cargo that is not the shim holds none) and the
-        // answer is no.
         let o = own(&roots, &[], &locks);
         let busy = remove(&o, &root.join("work/target"), || None::<()>);
         assert_eq!(busy.unwrap_err(), Refused::NotIdle);
         assert!(root.join("work/target/CACHEDIR.TAG").exists());
         assert!(root.join("work/target/debug/deps/lib0.rlib").exists());
-        // The lock was let go again.
         remove(&o, &root.join("work/target"), || Some(())).unwrap();
         assert!(!root.join("work/target").exists());
     }
@@ -661,7 +576,6 @@ mod tests {
         git(&wt, &["init", "-q"]);
         write(&wt.join("src/main.rs"), 10);
         fs::write(wt.join(".gitignore"), "ignored/\n").unwrap();
-        // A target someone committed, a cargo target nobody did, and an ignored one.
         target(&wt.join("target"), 1);
         target(&wt.join("crates/a/target"), 1);
         target(&wt.join("ignored/target"), 1);
@@ -678,7 +592,6 @@ mod tests {
         remove(&o, &wt.join("ignored/target"), || Some(())).unwrap();
         assert!(!wt.join("crates/a/target").exists());
         assert!(wt.join("src/main.rs").exists());
-        // Where git cannot say, a worktree's directory stays and any other one goes.
         let bare = dir.path().join("plain");
         target(&bare.join("target"), 1);
         let o = own(
@@ -698,14 +611,12 @@ mod tests {
     fn the_gate_holds_an_agent_for_a_removal_and_gives_it_back() {
         let gate = Arc::new(Gate::default());
         let (a, b) = (AgentId::from_u128(1), AgentId::from_u128(2));
-        // An agent with a turn under way is not claimed, one that is idle is.
         assert!(gate.begin_turn(a));
         assert!(gate.claim(a).is_none());
         gate.publish(HashSet::new());
         let claim = gate.claim(a).expect("idle now");
         assert!(gate.claimed(a) && !gate.claimed(b));
         assert!(gate.claim(a).is_none(), "one removal at a time");
-        // While it is held, no turn starts on it; another agent's does.
         assert!(!gate.begin_turn(a));
         assert!(gate.begin_turn(b));
         drop(claim);
@@ -721,7 +632,6 @@ mod tests {
         }
     }
 
-    /// The fernleaf scenario with a measure for each of `agents`.
     fn measured(agents: &[AgentId]) -> ProjectState {
         let f = fernleaf();
         let mut state = ProjectState::fold(&f.log).unwrap();
@@ -794,9 +704,7 @@ mod tests {
             sizes.windows(2).all(|w| w[0] >= w[1]),
             "largest first: {sizes:?}"
         );
-        // A driver mid-turn: its agent is left alone, and the other is still chosen.
         assert_eq!(chosen(&state, &[y]), vec![x]);
-        // A process the agent runs: it may be building.
         state
             .apply(&Envelope {
                 seq: Seq(state.seq().map_or(1, |s| s.0 + 1)),

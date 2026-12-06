@@ -1,11 +1,3 @@
-//! Every accepted task lands on main as one squash commit of its own, on the fake harness, real
-//! git and the real store. Tech's workers land X, Y and Z on main as Tech accepts each; Tech
-//! reports the parent R, the chief sends it back for a follow-up, Tech raises X' under it, X'
-//! lands, and R is accepted with nothing more to land. A worker's task sent back takes main in.
-//! A later task that drops or edits an earlier task's lines lands without a hold: git keeps the
-//! earlier landing, so nothing is lost (owner, 2026-12-03, removing the landing guard). A landing
-//! that conflicts goes back to its assignee.
-
 mod common;
 
 use std::process::Command;
@@ -171,7 +163,6 @@ fn done(s: &ProjectState, title: &str) -> bool {
         .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
 }
 
-/// Where in the log each task's `Merged` and `Reviewed` events are, in order.
 fn seq_of(w: &World, task: TaskId, what: impl Fn(&TaskEvent) -> bool) -> Vec<u64> {
     w.log()
         .into_iter()
@@ -201,7 +192,6 @@ async fn children_land_on_main_as_accepted_and_a_parent_sent_back_closes_after_i
         .map(|t| titled(&s, t))
         .collect();
 
-    // Each part is on main as one commit of its own, "T-<n>: <title>", closing the task.
     let landed = git(
         &dir,
         &["rev-list", "--first-parent", &format!("{start}..HEAD")],
@@ -238,8 +228,6 @@ async fn children_land_on_main_as_accepted_and_a_parent_sent_back_closes_after_i
         "Z, polished\n"
     );
 
-    // X's landing, accepted by Tech, not by the chief, is a merge into main: the after-merge
-    // command is owed for it the moment it lands, before anything reaches the chief.
     let x_landed = seq_of(&w, parts[0], |e| matches!(e, TaskEvent::Merged { .. }))[0];
     let mut at_x = ProjectState::default();
     for e in w.log().iter().take_while(|e| e.seq.0 <= x_landed) {
@@ -256,7 +244,6 @@ async fn children_land_on_main_as_accepted_and_a_parent_sent_back_closes_after_i
         "a lead's accept that lands on main is the merge the after-merge command follows"
     );
 
-    // R was sent back once, and closed only after X' landed; accepting it landed nothing.
     let rec = s.task(r).unwrap();
     assert_eq!(rec.send_backs, 1);
     assert!(matches!(rec.state, TaskState::Done(..)));
@@ -276,7 +263,6 @@ async fn children_land_on_main_as_accepted_and_a_parent_sent_back_closes_after_i
         .count();
     assert_eq!(reports, 2, "the thread shows both rounds of R's report");
 
-    // Z, sent back after X and Y landed, took main in on its branch.
     let coder = agent(&s, "Coder");
     let z = parts[2];
     assert!(
@@ -298,7 +284,6 @@ async fn children_land_on_main_as_accepted_and_a_parent_sent_back_closes_after_i
             "{f} is on Z's branch"
         );
     }
-    // No lead branch: nothing named for Tech or the chief holds work.
     let heads = git(&dir, &["for-each-ref", "--format=%(refname)", "refs/x100"]);
     assert!(!heads.contains("refs/x100/settled/"), "{heads}");
     w.finish().await;
@@ -379,13 +364,11 @@ repeat = true
 steps = [{ text = "Nothing for me here." }]
 "#;
 
-/// A later task drops eight of the ten lines the first task landed: T-137's shape.
 fn dropping() -> String {
     LIST.replace("@ASK@", "Tidy the list.")
         .replace("@LIST@", "one\\ntwo\\n")
 }
 
-/// A later task rewrites every line the first task landed, and keeps their count.
 fn editing() -> String {
     LIST.replace("@ASK@", "Shout the list.").replace(
         "@LIST@",
@@ -419,7 +402,6 @@ async fn a_landing_that_drops_an_earlier_tasks_lines_lands_without_a_hold_and_gi
         std::fs::read_to_string(dir.join("list.txt")).unwrap(),
         "one\ntwo\n"
     );
-    // The first task's landing is still on main's history, whole.
     let first = follow_up_commit(&s, a);
     let kept = git(&dir, &["show", &format!("{first}:list.txt")]);
     assert_eq!(kept.lines().count(), 10, "{kept}");

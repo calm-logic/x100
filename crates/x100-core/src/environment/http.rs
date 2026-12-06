@@ -1,5 +1,3 @@
-//! Configuration and audit records for daemon-owned environment HTTP operations.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, SocketAddr};
 
@@ -93,7 +91,6 @@ pub fn canonical_host(host: &str) -> String {
 #[serde(deny_unknown_fields)]
 pub struct HttpEndpoint {
     pub method: HttpMethod,
-    /// Exact effective path, including the base URL path.
     pub path: String,
 }
 
@@ -155,8 +152,6 @@ fn body_value<'de, D: serde::Deserializer<'de>>(
     Value::deserialize(deserializer).map(Some)
 }
 
-/// The fingerprint covers the live grant, credential reference and effective wire request.
-/// The request here is the masked view of that request.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct HttpOperation {
     pub project: ProjectId,
@@ -171,9 +166,7 @@ pub struct HttpOperation {
     pub expires: Timestamp,
     pub read: bool,
     pub fingerprint: String,
-    /// The disclosure policy applied to the agent's evidence and log reads.
     pub request: Option<HttpRequestView>,
-    /// The full effective request, with sensitive values masked, for the builder's approval.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval_request: Option<HttpRequestView>,
 }

@@ -1,17 +1,8 @@
-//! The rating of the builder's first message: one choice question put to the decision model, how
-//! hard the request is, whose answer picks the chief's tier and effort
-//! ([`x100_core::rating::Difficulty::fit`]).
-//!
-//! The crate makes no call. The caller asks the connected decision model with [`asking`], charged
-//! to the project, and reads the pick with [`difficulty`].
-
 use x100_core::money::Percent;
 use x100_core::rating::Difficulty;
 
 use crate::decision::{Asking, Choice, Picked};
 
-/// Longest stretch of the builder's message put in the question. Enough to tell how hard a
-/// request is; a longer one is cut, and the cut is said.
 const MAX_QUOTED: usize = 4000;
 
 const DIFFICULTY: Choice = Choice {
@@ -48,7 +39,6 @@ const DIFFICULTY: Choice = Choice {
 
 static QUESTIONS: [&Choice; 1] = [&DIFFICULTY];
 
-/// The question about `message`, the builder's own words.
 pub fn asking(message: &str) -> Asking {
     let total = message.chars().count();
     let mut quoted: String = message.chars().take(MAX_QUOTED).collect();
@@ -64,7 +54,6 @@ pub fn asking(message: &str) -> Asking {
     }
 }
 
-/// The rating from the pick for the one question, and how sure the model was of it.
 pub fn difficulty(picks: &[Picked]) -> (Difficulty, Percent) {
     let [pick] = picks else {
         unreachable!("a reply has a pick for the one question asked")

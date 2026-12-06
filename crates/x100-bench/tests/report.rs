@@ -1,7 +1,3 @@
-//! The report's numbers are the results' numbers: each number a person reads in the report, for
-//! every arm and every run, is read out of it as written and held to the `result.json` it was
-//! made from. The runs are made by hand, so this needs no browser and no daemon.
-
 mod common;
 
 use x100_bench::arm::{Arm, Given};
@@ -167,7 +163,6 @@ fn every_number_the_report_shows_is_its_results_number() {
     let task = Task::read(std::path::Path::new(common::TASK)).unwrap();
     let html =
         std::fs::read_to_string(x100_bench::report::write(&task, out.path()).unwrap()).unwrap();
-    // What the report is held to is what the runs wrote, read back as any reader would.
     let written: Vec<RunResult> = runs
         .iter()
         .map(|r| RunResult::read(&out.path().join(format!("{}-{}", r.arm, r.run))).unwrap())

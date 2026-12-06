@@ -1,7 +1,3 @@
-//! What a reflection is given: its title, why it started, and the signals since the last one,
-//! grouped so a model can act on them. It is the task's ask, so the log keeps exactly what the
-//! chief was given, and a warm driver reads it in its turn as a new one reads it in its pack.
-
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -13,11 +9,8 @@ use x100_core::task::{Outcome, TaskState};
 
 use crate::tools::who;
 
-/// The most characters the signals take in a reflection's ask. Past it the weakest and oldest are
-/// left to `read_log`.
 const SIGNALS_CHARS: usize = 6_000;
 
-/// How many tasks that ended accepted a reflection lists for context.
 const ACCEPTED: usize = 20;
 
 pub(crate) fn title(s: &ProjectState, trigger: Trigger) -> String {
@@ -103,8 +96,6 @@ pub(crate) fn ask(s: &ProjectState, trigger: Trigger, title: &str, from: Seq, to
     )
 }
 
-/// The signals, strongest and newest first, grouped by agent with each one's event and words,
-/// then by skill, by model and effort, and by kind. Cut at [`SIGNALS_CHARS`].
 pub(crate) fn signals_text(s: &ProjectState, signals: &[&Signal]) -> String {
     if signals.is_empty() {
         return "SIGNALS SINCE THE LAST REFLECTION: none. Nothing was sent back, failed, denied, \
@@ -219,7 +210,6 @@ fn events(seqs: &[u64]) -> String {
         .join(", ")
 }
 
-/// The newest tasks that ended in an accepted result, reflections aside.
 fn accepted(state: &ProjectState) -> String {
     let mut done: Vec<_> = state
         .tasks()

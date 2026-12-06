@@ -1,6 +1,3 @@
-//! A project's agents' build output (ADD-29): measured after each turn, and removed from idle
-//! agents when the disk runs low. The directories and the rules are in [`crate::buildout`].
-
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -15,8 +12,6 @@ use crate::buildout::{self, Refused};
 use crate::store::blocking;
 
 impl Loop {
-    /// After one of `agent`'s turns: measures its build output, off the project's writer lock,
-    /// and records the figure when it changed. One measure per agent runs at a time.
     pub(super) fn measure_builds(&mut self, agent: AgentId) {
         if !self.measuring.insert(agent) {
             return;
@@ -63,8 +58,6 @@ impl Loop {
         });
     }
 
-    /// Marks `agent` busy for a turn about to start, unless the cleanup is removing its build
-    /// output: then the turn waits for it, and `false` says it did not start.
     pub(super) fn begin_turn(&mut self, agent: AgentId) -> bool {
         let ok = self.gate.begin_turn(agent);
         if !ok {
@@ -73,7 +66,6 @@ impl Loop {
         ok
     }
 
-    /// Tells the cleanup which agents have a driver that is not warm.
     pub(super) fn publish_busy(&self) {
         self.gate.publish(
             self.live
@@ -84,11 +76,6 @@ impl Loop {
         );
     }
 
-    /// The disk is under the daemon's floor and its margin: removes cargo target directories of
-    /// this project's agents that are idle or between tasks, largest first, until it is above
-    /// again. Never an agent with a live driver mid-turn, one running a process or holding a
-    /// build's lock; never anything but a directory cargo marked, inside the agent's own
-    /// worktrees, sandbox home and sandbox `/tmp`. Each removal is in the Log.
     pub(super) fn clean_builds(&mut self) {
         if !self.cleaners.is_empty() {
             return;
@@ -100,7 +87,6 @@ impl Loop {
         if !buildout::short_of_disk(&settings, room.disk_free) {
             return;
         }
-        // An agent with a driver that is not warm is mid-turn, starting or stopping.
         let busy: HashSet<AgentId> = self
             .live
             .iter()
@@ -110,7 +96,6 @@ impl Loop {
         let (shared, ctx) = (Arc::clone(&self.shared), Arc::clone(&self.ctx));
         let (gate, kept) = (Arc::clone(&self.gate), Arc::clone(&self.kept));
         self.cleaners.spawn(async move {
-            // One cleanup at a time on the machine, whichever project's agents it is for.
             let _one = shared.cleaning.lock().await;
             let c = Arc::clone(&ctx);
             let candidates =
@@ -121,7 +106,6 @@ impl Loop {
                 if not_idle.contains(&agent) {
                     continue;
                 }
-                // What an earlier removal freed, or another program, may be enough already.
                 if (shared.room)().is_none_or(|r| !buildout::short_of_disk(&settings, r.disk_free))
                 {
                     break;
@@ -140,8 +124,6 @@ impl Loop {
                         worktrees: &worktrees,
                         locks: &places.locks,
                     };
-                    // Asked with the locks held: a turn that began since the candidates were
-                    // chosen is a build that may have begun, whichever cargo it runs.
                     buildout::remove(&own, &path, || {
                         let claim = g.claim(agent)?;
                         c.store
@@ -174,9 +156,7 @@ impl Loop {
                     Err(Refused::Failed(why)) => {
                         eprintln!("x100: could not remove {agent}'s build output: {why}");
                     }
-                    // A build is running: left alone, and not worth a line in the Log.
                     Err(Refused::Building) => {}
-                    // Left alone, and said so once for each directory and reason.
                     Err(refused) => {
                         if matches!(refused, Refused::NotIdle) {
                             not_idle.insert(agent);

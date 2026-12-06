@@ -1,6 +1,3 @@
-//! What the daemon's own views show after its log: machines, harnesses and cool-offs,
-//! credentials, projects, settings and jobs.
-
 use std::time::Duration;
 
 use x100_core::fold::{DaemonPart, DaemonState};
@@ -23,11 +20,9 @@ fn machines_and_harnesses_with_their_models_and_cool_offs() {
 
     assert_eq!(s.harness(CLAUDE).unwrap().kind, HarnessKind::ClaudeCode);
     assert_eq!(s.harness(CLAUDE).unwrap().models.len(), 2);
-    // The update replaced Codex's record, its model's cache lifetime with it.
     let codex = s.harness(CODEX).unwrap();
     assert_eq!(codex.models[0].cache_lifetime, Duration::from_secs(3_600));
 
-    // Codex's cool-off ended by its job; Sonnet's is still in force.
     assert!(s.cooling_off(&gpt()).is_none());
     let sonnet_cool_off = s.cooling_off(&sonnet()).unwrap();
     assert_eq!(

@@ -77,7 +77,6 @@ fn merged(task: TaskId) -> ProjectEvent {
 
 type Log = Vec<(Timestamp, ProjectEvent)>;
 
-/// Reported, accepted and merged, a minute apart from `t`.
 fn landed(log: &mut Log, task: TaskId, t: Timestamp) {
     let m = std::time::Duration::from_secs(60);
     log.push((t, ev(task, TaskEvent::Reported(report()))));
@@ -92,14 +91,6 @@ const R: TaskId = TaskId::from_u128(13);
 const H: TaskId = TaskId::from_u128(14);
 const Q: TaskId = TaskId::from_u128(15);
 
-/// Two days of work, on the fake clock's kind of exact times:
-///
-/// 1 Dec: A, B, C and the reflection R open. A is merged, B cancelled while planned, R closed.
-/// C is reported in the last millisecond of the day.
-///
-/// 2 Dec: C's report is cancelled at review at midnight exactly. A is reopened and merged again. H
-/// is handed on by its lead, and the worker's merge, which the lead reviewed, is H done. Q is
-/// assigned and cancelled.
 fn script() -> Log {
     let mut log = vec![
         (
@@ -220,7 +211,6 @@ fn envelopes(log: Log) -> Vec<Envelope<ProjectEvent>> {
         .collect()
 }
 
-/// The throughput of `log` over `range`, every task counted.
 fn over(log: Log, range: Range) -> Result<Throughput, Error> {
     filtered(log, range, TaskFilter::default())
 }
@@ -264,8 +254,6 @@ fn days_count_opens_first_merges_cancels_and_reflections_apart() {
     let t = t.unwrap();
     assert_eq!(t.bucket, Bucket::Day);
     assert_eq!((t.from, t.to), (at("2026-12-01"), at("2026-12-03")));
-    // Day 1: A, B, C, R opened; A done; B cancelled; R closed apart; C open.
-    // Day 2: H and Q opened; H done, A not again, C never; C and Q cancelled; none open.
     assert_eq!(
         t.rows,
         [
@@ -297,13 +285,9 @@ fn hours_split_at_their_edges_and_a_reopen_is_open_again() {
     assert_eq!(
         t.rows,
         [
-            // C's report in the hour's last millisecond changes nothing; C is still open.
             row("2026-12-01T23", [0, 0, 0, 0, 1]),
-            // The cancel at midnight exactly falls in the new day's first hour.
             row("2026-12-02T00", [0, 0, 1, 0, 0]),
-            // A reopened.
             row("2026-12-02T01", [0, 0, 0, 0, 1]),
-            // A merged again: not done a second time, but no longer open.
             row("2026-12-02T02", [0, 0, 0, 0, 0]),
             row("2026-12-02T03", [0, 0, 0, 0, 0]),
         ]
@@ -313,7 +297,6 @@ fn hours_split_at_their_edges_and_a_reopen_is_open_again() {
     assert_eq!(t.totals.cancelled, 1);
     assert_eq!(t.totals.done, 0);
 
-    // The handed-on merge at 05:22 is H done: the lead that handed it on reviewed it.
     let t = over(
         script(),
         range(Bucket::Hour, "2026-12-02T04", "2026-12-02T06"),
@@ -331,8 +314,6 @@ fn hours_split_at_their_edges_and_a_reopen_is_open_again() {
 
 #[test]
 fn a_range_widens_to_whole_buckets_and_ends_where_it_says() {
-    // From 10:30 to 11:10 (exclusive) is the hours of 10:00 and 11:00. A merged at 10:07 counts,
-    // and the reflection closed at 11:10 does too, as its hour is in the range.
     let t = over(
         script(),
         Range {
@@ -349,7 +330,6 @@ fn a_range_widens_to_whole_buckets_and_ends_where_it_says() {
             row("2026-12-01T11", [1, 0, 0, 1, 1]),
         ]
     );
-    // A, B and C were open at 10:00.
     assert_eq!(t.totals.open_at_start, 3);
 }
 
@@ -380,7 +360,6 @@ fn an_empty_range_has_no_rows_and_a_quiet_one_has_rows_of_nothing() {
         ]
     );
 
-    // A log with no tasks, before and after anything happened.
     let t = over(
         vec![],
         range(Bucket::Hour, "2026-12-01T09", "2026-12-01T09"),
@@ -398,7 +377,6 @@ fn the_default_range_is_the_projects_whole_life_in_days() {
     assert_eq!(t.rows.len(), 2);
     assert_eq!(t.totals.opened, 6);
 
-    // An empty project's life is now's bucket.
     let t = over(vec![], Range::default()).unwrap();
     assert_eq!(t.rows, [row("2026-12-02", [0, 0, 0, 0, 0])]);
 }
@@ -477,12 +455,9 @@ fn times_read_and_print_as_utc_days_and_hours() {
     assert!("week".parse::<Bucket>().is_err());
 }
 
-/// The filter is the Tasks view's, read at each bucket's end as the chart reads it: a bucket
-/// counts what happened in it to the tasks the filter passes at its end.
 #[test]
 fn a_filter_counts_only_the_tasks_it_passes_at_each_bucket_s_end() {
     let days = range(Bucket::Day, "2026-12-01", "2026-12-02");
-    // Only A, by its id. Its second merge on day 2 is not done again.
     let a = filtered(
         script(),
         days,
@@ -499,8 +474,6 @@ fn a_filter_counts_only_the_tasks_it_passes_at_each_bucket_s_end() {
             row("2026-12-02", [0, 0, 0, 0, 0]),
         ]
     );
-    // Cancelled tasks only: on day 1 B is, and C, still open, is not counted anywhere; on day 2
-    // C and Q are.
     let gone = filtered(
         script(),
         days,
@@ -517,7 +490,6 @@ fn a_filter_counts_only_the_tasks_it_passes_at_each_bucket_s_end() {
             row("2026-12-02", [1, 0, 2, 0, 0]),
         ]
     );
-    // Open tasks: what is open at the start passes, and what ends in a bucket does not.
     let open = filtered(
         script(),
         range(Bucket::Hour, "2026-12-01T10", "2026-12-01T11"),
@@ -532,7 +504,6 @@ fn a_filter_counts_only_the_tasks_it_passes_at_each_bucket_s_end() {
         ]
     );
     assert_eq!(open.totals.open_at_start, 3);
-    // A filter naming a task the log never opens passes nothing.
     let none = filtered(
         script(),
         days,
@@ -545,8 +516,6 @@ fn a_filter_counts_only_the_tasks_it_passes_at_each_bucket_s_end() {
     assert_eq!(none.totals, Totals::default());
 }
 
-/// On a whole project's log as the daemon writes it, what is open at the end is what the
-/// project's own fold holds open, and each task opening counts once.
 #[test]
 fn a_real_log_agrees_with_the_projects_fold() {
     let f = crate::testing::fernleaf();
@@ -572,8 +541,6 @@ fn a_real_log_agrees_with_the_projects_fold() {
         .count() as u32;
     assert_eq!(t.totals.opened as usize, state.tasks().count());
     assert_eq!(t.totals.open_at_end, open);
-    // Every task that ended is counted once in done, cancelled or closed, as long as none was
-    // reopened, which Fernleaf never does.
     assert_eq!(
         t.totals.done + t.totals.reflections_closed + t.totals.cancelled,
         done + cancelled

@@ -1,6 +1,3 @@
-//! A project on disk with the orchestrator running it in this process: fake-harness child
-//! processes playing a script, a real store and git in a temporary directory, the fake clock, and
-//! one turn at a time so the log comes out the same on every run.
 #![allow(dead_code)]
 
 pub mod mcp;
@@ -32,12 +29,9 @@ use x100_store::{DaemonLog, ProjectStore};
 
 pub const FAKE: &str = env!("CARGO_BIN_EXE_x100-orch-fake-harness");
 
-/// The scripts name times on this clock, so a run is the same however long it takes.
 pub const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
 pub const WAIT: Duration = Duration::from_secs(60);
 
-/// How long a wait that follows what the project is doing lets it go on before calling the run
-/// hung. It is not what decides a test.
 pub const HUNG: Duration = Duration::from_secs(600);
 pub const HOUR: Duration = Duration::from_secs(3600);
 
@@ -49,23 +43,14 @@ pub struct World {
     pub ceo: AgentId,
     pub orch: Orchestrator,
     pub scheduler: Scheduler<ProjectState>,
-    /// The daemon's log, which the router reads and cool-offs are written to, and its job clock.
     pub daemon: DaemonLog,
     pub daemon_jobs: Scheduler<DaemonState>,
-    /// Each provider's harness, in the order the setup named its script.
     pub harnesses: Vec<HarnessId>,
     pub desk: Arc<Desk>,
-    /// Serving the tools over MCP, when the setup asked for it.
     pub tools: Option<ToolServer>,
-    /// Where each driver was told to reach the tools, as its harness was given it.
     pub endpoints: Endpoints,
-    /// The machine's room as the router is told it; `None` refuses nothing.
     pub room: Arc<Mutex<Option<x100_core::capacity::Room>>>,
-    /// How long each measure of the room takes. Nothing by default; a real machine's takes a
-    /// few milliseconds, which is what let a recheck made afresh each loop never come due.
     pub room_takes: Arc<Mutex<Duration>>,
-    /// Run once, by the next agent the router judges after it is set, just as the router asks for
-    /// the machine's room. A test uses it to move the clock in the middle of a pass.
     pub on_room: OnRoom,
     pub redactor: x100_vault::Redactor,
 }
@@ -74,40 +59,28 @@ pub type OnRoom = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
 
 pub type Endpoints = Arc<Mutex<HashMap<DriverId, ToolEndpoint>>>;
 
-/// How the project begins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
-    /// Fernleaf, with its own code directory and intent.
     Fernleaf,
-    /// New, on the existing folder `existing` in the test's directory, which holds a README.
     Existing,
 }
 
-/// One script, and more for more providers. Every provider's harness is allowed unless the setup
-/// names which, by the number of its script.
 pub struct Setup<'a> {
     pub script: &'a str,
     pub providers: &'a [&'a str],
     pub allowed: Option<&'a [usize]>,
     pub budget: Money,
     pub settings: DaemonSettings,
-    /// When the chief reflects by itself. Off, as in a log stored before reflection's triggers.
     pub reflection: x100_core::signal::ReflectionSettings,
-    /// Serve the tools over MCP as well as in-process.
     pub serve: bool,
-    /// The scripts, by number, whose harness the daemon's log puts on a provider login.
     pub logins: &'a [(usize, &'a str)],
     pub start: Start,
-    /// Run one turn at a time for deterministic logs (default true). Set false to test
-    /// concurrent capacity contention against a busy running driver.
     pub serial: bool,
-    /// What the orchestrator cuts from output it records: nothing unless a test gives values.
     pub redactor: x100_vault::Redactor,
 }
 
 impl<'a> Setup<'a> {
     pub fn new(script: &'a str) -> Self {
-        // Long enough that a test moving the clock a day on expires no wait it did not mean to.
         let settings = DaemonSettings {
             default_wait_deadline: 7 * 24 * HOUR,
             ..DaemonSettings::default()
@@ -130,13 +103,10 @@ impl<'a> Setup<'a> {
 
 pub const MACHINE: MachineId = MachineId::from_u128(1);
 
-/// The harness id of the setup's `n`th script.
 pub fn harness_id(n: usize) -> HarnessId {
     HarnessId::from_u128(7 + n as u128)
 }
 
-/// A daemon's log in `dir` holding the machine and these settings, with its job clock: what the
-/// router reads. Harnesses are added once they exist, with [`add_harnesses`].
 pub fn daemon_log(
     dir: &Path,
     clock: Arc<dyn Clock>,
@@ -161,8 +131,6 @@ pub fn daemon_log(
     (log, jobs)
 }
 
-/// Records harnesses in the daemon's log as the daemon's discovery would, those named in `logins`
-/// on that login.
 pub fn add_harnesses(
     log: &DaemonLog,
     harnesses: &HashMap<HarnessId, Arc<dyn Harness>>,
@@ -192,7 +160,6 @@ pub fn add_harnesses(
     log.append_all(events).expect("the daemon's log takes them");
 }
 
-/// Every setting as a change, so a log holds exactly these values.
 fn all_settings(s: &DaemonSettings) -> Vec<DaemonSetting> {
     use DaemonSetting as D;
     vec![
@@ -226,13 +193,11 @@ fn all_settings(s: &DaemonSettings) -> Vec<DaemonSetting> {
     .collect()
 }
 
-/// The daemon's settings as its log holds them now.
 pub fn settings_of(log: &DaemonLog) -> x100_orch::Settings {
     let log = log.clone();
     Arc::new(move || log.with_state(|d| d.settings().clone()))
 }
 
-/// What an orchestrator is made from, kept so the daemon can be started again on the same store.
 struct Parts<'a> {
     dir: &'a Path,
     clock: &'a Arc<dyn Clock>,
@@ -249,7 +214,6 @@ struct Parts<'a> {
 }
 
 impl Parts<'_> {
-    /// A fake harness for each script, playing it from its start as a new daemon's would.
     fn harnesses(&self) -> HashMap<HarnessId, Arc<dyn x100_drivers::Harness>> {
         let mut harnesses: HashMap<HarnessId, Arc<dyn x100_drivers::Harness>> = HashMap::new();
         for n in 0..self.scripts {
@@ -278,7 +242,6 @@ impl Parts<'_> {
         let on_room = Arc::clone(self.on_room);
         Orchestrator::new(Config {
             clock: Arc::clone(self.clock),
-            // Every run rolls the same looks, as a daemon started with `--seed` does.
             dice: Arc::new(x100_core::dice::SeededDice::new(7)),
             harnesses: self.harnesses(),
             machine: MACHINE,
@@ -311,13 +274,10 @@ impl Parts<'_> {
 impl World {
     pub async fn new(mut setup: Setup<'_>) -> World {
         let dir = tempfile::tempdir().expect("a temporary directory");
-        // Code directories go under the test's own directory, never the builder's `~/x100`.
         setup
             .settings
             .projects_root
             .get_or_insert_with(|| dir.path().join("projects"));
-        // These tests are about the organisation and run in-process, where the fake harness's
-        // drivers need no sandbox to be told apart; containment is checked through the daemon.
         setup.settings.run_without_sandbox = true;
         let project = ProjectId::from_u128(1);
         let clock = FakeClock::new(START);
@@ -441,14 +401,10 @@ impl World {
         }
     }
 
-    /// Stops the orchestrator as a daemon that stops does, then starts a new one on the same store,
-    /// logs and clock, with new drivers, as the daemon does when it starts again.
     pub async fn restart(&mut self) {
         self.restart_with(|_| {}).await;
     }
 
-    /// As [`World::restart`], with `between` run on the store while no daemon holds it: what a
-    /// daemon appended just before it stopped, before it could act on it.
     pub async fn restart_with(&mut self, between: impl FnOnce(&ProjectStore)) {
         assert!(self.tools.is_none(), "a restart serves no tools");
         self.orch.shutdown().await;
@@ -482,7 +438,6 @@ impl World {
         self.store.log.state()
     }
 
-    /// The project's code directory.
     pub fn project_dir(&self) -> PathBuf {
         self.state()
             .project()
@@ -490,12 +445,10 @@ impl World {
             .expect("the project has a code directory")
     }
 
-    /// Where code directories are made.
     pub fn projects_root(&self) -> PathBuf {
         self.dir.path().join("projects")
     }
 
-    /// The builder's message to the CEO.
     pub async fn say(&self, body: &str) -> MessageId {
         self.say_with(body, vec![]).await
     }
@@ -508,8 +461,6 @@ impl World {
             .message
     }
 
-    /// Opens a task as `start_task` would, then sends a message to wake the chief with that task
-    /// current. This stands in for the chief's decision to start work.
     pub async fn send(&self, body: &str) -> TaskId {
         let task = TaskId::new(x100_core::id::Ulid::from_parts(
             self.clock.now().as_millis(),
@@ -551,14 +502,10 @@ impl World {
         task
     }
 
-    /// Waits until nothing more happens without the builder or the clock: no turn running or
-    /// starting, and nothing in any inbox waiting for one, but for an agent waiting for a driver.
     pub async fn settle(&self) {
         self.until("everything settles", quiet).await;
     }
 
-    /// Waits until the turn loop has seen every driver task it started end, asking the loop
-    /// itself, so a driver it started meanwhile counts. Fails after the usual wait.
     pub async fn drivers_done(&self) {
         let started = std::time::Instant::now();
         loop {
@@ -576,7 +523,6 @@ impl World {
         }
     }
 
-    /// Waits, following the log, until `done` holds.
     pub async fn until(&self, what: &str, done: impl Fn(&ProjectState) -> bool) {
         let (_, mut events) = self.store.log.snapshot_and_follow();
         loop {
@@ -590,7 +536,6 @@ impl World {
         }
     }
 
-    /// Moves the clock to `at` and fires what is due, acting on each job as the daemon does.
     pub async fn clock_to(&self, at: Timestamp) {
         self.clock.set(at).expect("the clock only moves on");
         let scheduler = self.scheduler.clone();
@@ -625,9 +570,6 @@ impl World {
         self.store.log.read_after(None, 100_000).expect("the log")
     }
 
-    /// The log read back from the store folds into the state the store holds. The orchestrator
-    /// goes on appending while this reads, so the state is taken first and the log is folded as
-    /// far as that state had got.
     pub fn assert_log_folds(&self) {
         let state = self.state();
         let upto = state.seq();
@@ -644,7 +586,6 @@ impl World {
         agent(&self.state(), role)
     }
 
-    /// Stops every driver and checks that no process of ours is left.
     pub async fn finish(self) {
         self.orch.shutdown().await;
         let left =
@@ -761,8 +702,6 @@ impl World {
     }
 }
 
-/// The branch an agent's work is on: its branch for its task, for a lead or a worker with one
-/// task, or its own for the chief.
 pub fn branch_of(state: &ProjectState, agent: AgentId) -> String {
     let mut ours = state.branches().filter(|b| b.worker == agent);
     match (ours.next(), ours.next()) {
@@ -772,7 +711,6 @@ pub fn branch_of(state: &ProjectState, agent: AgentId) -> String {
     }
 }
 
-/// The worktree an agent works in for `task`.
 pub fn task_worktree(project: &Path, agent: AgentId, task: TaskId) -> PathBuf {
     x100_store::Git::new(project.to_path_buf()).task_worktree_path(agent, task)
 }
@@ -792,7 +730,6 @@ pub fn quiet(s: &ProjectState) -> bool {
             DriverState::Starting | DriverState::Running | DriverState::Compacting
         )
     });
-    // An agent waiting for a driver keeps its items until something changes that could help.
     let waits_for_driver = |a: &x100_core::fold::AgentRecord| {
         matches!(
             a.state,
@@ -804,7 +741,6 @@ pub fn quiet(s: &ProjectState) -> bool {
             .all(|a| a.inbox.waiting().next().is_none() || waits_for_driver(a))
 }
 
-/// Each event's kind, for comparing runs whose ids and times differ.
 pub fn kinds(log: &[Envelope<ProjectEvent>]) -> Vec<String> {
     log.iter().map(|e| kind(&e.event)).collect()
 }
@@ -830,9 +766,6 @@ pub fn read(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-/// What `agent` wrote into the project itself, as git sees it: files changed in its worktrees,
-/// its own and each of its tasks', and commits on its branches that are not merges and are on no
-/// worker's branch and not on main. Empty for an agent that handed all of its work out.
 pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Vec<String> {
     let git = |dir: &Path, args: &[&str]| {
         let out = std::process::Command::new("git")
@@ -854,7 +787,6 @@ pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Ve
             .status
             .success()
     };
-    // An agent's own branch, if it has one, and its branch for each task.
     let branches_of = |a: AgentId| -> Vec<(String, PathBuf)> {
         let git = x100_store::Git::new(project);
         let mut out: Vec<(String, PathBuf)> = s
@@ -899,10 +831,7 @@ pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Ve
     args.extend(mine.into_iter().map(|(b, _)| b));
     args.push("--not".into());
     args.extend(workers);
-    // What is on main came through landings: a branch that took main in holds their squash
-    // commits, which its agent did not write.
     args.push("HEAD".into());
-    // The commit the project began from, which no agent wrote.
     args.extend(
         git(project, &["rev-list", "--max-parents=0", "HEAD"])
             .lines()
@@ -913,10 +842,6 @@ pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Ve
     own
 }
 
-/// A harness that notes the tools endpoint each driver is started with, as a test reading the
-/// harness's side of the wire would.
-/// No sandbox and no proxy: the in-process tests run their drivers with the daemon's
-/// `run_without_sandbox` setting on.
 pub fn uncontained(dir: &Path) -> Containment {
     Containment {
         backend: Err("in-process tests make no sandbox".into()),
@@ -961,15 +886,12 @@ impl Harness for Recording {
     }
 }
 
-/// A number from a message's words, for a task id that differs between messages sent in the same
-/// millisecond and is the same on every run.
 fn id_bits(body: &str) -> u128 {
     body.bytes().fold(0xcbf2_9ce4_8422_2325_u128, |h, b| {
         (h ^ u128::from(b)).wrapping_mul(0x1_0000_01b3)
     }) & ((1 << 80) - 1)
 }
 
-/// Copies a directory and everything in it.
 fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).expect("the copy's directory");
     for entry in std::fs::read_dir(from).expect("the directory reads") {

@@ -1,86 +1,3 @@
-//! The fake harness's script format.
-//!
-//! A script is a TOML file. It says who the fake poses as, the models and prices it offers, and
-//! what it does on each turn. One binary plays any script, so two scripts make two providers.
-//!
-//! ```toml
-//! [harness]
-//! name = "fake-anthropic"          # becomes HarnessKind::Custom { name }
-//! version = "1.0.0"                # reported at start (default "1.0.0")
-//! # Anything left out is supported. A false one is refused by the driver's handle.
-//! supports = { further_turns = true, compaction = true, context_fill = true, permission_hook = true }
-//! # Off by default: with it, a `wait` is held open and what arrives answers it inside the turn,
-//! # where the entry whose `when` matches what arrived plays on, as for a new turn's input.
-//! # supports = { holds_calls = true }
-//!
-//! [[model]]
-//! model = "fake-small"
-//! context_window = 200000
-//! cache_lifetime_secs = 300        # default 300
-//! efforts = ["low", "medium"]
-//! # Dollars per million tokens, at every effort listed. Unset classes cost nothing.
-//! price = { input = 1.0, output = 5.0, cache_read = 0.1 }
-//!
-//! # Turns. Each turn input is played by the first entry not yet used whose `when` matches;
-//! # `repeat = true` lets an entry be used again. No match fails the driver, saying why.
-//! [[turn]]
-//! when = { start_pack_contains = "ROLE: Lead", input_contains = "brief" }   # both optional
-//! steps = [
-//!   { text = "Forming the team." },
-//!   # A daemon tool call: a core ToolCall in its serde form. The reply is saved as {{task}}.
-//!   { call = { delegate = { to = { new_worker = { role = "dev", charter = "c" } }, task = { new = { title = "t", ask = "a", attachments = [] } }, effort = "low" } }, save = "task" },
-//!   # A call made as the process exits with this code, so it is in flight when the driver dies.
-//!   { call = { set_preview = { url = "http://localhost:1" } }, crash = 9 },
-//!   { text = "Delegated {{task}}; its id is {{task.id}} when the reply is JSON." },
-//!   # What the model shows of its thinking, and a subagent's start, words, thought and end,
-//!   # under the call that spawned it. `source` is the harness's own id for the step's output, so
-//!   # the same id said twice is recorded once.
-//!   { thinking = "Weighing the two designs.", source = "row-1" },
-//!   # A charge the harness gives an id for is charged once, however often it is told.
-//!   { usage = { input = 100, output = 10 }, source = "request-1" },
-//!   # A command read from a session, whose call and result each carry the source.
-//!   { run = "true", source = "row-9" },
-//!   { child = "toolu_a", start = "general-purpose", detail = "look around" },
-//!   { child = "toolu_a", say = "The log is read in x100-store." },
-//!   { child = "toolu_a", think = "Checking the schema." },
-//!   { child = "toolu_a", end = "Found it." },
-//!   { write = "notes/plan.md", content = "plan" },     # a file in the driver's directory
-//!   { run = "cargo test" },                            # a shell command in the directory
-//!   { ask = "Bash", input = { command = "rm -rf build" } },   # a permission request
-//!   { usage = { input = 1200, output = 300, cache_read = 0, cache_write_short = 0, cache_write_long = 0 } },
-//!   { usage = { input = 10, output = 5, cost_micros = 42 } },  # a reported cost instead of a listed one
-//!   { context = 15000 },                               # context fill, against the model's window
-//!   # The login's usage windows: a share used, and the reset this many seconds from the
-//!   # driver's clock, as a subscription harness reports them.
-//!   { windows = [{ name = "5-hour", used = 96, resets_in_secs = 3600 }] },
-//!   { sleep_ms = 50 },
-//!   # And the ways to fail, at any point:
-//!   # { crash = 3 }                                    # the process exits with this code
-//!   # { stall = true }                                 # it goes silent and never returns
-//!   # { fail = "rate_limited", detail = "slow down" }  # outage | rate_limited | key_refused | run | prompt_too_long
-//!   # { fail = "usage_limit", detail = "You've hit your 5-hour limit · resets 11pm" }
-//! ]
-//!
-//! [compaction]                     # optional: what a compaction does
-//! context_after = 3000
-//! steps = []
-//! ```
-//!
-//! Placeholders in any string of a step:
-//!
-//! - `{{name}}` is a value saved earlier in the same driver, and `{{name.field}}` a field of a
-//!   saved JSON object. One that names nothing is left as written.
-//! - `{{input}}` is the current turn's input.
-//! - `{{tools:url}}` and `{{tools:token}}` are where the driver was told it reaches the daemon's
-//!   tools over MCP, and its token, as a real harness is told them.
-//! - `{{input:<label>}}` reads a labelled line of the turn's input, and `{{pack:<label>}}` one of
-//!   the start pack: the first line that reads `<label>: <value>`, leading spaces aside, gives the
-//!   first word of its value. `{{input:Task}}` on the line `Task: tsk_01 (Build the site)` gives
-//!   `tsk_01`. No such line fails the driver, saying which lookup found nothing.
-//!
-//! A turn ends by itself after its last step. A turn's `after_end` steps are played after its end
-//! is told, as a subagent goes on after the turn that started it.
-
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
@@ -112,7 +29,6 @@ pub struct Posing {
     pub version: String,
     #[serde(default)]
     pub supports: Supports,
-    /// When true, starting with `resume = Some(..)` fails so tests can check cold-start fallback.
     #[serde(default)]
     pub fail_resume: bool,
 }
@@ -129,8 +45,6 @@ pub struct Supports {
     pub context_fill: bool,
     pub permission_hook: bool,
     pub session_resume: bool,
-    /// Off unless a script asks: a `wait` held open changes when a turn ends, and most scripts are
-    /// written for a turn that ends at its `wait`.
     pub holds_calls: bool,
 }
 
@@ -151,8 +65,6 @@ impl Default for Supports {
 #[serde(deny_unknown_fields)]
 pub struct ModelSpec {
     pub model: String,
-    /// The model's tier. A script that does not say is scripting the mid tier, which the chief
-    /// runs on whatever its rating.
     #[serde(default = "default_tier")]
     pub tier: Tier,
     pub context_window: u64,
@@ -170,7 +82,6 @@ fn default_cache_lifetime() -> u64 {
     300
 }
 
-/// Dollars per million tokens.
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct PriceSpec {
@@ -189,7 +100,6 @@ pub struct TurnScript {
     #[serde(default)]
     pub repeat: bool,
     pub steps: Vec<Step>,
-    /// Played after the turn's end is told.
     #[serde(default)]
     pub after_end: Vec<Step>,
 }
@@ -199,11 +109,8 @@ pub struct TurnScript {
 pub struct When {
     pub input_contains: Option<String>,
     pub start_pack_contains: Option<String>,
-    /// Match against the static system-prompt half of the start pack only.
     pub system_pack_contains: Option<String>,
-    /// Match against the volatile initial-turn context only.
     pub initial_context_contains: Option<String>,
-    /// Match only when the driver resumed (true) or started fresh (false).
     pub resumed: Option<bool>,
 }
 
@@ -251,11 +158,9 @@ pub struct UsageSpec {
     pub cache_read: u64,
     pub cache_write_short: u64,
     pub cache_write_long: u64,
-    /// Set to report a cost, as Claude Code does. Unset, the cost is the tokens at the listed price.
     pub cost_micros: Option<u64>,
 }
 
-/// One usage window as the script reports it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowSpec {
@@ -270,31 +175,24 @@ pub enum FailKind {
     Outage,
     RateLimited,
     KeyRefused,
-    /// A subscription's usage window is spent; `detail` is the harness's words.
     UsageLimit,
-    /// An error that is the run's, not the provider's.
     Run,
-    /// The prompt was longer than the model's context window; `detail` is the harness's words.
     PromptTooLong,
 }
 
-/// One thing a turn does. In the file, a table with one action key (see the module docs).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(try_from = "RawStep")]
 pub enum Step {
     Text(String),
     Thinking(String),
-    /// A subagent's own doing, under the call that spawned it.
     Child {
         call: String,
         what: ChildStep,
     },
-    /// A step whose output carries the harness's own id for it.
     Sourced {
         source: String,
         step: Box<Step>,
     },
-    /// With `crash`, the process exits with that code once the call is made, before its reply.
     Call {
         call: Value,
         save: Option<String>,
@@ -459,7 +357,6 @@ impl TryFrom<RawStep> for Step {
     }
 }
 
-/// The one step a raw step is, with the source it names around it.
 fn finish(
     mut steps: Vec<Step>,
     source: Option<String>,
@@ -539,13 +436,12 @@ impl Script {
             .flat_map(|t| &t.steps)
             .chain(&self.compaction.steps);
         for step in steps {
-            if let Step::Call { call, .. } = step {
-                // A call with placeholders can only be checked once they are filled in.
-                if !call.to_string().contains("{{") {
-                    serde_json::from_value::<ToolCall>(call.clone()).map_err(|e| {
-                        ScriptError::Invalid(format!("{call} is not a daemon tool call: {e}"))
-                    })?;
-                }
+            if let Step::Call { call, .. } = step
+                && !call.to_string().contains("{{")
+            {
+                serde_json::from_value::<ToolCall>(call.clone()).map_err(|e| {
+                    ScriptError::Invalid(format!("{call} is not a daemon tool call: {e}"))
+                })?;
             }
         }
         Ok(())

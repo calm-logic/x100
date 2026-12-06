@@ -1,13 +1,3 @@
-//! A daemon whose program is replaced on disk moves onto the new one by itself, between agent
-//! turns: a turn running then ends first, a client connected follows it to the new daemon, a turn
-//! that never ends lets the drain's limit apply while no new turn starts, and a held `wait` ends
-//! its turn as the daemon drains. One daemon holds the data directory at a time, and an
-//! after-merge command that installs the new daemon is recorded once.
-//!
-//! The daemon runs from a folder of the test's own, as an install puts it. The program installed
-//! over it is a script that waits for the test's word before it runs this build's daemon, so the
-//! test reads the stores in between, when no daemon runs.
-
 mod common;
 
 #[path = "../../x100-proto/tests/common/old_daemon.rs"]
@@ -81,11 +71,8 @@ steps = [
 ]
 "#;
 
-/// The daemon installed in the test's folder, as `cargo install` puts it, with its sandbox helper
-/// beside it.
 struct Install {
     bin: PathBuf,
-    /// The test's word that the program installed over it may start the daemon.
     go: PathBuf,
 }
 
@@ -107,16 +94,12 @@ impl Install {
         self.bin.join("x100d")
     }
 
-    /// Installs `script` over the daemon's program, by a rename, as an install script does.
     fn replace_with(&self, script: &str) {
         let new = self.bin.join("x100d.new");
         program::write_program(&new, script);
         std::fs::rename(&new, self.program()).expect("the new program is installed");
     }
 
-    /// Installs a program that starts this build's daemon once the test says so, with the
-    /// arguments it is given and `extra` after them. It gives up when the test's folder goes, so
-    /// a failed test leaves nothing waiting with its output open.
     fn replace(&self, extra: &str) {
         let script = format!(
             "#!/bin/sh\nwhile [ ! -e '{go}' ]; do [ -d '{bin}' ] || exit 1; sleep 0.05; done\nexec \
@@ -137,7 +120,6 @@ impl Install {
     }
 }
 
-/// The daemon a test's daemon started in its place, stopped when the test ends however it ends.
 struct Successor {
     pid_file: PathBuf,
 }
@@ -157,7 +139,6 @@ impl Successor {
             .ok()
     }
 
-    /// Waits until a daemon other than `old` has written its pid, and answers it.
     async fn started(&self, old: u32) -> u32 {
         let until = Instant::now() + HUNG;
         loop {
@@ -169,7 +150,6 @@ impl Successor {
         }
     }
 
-    /// SIGTERM, and waits until it has gone.
     async fn stop(&self) {
         if let Some(pid) = self.pid().filter(|p| running(*p)) {
             signal(pid, nix::sys::signal::Signal::SIGTERM);
@@ -190,7 +170,6 @@ fn signal(pid: u32, signal: nix::sys::signal::Signal) {
     let _ = nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid as i32), signal);
 }
 
-/// Waits until the old daemon has exited by itself, cleanly.
 async fn exits(daemon: &mut DaemonProc) {
     let until = Instant::now() + HUNG;
     loop {
@@ -203,8 +182,6 @@ async fn exits(daemon: &mut DaemonProc) {
     }
 }
 
-/// The upgrade steps in the daemon's log, read from its store while no daemon runs. Opening it
-/// takes the data directory's lock, so it also shows that the old daemon let go of it.
 fn steps_stored(env: &Env) -> Vec<Upgrade> {
     let log = x100_store::open_daemon_log(&env.data, fake_clock())
         .expect("no daemon holds the data directory");
@@ -221,7 +198,6 @@ fn upgrades(events: Vec<x100_core::event::Envelope<DaemonEvent>>) -> Vec<Upgrade
         .collect()
 }
 
-/// Waits until the daemon's log, read through `client`, has `want` among its upgrade steps.
 async fn logged(client: &Client, want: &Upgrade) -> Vec<Upgrade> {
     let until = Instant::now() + HUNG;
     loop {
@@ -252,7 +228,6 @@ fn fake_clock() -> Arc<dyn x100_core::time::Clock> {
     Arc::new(FakeClock::new(START))
 }
 
-/// A project's state and events, read from its store while no daemon runs.
 fn stored(env: &Env, project: ProjectId) -> (ProjectState, Vec<ProjectEvent>) {
     let store =
         x100_store::ProjectStore::open(&x100_store::project_dir(&env.data, project), fake_clock())
@@ -283,7 +258,6 @@ fn args(env: &Env, extra: &[&str]) -> Vec<std::ffi::OsString> {
     args
 }
 
-/// The chief's driver that runs a turn now.
 fn chief_running(p: &ProjectState) -> Option<DriverId> {
     let ceo = p.project()?.ceo;
     p.agent(ceo)?
@@ -301,7 +275,6 @@ fn state_of(p: &ProjectState, driver: DriverId) -> DriverState {
         .clone()
 }
 
-/// Whether the chief told the builder something with `text` in it.
 fn said(p: &ProjectState, text: &str) -> bool {
     p.messages()
         .any(|m| m.message.route == Route::CeoToBuilder && m.message.body.contains(text))
@@ -340,7 +313,6 @@ async fn a_turn_running_when_the_program_is_replaced_ends_before_the_daemon_move
     install.replace("");
     exits(&mut daemon).await;
 
-    // Between the two daemons: the turn ran to its end, and its driver was warm when it stopped.
     let (p, _) = stored(&env, project);
     assert!(said(&p, "LONG DONE"), "the turn was cut off");
     assert_eq!(
@@ -359,7 +331,6 @@ async fn a_turn_running_when_the_program_is_replaced_ends_before_the_daemon_move
         .expect("the client follows the new daemon");
     assert_eq!(client.stale(), None);
 
-    // One daemon: another started on the same data directory gives up at once.
     let mut second = DaemonProc::spawn(args(&env, &["--fake-clock", "1794000000000"]));
     let until = Instant::now() + HUNG;
     let status = loop {
@@ -372,7 +343,6 @@ async fn a_turn_running_when_the_program_is_replaced_ends_before_the_daemon_move
     assert!(!status.success(), "a second daemon ran beside the first");
     assert!(running(new) && !running(old));
 
-    // And it leaves the data directory free when it stops.
     drop(client);
     successor.stop().await;
     let mut again = DaemonProc::spawn(args(&env, &["--fake-clock", "1794000000000"]));
@@ -432,18 +402,15 @@ async fn installing_the_same_program_again_leaves_the_daemon_where_it_is() {
     let client = daemon.client(&env).await;
     create_project(&client, &env, "same").await;
 
-    // A new file with the running program's bytes, put in place by a rename as an install does.
     let copy = install.bin.join("x100d.new");
     std::fs::copy(env!("CARGO_BIN_EXE_x100d"), &copy).unwrap();
     std::fs::rename(&copy, install.program()).unwrap();
-    // Twenty looks at the program on disk.
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(
         daemon.try_wait().is_none(),
         "the daemon stopped for its own program"
     );
 
-    // A program that is new still moves it, so the looks above were made.
     install.go();
     install.replace("");
     exits(&mut daemon).await;
@@ -459,7 +426,6 @@ async fn a_client_whose_daemon_moves_onto_another_build_says_so() {
     let install = Install::new(&env);
     let mut daemon = install.spawn(args(&env, &[]));
     let client = daemon.client(&env).await;
-    // Another build's program, which here only says how it was started.
     let marks = env.dir.path().join("started-with");
     install.replace_with(&format!("#!/bin/sh\necho \"$@\" > '{}'\n", marks.display()));
     exits(&mut daemon).await;
@@ -472,7 +438,6 @@ async fn a_client_whose_daemon_moves_onto_another_build_says_so() {
         "{with}"
     );
 
-    // The daemon of another build that takes the socket.
     old_daemon::old_daemon(&env.socket());
     let stale = client
         .wait_for(WAIT, |_| {
@@ -525,19 +490,16 @@ async fn a_turn_that_never_ends_lets_the_drain_end_it_and_no_turn_starts_meanwhi
     )
     .await;
 
-    // The new daemon's clock goes on from where the old one's stopped.
     install.replace("--fake-clock 1794000362000");
     logged(&client, &pending()).await;
     let at = |secs: u64| START + Duration::from_secs(secs);
     client.request(SetClock { at: at(61) }).await.unwrap();
     let draining = Upgrade::Draining { turns: 1 };
     logged(&client, &draining).await;
-    // Draining: what reaches the other chief now waits for the next daemon.
     client
         .send_chat(other, "SECOND", vec![], None)
         .await
         .unwrap();
-    // Past the stall timeout after the drain began, the turn stops with the daemon.
     client.request(SetClock { at: at(61 + 301) }).await.unwrap();
     exits(&mut daemon).await;
 
@@ -639,8 +601,6 @@ async fn an_after_merge_command_that_installs_the_daemon_is_recorded_once_by_the
     let client = daemon.client(&env).await;
     let project = create_project(&client, &env, "site").await;
     install.go();
-    // Installs this build's daemon over the running one, as `make install` would, then waits for
-    // the test's word.
     let marks = env.dir.path().join("marks");
     std::fs::create_dir_all(&marks).unwrap();
     let new = install.bin.join("x100d.next");

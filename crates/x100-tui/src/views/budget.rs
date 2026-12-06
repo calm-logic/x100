@@ -1,7 +1,3 @@
-//! The Budget tab: spend against the total, the objective's rounds where the project has one,
-//! capacity (each login's usage windows, the work queued for it, and the machine's room), each
-//! lead's budget and each agent's spend.
-
 use x100_client::capacity::CapacityView;
 use x100_client::objective::{self, Plot, Rounds};
 use x100_client::words;
@@ -204,7 +200,6 @@ pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
     page
 }
 
-/// The curve's size in cells, inside the labels on its left.
 const CHART_ROWS: usize = 8;
 const LABEL: usize = 9;
 
@@ -261,8 +256,6 @@ fn rounds(page: &mut Page, r: &Rounds, width: usize) {
     }
 }
 
-/// The curve in Braille, two dots across and four down to a cell: the best score so far as a step
-/// line, and each round's own score lit where it falls.
 fn chart(page: &mut Page, plot: &Plot, cols: usize) {
     let mut dots = vec![vec![0u8; cols]; CHART_ROWS];
     let mut marked = vec![vec![false; cols]; CHART_ROWS];
@@ -348,8 +341,6 @@ mod tests {
 
     use super::*;
 
-    /// Rounds scoring 10, 30 and 20, a dollar each, and a fourth open with a dollar spent: the
-    /// best is 30 from round 2 on, above round 3's own score.
     fn setback() -> ProjectState {
         let dollar = |n: u128| {
             ProjectEvent::Charged(Charge {
@@ -449,7 +440,6 @@ mod tests {
         state
     }
 
-    /// The dots lit in the chart's Braille cells, as (x, y) from its top left.
     fn lit(text: &str) -> BTreeSet<(usize, usize)> {
         const BITS: [[u32; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
         let rows = text
@@ -491,9 +481,6 @@ mod tests {
             "{text}"
         );
         let dots = lit(&text);
-        // At width 80 the chart is 69 cells, 137 dots across from $0 to the $4 spent now, and 31
-        // down from 30 to 10. Round 1 scored 10 after $1 (x 34), round 2 30 after $2 (x 69) and
-        // round 3 20 after $3 (x 103, y 16).
         let (one, two, three, now) = (34, 69, 103, 137);
         for x in one..=two {
             assert!(dots.contains(&(x, 31)), "best 10 at x {x}:\n{text}");

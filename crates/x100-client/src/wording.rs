@@ -1,6 +1,3 @@
-//! How an event reads in the Log, in plain words. Every match here names every variant and has no
-//! catch-all arm, so an event added to core without wording here does not compile.
-
 use std::collections::HashMap;
 
 use x100_core::action::{Action, Classification, ClassifiedBy, Decision, Request, egress_phrase};
@@ -37,23 +34,19 @@ pub use drivers::incompatible;
 use drivers::{driver_event, handoff, one_off, rated_choice, rating};
 pub(crate) use drivers::{failure, planned, retired, stop_reason};
 
-/// One line of the Log: who did it, and what, as a sentence without a full stop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     pub who: String,
     pub text: String,
 }
 
-/// What the wording looks names up in. Anything gone from the state falls back to a plain noun.
 pub struct Names<'a> {
     pub project: &'a ProjectState,
     pub daemon: &'a DaemonState,
-    /// Names of files that have since been removed, from the events that added them.
     pub files: &'a HashMap<FileId, String>,
 }
 
 impl Names<'_> {
-    /// What a stop names: a task by its title, or an agent and its work.
     pub(crate) fn stopped(&self, target: x100_core::control::StopTarget) -> String {
         match target {
             x100_core::control::StopTarget::Task(t) => self.task(t),
@@ -166,7 +159,6 @@ impl Names<'_> {
     }
 }
 
-/// The compact outcome for a successful action and any identical outcomes that joined it.
 pub(crate) fn successful_action(
     n: &Names,
     action: &Action,
@@ -196,7 +188,6 @@ pub(crate) fn successful_action(
     }
 }
 
-/// The task comment itself is the outcome of the successful tool call that posted it.
 pub(crate) fn rated_task_comment(
     n: &Names,
     comment: &Comment,
@@ -222,8 +213,6 @@ fn action_rating(rated: &Classification) -> (String, &str) {
     (format!("{risk}, by rule"), &rated.why)
 }
 
-/// The gate stores the rule id in brackets after its reason. Action-specific details such as a
-/// path can follow the id. They are still in the raw wording for each request.
 fn rule_reason(rated: &Classification) -> Option<(&str, &str)> {
     if rated.by != ClassifiedBy::Rules {
         return None;
@@ -245,7 +234,6 @@ pub(crate) fn same_egress_rating(first: &Classification, next: &Classification) 
             && rule_reason(first).is_some_and(|rule| Some(rule) == rule_reason(next)))
 }
 
-/// The line for one event of a project's log.
 pub fn line(e: &Envelope<ProjectEvent>, n: &Names) -> Line {
     let who = match e.by {
         Actor::Builder => "You".to_owned(),
@@ -333,7 +321,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 StartReason::NewTask { task } => format!(" to work on {}", n.task(*task)),
                 StartReason::Wake => " to wake it".into(),
                 StartReason::Handoff(h) => format!(", {}", handoff(n, h)),
-                // A session carried on from the agent's driver on another task names the task.
                 StartReason::Resumed { from } => {
                     let before = n.project.driver(*from).and_then(|r| r.driver.task);
                     match d.task.filter(|t| before != Some(*t)) {
@@ -756,8 +743,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
     }
 }
 
-/// A change to the team: what it did, and why or what it undid.
-/// A grant, as the Log and Settings say it.
 pub fn granted(n: &Names, g: &x100_core::access::Grant) -> String {
     use x100_core::access::PathKind;
     let kind = match g.kind {
@@ -772,7 +757,6 @@ pub fn granted(n: &Names, g: &x100_core::access::Grant) -> String {
     )
 }
 
-/// How the builder gave a path.
 pub fn given(n: &Names, given: &x100_core::access::Given) -> String {
     given_in(n.project, given)
 }
@@ -790,7 +774,6 @@ fn given_in(p: &ProjectState, given: &x100_core::access::Given) -> String {
     }
 }
 
-/// A grant as Settings lists it: its access, how it was given, and when.
 pub fn grant_detail(p: &ProjectState, g: &x100_core::fold::GrantRecord) -> String {
     use x100_core::access::PathKind;
     let kind = match g.grant.kind {
@@ -894,7 +877,6 @@ fn setting(n: &Names, change: &SettingChange) -> String {
     }
 }
 
-/// What a project opened on an existing folder found and added, in the Log's words.
 fn opened(o: &x100_core::project::Opened) -> String {
     use x100_core::project::Added;
     let short: String = o.head.0.chars().take(7).collect();
@@ -975,7 +957,6 @@ fn trigger(n: &Names, t: x100_core::signal::Trigger) -> String {
     }
 }
 
-/// What a reflection proposed while it was open, each with the signals it cites.
 fn reflection_end(n: &Names, task: TaskId) -> String {
     let title = n.task(task);
     let Some(r) = n.project.reflection_of(task) else {
@@ -1129,7 +1110,6 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
     }
 }
 
-/// How every client words a wait: it names nothing it waits for, only its deadline.
 pub fn waiting_on_inbox(deadline: Timestamp) -> String {
     format!("Waiting on inbox until {}", words::moment(deadline))
 }
@@ -1267,7 +1247,6 @@ pub(crate) fn quote(s: &str) -> String {
     format!("\u{201c}{s}\u{201d}")
 }
 
-/// The first line of `s`, cut to a length a log line can hold.
 pub(crate) fn snippet(s: &str) -> String {
     let first = s.lines().next().unwrap_or("").trim();
     match first.char_indices().nth(90) {
@@ -1285,8 +1264,6 @@ fn duration(d: std::time::Duration) -> String {
     }
 }
 
-/// The daemon's line for a step of moving onto a new build of itself, as its log records it: a
-/// sentence without a full stop, said by x100.
 pub fn upgrade(u: &x100_core::event::Upgrade) -> String {
     use x100_core::event::Upgrade as U;
     match u {

@@ -1,9 +1,3 @@
-//! A credential's value on its way in.
-//!
-//! [`Secret`] has no `Serialize` or `Deserialize`, so a response type that holds one does not
-//! compile. The three request types that carry one say so with `#[serde(with = "wire")]`, which is
-//! the only way it crosses the wire, and a reviewer can grep for it.
-
 use std::fmt;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -14,7 +8,6 @@ impl Secret {
         Self(value.into())
     }
 
-    /// For the vault, which is the only place a value is used.
     pub fn expose(&self) -> &str {
         &self.0
     }
@@ -26,7 +19,6 @@ impl fmt::Debug for Secret {
     }
 }
 
-/// `#[serde(with = "wire")]` for a request field that carries a value in.
 pub mod wire {
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -41,8 +33,6 @@ pub mod wire {
     }
 }
 
-/// A response type cannot hold a value, because `Secret` is not `Serialize`:
-///
 /// ```compile_fail
 /// #[derive(serde::Serialize)]
 /// struct Leaks {
@@ -50,16 +40,12 @@ pub mod wire {
 /// }
 /// ```
 ///
-/// Nor `Deserialize`:
-///
 /// ```compile_fail
 /// #[derive(serde::Deserialize)]
 /// struct Leaks {
 ///     value: x100_proto::Secret,
 /// }
 /// ```
-///
-/// A request says on purpose that a field carries one:
 ///
 /// ```
 /// #[derive(serde::Serialize, serde::Deserialize)]

@@ -1,4 +1,3 @@
-//! Optional decision metadata survives a real daemon restart with each question's reply link.
 mod common;
 use common::*;
 use x100_core::message::Route;

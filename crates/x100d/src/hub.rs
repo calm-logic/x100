@@ -1,5 +1,3 @@
-//! What every connection shares: the daemon's log, the open projects, the orchestrator.
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -21,9 +19,6 @@ use x100_vault::Vault;
 
 use crate::config::Config;
 
-/// A project opened after a subscription began, for its subscriber to follow from the first event.
-/// How often the daemon looks for a blocked harness whose try fell due. The shortest wait between
-/// tries is ten seconds, so this keeps each within a few seconds of its time.
 const RETRY_TICK: Duration = Duration::from_secs(2);
 
 pub struct NewProject {
@@ -37,17 +32,12 @@ struct Projects {
     watchers: Vec<mpsc::UnboundedSender<NewProject>>,
 }
 
-/// Identity of the running daemon binary at startup, used to detect when a newer binary has
-/// replaced it on disk.
 struct ExeIdentity {
     path: PathBuf,
     stamp: Stamp,
-    /// A file found at `path` since start that holds the running program's own bytes, as an
-    /// install of the same build leaves: it is not a new program, and is not read again.
     same: Mutex<Option<Stamp>>,
 }
 
-/// What tells one file at a path from another without reading it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Stamp {
     #[cfg(unix)]
@@ -84,9 +74,6 @@ impl ExeIdentity {
         })
     }
 
-    /// Whether another program now stands at the daemon's path. A file put there with the
-    /// running program's own bytes is not one: reinstalling the same build would otherwise drain
-    /// every turn to start the very program that runs.
     fn replaced_on_disk(&self) -> bool {
         let Ok(meta) = std::fs::metadata(&self.path) else {
             return false;
@@ -107,9 +94,6 @@ impl ExeIdentity {
     }
 }
 
-/// Whether the file at `path` holds the same bytes as the running program. Linux keeps the
-/// running image readable at `/proc/self/exe` after its file was replaced or removed; elsewhere
-/// it cannot be read back, so any file counts as new.
 fn running_program_is(path: &std::path::Path) -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -151,7 +135,6 @@ fn running_program_is(path: &std::path::Path) -> bool {
     }
 }
 
-/// Decrements [`Hub::connections`] when a client connection ends.
 pub(crate) struct ConnGuard(Arc<Hub>);
 
 impl Drop for ConnGuard {
@@ -166,43 +149,29 @@ pub struct Hub {
     pub clock: Arc<dyn Clock>,
     pub log: DaemonLog,
     pub orch: Orchestrator,
-    /// What harnesses found by a rescan reach the daemon's tools through.
     pub desk: Arc<Desk>,
     projects: Mutex<Projects>,
-    /// The job clocks and what they feed, stopped with the daemon.
     tasks: Mutex<Vec<JoinHandle<()>>>,
-    /// Per-project job clock and feed tasks, aborted if that project is deleted.
     project_tasks: Mutex<BTreeMap<ProjectId, Vec<JoinHandle<()>>>>,
-    /// One per project, so a job scheduled through it wakes the clock that fires it.
     schedulers: Mutex<BTreeMap<ProjectId, Scheduler<ProjectState>>>,
-    /// The daemon log's job clock: cool-offs ending.
     daemon_jobs: Scheduler<DaemonState>,
     pub vault: Vault,
-    /// The daemon's way to Homebox and GitHub, shared with the desk's tools.
     pub integrations: Arc<x100_integrations::Integrations>,
-    /// Why no sandbox can be made on this machine, if none can.
     pub no_sandbox: Option<String>,
-    /// Live client connections currently served by the daemon.
     connections: AtomicUsize,
-    /// Signals the daemon's main loop to shut down cleanly.
     stop: watch::Sender<bool>,
-    /// Snapshot of this daemon's executable on disk at startup.
     exe: Option<ExeIdentity>,
-    /// The program the daemon stops to start again on, once it moves onto a new build.
     upgrading: OnceLock<PathBuf>,
 }
 
-/// A subscription's logs, registered together with the snapshot or the cursor's events.
 pub struct Registered {
     pub snapshot: Option<Snapshot>,
     pub daemon: Follow<DaemonEvent>,
     pub projects: Vec<(ProjectId, Follow<ProjectEvent>)>,
-    /// Projects opened from now on.
     pub new_projects: mpsc::UnboundedReceiver<NewProject>,
 }
 
 impl Hub {
-    // Each is a part of the daemon made before the hub and kept as it is.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         config: Config,
@@ -246,19 +215,15 @@ impl Hub {
         let _ = self.stop.send(true);
     }
 
-    /// True if the daemon binary on disk has been replaced since this process started.
     pub(crate) fn is_stale_binary(&self) -> bool {
         self.exe.as_ref().is_some_and(ExeIdentity::replaced_on_disk)
     }
 
-    /// The program installed over this daemon's, if one was: the path it was started from, once
-    /// what is there is not what it started from.
     pub(crate) fn replacement(&self) -> Option<PathBuf> {
         let exe = self.exe.as_ref()?;
         (exe.replaced_on_disk() && exe.path.is_file()).then(|| exe.path.clone())
     }
 
-    /// Stops the daemon to start again on `program`.
     pub(crate) fn upgrade(&self, program: PathBuf) {
         let _ = self.upgrading.set(program);
         self.request_stop();
@@ -268,8 +233,6 @@ impl Hub {
         self.upgrading.get().cloned()
     }
 
-    /// Explains why this daemon must not shut down automatically for a replacement client, or
-    /// `None` if no other clients are connected and no agent turns are in flight.
     pub(crate) fn busy_reason(&self) -> Option<String> {
         let others = self.connections.load(Ordering::SeqCst).saturating_sub(1);
         let active_turns: usize = {
@@ -314,8 +277,6 @@ impl Hub {
         }
     }
 
-    /// Starts what runs for a project: its turn loop and its job clock. On a fake clock there is
-    /// no job clock to run: `daemon.set_clock` fires what falls due.
     pub fn start_project(&self, id: ProjectId, store: ProjectStore) {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let scheduler = Scheduler::new(store.log.clone(), Arc::clone(&self.clock));
@@ -349,8 +310,6 @@ impl Hub {
             .extend([clock_task, feed]);
     }
 
-    /// Runs the daemon log's job clock, whose jobs end cool-offs, and the tick that tries blocked
-    /// harnesses again. On a fake clock `daemon.set_clock` does both instead.
     pub fn start_daemon_jobs(&self) {
         if self.config.fake_clock.is_some() {
             return;
@@ -384,12 +343,10 @@ impl Hub {
             .extend([clock_task, feed]);
     }
 
-    /// A task that runs until the daemon stops.
     pub fn keep(&self, task: JoinHandle<()>) {
         self.tasks.lock().expect("tasks lock").push(task);
     }
 
-    /// Every project's job clock.
     pub fn schedulers(&self) -> Vec<(ProjectId, Scheduler<ProjectState>)> {
         self.schedulers
             .lock()
@@ -423,7 +380,6 @@ impl Hub {
         }
     }
 
-    /// Removes a project from the hub's open map and stops its scheduler tasks.
     pub fn remove_project(&self, id: ProjectId) {
         self.projects().open.remove(&id);
         self.schedulers.lock().expect("schedulers lock").remove(&id);
@@ -447,9 +403,6 @@ impl Hub {
         self.projects().open.get(&id).cloned()
     }
 
-    /// Makes a project known to the daemon, and tells every events subscription so it follows the
-    /// project from its first event. Under the same lock as a subscription's registration, so a
-    /// subscription either gets the project in its snapshot or is told of it, never both or neither.
     pub fn open_project(&self, id: ProjectId, store: ProjectStore) {
         let mut p = self.projects();
         p.open.insert(id, store.clone());
@@ -462,8 +415,6 @@ impl Hub {
         });
     }
 
-    /// Registers an events subscription: a snapshot of every log and the stream after it, or the
-    /// events after a cursor and the stream after those. Blocks on SQLite.
     pub fn register(&self, resume: Option<Cursor>) -> Result<Registered, RpcError> {
         let mut p = self.projects();
         let (new_tx, new_projects) = mpsc::unbounded_channel();

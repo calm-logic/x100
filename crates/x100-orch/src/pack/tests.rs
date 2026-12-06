@@ -1,7 +1,3 @@
-//! What a start pack and an inbox item say once something they refer to has gone or changed: a
-//! removed recording, a report's removed evidence, a comment on a removed file, and a spec section
-//! a later revision dropped.
-
 use x100_core::comment::{Comment, Target};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::{Evidence, Shown};
@@ -234,8 +230,6 @@ fn a_task_whose_section_a_revision_dropped_says_so_in_its_place() {
     );
 }
 
-/// The builder's comment on a lead's story is a signal, and the reflection that follows is given
-/// it in the chief's start pack, citing the comment's event and words.
 #[test]
 fn a_reflection_is_given_the_builders_steering_comment() {
     let (f, mut s) = scenario();
@@ -280,8 +274,6 @@ fn a_reflection_is_given_the_builders_steering_comment() {
     assert!(pack.contains("The hero image is too tall."), "{pack}");
 }
 
-/// A charter the team's history rewrote is the one a lead's or a worker's next start pack gives
-/// it, and the old one is gone.
 #[test]
 fn a_rewritten_charter_is_the_one_the_next_start_pack_gives() {
     use x100_core::action::{
@@ -391,7 +383,6 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
         &history::History::default(),
     );
 
-    // Project-wide static sections come ahead of `ROLE:` and are byte-identical across workers.
     let role_pos_b = backend_sys.find("\nROLE: ").expect("ROLE in system");
     let role_pos_f = frontend_sys.find("\nROLE: ").expect("ROLE in system");
     assert_eq!(
@@ -402,7 +393,6 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
     assert!(backend_sys.starts_with("PROJECT: "));
     assert!(backend_sys.contains("HOW YOU WORK:"));
 
-    // Volatile runtime state stays out of the static system prompt and lives in initial context.
     for volatile in [
         "CURRENT TASK:",
         "OPEN BUSINESS:",
@@ -585,7 +575,6 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
     assert!(init.contains("PROJECT SPECS"), "{init}");
     assert!(init.contains("BRD-1: Fast sync"), "{init}");
 
-    // Drop BRD-2 from the BRD and verify place flags only the dropped item.
     push(
         &mut s,
         &f,
@@ -618,8 +607,6 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         task: None,
     };
 
-    // Chief's guide tells it to send incomplete or failing work back to leads across as many
-    // internal rounds as needed instead of offloading fixes to the builder.
     let (ceo_sys, _) = head_split(
         &s,
         f.ceo,
@@ -635,8 +622,6 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         "{ceo_sys}"
     );
 
-    // Lead's guide tells it to prefer team permanence and reuse existing workers; its child
-    // workers live in volatile `init` (not static `sys`) with status and charter.
     let (tech_sys, tech_init) = head_split(
         &s,
         f.tech,
@@ -664,7 +649,6 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         "{tech_init}"
     );
 
-    // Warm turns for a lead carry its existing workers; the chief does not get that line.
     let tech_turn = turn_input(&s, f.tech, None, &[], &[]);
     assert!(
         tech_turn.contains("Your existing agents (prefer reusing with `delegate`")
@@ -674,7 +658,6 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
     let ceo_turn = turn_input(&s, f.ceo, None, &[], &[]);
     assert!(!ceo_turn.contains("Your existing agents"), "{ceo_turn}");
 
-    // Failed reports instruct the reviewer to send them back rather than casually accepting them.
     let failed = Report {
         outcome: Outcome::Failed(x100_core::task::TaskFailure::NoProgress { turns: 3 }),
         summary: "3 turns in a row ended with the task neither reported nor waited on.".into(),
@@ -712,7 +695,6 @@ fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recover
         task: None,
     };
 
-    // Fail the chief's top-level builder task into InReview.
     let failed = Report {
         outcome: Outcome::Failed(x100_core::task::TaskFailure::NoProgress { turns: 3 }),
         summary: "stopped without progress".into(),
@@ -820,8 +802,6 @@ fn a_head_alone_over_the_budget_is_cut_with_a_note() {
     );
 }
 
-/// The task a pack's reader holds shows its priority and size, and every list of tasks shows them
-/// after the title: the ones it delegated, the epics at the top, and the ones it reported.
 #[test]
 fn a_start_pack_shows_each_tasks_size_next_to_its_priority() {
     let (f, mut s) = scenario();
@@ -862,7 +842,6 @@ fn a_start_pack_shows_each_tasks_size_next_to_its_priority() {
         pack.contains("Priority: urgent. Size: 4 (Complex).\n"),
         "{pack}"
     );
-    // Its delegator lists it among what it delegated, with the marks after the title.
     let lists = pack_of(&s, delegator);
     assert!(
         lists.contains(&format!(
@@ -870,12 +849,9 @@ fn a_start_pack_shows_each_tasks_size_next_to_its_priority() {
         )),
         "{lists}"
     );
-    // A task nobody sized has no badge.
     assert!(!plain.contains("[S"), "{plain}");
 }
 
-/// Managers are told to size what they raise and hand out, in the scale core words, and a worker,
-/// which neither raises nor delegates, is not.
 #[test]
 fn managers_are_told_to_size_tasks_with_the_scale_and_workers_are_not() {
     let (f, s) = scenario();
@@ -891,9 +867,6 @@ fn managers_are_told_to_size_tasks_with_the_scale_and_workers_are_not() {
     assert!(!worker.contains("Sizing."), "{worker}");
 }
 
-/// A driver started for a task names that task as current on each turn, not whatever task its
-/// agent took up last: an agent that handed its task on whole holds none, yet its driver for that
-/// task still has its waits and merges to act on.
 #[test]
 fn a_turn_names_the_task_its_driver_was_started_for() {
     let (f, s) = scenario();
@@ -917,8 +890,6 @@ fn a_turn_names_the_task_its_driver_was_started_for() {
     }
 }
 
-/// A failed report waits for its delegator: Tech's start pack says so under open business, with
-/// the reason and what closes it, until Tech reviews it.
 #[test]
 fn a_failed_report_stays_in_its_delegators_open_business_until_reviewed() {
     let (f, mut s) = scenario();
@@ -966,8 +937,6 @@ fn a_failed_report_stays_in_its_delegators_open_business_until_reviewed() {
     assert!(!open_business(&s, f.tech).contains("Reported failed"));
 }
 
-/// A worker's queue is in its own start pack, in the order it starts, and its manager sees how
-/// full its slots are among its workers.
 #[test]
 fn a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers() {
     let (f, mut s) = scenario();
@@ -1014,14 +983,10 @@ fn a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers() {
         manager.contains("; tasks: 0 of 1 in progress, 1 of 3 in review, 1 pending"),
         "{manager}"
     );
-    // A lead is started on everything it is given, so its own room is not shown.
     let chief = pack_of(&s, f.ceo);
     assert!(!chief.contains("; tasks: "), "{chief}");
 }
 
-/// Every position is told to show coverage of the ask; the chief and leads, who review and write
-/// tasks, are told to read the work before they accept it and to name the inputs that make a task
-/// hard. A worker, which neither reviews nor writes tasks, is told neither.
 #[test]
 fn reviewers_read_the_work_and_task_writers_name_the_hard_inputs() {
     let (f, s) = scenario();

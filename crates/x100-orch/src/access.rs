@@ -1,18 +1,13 @@
-//! The builder's paths outside the project, on the file system: looking at one before it is
-//! granted, and what every sandbox of a project is shown besides its worktree (R16).
-
 use std::path::{Path, PathBuf};
 
 use x100_core::access::{Access, COUNTED, Found, Mention, PathKind, expand, mention, refusal};
 use x100_core::fold::ProjectState;
 use x100_sandbox::Mount;
 
-/// What no grant may show besides credentials, each with how the builder is told of it.
 #[derive(Debug, Clone, Default)]
 pub struct Private(pub Vec<(PathBuf, &'static str)>);
 
 impl Private {
-    /// The same, with the project's own folder, which its agents see through their worktrees.
     pub(crate) fn with_project(&self, state: &ProjectState) -> Private {
         let mut out = self.clone();
         if let Some(code) = state.project().and_then(|p| p.code_dir.clone()) {
@@ -22,17 +17,12 @@ impl Private {
     }
 }
 
-/// The builder's home, as the daemon's environment names it.
 pub(crate) fn home() -> PathBuf {
     std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default()
 }
 
-/// Where `written` leads and what is there, or why it can never be granted: it is not an
-/// absolute path or one under `~`, does not exist, or is, holds or sits in a credential location
-/// or something `private` names, as written or once its links are resolved. Blocks on the file
-/// system.
 pub(crate) fn look(written: &str, private: &Private) -> Result<Found, String> {
     let home = home();
     if !(written == "~" || written.starts_with("~/") || written.starts_with('/')) {
@@ -80,8 +70,6 @@ pub(crate) fn look(written: &str, private: &Private) -> Result<Found, String> {
     })
 }
 
-/// Why `m`, a mention without quotes, cannot be taken as it reads: a longer path it could also be
-/// read as, with the words after it, exists too. Blocks on the file system.
 pub(crate) fn ambiguous(m: &Mention) -> Option<String> {
     let home = home();
     let other = m
@@ -96,7 +84,6 @@ pub(crate) fn ambiguous(m: &Mention) -> Option<String> {
     ))
 }
 
-/// The bytes and the number of files under `dir`, links not followed, up to [`COUNTED`] files.
 fn count(dir: &Path) -> (u64, u64, bool) {
     let (mut bytes, mut files) = (0u64, 0u64);
     let mut todo = vec![dir.to_owned()];
@@ -117,9 +104,6 @@ fn count(dir: &Path) -> (u64, u64, bool) {
     (bytes, files, true)
 }
 
-/// What every agent's sandbox of the project shows besides its worktree, and so the check's and
-/// the objective's: the builder's setup read-only, then each grant as granted, so a grant of a
-/// path the setup also shows is writable when it says so. Only what exists.
 pub(crate) fn mounts(state: &ProjectState) -> Vec<Mount> {
     let shown = state
         .project()

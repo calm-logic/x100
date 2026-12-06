@@ -1,7 +1,3 @@
-//! `credentials.*`: a value goes into the vault and never comes out, and the daemon's log records
-//! the credential's name and scope. Each change is made in the vault first and undone there if the
-//! log refuses it, so the log never names a credential the vault lacks; see `crate::vault`.
-
 use x100_core::credential::{Credential, Projects, VaultScope};
 use x100_core::event::DaemonEvent;
 use x100_core::id::CredentialRef;
@@ -54,15 +50,12 @@ pub async fn add(hub: &Hub, p: AddCredential) -> Result<CredentialAdded, RpcErro
             })
     })
     .await?;
-    // A new key may be the one a blocked harness was refused for.
     hub.orch.reconsider();
     Ok(CredentialAdded {
         credential: reference,
     })
 }
 
-/// A new value cannot be undone if the log refuses it, since the old one is gone; the log records
-/// no value, so the two still agree on what exists.
 pub async fn replace(hub: &Hub, p: ReplaceCredential) -> Result<Done, RpcError> {
     let value = SecretValue::from(p.value.expose());
     let (vault, log) = (hub.vault.clone(), hub.log.clone());
@@ -102,8 +95,6 @@ pub async fn set_scope(hub: &Hub, p: ScopeCredential) -> Result<Done, RpcError> 
     Ok(Done {})
 }
 
-/// A removed value cannot be put back if the log refuses the removal; the daemon's next start
-/// records it removed. Removing the decision model's key disconnects it.
 pub async fn remove(hub: &Hub, p: RemoveCredential) -> Result<Done, RpcError> {
     let (vault, log) = (hub.vault.clone(), hub.log.clone());
     blocking(move || {

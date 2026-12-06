@@ -1,6 +1,3 @@
-//! `x100 [--socket PATH] [--daemon PATH] [COMMAND]`: the terminal interface. It finds the daemon
-//! the way the desktop app does, starting `x100d` beside it if nothing answers.
-
 use std::process::ExitCode;
 
 use x100_client::{Client, ClientError, Options};
@@ -73,7 +70,6 @@ fn main() -> ExitCode {
             }
         }
     });
-    // The input thread may still be blocked reading the terminal.
     runtime.shutdown_background();
     ExitCode::from(code)
 }

@@ -1,6 +1,3 @@
-//! Settings, Homebox project: the project of the connected Homebox this project deploys to,
-//! picked from a dropdown of that Homebox's projects, and Unlink.
-
 use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
@@ -16,16 +13,11 @@ use crate::theme;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HomeboxModel {
-    /// Whether the project's remote GitHub repository (auto-pull & push) is enabled.
     pub remote_repo: bool,
-    /// The recorded GitHub repository (`owner/name`), once created or published.
     pub repository: Option<String>,
-    /// Whether GitHub is connected in daemon settings.
     pub github_connected: bool,
-    /// Whether a Homebox is connected, and at what address.
     pub connected: Option<String>,
     pub link: Option<HomeboxLink>,
-    /// The connected Homebox's projects, once it has answered.
     pub projects: Option<Vec<HomeboxProject>>,
 }
 
@@ -144,7 +136,6 @@ impl HomeboxPart {
         );
     }
 
-    /// Asks the daemon for the connected Homebox's projects.
     pub fn load(&mut self, cx: &mut Context<Self>) {
         let client = self.client(cx);
         notice::run(

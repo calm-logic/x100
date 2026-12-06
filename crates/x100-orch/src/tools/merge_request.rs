@@ -1,7 +1,3 @@
-//! `read_merge_request`: a reviewer reads the work it is asked to accept, as the daemon reads it
-//! from the repository. A reviewer's sandbox shows no other agent's branch by name, and a lead
-//! that could not find its worker's branch once accepted the work on the worker's word.
-
 use std::fmt::Write as _;
 
 use x100_core::fold::ProjectState;
@@ -14,18 +10,14 @@ use x100_store::git::DiffPage;
 
 use super::{At, Plan, Refusal};
 
-/// The lines of a file one call gives.
 pub(crate) const FILE_PAGE_LINES: usize = 400;
-/// The most characters of one line shown: a minified line would fill the reader's context.
 const LONG_LINE: usize = 300;
 
-/// What the daemon read for a call, before it is planned.
 #[derive(Debug)]
 pub(crate) struct Read {
     pub branch: String,
     pub base: CommitId,
     pub commit: CommitId,
-    /// Whether `commit` is the one the latest report was made at, rather than the branch's tip.
     pub reported: bool,
     pub body: Body,
 }
@@ -33,15 +25,12 @@ pub(crate) struct Read {
 #[derive(Debug)]
 pub(crate) enum Body {
     Diff(DiffPage),
-    /// The file's lines at the commit, or `None` when it has no such file.
     File {
         path: String,
         lines: Option<Vec<String>>,
     },
 }
 
-/// Whether `me` delegated `task` or a task it is under: a reviewer reads what it reviews and
-/// what its reviewees accepted below it.
 fn may_read(state: &ProjectState, me: AgentId, task: TaskId) -> bool {
     state.ancestry(task).iter().any(|t| {
         state
@@ -51,8 +40,6 @@ fn may_read(state: &ProjectState, me: AgentId, task: TaskId) -> bool {
     })
 }
 
-/// The branch and commit the call reads: the latest report's, or else the assignee's branch as
-/// it is. Only reads the state.
 pub(crate) fn target(
     state: &ProjectState,
     task: TaskId,
@@ -70,7 +57,6 @@ pub(crate) fn target(
     Ok((crate::branches::task_branch(a.assignee, task), None))
 }
 
-/// Reads what the call asks for from the repository. Blocks on git.
 pub(crate) fn fetch(
     git: &Git,
     branch: &str,
@@ -110,8 +96,6 @@ pub(crate) fn fetch(
     })
 }
 
-/// The reply to a call whose reading `at.ctx.merge_request` holds: the diff or the file it asked
-/// for.
 pub(super) fn read(at: &At, task: TaskId, page: Option<usize>) -> Result<Plan, Refusal> {
     if at.state.task(task).is_none() {
         return Err(format!("there is no task {task}"));

@@ -1,19 +1,3 @@
-//! Driving Claude Code's own terminal program: turns are typed, and what it does is heard from its
-//! hooks, its session file and the state it reports on its terminal.
-//!
-//! - Ready: the program has reported `idle` on its terminal, so the prompt box takes input.
-//!   (`SessionStart` is not sent to `http` hooks; every other hook names the session file.)
-//! - A turn: its input pasted, then Enter as a separate write. Tool calls and results come from
-//!   `PreToolUse`, `PostToolUse` and `PostToolUseFailure`, text from the session file.
-//! - Its end: `Stop`, once the session file holds the last message the hook names (Claude Code
-//!   writes the file a moment after), or `StopFailure` with an error category. An interrupted turn fires neither,
-//!   so it ends when the terminal reports the program idle again. If a hook never comes, the
-//!   terminal's report ends the turn a little later, with a warning.
-//! - Usage: each request's tokens in the session file, at the model's listed price.
-//! - Subagents: what they do is read from their own files ([`super::children`]) and never counts
-//!   as the turn's. A hook that a subagent caused says so with `agent_id`: its tool calls are
-//!   read from its file instead, and its `StopFailure` is its own, not the turn's.
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -39,18 +23,12 @@ use crate::protocol::{Effects, HookCall, Input, Key, Protocol, Ready};
 use crate::terminal::pty::Screen;
 use crate::terminal::{Reported, Status};
 
-/// How long the program has to show its prompt box once started.
 const START_LIMIT: Duration = Duration::from_secs(60);
-/// How long a hook may lag the terminal's report that a turn is over before the report is taken.
 const HOOK_GRACE: Duration = Duration::from_secs(5);
-/// Claude Code tells a paste from typing by timing, so Enter follows the paste after this.
 const ENTER_AFTER_PASTE: Duration = Duration::from_millis(250);
-/// How often, and how many times, the session file is read for a turn's last message after `Stop`.
 const ROWS_EVERY: Duration = Duration::from_millis(50);
 const ROWS_TRIES: u32 = 100;
-/// How often a subagent's file is read for what it has written, while any has not finished.
 const CHILD_EVERY: Duration = Duration::from_millis(250);
-/// A typed slash command opens a menu; Enter is sent once it is drawn.
 const ENTER_AFTER_COMMAND: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,25 +37,14 @@ enum Phase {
     Compaction,
 }
 
-/// What a wake is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Waiting {
     Start,
-    /// The terminal said turn `turn` is over; the hook that says so has not come yet.
-    Hook {
-        turn: u64,
-        error: Option<String>,
-    },
-    /// `Stop` came; the session file does not yet hold the message it names.
-    Rows {
-        want: String,
-        tries: u32,
-    },
-    /// A subagent has not finished: its file is read again.
+    Hook { turn: u64, error: Option<String> },
+    Rows { want: String, tries: u32 },
     Children,
 }
 
-/// What a driver's protocol is started with.
 pub(crate) struct Setup {
     pub version: String,
     pub warnings: Vec<String>,
@@ -85,10 +52,7 @@ pub(crate) struct Setup {
     pub initial_context: String,
     pub price: Price,
     pub window: u64,
-    /// Where the status line command records Claude Code's status.
     pub status: PathBuf,
-    /// Where the driver's login is, and the link in its home through which Claude Code reaches
-    /// it, so the session file Claude Code names is read where it is on this side.
     pub login: (LoginPlace, PathBuf),
 }
 
@@ -131,7 +95,6 @@ impl ClaudeTerminal {
         }
     }
 
-    /// Subagents are timed by `now`, which a test moves by hand.
     #[cfg(test)]
     pub(super) fn set_clock(&mut self, now: Box<dyn Fn() -> Duration + Send>) {
         self.children = Children::with_clock(now);
@@ -154,9 +117,6 @@ impl ClaudeTerminal {
         }));
     }
 
-    /// Emits the text and the shown thinking written to the session file since it was last read.
-    /// Only the model's text is what a turn's last message is checked against: its thinking is
-    /// not an answer.
     fn read_text(&mut self, fx: &mut Effects) {
         let Some(transcript) = &mut self.transcript else {
             return;
@@ -174,24 +134,18 @@ impl ClaudeTerminal {
         }
     }
 
-    /// Emits what the subagents' files have gained.
     fn read_children(&mut self, fx: &mut Effects) {
         for output in self.children.poll() {
             fx.emit(output);
         }
     }
 
-    /// Reads the subagents again soon, while any has not finished, unless something else is
-    /// already waited for: those waits read them when they end.
     fn watch_children(&mut self, fx: &mut Effects) {
         if self.waiting.is_none() && self.children.active() {
             self.wait(Waiting::Children, CHILD_EVERY, fx);
         }
     }
 
-    /// What the requests since the last end cost, one charge for each, and how full the last one
-    /// left the context. A request is charged under an id of its own: a session resumed by
-    /// another driver is read from its top, and the requests it holds were charged already.
     fn spent(&mut self, fx: &mut Effects) -> Option<ContextFill> {
         self.read_text(fx);
         let requests = self
@@ -200,7 +154,6 @@ impl ClaudeTerminal {
             .map(Transcript::take_requests)
             .unwrap_or_default();
         if requests.is_empty() {
-            // Nothing was written to charge, which a compaction's summary request is.
             fx.emit(DriverOutput::Spent(Spent {
                 usage: Usage::default(),
                 cost: Money::ZERO,
@@ -223,9 +176,6 @@ impl ClaudeTerminal {
         })
     }
 
-    /// Passes on the login's usage windows from what the status line last recorded, at every
-    /// turn's end, so the daemon hears them even unchanged and records when it last did. Claude
-    /// Code runs its status line only now and then, so the record may be a turn old.
     fn report_windows(&mut self, fx: &mut Effects) {
         let Ok(text) = std::fs::read_to_string(&self.setup.status) else {
             return;
@@ -267,8 +217,6 @@ impl ClaudeTerminal {
         }));
     }
 
-    /// Ends the turn once the session file holds `want`, its last message, reading it again
-    /// shortly if it does not yet.
     fn end_when_written(&mut self, want: String, tries: u32, fx: &mut Effects) {
         self.read_text(fx);
         let written =
@@ -301,8 +249,6 @@ impl ClaudeTerminal {
         fx.emit(DriverOutput::Failed(failure));
     }
 
-    /// What a failed turn was. A prompt longer than the model's window is the run's own problem
-    /// and is told first: the prompt's text, which is on the screen, may well mention limits.
     fn failure(&self, category: Option<&str>, detail: String) -> Failure {
         if is_prompt_too_long(&detail) {
             return Failure::PromptTooLong { detail };
@@ -311,12 +257,6 @@ impl ClaudeTerminal {
         Failure::Error { detail, provider }
     }
 
-    /// A failed turn's usage limit, read from what the program said or showed before its
-    /// category: a subscription's limit may come with the category `rate_limit` or with none,
-    /// and it is not a rate limit to cool off from but a window spent until it resets. Its words
-    /// say when; [`crate::limits::read_limit`] reads them where the clock is. The screen is read
-    /// only for a failure of no other category, and only for a line that begins as Claude Code's
-    /// own notice does: the screen also shows the prompt, the model's text and tools' output.
     fn classify(&self, category: Option<&str>, detail: &str) -> Option<ProviderFailure> {
         let screen = self.screen.text();
         let said = if looks_like_usage_limit(detail) {
@@ -379,8 +319,6 @@ impl Protocol for ClaudeTerminal {
             self.children.locate(&path, Some(&login.here));
             self.transcript = Some(Transcript::within(path, &login.here));
         }
-        // A hook a subagent caused says whose it is. What it does is read from its file, and how
-        // it stops is its own: neither belongs to the driver's turn.
         let child = body["agent_id"].as_str().filter(|a| !a.is_empty());
         match (call.event.as_str(), child) {
             ("PreToolUse" | "PostToolUse" | "PostToolUseFailure", Some(_)) => {
@@ -478,8 +416,6 @@ impl Protocol for ClaudeTerminal {
             "PostCompact" if self.phase == Some(Phase::Compaction) => {
                 self.phase = None;
                 self.waiting = None;
-                // The summary's request is not in the session file, and the context it leaves is
-                // known only once the next request is made.
                 self.spent(fx);
                 fx.emit(DriverOutput::Compacted);
             }
@@ -496,7 +432,6 @@ impl Protocol for ClaudeTerminal {
             Status::Idle | Status::Done => {
                 self.idle = true;
                 self.maybe_ready(fx);
-                // After `Stop`, the turn is already ending.
                 let ending = matches!(self.waiting, Some(Waiting::Rows { .. }));
                 if self.phase != Some(Phase::Turn) || ending {
                     return;
@@ -517,7 +452,6 @@ impl Protocol for ClaudeTerminal {
                 self.wait(Waiting::Hook { turn, error }, HOOK_GRACE, fx);
             }
             Status::Blocked(kind) if kind == "auth" => {
-                // Nobody will log in at this terminal: the login is refused or has expired.
                 let detail = message
                     .clone()
                     .unwrap_or_else(|| "Claude Code asks for a login".into());
@@ -568,7 +502,6 @@ impl Protocol for ClaudeTerminal {
             }
             _ => {}
         }
-        // Whatever ended the wait, the subagents are read again, and watched while any goes on.
         self.read_children(fx);
         self.watch_children(fx);
     }
@@ -583,7 +516,6 @@ impl Protocol for ClaudeTerminal {
                     Some(init) => format!("{init}\n\n---\n\n{text}"),
                     None => text,
                 };
-                // An escape inside the text could end the paste early and be read as keys.
                 let text = text.replace('\x1b', "");
                 let mut paste = b"\x1b[200~".to_vec();
                 paste.extend_from_slice(text.as_bytes());
@@ -648,7 +580,6 @@ mod tests {
         };
         let mut claude = ClaudeTerminal::new(setup, Screen::blank(Size::default()));
         let turn = |claude: &mut ClaudeTerminal, seven_day: u64| {
-            // The shape a Max login reported on 2026-11-12.
             let reported = json!({ "rate_limits": {
                 "five_hour": { "resets_at": 1794480600, "used_percentage": 67 },
                 "seven_day": { "resets_at": 1794891600, "used_percentage": seven_day },
@@ -693,7 +624,6 @@ mod tests {
         assert_eq!(said[0][1], window("7-day", 92, 1794891600));
     }
 
-    /// A terminal driver mid-turn whose screen shows `screen`.
     fn mid_turn(screen: &str) -> (ClaudeTerminal, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let price = crate::claude::models()[3].levels[0].1;
@@ -725,8 +655,6 @@ mod tests {
         fx.emit.last().cloned().expect("an output")
     }
 
-    /// Lines of x100's own typed prompt that talk about usage limits and resets, as the App
-    /// worker's inbox did when Claude Code refused its prompt on 2026-11-30.
     const PROMPT_ON_SCREEN: &str =
         include_str!("../../../fixtures/failures/claude-screen-prompt-mentions-limits.txt");
 
@@ -747,8 +675,6 @@ mod tests {
 
     #[test]
     fn only_claude_codes_own_notice_on_the_screen_is_read_as_a_limit() {
-        // The prompt's own words about limits are no limit, and a failure of another category
-        // never reads the screen.
         for category in [None, Some("rate_limit"), Some("server_error")] {
             let (mut claude, _dir) = mid_turn(PROMPT_ON_SCREEN);
             let out = stop_failure(&mut claude, category, "the turn failed");

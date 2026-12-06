@@ -1,5 +1,3 @@
-//! Search and read the messages a caller may see across project threads.
-
 use serde::{Deserialize, Serialize};
 
 use crate::id::{AgentId, DriverId, TaskId};

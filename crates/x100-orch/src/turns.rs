@@ -1,9 +1,3 @@
-//! What the start and the end of a turn write, decided from the folded state.
-//!
-//! A turn that ends with its agent's task neither reported nor waited on is followed by another,
-//! through a nudge in the inbox, and after the daemon's set number of such turns in a row the task
-//! is reported failed. The count rides on the nudge itself, so it survives a change of driver.
-
 use std::collections::BTreeSet;
 
 use x100_core::action::{ActionState, Request};
@@ -31,14 +25,6 @@ use crate::route;
 use crate::settle::deliver;
 use crate::tools::report_failed;
 
-/// The events that begin a turn: the branch refreshes made for it, the end of the agent's wait for
-/// a driver if it had one, the end of the driver's warm period being called off, and the turn
-/// with the items it is given. `None` when a round of the
-/// objective has stopped since the turn was decided: the router decided it on what the log held
-/// then, and another driver's charge can end the round before the turn is written. The same rule
-/// is read again here, under the project's writer, so no turn starts in a round that has stopped;
-/// its items wait, and the agent queues for the next round as it would have had the round
-/// stopped first.
 pub(crate) fn started(
     state: &ProjectState,
     driver: DriverId,
@@ -49,9 +35,6 @@ pub(crate) fn started(
         return None;
     }
     let mut out: Events = refreshed.into_iter().map(|e| (Actor::Daemon, e)).collect();
-    // An agent that waited for a driver has found one only once its turn is written: said
-    // earlier, a turn that then never started left it reading as working, with nothing to bring
-    // a turn and its wait's deadline called off.
     if let Some(agent) = state.driver(driver).map(|d| d.driver.agent) {
         out.extend(route::found(state, agent));
     }
@@ -74,7 +57,6 @@ pub(crate) fn started(
     Some(out)
 }
 
-/// The job that ends `driver`'s warm period, while it can still fire.
 pub(crate) fn warm_period_job(state: &ProjectState, driver: DriverId) -> Option<JobId> {
     state.jobs().find_map(|j| {
         let ours = matches!(
@@ -85,40 +67,26 @@ pub(crate) fn warm_period_job(state: &ProjectState, driver: DriverId) -> Option<
     })
 }
 
-/// What a turn that completed leaves to record.
 pub(crate) struct Close {
     pub agent: AgentId,
     pub driver: DriverId,
     pub record: Option<Driver>,
-    /// Every task the driver has had a turn on.
     pub carried: BTreeSet<TaskId>,
     pub given: Vec<InboxItemId>,
-    /// [`waits_opened`] for the driver as the turn began.
     pub waits_before: usize,
-    /// Last non-empty redacted text from the turn, for a failure summary if the task gives up.
     pub last_text: Option<String>,
     pub checkpoint: Option<CommitId>,
     pub limit: u32,
-    /// Longer cache TTL observed from provider usage (for example 1h when `cache_write_long > 0`).
     pub observed_cache_ttl: Option<std::time::Duration>,
 }
 
-/// What becomes of a driver whose turn completed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum After {
-    /// It is warm, for its agent's next turn, until its prompt cache expires.
     Warm { until: Timestamp },
-    /// The router ended it with the turn.
     Retired,
-    /// Its agent is mid-task and it should not go on: it is handing off, and its last turn
-    /// follows at once.
     HandOff(PlannedReason),
 }
 
-/// The end of a turn, and what becomes of its driver. Decided in the same append as the turn's
-/// end, so the log never shows warm a driver the router had already ended. A driver whose agent
-/// carries on with its task, and that should not go on, hands off instead of retiring: its turn
-/// may have left the progress note behind the work, and a last turn brings it up to date.
 pub(crate) fn close(
     shared: &Shared,
     state: &ProjectState,
@@ -184,9 +152,6 @@ pub(crate) fn close(
     (events, after)
 }
 
-/// The end of a planned handoff's last turn: the work checkpointed and the driver ended. Its
-/// agent's items wait for the next driver, and the turn is not counted as one without progress,
-/// since all it was asked to do was write its note.
 pub(crate) fn last_turn_ended(
     state: &ProjectState,
     agent: AgentId,
@@ -211,8 +176,6 @@ pub(crate) fn last_turn_ended(
     out
 }
 
-/// Whether the agent carries on with its task after a turn given `given`: it has the task open,
-/// neither reported nor waited on, and is not yet past the limit of such turns.
 fn carries_on(
     state: &ProjectState,
     agent: AgentId,
@@ -225,16 +188,6 @@ fn carries_on(
         .is_some_and(|task| nudged(state, agent, given, task) + 1 < limit)
 }
 
-/// The agent's current task if a turn that just ended left it neither reported nor waited on. A
-/// task that has not reached the agent yet, such as the one setting the project up just opened,
-/// brings its own turn, so it is not one of these. A turn that `waited` did wait, even if its wait
-/// is closed by now, while what it waited for is in the inbox for the next turn. A wait held and
-/// answered inside the turn gave the turn what came, so nothing is left to bring the next one: a
-/// turn that read it and ended without a report or another wait left its task like any other.
-/// Counting it as waiting left an agent idle for ever with its task open
-/// (tsk_01M8JJVSTY92NFNZE6SKAFR9BD). For a driver pinned to a specific task (under
-/// `max_concurrency > 1`), only that task is checked so another concurrent task does not get
-/// nudged by mistake.
 fn unfinished(
     state: &ProjectState,
     agent: AgentId,
@@ -255,9 +208,6 @@ fn unfinished(
     (!answer_to_come && a.waits.is_empty() && !to_come).then_some(task)
 }
 
-/// How many waits `driver`'s calls have opened so far. Counted at both ends of a turn, it says
-/// whether the turn waited, which the waits open at its end cannot: one that what it waited for
-/// has already closed is gone from them.
 pub(crate) fn waits_opened(state: &ProjectState, driver: DriverId) -> usize {
     state
         .actions()
@@ -269,20 +219,14 @@ pub(crate) fn waits_opened(state: &ProjectState, driver: DriverId) -> usize {
         .count()
 }
 
-/// A turn that completed.
 pub(crate) struct Ending {
     pub agent: AgentId,
     pub driver: DriverId,
     pub given: Vec<InboxItemId>,
-    /// The turn opened a wait.
     pub waited: bool,
-    /// Last non-empty redacted text from the turn, included when the task fails for no progress.
     pub last_text: Option<String>,
     pub checkpoint: Option<CommitId>,
-    /// When the driver's warm period ends: its model's cache lifetime from now. `None` when it
-    /// ends with this turn.
     pub warm_until: Option<Timestamp>,
-    /// Turns in a row without a report or a wait before the task is reported failed.
     pub limit: u32,
 }
 
@@ -338,10 +282,7 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
             }
             None => false,
         };
-        // After `TurnEnded` the inbox holds only what waits for a turn, since this turn's items
-        // are then handled.
         let nothing_waiting = !a.inbox.has_waking_item();
-        // An agent woken from its waits that did not wait again still has them open.
         let next = if !a.waits.is_empty() {
             Some(AgentEvent::StillWaiting)
         } else {
@@ -369,12 +310,6 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
     out
 }
 
-/// The builder's messages a turn of the chief's was given, read and left neither answered nor
-/// taken up as work, with the count of turns in a row that left them so. Only messages the turn
-/// was given are judged, so a message from before, in a log an earlier build wrote, is never
-/// brought up again; one that arrived during the turn waits for the turn it is given to. A chief
-/// that holds a task, a reflection aside, has taken the message into that work, whose report
-/// answers it.
 fn unanswered(
     state: &ProjectState,
     agent: AgentId,
@@ -382,8 +317,6 @@ fn unanswered(
 ) -> Option<(Vec<MessageId>, u32)> {
     let project = state.project()?;
     let a = state.agent(agent)?;
-    // A reflection is the chief's own, about the team: holding one takes up nothing the builder
-    // asked for.
     let holds_work = a
         .open_tasks
         .iter()
@@ -403,7 +336,6 @@ fn unanswered(
             _ => {}
         }
     }
-    // In the order the builder wrote them: ids made in the same millisecond do not sort so.
     let place = |m: &MessageId| {
         state
             .chat()
@@ -416,7 +348,6 @@ fn unanswered(
     (!messages.is_empty()).then_some((messages, before + 1))
 }
 
-/// The chat's notice that the chief stopped without answering, in the builder's words.
 fn not_answered(state: &ProjectState, messages: &[MessageId]) -> String {
     let quoted: Vec<String> = messages
         .iter()
@@ -430,7 +361,6 @@ fn not_answered(state: &ProjectState, messages: &[MessageId]) -> String {
     )
 }
 
-/// The first line of a message, cut short, to name it in a notice.
 fn clip(body: &str) -> String {
     const CHARS: usize = 80;
     let line = body.lines().next().unwrap_or_default();
@@ -440,8 +370,6 @@ fn clip(body: &str) -> String {
     }
 }
 
-/// The agent's last text collapsed to one line and bounded, so a delegator sees why a worker
-/// stalled without flooding the report.
 fn clip_output(body: &str) -> String {
     const CHARS: usize = 400;
     let flat = body.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -451,8 +379,6 @@ fn clip_output(body: &str) -> String {
     }
 }
 
-/// How many turns in a row had already ended without progress on `task`, as the nudge this turn
-/// was given says.
 fn nudged(state: &ProjectState, agent: AgentId, given: &[InboxItemId], task: TaskId) -> u32 {
     let Some(a) = state.agent(agent) else {
         return 0;
@@ -471,10 +397,6 @@ fn nudged(state: &ProjectState, agent: AgentId, given: &[InboxItemId], task: Tas
 mod tests {
     use super::*;
 
-    /// tsk_01M8J21K21AWCJDCW1KP2QWSP6: a turn is decided on what the log holds, and written
-    /// later by its driver's task, by which time another driver's charge may have spent the
-    /// round. Read again at the write, the round's end holds the turn: nothing is written, and
-    /// the driver tells its loop, which queues the agent for the next round.
     #[test]
     fn no_turn_starts_in_a_round_a_charge_has_ended() {
         use std::time::Duration;
@@ -512,7 +434,6 @@ mod tests {
                 time: None,
             }),
         );
-        // Decided while the round was open: the turn would start.
         let decided = started(b.state(), driver, Vec::new(), Vec::new()).expect("open round");
         assert!(decided.iter().any(|(_, e)| matches!(
             e,
@@ -521,7 +442,6 @@ mod tests {
                 ..
             }
         )));
-        // Another driver's charge spends the round before this turn is written.
         b.push(
             Actor::Daemon,
             ProjectEvent::Round {
@@ -547,7 +467,6 @@ mod tests {
             .agent(agent)
             .and_then(|a| a.drivers.last().copied())
             .expect("backend has a driver");
-        // Put a nudge(turns = 2) into the agent's inbox so the next ended turn hits limit = 3.
         let nudge_id = InboxItemId::from_u128(0xdead_beef);
         let seq = Seq(state.seq().unwrap().0 + 1);
         state

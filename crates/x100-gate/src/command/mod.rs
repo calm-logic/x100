@@ -1,31 +1,12 @@
-//! Reading a shell command: which rows of the table it matches.
-//!
-//! The gate does not ask about every command (the sandbox contains those). A harness's permission
-//! hook stops only commands that run a program on [`watched_programs`], and the gate reads each
-//! one here. A command that matches a pattern is ruled by it. A command that runs a program with
-//! no safe default use (a cloud CLI, a database client, `eval`) and matches none is unknown and
-//! goes to the classifier. Anything else, `git status` or `cargo test`, is ordinary.
-//!
-//! The reader splits a command into simple commands (on `;`, `&&`, `||`, `|`, newlines,
-//! parentheses and backticks, outside quotes), reads inside `$(...)`, backticks and `sh -c`, steps
-//! over `env`, `time`, `sudo` and the like, and then looks at the program and its arguments. It is
-//! a deny-list, not a shell: a command written to hide what it does ends up unmatched, and an
-//! unmatched watched command is asked about, never waved through.
-
 use crate::rule::{Matched, Rule};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reading {
     Matched(Matched),
-    /// Runs a program with no safe default use, or one the reader cannot see through, and matches
-    /// no pattern.
     Unknown,
     Ordinary,
 }
 
-/// One program with the words that make a command match a row. A row matches when the program is
-/// listed, one of the first few arguments is in `sub` (if any), and one of `with`, `prefix` or
-/// `contains` is satisfied (if any are given).
 mod table;
 
 use crate::rule::{CMD_CRED_FILE, CMD_DELETE_OUTSIDE, CMD_PIPE_TO_SHELL, CMD_SUDO};
@@ -33,13 +14,11 @@ use table::{ASK_WHEN_UNMATCHED, PATTERNS, Pattern, WATCHED_BESIDES};
 
 const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish"];
 const DELETERS: &[&str] = &["rm", "rmdir", "unlink", "shred"];
-/// Programs that run another program, which the reader steps over.
 const WRAPPERS: &[&str] = &[
     "env", "nohup", "time", "command", "exec", "nice", "ionice", "timeout", "xargs", "stdbuf",
     "setsid", "watch", "builtin",
 ];
 const ELEVATORS: &[&str] = &["sudo", "doas", "su", "pkexec"];
-/// Files that hold credentials. Any argument naming one is flagged, whatever the program.
 const CREDENTIAL_PATHS: &[&str] = &[
     ".ssh",
     ".aws/",
@@ -55,7 +34,6 @@ const CREDENTIAL_PATHS: &[&str] = &[
     "id_rsa",
     "id_ed25519",
 ];
-/// Words that make a deploy a rehearsal.
 const NOT_PRODUCTION: &[&str] = &[
     "staging",
     "stage",
@@ -66,11 +44,8 @@ const NOT_PRODUCTION: &[&str] = &[
     "testing",
     "sandbox",
 ];
-/// How deep `sh -c` and `$(...)` are followed before the command is called unreadable.
 const MAX_DEPTH: usize = 4;
 
-/// The programs a harness's permission hook should stop and put to the gate. Everything else is
-/// ordinary, so the hook need not ask.
 pub fn watched_programs() -> Vec<&'static str> {
     let mut all: Vec<&'static str> = PATTERNS
         .iter()
@@ -82,8 +57,6 @@ pub fn watched_programs() -> Vec<&'static str> {
     all
 }
 
-/// Reads `command`. `workspace` is the agent's own directory, so that deleting inside it is not
-/// flagged; without it every absolute path counts as outside.
 pub fn read(command: &str, workspace: Option<&str>) -> Reading {
     let mut scan = Scan {
         workspace: workspace.map(|w| w.trim_end_matches('/')),
@@ -113,7 +86,6 @@ struct Scan<'a> {
 
 struct Simple {
     words: Vec<String>,
-    /// Its input is the output of the command before it.
     piped_into: bool,
 }
 
@@ -147,7 +119,6 @@ impl Scan<'_> {
         while words.get(at).is_some_and(|w| is_assignment(w)) {
             at += 1;
         }
-        // Step over wrappers; an elevator is itself a hit, and what it runs is still read.
         while let Some(word) = words.get(at) {
             let prog = base(word);
             let elevator = ELEVATORS.contains(&prog.as_str());
@@ -167,7 +138,6 @@ impl Scan<'_> {
         }
         let Some(first) = words.get(at) else { return };
         if first.contains('$') {
-            // The program is not known until the shell expands it.
             self.unknown = true;
             return;
         }
@@ -207,7 +177,6 @@ impl Scan<'_> {
         }
     }
 
-    /// The first path a deleting command would remove that lies outside the workspace.
     fn deletes_outside<'w>(&self, prog: &str, args: &'w [String]) -> Option<&'w str> {
         let paths: Vec<&String> = if DELETERS.contains(&prog) {
             args.iter().filter(|a| !a.starts_with('-')).collect()
@@ -253,9 +222,6 @@ fn matches(p: &Pattern, prog: &str, args: &[String], lower: &[String]) -> bool {
             .any(|x| lower.iter().any(|a| a.contains(x)))
 }
 
-/// Whether the subcommand is one of `subs`. For git it must be the first word after its own
-/// options, so that a commit message saying "push" is not a push. Other programs put options
-/// before the subcommand too (`kubectl -n x delete`), so the first three words are read.
 fn has_sub(subs: &[&str], prog: &str, args: &[String]) -> bool {
     let mut words = Vec::new();
     let mut it = args.iter();
@@ -270,8 +236,6 @@ fn has_sub(subs: &[&str], prog: &str, args: &[String]) -> bool {
     words.iter().take(window).any(|w| subs.contains(w))
 }
 
-/// Whether `args` has `want` as a word, as `--name=want`, or for a short flag, inside a cluster
-/// such as `-rf`.
 fn has_arg(args: &[String], want: &str) -> bool {
     let short = want
         .strip_prefix('-')
@@ -308,7 +272,6 @@ fn is_number(word: &str) -> bool {
     !word.is_empty() && word.chars().all(|c| c.is_ascii_digit() || c == '.')
 }
 
-/// The program's name without its directory, and `mkfs.ext4` as `mkfs`.
 fn base(word: &str) -> String {
     let name = word.rsplit('/').next().unwrap_or(word).to_lowercase();
     match name.strip_prefix("mkfs.") {
@@ -325,7 +288,6 @@ pub(crate) fn shorten(text: &str, max: usize) -> String {
     format!("{cut}...")
 }
 
-/// Splits a command into simple commands and their words, honouring quotes and backslashes.
 fn split(text: &str) -> Vec<Simple> {
     let mut out = Vec::new();
     let mut words: Vec<String> = Vec::new();
@@ -422,7 +384,6 @@ fn split(text: &str) -> Vec<Simple> {
     out
 }
 
-/// The text inside every `$(...)` and pair of backticks, which the shell runs.
 fn substitutions(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let chars: Vec<char> = text.chars().collect();

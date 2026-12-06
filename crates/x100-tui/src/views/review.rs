@@ -1,8 +1,3 @@
-//! A merge under review (R7), in place of the Tasks tab: what it waits on, its checks with the
-//! end of a failing one's output, its evidence and report, then the diff a page at a time with
-//! the builder's comments under their lines. Each line the merge would leave is a row to select:
-//! `c` comments on it. The rows are `x100_client::review`'s, so the app shows the same ones.
-
 use x100_client::review::{Review, Row, rows, summary, wrap};
 use x100_core::review::LineKind;
 
@@ -10,8 +5,6 @@ use super::Ctx;
 use crate::app::ReviewUi;
 use crate::page::{ACCENT, BAD, BOLD, DIM, GOOD, Page, Target, WARN, clip, span, spans};
 
-/// The keys that do something on the review as it is, as the page and the footer read them: Esc
-/// first, so a narrow terminal cuts the others rather than the way back.
 pub fn keys(m: Option<&Review>, ui: &ReviewUi) -> String {
     let mut keys = vec!["Esc back"];
     let Some(m) = m else {
@@ -137,8 +130,6 @@ pub fn page(c: &Ctx, ui: &ReviewUi) -> Page {
                 let removed = kind == LineKind::Removed;
                 let at = if removed { old } else { new };
                 let whole = at.is_some_and(|n| ui.whole.contains(&(path.clone(), n, removed)));
-                // A long line wraps under itself, its numbers and mark on its first row; every
-                // row of it is the line, to comment on.
                 let (pieces, hidden) = wrap(&text, c.width.saturating_sub(11), whole);
                 for (k, piece) in pieces.into_iter().enumerate() {
                     let lead = if k == 0 {

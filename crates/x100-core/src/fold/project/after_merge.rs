@@ -1,5 +1,3 @@
-//! The after-merge command's runs, and the merges into main that call for them.
-
 use super::{Ch, ProjectPart, ProjectState};
 use crate::after_merge::{AfterMergeEnd, AfterMergeOutcome, AfterMergeStart};
 use crate::fold::{Corrupt, Fail};
@@ -8,9 +6,6 @@ use crate::id::TaskId;
 use crate::time::Timestamp;
 
 impl ProjectState {
-    /// A task's merge landed. Every accepted task lands on main, whoever accepted it, so every
-    /// merge is one the after-merge command follows; a parent's close records the commit main
-    /// was already at.
     pub(super) fn merged(&mut self, at: Timestamp, _task: TaskId, commit: &CommitId) {
         if let Some(p) = self.project.as_mut() {
             p.after_merge.merged = Some((commit.clone(), at));
@@ -47,7 +42,6 @@ impl ProjectState {
         if start.commit != *commit {
             return Err((None, Corrupt::AfterMergeNotRunning));
         }
-        // Nothing is known of a lost run, so its main is still owed one.
         if matches!(outcome, AfterMergeOutcome::Lost { .. }) {
             record.covered = None;
         }

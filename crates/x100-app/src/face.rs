@@ -1,8 +1,3 @@
-//! An agent's face: its outline drawn as a line in its colour, open inside, with two eyes. Every
-//! face in the app, the CEO's included, is drawn here, so a change of look shows the same
-//! everywhere. When an agent is working, a physics-simulated 1D coupled spring-wave ripples along
-//! its outer perimeter line, grounded to the natural shape so it oscillates around it.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -13,19 +8,13 @@ use x100_core::appearance::{Appearance, Outline};
 
 use crate::{theme, words};
 
-/// Number of uniformly arc-length-spaced vertices around the perimeter wave ring.
 const RING_N: usize = 96;
-/// Maximum radial displacement as a share of face size (kept small so the outline stays crisp).
 const MAX_AMP: f32 = 0.048;
 
-/// A static face `size` pixels across in `look`. Tests find any face by the selector `face`, and
-/// its look by `face-<outline>-<colour>`.
 pub fn face(size: f32, look: Appearance) -> Div {
     face_working(size, look, false, 0)
 }
 
-/// A face `size` pixels across in `look` that animates its outer perimeter line with a randomized
-/// physics-simulated wave effect while `working` is true.
 pub fn face_working(size: f32, look: Appearance, working: bool, seed: u64) -> Div {
     div().flex_none().size(px(size)).child(
         div().debug_selector(|| "face".into()).size_full().child(
@@ -49,7 +38,6 @@ pub fn face_working(size: f32, look: Appearance, working: bool, seed: u64) -> Di
     )
 }
 
-/// The room a face takes, for a row whose actor is not an agent.
 pub fn blank(size: f32) -> Div {
     div().flex_none().size(px(size))
 }
@@ -62,11 +50,9 @@ pub fn selector(look: Appearance) -> String {
 fn paint(bounds: Bounds<Pixels>, look: Appearance, window: &mut Window) {
     let colour = theme::hue(look.hue);
     let s = f32::from(bounds.size.width.min(bounds.size.height));
-    // Thin enough for a row, heavy enough to read at the Team tab's size.
     let line = (s / 24.).clamp(1.25, 2.5);
     let o = bounds.origin;
     let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
-    // The line is centred on the outline, so the outline sits half a line inside the bounds.
     let m = (line / 2. + 0.5) / s;
     let shape = outline(look.outline, m);
     let mut path = PathBuilder::stroke(px(line));
@@ -84,7 +70,6 @@ fn paint_working(bounds: Bounds<Pixels>, look: Appearance, seed: u64, window: &m
     let line = (s / 24.).clamp(1.25, 2.5);
     let o = bounds.origin;
     let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
-    // Reserve room for outward wave crests so the animated perimeter never clips its bounds.
     let amp = if s >= 56. { MAX_AMP } else { MAX_AMP * 0.72 };
     let m = ((line / 2. + 0.5) / s + amp).min(0.18);
     let base = resample_closed(&outline(look.outline, m), RING_N);
@@ -142,7 +127,6 @@ thread_local! {
     static SIMS: RefCell<HashMap<u64, PerimeterSim>> = RefCell::new(HashMap::new());
 }
 
-/// 1D closed-ring coupled spring-wave simulation grounded to the agent's natural perimeter.
 struct PerimeterSim {
     u: [f32; RING_N],
     v: [f32; RING_N],
@@ -184,7 +168,6 @@ impl PerimeterSim {
             speed_b,
             last_tick: Instant::now(),
         };
-        // Seed one gentle initial ripple so the very first working frame already moves.
         sim.inject_impulse();
         sim.step(0.016);
         sim
@@ -222,7 +205,6 @@ impl PerimeterSim {
     }
 
     fn step(&mut self, dt: f32) {
-        // Two substeps keep the coupled wave equation unconditionally stable at 30-120fps.
         let sub_dt = dt * 0.5;
         const K_ANCHOR: f32 = 34.0;
         const K_WAVE: f32 = 190.0;
@@ -241,7 +223,6 @@ impl PerimeterSim {
                 let prev = self.u[(i + RING_N - 1) % RING_N];
                 let next = self.u[(i + 1) % RING_N];
                 let theta = i as f32 * TAU / RING_N as f32;
-                // Gentle multi-harmonic travelling sine drive keeps the perimeter rippling smoothly.
                 let drive = 0.32 * (self.freq_a * theta - self.speed_a * self.phase).sin()
                     + 0.22 * (self.freq_b * theta - self.speed_b * self.phase).sin();
                 *a = -K_ANCHOR * self.u[i] + K_WAVE * (prev + next - 2.0 * self.u[i])
@@ -254,7 +235,6 @@ impl PerimeterSim {
                 *u = (*u + *v * sub_dt).clamp(-MAX_AMP, MAX_AMP);
                 mean += *u;
             }
-            // Ground the ring to the natural perimeter so net radial area never drifts.
             mean /= RING_N as f32;
             for u in &mut self.u {
                 *u -= mean;
@@ -263,7 +243,6 @@ impl PerimeterSim {
     }
 }
 
-/// Resamples a closed polygon to `count` vertices spaced uniformly by perimeter arc length.
 fn resample_closed(pts: &[(f32, f32)], count: usize) -> Vec<(f32, f32)> {
     let n = pts.len();
     if n == 0 || count == 0 {
@@ -299,13 +278,11 @@ fn resample_closed(pts: &[(f32, f32)], count: usize) -> Vec<(f32, f32)> {
     out
 }
 
-/// Computes unit outward normals for a closed loop centred near `(0.5, 0.5)`.
 fn outward_normals(pts: &[(f32, f32)]) -> Vec<(f32, f32)> {
     let n = pts.len();
     if n == 0 {
         return Vec::new();
     }
-    // Signed area determines winding direction in screen coordinates (y down).
     let mut area2 = 0.0f32;
     for i in 0..n {
         let a = pts[i];
@@ -326,7 +303,6 @@ fn outward_normals(pts: &[(f32, f32)]) -> Vec<(f32, f32)> {
                 let rl = (rx * rx + ry * ry).sqrt().max(f32::EPSILON);
                 (rx / rl, ry / rl)
             } else {
-                // Clockwise in screen coords (area2 > 0) has outward normal (ty, -tx).
                 (sign * ty / len, -sign * tx / len)
             }
         })
@@ -334,15 +310,12 @@ fn outward_normals(pts: &[(f32, f32)]) -> Vec<(f32, f32)> {
 }
 
 struct Eyes {
-    /// The eyes' centre, down from the top, as a share of the size.
     y: f32,
-    /// From one eye's centre to the other's.
     apart: f32,
     w: f32,
     h: f32,
 }
 
-/// Where the eyes sit: in the widest part of the outline, smaller where it is narrow.
 fn eyes(outline: Outline) -> Eyes {
     let (y, apart, w, h) = match outline {
         Outline::Triangle => (0.64, 0.22, 0.12, 0.17),
@@ -354,7 +327,6 @@ fn eyes(outline: Outline) -> Eyes {
     Eyes { y, apart, w, h }
 }
 
-/// The outline as a closed line in a unit square, `m` in from its edges.
 fn outline(outline: Outline, m: f32) -> Vec<(f32, f32)> {
     let (lo, hi) = (m, 1. - m);
     let r = 0.5 - m;
@@ -388,8 +360,6 @@ fn outline(outline: Outline, m: f32) -> Vec<(f32, f32)> {
     }
 }
 
-/// A polygon with each corner cut by a curve that starts `k` along each side from it, at most half
-/// the side.
 fn soft(corners: &[(f32, f32)], k: f32) -> Vec<(f32, f32)> {
     let n = corners.len();
     let mut out = Vec::with_capacity(n * 9);
@@ -416,7 +386,6 @@ fn soft(corners: &[(f32, f32)], k: f32) -> Vec<(f32, f32)> {
     out
 }
 
-/// A stadium lying down: wider than tall, round at both ends.
 fn capsule(lo: f32, hi: f32, inset: f32) -> Vec<(f32, f32)> {
     let (top, bottom) = (lo + inset, hi - inset);
     let r = (bottom - top) / 2.;
@@ -437,7 +406,6 @@ fn capsule(lo: f32, hi: f32, inset: f32) -> Vec<(f32, f32)> {
 mod tests {
     use super::*;
 
-    /// Every outline stays inside its square, so the line is never cut by the face's bounds.
     #[test]
     fn every_outline_fits_its_square() {
         for o in Outline::ALL {
@@ -450,8 +418,6 @@ mod tests {
         }
     }
 
-    /// The working perimeter simulation oscillates around every outline, stays grounded (zero
-    /// mean radial drift), and stays strictly inside the unit square.
     #[test]
     fn working_perimeter_wave_stays_grounded_and_bounded() {
         let mut sim = PerimeterSim::new(42);

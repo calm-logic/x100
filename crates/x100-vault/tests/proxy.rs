@@ -1,6 +1,3 @@
-//! The egress proxy against local HTTPS servers. The first test is the plan's M11 check as far as
-//! this crate reaches.
-
 mod common;
 
 use std::collections::BTreeSet;
@@ -15,7 +12,6 @@ use x100_vault::{EgressOutcome, UpstreamTrust};
 
 type Log = Arc<Mutex<Vec<String>>>;
 
-/// A server that answers only to the real value and records the authorisation it was given.
 async fn guarded(ca: &TestCa, host: &str, log: Log) -> TestServer {
     TestServer::https(
         Some(ca.server_config(&[host])),
@@ -61,7 +57,6 @@ async fn an_authenticated_request_with_only_a_reference_succeeds_and_the_value_i
         .unwrap();
     let mut seen_by_client: Vec<u8> = Vec::new();
 
-    // The client knows only the reference, and succeeds.
     let request = bearer(s.reference);
     seen_by_client.extend(format!("{:?}", request).into_bytes());
     let ok = https_via(&route, &s.authority, ALLOWED, allowed.port, request).await;
@@ -85,7 +80,6 @@ async fn an_authenticated_request_with_only_a_reference_succeeds_and_the_value_i
         .into_bytes(),
     );
 
-    // The same request to a host the credential is not allowed on goes out without the value.
     let mut request = bearer(s.reference);
     request.headers_mut().insert("host", OTHER.parse().unwrap());
     seen_by_client.extend(format!("{:?}", request).into_bytes());
@@ -105,7 +99,6 @@ async fn an_authenticated_request_with_only_a_reference_succeeds_and_the_value_i
     seen_by_client.extend(format!("{report:?} {:?}", report.credential_uses()).into_bytes());
 
     assert_no_leak("what the client side saw", &seen_by_client);
-    // The search itself finds the value when it is there.
     assert_eq!(
         leaks(format!("x{VALUE}y").as_bytes(), VALUE.as_bytes()),
         vec!["raw"]
@@ -288,8 +281,6 @@ async fn a_refused_host_gets_no_tunnel_and_is_reported() {
     assert_eq!(seen.status, 200);
 }
 
-/// The host's own loopback holds the daemon and whatever else the builder runs locally, so a
-/// sandbox cannot reach it through its proxy, by address or by name.
 #[tokio::test]
 async fn the_hosts_loopback_is_refused() {
     let mut s = setup();
@@ -395,7 +386,6 @@ async fn plain_http_goes_through_as_absolute_form_requests() {
 
 #[tokio::test]
 async fn an_upstream_whose_certificate_does_not_check_out_is_not_reached() {
-    // The proxy trusts the system's authorities only, and the local server's is not among them.
     let mut s = setup_with(&[ALLOWED], Projects::All, Some(UpstreamTrust::System));
     let log = Log::default();
     let server = guarded(&s.ca, ALLOWED, Arc::clone(&log)).await;
@@ -453,8 +443,6 @@ async fn a_pass_through_host_is_relayed_untouched_with_tls_end_to_end() {
         .open_route(requester(Purpose::Work), &["Allowed.x100.test"], &[])
         .await
         .unwrap();
-    // The client trusts the host's own authority, not the proxy's: the proxy is not in the
-    // middle.
     let seen = https_via(
         &route,
         &s.ca.cert,
@@ -475,9 +463,6 @@ async fn a_pass_through_host_is_relayed_untouched_with_tls_end_to_end() {
     );
 }
 
-/// The gate is asked before anything of a request goes out. A request it refuses gets the gate's
-/// words and never reaches the host, and one it admits carries the gate's action in its report. A
-/// request to the driver's own provider is not put to the gate at all.
 #[tokio::test]
 async fn the_gate_is_asked_first_and_a_refused_request_never_leaves() {
     let mut s = setup();
@@ -550,9 +535,6 @@ async fn the_gate_is_asked_first_and_a_refused_request_never_leaves() {
     assert_eq!(s.admitted.asked.lock().unwrap().len(), 2);
 }
 
-/// PRD-75 at the proxy: the gate is asked with the request's path and what git it is, told from
-/// the path and the discovery's `service`, and neither the report nor the action it makes holds
-/// the query, a token in it, or the user information of an absolute target.
 #[tokio::test]
 async fn the_gate_is_asked_with_the_path_and_git_service_and_no_query() {
     use x100_core::action::{GitService, Request as Action};
@@ -607,8 +589,6 @@ async fn the_gate_is_asked_with_the_path_and_git_service_and_no_query() {
         };
         assert_eq!((asked_path.as_str(), asked_git), (*path, *git));
         let all = format!("{report:?}");
-        // The reference is the credential use it records; neither it nor its value is in the
-        // path, and the value is nowhere.
         for secret in ["s3cret", "service=", VALUE] {
             assert!(!all.contains(secret), "{secret} in {all}");
         }
@@ -623,7 +603,6 @@ async fn the_gate_is_asked_with_the_path_and_git_service_and_no_query() {
             .collect::<Vec<_>>()
     );
 
-    // An absolute target over plain HTTP, with user information and a query.
     let plain = TestServer::https(None, |_req| async { respond(200, "plain") }).await;
     let tcp = tokio::net::TcpStream::connect(route.addr()).await.unwrap();
     let (mut sender, conn) =
@@ -649,10 +628,6 @@ async fn the_gate_is_asked_with_the_path_and_git_service_and_no_query() {
     assert!(!all.contains("s3cret"), "{all}");
 }
 
-/// Through the proxy, a push however its path is spelled, or sent to another path with git's push
-/// content type, reaches the gate as a push, also when that type is a second `Content-Type` or
-/// holds a byte that is not visible ASCII; the path the gate gets is the path as sent, and no
-/// header value is in the report.
 #[tokio::test]
 async fn a_push_however_spelled_reaches_the_gate_as_a_push() {
     use x100_core::action::GitService;
@@ -680,7 +655,6 @@ async fn a_push_however_spelled_reaches_the_gate_as_a_push() {
     for (target, content_types, git) in cases {
         let mut request = Request::post(target).header("host", ALLOWED);
         for c in content_types {
-            // The builder appends, so a second value goes as a second header line.
             request = request.header("content-type", http::HeaderValue::from_bytes(c).unwrap());
         }
         let seen = https_via(
@@ -709,10 +683,6 @@ async fn a_push_however_spelled_reaches_the_gate_as_a_push() {
     }
 }
 
-/// A harness's known telemetry is dropped on its own driver's route, before the gate and before
-/// anything goes out. A neighbouring request on the same route still goes to the gate and the
-/// host, and another driver's route in the same project gets no exemption: its request to the
-/// same endpoint is the gate's, and is refused here as the gate says.
 #[tokio::test]
 async fn a_harnesss_telemetry_is_dropped_on_its_own_route_and_nowhere_else() {
     let mut s = setup();
@@ -734,7 +704,6 @@ async fn a_harnesss_telemetry_is_dropped_on_its_own_route_and_nowhere_else() {
         .await
         .unwrap();
 
-    // The exact request is dropped: answered at once, never asked, never sent.
     let dropped = https_via(
         &ours,
         &s.authority,
@@ -755,7 +724,6 @@ async fn a_harnesss_telemetry_is_dropped_on_its_own_route_and_nowhere_else() {
     assert_eq!(report.action, None);
     assert!(report.uses.is_empty(), "no reference was swapped");
 
-    // A neighbouring path on the same host, same route, is an ordinary request: it goes through.
     let neighbour = Request::post("/other")
         .header("host", ALLOWED)
         .header("authorization", format!("Bearer {}", s.reference))
@@ -770,7 +738,6 @@ async fn a_harnesss_telemetry_is_dropped_on_its_own_route_and_nowhere_else() {
         "the gate was asked of it"
     );
 
-    // The endpoint named inside a neighbour's query is no part of its path: it is not dropped.
     let inside = Request::post(format!("/other?next=https://{ALLOWED}/deploy#/deploy"))
         .header("host", ALLOWED)
         .header("authorization", format!("Bearer {}", s.reference))
@@ -785,7 +752,6 @@ async fn a_harnesss_telemetry_is_dropped_on_its_own_route_and_nowhere_else() {
         "the gate was asked of it"
     );
 
-    // Another driver's route, same project, same endpoint: not dropped, and the gate refuses it.
     s.admitted.refuse.lock().unwrap().push(ALLOWED.to_owned());
     let refused = https_via(
         &other_driver,

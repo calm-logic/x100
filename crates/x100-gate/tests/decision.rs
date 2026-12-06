@@ -1,7 +1,3 @@
-//! Each decision model's adapter, without a network: the request it builds for a sample action,
-//! and what it reads from a good answer, an unsure one, a refusal, each documented error and
-//! garbage.
-
 mod common;
 
 use common::*;
@@ -32,7 +28,6 @@ fn question() -> Question {
     p.question().clone()
 }
 
-/// What an answer to the classifier's two questions says, as labels.
 struct Reply {
     answer: Result<Labels, Unanswered>,
     input_tokens: Option<u64>,
@@ -62,7 +57,6 @@ fn why(reply: &Reply) -> String {
     reply.answer.clone().unwrap_err().why
 }
 
-/// The keys of a choice's options, as the provider's shape holds them.
 fn options(question: &Value) -> Vec<String> {
     match (question.get("criteria"), question.get("choices")) {
         (Some(Value::Object(map)), None) => map.keys().cloned().collect(),
@@ -83,8 +77,6 @@ fn sorted<const N: usize>(names: [&str; N]) -> Vec<String> {
     v
 }
 
-/// Checks the two questions as one provider lays them out: every option named and described,
-/// the whole question in the instructions, and the agent's text only in the input.
 fn check_questions(questions: Vec<(&str, &Value)>, q: &Question) {
     assert_eq!(questions.len(), 2);
     for (key, asked) in questions {
@@ -163,7 +155,6 @@ fn input_tokens_are_charged_at_each_providers_price_and_output_is_free() {
         input: 1234,
         ..Usage::default()
     };
-    // Rounded up to the next millionth of a dollar, so a budget is never undercounted.
     assert_eq!(
         model(DecisionProvider::Jev).price().cost(&few),
         Money::from_micros(52)
@@ -261,7 +252,6 @@ fn openai_request_and_answers() {
     assert_eq!(r.input_tokens, Some(230));
     let r = read(m, 200, &good(0.3));
     assert_eq!(r.answer.unwrap().confidence, 0.3);
-    // In either order: answers are found by name.
     let swapped =
         json!({"answers": [choice("risk", "low", 0.9), choice("kind", "force_pushes", 0.9)]});
     assert_eq!(
@@ -282,7 +272,6 @@ fn openai_request_and_answers() {
         why(&read(m, 403, &off)),
         "OpenAI answered 403: Decision API is not enabled for this user"
     );
-    // Error bodies are not documented, so whatever came is said.
     let r = read_bytes(m, 502, b"<html>Bad gateway</html>");
     assert_eq!(why(&r), "OpenAI answered 502: <html>Bad gateway</html>");
     assert!(r.answer.unwrap_err().again);
@@ -342,7 +331,6 @@ fn jev_request_and_answers() {
     check_garbage(m);
 }
 
-/// What no provider documents is no answer, never a guess.
 fn check_garbage(m: &dyn DecisionModel) {
     let kind = |choice: &str| json!({"type": "choice", "choice": choice, "confidence": 0.9});
     let shaped = |answers: Value| -> Value {

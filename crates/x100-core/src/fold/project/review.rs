@@ -1,7 +1,3 @@
-//! Review before merge (R7) in the fold: the merge made ready for a task, the runs of the check
-//! command, and where a task's merge stands, which the daemon goes by to carry it on and both
-//! interfaces go by to show it.
-
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::action::ActionState;
 use crate::comment::{Said, ThreadEntry};
@@ -12,47 +8,26 @@ use crate::id::TaskId;
 use crate::review::{Approval, Carries, CheckCommand, CheckRun, Remade};
 use crate::time::Timestamp;
 
-/// Where an accepted task's merge stands, from the log alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MergeView<'a> {
     pub task: TaskId,
-    /// The merge made ready, while it waits to land. `None` before it is made, and for a task
-    /// an earlier build held, whose merge was never made ready.
     pub candidate: Option<&'a CommitId>,
-    /// When the candidate was made ready: while it is checked, the check has held the merge
-    /// since then.
     pub since: Option<Timestamp>,
-    /// The merge action still open: held for the builder, or allowed or approved and landing.
     pub action: Option<&'a ActionRecord>,
-    /// The check command in force, when it applies to this merge.
     pub check: Option<&'a CheckCommand>,
-    /// The last run of that command on the candidate, or on another merge with the same files.
     pub checked: Option<&'a CheckRun>,
-    /// The builder's approval, and the candidate it speaks for.
     pub approved: Option<&'a Approved>,
-    /// What came of comparing the candidate, made again after an approval, with the change
-    /// approved: set when this candidate is one.
     pub remade: Option<&'a Remade>,
 }
 
-/// What a task's merge waits on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MergeStage {
-    /// It is to be made ready, or made again on a target that moved: the daemon's next step.
     Preparing,
-    /// The check command runs, or is to run, on the candidate.
     Checking,
-    /// The check could not run or ran past its limit: the builder decides.
     CheckStuck,
-    /// It was approved, and the candidate is not the one the approval speaks for: made again on
-    /// a target that moved since. Its change is to be compared with the one approved: the
-    /// daemon's next step.
     Remade,
-    /// The gate is to rule on it, the daemon's next step, or its ruling is not yet all folded.
     Ruling,
-    /// It waits for the builder's review.
     Held,
-    /// Allowed or approved, and landing.
     Landing,
 }
 
@@ -66,7 +41,6 @@ impl MergeView<'_> {
         let Some(candidate) = self.candidate else {
             return MergeStage::Preparing;
         };
-        // An approval lets only the candidate it speaks for land: any other is compared first.
         if let Some(a) = self.action
             && a.state == ActionState::Approved
             && self.approved.is_none_or(|a| &a.speaks_for != candidate)
@@ -77,16 +51,10 @@ impl MergeView<'_> {
             match self.checked.map(|r| &r.outcome) {
                 None => return MergeStage::Checking,
                 Some(o) if o.passed() => {}
-                // A failing run sends the task back in the same append, so it is never left here;
-                // if it were, the builder decides, rather than the check running again and again.
                 Some(_) => return MergeStage::CheckStuck,
             }
         }
         match self.action.map(|a| a.state) {
-            // The gate rules on a merge in the same append that proposes it, so the daemon never
-            // sees it unruled. A client folds that append an event at a time, and between the
-            // proposal and the ruling the merge is still being ruled on, not landing: it may yet
-            // be held for the builder.
             None | Some(ActionState::Proposed | ActionState::Classified) => MergeStage::Ruling,
             Some(_) => MergeStage::Landing,
         }
@@ -173,7 +141,6 @@ impl ProjectState {
         Ok(())
     }
 
-    /// Where `task`'s merge stands, while it is approved and x100 merges it.
     pub fn merge_of(&self, task: TaskId) -> Option<MergeView<'_>> {
         let rec = self.tasks.get(&task)?;
         if !rec.state.approved() {
@@ -216,8 +183,6 @@ impl ProjectState {
         })
     }
 
-    /// A pass of `command` on a commit with tree `tree`, for the daemon, which reads a new
-    /// candidate's tree from git before it runs the check.
     pub fn check_passed(&self, command: &CheckCommand, tree: &str) -> Option<&CheckRun> {
         self.tasks
             .values()
@@ -232,8 +197,6 @@ impl ProjectState {
             })
     }
 
-    /// Tasks approved and merging, in the order they were opened: the merges the daemon carries on
-    /// when a project is attached or resumed.
     pub fn promoting(&self) -> Vec<TaskId> {
         let mut out: Vec<_> = self.tasks.values().filter(|t| t.state.approved()).collect();
         out.sort_by_key(|t| t.seq);
@@ -241,8 +204,6 @@ impl ProjectState {
     }
 }
 
-/// The last run of `command` on the candidate since it was made ready. A pass taken over from an
-/// earlier run on the same files is recorded as a run of its own.
 fn check_of<'a>(
     thread: &'a [ThreadEntry],
     command: &CheckCommand,

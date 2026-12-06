@@ -1,5 +1,3 @@
-//! Finding the harnesses on this machine and recording them in the daemon's log.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,16 +21,12 @@ use x100_store::DaemonLog;
 use crate::config::Config;
 use crate::error::Error;
 
-/// The harnesses this run can start, by the id the daemon's log gives each, the one machine, and
-/// what a sandbox must show for those harnesses to run in it.
 pub struct Found {
     pub harnesses: HashMap<HarnessId, Arc<dyn x100_drivers::Harness>>,
     pub machine: MachineId,
     pub programs: Vec<PathBuf>,
 }
 
-/// A harness this run can start, with its stable id (for builder-connected accounts), optional
-/// login directory, label, and bound API-key credential.
 struct Candidate {
     id: Option<HarnessId>,
     harness: Arc<dyn x100_drivers::Harness>,
@@ -41,9 +35,6 @@ struct Candidate {
     credential: Option<CredentialRef>,
 }
 
-/// `sandbox` is why no sandbox can be made here, if none can: then every harness is passed over
-/// with that reason, unless the builder's `run_without_sandbox` setting is on, so no driver runs
-/// uncontained without the builder having said so.
 pub fn discover(
     config: &Config,
     log: &DaemonLog,
@@ -53,8 +44,6 @@ pub fn discover(
     discover_with_refresh(config, log, tools, sandbox, false)
 }
 
-/// Like [`discover`], but when `refresh_models` is true, bypasses the on-disk model cache TTL and
-/// re-queries each installed agent CLI for its current models and effort levels.
 pub fn discover_with_refresh(
     config: &Config,
     log: &DaemonLog,
@@ -66,7 +55,6 @@ pub fn discover_with_refresh(
     let (candidates, mut passed_over, programs) = match &config.scripts_dir {
         Some(dir) => {
             let program = fake_program(config)?;
-            // The toolchain too, as on real harnesses, so a sandbox's builds run the same way.
             let mut shown = vec![program.clone(), dir.clone()];
             shown.extend(crate::contain::toolchain());
             let mut out = fakes(config, &program, dir, tools)?;
@@ -111,7 +99,6 @@ pub fn discover_with_refresh(
         eprintln!("x100d: {:?} is not registered: {}", p.kind, p.why);
     }
     let mut found = HashMap::new();
-    // Appended together after the loop, so a crash during discovery leaves the log as it was.
     let mut events = Vec::new();
     for Candidate {
         id: fixed_id,
@@ -122,7 +109,6 @@ pub fn discover_with_refresh(
     } in candidates
     {
         let record = Harness {
-            // Replaced below by the id the log already has for this harness, if it has one.
             id: fixed_id.unwrap_or_else(|| new_id(&*config.clock, HarnessId::new)),
             kind: harness.kind(),
             support: harness.supports(),
@@ -244,8 +230,6 @@ fn fakes(
         .collect()
 }
 
-/// The login a terminal or login-based harness runs on, if its directory exists. The daemon looks
-/// only at the directory, never at a file in it.
 fn login(kind: HarnessKind, dir: Option<&Path>) -> Result<Login, PassedOver> {
     let passed = |why: String| PassedOver {
         kind: kind.clone(),
@@ -263,7 +247,6 @@ fn login(kind: HarnessKind, dir: Option<&Path>) -> Result<Login, PassedOver> {
     }
 }
 
-/// Builds a driver harness for one builder-connected provider account.
 fn build_account(
     config: &Config,
     account: &HarnessAccount,
@@ -376,9 +359,6 @@ fn build_account(
     }
 }
 
-/// Claude Code, Codex and Antigravity when their programs are on the path, plus every
-/// builder-connected provider account. Models and effort levels are read from each installed
-/// binary's runtime listing and cached on disk under the daemon's data directory.
 fn real(
     config: &Config,
     accounts: &[HarnessAccount],
@@ -405,8 +385,6 @@ fn real(
     let codex_bin = on_path("codex").map(resolve_program);
     let agy_bin = on_path("agy");
 
-    // Each login is looked for before its program is asked for models, and a program with none
-    // is asked in a home of x100's, since asking makes the program's directory where it runs.
     let claude_login = login(
         HarnessKind::ClaudeCodeTerminal,
         config.claude_login.as_deref(),
@@ -524,9 +502,6 @@ fn real(
     (out, passed_over)
 }
 
-/// Follows symlinks on a discovered harness binary so executables that look for sibling helpers
-/// next to `/proc/self/exe` (such as Codex's `codex-code-mode-host`) start from their real install
-/// directory even under bind-mounted container sandboxes.
 fn resolve_program(program: PathBuf) -> PathBuf {
     program.canonicalize().unwrap_or(program)
 }

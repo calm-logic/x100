@@ -1,22 +1,3 @@
-//! M12's check through the daemon as a child process, on the fake harness and the fake clock.
-//!
-//! The daemon's proxy sends a few hosts to a test server on loopback and refuses every other one.
-//! The CEO's driver tries requests out with `curl` in its sandbox, and calls `write_spec`, x100's
-//! own tool for a file the builder reads. A production deploy is a POST to a hosting service's
-//! API; the gate's rules rate it High. No decision model is connected here, so a write to a host
-//! no rule knows is held without asking anything; `decision.rs` connects one.
-//!
-//! - At "High risk only", a read from a registry and `write_spec` are carried out, the deploy is
-//!   held and nothing reaches the host. Approve, sent after the agent's driver was replaced,
-//!   reaches the new driver, whose retry goes through once and whose second retry is held again.
-//!   Deny drops the next deploy and the agent is told. A write to an unknown host is held.
-//! - A request out the rules let through at low risk is one event, written once it ended, failed
-//!   or not. Every other action keeps its proposal and each step: a Medium write let through, a
-//!   held one, an approved one and a denied one.
-//! - At "Nothing" neither is held; at "Every decision" both are, and an approved `write_spec` is
-//!   carried out by the daemon.
-//! - A held action is still held after the daemon restarts, and can be decided.
-
 mod common;
 
 use std::collections::HashMap;
@@ -120,7 +101,6 @@ repeat = true
 steps = [{ text = "noted: {{input}}" }]
 "##;
 
-/// Counts the requests each host was sent, and answers every one with 200.
 type Seen = Arc<Mutex<HashMap<String, usize>>>;
 
 async fn server() -> (u16, Seen) {
@@ -199,14 +179,10 @@ async fn project(client: &Client, env: &Env, name: &str, level: AskMeAbout) -> P
     Project { id, ceo, work }
 }
 
-/// Sends the builder's message. The caller waits for what it leads to before saying more, so
-/// each message is a turn of its own.
 async fn say(client: &Client, p: &Project, body: &str) {
     client.send_chat(p.id, body, vec![], None).await.unwrap();
 }
 
-/// Waits until the CEO has handled everything it was given and no turn of its is running, so a
-/// driver stopped or a daemon terminated next loses no turn.
 async fn settled(client: &Client, p: &Project) {
     client
         .wait_for(WAIT, |s| {
@@ -222,7 +198,6 @@ async fn settled(client: &Client, p: &Project) {
         .expect("the CEO's turn ended");
 }
 
-/// The lines a step wrote to `file` in the worktree, once it has at least `n` of them.
 async fn lines(dir: &Path, file: &str, n: usize) -> Vec<String> {
     let until = Instant::now() + WAIT;
     loop {
@@ -252,7 +227,6 @@ async fn state(client: &Client, p: &Project) -> ProjectState {
     common::caught_up(client, p.id).await
 }
 
-/// Waits until the project holds an action that `f` picks, and returns it.
 async fn action(
     client: &Client,
     p: &Project,
@@ -278,7 +252,6 @@ async fn decide(client: &Client, p: &Project, action: ActionId, decision: Decisi
         .expect("the decision is taken");
 }
 
-/// The agent's transcript text that contains `needle`, with the driver that wrote it.
 async fn said(client: &Client, p: &Project, needle: &str) -> (DriverId, String) {
     let until = Instant::now() + WAIT;
     loop {
@@ -315,8 +288,6 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
     let client = env.client().await;
     let p = project(&client, &env, "gated", AskMeAbout::HighRiskOnly).await;
 
-    // A read from a registry is allowed and carried out; the host's own loopback is refused by
-    // the proxy, and recorded as such.
     say(&client, &p, &format!("FETCH\nPort: {port}")).await;
     assert_eq!(lines(&p.work, "fetch.txt", 1).await, ["200"]);
     assert_eq!(lines(&p.work, "loopback.txt", 1).await, ["403"]);
@@ -349,8 +320,6 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
     );
     assert_eq!(recorded(&events, loopback.action.id), ["routine, failed"]);
 
-    // A Medium write is let through at this level, and recorded step by step. A low-risk read
-    // that fails is still one event, with why it failed.
     let closed = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -393,7 +362,6 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
     );
     assert_eq!(recorded(&events, gone.action.id), ["routine, failed"]);
 
-    // `write_spec`, the file the builder reads, is not held.
     say(&client, &p, "SPEC").await;
     let spec = action(&client, &p, |s| {
         s.actions()
@@ -404,7 +372,6 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
     assert_eq!(spec.classification.unwrap().risk, Risk::Low);
     assert!(state(&client, &p).await.spec(SpecKind::Brd).is_some());
 
-    // The deploy is held: the agent is refused at once, and nothing reaches the host.
     say(&client, &p, &format!("DEPLOY\nPort: {port}")).await;
     assert_eq!(lines(&p.work, "deploy.txt", 1).await, ["403"]);
     assert_eq!(sent(&seen, DEPLOY_HOST), 0);
@@ -422,7 +389,6 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
         unreachable!()
     };
 
-    // The agent's driver is replaced before the builder answers.
     settled(&client, &p).await;
     client
         .request(StopDriver {
@@ -439,7 +405,6 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
         .await
         .unwrap();
 
-    // Approve reaches the new driver, whose retry goes through once; the second is held again.
     decide(&client, &p, held.action.id, Decision::Approved).await;
     let (driver, text) = said(&client, &p, "approved: ").await;
     assert_ne!(
@@ -460,7 +425,6 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
     assert_eq!(again.len(), 1);
     assert_eq!(again[0].state, ActionState::Held);
 
-    // Deny: nothing goes out, the action ends Denied, and the agent is told.
     let denied = again[0].action.id;
     decide(&client, &p, denied, Decision::Denied).await;
     let (_, told) = said(&client, &p, "told: ").await;
@@ -479,8 +443,6 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
         recorded(&events, denied),
         ["proposed", "classified", "held", "denied"]
     );
-    // An action that is not held cannot be decided again, and one that does not exist is not
-    // found.
     let twice = client
         .request(DecideAction {
             project: p.id,
@@ -504,8 +466,6 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
         "{missing:?}"
     );
 
-    // A write to a host no rule knows, with no decision model connected, is held by the rules,
-    // and nothing is asked.
     say(&client, &p, &format!("MAIL\nPort: {port}")).await;
     assert_eq!(lines(&p.work, "mail.txt", 1).await, ["403"]);
     assert_eq!(sent(&seen, UNKNOWN_HOST), 0);
@@ -546,7 +506,6 @@ async fn the_level_decides_what_waits() {
     let mut daemon = spawn(&env);
     let client = env.client().await;
 
-    // At Nothing, neither waits.
     let free = project(&client, &env, "free", AskMeAbout::Nothing).await;
     say(&client, &free, "SPEC").await;
     action(&client, &free, |s| {
@@ -562,7 +521,6 @@ async fn the_level_decides_what_waits() {
     assert!(s.held_actions().next().is_none(), "nothing is held");
     assert!(s.spec(SpecKind::Brd).is_some());
 
-    // At Every decision, both wait.
     let asked = project(&client, &env, "asked", AskMeAbout::EveryDecision).await;
     say(&client, &asked, "SPEC").await;
     action(&client, &asked, |s| {
@@ -586,7 +544,6 @@ async fn the_level_decides_what_waits() {
         ActionState::Held
     );
 
-    // Approved, the daemon carries the held call out itself, and the agent is told its result.
     decide(&client, &asked, spec.action.id, Decision::Approved).await;
     let s = state(&client, &asked).await;
     assert_eq!(
@@ -600,10 +557,6 @@ async fn the_level_decides_what_waits() {
     daemon.terminate();
 }
 
-/// PRD-75 through the daemon's proxy and gate: each egress line names the method and the path
-/// and no query, a git fetch is a read that goes through at "High risk only", a push is high
-/// risk and held, and a code host's API write keeps its own medium rating. A token in a query
-/// is nowhere in the log.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_git_fetch_goes_through_a_push_is_held_and_each_line_names_its_path() {
     if common::available::skip_without_sandbox() {
@@ -682,15 +635,12 @@ async fn a_git_fetch_goes_through_a_push_is_held_and_each_line_names_its_path() 
         "{}",
         r.why
     );
-    // No query, and so no token, in any event of the log.
     let events = format!("{:?}", log(&client, p.id).await);
     assert!(
         !events.contains("s3cret-in-query"),
         "the token is in the log"
     );
     assert!(!events.contains("service="), "a query is in the log");
-    // A webhook's secret in the path is cut; a POST to an API path with git's push content type
-    // is held as a push.
     assert!(
         !events.contains("w3bhook-s3cret-token"),
         "the webhook's secret is in the log"

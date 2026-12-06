@@ -1,9 +1,3 @@
-//! Replacing known values with their references in whatever a driver emits.
-//!
-//! One Aho-Corasick automaton holds every form of every value (see [`crate::encode`]), matched
-//! leftmost-longest, each replaced by its credential's reference. A stream keeps back only the
-//! tail that could still turn into a match once more bytes arrive.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
@@ -14,12 +8,9 @@ use zeroize::Zeroizing;
 use crate::encode;
 use crate::secret::SecretValue;
 
-/// The automaton and what each pattern is replaced with. The automaton's tables encode the
-/// values and are not wiped when dropped: a limit of using a general-purpose matcher.
 pub(crate) struct Patterns {
     matcher: Option<AhoCorasick>,
     replacement: Vec<Arc<str>>,
-    /// Every pattern, sorted, to answer "is this tail the start of a pattern" by binary search.
     sorted: Vec<Zeroizing<Vec<u8>>>,
     longest: usize,
 }
@@ -58,15 +49,12 @@ impl Patterns {
         self.sorted.get(i).is_some_and(|p| p.starts_with(tail))
     }
 
-    /// Redacts `buf` into `out` as far as the bytes seen decide it, and returns how many bytes of
-    /// `buf` were used. With `last` everything is decided.
     fn run(&self, buf: &[u8], last: bool, mask: bool, out: &mut Vec<u8>) -> usize {
         let Some(matcher) = &self.matcher else {
             out.extend_from_slice(buf);
             return buf.len();
         };
         debug_assert!(self.longest > 0);
-        // A pattern starting before `decided` has all its bytes in `buf` already.
         let decided = if last {
             buf.len()
         } else {
@@ -101,8 +89,6 @@ impl Patterns {
     }
 }
 
-/// What the vault shares with every [`Redactor`]: the current patterns, replaced whenever a
-/// credential is added, replaced or removed.
 pub(crate) struct Shared {
     current: RwLock<Arc<Patterns>>,
     generation: AtomicU64,
@@ -128,13 +114,10 @@ impl Shared {
     }
 }
 
-/// Replaces every known value, in any of its forms, with its credential's reference. Cheap to
-/// clone, and always uses the vault's current credentials.
 #[derive(Clone)]
 pub struct Redactor(pub(crate) Arc<Shared>);
 
 impl Redactor {
-    /// For tests of code that redacts: a redactor that knows only `values`.
     pub fn for_values(values: &[(CredentialRef, &SecretValue)]) -> Self {
         Self(Arc::new(Shared::new(Patterns::build(
             values.iter().map(|(r, v)| (*r, *v)),
@@ -148,15 +131,12 @@ impl Redactor {
         out
     }
 
-    /// Text in, text out. A value that is not itself UTF-8 could split a character when
-    /// replaced, so such a result is made valid with replacement characters.
     pub fn redact_str(&self, text: &str) -> String {
         let out = self.redact(text.as_bytes());
         String::from_utf8(out)
             .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
     }
 
-    /// Masks a credential without disclosing its reference.
     pub fn remask(&self, text: &str) -> String {
         let (patterns, _) = self.0.snapshot();
         let mut out = Vec::new();
@@ -164,7 +144,6 @@ impl Redactor {
         String::from_utf8_lossy(&out).into_owned()
     }
 
-    /// Masks a transfer prefix and drops any final bytes that could begin a credential.
     pub(crate) fn mask_prefix(&self, bytes: &[u8]) -> Vec<u8> {
         let (patterns, _) = self.0.snapshot();
         let mut out = Vec::new();
@@ -172,8 +151,6 @@ impl Redactor {
         out
     }
 
-    /// A stream redactor for output that arrives in chunks, such as a terminal or a response
-    /// body.
     pub fn stream(&self) -> RedactStream {
         let (patterns, generation) = self.0.snapshot();
         RedactStream {
@@ -185,8 +162,6 @@ impl Redactor {
     }
 }
 
-/// Redacts a stream chunk by chunk. A value split across chunks is still found: the stream holds
-/// back the shortest tail that could be the start of a value's form, and nothing more.
 pub struct RedactStream {
     shared: Arc<Shared>,
     patterns: Arc<Patterns>,
@@ -195,7 +170,6 @@ pub struct RedactStream {
 }
 
 impl RedactStream {
-    /// The redacted bytes that can be released now.
     pub fn push(&mut self, chunk: &[u8]) -> Vec<u8> {
         if self.shared.generation.load(Ordering::Acquire) != self.generation {
             (self.patterns, self.generation) = self.shared.snapshot();
@@ -207,7 +181,6 @@ impl RedactStream {
         out
     }
 
-    /// Releases what was held back, at the end of the stream.
     pub fn finish(&mut self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.pending.len());
         self.patterns.run(&self.pending, true, false, &mut out);
@@ -215,7 +188,6 @@ impl RedactStream {
         out
     }
 
-    /// How many bytes are held back, waiting to see whether they start a value.
     pub fn held(&self) -> usize {
         self.pending.len()
     }

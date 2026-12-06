@@ -1,11 +1,3 @@
-//! What needs the builder when an agent has no driver, through the daemon as a child process on
-//! the fake harness and the fake clock. Work that clears by itself is never listed, though a
-//! harness the builder disallowed adds its own reason to every wait: a cool-off, a usage window
-//! nearly spent, the round's end. A refused key is tried again by the daemon and listed only when
-//! it outlasted the tries. What only the builder can clear is listed and leaves when it is
-//! cleared: a refused key that lasted, the chief whose wait for a driver passed its deadline with
-//! the builder's message unread, and the chief whose drivers failed three times running.
-
 mod common;
 #[path = "handoff/rig.rs"]
 mod rig;
@@ -30,7 +22,6 @@ use x100_core::project::SettingChange;
 use x100_core::time::Timestamp;
 use x100_proto::{ChangeProjectSetting, LogId, LogPage, Page, ReadLog, SetObjective};
 
-/// The builder's message is answered, and the chief waits for the next.
 const ANSWER: &str = r#"
 [[turn]]
 when = { input_contains = "A message from the builder." }
@@ -66,7 +57,6 @@ fn harness_of(rig: &Rig, provider: &str) -> HarnessId {
     })
 }
 
-/// Stops allowing `provider`'s harness in the project.
 async fn disallow(rig: &Rig, provider: &str) {
     let harness = harness_of(rig, provider);
     assert!(
@@ -93,8 +83,6 @@ fn list(s: &x100_proto::Snapshot) -> Vec<Item> {
     Across::default().update(&s.projects, &s.daemon)
 }
 
-/// The list as it was when the chief waited for a driver for reasons `f` accepts, read from the
-/// same state, so nothing can come between the two.
 async fn listed_while(
     rig: &Rig,
     what: &str,
@@ -135,8 +123,6 @@ fn has(why: &[Incompatible], f: impl Fn(&Incompatible) -> bool) -> bool {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn work_that_clears_by_itself_is_not_listed_though_a_harness_is_disallowed() {
-    // The cheaper provider is rate limited at once; once that is over, it reports its login's
-    // window all but spent.
     let rig = Rig::start_on("queued", &fail("rate_limited"), ANSWER, args).await;
     disallow(&rig, DEAR).await;
     let mut watch = Watch::default();
@@ -154,8 +140,6 @@ async fn work_that_clears_by_itself_is_not_listed_though_a_harness_is_disallowed
     assert!(items.is_empty(), "a cool-off clears by itself: {items:#?}");
     assert!(watch.added(&items).is_empty(), "nothing to notify");
 
-    // The cool-off ends; the driver's turn reports a window of its login 98% used, past where
-    // the chief's turns stop.
     write_turns(
         &rig.env,
         CHEAP,
@@ -232,7 +216,6 @@ async fn the_rounds_end_is_not_listed_though_a_harness_is_disallowed() {
     })
     .await;
     disallow(&rig, DEAR).await;
-    // The chief's turn on round 1 spends past the round's budget; the eval then takes a while.
     rig.client
         .request(SetObjective {
             project: rig.project,
@@ -262,8 +245,6 @@ async fn the_rounds_end_is_not_listed_though_a_harness_is_disallowed() {
         has(why, |w| matches!(w, Incompatible::RoundOver(_)))
     })
     .await;
-    // Its warm driver's period ends, so its turn needs a new driver, which the disallowed harness
-    // gives a reason against.
     rig.clock_to(START + Duration::from_secs(60 * 60)).await;
     let (_, items) = listed_while(&rig, "the chief waits on the round", |why| {
         has(why, |w| matches!(w, Incompatible::RoundOver(_)))
@@ -274,7 +255,6 @@ async fn the_rounds_end_is_not_listed_though_a_harness_is_disallowed() {
     rig.finish().await;
 }
 
-/// Every event of the daemon's log.
 async fn daemon_log(rig: &Rig) -> Vec<Envelope<DaemonEvent>> {
     match rig
         .client
@@ -293,8 +273,6 @@ async fn daemon_log(rig: &Rig) -> Vec<Envelope<DaemonEvent>> {
     }
 }
 
-/// How many times the daemon's log records `harness` blocked, told to the builder and unblocked,
-/// and by whom it was unblocked.
 async fn told(rig: &Rig, harness: HarnessId) -> (usize, usize, Vec<Actor>) {
     let log = daemon_log(rig).await;
     let blocked = log
@@ -317,14 +295,12 @@ async fn told(rig: &Rig, harness: HarnessId) -> (usize, usize, Vec<Actor>) {
     (blocked, still, unblocked)
 }
 
-/// When `harness` was blocked.
 fn blocked_since(rig: &Rig, harness: HarnessId) -> Timestamp {
     rig.client
         .with_state(|s| s.daemon.is_blocked(harness).map(|b| b.since))
         .expect("blocked")
 }
 
-/// Waits until the chief has had `n` drivers, the last of them ended.
 async fn tried(rig: &Rig, n: usize) {
     rig.until(&format!("the chief had {n} drivers"), |p| {
         let drivers: Vec<_> = p.drivers().filter(|d| d.driver.agent == rig.ceo).collect();
@@ -333,9 +309,6 @@ async fn tried(rig: &Rig, n: usize) {
     .await;
 }
 
-/// Each provider refuses its key once. Neither is listed: the daemon tries each again by itself,
-/// the cheaper one's next try works, and the chief reads the builder's message, with one line in
-/// the daemon's log for the block and one for the daemon clearing it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_chief_starts() {
     let refused = fail("key_refused");
@@ -362,8 +335,6 @@ async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_chief
     assert!(watch.added(&items).is_empty(), "nothing to notify");
     assert_eq!(rig.drivers_of(rig.ceo).len(), 2, "each refused once");
 
-    // The refusal passes, as a refresh by another process would make it, and nobody acts. The
-    // first try is due ten seconds after the block.
     write_turns(&rig.env, CHEAP, ANSWER);
     let since = blocked_since(&rig, cheap);
     rig.clock_to(since + Duration::from_secs(9)).await;
@@ -381,7 +352,6 @@ async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_chief
     let items = rig.client.with_state(list);
     assert!(items.is_empty(), "{items:#?}");
     assert!(watch.added(&items).is_empty(), "nothing was ever notified");
-    // The other was not needed, so not tried: it stays blocked, and still needs no one.
     assert!(
         rig.client
             .with_state(|s| s.daemon.is_blocked(dear).is_some())
@@ -389,9 +359,6 @@ async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_chief
     rig.finish().await;
 }
 
-/// A refusal that lasts is tried again more and more rarely, with no line per try. After a
-/// quarter of an hour the builder is told, once, in words that say to sign in again and with
-/// nothing to press; the tries go on, and the first that works clears it and the chief starts.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_by_itself() {
     let refused = fail("key_refused");
@@ -407,8 +374,6 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
     let since = blocked_since(&rig, cheap);
     assert_eq!(blocked_since(&rig, dear), since);
 
-    // Each try is due twice as long after the last: ten seconds, then twenty, then forty. Each
-    // tries both harnesses, the cheaper first, and each is refused again.
     let mut n = 2;
     for at in [10, 30, 70] {
         rig.clock_to(since + Duration::from_secs(at)).await;
@@ -422,7 +387,6 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
     );
     assert_eq!(told(&rig, cheap).await, (1, 0, vec![]), "no line per try");
 
-    // A quarter of an hour on, the builder is told: a new item, so a desktop notification.
     rig.clock_to(since + KEY_REFUSED_LIMIT).await;
     let items = until_listed(&rig, "both harnesses are listed", |items| {
         (items.len() == 2).then(|| items.to_vec())
@@ -452,8 +416,6 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
     assert!(said.1.contains("The daemon keeps trying it"), "{said:?}");
     assert_eq!(told(&rig, cheap).await, (1, 1, vec![]));
 
-    // The builder mends the key outside x100 and presses nothing. The next try, at most five
-    // minutes on, works: the block clears, the item leaves, and the chief starts.
     write_turns(&rig.env, CHEAP, ANSWER);
     rig.clock_to(since + KEY_REFUSED_LIMIT + Duration::from_secs(5 * 60))
         .await;
@@ -487,7 +449,6 @@ steps = [{ crash = 3 }]
         .send_chat(rig.project, "Hello.", vec![], None)
         .await
         .unwrap();
-    // Listed once the daemon holds it, with when it tries again by itself.
     let item = until_listed(&rig, "the chief's drivers failed three times", |items| {
         items
             .iter()
@@ -526,7 +487,6 @@ steps = [{ crash = 3 }]
     );
     assert_eq!(rig.drivers_of(rig.ceo).len(), 3, "the daemon holds it");
 
-    // The harness is mended; the builder writes again, and the chief's turn goes through.
     write_turns(&rig.env, CHEAP, ANSWER);
     rig.client
         .send_chat(rig.project, "Try again.", vec![], None)

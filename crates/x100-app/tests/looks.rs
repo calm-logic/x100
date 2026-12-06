@@ -1,10 +1,3 @@
-//! How agents look, against a real daemon on the fake clock, without a display: the first run opens
-//! on the box for the first message with no face and plays its opening once, skippably, and not
-//! under reduced motion; the CEO is drawn in Team by the same face as its leads, opens its own page,
-//! and its look changes from a popover on that page, showing in Team and the Log and surviving a
-//! restart of the daemon; leads the CEO forms take its colour and outlines of their own; and the
-//! primary actions are drawn by the glass button.
-
 mod common;
 
 use std::collections::BTreeSet;
@@ -144,7 +137,6 @@ fn the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page() {
     let s = o.state();
     let ceo = s.project().unwrap().ceo;
 
-    // Leads formed by the CEO: its colour (none), outlines other than its circle, none shared.
     assert_eq!(o.ceo_look(), Appearance::default());
     let leads: Vec<Appearance> = s
         .children(ceo)
@@ -163,12 +155,10 @@ fn the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page() {
         assert!(Outline::ALL.contains(&look.outline));
     }
 
-    // The top level: the CEO's head and each lead's row draw the same face, each in its own look.
     pump_until(&mut o.vcx, "the CEO's head is drawn", |vcx| {
         bounds(vcx, "head").is_some()
     });
     assert!(o.has(x100_app::face::selector(o.ceo_look())));
-    // A lead that is idle or not yet started is listed under the ellipsis.
     if o.has("idle-agents".into()) {
         click(&mut o.vcx, "idle-agents");
     }
@@ -176,7 +166,6 @@ fn the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page() {
         assert!(o.has(x100_app::face::selector(*look)), "{look:?}");
     }
 
-    // Clicking the CEO's face directly opens the look popover on the unified chief view.
     click(&mut o.vcx, "head");
     let team = o.team();
     assert_eq!(o.vcx.read(|cx| team.read(cx).focus()), None);
@@ -201,13 +190,11 @@ fn the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page() {
     pump_until(&mut o.vcx, "the face follows", |vcx| {
         bounds(vcx, "face-hexagon-teal").is_some()
     });
-    // Escape closes it.
     o.vcx.simulate_keystrokes("escape");
     pump(&mut o.vcx);
     assert!(o.vcx.read(|cx| team.read(cx).picker().is_none()));
     assert!(!o.has("look-popover".into()));
 
-    // The Log says so, and a row the CEO acted in shows its new face.
     let tab = Box::leak(format!("tab-{}", Tab::Log.name()).into_boxed_str());
     click(&mut o.vcx, tab);
     let main = o.main();
@@ -227,7 +214,6 @@ fn the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page() {
         bounds(vcx, "face-hexagon-teal").is_some()
     });
 
-    // It is in the log, so it outlives the daemon.
     let last = o.state().seq();
     let at = o
         .run
@@ -258,7 +244,6 @@ fn the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page() {
     );
 }
 
-/// Primary chat actions keep the glass button, while Settings uses plain compact buttons.
 #[test]
 fn the_primary_actions_are_glass_buttons() {
     let mut o = fernleaf();
@@ -275,7 +260,6 @@ fn the_primary_actions_are_glass_buttons() {
         !o.has("primary-decision-add-open".into()),
         "Settings buttons do not use the special glass button style"
     );
-    // Send appears as a glass button once there is text to send, and still sends.
     let (window, project) = (o.window, o.project);
     let composer = o.vcx.read(|cx| {
         let chat = window

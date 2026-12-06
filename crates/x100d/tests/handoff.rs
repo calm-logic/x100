@@ -1,19 +1,3 @@
-//! M9's check, the takeovers, through the daemon as a child process on the fake harness posing as
-//! two providers, on the fake clock with a seed:
-//!
-//! - A driver killed mid-task is replaced by one from the other provider at a compatible effort,
-//!   which finishes the task. The worktree holds the first driver's changes. The new driver's
-//!   start pack lists every daemon tool call the first made in the task, and each delegation,
-//!   message and job exists once in the log. The agent's transcript is one record with the handoff
-//!   marked.
-//! - A driver killed with a daemon tool call in flight: the call takes effect once, and its result
-//!   is in the start pack.
-//! - A call from a replaced driver is refused.
-//! - A stalled driver is replaced once the stall timeout passes.
-//!
-//! The three failures in a row and the daemon's restart are `handoff_restart.rs`; the planned
-//! handoffs are `handoff_planned.rs`.
-
 mod common;
 #[allow(dead_code)]
 #[path = "../../x100-orch/tests/common/mcp.rs"]
@@ -36,8 +20,6 @@ use x100_core::tool::ToolCall;
 use x100_core::transcript::Item;
 use x100_proto::{ErrorCode, ReplaceDriver};
 
-/// The chief's task done by a driver that took over, as the scenario's word says. A file the first
-/// driver wrote stays in the chief's worktree, which nothing lands from.
 fn finished_after_takeover(word: &str) -> String {
     format!(
         r#"
@@ -51,9 +33,6 @@ steps = [
     )
 }
 
-/// Helper's report, read by the driver that took over: the chief accepts the help and reports the
-/// task, since a report waits for the work delegated under it.
-/// Listed before the takeover's own turn, which it would otherwise match too.
 const HELPED: &str = r#"
 [[turn]]
 when = { start_pack_contains = "You take over", input_contains = "Helped." }
@@ -156,9 +135,6 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
         }
     );
 
-    // The first driver's work is checkpointed once it could change it no more, between the
-    // failure and the new driver. The new driver then undid it, since the chief's own change cannot
-    // be reported.
     let log = rig.log().await;
     let at = |f: &dyn Fn(&ProjectEvent) -> bool| log.iter().position(|e| f(&e.event));
     let failed = at(&|e| {
@@ -185,8 +161,6 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
         "written by the first driver"
     );
 
-    // The start pack lists every daemon call the first driver made in the task, and what it was
-    // running.
     let pack = rig.start_pack(new.driver.id).await;
     let calls = pack
         .split("DAEMON TOOL CALLS IN THIS TASK")
@@ -208,7 +182,6 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
         "{pack}"
     );
 
-    // Each delegation, message and job exists once.
     let count = |f: &dyn Fn(&ProjectEvent) -> bool| log.iter().filter(|e| f(&e.event)).count();
     assert_eq!(
         count(&|e| matches!(e, ProjectEvent::TaskOpened { task, .. } if task.title == "Help")),
@@ -224,7 +197,6 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
         1
     );
 
-    // One transcript: the first driver's entries, the change marked, then the second's.
     let transcript = rig.transcript(ceo).await;
     let mut seen = vec![];
     for e in &transcript {
@@ -353,7 +325,6 @@ async fn a_call_from_a_replaced_driver_is_refused() {
     })
     .await;
 
-    // The replaced driver, slow to die, calls with its own address and token.
     let stale = mcp::Client::at(url, token);
     let answer = stale
         .call(
@@ -391,7 +362,6 @@ async fn a_call_from_a_replaced_driver_is_refused() {
         }
     );
 
-    // An agent that does not exist has no driver to replace.
     let none = rig
         .client
         .request(ReplaceDriver {
@@ -426,7 +396,6 @@ async fn a_stalled_driver_is_replaced_once_the_stall_timeout_passes() {
     let first = rig.wrote(ceo, &quiet).await;
     let timeout = rig.client.with_state(|s| s.daemon.settings().stall_timeout);
 
-    // Just short of the timeout, after several of the daemon's checks, it is still the driver.
     rig.clock_to(START + timeout - Duration::from_secs(1)).await;
     tokio::time::sleep(Duration::from_millis(2500)).await;
     assert_eq!(

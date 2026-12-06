@@ -1,5 +1,3 @@
-//! The chief finds and discards planned work through MCP. Clients keep the history and numbering.
-
 mod common;
 
 use common::{Env, create_project, until};

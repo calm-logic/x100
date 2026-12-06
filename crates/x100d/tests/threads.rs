@@ -1,11 +1,3 @@
-//! Threads through a daemon in this process: what one driver, and each subagent it spawned, saw
-//! and did, read from the agent's transcript and the project's log through one cursor, a page at a
-//! time or followed.
-//!
-//! The transcript and the log are written straight into the project's stores, as the orchestrator
-//! writes them, so a test can say exactly when each row happened. The clock is a fake one that
-//! moves only when a test moves it.
-
 mod common;
 
 use std::sync::Arc;
@@ -82,7 +74,6 @@ impl Rig {
         self.clock.set(Timestamp::from_millis(T0 + ms)).unwrap();
     }
 
-    /// The driver's own entry at `ms` after the start.
     fn say(&self, driver: DriverId, ms: u64, item: Item) -> Pos {
         let mut e = Entry::new(Timestamp::from_millis(T0 + ms), driver, item);
         e.turn = Some(1);
@@ -93,7 +84,6 @@ impl Rig {
         self.say(driver, ms, Item::Text { text: text.into() })
     }
 
-    /// An action of `driver`'s, proposed now.
     fn propose(&self, driver: DriverId, n: u128, command: &str) -> ActionId {
         let id = ActionId::from_u128(n);
         self.store
@@ -142,7 +132,6 @@ impl Rig {
             .unwrap()
     }
 
-    /// Every row of a thread, a page at a time, with each page's cursor.
     async fn pages(&self, key: &ThreadKey, limit: u32) -> Vec<Row> {
         let (mut rows, mut after) = (Vec::new(), Cursor::default());
         loop {
@@ -198,8 +187,6 @@ async fn two_drivers_of_one_agent_on_two_tasks_are_two_threads_and_a_task_lists_
     let r = Rig::start().await;
     let (a, b) = (DriverId::from_u128(11), DriverId::from_u128(12));
     let (task_a, task_b) = (TaskId::from_u128(21), TaskId::from_u128(22));
-    // The agent serves two tasks at once, each in a driver of its own, so their entries
-    // interleave in the agent's one numbering.
     for (i, ms) in (1..=3u64).zip([10, 20, 30]) {
         for (d, task, name) in [(a, task_a, "a"), (b, task_b, "b")] {
             let mut e = Entry::new(
@@ -225,7 +212,6 @@ async fn two_drivers_of_one_agent_on_two_tasks_are_two_threads_and_a_task_lists_
         let rows = r.pages(&ThreadKey::driver(r.agent, d), 2).await;
         assert_eq!(said(&rows), want);
     }
-    // A thread that is not there is not found.
     let missing = r
         .client
         .request(ReadThread {
@@ -273,7 +259,6 @@ async fn the_builder_searches_threads_through_the_daemon_and_reads_a_window_arou
     assert_eq!(hit.quote, "zucchini bread");
     assert_eq!(hit.reference.agent, Some(r.agent));
     assert_eq!(hit.reference.run, Some(d));
-    // The reference leads into its thread: a window around it holds the hit and what is near.
     let ThreadMatches { passages } = search(x100_core::thread_search::Query {
         around: Some(hit.reference.clone()),
         ..Default::default()
@@ -288,7 +273,6 @@ async fn the_builder_searches_threads_through_the_daemon_and_reads_a_window_arou
             .iter()
             .all(|p| p.reference.thread == hit.reference.thread)
     );
-    // A word no thread holds finds nothing.
     let ThreadMatches { passages } = search(x100_core::thread_search::Query {
         query: Some("rutabaga".into()),
         ..Default::default()
@@ -303,9 +287,6 @@ async fn the_gates_steps_are_placed_where_they_happened_among_the_transcript_and
 {
     let r = Rig::start().await;
     let d = DriverId::from_u128(11);
-    // before the command · the command is proposed · what the driver says as it waits · it is
-    // rated, held, approved and done · after. Each entry is stored with the event it came after,
-    // so this is the order whatever the clock says.
     r.text(d, 100, "before");
     r.at(200);
     let action = r.propose(d, 31, "rm -rf build");
@@ -348,8 +329,6 @@ async fn the_gates_steps_are_placed_where_they_happened_among_the_transcript_and
         ],
         "{whole:#?}"
     );
-    // Every page size, down to one row, reads the same rows in the same order, so a page may end
-    // between two events of the project.
     for limit in [1, 2, 3, 5] {
         assert_eq!(
             origins(&r.pages(&key, limit).await),
@@ -357,7 +336,6 @@ async fn the_gates_steps_are_placed_where_they_happened_among_the_transcript_and
             "limit {limit}"
         );
     }
-    // The rows fold into one block for the action, from proposal to its outcome.
     let mut view = ThreadView::default();
     view.extend(whole);
     let blocks = view
@@ -371,7 +349,6 @@ async fn the_gates_steps_are_placed_where_they_happened_among_the_transcript_and
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rows_of_equal_time_are_in_one_order_across_every_page_boundary() {
-    // The clock never moves: every entry and every event of the project has the same time.
     let r = Rig::start().await;
     let d = DriverId::from_u128(11);
     for i in 0..4 {
@@ -383,7 +360,6 @@ async fn rows_of_equal_time_are_in_one_order_across_every_page_boundary() {
     r.rule(a2, Rig::classified());
     let key = ThreadKey::driver(r.agent, d);
     let whole = r.pages(&key, 500).await;
-    // The transcript first where the milliseconds are equal, then the log in its own order.
     let kinds: Vec<&str> = whole
         .iter()
         .map(|row| match row.origin {
@@ -411,7 +387,6 @@ async fn rows_of_equal_time_are_in_one_order_across_every_page_boundary() {
             "limit {limit}"
         );
     }
-    // Reading again changes nothing.
     assert_eq!(origins(&r.pages(&key, 3).await), origins(&whole));
     r.finish().await;
 }
@@ -429,7 +404,6 @@ async fn a_ruling_that_comes_after_the_last_transcript_entry_reaches_a_follower(
         .await
         .unwrap();
     let mut seen = Vec::new();
-    // What there already is: the entry and the proposal.
     for _ in 0..2 {
         let (_, row) = tokio::time::timeout(WAIT, follow.next())
             .await
@@ -439,8 +413,6 @@ async fn a_ruling_that_comes_after_the_last_transcript_entry_reaches_a_follower(
     }
     assert_eq!(said(&seen), ["I will run it."]);
     assert_eq!(steps(&seen), [Step::Proposed]);
-    // The driver says nothing more. The ruling, and then the builder's approval and the
-    // outcome, are all that follow, and each reaches the follower.
     r.at(500);
     r.rule(action, Rig::classified());
     r.rule(action, ActionEvent::Held);
@@ -460,10 +432,8 @@ async fn a_ruling_that_comes_after_the_last_transcript_entry_reaches_a_follower(
     assert_eq!(got.len(), 4);
     assert!(matches!(got[0], Step::Classified { .. }));
     assert_eq!(got[1..], [Step::Held, Step::Approved, Step::CarriedOut]);
-    // The rows a follower had are what a read gives, once each.
     seen.extend(later);
     assert_eq!(origins(&seen), origins(&r.pages(&key, 500).await));
-    // Following from where the last row left off hears nothing again.
     let (cursor, _) = (
         Cursor {
             transcript: Some(Pos(1)),
@@ -513,7 +483,6 @@ async fn a_subagent_is_a_thread_under_the_call_that_spawned_it_and_a_late_one_is
             },
         },
     );
-    // The subagent's own words, and a call of the driver that is not its own.
     let child = |ms: u64, text: &str| {
         let mut e = Entry::new(
             Timestamp::from_millis(T0 + ms),
@@ -531,7 +500,6 @@ async fn a_subagent_is_a_thread_under_the_call_that_spawned_it_and_a_late_one_is
             how: x100_core::transcript::TurnEnd::Completed,
         },
     );
-    // After the turn ended, the subagent goes on, and ends.
     child(60, "and read in x100d");
     r.say(
         d,
@@ -547,8 +515,6 @@ async fn a_subagent_is_a_thread_under_the_call_that_spawned_it_and_a_late_one_is
     );
     let key = ThreadKey::driver(r.agent, d);
     let own = r.pages(&key, 500).await;
-    // The driver's own thread holds its calls and the subagent's start and end, and none of the
-    // subagent's words.
     assert!(said(&own).is_empty(), "{own:#?}");
     let mut view = ThreadView::default();
     view.extend(own);
@@ -619,7 +585,6 @@ async fn what_a_terminal_driver_showed_only_on_its_screen_is_not_in_the_thread_b
         )
         .unwrap();
     r.text(d, 10, "Waiting for your answer.");
-    // A dialog the program drew and no row of its session holds.
     let prompt = "Do you trust the files in this folder? [y/n]";
     r.store
         .terminals
@@ -643,7 +608,6 @@ async fn what_a_terminal_driver_showed_only_on_its_screen_is_not_in_the_thread_b
         !format!("{:?}", page.slice.rows).contains("trust the files"),
         "the thread holds what the transcript holds"
     );
-    // It stays reachable through the raw terminal.
     let terminal = r
         .client
         .request(ReadTerminal {
@@ -661,14 +625,9 @@ async fn what_a_terminal_driver_showed_only_on_its_screen_is_not_in_the_thread_b
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_follower_and_a_later_reader_see_one_order_at_one_millisecond() {
-    // The clock never moves: an entry and an event stored in turn have the same time, so only
-    // what each came after can say which was first.
     let r = Rig::start().await;
     let d = DriverId::from_u128(11);
     let key = ThreadKey::driver(r.agent, d);
-    // The entry, then the action, then another entry, then the ruling: an action is proposed
-    // between two things the driver said, and ruled on after the second. The follower is
-    // there from the first.
     r.text(d, 0, "first");
     let mut follow = r
         .client
@@ -742,7 +701,6 @@ async fn a_subagent_known_only_by_its_start_and_its_gap_is_still_a_thread_that_r
     assert_eq!((child.entries, child.kind.as_deref()), (0, Some("Explore")));
     assert!(child.capture.is_partial(), "{child:#?}");
     assert_eq!(child.state, ThreadState::Ended);
-    // It reads: nothing of its own is in it, and it is not a thread that is not there.
     let page = r.read(&child.key, Cursor::default(), 10).await;
     assert!(page.slice.rows.is_empty());
     assert_eq!(page.info.key, child.key);
@@ -768,8 +726,6 @@ async fn steering_the_chief_is_a_message_in_the_projects_chat_and_a_bad_target_i
             .await;
         assert!(matches!(result, Err(ClientError::Rpc(error)) if error.code == expected));
     }
-    // The agent here is the chief, which is spoken to in the chat: the message is the builder's
-    // to the chief and is a line of the chat, as any message sent there is.
     rig.client
         .steer(rig.project, rig.agent, body.into(), vec![])
         .await

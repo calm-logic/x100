@@ -1,6 +1,3 @@
-//! Carrying out a call the desk admitted: fenced on the log under the project's writer lock, put
-//! to the gate, planned, and carried out with the git and sandbox work its plan names.
-
 use std::sync::Arc;
 
 use x100_core::action::{Action, Decision, Request};
@@ -23,15 +20,11 @@ use crate::settle::deliver;
 use crate::tools::{self, Ctx, END_THE_TURN, ON_MAIN, Tool};
 use crate::{Shared, branches};
 
-/// Why a call came to nothing: its caller may not act, or the call itself was refused, which the
-/// log records.
 pub(super) enum Outcome {
     Fenced(String),
     Refused(String),
 }
 
-/// How a carried-out call answers: at once, or once its async work outside the project's lock
-/// is done.
 pub(super) enum Done {
     Reply(String),
     Recording(Box<crate::evidence::Pending>),
@@ -40,7 +33,6 @@ pub(super) enum Done {
     ClassifyBatch(Box<crate::triage::PendingClassifyBatch>),
 }
 
-/// What carrying out a call may use besides the project.
 pub(super) struct Using {
     pub redactor: x100_vault::Redactor,
     pub sandboxes: Option<Arc<Sandboxes>>,
@@ -49,20 +41,16 @@ pub(super) struct Using {
     pub homebox: crate::integrate::Prefetched,
     pub shared: Option<Arc<Shared>>,
     pub recorder: Option<Arc<dyn x100_recorder::Record>>,
-    /// What no grant may show besides credentials.
     pub private: crate::access::Private,
-    /// For `comment`: whether the decision model judged the comment as FYI-only.
     pub suppress_comment_wake: bool,
 }
 
-/// The call's action, once it is in the log, and how the call ended.
 pub(super) fn carry_out(
     ctx: &Arc<ProjectCtx>,
     using: &Using,
     driver: DriverId,
     call: ToolCall,
 ) -> (Option<ActionId>, Result<Done, Outcome>) {
-    // Fenced under the lock, so the driver cannot end between the check and the append.
     let w = ctx.writer();
     let agent = match w.read(|s| fence(s, driver)) {
         Ok(agent) => agent,
@@ -75,8 +63,6 @@ pub(super) fn carry_out(
     };
     let ruling = w.read(|s| gate::rule(s, &action));
     let planned = plan(ctx, &w, using, &action);
-    // A call the tools refuse is refused whatever the gate says, so the builder is never asked
-    // about what would not be done. It reaches the plan, which is what allowed means here.
     let done = if let Err(refusal) = planned {
         let allowed = Ruling::Allow(ruling.classification().clone());
         refuse(
@@ -104,7 +90,6 @@ pub(super) fn carry_out(
     (Some(action.id), done)
 }
 
-/// The tool call's plan on the state as it is now.
 pub(super) fn plan(
     ctx: &ProjectCtx,
     w: &Writer,
@@ -118,7 +103,6 @@ pub(super) fn plan(
         ToolCall::AddFile { hash, .. } => ctx.store.files.contains(hash).unwrap_or(false),
         _ => true,
     };
-    // A report's work that changed pages needs a recording; the pages are read before the plan.
     let pages = match call {
         ToolCall::Report {
             task,
@@ -135,7 +119,6 @@ pub(super) fn plan(
         },
         _ => Vec::new(),
     };
-    // A deploy ships main, so work of the caller's that is not on main yet would not go out.
     let unmerged = match call {
         ToolCall::Deploy { .. } => w
             .read(git_of)
@@ -144,7 +127,6 @@ pub(super) fn plan(
             .unwrap_or(false),
         _ => false,
     };
-    // Where a requested path leads now, looked at again on Approve, since it could have moved.
     let found = match call {
         ToolCall::RequestAccess { path, .. } => {
             let private = w.read(|s| using.private.with_project(s));
@@ -152,7 +134,6 @@ pub(super) fn plan(
         }
         _ => None,
     };
-    // The bytes of a file `read_file` reads, from this project's own store.
     let file_read = match call {
         ToolCall::ReadFile { file } => w
             .read(|s| s.file(*file).map(|f| f.file.clone()))
@@ -160,8 +141,6 @@ pub(super) fn plan(
             .map(|f| ctx.store.files.read(&f.hash).map_err(|e| e.to_string())),
         _ => None,
     };
-    // The merge request a reviewer reads, from the repository: the sandbox shows no other
-    // agent's branch by name.
     let merge_request = match call {
         ToolCall::ReadMergeRequest { task, page, file } => Some(
             w.read(|s| {
@@ -206,10 +185,6 @@ pub(super) fn plan(
     })
 }
 
-/// Carries out a tool call the gate allowed or the builder approved, by its plan on the state as
-/// it is now: does the git and sandbox work the plan names, and appends `head` with what happened,
-/// ending the action. With `tell`, the agent is also given the builder's approval with the
-/// call's reply, or why it failed, in the append that ends the action.
 pub(super) fn execute(
     ctx: &Arc<ProjectCtx>,
     w: &Writer,
@@ -246,7 +221,6 @@ pub(super) fn execute(
         Err(refusal) => return fail(head, refusal),
     };
     if let Some(job) = plan.record {
-        // The action stays open while the recording is made, outside the lock.
         append(w, head)?;
         return Ok(Done::Recording(Box::new(crate::evidence::Pending {
             action: action.clone(),
@@ -302,7 +276,6 @@ pub(super) fn execute(
                 && let Some(t) = driver_task
                 && g.task_worktree_path(agent, t).exists()
             {
-                // The agent's own branch for the task: one handed on has its holder's too.
                 let branch_id =
                     w.read(|s| s.task_branches(t).find(|b| b.worker == agent).map(|b| b.id));
                 match branches::commit_task(g, *commit_agent, t, branch_id, clock) {
@@ -387,7 +360,6 @@ pub(super) fn execute(
         let Some(integrations) = using.integrations.clone() else {
             return fail(head, "this daemon has no integrations".into());
         };
-        // The action stays open until the deploy is done; then it ends, and the agent is told.
         append(w, head)?;
         let reply = crate::integrate::started(action);
         crate::integrate::start(
@@ -421,8 +393,6 @@ pub(super) fn execute(
             reply
         }
         Some(merge) => {
-            // The accept is in the log first, so the task is Promoting while its merge is made
-            // ready, checked and landed or held, each step appended as it is made.
             append(w, head)?;
             let (merged, next) =
                 crate::merging::advance(ctx, w, merge.task, crate::merging::Tell::InReply);
@@ -466,7 +436,6 @@ pub(super) fn execute(
     if let (ToolCall::WriteSpec { spec, body, .. }, Some(git)) = (call, &git) {
         crate::workdir::write_spec_file(git, *spec, body);
     }
-    // The comment that asked for it is in the log first, so it waits for the next turn.
     if let Some(agent) = plan.interrupt {
         ctx.interrupt(
             agent,
@@ -479,13 +448,10 @@ pub(super) fn execute(
     Ok(Done::Reply(reply))
 }
 
-/// Told to an agent whose accept made a merge the project's check command must pass first, which
-/// takes time: it hears in its inbox once it has, and waits for that before it reports.
 const CHECKING: &str = "The project's check command runs on the landing before it reaches main; \
      you are told in your inbox when it has passed and the work is on main, or why not. Main does \
      not have this work until then: to report on it, first `wait` until your inbox says so.";
 
-/// `reply` with `note` added, as a field of its JSON or a line after it.
 fn with_note(reply: &str, note: &str) -> String {
     match serde_json::from_str::<serde_json::Value>(reply) {
         Ok(serde_json::Value::Object(mut m)) => {
@@ -496,9 +462,6 @@ fn with_note(reply: &str, note: &str) -> String {
     }
 }
 
-/// The reply to a call that was carried out. After `wait` or `report`, or the call that sets the
-/// project up, it also tells the model its part in the turn is over, which the start pack's record
-/// of the call leaves out.
 fn answer(call: &ToolCall, events: &[ProjectEvent]) -> String {
     let reply = tools::reply(call, events);
     let ends_report = matches!(
@@ -554,9 +517,6 @@ fn append(w: &Writer, events: Events) -> Result<(), Outcome> {
         .map_err(|e| Outcome::Refused(format!("the log refused this call: {e}")))
 }
 
-/// Puts on each completed report in `events` by `agent` its merge request as the repository has
-/// it now that the report's commit is made, so its reviewer starts from the work. A summary that
-/// cannot be read is left out, and the reviewer reads the work with `read_merge_request`.
 fn summarize_reports(git: &x100_store::Git, agent: x100_core::id::AgentId, events: &mut Events) {
     for (by, event) in events.iter_mut() {
         let ProjectEvent::Task {

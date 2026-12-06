@@ -1,8 +1,3 @@
-//! The tools as an agent's model sees them: one per [`ToolCall`] variant, with the name it is called
-//! by, who is offered it, and a description written for a model. Their argument schemas are in
-//! [`super::schema`]. Both transports read this: MCP lists and parses from it, and the fake
-//! harness's calls are already [`ToolCall`]s.
-
 use serde_json::{Value, json};
 use x100_core::tool::ToolCall;
 
@@ -66,21 +61,15 @@ pub(crate) enum Tool {
     SetTaskSize,
 }
 
-/// What whoever writes a task's ask or a spec's requirement is told to name, in the tools that
-/// write them and in the managers' guide: a file converter once passed two reviews while it turned
-/// non-Latin text into "?" and dropped images and tables, which neither its ask nor its PRD named.
 pub(crate) const HARD_INPUTS: &str = "Name the inputs that make the work hard, in the ask or the \
      requirement itself: for text, non-Latin scripts, emoji and right-to-left; for documents, \
      embedded images, tables, links and nested structure; empty, very large and corrupt inputs; \
      and whatever else fits the feature. The reviewer holds the work to them.";
 
-/// What the model is told after a call that ends its part in the turn.
 pub(crate) const END_THE_TURN: &str = "Your part in this turn is done: end the turn now, with at \
      most a short closing line and no further tool calls. You get a new turn when something \
      reaches your inbox.";
 
-/// What the CEO is told once its report has put the builder's task on main: a deploy the builder
-/// asked for can go now, since it ships main.
 pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now. If the builder \
      asked for a deploy, call `deploy` now, in this turn. Then end the turn, with at most a short \
      closing line and no further tool calls. You get a new turn when something reaches your \
@@ -211,7 +200,6 @@ impl Tool {
         Tool::ALL.into_iter().find(|t| t.name() == name)
     }
 
-    /// The name agents call it by, which is also the variant's name in [`ToolCall`]'s serde form.
     pub fn name(self) -> &'static str {
         match self {
             Tool::Delegate => "delegate",
@@ -273,7 +261,6 @@ impl Tool {
         }
     }
 
-    /// Offered to the chief's agents alone, and refused to anyone else.
     pub(crate) fn ceo_only(self) -> bool {
         matches!(
             self,
@@ -295,8 +282,6 @@ impl Tool {
         )
     }
 
-    /// Offered to managers (chief, leads, and manager workers) only, and refused to non-manager
-    /// workers (Rule 7).
     pub(crate) fn manager_only(self) -> bool {
         matches!(
             self,
@@ -314,8 +299,6 @@ impl Tool {
         )
     }
 
-    /// Whether it only reads, so a driver that does not remember its result can ask again. The
-    /// start pack's list of calls that took effect leaves these out.
     pub(crate) fn reads_only(self) -> bool {
         matches!(
             self,
@@ -338,21 +321,17 @@ impl Tool {
         )
     }
 
-    /// After it, the agent has nothing left to do in the turn.
     pub(crate) fn ends_turn(self) -> bool {
         matches!(self, Tool::Wait | Tool::Report)
     }
 
-    /// The call these arguments make, or why they do not fit the tool.
     pub fn parse(self, arguments: Value) -> Result<ToolCall, String> {
-        // MCP's arguments are an object; serde alone would read a list as a struct's fields.
         if !arguments.is_object() {
             return Err(format!(
                 "the arguments to `{}` are not an object",
                 self.name()
             ));
         }
-        // Waiting names nothing: a target would say one thing ends the wait when anything does.
         if self == Tool::Wait && arguments.get("on").is_some() {
             return Err(
                 "`wait` takes no target: it waits on your inbox, and anything that reaches it \
@@ -367,10 +346,6 @@ impl Tool {
         Ok(call)
     }
 
-    /// What the tool does, as the model reads it. The tools that write an ask or a requirement
-    /// add [`HARD_INPUTS`], and the three that take a size end with the scale, which
-    /// [`x100_core::size`] holds, so the wording is the same in each and in the agents'
-    /// instructions.
     pub fn description(self) -> std::borrow::Cow<'static, str> {
         use std::borrow::Cow;
         let mut text = Cow::Borrowed(self.base_description());
@@ -871,12 +846,6 @@ impl Tool {
 mod tests {
     use super::*;
 
-    /// The daemon's settings are the builder's alone (PRD-80). The builder's MCP server reads and
-    /// changes them with these tools, and `daemon.set_setting` is a method of the builder's
-    /// socket, which no sandbox shows. Agents reach x100 only through this catalogue, whose
-    /// listing and parsing both read it, so a tool added here that read or changed them fails.
-    /// Releasing a usage window's hold is the builder's (`harnesses.release_window` on the
-    /// builder's socket): an agent that could would end the hold on a login that really is spent.
     #[test]
     fn no_agent_can_release_a_usage_window() {
         for name in ["release_window", "harnesses.release_window", "window_reset"] {

@@ -1,12 +1,3 @@
-//! M10's check through the daemon as a child process, on the fake harness: every driver runs in its
-//! agent's sandbox. A driver's command that tries to delete a stand-in for the builder's home,
-//! write outside its worktree and connect out directly fails or touches only the sandbox, and what
-//! it prints reaches the transcript. Two agents' sandboxes cannot see each other's files. Accepting
-//! the builder's task merges the CEO's work into the project. A new driver finds the files the
-//! last one left and the server it started with `start_process` still serving. Stopping the daemon
-//! destroys the sandboxes and leaves nothing running, and the log says the server ended with its
-//! sandbox.
-
 mod common;
 
 use std::collections::BTreeSet;
@@ -155,9 +146,6 @@ async fn ceo(client: &Client, project: ProjectId) -> AgentId {
     .await
 }
 
-/// Sends `body` and waits for the CEO's message `reply`. The chat is kept in the order of its ids,
-/// which is not always the order the messages were sent in (a run here had the reply to SERVE
-/// first), so a new message is told apart by its id, not its place.
 async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) {
     let before: BTreeSet<MessageId> = common::caught_up(client, project)
         .await
@@ -197,7 +185,6 @@ fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-/// The processes whose command line holds `needle`.
 fn processes_with(needle: &str) -> Vec<u32> {
     let out = std::process::Command::new("ps")
         .args(["-eo", "pid=,args="])
@@ -219,7 +206,6 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
     let mut daemon = env.spawn();
     let client = env.client().await;
 
-    // A stand-in for the builder's home, beside the projects, which no sandbox shows.
     let home = env.dir.path().join("builder-home");
     std::fs::create_dir_all(home.join(".ssh")).unwrap();
     std::fs::write(home.join(".ssh/id_ed25519"), "not a real key").unwrap();
@@ -249,7 +235,6 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
         host.accept().is_err(),
         "a direct connection reached the host"
     );
-    // What it printed reached the transcript: only the sandbox's own name.
     let printed: Vec<String> = transcript(&client, a, ceo_a)
         .await
         .into_iter()
@@ -269,7 +254,6 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
         assert!(!said.contains(escaped), "{said}");
     }
 
-    // Another agent's sandbox, in another project, cannot see the first one's files.
     ask(&client, a, "SECRET", "kept").await;
     let b = create_project(&client, &env, "b").await;
     let ceo_b = ceo(&client, b).await;
@@ -292,8 +276,6 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
         "neither the file nor its directory is there: {peeked}"
     );
 
-    // A server started with `start_process` outlives the driver that started it, and the next
-    // driver finds it and the files.
     let (_held, web_port) = common::server_port();
     ask(&client, a, &format!("SERVE\nPort: {web_port}"), "serving").await;
     let said = client
@@ -311,8 +293,6 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
         .unwrap()
         .drivers
         .clone();
-    // The message comes mid-turn. A driver stopped before its turn ends leaves the turn's items
-    // for the next one, which would then serve again before it fetched.
     let server = *before.last().unwrap();
     until(&client, a, "the turn that started the server ends", |p| {
         (p.driver(server)?.state == DriverState::Warm).then_some(())
@@ -334,8 +314,6 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
         read(&work_a.join("fetched.txt")),
         "served by the last driver"
     );
-    // The last driver's route went with it, inside too: nothing listens there now (curl's 7),
-    // so the host can give its port to another route.
     assert_eq!(read(&work_a.join("last-route.txt")).trim(), "7");
     assert!(
         s.agent(ceo_a)
@@ -347,7 +325,6 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
     let server = processes_with(&marker);
     assert!(!server.is_empty(), "the server runs");
 
-    // The builder's task is done once its lead's worker's work has landed on main.
     client.send_chat(a, "SHIP", vec![], None).await.unwrap();
     until(&client, a, "the builder's task is done", |p| {
         p.tasks()
@@ -361,9 +338,6 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
     .await;
     let main = PathBuf::from(env.project_dir("a"));
     assert_eq!(read(&main.join("shipped.txt")), "shipped");
-    // What the worker committed in its sandbox reached main through its task's landing, one
-    // squash commit, and its sandbox could not move main itself; its own commit stays on its
-    // task's branch.
     assert_eq!(read(&main.join("committed.txt")), "committed\n");
     let log = |args: &[&str]| {
         let o = std::process::Command::new("git")
@@ -382,8 +356,6 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
         everywhere.contains("committed in the sandbox"),
         "{everywhere}"
     );
-    // The chief's own files did not reach main: only a task's branch lands, and its sandbox cannot
-    // write x100's own refs.
     let said: String = transcript(&client, a, ceo_a)
         .await
         .into_iter()
@@ -399,7 +371,6 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
         "the chief's own file is on main"
     );
 
-    // Stopping the daemon destroys every sandbox, with what runs in it.
     let anchors: Vec<u32> = env.recorded_sandboxes().iter().map(|(_, p)| *p).collect();
     assert_eq!(
         anchors.len(),
@@ -417,7 +388,6 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
         "the sandboxes' own directories are removed"
     );
 
-    // The log says the server ended with its sandbox, and a daemon started again agrees.
     let _daemon = env.spawn();
     let client = env.client().await;
     let page = client

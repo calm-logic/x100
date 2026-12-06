@@ -1,9 +1,3 @@
-//! The objective in the desktop app, against a real daemon on the fake harness and without a
-//! display: set from Settings with the network on, a refusal shown beside the buttons, three rounds
-//! climbing in the Budget tab's section with the curve and the table, and the section gone once it
-//! is cleared. Then the curve alone, from a log where a round scores below the best: its line
-//! stays at the best.
-
 mod common;
 
 use std::time::Duration;
@@ -47,7 +41,6 @@ struct Open {
     vcx: VisualTestContext,
 }
 
-/// A project on the climb's harness, set up by its chief, and the window open on it.
 fn climb() -> Open {
     let mut run = Run::scripted(CLIMB);
     let client = run.client();
@@ -149,7 +142,6 @@ impl Open {
         pump(&mut self.vcx);
     }
 
-    /// Presses Enter to commit the active field and waits for the daemon's answer.
     fn submit(&mut self, part: &Entity<ObjectivePart>) -> Option<Outcome> {
         let was = self
             .client
@@ -165,7 +157,6 @@ impl Open {
         self.vcx.read(|cx| part.read(cx).outcome().cloned())
     }
 
-    /// Clicks Clear and waits for the daemon's answer.
     fn send(&mut self, part: &Entity<ObjectivePart>, button: &'static str) -> Option<Outcome> {
         let was = self
             .client
@@ -214,7 +205,6 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
         "no Set button; objective saves in real time"
     );
 
-    // A round's budget above the project's is refused in real time on Enter/blur.
     let command = "echo summary: three tests ran; cat score.txt";
     o.type_into("objective-command", 0, command);
     o.type_into("objective-budget", 0, "500");
@@ -229,7 +219,6 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
     }
     assert!(o.client.project(o.project).unwrap().objective().is_none());
 
-    // Turn network on and adjust eval limit before fixing the budget so the saved objective has all three.
     assert!(!o.vcx.read(|cx| part.read(cx).network()));
     click(&mut o.vcx, "objective-network");
     assert!(o.vcx.read(|cx| part.read(cx).network()));
@@ -286,7 +275,6 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
                 .unwrap_or_else(|| panic!("round {n}'s score is not drawn")),
         );
     }
-    // Each round spent more and scored higher: its dot is right of and above the one before.
     for w in marks.windows(2) {
         assert!(w[1].origin.x > w[0].origin.x && w[1].origin.y < w[0].origin.y);
     }
@@ -297,7 +285,6 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
         );
     }
 
-    // Cleared from Settings: the open round is dropped and the section goes.
     let settings = o.open::<SettingsView>(Tab::Settings);
     let part = o.vcx.read(|cx| settings.read(cx).objective().clone());
     assert_eq!(o.send(&part, "objective-clear"), None, "the daemon took it");
@@ -311,8 +298,6 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
     assert!(bounds(&mut o.vcx, "objective-rounds").is_none());
 }
 
-/// Rounds scoring 10, 30 and 20, a dollar each, and a fourth open with a dollar spent: the best is
-/// 30 from round 2 on, above round 3's own score.
 fn setback() -> ProjectState {
     let dollar = |n: u128| {
         ProjectEvent::Charged(Charge {
@@ -412,7 +397,6 @@ fn setback() -> ProjectState {
     state
 }
 
-/// The Budget tab's objective section alone, for a log no scripted run produces.
 struct Section(Rounds);
 
 impl Render for Section {
@@ -435,7 +419,6 @@ fn the_curve_follows_the_best_score_not_a_round_that_scored_below_it(cx: &mut Te
         (f32::from(b.center().x), f32::from(b.center().y))
     };
     let [one, two, three] = [1, 2, 3].map(|n| centre(&mut vcx, format!("curve-mark-{n}")));
-    // Each drawn step: (left, top, right, bottom).
     let mut steps = Vec::new();
     while let Some(b) = vcx.debug_bounds(leak(format!("curve-step-{}", steps.len()))) {
         steps.push((
@@ -446,7 +429,6 @@ fn the_curve_follows_the_best_score_not_a_round_that_scored_below_it(cx: &mut Te
         ));
     }
     let near = |a: f32, b: f32| (a - b).abs() <= 1.5;
-    // The height of the line at `x`: the level step drawn across it.
     let level_at = |x: f32| {
         steps
             .iter()

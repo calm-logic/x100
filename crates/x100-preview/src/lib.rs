@@ -1,15 +1,5 @@
 #![forbid(unsafe_code)]
 
-//! The Preview tab's page, shown by a helper process inside the app's window.
-//!
-//! No browser engine renders the app's own interface, so the page is a separate program: the
-//! helper (`src/main.rs`) owns one operating-system web view, puts it inside the app's window as a
-//! child window, and does what the app tells it. This library is the conversation between them:
-//! one JSON object per line, [`Command`]s on the helper's standard input and [`Event`]s on its
-//! standard output, and [`Helper`], the app's handle on the running process.
-//!
-//! The helper quits when its standard input closes, so it never outlives the app.
-
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command as Process, Stdio};
@@ -17,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-/// A rectangle in the app window's device pixels, from its top-left corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rect {
     pub x: i32,
@@ -26,32 +15,21 @@ pub struct Rect {
     pub height: u32,
 }
 
-/// What the app tells the helper.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Command {
-    /// Open this address.
-    Load {
-        url: String,
-    },
-    /// Show the page over this part of the app's window.
+    Load { url: String },
     Place(Rect),
-    /// Stop showing the page; it stays loaded.
     Hide,
-    /// Give keyboard focus back to the app's window. A click on the page takes it, and only the
-    /// app sees a click anywhere else.
     Blur,
     Back,
     Reload,
 }
 
-/// What the helper tells the app.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
-    /// The page changed: a new address, or it started or finished loading.
     Page(Page),
-    /// The builder clicked the page, so it has keyboard focus.
     Focused,
 }
 
@@ -62,19 +40,14 @@ pub struct Page {
     pub loading: bool,
 }
 
-/// How long [`Helper`]'s drop waits for the helper to quit before it kills it.
 const QUIT_WAIT: Duration = Duration::from_secs(1);
 
-/// The running helper, as the app holds it. Dropping it stops the helper.
 pub struct Helper {
     child: Child,
     stdin: Option<ChildStdin>,
 }
 
 impl Helper {
-    /// Starts `program` to show pages inside the window `parent` (an X11 window id on Linux, or an
-    /// HWND on Windows). Each event it sends is passed to `heard` on a thread of its own, then
-    /// `None` once it has ended, however that happened.
     pub fn start(
         program: &Path,
         parent: u64,
@@ -90,8 +63,7 @@ impl Helper {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            // Avoid flashing a console window when embedding the helper inside the desktop app.
-            command.creation_flags(0x0800_0000 /* CREATE_NO_WINDOW */);
+            command.creation_flags(0x0800_0000);
         }
         let mut child = command.spawn()?;
         let stdin = child.stdin.take();
@@ -125,7 +97,6 @@ impl Helper {
 
 impl Drop for Helper {
     fn drop(&mut self) {
-        // Closing its input asks the helper to quit, which lets WebKit end its own processes.
         drop(self.stdin.take());
         let until = Instant::now() + QUIT_WAIT;
         while Instant::now() < until {

@@ -1,9 +1,3 @@
-//! The real `x100` binary in a pseudo-terminal against a real daemon on the fake clock: the first
-//! run, the tabs, an agent three levels down, quitting, and running it again to find the same
-//! project open. Its screen is read back through a terminal emulator.
-//!
-//! With `X100_SCREENS=<dir>` set, text captures of a few screens are saved there.
-
 mod common;
 
 use std::io::{Read, Write};
@@ -20,7 +14,6 @@ struct Pty {
     child: Box<dyn portable_pty::Child + Send + Sync>,
     writer: Box<dyn Write + Send>,
     screen: Arc<Mutex<vt100::Parser>>,
-    // Keeps the master side open for as long as the program runs.
     _master: Box<dyn portable_pty::MasterPty + Send>,
 }
 
@@ -87,7 +80,6 @@ impl Pty {
         }
     }
 
-    /// Ctrl-C, and the exit status of the program.
     fn quit(&mut self) -> portable_pty::ExitStatus {
         self.send("\x03");
         let until = Instant::now() + Duration::from_secs(15);
@@ -111,8 +103,6 @@ impl Drop for Pty {
     }
 }
 
-/// Opens the agent listed under `name` on the screen: Down to its row, then Enter. A page opens on
-/// its first row.
 fn open_row(x: &mut Pty, name: &str) {
     let text = x.text();
     let rows: Vec<&str> = text
@@ -121,7 +111,6 @@ fn open_row(x: &mut Pty, name: &str) {
         .collect();
     let at = rows
         .iter()
-        // Its state, its face, then its role.
         .position(|l| l.split_whitespace().nth(2) == Some(name))
         .unwrap_or_else(|| panic!("{name} is not listed on\n{text}"));
     x.send(&"\x1b[B".repeat(at));
@@ -132,7 +121,6 @@ fn capture(name: &str, text: &str) {
     if let Some(dir) = std::env::var_os("X100_SCREENS") {
         let dir = std::path::PathBuf::from(dir);
         std::fs::create_dir_all(&dir).unwrap();
-        // Cells the interface cleared are blanks to the terminal; the saved text has none at ends.
         let text: Vec<&str> = text.lines().map(str::trim_end).collect();
         std::fs::write(dir.join(format!("{name}.txt")), text.join("\n") + "\n").unwrap();
     }
@@ -144,7 +132,6 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     run.long_waits();
     let mut x = Pty::spawn(&run);
 
-    // The first run opens the source picker.
     let text = x.wait_for("the first screen", |s| s.contains("Sources"));
     capture("first-run", &text);
     x.send("\rFernleaf\r");
@@ -167,7 +154,6 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     });
     capture("chat", &text);
 
-    // The tabs, by key: Tab leaves the message box, and digits switch tabs from there.
     x.send("\t\t");
     let text = x.wait_for("the Team tab", |s| s.contains("Enter opens an agent."));
     let p = run.client.project(project).unwrap();
@@ -198,7 +184,6 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     let text = x.wait_for("the Settings tab", |s| s.contains("Ask me about"));
     capture("settings", &text);
 
-    // An agent three levels down: Tech, then Backend, then Migrations, whose thread is shown.
     x.send("3");
     x.wait_for("the Team tab", |s| s.contains("Enter opens an agent."));
     x.send("\r");
@@ -207,7 +192,6 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     });
     capture("agent-chief", &text);
     open_row(&mut x, "Tech");
-    // A lead opens on its thread; `c` lists the agents under it.
     x.wait_for("Tech's page", |s| s.contains("Lead > Tech"));
     x.send("c");
     x.wait_for("its agents", |s| s.contains("[c agents]"));
@@ -225,7 +209,6 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     let text = x.wait_for("its waits", |s| s.lines().any(|l| l.trim() == "WAITING"));
     capture("agent-waits", &text);
 
-    // The list of projects, then out.
     x.send("\x1b\x1b\x1b");
     x.send("p");
     let text = x.wait_for("the list", |s| s.contains("x100 · projects"));
@@ -233,11 +216,10 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     capture("projects", &text);
     x.send("\r");
     x.wait_for("the project again", |s| s.contains("1 Chat"));
-    x.send("\x1b[Z"); // back-tab to Settings
+    x.send("\x1b[Z");
     let status = x.quit();
     assert!(status.success(), "{status:?}");
 
-    // The next run opens on the same project, and on the tab left open.
     let mut again = Pty::spawn(&run);
     let text = again.wait_for("the same project", |s| s.contains("x100 · Fernleaf"));
     assert!(!text.contains("Sources"), "{text}");

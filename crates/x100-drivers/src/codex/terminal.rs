@@ -1,20 +1,3 @@
-//! Codex's own terminal program attached to Codex's app-server, on the builder's local login.
-//!
-//! The driver runs `codex app-server --listen unix://SOCKET` and drives it with the same JSON-RPC
-//! as the headless harness, carried in WebSocket frames on the socket. Once the thread is started
-//! and stored, it runs `codex --remote unix://SOCKET resume THREAD` in a pseudo-terminal, which
-//! draws every turn the daemon starts, for the builder to watch.
-//!
-//! The login: each driver has a `CODEX_HOME` of its own with x100's configuration, as the
-//! headless driver has, and `auth.json` there is a link to the login's. Without a sandbox that is
-//! the builder's Codex directory: Codex 0.167 follows the link when it rewrites the login on a
-//! token refresh, so the builder's file stays current. In a sandbox the link names the builder's
-//! `auth.json` bound alone into a directory of the agent's own ([`Harness::login_files`]), and
-//! Codex 0.171's rewrite, a rename over it, fails with `EBUSY`; the driver's failure then says
-//! so (`failure::login_not_saved`). x100 never opens the file, and nothing else of the builder's
-//! Codex directory is read or written. `HOME` is the driver's own too, so skills in the builder's
-//! home are not loaded either.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,11 +21,8 @@ use crate::supervisor::{self, Launch};
 use crate::terminal::{Size, pty};
 use crate::wire::{Incoming, Wire, remove_dir, wait_for};
 
-/// How long the app-server has to open its socket.
 const SOCKET_WAIT: Duration = Duration::from_secs(30);
 
-/// ChatGPT, OpenAI's sign-in and API: where Codex refreshes its login and sends its requests
-/// on that login.
 const LOGIN_HOSTS: &[&str] = &[
     "chatgpt.com",
     "ab.chatgpt.com",
@@ -52,13 +32,9 @@ const LOGIN_HOSTS: &[&str] = &[
 
 #[derive(Debug, Clone)]
 pub struct CodexTerminalConfig {
-    /// The `codex` executable.
     pub program: PathBuf,
-    /// Where OpenAI is reached, if not at its own address: the fake provider in tests.
     pub base_url: Option<String>,
-    /// Variables taken from the daemon's environment. `HOME` is always the driver's own.
     pub inherit_env: Vec<String>,
-    /// Codex's own retries of a failing request and of a broken stream, kept low.
     pub max_retries: u32,
     pub models: Vec<ModelOffer>,
     pub size: Size,
@@ -86,7 +62,6 @@ impl CodexTerminalConfig {
     }
 }
 
-/// Codex in a terminal, as a harness of its own beside Codex run headless.
 pub struct CodexTerminal {
     config: CodexTerminalConfig,
     clock: Arc<dyn Clock>,
@@ -121,14 +96,12 @@ impl CodexTerminal {
         env
     }
 
-    /// The driver's directories, its configuration and the link to the login.
     fn prepare(&self, spec: &DriverSpec, dir: &Path, login: &Path) -> std::io::Result<()> {
         let codex_home = dir.join("codex-home");
         std::fs::create_dir_all(&codex_home)?;
         std::fs::create_dir_all(dir.join("home"))?;
         let socket_dir = dir.join("socket");
         std::fs::create_dir_all(&socket_dir)?;
-        // Codex refuses a socket in a directory others could write to.
         std::fs::set_permissions(
             &socket_dir,
             std::os::unix::fs::PermissionsExt::from_mode(0o700),
@@ -147,9 +120,6 @@ impl CodexTerminal {
     }
 }
 
-/// Where the socket Codex made is on the daemon's side. Codex 0.167 makes it under a fixed
-/// `/tmp/codex-daemon-<uid>/` and links to it from the path asked for, so in a driver with a
-/// `/tmp` of its own the link names a path that is under `tmp` here.
 fn socket_outside(socket: &Path, tmp: Option<&Path>) -> std::io::Result<PathBuf> {
     let target = match std::fs::read_link(socket) {
         Ok(t) if t.is_relative() => socket.parent().unwrap_or(Path::new("/")).join(t),
@@ -164,8 +134,6 @@ fn socket_outside(socket: &Path, tmp: Option<&Path>) -> std::io::Result<PathBuf>
         {
             Ok(tmp.join(rest))
         }
-        // In a sandbox the link is the sandbox's to write, so one naming a socket outside its
-        // `/tmp` is not followed: the daemon would connect to whatever socket of the host it names.
         (Some(_), _) => Err(std::io::Error::other(format!(
             "{} links to {}, outside the sandbox's /tmp",
             socket.display(),
@@ -175,9 +143,6 @@ fn socket_outside(socket: &Path, tmp: Option<&Path>) -> std::io::Result<PathBuf>
     }
 }
 
-/// Connects to a Unix socket whatever the length of its path. A socket's path is limited to about
-/// a hundred bytes, and one in a sandbox's `/tmp` seen from the daemon's side is longer; on Linux
-/// the socket is reached through a descriptor of its directory, whose path is short.
 async fn connect_unix(socket: &Path) -> std::io::Result<UnixStream> {
     const SHORT_ENOUGH: usize = 100;
     if socket.as_os_str().len() < SHORT_ENOUGH || !cfg!(target_os = "linux") {
@@ -190,13 +155,11 @@ async fn connect_unix(socket: &Path) -> std::io::Result<UnixStream> {
     let short = Path::new("/proc/self/fd")
         .join(std::os::fd::AsRawFd::as_raw_fd(&dir).to_string())
         .join(name);
-    // The directory stays open until the connection is made.
     let stream = UnixStream::connect(&short).await;
     drop(dir);
     stream
 }
 
-/// Carries JSON-RPC lines in WebSocket text frames, both ways.
 async fn connect(socket: &Path, wire: &mut Wire) -> std::io::Result<()> {
     let stream = connect_unix(socket).await?;
     let (ws, _) = tokio_tungstenite::client_async("ws://localhost/", stream)
@@ -252,7 +215,6 @@ impl Harness for CodexTerminal {
             context_fill: true,
             permission_hook: true,
             session_resume: true,
-            // Measured: with the timeout x100 sets, a call stays open past the hold.
             holds_calls: true,
         }
     }
@@ -267,8 +229,6 @@ impl Harness for CodexTerminal {
         hosts
     }
 
-    /// Only the token file, bound alone: a program that renames over it on a refresh gets
-    /// `EBUSY`, and the driver says so (see `failure::login_not_saved`).
     fn login_files(&self) -> &'static [&'static str] {
         &["auth.json"]
     }
@@ -383,8 +343,6 @@ impl Harness for CodexTerminal {
 
 #[cfg(test)]
 mod tests {
-    /// The app-server's socket is reached where its link says only inside the sandbox's own
-    /// `/tmp`: a link to any other socket of the host is refused.
     #[test]
     fn a_socket_link_out_of_the_sandboxs_tmp_is_refused() {
         let base = tempfile::tempdir().unwrap();
@@ -404,7 +362,6 @@ mod tests {
                 assert!(got.unwrap().starts_with(&tmp));
             }
         }
-        // Without a sandbox there is no /tmp of its own, and the link is the program's.
         assert!(super::socket_outside(&socket, None).is_ok());
     }
 }

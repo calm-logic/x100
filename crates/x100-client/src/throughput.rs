@@ -1,11 +1,5 @@
-//! Task throughput as the clients word it. The numbers are the daemon's `tasks.throughput`
-//! answer, unchanged: the CLI prints them as tab-separated records and the builder's MCP server as
-//! a table, so the two cannot differ.
-
 use x100_core::task_history::throughput::{Throughput, label};
 
-/// One record per bucket: start, opened, done, cancelled, reflections closed, open at the end.
-/// Then `total` with the same counts, open at the start and open at the end.
 pub fn records(t: &Throughput) -> Vec<String> {
     let mut out: Vec<String> = t
         .rows
@@ -30,7 +24,6 @@ pub fn records(t: &Throughput) -> Vec<String> {
     out
 }
 
-/// The series as a Markdown table under a line that says what it counts.
 pub fn table(t: &Throughput) -> String {
     let s = &t.totals;
     let mut out = format!(

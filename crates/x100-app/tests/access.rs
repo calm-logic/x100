@@ -1,8 +1,3 @@
-//! R16 in the desktop app, against a real daemon on the fake harness and without a display: the
-//! `@` picker chooses a folder for the first message of a new project, which grants it as the
-//! message arrives, so the chief reads and writes in it in its turn on the message; typing `@`
-//! opens the same picker; Settings lists the grant, and Take back removes it.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -64,15 +59,12 @@ fn a_folder_picked_with_at_is_the_chiefs_in_its_first_turn_and_taken_back_from_s
     });
     let composer = composer(window, &vcx);
 
-    // Empty composer hides the Send button and has no "@" button.
     assert!(
         bounds(&mut vcx, "send").is_none(),
         "Send is hidden while empty"
     );
     assert!(bounds(&mut vcx, "name-path").is_none(), "no @ button");
 
-    // Typing @ as a word of its own opens the picker above the input without displacing it;
-    // × closes it.
     let input_before = bounds(&mut vcx, "composer-input").expect("composer input");
     click(&mut vcx, "composer-input");
     vcx.simulate_input("look @");
@@ -109,8 +101,6 @@ fn a_folder_picked_with_at_is_the_chiefs_in_its_first_turn_and_taken_back_from_s
         "Send hides again once cleared"
     );
 
-    // Typing @ opens it where the test says, listing that folder; a folder opens on a click,
-    // and "Choose this folder" names it.
     click(&mut vcx, "composer-input");
     vcx.simulate_input("@");
     pump_until(&mut vcx, "the picker lists its folder", |vcx| {
@@ -166,7 +156,6 @@ fn a_folder_picked_with_at_is_the_chiefs_in_its_first_turn_and_taken_back_from_s
         "the chief read and wrote the folder in its turn on the message"
     );
 
-    // Settings lists it with how it was given, and Take back takes it away.
     pump_until(&mut vcx, "the project's tabs are drawn", |vcx| {
         bounds(vcx, "tab-Settings").is_some()
     });

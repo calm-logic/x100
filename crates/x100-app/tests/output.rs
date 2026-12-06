@@ -1,7 +1,3 @@
-//! An agent's thread in the window, against a real daemon running the Fernleaf script on the fake
-//! clock: its thread arriving as the script runs, the runs of an agent across a change of driver,
-//! and the thread of an agent that runs agents, one switch away from them.
-
 mod common;
 
 use common::*;
@@ -55,7 +51,6 @@ fn items(vcx: &VisualTestContext, pane: &Entity<ThreadPane>) -> Vec<ItemShown> {
     vcx.read(|cx| pane.read(cx).items_shown(cx))
 }
 
-/// Clicks a row of the Team tab as soon as it is listed, to catch its agent at work.
 fn open(vcx: &mut VisualTestContext, row: &'static str) {
     let until = std::time::Instant::now() + WAIT;
     let mut expanded_idle = false;
@@ -73,7 +68,6 @@ fn open(vcx: &mut VisualTestContext, row: &'static str) {
     vcx.run_until_parked();
 }
 
-/// The window, with the brief sent from another client and the main panel open.
 fn started(run: &mut Run) -> (Client, ProjectId, WindowHandle<Shell>, VisualTestContext) {
     let client = run.client();
     let project = run.fernleaf_project(&client);
@@ -99,7 +93,6 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
     let team = team(window, &vcx, project);
     let pane = pane(&vcx, &team);
 
-    // Each different thread seen while the script runs, until Migrations' turn has ended.
     let mut seen: Vec<Vec<String>> = Vec::new();
     pump_until(&mut vcx, "Migrations' turn is shown", |vcx| {
         let now: Vec<String> = items(vcx, &pane).into_iter().map(|i| i.text).collect();
@@ -136,7 +129,6 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
             .unwrap_or_else(|| panic!("{part:?} is not where it belongs in {kinds:?}"));
         at += found + 1;
     }
-    // The task it was started for is what it was given, and the call it made is a row that opens.
     assert!(
         shown
             .iter()
@@ -181,7 +173,6 @@ fn research_carries_on_in_a_run_of_its_own_after_a_change_of_driver() {
         .read(|cx| pane.read(cx).shown_key(cx))
         .expect("a run is shown");
 
-    // The second driver reports into the same thread as the first.
     run.rt
         .block_on(client.request(SetClock { at: START + HOUR }))
         .expect("the clock moves");
@@ -279,8 +270,6 @@ fn a_tasks_discussion_lists_its_runs_and_one_opens_that_runs_thread_on_its_agent
             .clone()
     });
 
-    // The task's discussion: the ask and what was said, and under its title the runs that acted
-    // for it, each a link.
     main.update(&mut vcx, |m, cx| m.open_task(task, cx));
     let tasks = vcx
         .read(|cx| {
@@ -304,7 +293,6 @@ fn a_tasks_discussion_lists_its_runs_and_one_opens_that_runs_thread_on_its_agent
     assert!(label.starts_with("Run 1 · Migrations · "), "{label}");
     assert!(bounds(&mut vcx, "task-runs").is_some());
 
-    // The link opens the Team tab on that agent, on that run's thread.
     click(&mut vcx, "task-run-0");
     let team = team(window, &vcx, project);
     pump_until(
@@ -325,7 +313,6 @@ fn a_tasks_discussion_lists_its_runs_and_one_opens_that_runs_thread_on_its_agent
     });
 }
 
-/// Wheels the agent's thread by `lines`, up for positive, with the pointer over its middle.
 fn wheel(vcx: &mut VisualTestContext, lines: f32) {
     let at = bounds(vcx, "thread-list")
         .expect("the agent's thread is drawn")
@@ -340,7 +327,6 @@ fn wheel(vcx: &mut VisualTestContext, lines: f32) {
 
 #[test]
 fn a_long_thread_follows_its_newest_row_and_the_latest_is_one_click_away() {
-    // One turn says sixty things, so the thread is longer than the pane.
     let says: String = (0..60)
         .map(|i| format!("  {{ text = \"Working on part {i}.\" }},\n"))
         .collect();
@@ -408,12 +394,9 @@ steps = [
             >= 60
     });
 
-    // It follows the newest, with no way back to show.
     assert!(bounds(&mut vcx, "latest-output").is_none());
-    // A little way up: it stops following, and the way back shows.
     wheel(&mut vcx, 3.);
     assert!(bounds(&mut vcx, "latest-output").is_some());
-    // One click brings the newest back, and it is followed again.
     click(&mut vcx, "latest-output");
     assert!(bounds(&mut vcx, "latest-output").is_none());
     let list = bounds(&mut vcx, "thread-list").unwrap();

@@ -1,6 +1,3 @@
-//! Each tool's call: read the folded state through `view`, or make the one daemon request the app
-//! makes for the same thing.
-
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -29,9 +26,7 @@ use crate::confirm::{self, Confirmations};
 use crate::tools::{Args, Tool};
 use crate::view;
 
-/// How long an acting call waits for the client to hold what it did, so the answer can say so.
 const SETTLE: Duration = Duration::from_secs(10);
-/// Text longer than this comes back cut, with the whole saved to a file.
 const INLINE: usize = 100_000;
 
 fn failed(e: ClientError) -> String {
@@ -346,7 +341,6 @@ where
     text.trim().parse().map_err(|e| format!("{text}: {e}"))
 }
 
-/// The project a call is about: by id or name, or the only one there is.
 fn pick(s: &Snapshot, given: Option<&str>) -> Result<ProjectId, String> {
     if let Some(given) = given.map(str::trim) {
         if let Ok(id) = given.parse::<ProjectId>() {
@@ -386,7 +380,6 @@ fn project(c: &Client, a: &Args) -> Result<ProjectId, String> {
     c.with_state(|s| pick(s, a.text("project")))
 }
 
-/// Reads the project the call is about.
 fn read<T>(
     c: &Client,
     a: &Args,
@@ -399,8 +392,6 @@ fn read<T>(
     })
 }
 
-/// The filter the `tasks` arguments name, or `None` when none is given and the roadmap is listed.
-/// The arguments are the shared filter's own fields, read by its own reader.
 fn task_filter(a: &Args) -> Result<Option<TaskFilter>, String> {
     let mut given = a.given(&[
         "query",
@@ -419,7 +410,6 @@ fn task_filter(a: &Args) -> Result<Option<TaskFilter>, String> {
     if given.is_empty() {
         return Ok(None);
     }
-    // A size may come as text, "3", from clients that send every value as a string.
     if let Some(size) = given.get_mut("size") {
         let number = |v: &mut Value| {
             if let Some(n) = v.as_str().and_then(|s| s.trim().parse::<u64>().ok()) {
@@ -436,7 +426,6 @@ fn task_filter(a: &Args) -> Result<Option<TaskFilter>, String> {
         .map_err(|e| format!("not a task filter: {e}"))
 }
 
-/// A task by its id or its number, `T-004` or `4`, as the core's search reads them.
 fn task_id(p: &ProjectState, given: &str) -> Result<TaskId, String> {
     task_search::find(p, given).map(|n| n.task.task.id)
 }
@@ -536,8 +525,6 @@ async fn change_setting(c: &Client, confirms: &Confirmations, a: &Args) -> Resul
     let change: SettingChange = serde_json::from_value(value.clone())
         .map_err(|e| format!("{value} is not a setting change: {e}. `settings` shows the forms"))?;
     let before = c.with_state(|s| s.projects.get(&id).and_then(|p| p.project()).cloned());
-    // A command that runs on the host, outside every sandbox, is set only by a second call with
-    // the code the first gave: a new one, or any change to one.
     if let SettingChange::AfterMerge(Some(after)) = &change
         && after.on_host
         && before
@@ -674,7 +661,6 @@ async fn change_daemon_setting(
             )
         })?,
     };
-    // A switch that asks first is turned on only by a second call, with the code the first gave.
     let turns_on = field.switched(true).as_ref() == Some(&change)
         && c.with_state(|s| field.is_on(s.daemon.settings())) != Some(true);
     if let (Some(ask), true) = (field.ask_before_on(), turns_on) {
@@ -719,7 +705,6 @@ async fn change_daemon_setting(
     Ok(format!("Changed.\n{now}"))
 }
 
-/// The sequence number of a message's line in the chat, once the client holds it.
 async fn message_seq(c: &Client, project: ProjectId, message: MessageId) -> u64 {
     c.wait_for(SETTLE, |s| {
         s.projects
@@ -744,7 +729,6 @@ async fn send(c: &Client, a: &Args) -> Result<String, String> {
     let in_reply_to = match a.text("in_reply_to") {
         Some(r) => Some(parse::<MessageId>(r)?),
         None if a.flag("new_thread").unwrap_or(false) => None,
-        // As the app and the terminal do: the chief's oldest open question.
         None => read(c, a, |p, _| {
             Ok(x100_client::waiting::question_answered(p, None).map(|m| m.message.id))
         })?,
@@ -777,8 +761,6 @@ async fn send(c: &Client, a: &Args) -> Result<String, String> {
         .map(|e| serde_json::from_value(Value::from(e)))
         .transpose()
         .map_err(|e| format!("effort: {e}"))?;
-    // As the picker does: a model or an effort sets the project's pick, and `auto` clears it.
-    // `fix_subagents` left out keeps what the project has; given alone, it changes only that.
     let fix = a.flag("fix_subagents");
     let kept = read(c, a, |p, _| {
         Ok(p.project().and_then(|p| p.chat_pick.clone()))
@@ -950,7 +932,6 @@ async fn write_skill(c: &Client, a: &Args) -> Result<String, String> {
     ))
 }
 
-/// A task, then the threads that acted for it, each as `thread` takes it.
 async fn task(c: &Client, a: &Args) -> Result<String, String> {
     let project = project(c, a)?;
     let (id, mut text) = read(c, a, |p, _| {
@@ -1036,7 +1017,6 @@ async fn activity(c: &Client, a: &Args) -> Result<String, String> {
                 .map_err(failed)?
                 .entries
         }
-        // The latest entries: the transcript is read to its end, keeping the last ones.
         None => {
             let mut kept = std::collections::VecDeque::with_capacity(limit);
             let mut after = None;
@@ -1094,7 +1074,6 @@ async fn comment(c: &Client, a: &Args) -> Result<String, String> {
              Follow with `wait`, then read the thread again."
         ));
     };
-    // A line of the merge, as the diff made ready now shows it.
     let Target::Task(task) = on else {
         return Err("`file` and `line` are for a task's merge".into());
     };
@@ -1198,7 +1177,6 @@ async fn set_task_size(c: &Client, a: &Args) -> Result<String, String> {
     Ok(format!("Set the size of {task} to {}.", size.words()))
 }
 
-/// The daemon's `tasks.throughput` answer, as a table, for the tasks the `tasks` filters pass.
 async fn task_throughput(c: &Client, a: &Args) -> Result<String, String> {
     use x100_core::task_history::throughput::{Edge, Range, parse_time};
     let project = project(c, a)?;
@@ -1230,8 +1208,6 @@ fn is_text(media_type: &str, data: &[u8]) -> bool {
     (textual || !data.contains(&0)) && std::str::from_utf8(data).is_ok()
 }
 
-/// Where a file read from the daemon is kept on this machine, under the system's temporary
-/// folder: one folder per file, keeping its own name.
 fn saved_at(file: FileId, name: &str) -> PathBuf {
     let safe: String = name
         .chars()
@@ -1358,7 +1334,6 @@ async fn log(c: &Client, a: &Args) -> Result<String, String> {
     Ok(out)
 }
 
-/// Reconstruct the same projection at any cursor, including groups begun on earlier pages.
 async fn log_prefix(
     c: &Client,
     id: ProjectId,
@@ -1367,8 +1342,6 @@ async fn log_prefix(
     log_range(c, id, None, end).await
 }
 
-/// Read exactly the requested contiguous range. A missing or replaced prefix is an error,
-/// rather than a successful partial projection with reset group counts.
 async fn log_range(
     c: &Client,
     id: ProjectId,
@@ -1405,7 +1378,6 @@ async fn log_range(
     Ok(events)
 }
 
-/// No turn running or starting, and nothing in any inbox waiting for one.
 fn quiet(p: &ProjectState) -> bool {
     use x100_core::driver::DriverState;
     let busy = p.drivers().any(|d| {
@@ -1560,8 +1532,6 @@ mod tests {
     use super::*;
     use crate::tools::Tool;
 
-    /// Fernleaf, with a task delegated to its researcher that nothing has reached, and the copy's
-    /// report, waiting for review, discarded.
     fn project() -> (x100_core::testing::Fernleaf, ProjectState, TaskId) {
         let f = x100_core::testing::fernleaf();
         let mut p = ProjectState::fold(&f.log).unwrap();
@@ -1636,7 +1606,6 @@ mod tests {
         view::found_tasks(p, &task_search::search(p, &filter).unwrap())
     }
 
-    /// The ids `tasks` lists for `args`, in order.
     fn listed(p: &ProjectState, args: Value) -> Vec<String> {
         tasks(p, args)
             .lines()
@@ -1654,8 +1623,6 @@ mod tests {
             .collect()
     }
 
-    /// The builder's `tasks` takes the Tasks view's fields, one value alone or a list, and free
-    /// text over the description, and lists what the shared matcher passes.
     #[test]
     fn tasks_takes_the_view_s_fields_and_free_text() {
         use x100_core::task::Level;
@@ -1716,20 +1683,15 @@ mod tests {
         assert!(err.contains("not a task filter"), "{err}");
     }
 
-    /// The builder's `tasks` filters by the status every interface shows: `assigned` lists the
-    /// tasks in progress that nobody is on, and not the one a worker's turn runs on, which
-    /// `in_progress` lists.
     #[test]
     fn tasks_filters_by_pending_and_in_review_as_shown() {
         let (f, p, idle) = project();
-        // Assigned and never started by its worker: Pending.
         let pending = tasks(&p, json!({ "status": ["pending"] }));
         assert!(pending.contains(&idle.to_string()), "{pending}");
         assert!(!pending.contains(&f.api.to_string()), "{pending}");
         for line in pending.lines().filter(|l| l.starts_with("T-")) {
             assert!(line.contains("  pending  "), "{line}");
         }
-        // Sent back, the API stays In review with changes requested.
         let in_review = tasks(&p, json!({ "status": ["in_review"] }));
         assert!(in_review.contains(&f.api.to_string()), "{in_review}");
         assert!(!in_review.contains(&idle.to_string()), "{in_review}");
@@ -1741,8 +1703,6 @@ mod tests {
         );
     }
 
-    /// The builder's `task` shows the latest report's merge request and its coverage, what is
-    /// not met first, as the reviewer reads them.
     #[test]
     fn a_reported_task_shows_its_merge_request_and_coverage_not_met_first() {
         use x100_core::git::CommitId;
@@ -1807,8 +1767,6 @@ mod tests {
         );
     }
 
-    /// A report discarded at review shows Cancelled, is found under `cancelled`, and not under
-    /// `done`.
     #[test]
     fn a_task_discarded_at_review_reads_cancelled_and_not_done() {
         let (f, p, _) = project();

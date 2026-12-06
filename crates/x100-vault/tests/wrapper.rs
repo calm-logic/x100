@@ -1,6 +1,3 @@
-//! The wrapper runs one named command with the value in that child's environment only, and the
-//! value never comes back out in its output.
-
 mod common;
 
 use std::collections::BTreeSet;
@@ -14,7 +11,6 @@ use x100_vault::{NoKeychain, SecretValue, Vault, WrapError, WrapRequest, Wrapper
 
 const VAR: &str = "HOMEBOX_TOKEN";
 
-/// A stand-in deploy tool that is careless with its credential in every way it can be.
 const TOOL: &str = r#"#!/bin/sh
 printf 'raw:%s\n' "$HOMEBOX_TOKEN"
 printf '%s' "$HOMEBOX_TOKEN" | base64 | tr -d '\n'; echo
@@ -122,7 +118,6 @@ async fn the_named_command_gets_the_value_and_its_output_comes_back_redacted() {
     assert_eq!(lines[2], reference, "hex");
     assert_eq!(lines[3], format!("split:{reference}"));
     assert_eq!(lines[4], "args:deploy --app site");
-    // The shell prints the resolved path, which on macOS is under /private.
     let dir = std::fs::canonicalize(&s.worktree).unwrap();
     assert_eq!(lines[5], format!("dir:{}", dir.display()));
     assert_eq!(stderr, format!("err:{reference}\n"));
@@ -135,7 +130,6 @@ async fn the_named_command_gets_the_value_and_its_output_comes_back_redacted() {
             command: "deploytool".into()
         }
     );
-    // The value went to the child only.
     assert!(std::env::var_os(VAR).is_none());
 }
 
@@ -147,12 +141,10 @@ async fn commands_off_the_list_and_general_runners_are_refused() {
         refusal(wrapper.run(s.request("curl", &[])).await),
         Refusal::CommandNotAllowed
     );
-    // On the credential's list, but a shell runs whatever the agent writes.
     assert_eq!(
         refusal(wrapper.run(s.request("bash", &[])).await),
         Refusal::CommandNotAllowed
     );
-    // On the list, but found in a directory the agent can write to.
     assert_eq!(
         refusal(wrapper.run(s.request("homebox", &[])).await),
         Refusal::CommandNotAllowed

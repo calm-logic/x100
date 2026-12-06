@@ -1,6 +1,3 @@
-//! Attachments and generated files, in a directory named by content: the same bytes stored twice
-//! are one file.
-
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -10,7 +7,6 @@ use x100_core::file::ContentHash;
 
 use crate::error::{Error, Result, io};
 
-/// A hash is written `sha256:` and 64 lowercase hex digits, which says what it is a hash of.
 const PREFIX: &str = "sha256:";
 
 #[derive(Debug, Clone)]
@@ -25,7 +21,6 @@ impl FileStore {
         Ok(Self { dir })
     }
 
-    /// Stores `bytes` and returns their hash. Storing what is already there changes nothing.
     pub fn put(&self, bytes: &[u8]) -> Result<ContentHash> {
         let hash = ContentHash(format!("{PREFIX}{:x}", Sha256::digest(bytes)));
         let path = self.path(&hash)?;
@@ -34,8 +29,6 @@ impl FileStore {
         }
         let parent = path.parent().expect("a hashed path has a parent");
         fs::create_dir_all(parent).map_err(io(parent))?;
-        // Written under another name and renamed, so a crash never leaves a half file under a
-        // hash that claims to be whole.
         let part = parent.join(format!(".{}.part", &hash.0[PREFIX.len()..]));
         let mut f = fs::File::create(&part).map_err(io(&part))?;
         f.write_all(bytes).map_err(io(&part))?;
@@ -56,8 +49,6 @@ impl FileStore {
         Ok(self.path(hash)?.exists())
     }
 
-    /// Deletes the bytes. Whether anything still refers to them is the caller's to know. Returns
-    /// whether there was a file.
     pub fn remove(&self, hash: &ContentHash) -> Result<bool> {
         let path = self.path(hash)?;
         match fs::remove_file(&path) {
@@ -67,8 +58,6 @@ impl FileStore {
         }
     }
 
-    /// Only a well-formed hash names a file, so a hash from outside cannot point out of the
-    /// directory.
     fn path(&self, hash: &ContentHash) -> Result<PathBuf> {
         let h = hash
             .0

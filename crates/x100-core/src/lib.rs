@@ -1,11 +1,3 @@
-//! The contract every other x100 crate builds on: ids, domain types, the events, the seven state
-//! machines, the folds of both logs into what each tab shows, and the `Clock` trait with a fake
-//! clock for tests. No I/O and no async runtime.
-//!
-//! The six machines are pure functions `next(&State, &Event) -> Result<State, Rejected>`:
-//! [`agent::next`], [`driver::next`], [`job::next`], [`action::next`], [`task::next`],
-//! [`objective::next`] for a round.
-
 pub mod access;
 pub mod action;
 pub mod after_merge;

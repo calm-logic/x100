@@ -1,11 +1,6 @@
-//! A project's state as a test that timed out waiting on it prints it. Included by path into the
-//! app's tests too, so a timeout there says as much.
-
 use x100_client::Client;
 use x100_core::id::ProjectId;
 
-/// What a project is in, for a test that timed out waiting on it: each action and how it ended,
-/// the tasks, the agents, each driver with why it started and how it is now, and the chat.
 pub fn dump(client: &Client, project: ProjectId) -> String {
     let Some(p) = client.project(project) else {
         return format!("the client holds no project {project}");

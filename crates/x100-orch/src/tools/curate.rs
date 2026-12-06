@@ -1,5 +1,3 @@
-//! Finding and reading tasks, cancelling and reassigning them. Numbers are the roadmap's: opening order.
-
 use serde_json::json;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::TaskRecord;
@@ -10,8 +8,6 @@ use x100_core::task_search::{self, TaskFilter, TaskStatus};
 
 use super::{At, Plan, Refusal, who};
 
-/// `search_tasks`: the matches of the shared filter, in opening order, each with its roadmap
-/// number, and how many there were in all.
 pub(super) fn search(at: &At, filter: &TaskFilter) -> Result<Plan, Refusal> {
     let found = task_search::search(at.state, filter)?;
     let matches: Vec<_> = found
@@ -37,7 +33,6 @@ pub(super) fn search(at: &At, filter: &TaskFilter) -> Result<Plan, Refusal> {
     })
 }
 
-/// `read_task`: one task in full, by its id or its number, with its whole thread.
 pub(super) fn read(at: &At, reference: &str) -> Result<Plan, Refusal> {
     let numbered = task_search::find(at.state, reference)?;
     let task = numbered.task;
@@ -85,7 +80,6 @@ pub(super) fn read(at: &At, reference: &str) -> Result<Plan, Refusal> {
     })
 }
 
-/// The agent a task is assigned to, by id and role, or `None` for a planned task.
 fn assignee(at: &At, task: &TaskRecord) -> Option<serde_json::Value> {
     if task.assigned_to_builder {
         return Some(json!({"role":"builder"}));
@@ -147,7 +141,6 @@ pub(crate) fn cancel_events(
             "task {task} is approved and x100 is merging it: it cannot be cancelled now"
         ));
     }
-    // Everything under it that nobody started goes with it; work under way is cancelled first.
     let mut cancelled = vec![task];
     let mut stack = rec.children.clone();
     while let Some(id) = stack.pop() {
@@ -185,7 +178,6 @@ pub(crate) fn cancel_events(
         let Some(a) = r.state.assignment() else {
             continue;
         };
-        // A worker that started it is told; one that had not is not disturbed.
         let started = matches!(r.state, TaskState::InProgress(_) | TaskState::InReview(..));
         if started && by != Actor::Agent(a.assignee) {
             events.push(crate::settle::deliver(
@@ -194,7 +186,6 @@ pub(crate) fn cancel_events(
                 x100_core::inbox::InboxItem::Task { task: t },
             ));
         }
-        // A task handed on is back with the agent that handed it, to do itself.
         if let Some(from) = a.handed_from.as_deref() {
             events.push(crate::settle::deliver(
                 clock,
@@ -218,8 +209,6 @@ pub(crate) fn cancel_events(
     Ok(events)
 }
 
-/// `reassign_task`: the task goes to `to` with its status kept, and `to` takes over its branch.
-/// x100 starts `to` on it ([`x100_core::fold::ProjectState::promotions`]).
 pub(super) fn reassign(at: &At, task: TaskId, to: AgentId) -> Result<Plan, Refusal> {
     let rec = at
         .state

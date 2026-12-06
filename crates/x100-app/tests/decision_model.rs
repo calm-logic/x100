@@ -1,8 +1,3 @@
-//! Settings, Decision model, against a real daemon on the fake clock without a display: it says
-//! no decision model is connected; picking OpenAI, pasting a key and connecting reaches the
-//! daemon, which keeps the key in its vault scoped to OpenAI's host and to no project; the key
-//! field is emptied and the key is in nothing the app holds; Disconnect removes the key.
-
 mod common;
 
 use std::collections::BTreeSet;
@@ -14,14 +9,12 @@ use x100_app::tabs::Tab;
 use x100_core::credential::Projects;
 use x100_core::decision::DecisionProvider;
 
-/// Invented for this test; it opens nothing anywhere.
 const KEY: &str = "sk-dm-app-test-not-a-real-key-41c2";
 
 fn part(vcx: &VisualTestContext, settings: &Entity<SettingsView>) -> Entity<DecisionPart> {
     vcx.read(|cx| settings.read(cx).decision().clone())
 }
 
-/// Scrolls the page under the pointer down, as the wheel would, to reach what is below the fold.
 fn scroll_down(vcx: &mut VisualTestContext) {
     vcx.simulate_event(gpui::ScrollEvent {
         position: gpui::point(gpui::px(900.), gpui::px(500.)),
@@ -54,7 +47,6 @@ fn a_decision_model_is_connected_with_a_key_and_disconnected_from_settings() {
     let dm = part(&vcx, &settings);
     assert_eq!(vcx.read(|cx| dm.read(cx).shown().connected), None);
 
-    // Open the "+" form, pick OpenAI from the provider dropdown, paste the key, connect.
     scroll_down(&mut vcx);
     click(&mut vcx, "decision-add-open");
     scroll_down(&mut vcx);
@@ -78,7 +70,6 @@ fn a_decision_model_is_connected_with_a_key_and_disconnected_from_settings() {
         "the field is emptied once the daemon has the key"
     );
 
-    // The daemon holds it as a credential for OpenAI's host alone, which no project may use.
     let (setting, credential) = client.with_state(|s| {
         let setting = s
             .daemon
@@ -100,13 +91,11 @@ fn a_decision_model_is_connected_with_a_key_and_disconnected_from_settings() {
     );
     assert!(credential.scope.commands.is_empty());
     assert_eq!(credential.scope.projects, Projects::Only(BTreeSet::new()));
-    // The key is in nothing the app holds.
     let held = client.with_state(|s| format!("{:?}", s.daemon));
     assert!(!held.contains(KEY));
     let shown = vcx.read(|cx| format!("{:?}", dm.read(cx).shown()));
     assert!(!shown.contains(KEY));
 
-    // Toggle OpenAI off: stays configured in the list, yet inactive.
     scroll_down(&mut vcx);
     click(&mut vcx, "decision-toggle-openai");
     pump_until(&mut vcx, "OpenAI is toggled off", |vcx| {
@@ -118,13 +107,11 @@ fn a_decision_model_is_connected_with_a_key_and_disconnected_from_settings() {
                     .any(|p| p.provider == DecisionProvider::OpenAi && !p.enabled)
         })
     });
-    // Toggle it back on.
     click(&mut vcx, "decision-toggle-openai");
     pump_until(&mut vcx, "OpenAI is toggled back on", |vcx| {
         vcx.read(|cx| dm.read(cx).shown().connected) == Some(DecisionProvider::OpenAi)
     });
 
-    // Open the provider's settings cog to remove it: the setting is cleared and the key removed.
     scroll_down(&mut vcx);
     click(&mut vcx, "decision-config-openai");
     scroll_down(&mut vcx);
@@ -171,7 +158,6 @@ fn the_threshold_is_shown_changed_and_gemini_is_preselected() {
     );
     assert_eq!(vcx.read(|cx| dm.read(cx).shown().threshold), 70);
 
-    // Connect Gemini first so its settings cog opens the threshold configuration.
     scroll_down(&mut vcx);
     click(&mut vcx, "decision-add-open");
     scroll_down(&mut vcx);
@@ -191,7 +177,6 @@ fn the_threshold_is_shown_changed_and_gemini_is_preselected() {
     pump_until(&mut vcx, "the daemon has the new threshold", |_| {
         client.with_state(|s| s.daemon.settings().decision_threshold.value()) == 90
     });
-    // The daemon's event can arrive before the reply that clears the working notice.
     pump_until(
         &mut vcx,
         "the part shows it and the request is answered",

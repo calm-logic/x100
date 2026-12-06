@@ -1,8 +1,3 @@
-//! Changing how an agent looks: a popover anchored to its face on its page, with two tabs, Outline
-//! and Color. Each shows the choices as this agent's face, the current one marked. A click applies
-//! at once through `agents.set_appearance`, and the face changes everywhere when the state does.
-//! Escape or a click outside closes it.
-
 use gpui::{
     Context, DismissEvent, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent,
     Subscription, Window, div, prelude::*, px,
@@ -89,7 +84,6 @@ impl LookPicker {
             .unwrap_or_default()
     }
 
-    /// Sends the new look. The popover stays open, so the builder can try another.
     pub fn apply(&mut self, look: Appearance, cx: &mut Context<Self>) {
         let client = self.session.read(cx).client().clone();
         let (project, agent) = (self.project, self.agent);

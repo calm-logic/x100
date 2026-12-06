@@ -1,7 +1,3 @@
-//! Settings, Decision model: configured decision model providers (Gemini, OpenAI, Jev), toggled
-//! on or off like Harnesses, with a hover settings cog to configure API key, confidence threshold,
-//! or removal per provider.
-
 use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_core::decision::{ConfiguredDecisionModel, DecisionProvider};
@@ -16,18 +12,13 @@ use crate::session::{Session, SessionEvent};
 use crate::settings::ui;
 use crate::{theme, widgets, words};
 
-/// What the part shows, read from the daemon's settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecisionPartModel {
-    /// Configured providers in order, each independently toggled on or off.
     pub providers: Vec<ConfiguredDecisionModel>,
-    /// The first enabled provider, or `None` when none are enabled.
     pub connected: Option<DecisionProvider>,
-    /// The daemon's confidence threshold, in percent.
     pub threshold: u8,
 }
 
-/// The values offered, inside the range the daemon accepts (50 to 95).
 const THRESHOLDS: [u8; 5] = [50, 60, 70, 80, 90];
 
 impl DecisionPartModel {
@@ -61,11 +52,8 @@ enum OpenMenu {
 pub struct DecisionPart {
     session: Entity<Session>,
     model: DecisionPartModel,
-    /// The provider a key is being entered for (in the add form or config panel).
     chosen: DecisionProvider,
-    /// Whether the inline `+` add-provider form is open.
     adding: bool,
-    /// Which configured provider currently has its inline settings panel expanded.
     configuring: Option<DecisionProvider>,
     key: Entity<TextInput>,
     open_menu: Option<OpenMenu>,
@@ -120,7 +108,6 @@ impl DecisionPart {
         self.configuring
     }
 
-    /// What the key field holds now; empty once the daemon has taken a key.
     pub fn key_text(&self, cx: &gpui::App) -> String {
         self.key.read(cx).text().to_owned()
     }
@@ -183,8 +170,6 @@ impl DecisionPart {
         cx.notify();
     }
 
-    /// Sends the key for the chosen provider. Once the daemon has it the field is replaced with
-    /// an empty one, so the key is held nowhere in the app.
     pub fn connect(&mut self, cx: &mut Context<Self>) {
         let key = self.key.read(cx).text().trim().to_owned();
         if key.is_empty() {
@@ -215,7 +200,6 @@ impl DecisionPart {
         );
     }
 
-    /// Enables or disables a configured provider without removing its key.
     pub fn set_enabled(
         &mut self,
         provider: DecisionProvider,
@@ -235,7 +219,6 @@ impl DecisionPart {
         );
     }
 
-    /// Sets the daemon's confidence threshold.
     pub fn set_threshold(&mut self, percent: u8, cx: &mut Context<Self>) {
         self.open_menu = None;
         let Ok(percent) = Percent::new(percent) else {
@@ -258,7 +241,6 @@ impl DecisionPart {
         });
     }
 
-    /// Disconnects all configured providers.
     pub fn disconnect(&mut self, cx: &mut Context<Self>) {
         let client = self.session.read(cx).client().clone();
         self.outcome = Some(Outcome::Working);
@@ -276,7 +258,6 @@ impl DecisionPart {
         );
     }
 
-    /// Disconnects one configured provider and removes its key.
     pub fn disconnect_provider(&mut self, provider: DecisionProvider, cx: &mut Context<Self>) {
         let client = self.session.read(cx).client().clone();
         self.outcome = Some(Outcome::Working);

@@ -1,5 +1,3 @@
-//! Actions the gate holds for the builder, with Approve and Deny.
-
 use std::collections::HashMap;
 
 use x100_client::wording::{self, Names};

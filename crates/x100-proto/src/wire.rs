@@ -1,15 +1,9 @@
-//! JSON-RPC 2.0, one JSON object per line.
-//!
-//! A line is a request (`id` and `method`), a response (`id` and `result` or `error`) or a
-//! notification (`method`, no `id`). JSON-RPC batches are not used. A result is never `null`.
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{ErrorCode, RpcError};
 use crate::methods::{Call, Method, Notice};
 
-/// A request's id, which its response repeats.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Id {
@@ -25,7 +19,6 @@ pub struct Request {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Response {
-    /// `None` only for an error to a line whose id could not be read.
     pub id: Option<Id>,
     pub outcome: Result<Value, RpcError>,
 }
@@ -45,7 +38,6 @@ impl Response {
         }
     }
 
-    /// The typed result of method `M`, or the error the daemon sent.
     pub fn into_result<M: Method>(self) -> Result<M::Result, RpcError> {
         serde_json::from_value(self.outcome?).map_err(|e| {
             RpcError::new(
@@ -57,7 +49,6 @@ impl Response {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-// `Notice` carries `EventNotice`, which is larger than `Request` and `Response` on the stack.
 #[allow(clippy::large_enum_variant)]
 pub enum Message {
     Request(Request),
@@ -65,8 +56,6 @@ pub enum Message {
     Notice(Notice),
 }
 
-/// A line that could not be read, with the request id if that much was readable, so the daemon can
-/// answer it.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[error("{error}")]
 pub struct BadLine {
@@ -92,7 +81,6 @@ struct Raw {
 const VERSION: &str = "2.0";
 
 impl Message {
-    /// One line, without the newline that ends it.
     pub fn to_line(&self) -> String {
         let blank = Raw {
             jsonrpc: VERSION.into(),
@@ -127,7 +115,6 @@ impl Message {
                 },
             },
         };
-        // serde_json writes no raw newline: line breaks inside strings are escaped.
         serde_json::to_string(&raw).expect("a message serialises")
     }
 

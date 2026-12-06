@@ -1,6 +1,3 @@
-//! A cool-off lasts the daemon's set time, or longer if the provider asked, ends by its job, and a
-//! second failure restarts it and calls the first end off.
-
 mod common;
 
 use std::time::Duration;

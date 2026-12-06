@@ -1,6 +1,3 @@
-//! Titles of specifications: how a line item is titled, the admission of a written spec with no
-//! title or only its code, and that a generated item takes its title from its own words.
-
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, ProjectState};
 use x100_core::id::{SpecDocId, SpecId};
@@ -149,7 +146,6 @@ fn a_generated_item_takes_its_title_from_its_words_and_a_curated_title_survives_
         "distinct from the category"
     );
 
-    // A curated title, written individually, survives a rewrite that says the item differently.
     let mut curated = generated.clone();
     curated.title = "Builder control and acceptance".into();
     curated.revision += 1;
@@ -213,12 +209,10 @@ fn a_same_code_rewrite_refreshes_a_generated_title_and_keeps_a_curated_one() {
     state.apply(&e).unwrap();
     assert_eq!(by_code(&state).title, "The old words.");
 
-    // The same code, reworded in the Markdown: the generated title follows the words.
     let e = envelope(&state, write(3, "- BRD-1: The new words.\n"));
     state.apply(&e).unwrap();
     assert_eq!(by_code(&state).title, "The new words.");
 
-    // A curated title, written individually, stays through the next rewrite of the same code.
     let mut curated = by_code(&state);
     curated.title = "Builder control".into();
     curated.revision += 1;

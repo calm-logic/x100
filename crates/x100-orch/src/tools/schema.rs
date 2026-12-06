@@ -1,11 +1,3 @@
-//! The JSON schema of each tool's arguments: the serde form of its [`ToolCall`] variant, which is
-//! what the arguments are parsed as. Core's types carry no schema of their own, so each argument
-//! type has one builder here, and the tests hold every tool's schema to serde with a sample of
-//! every variant, so the two cannot drift apart unnoticed.
-//!
-//! Plain JSON Schema with no references, since harnesses hand the schema to models in their own
-//! ways and not all of them follow `$ref`.
-
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use x100_core::access::Access;
@@ -23,7 +15,6 @@ use x100_core::task_search;
 use super::Tool;
 use proposal::proposal;
 
-/// The schema of `tool`'s arguments, always an object, as MCP requires.
 pub(crate) fn schema(tool: Tool) -> Value {
     match tool {
         Tool::Delegate => object(
@@ -1136,7 +1127,6 @@ fn environment() -> Value {
     text("The Homebox environment, such as production or dev. Leave it out for the linked one.")
 }
 
-/// An object with `required` fields and `optional` ones, which may also be null, and no others.
 fn object(required: &[(&str, Value)], optional: &[(&str, Value)]) -> Value {
     let mut properties = Map::new();
     for (name, schema) in required {
@@ -1162,7 +1152,6 @@ fn nullable(schema: Value) -> Value {
     out
 }
 
-/// An enum's variant by its serde name, holding `inner`: `{"<name>": inner}`.
 fn variant(name: &str, inner: Value) -> Value {
     json!({
         "type": "object",
@@ -1172,7 +1161,6 @@ fn variant(name: &str, inner: Value) -> Value {
     })
 }
 
-/// A variant with no data, which serde writes as its bare name.
 fn unit(name: &str, description: &str) -> Value {
     json!({ "const": name, "description": description })
 }
@@ -1181,7 +1169,6 @@ fn one_of(options: Vec<Value>, description: &str) -> Value {
     json!({ "oneOf": options, "description": description })
 }
 
-/// One of these values, each written as serde writes it.
 fn one_of_values<T: Serialize, const N: usize>(values: [T; N], description: &str) -> Value {
     let values: Vec<Value> = values
         .iter()
@@ -1190,7 +1177,6 @@ fn one_of_values<T: Serialize, const N: usize>(values: [T; N], description: &str
     json!({ "type": "string", "enum": values, "description": description })
 }
 
-/// The states a task can be in, as `search_tasks` names them.
 fn task_status() -> Value {
     let values: Vec<Value> = task_search::ALL.iter().map(|s| json!(s.name())).collect();
     json!({ "type": "string", "enum": values })
@@ -1200,7 +1186,6 @@ fn text(description: &str) -> Value {
     json!({ "type": "string", "description": description })
 }
 
-/// A task's size: a whole number from 1 to 5, with the scale as the one place in core words it.
 fn size() -> Value {
     json!({
         "type": "integer",
@@ -1218,8 +1203,6 @@ fn array(items: Value, description: &str) -> Value {
     json!({ "type": "array", "items": items, "description": description })
 }
 
-/// An id as it is written: its kind's prefix, an underscore and a ULID. No example id is given, so
-/// a model has none to copy in place of a real one.
 fn id(prefix: &str, description: &str) -> Value {
     json!({
         "type": "string",
@@ -1532,7 +1515,6 @@ fn schedule() -> Value {
     )
 }
 
-/// A [`std::time::Duration`] as serde writes it.
 fn interval() -> Value {
     let mut s = object(
         &[
@@ -1578,7 +1560,6 @@ fn job_request() -> Value {
     )
 }
 
-/// One entry of a task's list of models.
 fn model_choice() -> Value {
     object(
         &[
@@ -1614,7 +1595,6 @@ fn lead_spec() -> Value {
     )
 }
 
-/// One requirement of a report's coverage.
 fn covered() -> Value {
     object(
         &[

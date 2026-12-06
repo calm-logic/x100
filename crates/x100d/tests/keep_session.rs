@@ -1,10 +1,3 @@
-//! Agents keep their session: on a harness that keeps a tool call open, `wait` is held, and what
-//! reaches the agent answers it inside the same turn, with no new turn and no new start pack. A
-//! comment from the agent's supervisor or the builder rides on its next tool result as a steer,
-//! and a supervisor's comment with `stop` ends its running turn, which starts again with it.
-//!
-//! Each test is one brief the builder sends, and its word picks the script's entries.
-
 mod common;
 
 use std::time::{Duration, Instant};
@@ -234,7 +227,6 @@ impl Rig {
         Rig::with(Vec::new()).await
     }
 
-    /// A daemon whose held `wait`s answer after `secs` instead of four minutes.
     async fn holding_for(secs: u64) -> Rig {
         Rig::with(vec!["--wait-hold-secs".into(), secs.to_string().into()]).await
     }
@@ -259,12 +251,10 @@ impl Rig {
         }
     }
 
-    /// A project whose builder sent `brief`, which the chief sets up and starts on.
     async fn brief(&self, brief: &str) -> (ProjectId, AgentId) {
         self.brief_with(brief, None).await
     }
 
-    /// As [`Rig::brief`], with the builder's pick for the chief.
     async fn brief_with(&self, brief: &str, pick: Option<ChatPick>) -> (ProjectId, AgentId) {
         let project = create_project(&self.client, &self.env, "keep").await;
         let ceo = self.client.project(project).unwrap().project().unwrap().ceo;
@@ -275,7 +265,6 @@ impl Rig {
         (project, ceo)
     }
 
-    /// Waits until `f` holds of the project, saying what it waited for if it never does.
     async fn until<T>(
         &self,
         project: ProjectId,
@@ -323,7 +312,6 @@ async fn events(client: &Client, project: ProjectId) -> Vec<ProjectEvent> {
     events.into_iter().map(|e| e.event).collect()
 }
 
-/// The drivers of `agent`, in the log's order.
 fn drivers_of(events: &[ProjectEvent], agent: AgentId) -> Vec<DriverId> {
     events
         .iter()
@@ -341,8 +329,6 @@ fn count(events: &[ProjectEvent], driver: DriverId, wanted: fn(&DriverEvent) -> 
         .count()
 }
 
-/// The kind of each item given to `driver`'s running turns, from its `Delivered` event, in the
-/// names the inbox's items take in the log: what a count of items handled inside a turn reads.
 fn given_kinds(events: &[ProjectEvent], driver: DriverId) -> Vec<&'static str> {
     let given: Vec<x100_core::id::InboxItemId> = events
         .iter()
@@ -373,17 +359,14 @@ fn given_kinds(events: &[ProjectEvent], driver: DriverId) -> Vec<&'static str> {
         .collect()
 }
 
-/// The agent whose role is `role`.
 fn agent_named(s: &ProjectState, role: &str) -> Option<AgentId> {
     s.agents().find(|a| a.role == role).map(|a| a.id)
 }
 
-/// The task titled `title`.
 fn task_titled(s: &ProjectState, title: &str) -> Option<TaskId> {
     s.tasks().find(|t| t.task.title == title).map(|t| t.task.id)
 }
 
-/// The tool results in `agent`'s transcript.
 async fn tool_results(client: &Client, project: ProjectId, agent: AgentId) -> Vec<String> {
     client
         .request(ReadTranscript {
@@ -425,9 +408,6 @@ async fn a_report_reaching_a_waiting_chief_is_handled_in_the_same_turn() {
     .await;
 
     let log = events(&r.client, project).await;
-    // The chief's driver in the worktree took its task, waited, and was given Tech's report as the
-    // answer to its wait: one turn. Tech's report went through while the chief's call was held,
-    // so nothing was locked across the wait.
     let chief = *drivers_of(&log, ceo)
         .last()
         .expect("the chief has a driver");
@@ -477,7 +457,6 @@ async fn a_supervisors_comment_reaches_a_busy_worker_on_its_next_tool_result_as_
         .find(|o| o.contains("STEER (act on this now):"))
         .unwrap_or_else(|| panic!("no tool result carried a steer: {results:#?}"));
     assert!(steered.contains("STEER THIS WAY"), "{steered}");
-    // On the update that followed the chief's comment, inside the turn that took the task.
     let log = events(&r.client, project).await;
     let driver = *drivers_of(&log, tech).last().unwrap();
     assert_eq!(
@@ -604,7 +583,6 @@ async fn a_wait_past_the_bound_says_nothing_yet_and_the_next_wait_resumes_it() {
         .until(project, "the task exists", |p| task_titled(p, "Bound me"))
         .await;
 
-    // Past the bound: the held call says nothing came, and Tech's `wait` again resumes it.
     let until = Instant::now() + WAIT;
     loop {
         let results = tool_results(&r.client, project, tech).await;
@@ -624,8 +602,6 @@ async fn a_wait_past_the_bound_says_nothing_yet_and_the_next_wait_resumes_it() {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
 
-    // Nothing came in its second hold either, so the turn ended with its wait open; what the
-    // builder says then starts the next turn, as after any turn that waited.
     r.until(project, "Tech's turn ends at the bound", |p| {
         let d = p.agent(tech)?.drivers.last().copied()?;
         (p.driver(d)?.state == x100_core::driver::DriverState::Warm).then_some(())
@@ -705,7 +681,6 @@ async fn a_turn_that_neither_reports_nor_waits_still_fails_its_task() {
     let task = r
         .until(project, "the task exists", |p| task_titled(p, "Idle about"))
         .await;
-    // `create_project` sets the limit to one turn without progress.
     r.until(project, "the task is reported failed", |p| {
         matches!(p.task(task).map(|t| &t.state), Some(TaskState::InReview(_, report, _)) if matches!(report.outcome, x100_core::task::Outcome::Failed(_)))
             .then_some(())
@@ -717,9 +692,6 @@ async fn a_turn_that_neither_reports_nor_waits_still_fails_its_task() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_before_the_next() {
     let r = Rig::start().await;
-    // The chief takes the builder's task at high effort, and a driver at another effort is
-    // replaced when it does. The pick starts it at that effort, so the one driver that takes the
-    // brief is the one that compacts.
     let high = ChatPick {
         model: None,
         effort: Some(Effort::High),

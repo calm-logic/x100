@@ -1,13 +1,3 @@
-//! Reading Claude Code's session file as it grows. Each model request's assistant message is
-//! written there with its tokens, so it is where a terminal driver's text, visible thinking and
-//! usage come from. Tool calls and their results of the driver itself come from hooks instead,
-//! which fire as they happen; a subagent's own calls and results come from its file, since that is
-//! where Claude Code says which call spawned it ([`super::children`]).
-//!
-//! A file's rows are written one block to a row, and several rows share the message id of the
-//! request they came from, so a row's own `uuid` and its block's place in it are what tell one
-//! block from another.
-
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -17,17 +7,12 @@ use x100_core::money::Usage;
 
 use crate::claude::rows::{Block, Said, blocks};
 
-/// A file of JSON rows read as it grows, from where it was last read. The end of a row Claude
-/// Code had not finished writing waits for the next read.
 pub(super) struct Tail {
     path: PathBuf,
-    /// The directory the file must be in, links resolved, when it is under one the agent writes.
     within: Option<PathBuf>,
     offset: u64,
     partial: Vec<u8>,
-    /// The file has been opened at least once.
     opened: bool,
-    /// The last read found bytes it had not read before.
     grew: bool,
 }
 
@@ -43,22 +28,18 @@ impl Tail {
         }
     }
 
-    /// Whether the file has ever been there to read.
     pub fn opened(&self) -> bool {
         self.opened
     }
 
-    /// Whether the last read found anything new.
     pub fn grew(&self) -> bool {
         self.grew
     }
 
-    /// Whether the end of a row is still being written.
     pub fn pending(&self) -> bool {
         !self.partial.is_empty()
     }
 
-    /// The rows written since the last read, in order. A row that is not JSON is passed over.
     pub fn rows(&mut self) -> Vec<Value> {
         self.grew = false;
         if let Some(root) = &self.within
@@ -69,8 +50,6 @@ impl Tail {
         {
             return Vec::new();
         }
-        // Claude Code names the file, and in a sandbox the agent writes the directory it is in:
-        // a link there is not followed, since it could name any file the daemon can read.
         let Ok(mut file) = std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(nix::libc::O_NOFOLLOW)
@@ -100,17 +79,12 @@ impl Tail {
     }
 }
 
-/// The driver's own session file: its text and thinking, and what each request cost.
 pub(super) struct Transcript {
     tail: Tail,
-    /// The id of the session, which a block's source is scoped to: a session resumed by a later
-    /// driver writes the same file, and its older blocks are the same blocks.
     session: String,
-    /// Each request since the last turn end, by message id, with its tokens as last written.
     requests: Vec<(String, Usage)>,
 }
 
-/// What the new rows of the file held.
 #[derive(Debug, Default)]
 pub(super) struct Rows {
     pub blocks: Vec<Block>,
@@ -122,7 +96,6 @@ impl Transcript {
         Self::of(path, None)
     }
 
-    /// The file at `path`, read only while it is under `root` with every link resolved.
     pub fn within(path: PathBuf, root: &Path) -> Self {
         let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
         Self::of(path, Some(root))
@@ -141,7 +114,6 @@ impl Transcript {
         }
     }
 
-    /// Reads the rows written since the last read.
     pub fn read(&mut self) -> Rows {
         let mut rows = Rows::default();
         let scope = format!("claude:{}", self.session);
@@ -152,8 +124,6 @@ impl Transcript {
     }
 
     fn row(&mut self, row: &Value, scope: &str, rows: &mut Rows) {
-        // A subagent's rows, which older versions wrote here, and Claude Code's own notes are not
-        // the agent's words. A subagent's file is read apart.
         if row["type"] != "assistant"
             || row["isSidechain"] == true
             || row["isMeta"] == true
@@ -169,7 +139,6 @@ impl Transcript {
                 None => self.requests.push((id.to_owned(), usage)),
             }
         }
-        // What the driver's own hooks report is theirs; only what it said is read here.
         rows.blocks.extend(
             blocks(row, scope)
                 .into_iter()
@@ -177,14 +146,10 @@ impl Transcript {
         );
     }
 
-    /// The requests made since the last call, each with the id the model's provider gave it and
-    /// its tokens, oldest first. A reader that starts at the top of a resumed session finds the
-    /// requests of every turn before, so the id is what says one was charged already.
     pub fn take_requests(&mut self) -> Vec<(String, Usage)> {
         std::mem::take(&mut self.requests)
     }
 
-    /// The id a request's charge is known by, scoped to the provider's session.
     pub fn charge_source(&self, request: &str) -> String {
         format!("claude:{}:usage:{request}", self.session)
     }
@@ -247,7 +212,6 @@ mod tests {
         .unwrap();
         let first = transcript.read();
         assert_eq!(texts(&first), ["hi"]);
-        // Two rows of one request share its message id and are two blocks.
         writeln!(
             file,
             "{}",
@@ -289,7 +253,6 @@ mod tests {
         );
         let everything = format!("{got:?}");
         assert!(!everything.contains("SEALED") && !everything.contains("SIG-NOT"));
-        // Each block has an id of its own, from its row and its place in it.
         assert_eq!(got[0].source.as_deref(), Some("claude:s:u1:0"));
         assert_eq!(got[1].source.as_deref(), Some("claude:s:u1:2"));
     }

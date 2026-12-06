@@ -1,8 +1,3 @@
-//! `record_evidence` and the rule a report keeps, as the folded state alone decides them: work that
-//! changed pages is reported with a recording made since the task opened, by the reporter or an
-//! agent under it, or with the reason there is none; a reason given below holds for the reports
-//! above it.
-
 use std::net::SocketAddr;
 
 use x100_core::event::{Envelope, ProjectEvent, Seq};
@@ -38,11 +33,6 @@ fn record(task: TaskId, target: Target) -> ToolCall {
     }
 }
 
-/// Tech's report of its story, folded on the scene as it would be once the work under the story is
-/// in, the scene itself left as it was. Fernleaf leaves Tech's accepted landing page merging, and
-/// Backend's API under the story sent back or reported: a report waits for the work it accepted
-/// (R7) and for the work delegated under it, so the landing page lands, and Backend's API is
-/// reported if it is not yet, accepted and landed.
 fn tech_reports(s: &mut Scene) -> ProjectState {
     let before = s.state.clone();
     let api = s.f.api;
@@ -139,7 +129,6 @@ fn work_that_changed_pages_is_not_reported_without_a_recording_or_a_reason() {
     assert!(why.contains("record_evidence"), "{why}");
     assert!(why.contains("no_evidence"), "{why}");
 
-    // A blank reason is no reason.
     assert!(
         s.refused(s.f.backend, &report(s.f.api, Some("  ")))
             .contains("record_evidence")
@@ -163,7 +152,6 @@ fn work_that_changed_no_pages_needs_no_recording() {
     let s = scene();
     let after = s.folds(s.f.backend, &report(s.f.api, None));
     assert_eq!(reported(&after, s.f.api), Shown::Nothing);
-    // A failed task needs none, whatever it changed.
     let mut s = scene();
     s.pages = vec!["index.html".into()];
     let failed = ToolCall::Report {
@@ -193,11 +181,9 @@ fn a_recording_in_the_reported_branch_is_the_reports_evidence() {
     let after = s.folds(s.f.backend, &report(s.f.api, None));
     assert_eq!(reported(&after, s.f.api), Shown::Recorded(vec![file]));
 
-    // Backend's task is under Tech's story, so its recording is evidence for Tech's report too.
     let after = tech_reports(&mut s);
     assert_eq!(reported(&after, s.f.site), Shown::Recorded(vec![file]));
 
-    // A recording of work elsewhere in the tree is not this report's evidence.
     let mut s = scene();
     s.pages = vec!["web/index.html".into()];
     {

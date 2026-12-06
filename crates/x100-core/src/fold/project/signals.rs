@@ -1,9 +1,3 @@
-//! The signals each event makes, and the reflections the chief was given.
-//!
-//! Signals are made here from the state as the event left it, never stored, so a log written
-//! before they existed makes them too. A reflection's own task makes none: reflection learning
-//! from its own reports would start the next one for nothing.
-
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::action::{ActionEvent, Request};
 use crate::agent::Position;
@@ -23,32 +17,25 @@ use crate::signal::{
 };
 use crate::task::{Outcome, TaskEvent, TaskFailure, TaskState, Verdict};
 
-/// The fewest earlier tasks at the same effort and position before a task's cost is weighed
-/// against theirs: fewer is too little to call anything usual.
 const PEERS: usize = 3;
 
 impl ProjectState {
-    /// Every signal, in the order of the events that made them.
     pub fn signals(&self) -> &[Signal] {
         &self.signals
     }
 
-    /// The signals made after event `after`, or all of them for `None`.
     pub fn signals_after(&self, after: Option<Seq>) -> impl Iterator<Item = &Signal> {
         self.signals.iter().filter(move |s| Some(s.seq) > after)
     }
 
-    /// Every reflection the chief was given, oldest first.
     pub fn reflections(&self) -> &[ReflectionRecord] {
         &self.reflections
     }
 
-    /// The reflection whose task this is, if it is one.
     pub fn reflection_of(&self, task: TaskId) -> Option<&ReflectionRecord> {
         self.reflections.iter().find(|r| r.reflection.task == task)
     }
 
-    /// The reflection still under way, whose report has not ended it. There is at most one.
     pub fn open_reflection(&self) -> Option<&ReflectionRecord> {
         self.reflections.last().filter(|r| {
             !self
@@ -62,7 +49,6 @@ impl ProjectState {
         self.reflections.last_mut().filter(|_| open)
     }
 
-    /// The signals made since the last reflection started, which the next one would cover.
     pub fn new_signals(&self) -> impl Iterator<Item = &Signal> {
         self.signals_after(self.reflections.last().map(|r| r.seq))
     }
@@ -94,8 +80,6 @@ impl ProjectState {
             signals,
             proposals: Vec::new(),
         });
-        // A reflection runs beside the chief's other work, so it is the chief's current task only
-        // while it holds no other: it goes to the front of the chief's open tasks.
         if let Some(open) = ceo
             .and_then(|c| self.agents.get_mut(&c))
             .map(|a| &mut a.open_tasks)
@@ -112,7 +96,6 @@ impl ProjectState {
         Ok(())
     }
 
-    /// Adds the signals `event` makes, from the state it left.
     pub(super) fn signals_of(&mut self, s: Stamp, event: &ProjectEvent, ch: &mut Ch) {
         let made = self.made(s, event);
         for signal in made {
@@ -146,7 +129,6 @@ impl ProjectState {
         }
     }
 
-    /// A signal about `agent`'s work, with the skills it had loaded and its latest work driver.
     fn about(
         &self,
         s: Stamp,
@@ -201,8 +183,6 @@ impl ProjectState {
             vec![self.about(s, kind, strength, Some(a.assignee), Some(id), words)]
         };
         match event {
-            // Resuming a failed builder task emits SendBack by its assignee, not a reviewer;
-            // the Failed signal already recorded the failure.
             TaskEvent::Reviewed(Verdict::SendBack { note, .. })
                 if s.by != Actor::Agent(a.assignee) =>
             {
@@ -242,8 +222,6 @@ impl ProjectState {
         }
     }
 
-    /// Why task `id`, just done, cost more than usual, if it did: more than twice the median of
-    /// the tasks done before it at the same stated effort by agents in the same position.
     fn over_effort(&self, id: TaskId) -> Option<String> {
         let t = self.tasks.get(&id)?;
         let effort = t.stated?;
@@ -300,12 +278,8 @@ impl ProjectState {
         ))
     }
 
-    /// The builder's message, as a correction or a steer of the builder's task, by when it came.
-    /// Only its timing is read, never its words: a message after a report may be thanks, which
-    /// is why these are weaker than a send-back.
     fn builder_said(&self, s: Stamp, m: &crate::message::Message) -> Option<Signal> {
         let ceo = self.project.as_ref()?.ceo;
-        // While the chief has a question open, what the builder says next is read as its answer.
         if m.in_reply_to.is_some() || self.open_questions().next().is_some() {
             return None;
         }
@@ -350,16 +324,6 @@ impl ProjectState {
         ))
     }
 
-    /// The builder's comment on an agent's work steers it. It lands where the work is: on a task,
-    /// that task and its owner, the agent whose work it is even if it has since retired; on a file
-    /// an agent made, the agent and the task it is evidence of, if any; on the builder's own
-    /// upload, the first task that holds it and that task's owner, as the comment is routed. An
-    /// upload no task holds is no agent's work, and a reflection's task makes no signals, so a
-    /// comment on either makes none. As with messages, only where and when the builder wrote is
-    /// read, never what, and a comment that answers another in its thread is an answer, not a
-    /// steer. It is weak on live work, as a steer is, and medium on finished work, as a correction
-    /// is. A comment is never in the chat, so the same act never also reads as a message's
-    /// correction or steer.
     fn builder_commented(&self, s: Stamp, c: &Comment) -> Option<Signal> {
         if s.by == Actor::Daemon || c.by != Party::Builder || c.in_reply_to.is_some() {
             return None;
@@ -404,8 +368,6 @@ impl ProjectState {
         ))
     }
 
-    /// A removed file takes its thread with it, and with the thread the signals its comments
-    /// made: what the builder said about a file no one can see any more steers nothing.
     pub(super) fn file_thread_removed(&mut self, thread: &[ThreadEntry], ch: &mut Ch) {
         let said: Vec<Seq> = thread
             .iter()
@@ -447,10 +409,6 @@ impl ProjectState {
         Some(signal)
     }
 
-    /// A score that rose, fell or stalled. A round improves when its best is better than the
-    /// best before it, so a round whose eval failed improves nothing; a dropped round is not
-    /// scored and is skipped. The best score stalls when two scored rounds in a row improve
-    /// nothing, and is signalled at every such round with how long it has lasted.
     fn of_score(&self, s: Stamp, round: RoundNo, scored: &Scored) -> Vec<Signal> {
         let earlier: Vec<&Scored> = self
             .rounds
@@ -512,11 +470,6 @@ impl ProjectState {
         out
     }
 
-    /// Whether a reflection was told of the plateau the score is on fewer than [`STALL_ROUNDS`]
-    /// scored rounds ago, counting the round being scored. A plateau starts after the best
-    /// score's last rise; a reflection was told of it if a stall of it was among the signals the
-    /// reflection was given. Every scored round after the first stall of a plateau stalls too, so
-    /// its stalls count its rounds.
     fn stall_told(&self) -> bool {
         let rose = self
             .signals
@@ -541,8 +494,6 @@ impl ProjectState {
         })
     }
 
-    /// The stall signal of the last scored round, if the best score has not improved over its
-    /// last two scored rounds.
     pub fn stall(&self) -> Option<&Signal> {
         let last = self
             .rounds
@@ -563,7 +514,6 @@ impl ProjectState {
     }
 }
 
-/// Where in the team an agent is, without the figures.
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Place {
     Chief,

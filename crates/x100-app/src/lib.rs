@@ -1,26 +1,3 @@
-//! The desktop interface, in GPUI, on `x100-client`.
-//!
-//! The app draws and takes input, and nothing else: everything shown is read from the client's
-//! folded state, and every action is a protocol request. Each area is a view over a slice of that
-//! state in a module of its own:
-//!
-//! - [`shell`]: the window's root and its three areas.
-//! - [`sidebar`]: the projects, and starting a new one.
-//! - [`chat`]: the start of a new project and its first message, then the chat with the CEO and
-//!   attachments.
-//! - [`tabs`]: the main panel's tab bar and dots, and where each tab's view is made.
-//! - [`team`]: the Team tab, its rows, the drivers list and an agent's view.
-//! - One module per other tab: [`specs`], [`tasks`], [`files`], [`budget`], [`log`], [`preview`],
-//!   [`infra`] and [`settings`]; [`held`] for actions waiting for the builder, and [`reflection`].
-//!   [`notice`] is what a control says beside itself.
-//! - [`term`]: the terminal an agent's live output is drawn in.
-//!
-//! [`face`] draws every agent's face and [`glass`] the primary button and toggles.
-//!
-//! [`session`] is the one connection, shared by all of them. [`other_build`] is what the window
-//! says when the daemon is another build. [`loading`] is the opening: the liquid ball that spreads
-//! into the window.
-
 pub mod budget;
 pub mod chat;
 pub mod face;
@@ -67,9 +44,7 @@ use x100_client::{Client, ClientError};
 use crate::session::Session;
 use crate::shell::Shell;
 
-/// What the app sets up once, before any window.
 pub fn init(cx: &mut App) {
-    // Inter is bundled so the app reads the same on every platform, whatever fonts it has.
     let fonts = [
         &include_bytes!("../assets/fonts/Inter-Regular.ttf")[..],
         include_bytes!("../assets/fonts/Inter-Medium.ttf"),
@@ -90,8 +65,6 @@ pub fn init(cx: &mut App) {
     }
 }
 
-/// Opens the main window with `notifier` in place of the desktop's notifications, as tests do so
-/// that nothing reaches the machine's own desktop.
 pub fn open_window_with(
     cx: &mut App,
     client: Client,
@@ -103,9 +76,6 @@ pub fn open_window_with(
     })
 }
 
-/// Opens the main window on a client that may still be connecting: the window shows at once and
-/// its projects fill in when the daemon answers. If it never does, the window says why and
-/// `failed` is set.
 pub fn open_main(
     cx: &mut App,
     client: Client,
@@ -130,9 +100,6 @@ fn open_main_with(
     })
 }
 
-/// Starts the app: the liquid ball on a window of its own, spreading to the window's size, then
-/// the main window under it as it fades. With `reduce_motion`, the main window opens at once.
-/// Neither waits for the daemon.
 pub fn start(
     cx: &mut App,
     client: Client,
@@ -143,8 +110,6 @@ pub fn start(
     let splash_window: Rc<Cell<Option<gpui::AnyWindowHandle>>> = Rc::default();
     let opening = splash_window.clone();
     let main = move |cx: &mut App, revealed: Option<loading::Revealed>| {
-        // On Windows the window is shown only once Windows' animation of it appearing is off,
-        // so it is there at once, under the opening's.
         let options = WindowOptions {
             show: !cfg!(windows),
             ..window_options(cx)
@@ -200,9 +165,6 @@ pub fn start(
 
 type Shown = Box<dyn FnOnce(&mut Window, &mut App)>;
 
-/// Calls `shown` once `window` has the focus and has drawn a frame since: the nearest sign GPUI
-/// gives that the desktop shows it. Under WSLg a window's first frame comes long before Windows
-/// puts it on the screen. After a second it gives up waiting and calls `shown` anyway.
 fn when_shown(window: &mut Window, since: std::time::Instant, shown: Shown) {
     let active = window.is_window_active();
     window.on_next_frame(move |window, cx| {

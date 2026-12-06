@@ -1,8 +1,3 @@
-//! The Tasks tab as a living roadmap: the task tree, opened on what is in progress and planned,
-//! with finished work folded away until `f` shows it in place; a branch collapses and opens with
-//! Space, ← and →; Enter opens a task's thread. The rows are `x100_client::roadmap`'s, so the
-//! desktop app shows the same ones.
-
 use x100_client::roadmap::{Folding, Roadmap, Row, Status, Thread, What, Who};
 use x100_core::comment::Target as On;
 use x100_core::task::Phase;
@@ -10,7 +5,6 @@ use x100_core::task::Phase;
 use super::Ctx;
 use crate::page::{ACCENT, BAD, BOLD, DIM, GOOD, Page, Target, WARN, cell, clip, span, spans};
 
-/// Columns for the status, the longest being "Failed, in review".
 const STATUS_W: usize = 18;
 
 fn style(status: Status) -> ratatui::style::Style {
@@ -66,8 +60,6 @@ fn words(map: &Roadmap) -> String {
     }
 }
 
-/// A task's two lines: its place in the tree, title and status; then its number, level, what is
-/// under it and what waits for the builder.
 fn row(page: &mut Page, width: usize, r: &Row) {
     let indent = "  ".repeat(r.depth);
     let marker = match (r.below, r.collapsed) {
@@ -77,7 +69,6 @@ fn row(page: &mut Page, width: usize, r: &Row) {
     };
     let live = if r.live { "● " } else { "  " };
     let lead = indent.chars().count() + 4;
-    // A column between the title and the status.
     let title_w = width.saturating_sub(lead + STATUS_W + 1).max(8);
     let finished = r.branch == Phase::Done;
     page.row(
@@ -127,7 +118,6 @@ fn row(page: &mut Page, width: usize, r: &Row) {
     page.line(spans(line));
 }
 
-/// A task's thread, oldest first: the ask, then comments, recordings and reports.
 pub fn thread(c: &Ctx, on: On, runs: &[x100_core::thread::ThreadInfo]) -> Page {
     let mut page = Page::new();
     let Some(t) = Thread::read(c.p, on) else {
@@ -147,7 +137,6 @@ pub fn thread(c: &Ctx, on: On, runs: &[x100_core::thread::ThreadInfo]) -> Page {
         page.styled(format!("{merge} · r reviews the change"), WARN);
     }
     page.paragraph(&t.reaches_words(), "", c.width);
-    // The runs that acted for the task, in the order they started: Enter opens one's thread.
     let own: Vec<_> = runs
         .iter()
         .filter(|i| !i.key.is_child() && x100_client::thread_view::is_work(c.p, &i.key))
@@ -188,13 +177,11 @@ pub fn thread(c: &Ctx, on: On, runs: &[x100_core::thread::ThreadInfo]) -> Page {
             What::Remade { words } => ("made the approved merge again", words),
             What::Size { words } => ("sized the task", words),
         };
-        // The builder's comments are set in, as the chat sets in their messages.
         let indent = match e.who {
             Who::Builder => "      ",
             Who::Agent { .. } | Who::Daemon => "  ",
         };
         let author = format!("{} {did} · {}", e.who.name(), e.at);
-        // Who said it, what it answers or is on, then what was said.
         super::thread::message_block(
             &mut page,
             &author,
@@ -266,8 +253,6 @@ mod tests {
 
     use super::*;
 
-    /// Two tasks opened in the same millisecond, the second with the smaller id, are listed as
-    /// the log opened them.
     #[test]
     fn tasks_opened_in_the_same_millisecond_are_listed_as_the_log_opened_them() {
         let log = fernleaf().log;

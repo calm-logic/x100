@@ -1,6 +1,3 @@
-//! The scenario's opening: the builder's first message, the project set up, the team formed, workers started, a question answered, and
-//! the PRD accepted.
-
 use super::{MINUTE, deploy_skill, range};
 use crate::agent::{Agent, Position};
 use crate::driver::{DriverEvent, StartReason};
@@ -20,7 +17,6 @@ use crate::team::LeadSpec;
 use crate::testing::{CLAUDE, CODEX, LogBuilder, gpt, opus, sonnet};
 use crate::tool::{JobRequest, Recipient, ToolCall};
 
-/// What the rest of the scenario needs from its opening.
 pub(super) struct Opening {
     pub(super) ceo: AgentId,
     pub(super) tech: AgentId,
@@ -79,7 +75,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         },
     );
 
-    // The builder sends a brief and a sketch.
     let brief_text = "A landing page for Fernleaf, a plant shop, with a waitlist. Sketch attached.";
     let brief_message = b.id(MessageId::new);
     let sketch = b.id(FileId::new);
@@ -134,7 +129,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                 raised_by: Party::Builder,
                 attachments: vec![sketch],
                 parent: None,
-                // The first task names the BRD whole: the chief starts it by writing it.
                 serves: Some(SpecPart {
                     spec: SpecKind::Brd,
                     section: None,
@@ -156,7 +150,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         },
     );
     b.deliver(ceo, InboxItem::Task { task: brief });
-    // The CEO's first turn: BRD, team, two delegations, and a question for the builder.
     let dc = b.start_driver(
         ceo,
         opus(),
@@ -233,7 +226,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     });
     let [tech, product, marketing] = [leads[0], leads[1], leads[2]];
 
-    // Tech starts two workers.
     let dt = b.start_driver(
         tech,
         gpt(),
@@ -266,7 +258,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         b.wait(dt, site, "API and landing page delegated.", 10);
     });
 
-    // Product starts Research and asks Tech directly.
     let dp = b.start_driver(
         product,
         sonnet(),
@@ -309,7 +300,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         b.wait(dp, prd, "PRD drafted; waiting on research.", 50);
     });
 
-    // The builder answers. The CEO approves the BRD, starts Marketing and schedules smoke tests.
     b.advance(20 * MINUTE);
     let answer = b.builder_says("Forest greens.", Some(question));
     let mut smoke_job = JobId::from_u128(0);
@@ -342,7 +332,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         b.wait(dc, brief, "BRD approved; smoke tests daily.", 30);
     });
 
-    // Research waits on a job of its own, across its driver's warm period.
     let dr = b.start_driver(
         research,
         sonnet(),
@@ -373,7 +362,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     b.went_idle(research);
     b.warm_period_ends(dr2, 5 * MINUTE);
 
-    // Product finishes; the CEO accepts, and its driver is compacted after the accepted task.
     b.turn(dp, 70_000, |b| {
         let merge = b.accept(dp, competitors);
         b.merge(merge, competitors, None);

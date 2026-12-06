@@ -1,12 +1,3 @@
-//! The real `claude` and `codex` programs run by a real daemon as terminal drivers, each in its
-//! agent's sandbox, with the model played by the fake provider on localhost. No request leaves the
-//! machine and no real login is touched: each program's login is a dummy written here into a
-//! throwaway directory the daemon is pointed at, the daemon's home and data directory are
-//! throwaway too, its environment is built from nothing, its vault's key is a file, and the base
-//! URLs name a made-up host that the daemon's proxy, the drivers' only way out, sends to the fake
-//! provider while it refuses every other host. A test fails when its program is not installed,
-//! unless the run names the program in `X100_SKIP`.
-
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -27,7 +18,6 @@ use x100_proto::{CreateProject, ReadTerminal};
 
 use super::{DaemonProc, STARTUP, WAIT};
 
-/// A turn of a real program takes seconds; this only bounds a hang.
 pub const PATIENCE: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,9 +34,6 @@ impl Program {
         }
     }
 
-    /// The model the scripted replies are written for, which the builder picks for the chief: a
-    /// project may run every model a harness reports, and on gpt-6-luna Codex reaches MCP tools
-    /// through its one JavaScript `exec` tool, as the replies do.
     pub fn model(self) -> &'static str {
         match self {
             Program::Claude => "claude-haiku-5-5",
@@ -55,7 +42,6 @@ impl Program {
     }
 }
 
-/// The provider's made-up host, which the daemon's proxy sends to the fake provider.
 pub const PROVIDER_HOST: &str = "provider.x100.test";
 
 pub struct Real {
@@ -68,7 +54,6 @@ pub struct Real {
     env: Vec<(String, String)>,
 }
 
-/// Dummy logins as each program writes them, good for hours.
 fn write_logins(claude: &std::path::Path, codex: &std::path::Path, antigravity: &std::path::Path) {
     std::fs::create_dir_all(claude).unwrap();
     std::fs::create_dir_all(codex).unwrap();
@@ -107,12 +92,9 @@ impl Real {
             Program::Codex => "codex",
         };
         super::available::installed(name)?;
-        // These are about drivers contained in a sandbox and what reaches out through the proxy.
         if super::available::skip_without_sandbox() {
             return None;
         }
-        // Not under /tmp: Codex refuses to set up its sandbox's helpers in a home there, as it
-        // would in the builder's data directory.
         let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
         let data = dir.path().join("data");
         let home = dir.path().join("home");
@@ -155,18 +137,15 @@ impl Real {
         })
     }
 
-    /// Another client of the same daemon.
     pub async fn another_client(&self) -> Client {
         connect(&self.data).await
     }
 
-    /// A daemon started again on the same data directory and environment.
     pub async fn restart(&mut self) {
         self.daemon = DaemonProc::spawn_in(args(&self.data), &self.env);
         self.client = connect(&self.data).await;
     }
 
-    /// Stops the daemon and starts it again with one variable of its environment changed.
     pub async fn restart_with(&mut self, key: &str, value: String) {
         self.daemon.terminate();
         for (k, v) in &mut self.env {
@@ -184,10 +163,6 @@ impl Real {
             .expect("the terminal harness is registered")
     }
 
-    /// A new project that allows nothing yet, so no driver starts before the replies are queued
-    /// and [`Real::allow`] is called; the builder's first message comes after, since the model it
-    /// picks must be offered by an allowed harness. A turn that neither reports nor waits gives
-    /// its task up at once, so a reply that only talks is the turn's last.
     pub async fn project(&self) -> ProjectId {
         self.client
             .request(x100_proto::SetDaemonSetting {
@@ -225,8 +200,6 @@ impl Real {
         project
     }
 
-    /// The builder's message to the chief, on [`Program::model`] picked in the chat, which holds
-    /// for the chief's later turns too.
     pub async fn say(&self, project: ProjectId, body: &str) {
         self.client
             .send_chat_with(
@@ -274,7 +247,6 @@ impl Real {
             })
     }
 
-    /// Where the daemon makes code directories.
     pub fn projects_root(&self) -> PathBuf {
         self.dir.path().join("projects")
     }
@@ -286,8 +258,6 @@ impl Real {
             .expect("the project is set up with a CEO")
     }
 
-    /// Every request a driver sent out went through the proxy, and every one to a host but the
-    /// provider's was refused there: the log records each as an egress action.
     pub fn assert_nothing_else_left_the_machine(&self, project: ProjectId) {
         let s = self.client.project(project).unwrap();
         let egress: Vec<(String, bool)> = s
@@ -314,7 +284,6 @@ impl Real {
     }
 }
 
-/// The data directory and, beside it, the projects root, both inside the test's directory.
 fn args(data: &std::path::Path) -> Vec<std::ffi::OsString> {
     let root = data
         .parent()
@@ -334,7 +303,6 @@ async fn connect(data: &std::path::Path) -> Client {
     Client::connect(options).await.expect("the daemon answers")
 }
 
-/// Every chunk of a driver's terminal so far, as `terminal.read` pages it from the start.
 pub async fn read_all(
     client: &Client,
     project: ProjectId,
@@ -359,7 +327,6 @@ pub async fn read_all(
     }
 }
 
-/// A terminal subscription read into a list as it delivers, each chunk with when it arrived.
 pub struct Watch {
     seen: Arc<Mutex<Vec<(TermPos, Chunk, Timestamp)>>>,
     count: watch::Receiver<usize>,
@@ -381,7 +348,6 @@ impl Watch {
         Watch { seen, count, task }
     }
 
-    /// Waits until at least `n` chunks have arrived.
     pub async fn until(&mut self, n: usize) {
         let reached = tokio::time::timeout(PATIENCE, self.count.wait_for(|c| *c >= n)).await;
         assert!(

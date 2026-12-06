@@ -1,8 +1,3 @@
-//! Through the daemon as a child process, on the fake harness, in real sandboxes: a worker that runs
-//! one task at a time works on each in a sandbox over that task's worktree alone. Coder does
-//! Feature A, then Feature B; B's sandbox, looking beside its worktree for A's, finds nothing of it,
-//! while A's worktree is still there on the machine.
-
 mod common;
 
 use std::path::PathBuf;
@@ -114,7 +109,6 @@ async fn a_sandbox_for_one_task_shows_nothing_of_the_workers_other_tasks_worktre
         !peeked.contains(&a_name),
         "B's sandbox lists A's worktree: {peeked}"
     );
-    // Each driver ran in a sandbox of its own task.
     let tasks: Vec<Option<TaskId>> = s
         .agent(coder)
         .unwrap()

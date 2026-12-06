@@ -12,7 +12,6 @@ fn bytes_come_back_under_their_hash_and_the_same_bytes_are_one_file() {
     assert_ne!(a, c);
     assert_eq!(files.read(&a).unwrap(), b"hello");
     assert!(files.contains(&c).unwrap());
-    // The hash is of the content, so it is the same on every machine.
     assert_eq!(
         a.0,
         "sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"

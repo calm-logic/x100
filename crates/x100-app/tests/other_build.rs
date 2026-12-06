@@ -1,7 +1,3 @@
-//! The app against a daemon of another build, the one the owner ran on 2026-11-14, whose answer to
-//! a hello is played here: the window opens at once, and where it would show the projects it says
-//! which builds differ and what to do, and shows nothing read from that daemon.
-
 #[path = "../../x100-proto/tests/common/old_daemon.rs"]
 mod old_daemon;
 
@@ -38,7 +34,6 @@ fn a_daemon_of_another_build_is_named_where_the_projects_would_be() {
             .read(|cx| window.read(cx).unwrap().says(cx))
             .expect("the window says something where the projects would be")
             .to_string();
-        // Connecting says what it waits for after a while; the answer is something else.
         if !says.starts_with("Connecting to the daemon…") {
             break says;
         }

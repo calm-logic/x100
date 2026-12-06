@@ -1,6 +1,3 @@
-//! Bodies stream through the proxy in both directions without being held whole, and swapping
-//! and redaction still work where a reference or a value is split between writes.
-
 mod common;
 
 use std::sync::{Arc, Mutex};
@@ -38,8 +35,6 @@ async fn a_streamed_response_of_several_megabytes_arrives_as_it_is_sent_with_a_s
                 tx.send(Bytes::from_static(b"data: first event\n\n"))
                     .await
                     .unwrap();
-                // Nothing more until the client has seen the first event: a proxy that buffered
-                // the body whole would never deliver it.
                 gate.notified().await;
                 let (head, tail) = VALUE.split_at(11);
                 tx.send(Bytes::from(format!("data: {{\"leak\":\"{head}")))
@@ -150,7 +145,6 @@ async fn a_streamed_upload_with_a_reference_split_across_writes_is_swapped_as_it
         async move { https_via(&route, &route_authority, ALLOWED, port, request).await }
     });
     tx.send(Bytes::from(start.clone())).await.unwrap();
-    // The server sees the start of the body before the client has written the rest.
     tokio::time::timeout(Duration::from_secs(10), got_first)
         .await
         .expect("the first bytes reached the server while the upload was still open")

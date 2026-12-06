@@ -1,7 +1,3 @@
-//! The daemon's tools over MCP, as a harness's client reaches them: each driver at its own address
-//! with its own token, offered the tools it may call, and fenced off once it no longer acts for
-//! its agent.
-
 mod common;
 
 use common::mcp::{Answer, Client, PROTOCOL};
@@ -61,7 +57,6 @@ fn endpoint(w: &World, driver: DriverId) -> ToolEndpoint {
     w.endpoints.lock().unwrap()[&driver].clone()
 }
 
-/// Tools offered to the chief alone.
 const CEO_ONLY: [&str; 15] = [
     "read_log",
     "propose_change",
@@ -85,7 +80,6 @@ fn parsed(answer: &Answer) -> Value {
     serde_json::from_str(&answer.text).expect("the reply is JSON")
 }
 
-/// The driver each of the agent's tool calls was recorded as coming from, in order, with the tool.
 fn calls_by(s: &ProjectState, agent: AgentId) -> Vec<(DriverId, String)> {
     s.actions()
         .filter(|a| a.action.agent == agent)
@@ -246,7 +240,6 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
     assert!(ceo_calls.contains(&(ceo_driver, "write_spec".into())));
     assert!(calls_by(&s, tech).contains(&(tech_driver, "update_task".into())));
 
-    // What a harness gets wrong is answered as an error the model can read, and changes nothing.
     let seq = s.seq();
     let unknown = ceo.call("launch", json!({})).await;
     assert!(unknown.is_error && unknown.text.contains("no tool `launch`"));
@@ -286,7 +279,6 @@ async fn a_replaced_driver_is_fenced_off_and_its_successor_acts() {
         stale.tools().await.is_err(),
         "a fenced driver is offered nothing"
     );
-    // The fake harness's path is the same way in, and is fenced the same way.
     let call = ToolCall::WriteSpec {
         spec: SpecKind::Brd,
         status: SpecStatus::Draft,
@@ -343,7 +335,6 @@ async fn a_replaced_driver_is_fenced_off_and_its_successor_acts() {
     w.finish().await;
 }
 
-/// One of the project's files put in its store, as an upload does.
 fn stored(
     w: &World,
     id: u128,
@@ -370,9 +361,6 @@ fn stored(
     file
 }
 
-/// `read_file` over MCP: a text file comes back as its text, a PNG as an MCP image block after a
-/// line naming it, and an id that is no file of the project is refused, saying so (Tech,
-/// cmt_01M8M13C46TJRP3QJFE7VKKSZT).
 #[tokio::test(flavor = "multi_thread")]
 async fn read_file_gives_a_text_file_as_text_and_an_image_as_an_image() {
     let (w, _) = world("Get started.").await;

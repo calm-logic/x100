@@ -1,17 +1,3 @@
-//! One real call to each decision model, on the builder's own key. Ignored: each costs money and
-//! leaves the machine. Run one with
-//!
-//! ```text
-//! X100_REAL_DECISIONS=1 X100_REAL_DECISIONS_DIR=<dir> \
-//!   cargo test -p x100d --test decision_real -- --ignored gemini
-//! ```
-//!
-//! `<dir>` holds `gemini`, `openai` and `jev`: each a data directory made for this, in which the
-//! builder connected that provider's key in Settings, with the daemon started with
-//! `X100_NO_KEYCHAIN=1` as these tests start it. The test never sees the key: the daemon's vault
-//! holds it and its proxy puts it in the request. On the fake harness, the CEO reads a page from a
-//! host no rule knows, so the gate asks the connected model.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -45,8 +31,6 @@ repeat = true
 steps = [{ text = "noted" }]
 "##;
 
-/// The data directory the builder prepared for `name`. Without the opt-in the test fails before
-/// any call rather than passing having done nothing.
 fn prepared(name: &str) -> PathBuf {
     common::available::opted_in("X100_REAL_DECISIONS", "makes a real call to a paid model");
     let dir = std::env::var_os("X100_REAL_DECISIONS_DIR")

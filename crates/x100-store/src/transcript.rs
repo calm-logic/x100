@@ -1,16 +1,3 @@
-//! Agents' transcripts: every turn of every driver an agent has had, in x100's own format, so no
-//! provider's own transcript is relied on.
-//!
-//! A transcript is too large and too chatty for the event log, so it has its own table and its own
-//! connection. Entries are numbered from 1 per agent, which is the position a reader resumes from.
-//!
-//! An agent may serve several tasks at once, so a thread is not a stretch of positions: it is the
-//! entries of one driver whose `parent` is the same, which the indexes on the entry's own fields
-//! find. They are indexes on expressions over the stored text, so an entry written before threads
-//! existed is found by them too and nothing is migrated. An entry that names a `source` is stored
-//! once: the check and the insert are one step under the lock, and a follower hears only of what
-//! was stored.
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -40,56 +27,42 @@ CREATE UNIQUE INDEX IF NOT EXISTS transcript_source
 CREATE INDEX IF NOT EXISTS transcript_kind
     ON transcript (agent, json_extract(entry, '$.item.type'), pos);";
 
-/// The stored text's fields the indexes are on. A query must spell them as the index does.
 const DRIVER: &str = "json_extract(entry, '$.driver')";
 const PARENT: &str = "json_extract(entry, '$.parent')";
 const KIND: &str = "json_extract(entry, '$.item.type')";
 const SOURCE: &str = "json_extract(entry, '$.source')";
 
-/// What a thread holds, without reading it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadSummary {
     pub driver: DriverId,
-    /// `None` for the driver's own thread.
     pub call: Option<String>,
     pub entries: u64,
     pub first: Pos,
     pub last: Pos,
     pub started: Timestamp,
     pub latest: Timestamp,
-    /// The task its latest entry names, else its first.
     pub task: Option<TaskId>,
-    /// None of its entries names a task or a turn: written before threads were kept.
     pub historical: bool,
 }
 
-/// What a transcript follower receives.
 pub type FollowEntries = UnboundedReceiver<(Pos, Entry)>;
 
-/// All agents' transcripts in one project. Cloning shares it. Methods block on SQLite.
 #[derive(Clone)]
 pub struct Transcripts {
     inner: Arc<Mutex<Inner>>,
-    /// Asked for the log's last event as each entry is stored, so the entry says what it came
-    /// after. Asked before this store's lock is taken: a reader of the log may hold its lock and
-    /// ask for this one, and neither may wait for the other.
     anchor: Arc<std::sync::OnceLock<Anchor>>,
 }
 
-/// Where the project's log is now: its last event's number.
 pub type Anchor = Box<dyn Fn() -> Option<Seq> + Send + Sync>;
 
 struct Inner {
     conn: Connection,
     next: HashMap<AgentId, u64>,
     followers: HashMap<AgentId, Vec<UnboundedSender<(Pos, Entry)>>>,
-    /// Told that an agent's transcript grew, without what it gained: a thread's reader reads
-    /// from its own cursor, and only needs to know when to.
     watchers: HashMap<AgentId, Vec<UnboundedSender<()>>>,
 }
 
 impl Transcripts {
-    /// Opens the transcript table in the database at `path`, which the event log also uses.
     pub fn open(path: &Path) -> Result<Self> {
         let conn = db::connect(path, Durability::Normal)?;
         db::migrate(&conn, SCHEMA)?;
@@ -104,8 +77,6 @@ impl Transcripts {
         })
     }
 
-    /// Has each entry stored from now on say which event of the project's log it came after,
-    /// unless it says already.
     pub(crate) fn anchored_to(&self, anchor: Anchor) {
         let _ = self.anchor.set(anchor);
     }
@@ -114,19 +85,12 @@ impl Transcripts {
         self.inner.lock().expect("transcript lock poisoned")
     }
 
-    /// Appends one entry to an agent's transcript and returns its position. An entry whose
-    /// `source` is stored already is not an entry to append: use [`Transcripts::admit`] for those.
     pub fn append(&self, agent: AgentId, entry: Entry) -> Result<Pos> {
         let source = entry.source.clone().unwrap_or_default();
         self.admit(agent, entry)?
             .ok_or(Error::AlreadyStored(source))
     }
 
-    /// Appends one entry unless its `source` is stored already for the agent, and returns its
-    /// position, or `None` when it was not stored again. A source that arrives twice, after a
-    /// session file is read again or a provider session is resumed, is one entry; two entries of
-    /// equal text with different sources are two. Followers are told of an entry only once it is
-    /// stored.
     pub fn admit(&self, agent: AgentId, mut entry: Entry) -> Result<Option<Pos>> {
         if entry.after.is_none() {
             entry.after = self.anchor.get().and_then(|anchor| anchor());
@@ -134,9 +98,6 @@ impl Transcripts {
         let mut g = self.lock();
         let pos = g.next_pos(agent)?;
         let text = serde_json::to_string(&entry).expect("an entry serialises");
-        // The write lock is taken before the check, not after it: a transaction that reads first
-        // and then writes is refused at once, with no wait, when the project's log wrote between
-        // the two, since both are in one database.
         let tx = g
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -169,17 +130,12 @@ impl Transcripts {
         Ok(Some(pos))
     }
 
-    /// A receiver that gets a message each time an entry is stored for the agent from now on. A
-    /// reader that registers before it reads misses nothing: what is stored after is announced,
-    /// and what was stored before is read.
     pub fn watch(&self, agent: AgentId) -> UnboundedReceiver<()> {
         let (tx, rx) = unbounded_channel();
         self.lock().watchers.entry(agent).or_default().push(tx);
         rx
     }
 
-    /// Up to `limit` entries of one thread after `after`, in order: the driver's own thread for
-    /// `call` of `None`, a subagent's for its spawning call.
     pub fn read_thread(
         &self,
         agent: AgentId,
@@ -195,7 +151,6 @@ impl Transcripts {
             parent = if call.is_some() {
                 format!("{PARENT} = ?3")
             } else {
-                // `?3` is bound to nothing here, and is named only so the same parameters bind.
                 format!("{PARENT} IS NULL AND ?3 IS NULL")
             }
         );
@@ -213,7 +168,6 @@ impl Transcripts {
         decode(rows)
     }
 
-    /// The entries of one kind of a driver's own thread, such as `subagent`, in order.
     pub fn read_kind(
         &self,
         agent: AgentId,
@@ -232,7 +186,6 @@ impl Transcripts {
         decode(rows)
     }
 
-    /// Every thread of an agent: each driver's own, and each subagent's under it.
     pub fn threads(&self, agent: AgentId) -> Result<Vec<ThreadSummary>> {
         let g = self.lock();
         let sql = format!(
@@ -276,13 +229,11 @@ impl Transcripts {
         Ok(out)
     }
 
-    /// The last position of an agent's transcript, or `None` if it has no entries.
     pub fn last(&self, agent: AgentId) -> Result<Option<Pos>> {
         let n = self.lock().next_pos(agent)?;
         Ok((n > 1).then_some(Pos(n - 1)))
     }
 
-    /// Up to `limit` entries after `after` (from the start for `None`), in order.
     pub fn read(
         &self,
         agent: AgentId,
@@ -292,8 +243,6 @@ impl Transcripts {
         read(&self.lock().conn, agent, after, limit)
     }
 
-    /// A receiver of every entry after `after`: the stored ones first, then new ones as they are
-    /// appended. Registered under the same lock as appends, so none is missed or repeated.
     pub fn follow(&self, agent: AgentId, after: Option<Pos>) -> Result<FollowEntries> {
         let mut g = self.lock();
         let (tx, rx) = unbounded_channel();

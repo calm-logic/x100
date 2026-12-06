@@ -1,16 +1,3 @@
-//! Fernleaf: a project from brief to a team at work, as the daemon would log it.
-//!
-//! The builder's first message to a new project carries a brief and a sketch. The chief writes the BRD,
-//! forms a team of three leads, asks the builder a question and gets an answer. Tech starts Backend and Frontend, and
-//! Backend starts Migrations; Product starts Research and asks Tech a question directly. Backend's
-//! driver fails and another provider's takes over, then a send-back raising the effort hands its
-//! work off on purpose. A production deploy is held and approved, an email out is held and denied.
-//! Marketing reaches its budget. A daily job delegates smoke tests once and is cancelled, and
-//! Research waits on a job of its own. Files come and go and specs are revised.
-//!
-//! It ends with a task in each status, the CEO waiting on a second question, Backend at work on a
-//! task sent back to it, and a dev server running in Frontend's sandbox.
-
 mod opening;
 
 use std::time::Duration;
@@ -43,7 +30,6 @@ use crate::task::{Opening as TaskOpening, Task};
 use crate::time::Timestamp;
 use crate::tool::{Recipient, ToolCall};
 
-/// The scenario's log and the ids a test needs to look things up.
 pub struct Fernleaf {
     pub log: Vec<Envelope<ProjectEvent>>,
     pub ceo: AgentId,
@@ -54,7 +40,6 @@ pub struct Fernleaf {
     pub frontend: AgentId,
     pub migrations: AgentId,
     pub research: AgentId,
-    /// The brief, delegated by the builder to the CEO.
     pub brief: TaskId,
     pub site: TaskId,
     pub prd: TaskId,
@@ -93,7 +78,6 @@ pub fn deploy_skill() -> SkillName {
     SkillName("deploy".into())
 }
 
-/// Builds the scenario. Every event in it folds, or this panics at the one that does not.
 pub fn fernleaf() -> Fernleaf {
     let mut b = LogBuilder::new(START);
     let Opening {
@@ -122,7 +106,6 @@ pub fn fernleaf() -> Fernleaf {
         dt,
     } = opening(&mut b);
 
-    // Backend starts Migrations, whose first merge conflicts.
     let db = b.start_driver(
         backend,
         gpt(),
@@ -168,7 +151,6 @@ pub fn fernleaf() -> Fernleaf {
     });
     b.driver_event(dg, DriverEvent::Retired(RetireReason::CannotCompact));
 
-    // Frontend reports while Backend's driver fails mid-turn and another provider's takes over.
     let df = b.start_driver(
         frontend,
         opus(),
@@ -180,7 +162,6 @@ pub fn fernleaf() -> Fernleaf {
         b.load_skill(df, deploy_skill(), 2);
         screenshot = b.add_file(df, "hero-overlap.png", 120_004);
         bug = b.id(TaskId::new);
-        // A bug is raised under the story it belongs to, not as a step of Frontend's own task.
         let site = b.state().task(landing).and_then(|t| t.task.parent);
         let call = ToolCall::RaiseTask {
             title: "Hero image overlaps the nav on mobile".into(),
@@ -266,7 +247,6 @@ pub fn fernleaf() -> Fernleaf {
     });
     b.went_idle(backend);
 
-    // Tech accepts the landing page, leaving its merge running, and asks to deploy.
     let mut deploy = ActionId::from_u128(0);
     b.turn(dt, 40_000, |b| {
         b.accept(dt, landing);
@@ -286,7 +266,6 @@ pub fn fernleaf() -> Fernleaf {
     });
     b.decide(deploy, Decision::Approved);
 
-    // The smoke-test job fires once, delegating to Tech, and the builder cancels it.
     b.advance(60 * MINUTE);
     let smoke = b.fire(smoke_job).expect("delegates");
     b.push(
@@ -297,7 +276,6 @@ pub fn fernleaf() -> Fernleaf {
         },
     );
 
-    // Tech deploys, sends the API back for more effort and does the smoke tests itself.
     b.turn(dt, 80_000, |b| {
         b.action_event(Actor::Daemon, deploy, ActionEvent::CarriedOut);
         let used = CredentialUse {
@@ -320,7 +298,6 @@ pub fn fernleaf() -> Fernleaf {
         b.wait(dt, site, "Deployed; API back with Backend.", 75);
     });
 
-    // Backend's driver no longer fits the raised effort, so its work is handed off on purpose.
     let reason = PlannedReason::EffortChanged;
     b.driver_event(db2, DriverEvent::HandoffStarted(reason));
     b.driver_event(db2, DriverEvent::TurnEnded);
@@ -334,7 +311,6 @@ pub fn fernleaf() -> Fernleaf {
         b.update(db3, api, "Rate limiting on two of three routes.", 80)
     });
 
-    // Marketing's email out is held and denied, and it reaches its budget.
     let dm = b.start_driver(
         marketing,
         sonnet(),
@@ -391,7 +367,6 @@ pub fn fernleaf() -> Fernleaf {
     b.deliver(ceo, InboxItem::BudgetReached { lead: marketing });
     b.went_idle(marketing);
 
-    // The CEO accepts the smoke tests, asks about Marketing's budget, and waits on the answer.
     let mut budget_question = question;
     b.turn(dc, 60_000, |b| {
         let merge = b.accept(dc, smoke);
@@ -405,7 +380,6 @@ pub fn fernleaf() -> Fernleaf {
         b.wait(dc, brief, "Copy in review; Marketing at its budget.", 60);
     });
 
-    // The builder tidies up: a file removed, Tech's budget raised, and asked about more.
     b.push(
         Actor::Builder,
         ProjectEvent::FileRemoved {

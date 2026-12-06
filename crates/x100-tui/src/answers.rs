@@ -1,5 +1,3 @@
-//! The keys and answers of the Settings tab, and the prompts' answers every tab shares.
-
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use x100_core::action::AskMeAbout;
 use x100_core::project::SettingChange;
@@ -169,7 +167,6 @@ impl App {
         });
     }
 
-    /// Acts on what a prompt was for.
     pub(crate) fn answered(&mut self, then: Then, text: String) {
         use x100_client::words::parse_money;
         let text = text.trim().to_owned();
@@ -236,7 +233,6 @@ impl App {
                     commands: list(&commands),
                     projects: x100_core::credential::Projects::Only([project].into()),
                 };
-                // The value leaves here; the only copy kept is the one in this task.
                 self.spawn(async move {
                     client
                         .add_credential(

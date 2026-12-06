@@ -1,10 +1,3 @@
-//! Terminal drivers through the real daemon, with the client library as the only way in: a new
-//! project's CEO, on the real `claude` or `codex` program in a pseudo-terminal on a (dummy) local
-//! login, answers "hi", sets the project up from the brief that follows, and on a new driver in
-//! the project's worktree writes the BRD and reports through the daemon's tools. That driver's
-//! terminal is followed live by one client and, from part way through, by a second. See
-//! `common/real.rs` for how no request leaves the machine.
-
 mod common;
 
 use std::collections::BTreeMap;
@@ -45,11 +38,8 @@ fn tool_reply(program: Program, name: &str, input: serde_json::Value) -> Reply {
     }
 }
 
-/// What the CEO's model answers "hi" with: the greeting sent with `message`, since the text of a
-/// turn does not reach the builder, then a closing line of text that does not either.
 const HELLO: &str = "Hello! What would you like to build?";
 
-/// Follows the work driver's terminal live and from a late subscriber, then resizes it.
 async fn run_brief(
     r: &Real,
     greet: Vec<Reply>,
@@ -92,7 +82,6 @@ async fn run_brief(
                 .flatten()
         })
         .await;
-    // Leave an ended terminal whose resize can be checked alongside its replacement.
     r.client
         .request(x100_proto::StopDriver {
             project,
@@ -115,7 +104,6 @@ async fn run_brief(
             }
         })
         .await;
-    // Followed from its start, before anything else, so its first turn arrives live.
     let first = Watch::new(
         r.client
             .follow_terminal(project, driver, None)
@@ -153,7 +141,6 @@ async fn run_brief(
     assert_eq!(report.outcome, Outcome::Completed);
     assert_eq!(report.summary, "The BRD is written.");
 
-    // A second client, late: it gets the terminal from its first chunk, then the second turn live.
     let backlog = read_all(&r.client, project, driver).await.len();
     let late_client = r.another_client().await;
     let mut late = Watch::new(
@@ -176,9 +163,7 @@ async fn run_brief(
         "one driver in the worktree did all the work"
     );
 
-    // A program may finish drawing a turn just after the turn ends.
     late.until(backlog + 1).await;
-    // The whole terminal as `terminal.read` gives it, from the first chunk, which is its size.
     let read = read_all(&r.client, project, driver).await;
     assert!(matches!(read[0].1.what, ChunkKind::Resize { .. }));
     let mut first = first;
@@ -208,7 +193,6 @@ async fn run_brief(
     );
     assert!(!recorded.trim().is_empty(), "the screen shows something");
 
-    // Delivered while a turn ran, not at its end.
     let log = r
         .client
         .read_events_after(project, None, 10_000)
@@ -239,9 +223,6 @@ async fn run_brief(
     }
 }
 
-/// A viewer's pane, 90 by 30 cells, set on the live driver: the size is recorded among its chunks
-/// and the program redraws itself after it. The same size again records nothing; a size out of
-/// range and an ended driver are refused.
 async fn resize_from_a_viewer(r: &Real, project: ProjectId, driver: DriverId, ended: DriverId) {
     let resizes = |chunks: &[(TermPos, Chunk)]| -> Vec<(u16, u16)> {
         chunks
@@ -316,7 +297,6 @@ async fn resize_from_a_viewer(r: &Real, project: ProjectId, driver: DriverId, en
     assert_eq!(gone.map_err(refused), Err(ErrorCode::WrongState));
 }
 
-/// The driver's processes, as the daemon wrote them down.
 fn pids_of(r: &Real, driver: DriverId) -> Vec<u32> {
     let text = std::fs::read_to_string(r.data.join("drivers.json")).unwrap();
     let map: BTreeMap<String, Vec<serde_json::Value>> = serde_json::from_str(&text).unwrap();
@@ -333,7 +313,6 @@ fn pids_of(r: &Real, driver: DriverId) -> Vec<u32> {
 async fn stop_and_check_nothing_is_left(mut r: Real, project: ProjectId, pids: &[u32]) {
     r.daemon.terminate();
     gone(pids).await;
-    // A sandbox's processes end with it, the last of them a moment after its anchor.
     for pid in pids {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !group_members(*pid).is_empty() {
@@ -366,8 +345,6 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
         ];
         run_brief(&r, greet, Program::Claude, move |task| {
             vec![
-                // A command runs without asking, inside the agent's sandbox: its write outside
-                // the worktree fails, and what it prints reaches the transcript.
                 Reply::Tool {
                     name: "Bash".into(),
                     input: json!({
@@ -396,8 +373,6 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
         .await
     };
     assert!(!outside.exists(), "a command wrote outside its sandbox");
-    // The command ran, in the sandbox, whose host name is its own: the model was told what it
-    // printed, and the transcript holds it.
     let told = r
         .provider
         .requests()
@@ -440,8 +415,6 @@ fn delete(name: &str) -> Reply {
     }
 }
 
-/// On gpt-6-luna Codex gives the model one JavaScript `exec` tool, through which it calls MCP
-/// tools as functions of `tools`.
 fn exec(code: String) -> Reply {
     Reply::Freeform {
         name: "exec".into(),
@@ -466,9 +439,6 @@ fn codex_replies(task: TaskId) -> Vec<Reply> {
         "const r = await tools.mcp__x100__report({report}); text(JSON.stringify(r));"
     ));
     vec![
-        // A file outside the worktree, which x100's sandbox lets nobody write, and one in it,
-        // which the model writes without asking with Codex's own tool. The chief's own file
-        // never lands; it deletes it anyway.
         patch("../escaped.md"),
         patch("todo.md"),
         exec(format!(
@@ -492,15 +462,11 @@ async fn a_brief_runs_on_codexs_terminal_and_is_followed_live() {
         !worktree.join("../escaped.md").exists(),
         "a write left the worktree"
     );
-    // The chief wrote todo.md itself with Codex's patch tool; nothing in its worktree lands, so
-    // the file never reached the project's main branch.
     assert!(!worktree.join("todo.md").exists(), "the chief deleted it");
     assert!(
         !r.projects_root().join(NAME.1).join("todo.md").exists(),
         "the chief's own file is on main"
     );
-    // Codex's own sandbox is off, so it tries; x100's lets nothing outside the worktree be
-    // written, and the model is told the write failed.
     let told = r
         .provider
         .requests()
@@ -595,8 +561,6 @@ async fn a_terminal_harness_whose_login_is_missing_is_passed_over_and_a_new_proj
     let login = daemon.harness(*claude).unwrap().login.clone().unwrap();
     assert!(login.0.ends_with("claude-login"), "{login:?}");
 
-    // A project with the daemon's defaults allows each login harness, and so every model it
-    // offers, and nothing API-key-only, and its CEO works at low to medium effort.
     let project = r
         .client
         .create_project(x100_proto::ProjectSource::New {

@@ -1,9 +1,3 @@
-//! How a run ends when it does not end at its budget. A question the operator's script answers
-//! is answered and counted; one it has no answer for ends the run as blocked, at once. A run in
-//! which nothing happens with money left ends idle, and one that runs past its wall-clock limit
-//! ends there. A run whose runner is killed, or whose daemon is, can be told from a finished one,
-//! and the next run of its number starts again cleanly.
-
 mod common;
 
 use std::process::{Command, Stdio};
@@ -14,7 +8,6 @@ use x100_bench::record::Ending;
 use x100_bench::run::{Found, found};
 use x100_bench::task::{Rule, Task, Waits};
 
-/// The chief asks the builder a question at once, and goes on when answered.
 const ASKS: &str = r#"
 [harness]
 name = "fake-anthropic"
@@ -69,8 +62,6 @@ async fn a_question_is_answered_by_the_script_and_without_an_answer_the_run_is_b
     let mut task = Task::read(&task_dir).unwrap();
     task.scripts.team = script;
 
-    // With the script's answer: the operator writes it once, it is counted, and the run goes on
-    // to its budget.
     let out = dir.path().join("answered");
     let answered = x100_bench::run::run(&mut common::plan(&task, Arm::Fixed, 1, &out, &browser))
         .await
@@ -100,7 +91,6 @@ async fn a_question_is_answered_by_the_script_and_without_an_answer_the_run_is_b
     );
     assert!(answered.operator[1].what.contains("green or blue"));
 
-    // Without one: the run ends, blocked, naming the question, and does not wait for anything.
     task.operator.on.remove(&Waits::Question);
     let out = dir.path().join("blocked");
     let started = Instant::now();
@@ -116,7 +106,6 @@ async fn a_question_is_answered_by_the_script_and_without_an_answer_the_run_is_b
     assert_eq!(found(&out.join("fixed-1")), Found::Finished);
 }
 
-/// The chief reports round 1 and then does nothing: it neither works nor reports again.
 const STOPS: &str = r#"
 [harness]
 name = "fake-anthropic"
@@ -142,7 +131,6 @@ repeat = true
 steps = [{ text = "nothing to do" }]
 "#;
 
-/// The chief reports every round at once, for as long as there is money.
 const GOES_ON: &str = r#"
 [harness]
 name = "fake-anthropic"
@@ -187,7 +175,6 @@ async fn a_run_in_which_nothing_happens_with_money_left_ends_idle() {
     std::fs::write(&script, STOPS).unwrap();
     let mut task = Task::read(&task_dir).unwrap();
     task.scripts.team = script;
-    // What the chief leaves undone is left to it, so nothing waits on the operator either.
     task.operator.on.insert(Waits::GaveUp, Rule::Leave);
     task.operator.on.insert(Waits::Unanswered, Rule::Leave);
     let out = dir.path().join("out");
@@ -240,7 +227,6 @@ fn alive(pid: u32) -> bool {
     !stat.is_empty() && !stat.starts_with('Z')
 }
 
-/// The daemon a run in `dir` wrote down, once it is up.
 fn daemon_of(dir: &std::path::Path) -> u32 {
     let until = Instant::now() + Duration::from_secs(60);
     loop {
@@ -267,9 +253,6 @@ fn kill(pid: u32) {
     );
 }
 
-/// A run of the fixed arm, killed part way by `kill` in the directory of its own it is given, and
-/// what then holds: the kind of run its directory holds after the kill, and that it then starts
-/// again and finishes at its budget.
 struct Killed {
     task_dir: std::path::PathBuf,
     task: Task,
@@ -282,7 +265,6 @@ impl Killed {
     fn new() -> Option<Killed> {
         let browser = common::skip()?;
         let dir = common::dir();
-        // The team's script needs $3: its Tech lead is given $2.
         let task_dir = common::small_task(dir.path(), &["01-"], "3.0", "3.0", &[]);
         Some(Killed {
             task: Task::read(&task_dir).unwrap(),
@@ -321,14 +303,12 @@ async fn a_run_whose_runner_was_killed_is_told_from_a_finished_one_and_starts_ag
     let Some(k) = Killed::new() else {
         return;
     };
-    // The runner killed: its daemon is left running, and the run has no result.
     let mut child = k.runner();
     let daemon = daemon_of(&k.run_dir());
     child.kill().unwrap();
     child.wait().unwrap();
     assert_eq!(found(&k.run_dir()), Found::Killed);
     assert!(alive(daemon), "the daemon outlives its runner");
-    // Started again, the run stops the daemon it left, empties its directory and runs anew.
     let result = k.again().await.unwrap();
     assert_eq!(result.ending, Ending::Budget, "{}", result.ending.words());
     assert_eq!(found(&k.run_dir()), Found::Finished);
@@ -357,12 +337,9 @@ async fn a_run_whose_daemon_was_killed_under_it_fails_and_starts_again() {
     let Some(k) = Killed::new() else {
         return;
     };
-    // The daemon killed under a running runner: the run ends at once as failed, and the next
-    // run of its number starts again.
     let mut child = k.runner();
     let dir = k.run_dir();
     let daemon = daemon_of(&dir);
-    // Once the objective is set, the runner is watching the rounds.
     let until = Instant::now() + Duration::from_secs(60);
     while common::find(&dir.join("data/projects"), "suite.toml").is_empty() {
         assert!(Instant::now() < until, "the objective was never set");

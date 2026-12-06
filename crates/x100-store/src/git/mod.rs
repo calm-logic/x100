@@ -1,16 +1,3 @@
-//! Git for one project directory, by running the `git` command line.
-//!
-//! Why the command line and not `git2` or `gix`: the checkpoint is "commit the working files,
-//! untracked ones included, without touching the branch or the index", which git does with a
-//! throwaway `GIT_INDEX_FILE`, `add -A`, `write-tree`, `commit-tree` and `update-ref`. Those
-//! plumbing commands are stable and behave the same on Linux and macOS. `git2` can build the same
-//! tree but needs libgit2's index handling worked around, and `gix` cannot yet add a linked
-//! worktree or write an index the way this needs. x100's agents run `git` in their sandboxes
-//! anyway, so it is already a requirement.
-//!
-//! Every command runs with hooks off, no prompts, and a fixed identity, so what the user has
-//! configured cannot change what x100 does, and x100 never asks for a password.
-
 mod branch;
 mod private;
 mod private_ref;
@@ -33,33 +20,20 @@ pub use private::{Private, Synced};
 pub use review::{DiffPage, Landed, Prepared};
 pub use snapshot::{Change, ChangeKind, Diff, Undone};
 
-/// A project's code directory: its own repository, and `.x100/` beside it with the agents' worktrees
-/// and what x100 writes there for people, kept out of the repository.
 #[derive(Debug, Clone)]
 pub struct Git {
     project: PathBuf,
 }
 
-/// The last ten characters of an id, lowercase: what x100 names a worktree, a sandbox and its
-/// other directories by. An id ends in 50 random bits, so ten characters are unique among the
-/// ids of a daemon, and short, since socket paths are made under these directories.
 pub fn short_id(id: impl std::fmt::Display) -> String {
     let s = id.to_string().to_ascii_lowercase();
     s[s.len().saturating_sub(10)..].to_owned()
 }
 
-/// The longest path a Unix socket may have: `sun_path` holds 108 bytes on Linux and 104 on macOS,
-/// a closing NUL among them.
 pub(crate) const SOCKET_PATH_MAX: usize = if cfg!(target_os = "macos") { 103 } else { 107 };
 
-/// What a test's socket adds to its worktree's path when the test makes it under cargo's
-/// temporary directory, as x100's own tests do: a typical socket an agent's test run makes.
 pub const TEST_SOCKET: &str = "target/tmp/.tmpXXXXXX/data/x100d.sock";
 
-/// Says why sockets may not fit under `worktree`, if a test's socket ([`TEST_SOCKET`]) there
-/// would be longer than [`SOCKET_PATH_MAX`]: the project's folder is too deep for one. Binding
-/// such a socket fails with an error that does not name the length, so the cause is told up
-/// front.
 pub fn socket_room(worktree: &Path) -> Option<String> {
     let socket = worktree.join(TEST_SOCKET);
     let len = socket.as_os_str().len();
@@ -87,27 +61,19 @@ impl Git {
         &self.project
     }
 
-    /// Where the agents' worktrees are.
     pub(crate) fn worktrees_dir(&self) -> PathBuf {
         self.project.join(".x100").join("worktrees")
     }
 
-    /// Where an agent's worktree is: named by [`short_id`], since a Unix socket's path is short
-    /// and an agent's tests make sockets under its worktree.
     pub fn worktree_path(&self, agent: AgentId) -> PathBuf {
         self.worktrees_dir().join(short_id(agent))
     }
 
-    /// Where an agent's worktree for one task is, used when it runs several tasks at once. Named
-    /// for the agent as well as the task: a task handed on between two such agents has a worktree
-    /// for each, so neither works on the other's checkout.
     pub fn task_worktree_path(&self, agent: AgentId, task: TaskId) -> PathBuf {
         self.worktrees_dir()
             .join(format!("{}-{}", short_id(agent), short_id(task)))
     }
 
-    /// Every worktree of `agent` there is: its own, and one for each task it ran several of at
-    /// once.
     pub fn worktrees_of(&self, agent: AgentId) -> Vec<PathBuf> {
         let own = short_id(agent);
         let mut out = Vec::new();
@@ -128,19 +94,10 @@ impl Git {
         out
     }
 
-    /// Makes the directory ready for x100: starts a repository if there is none, keeps `.x100/`
-    /// out of it through `.git/info/exclude` (the project's own `.gitignore` is never edited), and
-    /// makes a first commit of the files already there if the repository has none, since a
-    /// worktree needs a commit to branch from. Says what it added, which is nothing the second
-    /// time. Nothing else of the folder is touched: not its history, branches, remotes, ignored
-    /// or uncommitted files.
     pub fn prepare(&self) -> Result<Vec<Added>> {
         Ok(self.prepare_holding()?.0)
     }
 
-    /// `prepare`, also saying whether the folder held anything before it: a file other than
-    /// `.git` and `.x100`, or a commit. Asked before anything is added or committed, since the
-    /// first commit of an empty folder is x100's own.
     pub fn prepare_holding(&self) -> Result<(Vec<Added>, bool)> {
         let mut added = Vec::new();
         fs::create_dir_all(&self.project).map_err(io(&self.project))?;
@@ -177,9 +134,6 @@ impl Git {
         Ok((added, held))
     }
 
-    /// What the repository holds now, for the record of opening it: the branch checked out,
-    /// where it is, how many branches and which remotes. Fails on a detached checkout, since the
-    /// builder's tasks merge into the branch checked out.
     pub fn opened(&self, added: Vec<Added>, held: bool) -> Result<Opened> {
         let branch = self.current_branch(&self.project)?;
         let head = self.resolve("HEAD")?;
@@ -205,7 +159,6 @@ impl Git {
         })
     }
 
-    /// Adds `.x100/` to the repository's own exclude file unless it is there. True if it added it.
     fn exclude_x100(&self) -> Result<bool> {
         let common = out(
             &self.project,
@@ -228,12 +181,10 @@ impl Git {
         Ok(true)
     }
 
-    /// The branch the directory has checked out.
     pub fn current_branch(&self, dir: &Path) -> Result<String> {
         out(dir, ["symbolic-ref", "--short", "HEAD"], &[])
     }
 
-    /// The commit a branch or ref points at.
     pub fn resolve(&self, rev: &str) -> Result<CommitId> {
         self.sync_in();
         self.resolve_now(rev)
@@ -245,8 +196,6 @@ impl Git {
         out(&self.project, ["rev-parse", "--verify", &spec], &[]).map(CommitId)
     }
 
-    /// The text of `path` as committed at `rev` in the project's repository, or `None` when it
-    /// has no such file. What is uncommitted, in the checkout or an agent's worktree, is not read.
     pub fn committed_text(&self, rev: &str, path: &str) -> Result<Option<String>> {
         self.sync_in();
         self.committed_text_now(rev, path)
@@ -262,7 +211,6 @@ impl Git {
             .then(|| String::from_utf8_lossy(&o.stdout).into_owned()))
     }
 
-    /// The newest commit both revisions have, as the project's checkout sees them.
     pub fn merge_base(&self, a: &str, b: &str) -> Result<CommitId> {
         self.sync_in();
         self.merge_base_now(a, b)
@@ -275,7 +223,6 @@ impl Git {
     }
 }
 
-/// Refuses a name that git could read as an option.
 fn name_ok(name: &str) -> Result<()> {
     if name.is_empty() || name.starts_with('-') || name.contains('\0') {
         return Err(Error::BadName(name.to_owned()));
@@ -303,12 +250,8 @@ where
             "core.hooksPath=/dev/null",
             "-c",
             "commit.gpgsign=false",
-            // A sandbox writes the worktrees these runs are in; nothing there may name a program
-            // for them to run (see `Git::head_is_own` in `private.rs`).
             "-c",
             "core.fsmonitor=false",
-            // x100 never packs refs or objects itself: a sandbox's view does not depend on it,
-            // but the builder's repository is the builder's to tidy.
             "-c",
             "gc.auto=0",
             "-c",
@@ -318,9 +261,6 @@ where
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
         .env("GIT_MERGE_AUTOEDIT", "no");
-    // Git looks for the repository in `dir` alone. A project's folder whose `.git` was removed
-    // would otherwise be taken for part of a repository above it, such as the builder's own
-    // checkout around a test's folder, and an agent's worktree would be added there.
     if let Some(parent) = dir.parent().filter(|_| dir.is_absolute()) {
         c.env("GIT_CEILING_DIRECTORIES", parent);
     }
@@ -333,7 +273,6 @@ where
     c
 }
 
-/// Runs git and returns its output, whatever its exit status.
 fn run_raw<I, S>(dir: &Path, args: I, env: &[(&str, &OsStr)]) -> Result<Output>
 where
     I: IntoIterator<Item = S>,
@@ -356,9 +295,6 @@ where
     cut_urls(&line)
 }
 
-/// What git said when it failed, for an error the daemon reports: its standard error, then its
-/// standard output, where some failures give their only reason. A URL in it is cut as egress
-/// lines are: no user information, and no part of its path that looks like a secret.
 pub(crate) fn said(o: &Output) -> String {
     let text = [&o.stderr, &o.stdout]
         .iter()
@@ -372,8 +308,6 @@ pub(crate) fn said(o: &Output) -> String {
     cut_urls(&text)
 }
 
-/// `text` with each URL in it cut: `scheme://user:token@host/path` keeps its scheme and host,
-/// and its path loses whatever [`x100_core::action::cut_secrets`] cuts.
 pub(crate) fn cut_urls(text: &str) -> String {
     text.split_inclusive(char::is_whitespace)
         .map(|piece| {
@@ -395,18 +329,6 @@ pub(crate) fn cut_urls(text: &str) -> String {
         .collect()
 }
 
-/// Runs git and fails on a non-zero exit, with git's own message.
-/// What x100's own commits of a working directory leave out, whatever the project's `.gitignore`
-/// says: the folders package managers install into, and the output of builds and test runs. Each
-/// is a pathspec with git's `glob` magic, at any depth but `build`, which is left out at the top
-/// alone, since a folder of that name further down is as often source (a Rust module, a Gradle
-/// convention). They apply only to the daemon's own commits, through the pathspec of its `add`
-/// ([`add_all`]): an agent's own `git add` is unchanged, and a file already tracked under one of
-/// them keeps what was committed of it until an agent commits a change to it itself.
-///
-/// Why: an agent's driver failed before it had written a `.gitignore`, and the daemon's commit of
-/// its working directory took the 6,536 files `npm install` had put in `node_modules` (75 MB),
-/// which every later branch of that project carried (2026-12-02).
 pub(crate) const LEFT_OUT: &[&str] = &[
     "**/node_modules/**",
     "**/bower_components/**",
@@ -432,8 +354,6 @@ pub(crate) const LEFT_OUT: &[&str] = &[
     "build/**",
 ];
 
-/// Stages everything in the working directory at `dir` but what [`LEFT_OUT`] names: what x100
-/// itself commits.
 fn add_all(dir: &Path, env: &[(&str, &OsStr)]) -> Result<()> {
     let mut args = vec!["add".to_owned(), "-A".into(), "--".into(), ".".into()];
     args.extend(LEFT_OUT.iter().map(|p| format!(":(exclude,glob){p}")));
@@ -456,7 +376,6 @@ where
     }
 }
 
-/// Runs git and returns its trimmed standard output as text.
 fn out<I, S>(dir: &Path, args: I, env: &[(&str, &OsStr)]) -> Result<String>
 where
     I: IntoIterator<Item = S> + Clone,
@@ -470,7 +389,6 @@ where
 mod said_tests {
     use super::{cut_urls, run};
 
-    /// A failure git explains only on its standard output still says why.
     #[test]
     fn a_failure_git_explains_on_its_standard_output_says_why() {
         let dir = tempfile::tempdir().unwrap();
@@ -495,8 +413,6 @@ mod said_tests {
         assert!(e.contains("nothing to commit"), "{e}");
     }
 
-    /// A URL keeps its scheme, host and plain path, and loses its user information and any part
-    /// of its path that looks like a secret; the rest of the text, commit names among it, stays.
     #[test]
     fn a_url_in_what_git_said_loses_its_secrets() {
         let said = "fatal: could not read from 'https://x-access-token:ghp_s3cretT0ken@github.com/o/r.git' \

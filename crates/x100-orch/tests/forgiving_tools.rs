@@ -1,7 +1,3 @@
-//! Brief F through the desk, on the fake harness and the real store: a retry of a report repeats
-//! nothing and a different one is refused, and a `wait` that observes what has happened already
-//! is answered at once by a harness that holds calls, not held for the inbox.
-
 mod common;
 
 use common::*;
@@ -109,8 +105,6 @@ async fn a_retry_of_a_report_repeats_nothing_and_a_different_one_is_refused() {
         1,
         "the delegator is told once"
     );
-    // Of Tech's five calls, the first and the identical retry went through, and the three that
-    // differ were refused: none is recorded as carried out beyond the first two.
     let state = w.state();
     let mut states: Vec<String> = state
         .actions()
@@ -138,7 +132,6 @@ async fn a_wait_that_observes_what_has_happened_is_answered_at_once_by_a_harness
     setup.serial = false;
     let w = World::new(setup).await;
     w.send("Observe now").await;
-    // The clock does not move: held for the inbox, the call would sit until it did.
     w.until("the turn went on past its wait", |s| {
         s.messages().any(|m| m.message.body == "AFTER OBSERVE")
     })

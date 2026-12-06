@@ -1,11 +1,3 @@
-//! "No agent waits forever, and none sleeps through its inbox: every wait has a deadline, and
-//! anything that reaches the inbox ends it."
-//!
-//! An agent waits on its inbox, with a deadline that is a job. Time passes, the scheduler fires
-//! the deadline, and things reach the agent's inbox, or another agent's. Each job event goes
-//! through the real job machine, and the real `Wait::ended_by` decides whether an event ends the
-//! wait. When a wait ends, its deadline job is cancelled.
-
 use stateright::{Model, Property};
 
 use super::{is_terminal, prove, refute};
@@ -34,7 +26,6 @@ struct State {
     now: u64,
     deadline: JobState,
     open: bool,
-    /// Something reached the waiter's inbox while the wait was open.
     arrived: bool,
     end: Option<WaitEnd>,
 }
@@ -87,7 +78,6 @@ impl Model for Waiting {
             actions.push(Step::Tick);
         }
         actions.push(Step::FireDeadline);
-        // At most one delivery to each agent keeps the state space finite.
         if s.open && !s.arrived {
             actions.push(Step::Deliver(WAITER));
         }
@@ -156,7 +146,6 @@ impl Model for Waiting {
     }
 }
 
-/// Bug: only a delivery of the kind it once waited on ends a wait, so a message sleeps.
 fn ignores_messages(wait: &Wait, agent: AgentId, event: &ProjectEvent) -> Option<WaitEnd> {
     match event {
         ProjectEvent::Agent {

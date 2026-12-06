@@ -1,10 +1,3 @@
-//! An agent's build output (ADD-29): measured after each of its turns, named in its next turn's
-//! input once past the daemon's cap, and removed by the daemon when the disk runs low, but only
-//! for agents that are idle, and only a cargo target directory.
-//!
-//! The fake harness builds by writing what cargo writes into its worktree: a `target` with a
-//! `CACHEDIR.TAG` that cargo made, and a library as large as it is told.
-
 mod common;
 
 use common::*;
@@ -18,10 +11,6 @@ use x100_core::task::TaskState;
 
 const TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\\n# This file is a cache directory tag created by cargo.\\n";
 
-/// A turn that builds `kib` KiB into the worktree's `target`, leaves a non-cargo `target` (a Java
-/// project's) and a source file beside it, and reports the task. A project ignores its `target`
-/// in git, as a cargo project does, unless `tracked`: then the build's output is committed with
-/// the rest of the worktree.
 fn builds(role: &str, kib: usize, tracked: bool) -> String {
     let ignore = if tracked {
         String::new()
@@ -30,8 +19,6 @@ fn builds(role: &str, kib: usize, tracked: bool) -> String {
 "#
         .to_owned()
     };
-    // The daemon's own commit leaves `target` out whatever `.gitignore` says, so a tracked one is
-    // the agent's own commit.
     let commit = if tracked {
         r#"  { run = "git add -f target java/target && git -c user.name=a -c user.email=a@x100 commit -qm 'build output'" },
 "#
@@ -89,8 +76,6 @@ repeat = true
 steps = [{ text = "Noted." }]
 "#;
 
-/// A turn that builds again when asked to, after its work has merged and its build output been
-/// taken from its worktree.
 fn rebuilds(role: &str, kib: usize) -> String {
     format!(
         r#"
@@ -108,9 +93,6 @@ steps = [
     )
 }
 
-/// What each of the two leads does besides building: Alpha stalls mid-turn when told to, so its
-/// driver is busy; either writes the input of a turn that asks what it was told to a file, and
-/// otherwise rests.
 fn script(alpha_kib: usize, beta_kib: usize, tracked: bool) -> String {
     format!(
         r#"
@@ -153,8 +135,6 @@ async fn world(cap: ByteCount, alpha_kib: usize, beta_kib: usize) -> World {
     world_of(cap, alpha_kib, beta_kib, true).await
 }
 
-/// A project that ignores `target` in git, as a cargo project does: a merge of an agent's work
-/// takes its `target` away, so a build after the merge is the output left to remove.
 async fn world_ignoring(cap: ByteCount, alpha_kib: usize, beta_kib: usize) -> World {
     world_of(cap, alpha_kib, beta_kib, false).await
 }
@@ -169,8 +149,6 @@ async fn world_of(cap: ByteCount, alpha_kib: usize, beta_kib: usize, tracked: bo
     World::new(setup).await
 }
 
-/// The worktree an agent builds in: the one for its task, or its own. An agent's own worktree's
-/// name is the start of its task worktrees' names, so it sorts first.
 fn worktree(w: &World, agent: AgentId) -> std::path::PathBuf {
     let git = x100_store::Git::new(w.project_dir());
     git.worktrees_of(agent)
@@ -184,7 +162,6 @@ fn measured(s: &ProjectState, agent: AgentId) -> Option<ByteCount> {
         .map(|o| o.total())
 }
 
-/// Both leads built and reported, and both figures are in the log.
 async fn both_built(w: &World) -> (AgentId, AgentId) {
     w.send("Start: build").await;
     let (alpha, beta) = loop {
@@ -221,7 +198,6 @@ fn removals(w: &World) -> Vec<(AgentId, std::path::PathBuf, ByteCount)> {
 }
 
 fn short_of_disk(w: &World) {
-    // 10 GB free: under the 50 GB floor and the 20 GB margin above it.
     *w.room.lock().unwrap() = Some(Room {
         memory_free: ByteCount::gib(32),
         memory_total: ByteCount::gib(64),
@@ -236,7 +212,6 @@ async fn a_turn_end_measures_the_build_output_and_the_next_turn_past_the_cap_nam
     let (alpha, beta) = both_built(&w).await;
     let s = w.state();
 
-    // Alpha's `target` is a fact in its record: the cargo target, not the Java one beside it.
     let out = s.agent(alpha).unwrap().build_output.clone().unwrap();
     let target = worktree(&w, alpha).join("target");
     assert_eq!(
@@ -247,7 +222,6 @@ async fn a_turn_end_measures_the_build_output_and_the_next_turn_past_the_cap_nam
     assert!(out.total().0 < 320 * 1024, "only the cargo target: {out:?}");
     assert!(!out.partial);
 
-    // Beta is under the cap, so a turn to it carries no note. Alpha's would.
     let task = |title: &str| s.tasks().find(|t| t.task.title == title).unwrap().task.id;
     w.orch
         .comment(
@@ -264,7 +238,6 @@ async fn a_turn_end_measures_the_build_output_and_the_next_turn_past_the_cap_nam
     assert!(told.contains("Tell me what you were told."), "{told}");
     assert!(!told.contains("cargo clean"), "{told}");
 
-    // Over the cap: the same kind of turn names each directory and what to do.
     w.orch
         .comment(
             w.project,
@@ -285,12 +258,9 @@ async fn a_turn_end_measures_the_build_output_and_the_next_turn_past_the_cap_nam
 
 #[tokio::test(flavor = "multi_thread")]
 async fn low_disk_removes_only_the_cargo_target_of_an_agent_that_is_idle() {
-    // Alpha is the larger, so it is the first the daemon would take: it is mid-turn, and stays.
     let w = world_ignoring(ByteCount::gib(30), 64, 32).await;
     let (alpha, beta) = both_built(&w).await;
     let s = w.state();
-    // Their merges took each worktree's ignored `target`: both build again, as the next task
-    // would, and are idle when they are done.
     for title in ["alpha-work", "beta-work"] {
         let task = s.tasks().find(|t| t.task.title == title).unwrap().task.id;
         w.orch
@@ -347,7 +317,6 @@ async fn low_disk_removes_only_the_cargo_target_of_an_agent_that_is_idle() {
     })
     .await;
 
-    // Beta's cargo target is gone, with a Log entry that says whose, where and how much.
     let beta_target = worktree(&w, beta).join("target");
     assert!(!beta_target.exists());
     let gone = removals(&w);
@@ -362,7 +331,6 @@ async fn low_disk_removes_only_the_cargo_target_of_an_agent_that_is_idle() {
             .iter()
             .any(|e| matches!(e, ProjectEvent::BuildOutputRemoved { agent, .. } if *agent == beta))
     );
-    // Nothing else of Beta's, and nothing of Alpha's, which is building.
     assert!(worktree(&w, beta).join("src/main.rs").exists());
     assert!(
         worktree(&w, beta)
@@ -388,7 +356,6 @@ async fn low_disk_removes_only_the_cargo_target_of_an_agent_that_is_idle() {
 async fn nothing_is_removed_while_the_disk_has_room() {
     let w = world(ByteCount::gib(30), 64, 32).await;
     let (alpha, beta) = both_built(&w).await;
-    // 90 GB free is above the 50 GB floor and the 20 GB margin on it.
     *w.room.lock().unwrap() = Some(Room {
         memory_free: ByteCount::gib(32),
         memory_total: ByteCount::gib(64),
@@ -404,8 +371,6 @@ async fn nothing_is_removed_while_the_disk_has_room() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_target_git_tracks_is_left_alone_when_the_disk_is_short_and_the_log_says_why() {
-    // Here the agent commits the build's output itself, in a project that does not ignore
-    // `target`: the files are source as far as git is concerned.
     let w = world_of(ByteCount::gib(30), 64, 32, true).await;
     let (_, beta) = both_built(&w).await;
     short_of_disk(&w);
@@ -427,7 +392,6 @@ async fn a_target_git_tracks_is_left_alone_when_the_disk_is_short_and_the_log_sa
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    // A few more passes of the cleanup: still said once, and still there.
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     assert_eq!(
         kept(&w),

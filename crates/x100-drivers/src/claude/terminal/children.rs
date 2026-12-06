@@ -1,24 +1,3 @@
-//! A terminal driver's subagents, read from where Claude Code 2.1.333 writes them.
-//!
-//! Under the session file `<dir>/<session>.jsonl`, each subagent has `<session>/subagents/
-//! agent-<id>.jsonl`, its rows, and `agent-<id>.meta.json`, which names the tool call that spawned
-//! it (`toolUseId`), its kind, description and model, and says `finished` when it has. The id is
-//! Claude Code's own and joins everything:
-//!
-//! - the file and its meta share `<id>`, and every row of the file says `agentId: <id>`;
-//! - the `PostToolUse` hook of the spawning call answers with `tool_response.agentId`;
-//! - the `SubagentStart` and `SubagentStop` hooks name `agent_id`, and every hook a subagent
-//!   causes carries it too.
-//!
-//! A subagent is attributed to a call only when those ids name it: the meta file and the hook,
-//! when both are heard, must name the same call. Neither description nor order is used, since two
-//! subagents may be given one description and start together. When no id joins it, or two
-//! disagree, its work is kept under `agent:<id>` and said to be unattributed or to have a gap.
-//!
-//! The file owns a subagent's own calls and results, and the driver's hooks own the driver's:
-//! each is recorded from one place, and the hooks a subagent causes are not read for them. What a
-//! subagent does is never part of the driver's turn.
-
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
@@ -33,24 +12,12 @@ use super::transcript::Tail;
 use crate::claude::rows::{Said, blocks, output};
 use crate::output::DriverOutput;
 
-/// How long, from when it was first seen, a subagent may go with nothing naming the call that
-/// spawned it, or without a file, before it is kept apart as unattributed or its capture is said
-/// to have a gap. Measured on a clock, not counted in reads: a busy sibling's hooks read every
-/// subagent's files again, and many of them in a moment are no time at all.
 const GIVE_UP_AFTER: Duration = Duration::from_secs(10);
-/// How long one source alone, the meta file or the spawning call's hook, may name a call before it
-/// is trusted. The two are heard within a moment of each other, so a second that disagrees comes
-/// before this, and the subagent is kept apart instead of placed under a call it may not have.
 const CONFIRM_AFTER: Duration = Duration::from_secs(2);
-/// How long a subagent that has stopped is read for the rest of its file, which Claude Code may
-/// write a moment after it says the subagent stopped.
 const SETTLE_FOR: Duration = Duration::from_secs(3);
-/// The most rows held for a subagent whose call is not known yet.
 const HOLD_MOST: usize = 5_000;
-/// The most a meta file is read as.
 const META_MOST: u64 = 64 * 1024;
 
-/// What a call that spawns a subagent asked for.
 #[derive(Debug, Default, Clone)]
 struct Asked {
     kind: Option<String>,
@@ -69,7 +36,6 @@ struct Meta {
 
 enum Place {
     Pending,
-    /// Under this key: the spawning call's id, or `agent:<id>`.
     At(String),
 }
 
@@ -79,7 +45,6 @@ struct Child {
     meta_path: PathBuf,
     meta: Meta,
     hook_kind: Option<String>,
-    /// How the subagent's own hooks said it stopped.
     stopped: Option<SubEnd>,
     place: Place,
     announced: bool,
@@ -87,28 +52,19 @@ struct Child {
     held: Vec<(Option<String>, Said)>,
     dropped: usize,
     last_text: Option<String>,
-    /// When it was first seen, on the clock.
     first_seen: Duration,
-    /// When a source first named the call that spawned it.
     named_at: Option<Duration>,
-    /// When it was first known to have stopped, in this run.
     stopped_at: Option<Duration>,
-    /// A disagreement after it was placed was said already.
     disagreed: bool,
-    /// How many times it has been started: a subagent that finished may be sent another message
-    /// and go on, which is its next run, with an end of its own.
     runs: u32,
 }
 
 pub(super) struct Children {
-    /// Where time is read: the clock's own, and a test's.
     now: Box<dyn Fn() -> Duration + Send>,
-    /// The id of the driver's session, and the directory under it where subagents are written.
     session: String,
     dir: Option<PathBuf>,
     within: Option<PathBuf>,
     asked: HashMap<String, Asked>,
-    /// Which call each subagent's id was returned to by the hook of the spawning call.
     called: HashMap<String, String>,
     known: BTreeMap<String, Child>,
 }
@@ -119,7 +75,6 @@ impl Children {
         Self::with_clock(Box::new(move || start.elapsed()))
     }
 
-    /// Children that read the time from `now`, since some start.
     pub fn with_clock(now: Box<dyn Fn() -> Duration + Send>) -> Self {
         Self {
             now,
@@ -132,8 +87,6 @@ impl Children {
         }
     }
 
-    /// The session file is known: subagents are under it, and read only while they are under
-    /// `within` with every link resolved.
     pub fn locate(&mut self, session_file: &Path, within: Option<&Path>) {
         if self.dir.is_some() {
             return;
@@ -146,7 +99,6 @@ impl Children {
         self.within = within.map(|w| w.canonicalize().unwrap_or_else(|_| w.to_path_buf()));
     }
 
-    /// A call to a tool that spawns a subagent is about to run.
     pub fn spawning(&mut self, call: &str, tool: &str, input: &Value) {
         if !spawns_subagent(tool) || call.is_empty() {
             return;
@@ -162,7 +114,6 @@ impl Children {
         );
     }
 
-    /// The spawning call's `PostToolUse`: its response names the subagent it started.
     pub fn spawned(&mut self, call: &str, tool: &str, response: &Value) {
         if !spawns_subagent(tool) || call.is_empty() {
             return;
@@ -184,7 +135,6 @@ impl Children {
     pub fn started(&mut self, agent: &str, kind: Option<&str>) {
         if let Some(c) = self.child(agent) {
             c.hook_kind = kind.map(str::to_owned);
-            // Started again after it ended: it was sent another message, and goes on.
             if c.ended && c.announced {
                 (c.ended, c.stopped, c.meta.finished, c.stopped_at) = (false, None, false, None);
                 c.runs += 1;
@@ -192,14 +142,12 @@ impl Children {
         }
     }
 
-    /// `SubagentStop`, or a `StopFailure` a subagent caused.
     pub fn stopped(&mut self, agent: &str, how: SubEnd) {
         if let Some(c) = self.child(agent) {
             c.stopped = Some(how);
         }
     }
 
-    /// Whether any subagent still has something to be read from.
     pub fn active(&self) -> bool {
         self.known.values().any(|c| !c.ended)
     }
@@ -232,8 +180,6 @@ impl Children {
         }))
     }
 
-    /// Finds the subagents' files, reads what each has written since, and says what that adds up
-    /// to: each subagent's start once its place is known, its rows, and its end.
     pub fn poll(&mut self) -> Vec<DriverOutput> {
         let Some(dir) = self.dir.clone() else {
             return Vec::new();
@@ -276,7 +222,6 @@ impl Children {
     }
 }
 
-/// An id Claude Code made, which is a file's name here: nothing else is let in.
 fn valid(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
@@ -295,7 +240,6 @@ impl Child {
         now: Duration,
         out: &mut Vec<DriverOutput>,
     ) {
-        // The meta before the rows: a subagent that says it finished has written every row.
         if !self.meta.finished
             && let Some(meta) = read_meta(&self.meta_path, within)
         {
@@ -309,7 +253,6 @@ impl Child {
         let rows = self.tail.rows();
         let mut gained = Vec::new();
         for row in &rows {
-            // Every row of a subagent's file says whose it is; one that does not is not read.
             if row["agentId"].as_str() != Some(self.id.as_str()) || row["isSidechain"] != true {
                 continue;
             }
@@ -320,9 +263,6 @@ impl Child {
                 gained.push((b.source, b.said));
             }
         }
-        // Which call spawned it: the one its meta file names and the one the spawning call's own
-        // hook returned it to. Heard from both, they must agree, and one alone is trusted only
-        // once the other has had time to come.
         let from_meta = self.meta.call.clone();
         let from_hook = called.get(&self.id).cloned();
         if (from_meta.is_some() || from_hook.is_some()) && self.named_at.is_none() {
@@ -330,8 +270,6 @@ impl Child {
         }
         let apart = format!("{UNATTRIBUTED_PREFIX}{}", self.id);
         if let Place::At(key) = &self.place {
-            // A disagreement heard after the subagent was placed cannot take back what was
-            // recorded under its call, but it is said, so the capture is not shown as whole.
             let other = [&from_meta, &from_hook]
                 .into_iter()
                 .flatten()
@@ -382,7 +320,6 @@ impl Child {
             self.place = Place::At(key.clone());
             self.announce(&key, &scope, asked, partial, out);
         } else if matches!(self.place, Place::Pending) {
-            // Not placed yet: its rows wait for the call that owns them.
             for (source, said) in gained {
                 if self.held.len() >= HOLD_MOST {
                     self.dropped += 1;
@@ -400,10 +337,6 @@ impl Child {
         if self.ended || !said_stopped && self.tail.opened() {
             return;
         }
-        // It said it stopped, or its file never came. Claude Code's own mark that it finished is
-        // written after its last row, so every row is read once none is half written. A stop that
-        // a hook told may come before the rows do, so the file is read until it stops growing,
-        // for a while at most, and what is missing then is said.
         let stopped_for = now.saturating_sub(self.stopped_at.unwrap_or(now));
         let whole =
             self.tail.opened() && !self.tail.pending() && (self.meta.finished || !self.tail.grew());

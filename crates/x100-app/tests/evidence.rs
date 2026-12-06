@@ -1,10 +1,3 @@
-//! Evidence through the whole product, on a real daemon with the machine's own Chrome or Chromium
-//! and no model: the chief of a scripted project hands a page to a worker, which builds it,
-//! records it and reports, and the chief accepts it and reports. The Files tab shows the recording
-//! first, tagged as evidence with the worker's task, and it is a GIF the app can play.
-//!
-//! A machine with no browser fails this test, unless the run names `browser` in `X100_SKIP`.
-
 mod common;
 
 use common::*;
@@ -194,7 +187,6 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
     pump_until(&mut vcx, "the recording frame renders inline", |vcx| {
         bounds(vcx, rec_sel).is_some()
     });
-    // The recording is media in a message block of the list every thread is drawn in.
     let list = bounds(&mut vcx, "thread-list-task").expect("the task thread's list");
     let shot = bounds(&mut vcx, rec_sel).unwrap();
     assert!(

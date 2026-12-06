@@ -1,9 +1,3 @@
-//! A completed report waits for the work delegated under the task. The chief that reports the
-//! builder's task while its lead's task is still in progress is refused, told which task is out,
-//! with whom, and what to do; once the lead reports and the chief accepts, the same report goes
-//! through and the work is on main. A failed report goes through with work still out, so an agent
-//! can always give up. In-process, on the fake harness and the fake clock.
-
 mod common;
 
 use common::*;
@@ -70,8 +64,6 @@ steps = [
 ]
 "#;
 
-/// Why each of `agent`'s `report` calls was refused, in the order it made them; `None` for one
-/// carried out.
 fn reports(w: &World, agent: AgentId) -> Vec<Option<String>> {
     let s = w.state();
     w.log()
@@ -95,7 +87,6 @@ fn reports(w: &World, agent: AgentId) -> Vec<Option<String>> {
         .collect()
 }
 
-/// Waits until the chief's first `report` is carried out or refused.
 async fn first_report_ruled(w: &World) {
     w.until("the chief's first report is ruled on", |s| {
         let Some(chief) = s.project().map(|p| p.ceo) else {

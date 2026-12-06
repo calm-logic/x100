@@ -1,11 +1,3 @@
-//! The Fernleaf script, the one the orchestrator's own test plays in its process, played through a
-//! real daemon: the daemon is a child process, the client library is the only way in, and the
-//! script file is the orchestrator's, read from where it lives.
-//!
-//! The script names times on a fake clock, and its turns follow one another in one order. So the
-//! daemon runs with `--fake-clock`, which gives it a clock that moves only when this test says,
-//! through `daemon.set_clock`, and one turn at a time.
-
 mod common;
 
 use std::collections::BTreeSet;
@@ -38,7 +30,6 @@ const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../x100-orch/tests/s
 const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
 const HOUR: Duration = Duration::from_secs(3600);
 const DAY: Duration = Duration::from_secs(24 * 3600);
-/// The whole run takes a few seconds; this only bounds a hang.
 const RUN: Duration = Duration::from_secs(120);
 
 struct Run {
@@ -64,15 +55,12 @@ impl Run {
             START.as_millis().to_string().into(),
         ]);
         let client = env.client().await;
-        // Long enough that moving the clock a day on expires no wait the script did not mean to.
         client
             .request(SetDaemonSetting {
                 setting: DaemonSetting::DefaultWaitDeadline(7 * DAY),
             })
             .await
             .expect("the setting is taken");
-        // Every agent on the model whose warm period an hour outlasts, so the agent whose job
-        // wakes it after an hour starts again from its start pack, as in the orchestrator's run.
         let harness = client.with_state(|s| {
             s.daemon
                 .harnesses()
@@ -123,9 +111,6 @@ impl Run {
             .expect("the client holds the project")
     }
 
-    /// Waits until the client holds everything the daemon has written so far, and nothing more
-    /// happens without the builder or the clock. A request answers only after its events are in
-    /// the log, so the log's end read now is a point the settled state must have reached.
     async fn settle(&self) {
         let after = self
             .client
@@ -157,7 +142,6 @@ impl Run {
     }
 }
 
-/// No turn running or starting, and nothing in any inbox waiting for one.
 fn quiet(s: &ProjectState) -> bool {
     let busy = s.drivers().any(|d| {
         matches!(
@@ -213,7 +197,6 @@ async fn fernleaf_runs_through_the_daemon() {
         .expect("the first message is sent");
     run.settle().await;
 
-    // The CEO kept working while its question was open: it accepted the site meanwhile.
     let s = run.state();
     let question = s
         .open_questions()
@@ -237,7 +220,6 @@ async fn fernleaf_runs_through_the_daemon() {
         .expect("the answer is sent");
     run.settle().await;
 
-    // An hour on, the research job wakes its agent; then two mornings of smoke tests.
     run.clock_to(START + HOUR).await;
     run.clock_to(START + 2 * HOUR).await;
     run.clock_to(START + 2 * HOUR + DAY).await;
@@ -256,7 +238,6 @@ async fn fernleaf_runs_through_the_daemon() {
         .expect("the builder cancels it");
     run.settle().await;
 
-    // Time does not run backwards.
     let back = run.client.request(SetClock { at: START }).await;
     assert!(
         matches!(back, Err(x100_client::ClientError::Rpc(ref e)) if e.code == ErrorCode::Rejected),
@@ -268,7 +249,6 @@ async fn fernleaf_runs_through_the_daemon() {
     let role = |r: &str| agent(&s, r);
     let (tech, product, marketing) = (role("Tech"), role("Product"), role("Marketing"));
 
-    // The team tree: three leads, workers under two of them, and a worker with a worker.
     let leads: BTreeSet<_> = s
         .project()
         .unwrap()
@@ -295,13 +275,11 @@ async fn fernleaf_runs_through_the_daemon() {
     );
     assert_eq!(under(marketing), ["Copywriter"].map(String::from).into());
 
-    // The BRD, written by the CEO and approved once the builder answered.
     let brd = s.spec(SpecKind::Brd).expect("a BRD");
     assert_eq!((brd.spec.author, brd.spec.revision), (ceo, 2));
     assert_eq!(brd.spec.status, SpecStatus::Approved);
     assert!(s.spec(SpecKind::Prd).is_some() && s.spec(SpecKind::Add).is_some());
 
-    // The question to the builder, answered.
     let asked = s
         .messages()
         .find(|m| m.message.route == Route::CeoToBuilder && m.message.is_builder_question())
@@ -309,7 +287,6 @@ async fn fernleaf_runs_through_the_daemon() {
     let answer = s.message(asked.reply.expect("answered")).unwrap();
     assert_eq!(answer.message.route, Route::BuilderToCeo);
 
-    // The final report, in the chat, on the brief; every task done.
     let brief = task(&s, "Launch Fernleaf");
     let TaskState::Done(asg, report) = &s.task(brief).unwrap().state else {
         panic!("the brief is not done");
@@ -333,8 +310,6 @@ async fn fernleaf_runs_through_the_daemon() {
     let smoke = s.job(smoke).unwrap();
     assert_eq!((smoke.fired, smoke.state), (2, JobState::Cancelled));
 
-    // The CEO set the project up from the first message, in a code directory under the projects
-    // root, and what the workers wrote is on its main branch.
     assert_eq!(s.project().unwrap().name(), "Fernleaf");
     let dir = run.env.projects_root().join("fernleaf");
     assert_eq!(
@@ -351,7 +326,6 @@ async fn fernleaf_runs_through_the_daemon() {
         assert!(Path::new(&dir).join(file).exists(), "{file} is not on main");
     }
 
-    // The worker woken by its job started again from its start pack, as the daemon records it.
     let research = &s.agent(role("Research")).unwrap().drivers;
     assert_eq!(
         s.driver(research[0]).unwrap().state,

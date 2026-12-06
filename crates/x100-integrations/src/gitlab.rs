@@ -1,5 +1,3 @@
-//! GitLab access through the builder's authenticated glab installation.
-
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;

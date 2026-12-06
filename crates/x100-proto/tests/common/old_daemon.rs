@@ -1,11 +1,7 @@
-//! A daemon of another build for the tests of each interface: the one the owner ran on
-//! 2026-11-14, whose whole part here is its answer to a hello.
-
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 use std::path::Path;
 
-/// Answers every hello on `socket` as the build of 2026-11-14 did, until the socket is removed.
 pub fn old_daemon(socket: &Path) {
     let listener = UnixListener::bind(socket).expect("the socket is free");
     std::thread::spawn(move || {

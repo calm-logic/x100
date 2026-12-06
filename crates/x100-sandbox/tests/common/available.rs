@@ -1,21 +1,7 @@
-//! What this machine can do for a test, decided once per test process, and what a test does
-//! when the machine lacks it. It is included by path into the test fixtures of every package
-//! whose tests need a sandbox, a browser, a session bus or an installed program, so that one rule
-//! decides for all of them and no crate exists only to hold it.
-//!
-//! A test that cannot run here never passes: it fails, naming what is missing. A run that knows
-//! its machine lacks something says so in `X100_SKIP`, a comma-separated list of the names
-//! [`missing`] is given, such as `X100_SKIP=sandbox,browser,claude`; a test that needs only what
-//! the list names then returns at once and prints `SKIPPED <test>: needs <need>`, so the run asked
-//! for every skip it gets and its log counts them. Tests that spend money are `#[ignore]`d and
-//! opt in by a variable of their own instead.
-
 #![allow(dead_code)]
 
 use std::sync::OnceLock;
 
-/// A test that cannot run here because the machine lacks `need`: fails, saying `why`, unless
-/// `X100_SKIP` names `need`, when it prints `SKIPPED` and the test returns.
 pub fn missing(need: &str, why: &str) {
     let skip = std::env::var("X100_SKIP").unwrap_or_default();
     assert!(
@@ -23,14 +9,11 @@ pub fn missing(need: &str, why: &str) {
         "this test needs {need}, which this machine lacks: {why}. A run that cannot have it \
          names it in X100_SKIP (X100_SKIP={need}) to skip the tests that need it"
     );
-    // The test harness names each test's thread after the test, so a log can be counted for skips.
     let thread = std::thread::current();
     let test = thread.name().unwrap_or("this test");
     eprintln!("SKIPPED {test}: needs {need}, which X100_SKIP names: {why}");
 }
 
-/// Whether a backend's tests should be passed over on this machine: never unless `X100_SKIP`
-/// names the backend, and otherwise a failure.
 pub fn unusable(backend: &str, works: bool) -> bool {
     if works {
         return false;
@@ -48,15 +31,12 @@ fn succeeds(program: &str, args: &[&str]) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-/// The bubblewrap backend needs Linux, `bwrap`, and user namespaces an ordinary user may make.
 pub fn bubblewrap_works() -> bool {
     cfg!(target_os = "linux")
         && succeeds("bwrap", &["--version"])
         && succeeds("unshare", &["--user", "--map-root-user", "true"])
 }
 
-/// The container tests run host programs inside the container, so they need Linux as well as
-/// a runtime that answers.
 pub fn containers_work() -> bool {
     let runtime = match std::env::var("X100_CONTAINER_RUNTIME").as_deref() {
         Ok("podman") => "podman",
@@ -65,8 +45,6 @@ pub fn containers_work() -> bool {
     cfg!(target_os = "linux") && succeeds(runtime, &["info"])
 }
 
-/// Whether the backend a daemon started by a test would choose can make sandboxes here: the one
-/// `X100_SANDBOX` names, else bubblewrap on Linux and Docker elsewhere, as the daemon chooses.
 pub fn sandbox_works() -> bool {
     static WORKS: OnceLock<bool> = OnceLock::new();
     *WORKS.get_or_init(|| match std::env::var("X100_SANDBOX").as_deref() {
@@ -77,8 +55,6 @@ pub fn sandbox_works() -> bool {
     })
 }
 
-/// For a test whose assertions mean something only inside a sandbox: true when it should return
-/// at once because `X100_SKIP` names `sandbox`; without a sandbox it otherwise fails.
 pub fn skip_without_sandbox() -> bool {
     if sandbox_works() {
         return false;
@@ -87,8 +63,6 @@ pub fn skip_without_sandbox() -> bool {
     true
 }
 
-/// A program on `PATH`, or `None` when it is not installed and `X100_SKIP` names it; without it
-/// the test otherwise fails.
 pub fn installed(program: &str) -> Option<std::path::PathBuf> {
     let found = std::env::var_os("PATH").and_then(|path| {
         std::env::split_paths(&path)
@@ -104,8 +78,6 @@ pub fn installed(program: &str) -> Option<std::path::PathBuf> {
     found
 }
 
-/// For a test `#[ignore]`d because it spends money or uses the builder's own logins: run with
-/// `--ignored` but without its opt-in, it fails rather than passing having done nothing.
 pub fn opted_in(var: &str, what: &str) {
     assert!(
         std::env::var(var).as_deref() == Ok("1"),

@@ -1,5 +1,3 @@
-//! Who pays for a turn, on what basis, and which budgets a charge takes to their limit.
-
 mod common;
 
 use common::*;
@@ -129,7 +127,6 @@ fn a_charge_that_reaches_a_budget_says_so_once() {
         charge(&p, 1).reached.is_empty(),
         "a budget already reached is not reached again"
     );
-    // The CEO's turn that takes the project to its total.
     let ceo = driver(p.ceo, Purpose::Work);
     let to_total = bill(
         p.state(),

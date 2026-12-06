@@ -1,8 +1,3 @@
-//! The preview helper: one OS web view in a process of its own, embedded inside the app's window.
-//!
-//! `x100-preview --parent <window id>`. It reads [`x100_preview::Command`]s on standard input,
-//! writes [`x100_preview::Event`]s on standard output, and quits when its input closes.
-
 #[cfg(all(unix, feature = "webkit"))]
 mod linux;
 #[cfg(all(windows, feature = "webview2"))]

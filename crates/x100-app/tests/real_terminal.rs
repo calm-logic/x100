@@ -1,15 +1,3 @@
-//! The CEO's view in the app, with no display, against the real daemon running the real `claude`
-//! program as a terminal driver: what the view shows is the driver's screen, replayed at the sizes
-//! the daemon recorded, the same as a bare emulator shows for the same chunks. The project is new:
-//! the CEO sets it up on a driver in the scratch directory, and the work is done on a second
-//! driver in the worktree, whose screen is the one checked.
-//!
-//! No request leaves the machine and no real login is touched: the login is a dummy in a throwaway
-//! directory the daemon is pointed at, the daemon's home and environment are throwaway, and the
-//! model, the base URL and the proxy are the fake provider on localhost, which refuses and records
-//! any attempt to reach another host. Fails when `claude` is not installed, unless the run names it
-//! in `X100_SKIP`.
-
 mod common;
 
 use std::process::{Child, Command, Stdio};
@@ -48,7 +36,6 @@ impl Drop for Daemon {
     }
 }
 
-/// A subscription login as Claude Code writes it, with dummy tokens.
 fn dummy_login(dir: &std::path::Path) {
     std::fs::create_dir_all(dir).unwrap();
     let expires = SystemTime::now()
@@ -66,7 +53,6 @@ fn dummy_login(dir: &std::path::Path) {
     std::fs::write(dir.join(".credentials.json"), credentials.to_string()).unwrap();
 }
 
-/// The chunks replayed into a bare emulator, resized where a chunk says so.
 fn bare_replay(chunks: &[(TermPos, Chunk)]) -> Vec<String> {
     let size = |cols: u16, rows: u16| Size {
         cols: cols.into(),
@@ -135,8 +121,6 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
         .env("LANG", "C.UTF-8")
         .env("X100_CLAUDE_LOGIN", &login)
         .env("X100_CODEX_LOGIN", dir.path().join("no-codex-login"))
-        // The driver runs in a sandbox whose only way out is the daemon's proxy, which sends
-        // this made-up host to the fake provider and refuses every other.
         .env("ANTHROPIC_BASE_URL", common::fake_base(&provider))
         .env("X100_PROXY_RESOLVE", common::FAKE_RESOLVE)
         .env("X100_NO_KEYCHAIN", "1")
@@ -151,7 +135,6 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
     options.startup_timeout = PATIENCE;
     let client = rt.block_on(Client::connect(options)).unwrap();
 
-    // The chief writes and reports the requested BRD on Claude Code's terminal.
     let (project, ceo, driver) = rt.block_on(async {
         client
             .request(SetDaemonSetting {
@@ -223,7 +206,6 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
             allowed: true,
         };
         client.change_setting(project, allow).await.unwrap();
-        // Use the daemon's task id to report the work in the same conversation.
         let task = client
             .wait_for(PATIENCE, |s| {
                 s.projects.get(&project)?.tasks().next().map(|t| t.task.id)
@@ -255,7 +237,6 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
         (project, ceo, driver)
     });
 
-    // The chief chat uses the same thread pane as the worker pages.
     let session_client = client.clone();
     let (pane, vcx) = cx.add_window_view(move |_, cx| {
         let session =
@@ -273,7 +254,6 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
         let shown = vcx.read(|cx| pane.read(cx).raw_shown(cx));
         let chunks = rt.block_on(read_all(&client, project, driver));
         let want = bare_replay(&chunks);
-        // The worktree driver's screen, the newest run's.
         if let Some(shown) = shown.filter(|s| s.driver == driver && s.screen == want) {
             break (shown, want);
         }
@@ -284,7 +264,6 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
     };
     assert_eq!(shown.driver, driver);
     assert!(want.iter().any(|line| !line.trim().is_empty()), "{want:#?}");
-    // Its pane draws the screen down to the program's input box and no further.
     let painted = &shown.painted;
     assert!(painted.len() < want.len(), "{painted:#?}");
     assert_eq!(painted[..], want[..painted.len()]);
@@ -305,7 +284,6 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
     drop(rt);
 }
 
-/// SIGTERM, and waits for the daemon to stop its drivers and exit.
 fn nix_terminate(daemon: &mut Daemon) {
     let pid = daemon.0.id().to_string();
     let status = Command::new("kill").args(["-TERM", &pid]).status().unwrap();

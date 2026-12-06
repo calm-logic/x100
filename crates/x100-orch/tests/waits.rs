@@ -1,8 +1,3 @@
-//! Waiting on the inbox, on the fake clock: anything that arrives ends a wait, a wait past its
-//! deadline, a long wait across a stopped driver, a wait that ends before the turn that opened it,
-//! an item whose turn never completed, and items that arrive together going to their turn in the
-//! order they arrived.
-
 mod common;
 
 use common::*;
@@ -34,9 +29,6 @@ fn script(turns: &str) -> String {
     format!("{HEADER}\n{turns}")
 }
 
-/// The owner's report of 2026-12-01: a chief that waited on one reply slept through everything
-/// else. Waiting names nothing now, so a message of the builder's that answers nothing still ends
-/// the wait and wakes it, and the wait does not stay open behind it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_waiting_chief_is_woken_by_a_builder_message_that_is_not_the_reply() {
     let script = script(
@@ -65,7 +57,6 @@ steps = [
     let wait = ceo.waits.values().next().expect("the chief waits").clone();
     assert_eq!(s.open_questions().count(), 1);
 
-    // Not a reply to the question: another message of the builder's.
     w.say("Also fix the footer.").await;
     w.settle().await;
     let s = w.state();
@@ -93,7 +84,6 @@ steps = [
         "the chief had a turn with the message"
     );
     assert_eq!(s.open_questions().count(), 1, "the question is still open");
-    // It dealt with the message and waited again: a new wait, as its turn's own.
     let ceo = s.agent(w.ceo).unwrap();
     assert_eq!(ceo.state, AgentState::Waiting(Waiting::OnWaits));
     assert!(!ceo.waits.contains_key(&wait.id) && ceo.waits.len() == 1);
@@ -110,8 +100,6 @@ steps = [
     w.finish().await;
 }
 
-/// A lead that delegated two tasks waits once, on its inbox: the report on the task it delegated
-/// first wakes it as the other's would, where a wait on the latest task's report slept through it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_waiting_lead_is_woken_by_a_report_on_a_task_it_delegated_before_its_latest() {
     let script = script(
@@ -200,7 +188,6 @@ steps = [
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wait_past_its_deadline_wakes_the_agent_and_says_so() {
-    // The job that would wake it is ten hours off; its wait's deadline is in one.
     let script = script(
         r#"
 [[turn]]
@@ -235,7 +222,6 @@ steps = [
         .unwrap()
         .clone();
 
-    // Just before the deadline nothing happens; at it, the agent is woken and told.
     w.clock_to(START + HOUR - std::time::Duration::from_millis(1))
         .await;
     w.settle().await;
@@ -258,7 +244,6 @@ steps = [
         ProjectEvent::Agent { event: AgentEvent::Delivered { what: InboxItem::WaitEnded { wait: id, end: WaitEnd::Expired }, .. }, .. }
             if *id == wait.id));
     assert!(told, "the agent is told its wait ran out");
-    // It read that its wait ran out, cancelled the job it no longer needs, and reported.
     let later = s
         .jobs()
         .find(|j| matches!(j.job.does, ProjectJob::Wake { .. }))
@@ -297,7 +282,6 @@ steps = [
     let first = w.state().agent(w.ceo).unwrap().drivers[0];
     assert_eq!(w.state().driver(first).unwrap().state, DriverState::Warm);
 
-    // The builder stops the warm driver. The agent keeps waiting, with no driver at all.
     w.orch.stop_driver(w.project, first).await.expect("stopped");
     w.settle().await;
     let s = w.state();
@@ -310,7 +294,6 @@ steps = [
         s.agent(w.ceo).unwrap().state,
         AgentState::Waiting(_)
     ));
-    // Its warm period has nothing left to end.
     assert!(s.jobs().all(|j| !matches!(j.job.does,
         ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { driver }) if driver == first)
         || j.state == JobState::Cancelled));
@@ -333,7 +316,6 @@ steps = [
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_item_given_to_a_driver_stopped_before_its_turn_completes_reaches_the_next() {
-    // The first driver goes quiet mid-turn. The second knows from its start pack why it started.
     let script = script(
         r#"
 [[turn]]
@@ -384,7 +366,6 @@ steps = [{ text = "Starting the long job." }, { stall = true }]
         "handled by the turn that completed"
     );
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
-    // The agent's transcript shows the first turn cut short and the change of driver.
     let entries = w.store.transcripts.read(w.ceo, None, 1000).unwrap();
     assert!(entries.iter().any(|(_, e)| e.driver == first
         && e.item
@@ -397,8 +378,6 @@ steps = [{ text = "Starting the long job." }, { stall = true }]
     w.finish().await;
 }
 
-/// An agent holds one wait: a second `wait` resumes it, and the first thing to reach the inbox
-/// ends it, so the agent is not left waiting on the rest of what it once named.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_wait_resumes_the_first_and_the_first_arrival_ends_it() {
     let script = script(
@@ -476,7 +455,6 @@ steps = [
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_whose_wait_ends_before_the_turn_does_has_still_waited() {
-    // The turn waits, then holds on until the test lets it end, after what it waited for came.
     let gate = tempfile::tempdir().unwrap();
     let go = gate.path().join("go");
     let script = script(
@@ -540,8 +518,6 @@ steps = [
     w.finish().await;
 }
 
-/// A `wait` called while something waits in the inbox opens no wait: there is nothing to wait
-/// for. The turn has waited, so it is no turn without progress, and what is there comes next.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wait_with_something_in_the_inbox_is_over_at_once_and_the_turn_has_waited() {
     let gate = tempfile::tempdir().unwrap();
@@ -572,7 +548,6 @@ steps = [
             .any(|j| matches!(j.job.does, ProjectJob::Wake { .. }))
     })
     .await;
-    // The job fires during the turn, so its note waits in the inbox when the chief calls `wait`.
     w.clock_to(START + HOUR).await;
     w.until("the note waits in the inbox", |s| {
         s.agent(ceo).unwrap().inbox.waiting().next().is_some()
@@ -610,8 +585,6 @@ steps = [
 
 #[tokio::test(flavor = "multi_thread")]
 async fn items_delivered_together_reach_the_turn_in_the_order_they_arrived() {
-    // The turn takes up the first task it is given, as the eval test's chief did when a round's
-    // task and a reflection arrived together.
     let script = script(
         r#"
 [[turn]]
@@ -623,8 +596,6 @@ steps = [
     );
     let w = World::new(Setup::new(&script)).await;
     w.settle().await;
-    // Ids made in the same millisecond sort in no particular order: here the one that arrives
-    // first sorts last.
     let (first, second) = (TaskId::from_u128(2), TaskId::from_u128(1));
     let (first_item, second_item) = (InboxItemId::from_u128(2), InboxItemId::from_u128(1));
     let opened = |task, title: &str| {

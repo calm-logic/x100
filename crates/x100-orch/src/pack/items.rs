@@ -1,8 +1,3 @@
-//! Inbox items in words, for a turn's input and the start pack's list of what is unhandled.
-//!
-//! Every id an agent needs to act on an item is on a labelled line, `Task: tsk_...`, ahead of any
-//! text someone else wrote, so a model reads it as prose and a script can look it up.
-
 use x100_core::comment::{Said, Target, ThreadEntry};
 use x100_core::evidence::{Shown, Step};
 use x100_core::fold::ProjectState;
@@ -17,8 +12,6 @@ use x100_core::wait::WaitEnd;
 
 use crate::tools::who;
 
-/// The text of one turn: what the given items say, then anything the daemon must add, then the
-/// task the turn is for: the one its driver was `started_for`, or else the agent's current task.
 pub fn turn_input(
     state: &ProjectState,
     agent: AgentId,
@@ -29,10 +22,6 @@ pub fn turn_input(
     turn_input_within(state, agent, started_for, items, notes, usize::MAX).0
 }
 
-/// The text of one turn held to `budget` characters for its inbox items, and the items it gives.
-/// Items are given in order while they fit, and always the first, cut to the budget if it alone
-/// is over. The rest stay in the inbox for the next turn, and the turn says how many: a backlog
-/// delivered at once once made a prompt longer than the model's window, on every driver tried.
 pub fn turn_input_within(
     state: &ProjectState,
     agent: AgentId,
@@ -76,8 +65,6 @@ pub fn turn_input_within(
         ));
     }
     parts.extend(notes.iter().cloned());
-    // A warm driver's start pack may predate workers it started later, so remind leads and
-    // workers of their existing child agents on each turn to encourage reuse.
     let is_chief = state.project().is_some_and(|p| p.ceo == agent);
     if !is_chief {
         let existing: Vec<String> = state
@@ -96,9 +83,6 @@ pub fn turn_input_within(
             ));
         }
     }
-    // A warm driver's start pack may name a task that is over, so each turn says which is current.
-    // Its id only: the title would read as if the task had just arrived. A driver started for a
-    // task acts for it alone, even once its agent has handed it on and holds no task.
     if let Some(task_id) = started_for {
         parts.push(format!("Current task: {task_id}"));
         return (parts.join("\n\n---\n\n"), given);
@@ -120,10 +104,6 @@ pub fn turn_input_within(
     (parts.join("\n\n---\n\n"), given)
 }
 
-/// One inbox item in words.
-/// `reader` is the agent the item is for. Items are worded when they are read, which may be after
-/// the task has moved on, so what a task item tells its reader to do depends on whether the task
-/// is still with it.
 pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> String {
     match item {
         InboxItem::Task { task } => match state.task(*task) {
@@ -133,8 +113,6 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     s => s.worked_by() == Some(reader),
                 };
                 let mut text = format!("A task for you: {}\nTask: {task}", t.task.title);
-                // The id alone: the title of the task above is in the start pack's CURRENT TASK,
-                // and here it would read as if that task had arrived too.
                 if let Some(p) = t.task.parent {
                     text.push_str(&format!("\nUnder: {p}"));
                 }
@@ -160,7 +138,6 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     ));
                     return text;
                 }
-                // A task that has moved on since this item was sent is someone else's to act on.
                 if !mine {
                     if let Some(a) = t.state.assignment().filter(|a| a.assignee != reader) {
                         text.push_str(&format!(
@@ -202,7 +179,6 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                         "\nEvery task under it is done: `report` it to ask for its review.",
                     );
                 }
-                // Only a task handed on has a report by someone other than whoever holds it now.
                 let reported_by = t.thread.iter().rev().find_map(|e| match &e.said {
                     Said::Report { by, .. } => Some(*by),
                     _ => None,
@@ -236,8 +212,6 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 if let Some(r) = m.message.in_reply_to {
                     text.push_str(&format!("\nIn reply to: {r}"));
                 }
-                // The task a builder's message opened, or the one it belongs to, so the CEO knows
-                // what to report or wait on.
                 if m.message.route == Route::BuilderToCeo
                     && let Some(ceo) = state.project().map(|p| p.ceo)
                     && let Some(task) = crate::builder::builder_task_open(state, ceo)
@@ -523,8 +497,6 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
     }
 }
 
-/// The watchdog's nudge: each piece of stuck work on a line of its own, most urgent first, with
-/// how long it has been stuck and what the reader can do about it.
 fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String {
     let task_line = |t: TaskId| {
         state.task(t).map_or_else(
@@ -624,7 +596,6 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
     text
 }
 
-/// What `agent` waits for a driver on, in a few words.
 fn driver_wait(state: &ProjectState, agent: AgentId) -> &'static str {
     use x100_core::agent::{AgentState, Waiting};
     use x100_core::driver::DriverWait;
@@ -644,7 +615,6 @@ fn driver_wait(state: &ProjectState, agent: AgentId) -> &'static str {
     }
 }
 
-/// A length of time as an agent reads it: "2h 5m", "45m", or "under a minute".
 fn span(d: std::time::Duration) -> String {
     let minutes = d.as_secs() / 60;
     match (minutes / 60, minutes % 60) {
@@ -655,13 +625,9 @@ fn span(d: std::time::Duration) -> String {
     }
 }
 
-/// The longest an item is named in the list of what a failed turn held.
 const LABEL: usize = 160;
 
-/// A comment that reached the owner of what it is on, with the thread before it, so the owner
-/// can act on it and answer.
 fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
-    // Only a file goes away: the builder may remove one before its owner reads the comment.
     let Some(thread) = state.thread(on.clone()) else {
         return format!(
             "A comment on {on}, which has since been removed. There is nothing left to act on or \
@@ -772,8 +738,6 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
     text
 }
 
-/// A comment on a line of a merge waiting for the builder's review, for the agent that wrote the
-/// line: the line and those around it, the comment, and what happens next.
 fn line_comment_text(
     state: &ProjectState,
     on: &Target,
@@ -824,11 +788,8 @@ fn line_comment_text(
     text
 }
 
-/// How many entries before a comment its reader is shown.
 const THREAD_BEFORE: usize = 6;
 
-/// The last `n` entries of a thread as lines: comments with who wrote them, recordings and
-/// reports by name.
 pub(crate) fn thread_lines(state: &ProjectState, thread: &[ThreadEntry], n: usize) -> String {
     let skip = thread.len().saturating_sub(n);
     thread[skip..]
@@ -887,7 +848,6 @@ pub(crate) fn thread_lines(state: &ProjectState, thread: &[ThreadEntry], n: usiz
         .join("\n")
 }
 
-/// A party as the value of a labelled line: its id first, so a lookup reads the id, or `builder`.
 pub(crate) fn party(state: &ProjectState, party: Party) -> String {
     match party {
         Party::Builder => "builder".into(),
@@ -910,8 +870,6 @@ pub(crate) fn failure(f: &TaskFailure) -> String {
     }
 }
 
-/// What a report's recordings are, for its reviewer: each file and what it shows, or that pages
-/// changed with none, and why.
 fn shown(state: &ProjectState, shown: &Shown) -> String {
     match shown {
         Shown::Nothing => String::new(),
@@ -927,8 +885,6 @@ fn shown(state: &ProjectState, shown: &Shown) -> String {
                     format!("{} ({}{what})", f.file.name, f.file.id)
                 })
                 .collect();
-            // The report names what was there when it was made; the builder may remove a file
-            // before its reviewer reads it.
             let gone = files.len() - each.len();
             if gone > 0 {
                 each.push(format!("{gone} removed since it was reported"));
@@ -946,8 +902,6 @@ fn format_evidence(state: &ProjectState, item: &x100_core::evidence::EvidenceIte
     format!("- {}", evidence_words(state, item))
 }
 
-/// A piece of evidence by its summary and id, and the file it holds by name and id, so the reader
-/// can pass the file on as its own evidence or attachment.
 fn evidence_words(state: &ProjectState, item: &x100_core::evidence::EvidenceItem) -> String {
     format!(
         "{} ({}){}",
@@ -963,7 +917,6 @@ fn file_words(state: &ProjectState, file: Option<FileId>) -> String {
     })
 }
 
-/// A file as `name (fil_…)`, or its id alone when the log has no record of it.
 pub(crate) fn file_named(state: &ProjectState, file: FileId) -> String {
     match state.file(file) {
         Some(rec) => format!("{} ({file})", rec.file.name),
@@ -971,9 +924,6 @@ pub(crate) fn file_named(state: &ProjectState, file: FileId) -> String {
     }
 }
 
-/// A message's or a task's files, one line each with the id first, as in `Task: tsk_… (title)`:
-/// the id is what `delegate`, `message` and `comment` take, and a name alone gave the agent
-/// nothing to pass on.
 pub(crate) fn attachments(state: &ProjectState, files: &[FileId]) -> String {
     files
         .iter()
@@ -984,9 +934,6 @@ pub(crate) fn attachments(state: &ProjectState, files: &[FileId]) -> String {
         .collect()
 }
 
-/// What a builder's message did and did not give the agents: the paths its `@`s granted, and the
-/// paths it writes plainly that no grant covers, which the chief may ask for with
-/// `request_access` if the work needs them.
 fn paths_named(state: &ProjectState, message: x100_core::id::MessageId, body: &str) -> String {
     use x100_core::access::{Access, expand, spotted};
     let mut out = String::new();
@@ -1019,8 +966,6 @@ fn paths_named(state: &ProjectState, message: x100_core::id::MessageId, body: &s
     out
 }
 
-/// What others said on `t`'s thread since its last report but one, the round before this: the
-/// comments of everyone but `reader`, each once. A woken agent reads only what is new.
 fn since_review(state: &ProjectState, reader: AgentId, t: &x100_core::fold::TaskRecord) -> String {
     let reports: Vec<_> = t
         .thread
@@ -1028,8 +973,6 @@ fn since_review(state: &ProjectState, reader: AgentId, t: &x100_core::fold::Task
         .filter(|e| matches!(e.said, Said::Report { .. }))
         .map(|e| e.seq)
         .collect();
-    // While changes are requested the round began with the last report; once review is asked
-    // again, with the one before it.
     let from = match t.state.review() {
         Some(ReviewState::ChangesRequested(_)) => reports.last().copied(),
         _ => reports.iter().rev().nth(1).copied(),
@@ -1054,8 +997,6 @@ fn since_review(state: &ProjectState, reader: AgentId, t: &x100_core::fold::Task
     format!("\nNew on its thread:\n{}", lines.join("\n"))
 }
 
-/// A report's merge request in a few lines: the commit and what it changes, so its reviewer
-/// starts from the work. The whole diff is `read_merge_request`'s.
 fn merge_request(change: Option<&x100_core::review::ChangeSummary>) -> String {
     use crate::tools::merge_request::{counts, status};
     let Some(c) = change else {
@@ -1094,7 +1035,6 @@ fn merge_request(change: Option<&x100_core::review::ChangeSummary>) -> String {
     out
 }
 
-/// What the report says each requirement came to, those not met first.
 fn coverage(r: &x100_core::task::Report) -> String {
     let Some(heading) = r.coverage_heading() else {
         return if r.outcome == Outcome::Completed {

@@ -1,6 +1,3 @@
-//! The box the builder writes in can be made taller: the button at its top right maximizes it and
-//! brings it back, and dragging its top edge sizes it.
-
 mod common;
 
 use common::*;

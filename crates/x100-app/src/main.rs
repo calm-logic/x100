@@ -1,14 +1,3 @@
-//! `x100-app`: the desktop app. It connects to the daemon's socket, starting `x100d` if nothing
-//! answers, and opens the window.
-//!
-//! Usage: `x100-app [--socket PATH] [--daemon PATH]`. Without `--socket` the daemon's default
-//! socket is used, and an `x100d` beside this program is started if nothing answers there. With
-//! `--socket`, a daemon is started only if `--daemon` names one, with the socket's directory as
-//! its data directory. On Windows both are paths inside WSL, where `x100d relay` reaches the daemon
-//! and starts it.
-
-// Hide the console window on Windows release builds so launching from the Start Menu or taskbar
-// opens only the app window; debug builds keep the console for diagnostics.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
@@ -54,7 +43,6 @@ fn main() -> ExitCode {
     x100_app::platform::began();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     x100_app::platform::startup("main began");
-    // Reading the desktop's setting may start a process; it runs while GPUI starts.
     let motion = std::thread::spawn(x100_app::platform::reduces_motion);
     let options = match args()
         .and_then(options)
@@ -66,8 +54,6 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // The client's connection runs on Tokio. GPUI's tasks only await its channels, which need no
-    // runtime of their own.
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
         Err(e) => {
@@ -75,8 +61,6 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // The client starts connecting now, which can take seconds when the daemon has to be started,
-    // and the window does not wait for it.
     let (client, ready) = {
         let _inside = runtime.enter();
         Client::start(options)
@@ -98,7 +82,6 @@ fn main() -> ExitCode {
             return;
         }
         x100_app::platform::started();
-        // The opening's window closes on its own once the main window is up.
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();

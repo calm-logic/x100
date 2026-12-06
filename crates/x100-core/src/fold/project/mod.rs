@@ -1,5 +1,3 @@
-//! The fold of one project's log into what its tabs and views show.
-
 mod access;
 mod after_merge;
 mod control;
@@ -59,8 +57,6 @@ use crate::spec::SpecKind;
 use crate::team::{Team, TeamOp};
 use crate::time::Timestamp;
 
-/// The parts of a project's interface an event can change: the main panel's tabs, and the chat,
-/// the held actions and the project's line in the sidebar. An agent's view is part of Team.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectPart {
@@ -75,43 +71,28 @@ pub enum ProjectPart {
     Chat,
     HeldActions,
     Sidebar,
-    /// An agent's look changed: everything that draws its face, in any tab.
     Looks,
 }
 
-/// The project itself, once its log has created it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
-    /// The name supplied at creation and the current description.
     pub identity: Identity,
-    /// Where the daemon prepared its repository.
     pub code_dir: Option<PathBuf>,
     pub ceo: AgentId,
     pub created: Timestamp,
     pub settings: Settings,
-    /// The address of the development build, from `set_preview`.
     pub preview: Option<String>,
-    /// How to start the project's preview server when none is running. Derived from exposed
-    /// processes so the Preview tab can restart the server after a daemon restart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview_command: Option<crate::process::PreviewCommand>,
-    /// The tree, each agent's effort range and each lead's budget.
     pub team: Team,
-    /// The Homebox project it deploys to, once linked.
     pub homebox: Option<crate::integration::HomeboxLink>,
-    /// The repository on GitHub its main branch is pushed to, once x100 published it.
     pub repository: Option<String>,
-    /// The objective the builder set, scored at the end of each round.
     #[serde(default)]
     pub objective: Option<ObjectiveRecord>,
-    /// Since when the builder has had it paused, while it is.
     #[serde(default)]
     pub paused: Option<Timestamp>,
-    /// The model and effort the builder picked in the chat for the chief, until set back to
-    /// Auto, which is `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_pick: Option<crate::message::ChatPick>,
-    /// What x100 merged into main last, and the after-merge command's runs.
     #[serde(default, skip_serializing_if = "AfterMergeRecord::is_default")]
     pub after_merge: AfterMergeRecord,
 }
@@ -122,9 +103,6 @@ impl Project {
     }
 }
 
-/// Everything every tab and view of one project draws, folded from its log.
-// `remote = "Self"` makes the derives inherent functions, so the trait impls below can rebuild
-// the gate's index after reading a snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct ProjectState {
@@ -144,84 +122,58 @@ pub struct ProjectState {
     pub(super) usage: Usage,
     #[serde(default)]
     pub(super) rounds: BTreeMap<RoundNo, RoundRecord>,
-    /// Every signal the log makes, in the order of the events that made them.
     #[serde(default)]
     pub(super) signals: Vec<crate::signal::Signal>,
     #[serde(default)]
     pub(super) reflections: Vec<ReflectionRecord>,
     #[serde(default)]
     pub(super) first_message: FirstMessage,
-    /// The rating in force: the latest the chief had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) rating: Option<rating::InForce>,
-    /// A new task of the builder's whose rating the chief's next turn on it waits for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) task_due: Option<TaskId>,
-    /// Every task the builder gave the chief, a reflection's aside, so a task started again is not
-    /// new.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(super) builder_tasks: BTreeSet<TaskId>,
     #[serde(default)]
     pub(super) chief_range_set: bool,
-    /// The builder's stops in force, by what each named.
     #[serde(default, with = "pairs")]
     pub(super) stops: BTreeMap<crate::control::StopTarget, StopRecord>,
-    /// Since when each budget that stops turns has stopped them.
     #[serde(default, with = "pairs")]
     pub(super) budgets_reached: BTreeMap<crate::ledger::BudgetReached, Timestamp>,
-    /// Since when each agent waiting for a driver has waited.
     #[serde(default)]
     pub(super) driver_wait_since: BTreeMap<AgentId, Timestamp>,
-    /// The builder's messages the daemon has reminded the chief of, as unanswered.
     #[serde(default)]
     pub(super) reminded: std::collections::BTreeSet<MessageId>,
-    /// Agents that have waited too long for a driver, and since when they have, until their wait
-    /// ends: its deadline fired, or the watchdog told their manager of it.
     #[serde(default)]
     pub(super) driver_wait_overdue: BTreeMap<AgentId, Timestamp>,
-    /// The last nudge about stuck work each manager was given: when, and what it named.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) stuck_told: BTreeMap<AgentId, crate::stuck::StuckTold>,
-    /// How many times running each agent's drivers failed since its last turn ended, the last
-    /// failure and when, and whether anything new has reached it since.
     #[serde(default)]
     pub(super) failures_in_row: BTreeMap<AgentId, waiting::FailureRun>,
-    /// Every change to the team after the chief was created, oldest first.
     #[serde(default)]
     pub(super) team_history: Vec<history::TeamChangeRecord>,
-    /// The paths the builder gave the project's agents, and the requests denied.
     #[serde(default)]
     pub(super) access: access::AccessIndex,
-    /// First-class specification documents (0..* per project).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) spec_docs: BTreeMap<SpecDocId, SpecDocRecord>,
-    /// First-class specification items inside specification documents.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) spec_items: BTreeMap<SpecId, SpecItemRecord>,
-    /// Explicit removals also block Markdown from silently recreating an item under its code.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) removed_specs: BTreeMap<SpecId, (SpecDocId, Option<String>)>,
-    /// First-class git codebases (0..* per project).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) codebases: BTreeMap<CodebaseId, Codebase>,
-    /// First-class per-task git branches.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) branches: BTreeMap<BranchId, Branch>,
-    /// First-class commit records.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) commits: Vec<CommitRecord>,
-    /// First-class execution and deployment environments (local and Homebox remote).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) environments: BTreeMap<EnvironmentId, Environment>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(super) reconciled_http: BTreeSet<ActionId>,
-    /// First-class evidence items linked to tasks and environments.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) evidences: BTreeMap<EvidenceId, EvidenceEntry>,
-    /// Not on the wire, so the protocol's snapshot is unchanged.
     #[serde(skip)]
     pub(super) gate: GateIndex,
-    /// What the gate did about each driver's actions, for threads. Not on the wire either.
     #[serde(skip)]
     pub(super) trail: Trail,
 }
@@ -242,7 +194,6 @@ impl<'de> Deserialize<'de> for ProjectState {
 
 type Ch = Changes<ProjectPart>;
 
-/// A map whose keys are not strings, as JSON's objects need, written as a list of pairs.
 mod pairs {
     use std::collections::BTreeMap;
 
@@ -265,7 +216,6 @@ mod pairs {
     }
 }
 
-/// Where an event sits in its log and when it happened.
 #[derive(Clone, Copy)]
 pub(super) struct Stamp {
     pub(super) seq: Seq,
@@ -304,7 +254,6 @@ impl AgentRecord {
 }
 
 impl ProjectState {
-    /// Folds a whole log.
     pub fn fold<'a>(
         log: impl IntoIterator<Item = &'a Envelope<ProjectEvent>>,
     ) -> Result<Self, FoldError> {
@@ -315,7 +264,6 @@ impl ProjectState {
         Ok(state)
     }
 
-    /// The rules an event is held to before it changes the state.
     fn admit(&self, e: &Envelope<ProjectEvent>) -> Result<(), FoldError> {
         let refuse = |cause| {
             Err(FoldError {
@@ -324,7 +272,6 @@ impl ProjectState {
                 cause,
             })
         };
-        // Before `Created` there is nothing to judge; `apply` refuses whatever is not it.
         let Some(project) = &self.project else {
             return Ok(());
         };
@@ -357,8 +304,6 @@ impl ProjectState {
                 action,
                 event: crate::action::ActionEvent::Allowed | crate::action::ActionEvent::Approved,
             } => {
-                // Integration refreshes can change an environment through the log directly.
-                // Verify the operation under the same log lock that commits its dispatch claim.
                 if let Some(record) = self.action(*action)
                     && let crate::action::Request::EnvironmentHttp(op) = &record.action.request
                     && let Err(why) = self.check_environment_http(op, e.at)
@@ -368,9 +313,6 @@ impl ProjectState {
             }
             ProjectEvent::DriverStarted(d) => {
                 if let Some(range) = project.team.effort(d.agent) {
-                    // Every driver starts within its agent's effort range, but the builder's
-                    // pick may hold the chief to an effort outside its range, and a turn held to
-                    // the pick's model to the model's nearest level when it offers none inside.
                     let picked = project.chat_pick.as_ref().is_some_and(|c| {
                         let chief = project.ceo == d.agent;
                         let held = match d.chosen {
@@ -398,8 +340,6 @@ impl ProjectState {
         Ok(())
     }
 
-    /// Applies the next event of the log and says what it changed. Events must come in order,
-    /// each once.
     pub fn apply(&mut self, e: &Envelope<ProjectEvent>) -> Result<Changes<ProjectPart>, FoldError> {
         let expected = expected_after(self.seq);
         if e.seq != expected {
@@ -447,8 +387,6 @@ impl ProjectState {
                 settings,
             } => self.create(s.at, name, *ceo, charter, *effort, settings, ch),
             P::CodeDirSet { dir } => self.code_dir_set(dir, ch),
-            // A record for the builder: what the folder held and what x100 added, which the
-            // project's state does not need.
             P::Opened(_) => Ok(()),
             P::Renamed(identity) => self.identify(identity, ch),
             P::SettingChanged(
@@ -790,7 +728,6 @@ impl ProjectState {
         Ok(())
     }
 
-    /// The first naming sets the project up; a later one renames it. Neither moves anything.
     fn identify(&mut self, identity: &Identity, ch: &mut Ch) -> Result<(), Fail> {
         let project = self.project_mut()?;
         project.identity = identity.clone();
@@ -831,7 +768,6 @@ impl ProjectState {
             SettingChange::Check(check) => settings.review.check = check.clone(),
             SettingChange::Sandbox(setup) => settings.sandbox = setup.clone(),
             SettingChange::AfterMerge(command) => {
-                // A cleared command has nothing left to fail.
                 if command.is_none() {
                     project.after_merge.failing = None;
                 }
@@ -857,8 +793,6 @@ impl ProjectState {
         Ok(())
     }
 
-    /// Applies a change to the team's shape, refusing one that breaks the tree or puts the leads'
-    /// budgets over the project's total.
     pub(super) fn change_team(&mut self, op: &TeamOp, record: Record) -> Result<(), Fail> {
         let project = self.project_mut()?;
         let team = project.team.apply(op).map_err(on(record))?;

@@ -1,7 +1,3 @@
-//! A scripted daemon on a socket for the terminal interface's thread tests: Fernleaf's state, the
-//! threads and rows a test gives it, what it does with each subscription to a thread (refuse it,
-//! cut the connection after some rows, or serve it), and rows pushed to a thread as it is followed.
-
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
@@ -22,16 +18,11 @@ use x100_proto::{
     ThreadNotice, ThreadSubscribed,
 };
 
-/// What the daemon does with one subscription to a thread.
 #[derive(Debug, Clone, Copy)]
 pub enum Plan {
-    /// Refuses it, as for a thread that is not there.
     Refuse,
-    /// Serves the first `n` rows, then drops the connection.
     Cut(usize),
-    /// Serves every row after the cursor, and rows pushed later.
     Serve,
-    /// Serves the first `n` rows, and a while later the rest, as a long thread comes in.
     Trickle(usize),
 }
 
@@ -58,7 +49,6 @@ pub fn text(pos: u64, text: impl Into<String>) -> Row {
     row(pos, Item::Text { text: text.into() })
 }
 
-/// Fernleaf's Research agent, with `runs` going runs of its own that a test gives rows to.
 pub fn world(runs: usize) -> (World, Vec<ThreadKey>) {
     let f = fernleaf();
     let project = ProjectState::fold(&f.log).expect("the log folds");
@@ -237,7 +227,6 @@ async fn serve(listener: UnixListener, w: Arc<World>) {
                     }
                     send(rows_notice(subscription, rows));
                     if matches!(plan, Plan::Cut(_)) {
-                        // The connection goes with the notice still to be written.
                         tokio::task::yield_now().await;
                         break 'connection;
                     }
@@ -256,7 +245,6 @@ async fn serve(listener: UnixListener, w: Arc<World>) {
     }
 }
 
-/// A daemon serving `world` on a socket in `dir`, and a client of it.
 pub fn start(rt: &tokio::runtime::Runtime, dir: &tempfile::TempDir, world: &Arc<World>) -> Client {
     let socket = dir.path().join("x100d.sock");
     rt.block_on(async {

@@ -1,17 +1,3 @@
-//! The bubblewrap backend, for Linux and WSL.
-//!
-//! The sandbox is anchored by one process that `unshare` starts in new user, network, process and
-//! mount namespaces: the helper's tunnel, as process 1 of the sandbox's process namespace, with
-//! only loopback for a network. Each command enters those namespaces with `nsenter` and runs
-//! under a fresh `bwrap` that builds its view of the files and gives it a process namespace of
-//! its own inside the sandbox's. So commands share the sandbox's loopback (a server one starts is
-//! reachable from the next) but stopping one ends everything it started, and killing the anchor
-//! ends every process in the sandbox.
-//!
-//! Why `unshare` and not `bwrap` for the anchor: unprivileged bwrap 0.6 creates its network
-//! namespace under an intermediate user namespace that no process stays in, so nothing could
-//! join it later. `unshare` creates them all under one user namespace that the anchor stays in.
-
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -25,11 +11,8 @@ use crate::{
     sandbox_env,
 };
 
-/// Runs sandboxes with bubblewrap. Needs `bwrap`, `unshare`, `nsenter` and `ip` on the host, and
-/// unprivileged user namespaces.
 #[derive(Debug, Clone)]
 pub struct Bubblewrap {
-    /// The `x100-sandbox` helper program.
     pub helper: PathBuf,
 }
 
@@ -41,13 +24,10 @@ impl Bubblewrap {
     }
 }
 
-/// The host's top-level directories that are part of the system, each bound read-only, or made
-/// the same link where the host has a link (`/bin` to `usr/bin` on a merged-usr system).
 const SYSTEM: &[&str] = &[
     "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc",
 ];
 
-/// A fixed search path for the anchor, which starts from an empty environment.
 const ANCHOR_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 #[async_trait]
@@ -69,7 +49,6 @@ impl Backend for Bubblewrap {
             "/bin/sh",
             "-c",
         ]);
-        // A new network namespace starts with loopback down; the host's is up already.
         unshare.push(if spec.network {
             "exec \"$0\" tunnel"
         } else {
@@ -103,7 +82,6 @@ impl Backend for Bubblewrap {
 }
 
 struct Enterer {
-    /// Everything before the command itself.
     prefix: Vec<String>,
 }
 
@@ -123,7 +101,6 @@ impl Enter for Enterer {
     }
 }
 
-/// A program on the daemon's search path, so a command started with no `PATH` still runs.
 pub(crate) fn find(program: &str) -> Result<String, Error> {
     std::env::var_os("PATH")
         .into_iter()
@@ -147,18 +124,13 @@ fn prefix(
         ns("user", "user"),
         ns("mount", "mnt"),
     ];
-    // With the machine's network the anchor stayed in the host's namespace, which a user
-    // namespace may not enter.
     if !spec.network {
         a.push(ns("net", "net"));
     }
     a.extend([
-        // The anchor's children, not the anchor itself, are in the sandbox's process namespace.
         format!("--pid=/proc/{anchor}/ns/pid_for_children"),
         "--".into(),
         bwrap,
-        // The anchor's user namespace maps the builder to root; this one maps them back, with no
-        // capabilities, so nothing inside can change its own mounts.
         "--unshare-user".into(),
         "--uid".into(),
         nix::unistd::getuid().to_string(),
@@ -194,11 +166,6 @@ fn prefix(
     ]);
     let all = mounts(spec, layout);
     for m in &all {
-        // Keep read-only symlinks (such as ~/.local/bin/codex -> .../releases/.../bin/codex) as
-        // symlinks when their canonical target is mounted too, so programs that resolve sibling
-        // helpers next to /proc/self/exe (like codex-code-mode-host) find them inside the
-        // sandbox. Skip when a parent directory of the link is already mounted, since bwrap
-        // cannot place a symlink inside a read-only bind mount.
         match &m.source {
             Source::Same => {}
             Source::Host(from) => {
@@ -249,8 +216,6 @@ fn prefix(
         let p = m.path.display().to_string();
         a.extend([flag.into(), p.clone(), p]);
     }
-    // The skeleton bubblewrap built to hold the mounts is the sandbox's own, but nothing should
-    // be written there either.
     a.extend(["--remount-ro".into(), "/".into()]);
     for (k, v) in sandbox_env() {
         a.extend(["--setenv".into(), k, v]);

@@ -1,13 +1,3 @@
-//! An agent's thread pane against a scripted daemon on a socket, with its drivers' terminals.
-//! The state is core's Fernleaf with Research's drivers made terminal drivers. Run 1's terminal is
-//! a real `claude` recording, which holds a screen no row of the thread does; for run 2 the daemon
-//! says it has no terminal. `real_terminal.rs` runs the same view against the real daemon.
-//!
-//! **Decided by the owner, 2026-12-03:** an agent's work is read as a thread, and the raw terminal
-//! is behind a toggle. Here that is checked as the builder meets it: a subagent's thread opens
-//! from its card and the way back is the thread it came from, an agent in two runs at once
-//! switches between them, and a prompt that only the terminal shows is reached through it.
-
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -47,27 +37,18 @@ const WAIT: Duration = Duration::from_secs(20);
 
 struct World {
     snapshot: Snapshot,
-    /// Both of its drivers have ended.
     research: AgentId,
     drivers: [DriverId; 2],
-    /// An agent whose driver is still live, and that driver.
     live: (AgentId, DriverId),
-    /// What the terminals of driver 1 and the live driver hold.
     recording: Vec<Chunk>,
-    /// The threads each agent is listed with, and the rows of each thread.
     infos: Vec<ThreadInfo>,
     rows: HashMap<ThreadKey, Vec<Row>>,
-    /// What the daemon does with each subscription to a thread, in turn; one served where none is
-    /// planned.
     plans: Mutex<HashMap<ThreadKey, VecDeque<Plan>>>,
 }
 
-/// What the daemon does with one subscription to a thread.
 #[derive(Clone, Copy)]
 enum Plan {
-    /// Refuses it, as for a thread that is not there.
     Refuse,
-    /// Serves the first `n` rows, then drops the connection.
     Cut(usize),
 }
 
@@ -83,7 +64,6 @@ fn click(vcx: &mut VisualTestContext, selector: &'static str) {
     vcx.run_until_parked();
 }
 
-/// A selector built at run time, for the drawn items numbered by place.
 fn leak(s: String) -> &'static str {
     Box::leak(s.into_boxed_str())
 }
@@ -129,7 +109,6 @@ fn info(
     }
 }
 
-/// The calls of the second run's thread: it asks a subagent to look, which ends with its summary.
 fn second_run(call: &str) -> Vec<Row> {
     vec![
         row(
@@ -215,7 +194,6 @@ fn world() -> World {
     let child = run2.child("toolu_a");
     let child_b = run1.child("toolu_b");
     let mut infos = vec![
-        // Run 1 ran in a terminal, and so did run 2, but the daemon will not show run 2's.
         info(run1.clone(), 0, ThreadState::Ended, true, &project),
         info(run2.clone(), hour, ThreadState::Ended, true, &project),
         info(
@@ -360,7 +338,6 @@ fn err(id: Id, code: ErrorCode, message: &str) -> String {
     Message::Response(Response::err(Some(id), RpcError::new(code, message))).to_line()
 }
 
-/// The recording as the daemon would store it: its size, then each read the program made.
 fn chunks() -> Vec<Chunk> {
     let mut out = vec![Chunk {
         at: START,
@@ -385,7 +362,6 @@ fn chunks() -> Vec<Chunk> {
     out
 }
 
-/// Every method the view asked for, and each terminal size with its driver.
 #[derive(Clone, Default)]
 struct Asked {
     methods: Arc<Mutex<Vec<String>>>,
@@ -402,7 +378,6 @@ impl Asked {
     }
 }
 
-/// The daemon's side. Every method asked for is recorded.
 async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
     let next = AtomicU64::new(10);
     loop {
@@ -526,7 +501,6 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                         .to_line(),
                     );
                     if matches!(plan, Some(Plan::Cut(_))) {
-                        // The connection goes, the notice still to be written first.
                         break;
                     }
                 }
@@ -579,7 +553,6 @@ fn connect(
     })
 }
 
-/// A thread pane for `agent` in a window of its own, against the scripted daemon.
 struct Pane {
     pane: Entity<ThreadPane>,
     vcx: VisualTestContext,
@@ -634,9 +607,6 @@ impl Pane {
     }
 }
 
-/// The live driver's harness made `kind`, and its terminal a real program's as the daemon
-/// recorded it: Claude Code 2.1.325 or Codex 0.167.1 on the fake provider, ending at 70x20 with
-/// the program's box at its bottom.
 fn live_on(kind: &HarnessKind, program: &str) -> World {
     let mut w = world();
     let harness = w.snapshot.projects[&FERNLEAF]
@@ -670,7 +640,6 @@ fn key(w: &World, driver: usize) -> ThreadKey {
 }
 
 impl Pane {
-    /// The run the pane is held on, if anything holds it.
     fn pinned(&self) -> Option<ThreadKey> {
         let pane = self.pane.clone();
         self.vcx.read(|cx| pane.read(cx).pinned_run())
@@ -692,7 +661,6 @@ impl Pane {
             .any(|(k, t)| k == kind && t.contains(text))
     }
 
-    /// The place among the drawn items of the first one of `kind` that says `text`.
     fn place(&self, kind: &str, text: &str) -> usize {
         self.texts()
             .iter()
@@ -709,7 +677,6 @@ impl Pane {
         self.pane.update(&mut self.vcx, |t, cx| t.set_raw(on, cx));
     }
 
-    /// Opens the run directly, as a task link does.
     fn pick_earlier(&mut self, n: usize) {
         let key = self
             .pane
@@ -718,7 +685,6 @@ impl Pane {
             .update(&mut self.vcx, |pane, cx| pane.pick_run(key, cx));
     }
 
-    /// Opens the subagent card that says `text`, by clicking it.
     fn open_card(&mut self, text: &str) {
         let i = self.place("subagent", text);
         self.until("the card is drawn", |p| {
@@ -768,12 +734,10 @@ fn three_runs_are_drawn_in_order_in_one_agent_thread() {
 
 #[test]
 fn a_runs_raw_terminal_replays_and_one_the_daemon_will_not_show_says_so() {
-    // As the window tests: a plain test, since the client wakes GPUI's tasks from Tokio's threads.
     let mut cx = TestAppContext::single();
     let w = Arc::new(world());
     let mut p = open(&mut cx, &w, w.research);
 
-    // The recording, replayed into a bare emulator: what run 1's screen must show.
     let mut want = Term::new(
         Config::default(),
         &Size {
@@ -786,7 +750,6 @@ fn a_runs_raw_terminal_replays_and_one_the_daemon_will_not_show_says_so() {
     parser.advance(&mut want, CLAUDE);
     let want = screen_text(&want);
 
-    // The newest run opens first, as a thread: no terminal is followed unless asked for.
     p.until("run 2's thread is shown", |p| {
         p.has("message", "Two of three price per seat.")
     });
@@ -794,7 +757,6 @@ fn a_runs_raw_terminal_replays_and_one_the_daemon_will_not_show_says_so() {
     assert!(p.raw().is_none());
     assert!(!p.asked.methods().contains(&"terminal.subscribe".to_owned()));
 
-    // Run 1, whose thread is what its rows hold and whose screen is what its program drew.
     p.pick_earlier(1);
     p.until("run 1's thread is shown", |p| {
         p.has("message", "Shown in the thread, not on the screen.")
@@ -807,7 +769,6 @@ fn a_runs_raw_terminal_replays_and_one_the_daemon_will_not_show_says_so() {
     assert_eq!(raw.driver, w.drivers[0]);
     assert!(!raw.text.contains("Shown in the thread"));
 
-    // Run 2: the daemon has no terminal to show for it, and the pane says so.
     p.pick_earlier(0);
     p.until("run 2's refusal is shown", |p| {
         p.raw().is_some_and(
@@ -815,8 +776,6 @@ fn a_runs_raw_terminal_replays_and_one_the_daemon_will_not_show_says_so() {
         )
     });
 
-    // Watching only: both runs have ended, so however long the pane has held a size, the view
-    // asked to follow things and asked for nothing else.
     p.vcx.executor().advance_clock(SETTLE * 4);
     p.vcx.run_until_parked();
     std::thread::sleep(Duration::from_millis(50));
@@ -851,8 +810,6 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
     let mut p = open(&mut cx, &w, w.research);
     let (run1, run2) = (key(&w, 0), key(&w, 1));
 
-    // Run 2 is the newest; its subagent is a card with its state, and the call that started it
-    // is not a row of its own.
     p.until("run 2's card is shown", |p| {
         p.has("subagent", "look around · Done")
     });
@@ -863,7 +820,6 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
         p.texts()
     );
 
-    // The card opens the subagent's thread, one level under run 2, with the way back drawn.
     p.open_card("look around");
     p.until("the subagent's thread is shown", |p| {
         p.has("message", "The prices are in prices.csv.")
@@ -871,9 +827,7 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
     assert_eq!(p.trail(), [run2.clone(), run2.child("toolu_a")]);
     assert!(bounds(&mut p.vcx, "thread-back").is_some());
     assert!(!p.has("message", "Two of three price per seat."));
-    // Its call folds into a summary row, as the parent's would.
     assert!(p.has("work", "Ran 1 command"), "{:#?}", p.texts());
-    // And back is run 2's thread again, with nothing of the subagent's in it.
     click(&mut p.vcx, "thread-back");
     p.until("run 2's thread is back", |p| {
         p.has("message", "Back with the prices.")
@@ -881,14 +835,10 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
     assert_eq!(p.trail(), std::slice::from_ref(&run2));
     assert!(!p.has("message", "The prices are in prices.csv."));
 
-    // Another run's subagent: bring run 1 into view, then open its card. The card holds run 1
-    // while it is open; back from it the pane follows the newest run again, so a run that
-    // starts later is not hidden behind the one that was left. Run 1's rows stay in the thread.
     p.pick_earlier(1);
     p.until("run 1's thread is shown", |p| {
         p.has("message", "Shown in the thread, not on the screen.")
     });
-    // Run 1 has ended and its subagent never did: it is unfinished, not working.
     assert!(
         p.has("subagent", "list the shops · Unfinished"),
         "{:#?}",
@@ -907,8 +857,6 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
     assert_eq!(p.shown_key(), Some(run2.clone()));
     assert_eq!(p.pinned(), None, "nothing holds the pane on run 1");
 
-    // The breadcrumb goes back to any thread above: opened again, it says where it is, and
-    // clicking the run's name returns to the run.
     p.open_card("list the shops");
     p.until("the subagent is open again", |p| {
         bounds(&mut p.vcx, "thread-crumb-0").is_some()
@@ -922,7 +870,6 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
 fn an_agent_in_two_runs_at_once_switches_between_them() {
     let mut cx = TestAppContext::single();
     let mut w = world();
-    // Both of Research's runs are going: it serves two tasks at once, each in a driver of its own.
     for i in &mut w.infos {
         if i.key.agent == w.research && !i.key.is_child() {
             i.state = ThreadState::Running;
@@ -958,14 +905,11 @@ fn a_prompt_only_the_terminal_shows_is_reached_through_the_raw_terminal() {
         p.has("message", "Shown in the thread, not on the screen.")
     });
 
-    // What the program drew last, and the way to resume it, is on the screen and in no row of
-    // the thread, so nothing in the thread can show it.
     let prompt = "Resume this session with:";
     for (kind, text) in p.texts() {
         assert!(!text.contains(prompt), "{kind}: {text}");
     }
 
-    // The toggle is where it is: one click, and the screen the program drew is there.
     click(&mut p.vcx, "raw-terminal");
     p.until("the screen shows the prompt", |p| {
         p.raw()
@@ -973,14 +917,12 @@ fn a_prompt_only_the_terminal_shows_is_reached_through_the_raw_terminal() {
     });
     assert!(bounds(&mut p.vcx, "raw-screen").is_some());
     assert!(bounds(&mut p.vcx, "thread-list").is_none());
-    // And one click back is the thread.
     click(&mut p.vcx, "raw-terminal");
     assert!(bounds(&mut p.vcx, "thread-list").is_some());
     assert!(bounds(&mut p.vcx, "raw-screen").is_none());
 }
 
 impl Pane {
-    /// Waits as `until` does, the clock moving a second at each look, for what waits to be done.
     fn until_ticking(&mut self, what: &str, mut done: impl FnMut(&mut Pane) -> bool) {
         self.until(what, |p| {
             p.vcx.executor().advance_clock(Duration::from_secs(1));
@@ -1008,7 +950,6 @@ fn a_thread_the_daemon_refuses_is_said_to_be_so_and_opened_again() {
     Pane::plan(&mut w, &run2, &[Plan::Refuse]);
     let w = Arc::new(w);
     let mut p = open(&mut cx, &w, w.research);
-    // Refused, the run shown is not blank without a word: the pane says why, and tries again.
     p.until("the refusal is said", |p| {
         p.notice().is_some() && bounds(&mut p.vcx, "thread-retry").is_some()
     });
@@ -1026,8 +967,6 @@ fn a_thread_whose_stream_ends_while_it_is_read_goes_on_from_where_it_reached() {
     let mut cx = TestAppContext::single();
     let mut w = world();
     let run2 = key(&w, 1);
-    // Two rows, then the connection goes; the subscription the client makes again after it is
-    // refused, which ends the stream; the follow opened after that is served.
     Pane::plan(&mut w, &run2, &[Plan::Cut(2), Plan::Refuse]);
     let w = Arc::new(w);
     let mut p = open(&mut cx, &w, w.research);
@@ -1051,7 +990,6 @@ fn another_runs_message_at_the_same_place_is_drawn_from_its_own_text() {
     let mut cx = TestAppContext::single();
     let mut w = world();
     let (run1, run2) = (key(&w, 0), key(&w, 1));
-    // Equal in length, in place and in time, and different in words.
     let (a, b) = ("Alpha alpha alpha alpha.", "Bravo bravo bravo bravo.");
     w.rows
         .insert(run1, vec![row(1, 5, Item::Text { text: a.into() })]);
@@ -1122,7 +1060,6 @@ fn a_live_drivers_terminal_is_asked_to_take_the_panes_size_once_and_again_when_i
     });
     p.set_raw(true);
 
-    // Until its screen is drawn and its pane has held a size, nothing is asked.
     p.until("the screen is drawn", |p| {
         p.raw()
             .is_some_and(|r| r.screen.iter().any(|l| !l.trim().is_empty()))
@@ -1131,7 +1068,6 @@ fn a_live_drivers_terminal_is_asked_to_take_the_panes_size_once_and_again_when_i
     assert_eq!(p.vcx.read(|cx| screen.read(cx).font_size()), Some(FONT));
     assert_eq!(p.asked.resized(), []);
 
-    // Once the pane's size holds, the daemon is asked once for it.
     let resized = |p: &mut Pane, n: usize| {
         let until = Instant::now() + WAIT;
         loop {
@@ -1148,7 +1084,6 @@ fn a_live_drivers_terminal_is_asked_to_take_the_panes_size_once_and_again_when_i
     let first = resized(&mut p, 1);
     let pane = p.vcx.read(|cx| screen.read(cx).pane()).unwrap();
     assert_eq!(first, [(driver, pane.cols, pane.rows)]);
-    // More frames and time ask nothing more.
     for _ in 0..3 {
         p.vcx.update(|window, _| window.refresh());
         p.vcx.executor().advance_clock(SETTLE * 2);
@@ -1157,7 +1092,6 @@ fn a_live_drivers_terminal_is_asked_to_take_the_panes_size_once_and_again_when_i
     }
     assert_eq!(p.asked.resized().len(), 1);
 
-    // A smaller window: asked again, once, for the new size.
     p.vcx
         .simulate_resize(gpui::size(gpui::px(700.), gpui::px(500.)));
     let second = resized(&mut p, 2);
@@ -1183,7 +1117,6 @@ fn a_terminal_drivers_pane_leaves_out_its_programs_input_box() {
             5,
         ),
         (HarnessKind::CodexTerminal, "codex", "for shortcuts", 5),
-        // A harness whose layout is not known keeps its whole screen.
         (unknown, "claude", "paste again to expand", 0),
     ] {
         let mut cx = TestAppContext::single();
@@ -1208,7 +1141,6 @@ fn a_terminal_drivers_pane_leaves_out_its_programs_input_box() {
         let painted_hint = shown.painted.iter().any(|r| r.contains(hint));
         assert_eq!(painted_hint, hidden == 0, "{kind:?}");
 
-        // The program is asked to draw its box's rows on top of what the pane holds.
         let view = p.pane.read_with(&p.vcx, |t, _| t.raw_terminal()).unwrap();
         let until = Instant::now() + WAIT;
         let resized = loop {

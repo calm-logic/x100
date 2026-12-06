@@ -1,7 +1,3 @@
-//! Rule 7 and the objective's rounds: a round that has spent its budget, or has ended and waits
-//! for its score, starts no turn, a further turn on a warm driver included, whoever pays; the next
-//! round lets work go on.
-
 mod common;
 
 use std::time::Duration;
@@ -103,7 +99,6 @@ fn an_open_round_under_its_budget_starts_turns() {
 #[test]
 fn a_round_at_its_budget_starts_no_turn_whoever_pays() {
     let mut p = project();
-    // The project pays, not the lead: the round's budget stops the lead all the same.
     p.spend(Payer::Project, 1_000_000);
     assert_eq!(
         decide(&p, None).unwrap_err(),

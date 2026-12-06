@@ -1,5 +1,3 @@
-//! Inline recording playback helper used in comment and task threads.
-
 use gpui::{AnyElement, Context, Entity, ObjectFit, Pixels, div, img, prelude::*, px};
 use x100_core::id::{FileId, ProjectId};
 
@@ -18,8 +16,6 @@ fn frame(height: Pixels) -> gpui::Div {
         .justify_center()
 }
 
-/// A recording as it plays, `height` tall: its first frame, decoded alone, at once, with the GIF
-/// over it once GPUI has decoded every frame. Before the file is read it is a dark frame.
 pub fn recording<V: 'static>(
     session: &Entity<Session>,
     project: ProjectId,
@@ -41,7 +37,6 @@ pub fn recording<V: 'static>(
                 .object_fit(ObjectFit::Contain)
         }))
         .children(image.map(|image| {
-            // An id keeps a GIF's frame between paints, so a recording plays.
             img(image)
                 .id(("recording", file.ulid().0 as u64))
                 .absolute()

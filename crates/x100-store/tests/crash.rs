@@ -1,5 +1,3 @@
-//! Killing the writer mid-write loses no committed event.
-
 mod common;
 
 use std::io::{BufRead, BufReader};
@@ -12,7 +10,6 @@ use x100_core::event::{ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
 use x100_store::ProjectStore;
 
-/// Small deterministic generator so a failing run can be repeated from the printed seed.
 struct Rng(u64);
 
 impl Rng {
@@ -51,7 +48,6 @@ fn every_event_and_entry_a_killed_writer_reported_is_there_after_reopening() {
             .spawn()
             .unwrap();
         let out = child.stdout.take().unwrap();
-        // The test reads the child's reports on a thread, so killing it is never held up.
         let (tx, rx) = mpsc::channel::<String>();
         let reader = thread::spawn(move || {
             for line in BufReader::new(out).lines().map_while(Result::ok) {
@@ -59,8 +55,6 @@ fn every_event_and_entry_a_killed_writer_reported_is_there_after_reopening() {
             }
         });
 
-        // In most rounds, let the child get into its write loop before counting down to SIGKILL.
-        // The other rounds also exercise killing it while it opens an existing log.
         let first = if !round.is_multiple_of(4) || round == 0 {
             match rx.recv_timeout(Duration::from_secs(30)) {
                 Ok(line) => Some(line),
@@ -107,7 +101,6 @@ fn every_event_and_entry_a_killed_writer_reported_is_there_after_reopening() {
         let store = ProjectStore::open(dir.path(), clock)
             .unwrap_or_else(|e| panic!("round {round}, seed {seed}: reopen failed: {e}"));
         let stored = store.log.read_after(None, usize::MAX >> 1).unwrap();
-        // Every number the child reported is stored, and the stored log folds (opening folded it).
         assert!(
             stored.len() as u64 >= event.max(1),
             "round {round}, seed {seed}: reported event {event}, stored {}",
@@ -122,7 +115,6 @@ fn every_event_and_entry_a_killed_writer_reported_is_there_after_reopening() {
             "round {round}, seed {seed}: reported entry {entry}, stored {}",
             entries.len()
         );
-        // Positions have no holes.
         for (i, (pos, _)) in entries.iter().enumerate() {
             assert_eq!(pos.0, i as u64 + 1);
         }
@@ -141,8 +133,6 @@ fn every_event_and_entry_a_killed_writer_reported_is_there_after_reopening() {
     );
 }
 
-/// A batch is tagged `batch/<round>/<k>/<size>/...`. Whatever the kill interrupted, each batch
-/// found is complete and in order: all of it is stored, or none.
 fn assert_batches_whole(
     stored: &[x100_core::event::Envelope<ProjectEvent>],
     round: u32,

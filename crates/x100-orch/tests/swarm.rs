@@ -1,14 +1,3 @@
-//! End-to-end swarm concurrency and first-class entity test on the fake harness, real git, and
-//! real store:
-//! - Chief creates a first-class SpecDocument and categorized/subcategorized ordered
-//!   Specifications, plus Local and Homebox Environments, then delegates to Tech.
-//! - Tech verifies non-chief spec writes are refused, creates one durable Optimizer worker with
-//!   `max_concurrency: 3`, and delegates three competing optimization strategy tasks concurrently.
-//! - Optimizer runs all three strategies on separate per-task branches (`x100/<agent>-<task>`) and
-//!   concurrent drivers pinned to distinct tasks, recording first-class Metric evidence on each.
-//! - Tech accepts the winning strategy (merging only its branch) and discards the two losing
-//!   strategies (closing them without merging and marking their branches Discarded).
-
 mod common;
 
 use std::collections::BTreeSet;
@@ -142,7 +131,6 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
     let tech = agent(&s, "Tech");
     let optimizer = agent(&s, "Optimizer");
 
-    // 1. One durable Optimizer worker with max_concurrency == 3.
     let opt_rec = s.agent(optimizer).expect("Optimizer worker");
     assert_eq!(opt_rec.max_concurrency, 3);
     assert_eq!(
@@ -151,7 +139,6 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
         "swarm uses one durable worker, not duplicate worker records"
     );
 
-    // 2. Three concurrent strategy tasks ran on distinct drivers pinned to each task.
     let strat_a = s
         .tasks()
         .find(|t| t.task.title == "Strategy A: index scan")
@@ -181,7 +168,6 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
         "each parallel strategy ran on a driver pinned to its own task"
     );
 
-    // 3. Per-task branches and first-class CommitRecords: B merged, A and C discarded.
     let branch_status = |task| {
         s.task_branches(task)
             .next()
@@ -198,7 +184,6 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
         );
     }
 
-    // 4. Only Strategy B's code reached main; discarded strategies never merged.
     assert!(matches!(s.task(epic).unwrap().state, TaskState::Done(..)));
     assert_eq!(
         read(&w.project_dir().join("strategy_b.rs")).as_deref(),
@@ -213,7 +198,6 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
         "discarded Strategy C must not land on main"
     );
 
-    // 5. First-class Metric evidence recorded for all three strategies.
     for (t, expected_val) in [(strat_a, "42"), (strat_b, "11"), (strat_c, "68")] {
         let ev: Vec<_> = s.task_evidences(t).collect();
         assert_eq!(ev.len(), 1, "expected 1 metric evidence item for {t}");
@@ -224,7 +208,6 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
         ));
     }
 
-    // 6. Chief-only first-class SpecDocument and ordered categorized/subcategorized Specifications.
     let docs: Vec<_> = s.spec_docs().collect();
     assert_eq!(docs.len(), 1);
     assert_eq!(docs[0].doc.title, "Query Engine Performance");
@@ -236,7 +219,6 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
     assert_eq!(specs[1].spec.code.as_deref(), Some("PERF-2"));
     assert_eq!(specs[1].spec.subcategory.as_deref(), Some("Memory"));
 
-    // Tech's unauthorized write_spec_doc was refused.
     assert!(
         s.actions().any(|a| a.action.agent == tech
             && a.error
@@ -245,7 +227,6 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
         "non-chief spec doc write must be refused"
     );
 
-    // 7. Local and Homebox environments were registered.
     assert!(s.environments().any(|e| {
         e.name == "local-bench"
             && matches!(e.kind, EnvironmentKind::Local { .. })

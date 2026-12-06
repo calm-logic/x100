@@ -1,7 +1,3 @@
-//! Requests out through the vault's proxy: the gate asked before each goes, and how each ended
-//! recorded after, with the credential uses it made. A request the rules let through at low risk
-//! is recorded only then, whole.
-
 use std::sync::Arc;
 
 use x100_core::action::{Action, Request};
@@ -15,16 +11,10 @@ use crate::store::blocking;
 use crate::{Orchestrator, admit, ctx, gate, new_id};
 
 impl Orchestrator {
-    /// What the vault's proxy asks before a request goes out: the gate, for this daemon's
-    /// projects.
     pub fn admission(&self) -> Arc<dyn x100_vault::Admission> {
         Arc::new(Gatekeeper(self.clone()))
     }
 
-    /// A request a driver sent out through the proxy, as its report tells how it ended. `action`
-    /// is the gate's, when the gate was asked: it is ended here. A request the gate was not asked
-    /// about, to the driver's own provider or to a host the proxy refuses, is recorded whole.
-    /// Either way, with the credential uses it made.
     pub async fn egress(
         &self,
         project: ProjectId,
@@ -63,7 +53,6 @@ impl Orchestrator {
             EgressEnd::Failed(why) => Some(why.clone()),
             EgressEnd::RefusedByProxy => Some(format!("the proxy refuses {host}")),
             EgressEnd::NotAdmitted => None,
-            // Recorded as ended without being sent, so the log's reader sees it was dropped.
             EgressEnd::Dropped => Some(format!("not sent: {host} telemetry dropped by default")),
         };
         match (action, &end) {
@@ -114,22 +103,15 @@ impl Orchestrator {
     }
 }
 
-/// How a request through the proxy ended, as its report says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EgressEnd {
-    /// It went out and was answered, or its tunnel opened.
     Went,
     Failed(String),
-    /// The proxy refuses the host; nothing went out.
     RefusedByProxy,
-    /// The gate did not let it through; nothing went out.
     NotAdmitted,
-    /// Known telemetry of the driver's harness, dropped on its route; the gate was not asked and
-    /// nothing went out.
     Dropped,
 }
 
-/// The gate, as the vault's proxy asks it.
 struct Gatekeeper(Orchestrator);
 
 #[async_trait::async_trait]
@@ -153,7 +135,6 @@ impl x100_vault::Admission for Gatekeeper {
             driver: requester.driver,
             host: host.to_owned(),
             method: method.to_owned(),
-            // A known value an agent sent in the path itself never reaches the record.
             path: shared.redactor.redact_str(path),
             git,
         };

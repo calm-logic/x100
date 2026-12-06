@@ -1,8 +1,3 @@
-//! An after-merge command on the host outlives the daemon, as one that installs a new daemon and
-//! starts it again must: through the daemon as a child process, stopped and started again while
-//! the command runs, and killed while it ends. Each run is recorded started once and ended once,
-//! by whichever daemon sees it end.
-
 mod common;
 
 use std::path::Path;
@@ -21,7 +16,6 @@ fn quoted(path: &Path) -> String {
     format!("'{}'", path.display())
 }
 
-/// A command that says it started and who started it, waits for `go`, and says it ended.
 fn waiting_command(marks: &Path) -> String {
     let m = |name: &str| quoted(&marks.join(name));
     format!(
@@ -71,8 +65,6 @@ fn running(p: &ProjectState) -> bool {
     p.project().is_some_and(|p| p.after_merge.running.is_some())
 }
 
-/// How many runs the project's log has started, and the output of each it has ended, read once
-/// the daemon has stopped.
 fn recorded(env: &Env, project: ProjectId) -> (usize, Vec<String>) {
     let clock: Arc<dyn x100_core::time::Clock> = Arc::new(x100_core::time::FakeClock::new(
         x100_core::time::Timestamp::from_millis(1_794_387_600_000),
@@ -112,7 +104,6 @@ async fn a_host_run_goes_on_through_a_restart_and_is_recorded_once_when_it_ends(
     let first = daemon.pid();
     assert_eq!(file(&marks.join("daemon")).await, first.to_string());
 
-    // The daemon stops as the builder stops it; the command goes on.
     drop(client);
     daemon.terminate();
     assert!(common::running(pid), "the command ended with the daemon");
@@ -152,7 +143,6 @@ async fn a_host_run_that_ends_while_the_daemon_is_down_is_recorded_once_by_the_n
         .expect("it runs");
     file(&marks.join("pid")).await;
 
-    // Killed: the daemon records nothing more. The command ends while none runs.
     drop(client);
     daemon.kill9();
     std::fs::write(marks.join("go"), "").unwrap();
@@ -176,7 +166,6 @@ async fn a_host_run_that_ends_while_the_daemon_is_down_is_recorded_once_by_the_n
     )
     .await;
     assert_eq!(last.outcome, AfterMergeOutcome::Passed);
-    // A later run starts again as usual: the one that ended is not under way.
     std::fs::remove_file(marks.join("done")).unwrap();
     client
         .request(x100_proto::RunAfterMerge { project })

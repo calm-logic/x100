@@ -1,10 +1,3 @@
-//! The daemon's settings: thresholds that are the same for every project. Each starts at a default
-//! and changes only by an event in the daemon's log, so every client sees the values in force.
-//!
-//! The defaults are first guesses, to be measured and tuned against real providers in M17. How long
-//! a driver stays warm is not among them: it is the prompt cache lifetime of the driver's model, on
-//! its [`crate::harness::ModelOffer`].
-
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -19,133 +12,56 @@ use crate::money::Percent;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DaemonSettings {
-    /// No turn starts on a driver whose context is past this share of the model's window, for
-    /// any agent, mid-task or between tasks: it compacts first, or is retired for a new driver
-    /// if its harness cannot compact or compacting leaves it past the share. A `wait` held open
-    /// in a turn past it ends the turn.
     pub retire_at_context: Percent,
-    /// After a task a warm driver carried is accepted, compact before its next turn once its
-    /// reported context reaches this share of the window (0 compacts after every accepted task).
-    /// Below `retire_at_context`, so a driver compacts where a task ends before it would be
-    /// forced to mid-task.
     #[serde(default = "default_compact_at_context")]
     pub compact_at_context: Percent,
-    /// A driver is retired once it has carried this many tasks.
     pub retire_after_tasks: u32,
-    /// A driver is retired once it has been alive this long.
     pub retire_after_age: Duration,
-    /// A running driver silent for this long has failed. Longer while a command it started is
-    /// still running, which is the driver's own business.
     pub stall_timeout: Duration,
-    /// Once the daemon's program has been replaced on disk, how long the daemon waits for a moment
-    /// with no agent turn running to start again on the new one. Past it, it drains: no new turn
-    /// starts, and it starts again once the running turns end, or after the stall timeout.
     #[serde(default = "twenty_minutes")]
     pub upgrade_wait: Duration,
-    /// The deadline of a wait whose `wait` call named none.
     pub default_wait_deadline: Duration,
-    /// The shortest repeat a builder or an agent may schedule.
     pub minimum_repeat: Interval,
-    /// The most of a new model's context window its start pack may take.
     pub start_pack_share: Percent,
-    /// The time limit on the last turn of a planned handoff. Past it, the handoff becomes a
-    /// takeover.
     pub last_turn_limit: Duration,
-    /// After this many turns in a row that end with the task neither reported nor waited on, the
-    /// task is reported failed.
     pub turns_without_progress: u32,
-    /// The watchdog tells a delegator of a task in review it has not reviewed this long: a failed
-    /// report, or one with nothing under it still going.
     #[serde(default = "an_hour")]
     pub stuck_review_after: Duration,
-    /// The watchdog tells a worker's manager of tasks that have waited this long in the worker's
-    /// queue.
     #[serde(default = "two_hours")]
     pub stuck_queue_after: Duration,
-    /// The watchdog tells an agent's manager that it has waited this long for a driver, past
-    /// when it was expected to start, or been held this long after its drivers kept failing.
     #[serde(default = "an_hour")]
     pub stuck_driver_after: Duration,
-    /// The watchdog tells a manager of the same stuck work again only after this long. Anything
-    /// new stuck under it is told at once.
     #[serde(default = "four_hours")]
     pub stuck_renudge_after: Duration,
-    /// How long a harness and model are skipped after a failure that looks like the provider's.
     pub cool_off: Duration,
-    /// The most terminal drivers that may run at once on one provider login, across every
-    /// project. A subscription's limits assume one person's use. A worker's new driver leaves a
-    /// slot for each chief and lead without a driver, up to all but one.
     pub terminal_drivers_per_login: u32,
-    /// Past this share of any of a login's usage windows, new work below the chief and the leads
-    /// is queued until the window resets. The rest of the window is the reserve.
     pub new_work_below: Percent,
-    /// Past this share, the chief's and the leads' turns are queued as well. What is left above it
-    /// is kept for work already in flight, which runs until the window is spent.
     pub chief_and_leads_below: Percent,
-    /// The longest an account is held when its harness stops on a limit and nothing gives a reset
-    /// time x100 can read: such a hold starts at two minutes and doubles on each repeat up to
-    /// this. Also how long a full window reported with no reset time holds work back.
     pub limit_fallback: Duration,
-    /// No driver starts while the machine has less free memory than this.
     pub memory_floor: ByteCount,
-    /// No driver starts while the disk that holds the daemon's data or the projects' code has
-    /// less free space than this.
     pub disk_floor: ByteCount,
-    /// Where a new project's code directory is made when it is set up, as
-    /// `<projects root>/<its name as a slug>`. `None` is the daemon's own default, `~/x100`, which
-    /// the daemon works out since this crate reads no environment.
     pub projects_root: Option<PathBuf>,
-    /// Drivers run as the builder with no sandbox: they can read and change everything the
-    /// builder can, and reach the network directly. Off by default. Without it, a daemon that
-    /// cannot make a sandbox on its machine starts no driver at all.
     pub run_without_sandbox: bool,
-    /// Directories or files a sandbox shows read-only besides the programs the daemon finds on
-    /// its search path: a toolchain installed somewhere unusual.
     pub sandbox_programs: Vec<PathBuf>,
-    /// The most builds that run at once in all sandboxes together (ADD-29): a build in one takes
-    /// one of this many slot files with an exclusive `flock` for as long as cargo runs, and waits
-    /// while every one is held. 0 limits nothing.
     #[serde(default = "two")]
     pub build_slots: u32,
-    /// The folder holding the build slots, `slot0` to `slot<n-1>`, shown read-only to every
-    /// sandbox. `None` is one of x100's own, under its data folder. A wrapper of the builder's
-    /// that takes the same files with `flock -n` shares the slots with sandboxes' builds.
     #[serde(default)]
     pub build_slots_dir: Option<PathBuf>,
-    /// A build that holds its slot waits, before cargo starts, while the machine has less free
-    /// memory than this.
     #[serde(default = "eight_gib")]
     pub build_memory_floor: ByteCount,
-    /// The most disk one agent's build output may take (ADD-29): its cargo target directories in
-    /// its worktree, sandbox home and sandbox `/tmp`. Past it, the agent's next turn says to run
-    /// `cargo clean` or remove them. 0 limits nothing.
     #[serde(default = "thirty_gib")]
     pub build_output_cap: ByteCount,
-    /// How far above `disk_floor` the free disk may fall before the daemon removes the cargo
-    /// target directories of agents that are idle or between tasks, largest first, until it is
-    /// back above. An agent mid-turn, running a process or holding a build is never touched.
     #[serde(default = "twenty_gib")]
     pub build_cleanup_margin: ByteCount,
-    /// Configured decision model providers, each independently toggled on or off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decision_models: Vec<ConfiguredDecisionModel>,
-    /// A decision model's answer whose confidence is below this share has its risk raised one
-    /// level.
     pub decision_threshold: Percent,
-    /// The Homebox x100 deploys to, once the builder connects one.
     pub homebox: Option<HomeboxConnection>,
-    /// The GitHub account x100 creates repositories under and pushes to. Until it is connected,
-    /// a project's repository stays on this machine.
     pub github: Option<GitHubConnection>,
-    /// The builder connected glab for repository cloning. Its login stays with the CLI.
     #[serde(default)]
     pub gitlab: bool,
-    /// The desktop app shows a notification for each new thing that waits for the builder. The
-    /// app's own setting, kept here with the rest so every window and machine reads one value.
     #[serde(default = "on")]
     pub desktop_notifications: bool,
-    /// Builder-connected harness accounts (multiple Claude Code, Codex, or Antigravity logins or
-    /// API keys). Persisted here so rescans and restarts recreate every account with its id.
     #[serde(default)]
     pub accounts: Vec<HarnessAccount>,
 }
@@ -242,7 +158,6 @@ fn percent(n: u8) -> Percent {
     Percent::new(n).expect("a percentage")
 }
 
-/// A change to one of the daemon's settings, as the daemon's log records it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DaemonSetting {
@@ -329,7 +244,6 @@ impl DaemonSettings {
         }
     }
 
-    /// The first enabled decision model, used by the gate and `classify_batch`.
     pub fn active_decision_model(&self) -> Option<DecisionModel> {
         self.decision_models
             .iter()

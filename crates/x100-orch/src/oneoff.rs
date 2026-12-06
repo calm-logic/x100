@@ -1,12 +1,3 @@
-//! One-off calls to the decision model the daemon's settings name: the gate's classifier, for an
-//! action no rule covers, and the rating of the builder's first message.
-//!
-//! The daemon makes the request over HTTPS through the vault's proxy. The key goes in as the
-//! credential's reference, which the proxy swaps for the value in the headers alone, so nothing
-//! outside the vault handles it. The call is recorded as a `OneOffCalled` event, its input tokens
-//! are charged to the agent's payer at the provider's price, and it is not made once that payer's
-//! budget is spent. No program is started for it.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -28,14 +19,10 @@ use crate::ctx::{Events, ProjectCtx};
 use crate::ids::new_id;
 use crate::store::blocking;
 
-/// How long the classifier's request may take. The action waits meanwhile; past this it is held.
 const CLASSIFY_WITHIN: Duration = Duration::from_secs(20);
 
-/// A provider that says it is busy is asked again after each of these waits, then given up on.
 const AGAIN_AFTER: [Duration; 2] = [Duration::from_millis(500), Duration::from_millis(1500)];
 
-/// What came of asking about `question`, the action of `driver`, and the events that record
-/// the call, its charge and the key's use.
 pub(crate) async fn classify(
     shared: &Arc<Shared>,
     ctx: &Arc<ProjectCtx>,
@@ -62,39 +49,27 @@ pub(crate) async fn classify(
     (asked, events)
 }
 
-/// One question for the decision model, on an agent's behalf.
 pub(crate) struct OneOff<'a> {
-    /// Whose payer is charged and whose use of the key is recorded.
     pub agent: AgentId,
-    /// The driver that wants the answer, if the agent has one.
     pub driver: Option<DriverId>,
     pub purpose: OneOffPurpose,
     pub asking: Asking,
-    /// How long one request may take.
     pub within: Duration,
-    /// Waits before asking again a provider that says it is busy; empty to ask once.
     pub again_after: &'a [Duration],
 }
 
-/// What came of a one-off call.
 pub(crate) enum Called {
-    /// No decision model is connected, so nothing was asked.
     NotConnected,
-    /// An error, a refusal, a malformed reply, a timeout or a spent budget. `call` is the call
-    /// that was made, if one was.
     NoAnswer {
         call: Option<OneOffCallId>,
         why: String,
     },
-    /// A pick for each question, in the order asked.
     Answered {
         call: OneOffCallId,
         picks: Vec<Picked>,
     },
 }
 
-/// Asks the connected decision model, and returns what came of it with the events that record
-/// the call, its charge and the key's use.
 pub(crate) async fn call(
     shared: &Arc<Shared>,
     ctx: &Arc<ProjectCtx>,
@@ -155,7 +130,6 @@ pub(crate) async fn call(
     (called, events)
 }
 
-/// The agent's payer, if its budget is not spent.
 fn payer(s: &ProjectState, agent: AgentId) -> Result<Payer, String> {
     let project = s.project().ok_or("the project is not in the log")?;
     let payer = project
@@ -176,9 +150,6 @@ fn payer(s: &ProjectState, agent: AgentId) -> Result<Payer, String> {
     Ok(payer)
 }
 
-/// Sends the request, again after a short wait while the provider says it is busy. Returns what
-/// came of it, the input tokens the provider counted over every attempt, and what became of the
-/// key on each.
 async fn ask(
     proxy: &x100_vault::Proxy,
     model: &'static dyn DecisionModel,
@@ -241,7 +212,6 @@ async fn ask(
     }
 }
 
-/// One dynamic choice question for the decision model, on an agent's behalf.
 pub(crate) struct OneOffDynamic<'a> {
     pub agent: AgentId,
     pub driver: Option<DriverId>,
@@ -251,15 +221,12 @@ pub(crate) struct OneOffDynamic<'a> {
     pub again_after: &'a [Duration],
 }
 
-/// What came of a dynamic one-off call.
 pub(crate) enum CalledDynamic {
     NotConnected,
     NoAnswer { why: String },
     Answered { picks: Vec<DynamicPicked> },
 }
 
-/// Asks the connected decision model with a dynamic choice question, recording the call, charge,
-/// and credential use in the returned events.
 pub(crate) async fn call_dynamic(
     shared: &Arc<Shared>,
     ctx: &Arc<ProjectCtx>,

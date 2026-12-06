@@ -1,8 +1,3 @@
-//! Capacity in the orchestrator: a turn that stops on a subscription's usage limit spends its
-//! login until the time the words name and hands the work to another allowed harness, or queues it
-//! until then, with no retry; and the machine's floors of free memory and disk hold a driver back
-//! until there is room.
-
 mod common;
 
 use std::time::Duration;
@@ -23,9 +18,6 @@ const LOGIN: &str = "/home/builder/.claude";
 const FIVE_HOUR: &str = "You've hit your 5-hour limit \u{b7} resets 11pm";
 const WEEKLY: &str = "You've hit your weekly limit \u{b7} resets Nov 16, 11pm";
 
-/// The chief forms a lead, Dev, and hands it the builder's work. On the subscription harness a
-/// first driver of Dev stops on `limit`; a driver that takes over from it, on either harness,
-/// finishes the task.
 fn subscription(limit: &str) -> String {
     format!(
         r#"
@@ -128,7 +120,6 @@ fn spent_until(said: &str) -> x100_core::time::Timestamp {
         .expect("the words name a time")
 }
 
-/// What stopped three builders on one login at once on 2026-11-17, a 429 of type `rate_limit`.
 const CHICAGO: &str = "You've hit your 5-hour limit \u{b7} resets 1:20pm (America/Chicago)";
 
 #[tokio::test(flavor = "multi_thread")]
@@ -162,10 +153,7 @@ async fn moves_to_a_key(limit: &str) {
         }) if said == limit
     ));
     assert_eq!(ds[1].driver.harness, w.harnesses[1], "the key took it");
-    // The login is spent until 11pm in the machine's time zone, with a job to say when it resets,
-    // and nothing cooled off: a limit is not an outage.
     let until = spent_until(limit);
-    // The failure is recorded with that reset, so its Log line says until when.
     assert!(matches!(
         &ds[0].state,
         DriverState::Failed(Failure::Error {
@@ -187,7 +175,6 @@ async fn moves_to_a_key(limit: &str) {
                     && matches!(j.state, JobState::Scheduled { due, .. } if due == until))
         );
     });
-    // No retry loop: the subscription started no other driver for anyone after the limit.
     let failed_at = ds[0].started;
     let later_on_subscription = s
         .drivers()
@@ -226,7 +213,6 @@ async fn with_nothing_else_allowed_the_work_waits_for_the_weekly_reset_and_then_
         }
     );
     assert_eq!(devs(&s).len(), 1, "nothing retried before the reset");
-    // A day passes: still nothing, and the wait's deadline is past the reset, not a day away.
     w.clock_to(START + Duration::from_secs(24 * 3600)).await;
     w.settle().await;
     assert_eq!(devs(&w.state()).len(), 1);
@@ -266,7 +252,6 @@ async fn the_floors_hold_a_driver_back_while_free_space_looks_low_and_start_it_o
     };
     w.until("the chief waits for memory", low_memory).await;
     assert!(w.state().drivers().next().is_none(), "no driver started");
-    // Memory frees, but the disk is now short: the next try says so.
     *w.room.lock().unwrap() = Some(room(8, 5));
     w.until("the chief waits for disk", |s| {
         s.agent(s.project().unwrap().ceo).is_some_and(|a| {
@@ -281,11 +266,6 @@ async fn the_floors_hold_a_driver_back_while_free_space_looks_low_and_start_it_o
     w.finish().await;
 }
 
-/// A turn queued on the disk floor is decided again on the loop's own beat once the disk frees,
-/// with no driver ending and nothing else happening: seen live, a new project's chief stayed
-/// queued for eleven minutes after the disk had room. Each measure of the room takes a few
-/// milliseconds here, as on a real machine, so the loop's beat for build cleanup always came due
-/// before a recheck made afresh each time round the loop, and the recheck never ran.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_queued_on_the_disk_floor_starts_on_the_next_recheck_once_the_disk_frees() {
     let script = format!("{KEY}{TURNS}");
@@ -311,12 +291,10 @@ async fn a_turn_queued_on_the_disk_floor_starts_on_the_next_recheck_once_the_dis
         })
     })
     .await;
-    // Several beats pass on the floor, so the loop has settled into waiting.
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(w.state().drivers().next().is_none(), "no driver started");
     *w.room.lock().unwrap() = Some(room(128));
     let freed = std::time::Instant::now();
-    // The recheck is every 50 ms in these tests; a second is twenty of them, for a loaded machine.
     let limit = Duration::from_secs(1);
     while w.state().drivers().next().is_none() {
         assert!(
@@ -334,10 +312,6 @@ async fn a_turn_queued_on_the_disk_floor_starts_on_the_next_recheck_once_the_dis
     w.finish().await;
 }
 
-/// Three failures in a row hold the chief: it asks for no driver until something new reaches it,
-/// and word of its own turns failing is not new. Nothing here waits on the wall clock: the test waits for the third driver to have failed
-/// and for the loop to have seen its task end, then sends something new, and reads in the log that
-/// no driver started between the third failure and the new message.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chief_with_no_task_whose_drivers_fail_stops_after_three() {
     let script = r#"
@@ -370,8 +344,6 @@ steps = [{ fail = "run", detail = "broken" }]
                 .all(|d| matches!(s.driver(*d).unwrap().state, DriverState::Failed(_)))
     };
     w.until("the third driver failed", failed).await;
-    // The loop has seen the third driver's task end. Had it not held the chief, it would have started
-    // a fourth before, and that task would still be running.
     w.drivers_done().await;
     assert_eq!(
         w.state().agent(ceo).unwrap().drivers.len(),
@@ -418,8 +390,6 @@ steps = [{ fail = "run", detail = "broken" }]
     w.finish().await;
 }
 
-/// A login with a Claude model and a dearer Gemini one, like an Antigravity login. Dev's first
-/// driver stops on `limit`; the driver that takes over finishes the task.
 fn two_models_on_a_login(limit: &str) -> String {
     format!(
         r#"
@@ -451,9 +421,6 @@ steps = [{{ fail = "usage_limit", detail = "{limit}" }}]
     )
 }
 
-/// PRD-84: Antigravity's third-party quota, in its recorded words, spends the login's
-/// non-Gemini models until the reset it names, read on the daemon's clock, and the work goes on
-/// on the same login's Gemini model. The agent is not stopped and the task is not given up.
 #[tokio::test(flavor = "multi_thread")]
 async fn antigravitys_third_party_quota_moves_the_work_to_the_same_logins_gemini_model() {
     let recorded =
@@ -509,8 +476,6 @@ async fn antigravitys_third_party_quota_moves_the_work_to_the_same_logins_gemini
         assert_eq!(models, ["claude-sonnet-5-5"]);
         assert!(d.cool_offs().is_empty());
     });
-    // The build reads what it wrote: the stored report, read back from the daemon's log, comes
-    // through serde unchanged, models and all.
     let stored = w.daemon.read_after(None, usize::MAX >> 1).unwrap();
     let report = stored
         .iter()
@@ -530,8 +495,6 @@ async fn antigravitys_third_party_quota_moves_the_work_to_the_same_logins_gemini
     w.finish().await;
 }
 
-/// T-011: a spent account in words that leave no model out spends every model on it, so the
-/// work goes to another account, not to the next cheapest model on the same one.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_spent_account_moves_the_work_off_every_model_on_it() {
     let shape =
@@ -554,7 +517,6 @@ async fn a_spent_account_moves_the_work_off_every_model_on_it() {
     w.daemon.with_state(|d| {
         let windows = d.windows(&account());
         assert_eq!(windows[0].window.models, None);
-        // No reset was given: held for the account's first backoff, on a login as on a key.
         assert_eq!(
             windows[0].window.resets_at,
             Some(ds[0].ended.unwrap() + x100_router::FIRST_HOLD)
@@ -563,8 +525,6 @@ async fn a_spent_account_moves_the_work_off_every_model_on_it() {
     w.finish().await;
 }
 
-/// A Gemini key whose Dev turns all stop on Google's `RESOURCE_EXHAUSTED`, in the shape
-/// Antigravity reports it, which names no reset. The chief's turns complete on the same key.
 fn gemini_key() -> String {
     let shape =
         include_str!("../../x100-drivers/fixtures/failures/antigravity-resource-exhausted.txt");
@@ -588,7 +548,6 @@ steps = [{{ fail = "usage_limit", detail = "{}" }}]
     )
 }
 
-/// The hold the router gave a driver that stopped on a limit, and its backoff.
 fn held(d: &DriverRecord) -> (x100_core::time::Timestamp, x100_core::capacity::Backoff) {
     match &d.state {
         DriverState::Failed(Failure::Error {
@@ -628,9 +587,6 @@ async fn dev_held(w: &World, limits: usize) -> (x100_core::time::Timestamp, (u32
     (until, (backoff.count, minutes))
 }
 
-/// The owner: a Gemini 429 on an API key must not hold the key for an hour. It cools off for
-/// about 2 minutes after a first one, doubling on each repeat up to an hour, so a per-minute limit
-/// costs minutes and a spent daily quota still ends up held. Nothing starts during a hold.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_keys_limit_with_no_reset_cools_off_two_minutes_doubling_to_an_hour() {
     let w = World::new(Setup::new(&gemini_key())).await;
@@ -657,10 +613,6 @@ async fn a_keys_limit_with_no_reset_cools_off_two_minutes_doubling_to_an_hour() 
     w.finish().await;
 }
 
-/// The owner: a success resets the cool-off. The chief, alone on a Gemini key, stops on the key's
-/// limit at its first message; the driver that takes over once the hold ends answers it; and the
-/// limit the next message meets is held for two minutes again, not four. One agent, so nothing
-/// else races the turn that completes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_completed_on_the_key_starts_its_cool_off_again_from_two_minutes() {
     let shape =
@@ -747,9 +699,6 @@ steps = [{{ fail = "usage_limit", detail = "{shape}" }}]
     w.finish().await;
 }
 
-/// T-011: the chief stopped between requests when its cheapest model kept failing, because with
-/// no task the failed harness and model were not held against its next driver, which took the
-/// same cheapest one again. Now the next driver goes to the other harness and the turn is done.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chief_with_no_task_moves_off_a_harness_and_model_that_failed() {
     let broken = r#"
@@ -861,14 +810,9 @@ steps = [{{ fail = "usage_limit", detail = "You've hit your usage limit · try a
     w.finish().await;
 }
 
-/// The owner's rule: infrastructure never fails a task. A queued agent whose wait for a driver
-/// passes its deadline keeps its task in progress and goes on waiting, the builder's list shows
-/// it with the reasons, and it starts by itself once capacity returns.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_queued_agent_whose_wait_passes_its_deadline_keeps_its_task_and_starts_when_capacity_returns()
  {
-    // The chief's driver stays busy mid-turn and holds the machine's one slot (a warm driver would
-    // yield its slot under R17.1, so a running turn is what actually blocks the slot).
     let script = format!(
         r#"{KEY}
 [[turn]]
@@ -917,7 +861,6 @@ steps = [
         .unwrap()
         .task
         .id;
-    // Never started, as its worker never had a driver: Pending, with nothing given up.
     assert!(
         matches!(
             s.task(task).unwrap().state,
@@ -948,7 +891,6 @@ steps = [
             ProjectEvent::Task { task: t, event: TaskEvent::Reported(_) } if *t == task)),
         "nothing is reported for it"
     );
-    // Capacity returns: Dev takes its task up and reports it done.
     w.daemon
         .append(
             x100_core::party::Actor::Builder,

@@ -1,7 +1,3 @@
-//! A merge as the builder reviews it (R7), the same for the app and the terminal interface: what
-//! it waits on, its checks and evidence from the fold, and the rows of one page of its diff with
-//! the builder's comments under the lines they are on.
-
 use x100_core::comment::{Comment, Said, Target};
 use x100_core::fold::{MergeStage, ProjectState};
 use x100_core::id::{ActionId, FileId, TaskId};
@@ -10,8 +6,6 @@ use x100_core::task::TaskState;
 
 use crate::words;
 
-/// What a task's merge waits for, in words, while it waits for the builder or for its check;
-/// `None` otherwise. A check's wait says since when it has held the merge.
 pub fn waits(p: &ProjectState, task: TaskId) -> Option<String> {
     let view = p.merge_of(task)?;
     let into = INTO.to_owned();
@@ -28,8 +22,6 @@ pub fn waits(p: &ProjectState, task: TaskId) -> Option<String> {
     }
 }
 
-/// Why a held merge waits for the builder's review again, when an approval of it was spent:
-/// "main moved 1 commit since you approved it, and the change differs from the one you read".
 pub fn again(p: &ProjectState, task: TaskId) -> Option<String> {
     let view = p.merge_of(task)?;
     if view.stage() != MergeStage::Held {
@@ -51,12 +43,10 @@ pub fn again(p: &ProjectState, task: TaskId) -> Option<String> {
     }
 }
 
-/// What task `task`'s merges go into, as a thing: "main", where every task lands.
 pub fn target(_p: &ProjectState, _task: TaskId) -> String {
     "main".to_owned()
 }
 
-/// A merge its check holds: "Its check holds the merge into main, since 14:02".
 fn checking(since: Option<x100_core::time::Timestamp>, into: &str) -> String {
     match since {
         Some(at) => format!(
@@ -67,31 +57,17 @@ fn checking(since: Option<x100_core::time::Timestamp>, into: &str) -> String {
     }
 }
 
-/// Where a report the chief made on a task of the builder's stands, for its card in the chat: a
-/// report is done only once its work has merged into main.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Card {
-    /// The chief reported the task failed.
     Failed,
-    /// Its merge waits for the builder's review.
     Review,
-    /// Its merge waits for the builder's review again: main moved since their approval, and the
-    /// merge made again on it carries another change.
     ReviewAgain,
-    /// Its merge waits for its check.
     Checking,
-    /// Its check could not run: the builder decides.
     CheckStuck,
-    /// Its merge is being made or landing.
     Merging,
-    /// Its work did not merge: the builder sent it back, or it conflicted, and it went back to
-    /// the chief.
     SentBack,
-    /// Its check failed and the work went back to the chief.
     CheckFailed,
-    /// Its work is on main.
     Done,
-    /// Its report was discarded at review: nothing of it merged.
     Discarded,
 }
 
@@ -111,14 +87,11 @@ impl Card {
         }
     }
 
-    /// Whether the builder has something to do about it.
     pub fn asks(self) -> bool {
         matches!(self, Card::Review | Card::ReviewAgain | Card::CheckStuck)
     }
 }
 
-/// The card of the report at `seq` on `task`: what came of that report's merge, or where it
-/// stands while the report is the task's latest.
 pub fn card(p: &ProjectState, task: TaskId, seq: x100_core::event::Seq, failed: bool) -> Card {
     if failed {
         return Card::Failed;
@@ -126,7 +99,6 @@ pub fn card(p: &ProjectState, task: TaskId, seq: x100_core::event::Seq, failed: 
     let Some(rec) = p.task(task) else {
         return Card::Done;
     };
-    // What the thread says after this report, up to the next one.
     let after = rec.thread.iter().filter(|e| e.seq > seq);
     let mut later = false;
     let mut check_failed = false;
@@ -164,10 +136,8 @@ pub fn card(p: &ProjectState, task: TaskId, seq: x100_core::event::Seq, failed: 
     }
 }
 
-/// Where every task's work lands, whoever accepted it.
 const INTO: &str = "into main";
 
-/// A run of the check, in words: "`cargo test` passed in 14m 2s".
 pub(crate) fn check_words(run: &CheckRun) -> String {
     let how = if let Some(earlier) = &run.reused {
         format!(
@@ -184,40 +154,28 @@ fn short(commit: &str) -> &str {
     &commit[..commit.len().min(10)]
 }
 
-/// One check as the review shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckView {
     pub passed: bool,
     pub words: String,
-    /// Its end, as the log keeps it.
     pub output: String,
-    /// The project's file with the whole of it, and that file's name.
     pub log: Option<(FileId, String)>,
 }
 
-/// A task's merge as the review opens on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Review {
     pub task: TaskId,
     pub title: String,
-    /// "Waits for your review to merge into main", or how far it is.
     pub status: String,
-    /// The held merge's action, which Approve decides.
     pub held: Option<ActionId>,
-    /// Send back is open: the merge waits for the builder.
     pub can_send_back: bool,
-    /// Check again is open: its check could not run.
     pub can_check_again: bool,
-    /// The project's check runs on this merge, newest last; empty when no check applies.
     pub checks: Vec<CheckView>,
-    /// The recordings in the task's thread and under it.
     pub evidence: Vec<(FileId, String)>,
-    /// The report the merge carries.
     pub report: Option<String>,
 }
 
 impl Review {
-    /// `None` unless the task is being merged.
     pub fn read(p: &ProjectState, task: TaskId) -> Option<Review> {
         let view = p.merge_of(task)?;
         let rec = p.task(task)?;
@@ -288,19 +246,17 @@ impl Review {
     }
 }
 
-/// One row of a page of a merge's diff.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
-    /// A file's heading: its path, what happened to it, its counts, and why its lines are not
-    /// shown, if they are not.
     File {
         path: String,
         status: String,
         counts: String,
         note: Option<String>,
     },
-    /// Where a hunk starts in the file, and what git names it by.
-    Hunk { header: String },
+    Hunk {
+        header: String,
+    },
     Line {
         path: String,
         kind: LineKind,
@@ -308,23 +264,14 @@ pub enum Row {
         new: Option<u32>,
         text: String,
     },
-    /// A comment of the builder's, under the line it is on, or under its file's heading when that
-    /// line has moved or gone since.
     Comment {
         who: String,
-        /// The builder's own, rather than an agent's answer.
         mine: bool,
         body: String,
-        /// Why it is not on a line here: "on line 12 of an earlier version: `<p>Fernleaf</p>`".
         moved: Option<String>,
     },
 }
 
-/// The rows of one page of `diff`, with the line comments of `task`'s thread placed: under their
-/// line when it is in this diff as commented, a removed line among the removed, under the same
-/// text in that file when the merge was made again and the line moved, and under the file's
-/// heading, with what the line read, when it has gone. The answers to each, from the agent that
-/// wrote the line or anyone else, follow it.
 pub fn rows(p: &ProjectState, diff: &MergeDiff) -> Vec<Row> {
     let all: Vec<&Comment> = p
         .thread(Target::Task(diff.task))
@@ -380,8 +327,6 @@ pub fn rows(p: &ProjectState, diff: &MergeDiff) -> Vec<Row> {
             .iter()
             .filter(|c| c.at.as_ref().is_some_and(|l| l.file == f.path))
             .collect();
-        // Each line a comment can be on: kept and added lines by their number in the merge,
-        // removed ones by their number before it.
         let lines: Vec<(bool, Option<u32>, &str)> = match &f.body {
             FileBody::Hunks(h) => h
                 .iter()
@@ -393,7 +338,6 @@ pub fn rows(p: &ProjectState, diff: &MergeDiff) -> Vec<Row> {
                 .collect(),
             _ => Vec::new(),
         };
-        // Where each comment shows: its line in this commit, or the same text, or the heading.
         let mut placed: Vec<((bool, u32), &Comment, Option<String>)> = Vec::new();
         for c in &here {
             let l = c.at.as_ref().expect("filtered on a line");
@@ -481,8 +425,6 @@ pub fn rows(p: &ProjectState, diff: &MergeDiff) -> Vec<Row> {
     out
 }
 
-/// The diff's whole list of files, in words, for the review's heading: "3 files, +40 −2, page 1
-/// of 2".
 pub fn summary(diff: &MergeDiff) -> String {
     let (a, r) = diff.changed.iter().fold((0u32, 0u32), |(a, r), c| {
         (a + c.added.unwrap_or(0), r + c.removed.unwrap_or(0))
@@ -499,14 +441,8 @@ pub fn summary(diff: &MergeDiff) -> String {
     format!("{files}, +{a} \u{2212}{r}{page}")
 }
 
-/// The most rows one line of a diff takes before the rest waits behind a row that shows it all,
-/// so a minified bundle on one line, in a file not named or marked generated, fills neither the
-/// page nor the time it takes to draw it.
 pub const LINE_ROWS: usize = 12;
 
-/// One line of a diff cut into rows of at most `width` characters, each ending after the last
-/// space that fits where it has one, so the end of a long line is read under its start. Unless
-/// `all`, at most [`LINE_ROWS`] rows; and how many characters those leave unshown.
 pub fn wrap(text: &str, width: usize, all: bool) -> (Vec<String>, usize) {
     let width = width.max(1);
     let chars: Vec<char> = text.chars().collect();

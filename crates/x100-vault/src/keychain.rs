@@ -1,24 +1,16 @@
-//! Where the vault's own key lives, when the operating system offers a keychain.
-
 use std::fmt;
 
 use zeroize::Zeroizing;
 
-/// The keychain cannot be reached at all, as opposed to having no entry for this vault.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("the OS keychain is not available: {0}")]
 pub struct Unavailable(pub String);
 
-/// A store for the vault's key outside the vault's directory. [`OsKeychain`] is the real one;
-/// [`NoKeychain`] makes the vault use a key file, which is what tests and machines without a
-/// keychain use.
 pub trait Keychain: Send + Sync {
-    /// The secret stored for `account`, or `None` if there is none.
     fn get(&self, account: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Unavailable>;
     fn set(&self, account: &str, secret: &[u8]) -> Result<(), Unavailable>;
 }
 
-/// No keychain: the vault keeps its key in a file only the builder's user can read.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoKeychain;
 
@@ -32,12 +24,8 @@ impl Keychain for NoKeychain {
     }
 }
 
-/// The service name entries are filed under.
 const SERVICE: &str = "x100";
 
-/// The operating system's keychain: the Secret Service over D-Bus on Linux, the login keychain on
-/// macOS. Where it cannot be reached (Linux with no Secret Service, as under WSL), every call
-/// answers [`Unavailable`] and the vault falls back to a key file.
 pub struct OsKeychain {
     store: Result<std::sync::Arc<keyring_core::CredentialStore>, Unavailable>,
 }
@@ -53,8 +41,6 @@ impl fmt::Debug for OsKeychain {
 }
 
 impl OsKeychain {
-    /// Connects to the platform's keychain. This talks to D-Bus on Linux, so call it from a
-    /// blocking context.
     pub fn connect() -> Self {
         Self {
             store: platform_store().map_err(|e| Unavailable(e.to_string())),

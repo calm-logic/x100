@@ -1,5 +1,3 @@
-//! Opening a SQLite file the way every store here wants it.
-
 use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::MetadataExt;
@@ -14,9 +12,6 @@ use crate::error::{Error, Result, io};
 
 const SCHEMA: i64 = 1;
 
-/// How hard a commit is flushed. Events use `Full`, so a committed event survives a power cut as
-/// well as a killed process. Transcripts use `Normal`, which in WAL mode survives a killed process
-/// but may lose the last few entries to a power cut, and costs no fsync per streamed token.
 #[derive(Clone, Copy)]
 pub(crate) enum Durability {
     Full,
@@ -26,7 +21,6 @@ pub(crate) enum Durability {
 pub(crate) fn connect(path: &std::path::Path, durability: Durability) -> Result<Connection> {
     let conn = Connection::open(path)?;
     conn.busy_timeout(Duration::from_secs(10))?;
-    // journal_mode returns a row, so it cannot go through execute_batch's silent path.
     conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
     let sync = match durability {
         Durability::Full => "FULL",
@@ -36,7 +30,6 @@ pub(crate) fn connect(path: &std::path::Path, durability: Durability) -> Result<
     Ok(conn)
 }
 
-/// Creates the tables in `schema` once and refuses a database a newer x100 wrote.
 pub(crate) fn migrate(conn: &Connection, schema: &str) -> Result<()> {
     let found: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if found > SCHEMA {
@@ -47,20 +40,8 @@ pub(crate) fn migrate(conn: &Connection, schema: &str) -> Result<()> {
     Ok(())
 }
 
-// Lock paths held in this process. F_SETLK is per-process (not per open-file description):
-// if two fds for the same inode are open in the same process and one closes, POSIX releases
-// all of this process's record locks for the file. HELD refuses a second Lock::take for the
-// same path, so no second fd for the locked inode is ever opened here.
 static HELD: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
-/// An exclusive claim on a store, released when the process ends however it ends. A killed
-/// process cannot leave it behind, which a lock file's mere existence would.
-///
-/// Uses a POSIX record lock (`fcntl(2)` `F_SETLK`). Unlike `flock(2)`, this lock belongs to
-/// the process rather than the open-file description: a child that `fork(2)`s from the daemon
-/// does not inherit it, so a killed daemon cannot leave the lock held by a half-forked child
-/// waiting to `exec(2)`. The lock is released when the process terminates or when the last fd
-/// for the file closes; `HELD` ensures only one fd for each lock path is ever open here.
 pub(crate) struct Lock {
     path: PathBuf,
     _file: File,
@@ -72,9 +53,6 @@ impl Lock {
         if held.contains(&path) {
             return Err(Error::Locked(path));
         }
-        // Refuse symlinks and multiply-linked files before opening. A second open of the same
-        // inode via an alias would create a second fd; closing that fd releases this process's
-        // record lock (POSIX: released when any fd for the file closes in this process).
         if std::fs::symlink_metadata(&path)
             .map(|m| !m.file_type().is_file() || m.nlink() > 1)
             .unwrap_or(false)
@@ -87,15 +65,12 @@ impl Lock {
             .write(true)
             .open(&path)
             .map_err(io(&path))?;
-        // Re-check after open: file may have been replaced between stat and open.
         {
             let meta = file.metadata().map_err(io(&path))?;
             if meta.nlink() > 1 {
                 return Err(Error::LockIsLink(path));
             }
         }
-        // F_SETLK: set an exclusive write lock without blocking. Returns EACCES or EAGAIN
-        // when another process holds a conflicting lock.
         let lk = nix::libc::flock {
             l_type: nix::libc::F_WRLCK as nix::libc::c_short,
             l_whence: nix::libc::SEEK_SET as nix::libc::c_short,

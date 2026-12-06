@@ -1,26 +1,3 @@
-//! The watchdog (PRD-111 part D, ADD-33 item 6): nothing in a project sits stuck silently. It
-//! sweeps for work that has been stuck past the daemon's thresholds and nudges the manager who
-//! can act on it, with one [`InboxItem::Stuck`] that lists everything stuck under it, most urgent
-//! first and then the oldest.
-//!
-//! - A task in review that its delegator has not reviewed: its report is failed, or nothing under
-//!   it is still going (`stuck_review_after`).
-//! - Tasks waiting in a worker's queue behind a worker that is full, stopped or not finishing
-//!   (`stuck_queue_after`). A queued task a free slot could take is promoted at the tick instead.
-//! - An agent waiting for a driver, counted from when it was expected to start, or held after
-//!   its drivers kept failing (`stuck_driver_after`).
-//!
-//! A manager is told again about the same set only after `stuck_renudge_after`. Anything new in
-//! it is told once the set has settled, [`SETTLE`] after the last nudge, so work found stuck one
-//! piece at a time is one nudge; and no nudge is added while the last still waits unread in the
-//! manager's inbox. What a manager was last told is in the log, as the delivery of the item,
-//! so a restart neither forgets it nor tells everyone again. The builder is no one's manager here:
-//! the chief's own waits and reports to the builder are on the builder's list instead.
-//!
-//! One job, [`ProjectRoutine::Watchdog`], fires when the next piece of work would become stuck or
-//! be told again, and no sooner. [`armed`] keeps it so after every append; a paused project, and
-//! one where nothing could become stuck, has none scheduled.
-
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -45,15 +22,10 @@ use crate::ids::new_id;
 use crate::settle::deliver;
 use crate::tools::promoted;
 
-/// How long a task may stay Open, with nobody assigned, before the chief is nudged to triage it.
-/// **Proposed by the builder, 2026-12-01.**
 pub(crate) const OPEN_TOO_LONG: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// How long after a nudge new stuck work waits to be told, so work found stuck one piece at a time
-/// reaches its manager as one nudge rather than one each.
 const SETTLE: Duration = Duration::from_secs(10 * 60);
 
-/// How long work may sit before it is stuck, and how long before the same set is told again.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Limits {
     review: Duration,
@@ -73,18 +45,14 @@ impl Limits {
     }
 }
 
-/// One piece of work that is stuck, or will be at `due` if nothing changes.
 struct Candidate {
     manager: AgentId,
     work: StuckWork,
     due: Timestamp,
     priority: Priority,
-    /// The log's order of the task it concerns, so ties sort as the tasks were opened.
     seq: usize,
 }
 
-/// What a sweep at `now` finds: each manager to nudge now, with its work in the order told, and
-/// when the next sweep could find something, if anything could become stuck.
 pub(crate) struct Sweep {
     pub nudges: Vec<(AgentId, Vec<StuckWork>)>,
     pub next: Option<Timestamp>,
@@ -113,8 +81,6 @@ pub(crate) fn sweep(state: &ProjectState, now: Timestamp, limits: Limits) -> Swe
         let told = state.stuck_told(manager);
         let again_at = told.map(|t| t.at + limits.again);
         let settled_at = told.map(|t| t.at + SETTLE);
-        // Work found stuck one piece at a time, as a manager's own clean-up does, is told in one
-        // nudge once the set has settled, and none is added while the last still waits unread.
         let unread = state.agent(manager).is_some_and(|a| {
             a.items
                 .values()
@@ -142,7 +108,6 @@ pub(crate) fn sweep(state: &ProjectState, now: Timestamp, limits: Limits) -> Swe
     Sweep { nudges, next }
 }
 
-/// Every piece of work that is stuck or could become so, each with the manager to tell.
 fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
     let Some(team) = state.project().map(|p| &p.team) else {
         return Vec::new();
@@ -159,8 +124,6 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
         let Party::Agent(delegator) = a.delegator else {
             continue;
         };
-        // A reflection's failed report closes it at once, and a task the builder stopped is the
-        // builder's to start again.
         if state.reflection_of(t.task.id).is_some()
             || state.stop_covering(t.task.id).is_some()
             || team.is_retired(delegator)
@@ -189,7 +152,6 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
             seq: t.seq,
         });
     }
-    // Open work nobody was given, for the chief to triage, as one batch.
     let ceo = state.project().map(|p| p.ceo);
     let open: Vec<_> = state
         .tasks()
@@ -212,7 +174,6 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
             seq: oldest.seq,
         });
     }
-    // An assignee gone from its work is raised to the task's reviewer, who reassigns it.
     for t in state.tasks() {
         let Some(a) = t.state.assignment().filter(|_| !t.state.is_finished()) else {
             continue;
@@ -243,7 +204,6 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
             });
         }
     }
-    // What a free slot takes now is promoted at the tick, not told.
     let promoting: BTreeSet<TaskId> = state.promotions().into_iter().map(|(t, _)| t).collect();
     for a in state.agents() {
         let Some(m) = manager(a.id) else {
@@ -254,7 +214,6 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
             .into_iter()
             .filter(|t| !promoting.contains(t))
             .filter_map(|t| state.task(t))
-            // One x100 started the worker on is the worker's own work, not waiting for it.
             .filter(|t| t.scheduled != Some(a.id))
             .collect();
         if let Some(head) = queue.first() {
@@ -275,13 +234,11 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
                 seq: head.seq,
             });
         }
-        // The builder's stop holds an agent on purpose.
         if state.stop_holding(a.id).is_some() {
             continue;
         }
         let waiting = match &a.state {
             AgentState::Waiting(Waiting::ForDriver(why)) => {
-                // The round's end is the daemon's own, and its score comes within the eval's time.
                 let wait = DriverWait::of(why);
                 let since = state.driver_wait_since(a.id);
                 match (wait, since) {
@@ -318,7 +275,6 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
     out
 }
 
-/// Whether work under `task` is still going: a task below it queued, in progress or in review.
 fn going_under(state: &ProjectState, task: TaskId) -> bool {
     let mut below: Vec<TaskId> = state
         .task(task)
@@ -339,8 +295,6 @@ fn going_under(state: &ProjectState, task: TaskId) -> bool {
     false
 }
 
-/// The watchdog's job fired: whatever a free slot can take is promoted, each manager with stuck
-/// work it has not been told of within the window is told, and the next tick is scheduled.
 pub(crate) fn tick(state: &ProjectState, clock: &dyn Clock, limits: Limits) -> Events {
     if state.is_paused() {
         return Vec::new();
@@ -357,9 +311,6 @@ pub(crate) fn tick(state: &ProjectState, clock: &dyn Clock, limits: Limits) -> E
     out
 }
 
-/// The events that leave one watchdog job scheduled, due when the next sweep could find
-/// something, or none in a paused project or one where nothing could become stuck. A job due
-/// sooner than that is kept: it finds nothing and schedules the next.
 pub(crate) fn armed(state: &ProjectState, clock: &dyn Clock, limits: Limits) -> Events {
     let now = clock.now();
     let found = sweep(state, now, limits);
@@ -441,7 +392,6 @@ mod tests {
         }
     }
 
-    /// The driver waits a sweep finds, by manager.
     fn drivers(found: &Sweep) -> Vec<(x100_core::id::AgentId, StuckWork)> {
         found
             .nudges
@@ -454,7 +404,6 @@ mod tests {
             .collect()
     }
 
-    /// Backend waits for a driver on `why` from now; returns since when.
     fn waits(b: &mut LogBuilder, agent: x100_core::id::AgentId, why: Vec<Incompatible>) {
         b.push(
             Actor::Daemon,
@@ -465,7 +414,6 @@ mod tests {
         );
     }
 
-    /// Tells `manager` of everything a sweep at `at` finds for it, as the tick does.
     fn told(b: &mut LogBuilder, manager: x100_core::id::AgentId, at: x100_core::time::Timestamp) {
         let found = sweep(b.state(), at, limits());
         let (_, work) = found
@@ -476,9 +424,6 @@ mod tests {
         b.deliver(manager, x100_core::inbox::InboxItem::Stuck { at, work });
     }
 
-    /// Work found stuck one piece at a time is told as one nudge once the set has settled, not one
-    /// nudge each: during a manager's clean-up, Tech was told 1, 2, 3 and 4 pieces within three
-    /// seconds.
     #[test]
     fn new_stuck_work_waits_for_the_set_to_settle_and_an_unread_nudge() {
         let f = fernleaf();
@@ -495,12 +440,10 @@ mod tests {
             .children(manager)
             .find(|a| *a != f.backend)
             .expect("a second agent under the manager");
-        // Backend waits for a driver from now, and the other agent five minutes later.
         waits(&mut b, f.backend, vec![full.clone()]);
         b.advance(5 * MINUTE);
         b.deliver(other, x100_core::inbox::InboxItem::Task { task: f.api });
         waits(&mut b, other, vec![full]);
-        // An hour after Backend began, the manager is told of Backend alone, and reads it.
         b.advance(HOUR - 5 * MINUTE);
         let first = b.now();
         told(&mut b, manager, first);
@@ -526,7 +469,6 @@ mod tests {
             b.start_driver(manager, on, effort, x100_core::driver::StartReason::Wake)
         });
         b.turn(d, 1_000, |_| {});
-        // The other agent is stuck five minutes later, inside the settle window: not told yet.
         let settles = b.state().stuck_told(manager).unwrap().at + super::SETTLE;
         let soon = sweep(b.state(), first + 5 * MINUTE, limits());
         assert!(
@@ -538,10 +480,8 @@ mod tests {
             Some(settles),
             "looked at again once the set settles"
         );
-        // Once the set has settled, both are told in one nudge.
         let settled = sweep(b.state(), settles, limits());
         assert_eq!(drivers(&settled).len(), 2, "both told in one nudge");
-        // An unread nudge holds back the next, even past the window for telling again.
         b.advance(super::SETTLE);
         told(&mut b, manager, settles);
         assert!(
@@ -578,8 +518,6 @@ mod tests {
         );
     }
 
-    /// A queue for a usage window counts from the window's reset, so a long known wait is not
-    /// stuck until it runs past it.
     #[test]
     fn a_wait_for_a_window_counts_from_when_it_was_expected_to_start() {
         let f = fernleaf();
@@ -616,7 +554,6 @@ mod tests {
         );
     }
 
-    /// The round's end is the daemon's own and is never told.
     #[test]
     fn a_wait_on_the_rounds_end_is_never_stuck() {
         let f = fernleaf();
@@ -629,7 +566,6 @@ mod tests {
         assert!(drivers(&sweep(b.state(), b.now() + 100 * HOUR, limits())).is_empty());
     }
 
-    /// The nudge in an agent's words: the queue's depth, how long it has waited, and its order.
     #[test]
     fn the_nudge_says_how_deep_the_queue_is_how_long_it_waited_and_its_order() {
         use x100_core::inbox::InboxItem;

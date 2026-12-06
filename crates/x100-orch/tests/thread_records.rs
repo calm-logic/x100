@@ -1,12 +1,3 @@
-//! What the orchestrator records of a driver for its thread: the task and the turn each entry
-//! belongs to, what the driver was given, the thinking it showed, and what its subagents did,
-//! under the call that spawned them. A subagent that goes on after the turn that started it is
-//! the turn's, and ends nothing, bills nothing and says none of its last words. What the harness
-//! gives an id for is recorded once however often it is told, and every string that is stored is
-//! cleared of the credential values the daemon holds.
-//!
-//! On the fake harness, whose script says what each turn does.
-
 mod common;
 
 use common::*;
@@ -127,8 +118,6 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
     let own: Vec<&(Pos, Entry)> = all.iter().filter(|(_, e)| e.parent.is_none()).collect();
     let driver = all[0].1.driver;
 
-    // Each entry of the turn names the driver's task and its turn; the start pack and the change
-    // of driver come before any turn and name none.
     let turn_entries: Vec<_> = own
         .iter()
         .filter(|(_, e)| e.turn == Some(1))
@@ -145,7 +134,6 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
             .any(|(_, e)| matches!(e.item, Item::StartPack { .. }) && e.turn.is_none())
     );
 
-    // What the driver was given, as it was given, follows the start of its turn.
     let at = own
         .iter()
         .position(|(_, e)| matches!(e.item, Item::TurnStarted))
@@ -157,7 +145,6 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
         own[at + 1].1.item
     );
 
-    // The thinking the harness showed is kept, with the credential cleared.
     let thinking: Vec<_> = own
         .iter()
         .filter_map(|(_, e)| match &e.item {
@@ -169,7 +156,6 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
     assert!(thinking[0].contains("Weighing a helper."));
     assert!(thinking[0].contains(&reference.to_string()), "{thinking:?}");
 
-    // An id told twice is recorded once; equal words under two ids are recorded twice.
     let said: Vec<_> = own
         .iter()
         .filter_map(|(_, e)| match &e.item {
@@ -190,8 +176,6 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
         "{said:?}"
     );
 
-    // The subagent: its start and end are the driver's thread's; its own words are its own,
-    // under the call that spawned it, in the turn that spawned it, said once.
     let child: Vec<_> = all
         .iter()
         .filter(|(_, e)| e.parent.as_deref() == Some("run-1"))
@@ -231,7 +215,6 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
         matches!(lifecycle[1], SubEvent::Ended { how: SubEnd::Completed { summary: Some(s) } } if s == "Done late.")
     );
 
-    // It came after the turn ended, and the turn still ended once, billed once.
     let ended_at = all
         .iter()
         .position(|(_, e)| {
@@ -248,7 +231,6 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
         .position(|(_, e)| matches!(&e.item, Item::Text { text } if text == "Late words, after the turn."))
         .unwrap();
     assert!(late_at > ended_at, "the subagent went on after the turn");
-    // (The chief goes on to turns of its own after this one, each numbered after it.)
     let of_turn = |kind: &str| {
         all.iter()
             .filter(|(_, e)| e.turn == Some(1) && e.parent.is_none() && kind_of(e) == kind)
@@ -259,7 +241,6 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
     let spent = w.state().driver(driver).unwrap().spent;
     assert_eq!(spent.usage.input, 100, "a subagent's words bill nothing");
 
-    // Nowhere in the stored transcript, any entry's text, is the credential's value.
     let stored = serde_json::to_string(&all).unwrap();
     assert!(!stored.contains(SECRET), "the value reached the transcript");
     assert!(stored.contains(&reference.to_string()));
@@ -290,9 +271,6 @@ async fn a_chief_turn_on_no_task_names_none_and_still_numbers_its_turn_and_recor
     w.finish().await;
 }
 
-/// A request the harness gives an id for is charged once, though it is told again, as a session
-/// resumed by a later driver is read from its top: the charge, the entry that records it, and
-/// what a follower of the transcript hears all agree.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once() {
     let (setup, _) = world_with_secret();
@@ -325,8 +303,6 @@ async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once()
     w.finish().await;
 }
 
-/// A tool call a harness gives an id for, told again, is one call: one entry, one call to wait
-/// for a result of, and one thing a follower hears. A call it gives none for is each time told.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_and_its_result_told_twice_are_recorded_once_and_heard_once() {
     let (setup, _) = world_with_secret();
@@ -358,8 +334,6 @@ async fn a_call_and_its_result_told_twice_are_recorded_once_and_heard_once() {
     w.finish().await;
 }
 
-/// A subagent started in one turn and ended in a later one is told of in the driver's own thread,
-/// each time under the turn that spawned it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subagent_that_ends_in_a_later_turn_has_its_end_in_the_turn_that_spawned_it() {
     let (setup, _) = world_with_secret();
@@ -384,7 +358,6 @@ async fn a_subagent_that_ends_in_a_later_turn_has_its_end_in_the_turn_that_spawn
     assert!(told.iter().all(|(_, _, parent)| parent.is_none()));
     assert_eq!(told[0].1, Some(1));
     assert_eq!(told[1].1, Some(1), "the end came in a later turn: {told:?}");
-    // It really was a later turn that said it.
     let later = all
         .iter()
         .filter(|(_, e)| e.parent.is_none() && matches!(e.item, Item::TurnStarted))

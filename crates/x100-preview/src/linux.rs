@@ -1,5 +1,3 @@
-//! Linux preview helper: one WebKitGTK view in a process of its own, inside the app's X11 window.
-
 use std::io::BufRead;
 use std::rc::Rc;
 
@@ -49,9 +47,6 @@ pub fn run(parent: u64) -> Result<(), String> {
     view.connect_load_changed(|view, _| emit(&page_of(view)));
     view.connect_uri_notify(|view| emit(&page_of(view)));
 
-    // The window manager gives keyboard focus to the app's own window, and X sends keys to a
-    // window under the pointer only while the pointer is inside the focused window. A click on the
-    // page takes focus so typing works wherever the pointer goes; `Blur` hands it back.
     let (x, _) = x11rb::connect(None).map_err(|e| format!("X11: {e}"))?;
     let x = Rc::new(x);
     let focus = {
@@ -99,7 +94,6 @@ pub fn run(parent: u64) -> Result<(), String> {
                     width,
                     height,
                 }) => {
-                    // GDK places windows in its own units, which are device pixels over its scale.
                     let (w, h) = (
                         (width as i32 / scale).max(1),
                         (height as i32 / scale).max(1),

@@ -1,19 +1,3 @@
-//! The project's after-merge command: run on main once x100's merges into it have stopped for a
-//! while, one run at a time, recorded when it starts and when it ends.
-//!
-//! What calls for a run is in the log: the newest merge into main ([`AfterMergeRecord::due`]) and
-//! the run under way, so a daemon that starts again knows both. A merge schedules a job for when
-//! main will have been quiet for the setting's `quiet_for`; the job, a run that ends and a change
-//! to the setting each look again, and start a run of the newest main if it is still owed one.
-//!
-//! A run on the host is started apart from the daemon, in a process group of its own with no
-//! terminal, and writes its pid, its output and, as it ends, its exit status to files in its run
-//! directory under the project's store. It outlives the daemon: the install script it may be
-//! replaces the daemon's binary and starts it again. A daemon that starts while a run is recorded
-//! as under way follows it by those files, to its end or its limit, and records its end once. A
-//! sandboxed run is the daemon's, as a check is: one under way when the daemon stopped is recorded
-//! lost, and main is run again.
-
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -39,24 +23,17 @@ use crate::eval::{Contained, Ran, export, in_sandbox, short};
 use crate::ids::new_id;
 use crate::store::blocking;
 
-/// Where in a project's store each run's directory is made.
 const DIR: &str = "after-merge";
 const OUTPUT: &str = "output.log";
 const PID: &str = "pid";
 const STATUS: &str = "status";
-/// How often a run on the host is looked at.
 const POLL: Duration = Duration::from_millis(100);
-/// The end of a run's output read for the log; the tail keeps less.
 const READ_END: usize = 4 * OUTPUT_BYTES;
 
-/// Writes its pid, runs the command with its output to a file, and writes how it exited last, each
-/// file whole by a rename, so a daemon reading them never sees half of one. `$1` is the command
-/// and `$2` the run's directory.
 const WRAPPER: &str = r#"echo $$ > "$2/pid.part" && mv "$2/pid.part" "$2/pid" || exit 125
 /bin/sh -c "$1" > "$2/output.log" 2>&1 < /dev/null
 echo $? > "$2/status.part" && mv "$2/status.part" "$2/status""#;
 
-/// The run under way, as the log has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Run {
     pub start: AfterMergeStart,
@@ -69,8 +46,6 @@ impl Run {
         Some(Run { start, at })
     }
 
-    /// Its directory, named by when it started and the main it is of, so the daemon that follows
-    /// it after a restart finds the one the daemon that started it made.
     fn dir(&self, ctx: &ProjectCtx) -> PathBuf {
         ctx.store.dir.join(DIR).join(format!(
             "{}-{}",
@@ -90,8 +65,6 @@ fn start_of(setting: &AfterMerge, commit: CommitId, by_hand: bool) -> AfterMerge
     }
 }
 
-/// What the after-merge command calls for now: a run of the newest main x100 merged, once main
-/// has been quiet for long enough and none is under way, or a job for when it will have been.
 pub(crate) fn kick(s: &ProjectState, clock: &dyn Clock) -> Events {
     let Some(p) = s.project() else {
         return Vec::new();
@@ -108,7 +81,6 @@ pub(crate) fn kick(s: &ProjectState, clock: &dyn Clock) -> Events {
         let start = start_of(setting, commit.clone(), false);
         return vec![(Actor::Daemon, ProjectEvent::AfterMergeStarted(start))];
     }
-    // A job due by then looks again when it fires.
     let looking = s.jobs().any(|j| {
         j.job.does == ProjectJob::Routine(ProjectRoutine::AfterMerge)
             && matches!(j.state, JobState::Scheduled { due, .. } if due <= quiet)
@@ -126,7 +98,6 @@ pub(crate) fn kick(s: &ProjectState, clock: &dyn Clock) -> Events {
     )]
 }
 
-/// The builder's run, now, of `commit`: main as it is.
 pub(crate) fn by_hand(s: &ProjectState, commit: CommitId) -> Result<Events, String> {
     let p = s.project().ok_or("the project is not there")?;
     let setting = p
@@ -151,8 +122,6 @@ fn short_commit(c: &CommitId) -> &str {
     &c.0[..c.0.len().min(12)]
 }
 
-/// Carries `run` to its end and records how it ended: starts it when `fresh`, or follows one a
-/// daemon before this one started.
 pub(crate) async fn carry(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, run: Run, fresh: bool) {
     let dir = run.dir(&ctx);
     let (outcome, ending) = match (run.start.on_host, fresh) {
@@ -174,7 +143,6 @@ pub(crate) async fn carry(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, run: Run, f
     let c = Arc::clone(&ctx);
     let recorded = blocking(move || {
         c.commit(|s, _| {
-            // Once, by whichever daemon sees it end while the log still has it under way.
             let events = match Run::of(s) {
                 Some(now) if now == run => vec![(
                     Actor::Daemon,
@@ -198,9 +166,6 @@ pub(crate) async fn carry(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, run: Run, f
     }
 }
 
-/// The end of what a run printed, as the log keeps it, with every credential value cut, and the
-/// output file written again cut the same way. `ending` is the end a sandboxed run kept in memory,
-/// since its file holds only the start of a long output.
 fn redacted_end(file: &Path, redactor: &x100_vault::Redactor, ending: Option<Vec<u8>>) -> String {
     let whole = std::fs::read(file).unwrap_or_default();
     let clean = redactor.redact(&whole);
@@ -222,7 +187,6 @@ fn redacted_end(file: &Path, redactor: &x100_vault::Redactor, ending: Option<Vec
     )
 }
 
-/// Makes `dir` empty, and removes the directories of the runs before it.
 fn fresh_dir(dir: &Path) -> Result<(), String> {
     if let Some(all) = dir.parent()
         && let Ok(entries) = std::fs::read_dir(all)
@@ -276,8 +240,6 @@ async fn host(
             ("X100_SOCKET", socket.into()),
             ("X100_DAEMON_PID", std::process::id().to_string().into()),
         ];
-        // As the builder, with the daemon's environment, and in a group of its own, so a signal
-        // to the daemon's group does not reach it and a timeout can end all it started.
         let spawned = tokio::process::Command::new("/bin/sh")
             .arg("-c")
             .arg(WRAPPER)
@@ -299,7 +261,6 @@ async fn host(
     }
     let deadline = run.at + run.start.timeout;
     loop {
-        // Reaps it, when this daemon started it, so its group ends with it.
         let ended = child
             .as_mut()
             .is_some_and(|c| matches!(c.try_wait(), Ok(Some(_))));
@@ -312,7 +273,6 @@ async fn host(
             None => ended || !fresh,
         };
         if gone {
-            // The status is written before the wrapper ends.
             if let Some(code) = status(dir) {
                 return exited(code);
             }
@@ -337,8 +297,6 @@ async fn host(
     }
 }
 
-/// How the run's command exited, once the wrapper has written it: `None` inside for a status
-/// that cannot be read.
 fn status(dir: &Path) -> Option<Option<i32>> {
     let text = std::fs::read_to_string(dir.join(STATUS)).ok()?;
     Some(text.trim().parse().ok())
@@ -352,7 +310,6 @@ fn read_pid(dir: &Path) -> Option<u32> {
         .ok()
 }
 
-/// Whether anything of the group is left. A group of another user's is taken as alive.
 fn group_alive(pgid: u32) -> bool {
     !matches!(killpg(Pid::from_raw(pgid as i32), None), Err(Errno::ESRCH))
 }

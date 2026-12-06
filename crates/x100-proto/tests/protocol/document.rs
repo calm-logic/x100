@@ -1,6 +1,3 @@
-//! `PROTOCOL.md` and the method table say the same thing, and what the document shows is accepted
-//! by the types.
-
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -24,7 +21,6 @@ struct Entry {
 struct Parsed {
     methods: BTreeMap<String, Entry>,
     notices: BTreeMap<String, Entry>,
-    /// The worked example's lines, tagged `client` or `daemon`, in order.
     exchange: Vec<(String, String)>,
 }
 
@@ -108,7 +104,6 @@ fn the_document_lists_exactly_the_methods_the_types_have() {
         extra.is_empty(),
         "in PROTOCOL.md but not in the types: {extra:?}"
     );
-    // And in the same order, so the document reads as the table does.
     let order: Vec<&str> = DOCUMENT
         .lines()
         .filter_map(|l| l.strip_prefix("### `"))
@@ -195,8 +190,6 @@ fn the_worked_example_is_a_valid_conversation() {
     let mut subscribed = false;
     for (who, line) in &doc.exchange {
         let message = Message::parse(line).unwrap_or_else(|e| panic!("{line}: {e}"));
-        // Compared as values: the order of keys in a written line depends on a serde_json
-        // feature another crate in the same build may turn on, and means nothing on the wire.
         assert_eq!(
             serde_json::from_str::<Value>(&message.to_line()).unwrap(),
             serde_json::from_str::<Value>(line).unwrap(),
@@ -225,9 +218,6 @@ fn the_worked_example_is_a_valid_conversation() {
     assert!(asked.is_empty(), "a request was never answered");
 }
 
-/// Prints the Methods, Notifications and Worked example sections from the samples, for pasting
-/// into `PROTOCOL.md` after a change: `X100_REFERENCE=/path cargo test -p x100-proto print_reference
-/// -- --ignored`.
 #[test]
 #[ignore = "writes a file"]
 fn print_reference() {

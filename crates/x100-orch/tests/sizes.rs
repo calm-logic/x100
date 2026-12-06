@@ -1,10 +1,3 @@
-//! Task sizes on the fake harness. The chief gives its lead a story with a size; the lead tries to
-//! change the size of the story it was given and is refused, raises a task with a size and
-//! changes it as its raiser, and gives its worker a task with a size, which the worker cannot
-//! change either. The chief then changes the size of the report it is about to accept. The
-//! builder changes a size from outside. The two start packs the script matches on show the size
-//! of the task each agent holds, so a turn that runs proves the pack said it.
-
 mod common;
 
 use common::*;
@@ -81,7 +74,6 @@ fn find(s: &x100_core::fold::ProjectState, title: &str) -> x100_core::fold::Task
         .clone()
 }
 
-/// What each change was, without its place in the log.
 fn changes(sizes: &[SizeChange]) -> Vec<(Actor, Option<Size>, Size, String)> {
     sizes
         .iter()
@@ -89,7 +81,6 @@ fn changes(sizes: &[SizeChange]) -> Vec<(Actor, Option<Size>, Size, String)> {
         .collect()
 }
 
-/// Every refusal an agent was given, as the text its harness showed it.
 fn refusals(w: &World, agent: x100_core::id::AgentId) -> Vec<String> {
     w.store
         .transcripts
@@ -115,7 +106,6 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
     let s = w.state();
     let (chief, tech) = (w.ceo, w.agent("Tech"));
 
-    // Set with `delegate`, then changed by the chief that delegated it, while it was in review.
     let story = find(&s, "Waitlist form");
     assert_eq!(story.size, Some(size(4)));
     assert_eq!(
@@ -135,7 +125,6 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
             ),
         ]
     );
-    // Both changes are entries of the story's thread, in order, with who and why.
     let said: Vec<String> = story
         .thread
         .iter()
@@ -153,7 +142,6 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
     );
     assert!(matches!(story.state, TaskState::Done(..)));
 
-    // Set with `raise_task` by the lead, which then changed it as the task's raiser.
     let fields = find(&s, "Field list");
     assert!(matches!(fields.state, TaskState::Open));
     assert_eq!(fields.size, Some(size(2)));
@@ -175,7 +163,6 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
         ]
     );
 
-    // Set with `delegate` by the lead, and refused to the worker that holds it.
     let form = find(&s, "Write the form");
     assert_eq!(form.size, Some(size(1)));
     assert_eq!(
@@ -188,8 +175,6 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
         )]
     );
 
-    // The lead was refused for the story it was given, and the worker for any task: only
-    // managers size, and only for what they delegated.
     assert_eq!(
         refusals(&w, tech),
         [format!(
@@ -208,7 +193,6 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
          driving agent may still use its own internal subagents inside your sandbox)"
     );
 
-    // The builder changes a task nobody holds yet, and is told why when it cannot.
     w.orch
         .set_task_size(
             w.project,

@@ -1,6 +1,3 @@
-//! The project and tab last open, kept beside the daemon's socket (on Windows, in the app's local
-//! data folder) so the next run opens on them.
-
 use std::path::PathBuf;
 use std::str::FromStr;
 
@@ -47,7 +44,6 @@ impl Remember {
         r
     }
 
-    /// Best effort: a state that cannot be kept only means the next run opens on the list.
     pub fn write(&self, project: Option<ProjectId>, tab: &str) {
         let Some(file) = &self.file else { return };
         let text = match project {

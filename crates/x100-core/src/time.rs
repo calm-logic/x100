@@ -1,9 +1,3 @@
-//! Time as the rest of x100 sees it: a timestamp, the `Clock` trait, and a fake clock for tests.
-//!
-//! Everything time-based in x100 reads one clock, so a test that moves the fake clock by hand
-//! drives jobs, deadlines, warm periods and stall detection the same way real time would. The real
-//! clock is in `x100-jobs`, since reading the system time is I/O.
-
 use std::ops::{Add, Sub};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -11,9 +5,6 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-/// Milliseconds since the Unix epoch, in UTC.
-///
-/// Milliseconds match the ULIDs the ids are built from and are fine enough for jobs and deadlines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Timestamp(u64);
@@ -29,7 +20,6 @@ impl Timestamp {
         self.0
     }
 
-    /// The time from `earlier` to `self`, or zero if `earlier` is later.
     pub fn since(self, earlier: Timestamp) -> Duration {
         Duration::from_millis(self.0.saturating_sub(earlier.0))
     }
@@ -55,15 +45,10 @@ impl Sub<Duration> for Timestamp {
     }
 }
 
-/// The one source of the current time.
 pub trait Clock: Send + Sync {
     fn now(&self) -> Timestamp;
 }
 
-/// A clock that stands still until a test moves it.
-///
-/// Clones share one time, so a test keeps a clone and moves the clock that the code under test
-/// holds.
 #[derive(Debug, Clone, Default)]
 pub struct FakeClock {
     now: Arc<AtomicU64>,
@@ -78,7 +63,6 @@ impl FakeClock {
 
     pub fn advance(&self, by: Duration) {
         let by = millis(by);
-        // try_update cannot fail with a closure that always returns Some.
         let _ = self
             .now
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |t| {
@@ -86,8 +70,6 @@ impl FakeClock {
             });
     }
 
-    /// Moves the clock to `to`. Time never runs backwards in x100, so a time in the past is
-    /// refused.
     pub fn set(&self, to: Timestamp) -> Result<(), ClockWentBack> {
         self.now
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |t| {

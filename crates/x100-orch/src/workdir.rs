@@ -1,7 +1,3 @@
-//! What the desk does outside the log besides git's work: a new project's directory when it is
-//! set up, each spec as a file for people to read, and a process started or stopped in an
-//! agent's sandbox.
-
 use std::sync::Arc;
 
 use x100_core::event::ProjectEvent;
@@ -19,8 +15,6 @@ use crate::sandbox::Sandboxes;
 use crate::store::blocking;
 use crate::tools::ProcessPlan;
 
-/// Specs are kept as Markdown in the code directory's `.x100/specs/`, written from the log for
-/// people to read. The log is the record, so a file that cannot be written loses nothing.
 pub(crate) fn write_spec_file(git: &Git, kind: SpecKind, body: &str) {
     let name = match kind {
         SpecKind::Brd => "BRD.md",
@@ -35,16 +29,11 @@ pub(crate) fn write_spec_file(git: &Git, kind: SpecKind, body: &str) {
     }
 }
 
-/// What starting or stopping a process adds to the call: its reply, and the events that follow
-/// the plan's own.
 pub(crate) struct Carried {
     pub reply: Option<String>,
     pub events: Vec<ProjectEvent>,
 }
 
-/// Starts or stops a process in the agent's sandbox. Blocks: it runs on a blocking thread with the
-/// runtime's handle at hand. A start answers with where the process's output goes, and for a port
-/// opened on the builder's machine, its address, which becomes the project's preview.
 pub(crate) fn carry_out_process(
     ctx: &Arc<ProjectCtx>,
     sandboxes: Option<&Arc<Sandboxes>>,
@@ -118,9 +107,6 @@ pub(crate) fn carry_out_process(
     }
 }
 
-/// Records a process that ended by itself, which also closed its port. One that was stopped, or
-/// went with its sandbox, is recorded by what ended it. The writer's lock orders this after the
-/// start's own events, which the call appends while it holds the lock.
 async fn record_exit(
     ctx: Arc<ProjectCtx>,
     sandboxes: Arc<Sandboxes>,
@@ -136,7 +122,6 @@ async fn record_exit(
     }
     let recorded = blocking(move || {
         ctx.commit(|state, _| {
-            // A start whose call failed after the process began was never recorded.
             let started = state
                 .agent(agent)
                 .is_some_and(|a| a.processes.contains_key(&name));

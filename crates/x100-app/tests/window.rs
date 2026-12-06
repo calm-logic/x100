@@ -1,8 +1,3 @@
-//! The app's window against a real daemon running the Fernleaf script, without a display: with no
-//! project, source selection and creation, sending the first message, opening an existing folder,
-//! the Team tab following the state, opening agents, the drivers list, the
-//! tabs' dots, rows redrawn only when their own agent changes, and a new client seeing the same.
-
 mod common;
 
 use std::path::Path;
@@ -21,7 +16,6 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::message::Route;
 
-/// A one-pixel PNG, to attach as an image.
 const PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
     0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
@@ -98,7 +92,6 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
     let (window, mut vcx) = run.open(client.clone());
 
     new_from_picker(&mut vcx, "Fernleaf");
-    // "+" opens the system's file dialog. Cancelled, it adds nothing and says nothing.
     let files = run.daemon.dir.path().join("attach");
     std::fs::create_dir_all(&files).unwrap();
     std::fs::write(files.join("sketch.png"), PNG).unwrap();
@@ -113,7 +106,6 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
     assert!(bounds(&mut vcx, "composer-error").is_none(), "no error");
     assert!(bounds(&mut vcx, "attach-path").is_none(), "no path field");
 
-    // Two files chosen there stay in the dialog's order until the message is sent.
     click(&mut vcx, "add-files");
     assert!(
         run.cx.did_prompt_for_paths(),
@@ -132,7 +124,6 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         "no turn runs before the first message"
     );
 
-    // Enter sends the first message to the chief.
     click(&mut vcx, "composer-input");
     vcx.simulate_input(
         "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.",
@@ -178,7 +169,6 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         "the files went with it"
     );
     run.settle(&client, project);
-    // The chief is given each file by its id, to pass on (tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP).
     let named: Vec<String> = first
         .attachments
         .iter()
@@ -214,8 +204,6 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         bounds(vcx, "tab-Team").is_some()
     });
 
-    // Dragging the divider between chat and the main panel resizes both panels, and double-click
-    // resets it to the default share.
     let chat_before = bounds(&mut vcx, "chat-panel").expect("chat panel");
     let handle = bounds(&mut vcx, "chat-resize-handle").expect("resize handle");
     let drag_start = handle.center();
@@ -260,8 +248,6 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
     let p = state(&client, project);
     assert!(table_rows(&mut vcx, &p).len() > 1);
 
-    // Tabs: the BRD and the tasks changed while Team was open, so their tabs show a dot until
-    // opened.
     let main = main_panel(window, &vcx, project);
     let unseen = vcx.read(|cx| main.read(cx).unseen().clone());
     assert!(
@@ -278,7 +264,6 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
     );
     click(&mut vcx, "tab-Team");
 
-    // Dragging the sidebar resize handle widens the sidebar, and double-clicking resets it.
     let initial_sidebar = vcx.read(|cx| window.read(cx).unwrap().sidebar_width());
     let handle = bounds(&mut vcx, "sidebar-resize-handle").expect("sidebar resize handle");
     vcx.simulate_mouse_down(
@@ -317,7 +302,6 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         "double-clicking the sidebar handle resets its width"
     );
 
-    // A reply from another client updates this window's chief table.
     let question = state(&client, project)
         .open_questions()
         .next()
@@ -332,20 +316,15 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         bounds(vcx, "agent-Marketing").is_some()
     });
 
-    // The top level: the CEO large over its leads, no head in the corner.
     assert!(!vcx.read(|cx| team.read(cx).drilled()));
     assert!(bounds(&mut vcx, "drill-head").is_none());
 
-    // Opening agents: Tech runs Backend and Frontend; Backend runs Migrations; Migrations runs
-    // none, so its live output takes the place of rows. Each is a drilldown: its head and name in
-    // the top row's corner, with the agents above it back to the CEO beside them.
     let p = state(&client, project);
     open_agent(&mut vcx, "agent-Tech");
     assert_eq!(vcx.read(|cx| team.read(cx).focus()), Some(role(&p, "Tech")));
 
     assert_eq!(corner_name(&vcx, &team), "Tech");
     assert!(bounds(&mut vcx, "crumb-0").is_some() && bounds(&mut vcx, "crumb-1").is_none());
-    // Unified detail view: parent breadcrumbs sit at the top, focused agent centered below, no Stop button.
     assert!(
         bounds(&mut vcx, "stop-agent").is_none(),
         "Stop button was removed from the Team view"
@@ -371,16 +350,13 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
     );
     assert_eq!(corner_name(&vcx, &team), "Migrations");
     assert!(bounds(&mut vcx, "crumb-2").is_some());
-    // Everything under the top row is its output: no big head, task line or driver pill.
     assert_drilldown_fills_the_view(&mut vcx);
-    // Back along the trail to Tech, then to the CEO.
     click(&mut vcx, "crumb-1");
     assert_eq!(vcx.read(|cx| team.read(cx).focus()), Some(role(&p, "Tech")));
     click(&mut vcx, "crumb-0");
     assert_eq!(vcx.read(|cx| team.read(cx).focus()), None);
 }
 
-/// The name in a drilldown's corner.
 fn corner_name(vcx: &VisualTestContext, team: &Entity<TeamView>) -> String {
     vcx.read(|cx| {
         let header = team.read(cx).header().expect("the agent opened");
@@ -388,8 +364,6 @@ fn corner_name(vcx: &VisualTestContext, team: &Entity<TeamView>) -> String {
     })
 }
 
-/// The focused sub-worker renders centered like the chief view, with breadcrumbs at the top,
-/// no Stop button, and its expanded work log below.
 fn assert_drilldown_fills_the_view(vcx: &mut VisualTestContext) {
     let crumb = bounds(vcx, "crumb-0").expect("breadcrumbs at top");
     let head = bounds(vcx, "head").expect("centered agent head");
@@ -444,7 +418,6 @@ fn a_new_client_shows_the_same_project() {
     };
     let listed = sidebar(window, &vcx);
 
-    // Everything the app held goes: the window, its views and the client.
     vcx.update(|window, _| window.remove_window());
     pump(&mut vcx);
     drop(client);
@@ -462,7 +435,6 @@ fn a_new_client_shows_the_same_project() {
     assert!(bounds(&mut vcx, "tab-Team").is_some(), "past the first run");
 }
 
-/// What the sidebar lists, by name, and the window's title.
 fn listed(window: WindowHandle<Shell>, vcx: &VisualTestContext) -> (Vec<String>, String) {
     vcx.read(|cx| {
         let shell = window.read(cx).unwrap();
@@ -474,8 +446,6 @@ fn listed(window: WindowHandle<Shell>, vcx: &VisualTestContext) -> (Vec<String>,
     })
 }
 
-/// A stand-in for PowerShell running Windows' file dialog, answering as it does: one Windows path
-/// a line for the files chosen, nothing when cancelled, and failing where there is no dialog.
 fn powershell(dir: &Path, name: &str, script: &str) -> FileDialog {
     let path = dir.join(name);
     program::write_program(&path, &format!("#!/bin/sh\n{script}\n"));
@@ -518,8 +488,6 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
         })
     };
 
-    // Under WSL "+" opens Windows' file dialog through PowerShell. Cancelled, it adds nothing and
-    // says nothing.
     run.cx
         .update(|cx| cx.set_global(powershell(&dir, "cancelled", "exit 0")));
     click(&mut vcx, "add-files");
@@ -529,7 +497,6 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
     assert!(bounds(&mut vcx, "composer-error").is_none(), "no error");
     assert!(bounds(&mut vcx, "attach-path").is_none(), "no path field");
 
-    // The files it gives, as Windows paths, are read at their WSL paths, in its order.
     let (note, sketch) = (dir.join("my note.md"), dir.join("sketch.png"));
     std::fs::write(&note, "# A note\n").unwrap();
     std::fs::write(&sketch, PNG).unwrap();
@@ -548,8 +515,6 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
         pending(vcx) == [note.clone(), sketch.clone()]
     });
 
-    // With no dialog to open, "+" opens a field for a file's path in its place, saying why, and
-    // Enter adds the file.
     let broken = powershell(&dir, "broken", "echo 'no interop' >&2; exit 1");
     run.cx.update(|cx| cx.set_global(broken));
     let typed = dir.join("typed.md");
@@ -570,12 +535,10 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
     );
     assert!(!vcx.read(|cx| composer.read(cx).typing_path()));
 
-    // Files dragged in from the desktop: the box says it takes them, and a drop on it adds them.
     let dropped = dir.join("dropped.txt");
     std::fs::write(&dropped, "dropped\n").unwrap();
     let on_box = bounds(&mut vcx, "composer-input").unwrap().center();
     assert!(bounds(&mut vcx, "drop-files").is_none());
-    // Straight after typing the path, which GPUI alone would not let a drop follow.
     vcx.simulate_event(FileDropEvent::Entered {
         position: on_box,
         paths: ExternalPaths(vec![dropped.clone()].into()),
@@ -592,7 +555,6 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
         "gone after the drop"
     );
 
-    // The chief answers the greeting in the selected project.
     send(&mut vcx, "hi there");
     let project = pump_for(&mut vcx, &client, ("the CEO answers", WAIT), |s| {
         s.projects.iter().find_map(|(id, p)| {
@@ -611,7 +573,6 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
         "Fernleaf"
     );
 
-    // Before the chief forms a team its table and controls are already available.
     pump_until(&mut vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-Team").is_some()
     });
@@ -624,7 +585,6 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
     assert!(bounds(&mut vcx, "crumb-0").is_none());
     assert!(bounds(&mut vcx, "stop-agent").is_none());
 
-    // The first brief starts work under the name the builder chose.
     send(
         &mut vcx,
         "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.",

@@ -1,8 +1,3 @@
-//! A task's or a file's thread, in a panel beside the Tasks tree or the Files grid: the ask, the
-//! comments and the evidence in the order they happened, and a box to leave a comment, which
-//! reaches the agent that owns what it is on. The entries are a list that lays out only what is
-//! in view, so a thread of hundreds opens at once; it opens on the newest, as the chat does.
-
 use std::collections::HashMap;
 
 use gpui::{
@@ -23,24 +18,17 @@ use crate::select;
 use crate::session::{Session, SessionEvent};
 use crate::{glass, tasks, theme, widgets};
 
-/// What the panel asks of the view it sits in.
 pub enum ThreadEvent {
     Close,
-    /// A recording's comments were asked for: its file's thread.
     Open(Target),
-    /// A spec link pill in a task thread was clicked: transition to the Specs tab.
     OpenSpec {
         spec: SpecKind,
         section: Option<String>,
         item: Option<String>,
     },
-    /// An active task pill in a spec thread was clicked: transition to the Tasks tab.
     OpenTask(TaskId),
-    /// The task's merge waits for the builder: its review was asked for.
     Review(TaskId),
-    /// An id a comment names was clicked: open what it names.
     OpenRef(crate::markdown::Ref),
-    /// A run of the task was clicked: open its thread in the Team tab.
     OpenRun(x100_core::thread::ThreadKey),
 }
 
@@ -49,15 +37,12 @@ pub struct ThreadView {
     project: ProjectId,
     on: Target,
     model: Option<Thread>,
-    /// The runs that acted for the task, each with the words its link shows. Only a task has any.
     runs: Vec<(x100_core::thread::ThreadKey, String)>,
-    /// A list of the task's runs is being asked for, and whether another is wanted when it comes.
     listing: Option<bool>,
     list: ListState,
     parsed: HashMap<usize, Markdown>,
     input: Entity<TextInput>,
     sending: Option<Outcome>,
-    /// Entries laid out in the last frame.
     laid: usize,
     _subscriptions: Vec<Subscription>,
 }
@@ -81,12 +66,9 @@ impl ThreadView {
                         (Record::Task(t), Target::Task(on)) => t == on,
                         (Record::File(f), Target::File(on)) => f == on,
                         (Record::Spec(s), Target::SpecItem { spec, .. }) => s == spec,
-                        // A spec item's comments are in its first-class record, whichever way
-                        // the item was named, so any change to one may be this thread's.
                         (Record::SpecEntity(_), Target::SpecItem { .. } | Target::Spec(_)) => true,
                         _ => false,
                     });
-                    // A task's thread names files, agents, specs and other comments it does not hold.
                     if ours
                         || changes.parts.iter().any(|p| {
                             matches!(
@@ -136,12 +118,10 @@ impl ThreadView {
         view
     }
 
-    /// The task's runs as the links show them, for tests.
     pub fn runs(&self) -> Vec<(x100_core::thread::ThreadKey, String)> {
         self.runs.clone()
     }
 
-    /// Asks the daemon which runs acted for the task, one request at a time.
     fn relist_runs(&mut self, cx: &mut Context<Self>) {
         let Target::Task(task) = self.on.clone() else {
             return;
@@ -237,7 +217,6 @@ impl ThreadView {
         let before = self.model.as_ref().map_or(0, |t| t.entries.len());
         let after = now.as_ref().map_or(0, |t| t.entries.len());
         if after >= before && before > 0 {
-            // New entries are appended; the ones laid out keep their measured height.
             self.list.splice(before..before, after - before);
         } else {
             self.parsed.clear();
@@ -247,7 +226,6 @@ impl ThreadView {
         cx.notify();
     }
 
-    /// Leaves the comment typed in the box. It shows in the thread once the daemon has it.
     pub fn send(&mut self, cx: &mut Context<Self>) {
         let body = self.input.read(cx).text().trim().to_owned();
         if body.is_empty() || self.sending == Some(Outcome::Working) {
@@ -431,7 +409,6 @@ impl ThreadView {
     }
 }
 
-/// An entry that is not a comment: who did what, and when, over what it was.
 fn card(e: &Entry, did: &str) -> gpui::Div {
     message_block(matches!(e.who, Who::Builder)).child(byline(e, did))
 }
@@ -459,7 +436,6 @@ fn byline(e: &Entry, did: &str) -> gpui::Div {
         )
 }
 
-/// Renders one evidence item attached directly to a comment (including inline GIF/image previews).
 fn render_evidence(
     session: &Entity<Session>,
     project: ProjectId,
@@ -792,7 +768,6 @@ impl Render for ThreadView {
     }
 }
 
-/// The file a file's thread is about, small, above its comments.
 fn preview(
     session: &Entity<Session>,
     project: ProjectId,
@@ -900,8 +875,6 @@ pub(crate) fn new_list() -> ListState {
     list
 }
 
-/// The scrolling list every thread is drawn in. `host` names what the thread is on, so a window
-/// that shows two threads at once can tell their lists apart: `chat`, `agent`, `task` or `spec`.
 pub(crate) fn thread_list(
     host: &'static str,
     state: ListState,

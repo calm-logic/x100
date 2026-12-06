@@ -1,7 +1,3 @@
-//! What needs the builder, in the terminal interface against a real daemon on the fake clock: the
-//! title line counts every project's items and marks the new ones, Ctrl-W opens the list, r
-//! resumes from it, and `x100 waiting`, `pause`, `resume` and `stop` do the same from a shell.
-
 mod common;
 
 use std::process::{Command, Stdio};
@@ -59,7 +55,6 @@ fn the_list_spans_projects_marks_what_is_new_and_resumes_from_its_row() {
     let text = screen.text();
     assert!(text.contains("Needs you 0"), "{text}");
 
-    // Paused from a shell: the title line counts it and marks it new.
     let (code, out, err) = x100(&run, &["pause", "--project", &second.to_string()]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(out.trim(), format!("{second}\tpaused"));
@@ -71,7 +66,6 @@ fn the_list_spans_projects_marks_what_is_new_and_resumes_from_its_row() {
         .unwrap();
     screen.wait_for("both are counted", |t| t.contains("Needs you 2 *"));
 
-    // `x100 waiting` lists both, with their project.
     let (code, out, err) = x100(&run, &["waiting"]);
     assert_eq!(code, 0, "{err}");
     let rows: Vec<&str> = out.lines().collect();
@@ -84,7 +78,6 @@ fn the_list_spans_projects_marks_what_is_new_and_resumes_from_its_row() {
         assert!(rows.iter().any(|r| r.starts_with(&p.to_string())), "{out}");
     }
 
-    // Ctrl-W opens the list and clears the mark; r resumes the selected row's project.
     screen.ctrl('w');
     let text = screen.wait_for("the list is open", |t| t.contains("x100 · Needs you"));
     assert!(
@@ -103,7 +96,6 @@ fn the_list_spans_projects_marks_what_is_new_and_resumes_from_its_row() {
         .expect("the selected project resumes");
     screen.wait_for("one is left", |t| t.contains("1 waiting"));
 
-    // Stopping a task that is not in progress is refused, and says why.
     let (code, _, err) = x100(
         &run,
         &[
@@ -125,8 +117,6 @@ fn the_list_spans_projects_marks_what_is_new_and_resumes_from_its_row() {
     assert_eq!(left, 0, "left: {out}");
 }
 
-/// The chief takes up the request and waits on the builder's answer, so its task stays in
-/// progress for S to stop.
 const WAITS: &str = r#"
 [harness]
 name = "fake-anthropic"
@@ -184,11 +174,9 @@ fn p_pauses_and_resumes_and_s_stops_the_selected_task_and_starts_it_again() {
         });
     let mut screen = run.tui(Remember::none());
     screen.tui.app.open_project(id);
-    // Away from the chat, where P and S are letters typed.
     screen.tui.app.set_tab(Tab::Tasks);
     screen.text();
 
-    // P pauses the project in front, and P again resumes it.
     screen.press(KeyCode::Char('P'));
     run.rt
         .block_on(
@@ -205,7 +193,6 @@ fn p_pauses_and_resumes_and_s_stops_the_selected_task_and_starts_it_again() {
         )
         .expect("P again resumes");
 
-    // S on the selected task stops it; its row says so; S again starts it again.
     assert!(screen.select(&Target::Task(task)), "the task is listed");
     screen.press(KeyCode::Char('S'));
     run.rt
@@ -236,7 +223,6 @@ fn p_pauses_and_resumes_and_s_stops_the_selected_task_and_starts_it_again() {
         .expect("S again starts it again");
 }
 
-/// The provider refuses its key on the builder's first message.
 const REFUSED: &str = r#"
 [harness]
 name = "fake-anthropic"
@@ -253,9 +239,6 @@ repeat = true
 steps = [{ fail = "key_refused" }]
 "#;
 
-/// A refused key is not listed while the daemon's tries go on; once it outlasted them it is, in
-/// words that say to sign in again, and the footer offers no key that tries it, since the daemon
-/// does that by itself.
 #[test]
 fn a_refused_key_is_listed_only_after_the_daemons_tries_and_offers_no_try_again() {
     use x100_core::fold::WaitingKind;

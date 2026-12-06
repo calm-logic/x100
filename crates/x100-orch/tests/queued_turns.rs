@@ -1,13 +1,3 @@
-//! A turn that waits, for a driver or on a wait of the agent's own, starts once what it waited
-//! for comes (tsk_01M8JRAKEYP74HZM6WKJ7KB25K). Seen in a real project on build 02765793: the
-//! chief's turn, queued on a full login, read "Found a driver for Chief again" and never started,
-//! and after "Chief's wait ran out" no turn came for hours. Both ran the chief on the builder's
-//! pick in the chat, at an effort outside its standing range, which the router chose and the log
-//! then refused, silently, for every turn that no message of the builder's brought.
-//!
-//! The chief runs between medium and high, and the builder picks low for it, as in that project.
-//! One login holds one driver, so the chief and its lead Dev take turns on it.
-
 mod common;
 
 use std::time::Duration;
@@ -42,7 +32,6 @@ fn millis(at: x100_core::time::Timestamp) -> String {
     at.as_millis().to_string()
 }
 
-/// One login with room for one driver, which every agent's turns run on.
 fn one_slot(script: &str, serial: bool) -> Setup<'_> {
     const LOGINS: &[(usize, &str)] = &[(0, LOGIN)];
     let mut setup = Setup::new(script);
@@ -55,8 +44,6 @@ fn one_slot(script: &str, serial: bool) -> Setup<'_> {
     setup
 }
 
-/// The chief's standing range is medium to high, as a project's is by default, and the builder
-/// picks low for it in the chat, then sends `body` as new work.
 async fn brief_on_a_low_pick(w: &World, body: &str) -> x100_core::id::TaskId {
     let range = EffortRange::new(Effort::Medium, Effort::High).unwrap();
     w.store
@@ -95,7 +82,6 @@ fn said(s: &ProjectState, body: &str) -> bool {
     s.messages().any(|m| m.message.body == body)
 }
 
-/// The chief's drivers, each with its effort.
 fn chiefs_efforts(s: &ProjectState, ceo: AgentId) -> Vec<Effort> {
     s.agent(ceo)
         .unwrap()
@@ -106,9 +92,6 @@ fn chiefs_efforts(s: &ProjectState, ceo: AgentId) -> Vec<Effort> {
         .collect()
 }
 
-/// The chief hands Dev its work by a job, so its own turn has ended before Dev needs the login.
-/// Dev asks the chief to look at something, which queues the chief behind Dev's running turn,
-/// then holds its turn until the test lets it go, and waits.
 fn queued_script(gate: &std::path::Path) -> String {
     let at = millis(START + MINUTE);
     let far = millis(START + 30 * 24 * HOUR);
@@ -145,8 +128,6 @@ steps = [
     format!("{HEADER}{turns}")
 }
 
-/// Up to the chief queued on the full login behind Dev's running turn, and Dev's turn then let
-/// go and ended, its driver warm on the login.
 async fn chief_queued_behind_dev(script: &str, go: &std::path::Path) -> (World, AgentId) {
     let w = World::new(one_slot(script, false)).await;
     brief_on_a_low_pick(&w, "Start: build").await;
@@ -166,8 +147,6 @@ async fn chief_queued_behind_dev(script: &str, go: &std::path::Path) -> (World, 
     .await;
     let dev = agent(&w.state(), "Dev");
     std::fs::write(go, "").unwrap();
-    // Its wait is recorded inside the turn, which then ends: its driver goes warm, or has already
-    // given the chief its room.
     w.until("Dev's turn has ended in a wait", |s| {
         let a = s.agent(dev).unwrap();
         !a.waits.is_empty()
@@ -179,18 +158,12 @@ async fn chief_queued_behind_dev(script: &str, go: &std::path::Path) -> (World, 
     (w, dev)
 }
 
-/// Case 1 as it was seen: the login is full, the driver holding it ends, and the chief's queued
-/// turn starts on the builder's pick. On 02765793 the chief's driver was "found" and its start
-/// refused: the pick's effort is outside its range, and the fold let that pass only while a
-/// message of the builder's waited in its inbox, which Dev's comment is not.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_queued_on_a_full_login_starts_once_the_driver_holding_it_ends() {
     let gate = tempfile::tempdir().unwrap();
     let go = gate.path().join("go");
     let script = queued_script(&go);
     let (w, _dev) = chief_queued_behind_dev(&script, &go).await;
-    // Dev's warm period, an hour for a lead's long prompt cache, ends, and its driver with it:
-    // the login has room again.
     w.clock_to(START + MINUTE + 2 * HOUR).await;
     w.until("the chief's queued turn has run", |s| {
         said(s, "Looked at what Dev asked.")
@@ -205,18 +178,12 @@ async fn a_turn_queued_on_a_full_login_starts_once_the_driver_holding_it_ends() 
     w.finish().await;
 }
 
-/// The same queue, but Dev's driver only goes warm: a warm driver may be retired for the chief,
-/// so the chief starts as soon as Dev's turn ends, without waiting out Dev's warm period. Before,
-/// the queued chief was put to the router again only when room came back, which a warm driver
-/// does not give until its warm period ends, and the chief's own warm driver, kept open while
-/// work is under way, never gives.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_queued_on_a_full_login_starts_once_the_driver_holding_it_goes_warm() {
     let gate = tempfile::tempdir().unwrap();
     let go = gate.path().join("go");
     let script = queued_script(&go);
     let (w, dev) = chief_queued_behind_dev(&script, &go).await;
-    // The clock stays where it is: no warm period ends.
     w.until("the chief's queued turn has run", |s| {
         said(s, "Looked at what Dev asked.")
     })
@@ -233,10 +200,6 @@ async fn a_turn_queued_on_a_full_login_starts_once_the_driver_holding_it_goes_wa
     w.finish().await;
 }
 
-/// Case 2: the chief waits on Dev's report, its wait runs out, and its turn starts, on a new
-/// driver, at the builder's pick. On 02765793 that start was refused three times, silently, as
-/// for case 1, and the chief was given up on with nothing said: only a message of the builder's
-/// carried the pick's effort past the fold, so only a new message started a turn.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wait_that_runs_out_starts_the_agents_turn() {
     let deadline = millis(START + HOUR);

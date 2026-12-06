@@ -1,12 +1,3 @@
-//! Where drivers run. Each agent has one sandbox, made when its first driver starts and kept while
-//! its drivers come and go, so a new driver finds the files and the processes the last one left.
-//! A project's CEO before the project is set up has one over its scratch directory, replaced by
-//! one over its worktree once the project has code. A driver reaches the outside only through a
-//! route of its own on the vault's proxy, mapped into the sandbox for the driver's life.
-//!
-//! Where no sandbox can be made, no driver starts, unless the builder turned on the daemon's
-//! `run_without_sandbox` setting: then drivers run as the builder, uncontained.
-
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -25,74 +16,39 @@ use x100_vault::{Proxy, Requester, Route};
 
 use crate::processes::ProcessRegistry;
 
-/// How this daemon contains its drivers, as it starts.
 pub struct Containment {
-    /// What makes sandboxes here, or why none can be made on this machine.
     pub backend: Result<Arc<dyn Backend>, String>,
-    /// Each sandbox's own directory goes under this one, removed with the sandbox. Kept short: a
-    /// Codex driver's socket is under it, and a socket's path is at most about a hundred bytes.
     pub dir: PathBuf,
-    /// Makes sandbox names unique among every daemon on the machine.
     pub tag: String,
-    /// The programs drivers run and what they need, shown read-only in every sandbox. The
-    /// daemon's `sandbox_programs` setting adds to these.
     pub programs: Vec<PathBuf>,
-    /// The Node and the Playwright every sandbox is given for the project's own work, shown
-    /// read-only, first on `PATH`, and named in each agent's start pack. Its Playwright is
-    /// filled in when the daemon has it ready ([`Sandboxes::set_toolchain`]).
     pub toolchain: Toolchain,
-    /// Where the daemon made the shim every sandbox runs for cargo (`bin/cargo`,
-    /// `x100d::contain::build_shim`), and its own build slots when the settings name no folder
-    /// for them. Shown read-only in every sandbox, its `bin` first on the `PATH` while builds
-    /// are limited. `None` limits nothing.
     pub builds: Option<PathBuf>,
-    /// The egress proxy and its authority's public certificate, which a sandbox trusts. `None`
-    /// gives drivers no proxy, for in-process tests that have no vault.
     pub proxy: Option<(Proxy, PathBuf)>,
-    /// What no grant of the builder's may show besides credentials: x100's own data.
     pub private: crate::access::Private,
     pub data_dir: PathBuf,
 }
 
-/// Where one driver runs and how it gets out, held for the driver's life.
 pub(crate) struct Placed {
     pub wrap: CommandWrapper,
     pub expose: Expose,
-    /// The driver's own directory, inside the sandbox's home.
     pub state: PathBuf,
-    /// The sandbox's `/tmp`, on the daemon's side.
     pub tmp: Option<PathBuf>,
     pub env: Vec<(String, String)>,
     pub contained: bool,
-    /// Where the driver finds the builder's login it runs on, if it runs on one.
     pub login: Option<LoginPlace>,
-    /// What the sandbox has of the shared toolchain, in a line for the start pack.
     pub toolchain: Option<String>,
-    /// Processes of an earlier sandbox of the agent's that went with it.
     pub ended: Vec<ProcessName>,
-    /// Dropping it closes the driver's way out.
     _way: Option<Way>,
-    /// What the driver's harness mapped into the sandbox through `expose`, unmapped with it.
     _exposed: Arc<Mutex<Vec<Mapping>>>,
 }
 
-/// The builder's login a driver runs on, as [`crate::spec::login`] finds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Login {
     pub harness: HarnessId,
-    /// The builder's login directory. x100 lists its entries and never opens one.
     pub dir: PathBuf,
-    /// The files of it the harness's program needs. A sandbox shows nothing of a login for a
-    /// harness that names none.
     pub files: &'static [&'static str],
 }
 
-/// Which files a login's paths name now: each file's device and inode, read with `stat`, never
-/// by opening it. A sandbox binds each login file by what the path names when the driver starts,
-/// and keeps it for the driver's life. The builder's own program refreshes the login by writing a
-/// new file and renaming it over the old one, so a driver started before then still reads the old
-/// file, whose refresh token the refresh spent, and is refused once its access token runs out.
-/// Comparing these tells that driver apart from one refused on the login as it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LoginFiles(Vec<Option<(u64, u64)>>);
 
@@ -116,7 +72,6 @@ impl LoginFiles {
     }
 }
 
-/// The builder's login a contained driver was shown, and its files as they were when it started.
 #[derive(Debug, Clone)]
 pub(crate) struct ShownLogin {
     login: Login,
@@ -129,25 +84,11 @@ impl ShownLogin {
         Self { login, files }
     }
 
-    /// Whether a file the driver reads was replaced since it started, so a refusal it met was of
-    /// the old file and not of the login. A refresh the driver made itself writes the file in
-    /// place, which replaces nothing.
     pub fn replaced(&self) -> bool {
         LoginFiles::of_login(&self.login) != self.files
     }
 }
 
-/// What a sandbox whose own directory will be `sandbox` shows of `login`, and where its driver
-/// finds it there. The login's files, each bound read-write, go in a directory of the sandbox's
-/// own beside its home, `logins/<harness>`, out of the agent's reach but through that bind, and
-/// nothing else of the login is shown. That directory is shown at `logins/<harness>/login` under
-/// `sandboxes`, the daemon's sandboxes directory, the same path in every sandbox on that login,
-/// and `logins/<harness>` is shown read-write there too, so the lock Claude Code makes beside its
-/// directory on a token refresh (`login.lock`) is one lock for every agent on the login. It is the
-/// one directory those agents share; whatever else is in it when a sandbox is made, the daemon
-/// removes and says so. Nothing made or bound here is followed through a link: what an agent left
-/// in a directory that outlived its sandbox is removed first. Only entries' names are read, never
-/// a file of the login.
 fn login_view(
     sandboxes: &Path,
     login: Option<&Login>,
@@ -170,8 +111,6 @@ fn login_view(
         if !from.is_file() {
             continue;
         }
-        // The mount point, made here as the builder rather than by the backend, and a plain
-        // empty file: anything else there is removed first.
         let point = own.join(file);
         match std::fs::symlink_metadata(&point) {
             Ok(m) if m.file_type().is_file() && m.len() == 0 => {}
@@ -190,13 +129,6 @@ fn login_view(
     Ok((paths, Some(LoginPlace { inside, here: own })))
 }
 
-/// What points cargo and rustup inside a sandbox at the builder's registry and toolchain it
-/// shows: `CARGO_HOME` for a shown `.cargo/registry`, `RUSTUP_HOME` for a shown `.rustup`. A
-/// sandbox's home is its own, and each driver's within it, so without these every new driver
-/// fetched the registry and installed the toolchain again into a home of its own (ADD-29). Both
-/// are shown read-only and filled only by the builder's own cargo and rustup, so nothing an
-/// agent compiles from them was written by another agent. A project's own `CARGO_HOME` or
-/// `RUSTUP_HOME`, given after these, wins.
 pub(crate) fn toolchain_env(programs: &[PathBuf]) -> Vec<(String, String)> {
     let mut env = Vec::new();
     if let Some(cargo) = programs
@@ -212,8 +144,6 @@ pub(crate) fn toolchain_env(programs: &[PathBuf]) -> Vec<(String, String)> {
     env
 }
 
-/// Makes `slot0` to `slot<n-1>` in `dir` where they are missing, leaving those there as they
-/// are: one may be held, by a sandbox's build or a wrapper of the builder's.
 pub fn ensure_slots(dir: &Path, n: u32) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     for i in 0..n {
@@ -225,9 +155,6 @@ pub fn ensure_slots(dir: &Path, n: u32) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Where a driver's own directory goes in a sandbox's home, which the agent writes: `d`, and the
-/// `x100-sessions` beside the drivers' directories, are made directories of their own first, so
-/// what the daemon then makes there for the driver is not made through a link the agent left.
 fn driver_dir(home: &Path, driver: DriverId) -> Result<PathBuf, String> {
     let d = real_dir(home, Path::new("d/x100-sessions"))
         .and_then(|_| real_dir(home, Path::new("d")))
@@ -239,8 +166,6 @@ fn driver_dir(home: &Path, driver: DriverId) -> Result<PathBuf, String> {
     Ok(at)
 }
 
-/// Makes `rel` under `base` a directory, each part a directory of its own: a link or a file in
-/// the way is removed first, so nothing made under it, or bound from it, lands elsewhere.
 pub(crate) fn real_dir(base: &Path, rel: &Path) -> std::io::Result<PathBuf> {
     let mut at = base.to_path_buf();
     if std::fs::symlink_metadata(&at).is_err() {
@@ -261,13 +186,8 @@ pub(crate) fn real_dir(base: &Path, rel: &Path) -> std::io::Result<PathBuf> {
     Ok(at)
 }
 
-/// How long Claude Code's refresh lock may stand before it counts as stale, as Claude Code
-/// itself takes it (it renews a held lock every five seconds).
 const LOCK_STALE: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// Removes from a login's shared directory everything but the mount point `login`, empty on
-/// this side, and a refresh lock in use: an empty `login.lock` directory renewed within
-/// [`LOCK_STALE`]. Anything else an agent left there for the next is gone, and noted.
 fn sweep_shared(shared: &Path) {
     let Ok(entries) = std::fs::read_dir(shared) else {
         return;
@@ -310,15 +230,11 @@ fn sweep_shared(shared: &Path) {
     }
 }
 
-/// A route on the proxy and, in a sandbox, its address inside. Dropping it closes both: the host
-/// may give the route's port to the next route, which must then find it free inside.
 pub(crate) struct Way {
     _route: Route,
     _inside: Option<Mapping>,
 }
 
-/// An `expose` for a driver in `sandbox`, and what it mapped, which the driver's [`Placed`]
-/// holds. A mapping made after the driver has ended is dropped at once.
 fn expose(sandbox: &Sandbox) -> (Expose, Arc<Mutex<Vec<Mapping>>>) {
     let forwarder = sandbox.forwarder();
     let held = Arc::new(Mutex::new(Vec::new()));
@@ -341,16 +257,11 @@ fn expose(sandbox: &Sandbox) -> (Expose, Arc<Mutex<Vec<Mapping>>>) {
 
 struct AgentBox {
     project: ProjectId,
-    /// Unique on the machine; the process list knows its anchor by it.
     name: String,
     sandbox: Sandbox,
-    /// What it shows besides the worktree, as the project's setup and grants said when it was
-    /// made.
     shown: Vec<Mount>,
-    /// The login it shows what a driver needs of, and where a driver finds it there.
     login: Option<Login>,
     login_place: Option<LoginPlace>,
-    /// Each process `start_process` started, and the route it reaches the outside by.
     processes: Mutex<HashMap<ProcessName, (ProcessId, Option<Way>)>>,
 }
 
@@ -366,32 +277,24 @@ enum PreviewKind {
     Uncontained(Option<tokio::sync::oneshot::Sender<()>>),
 }
 
-/// What an agent's sandboxes hold of its builds, on the host.
 #[derive(Debug, Default)]
 pub(crate) struct BuildPlaces {
     pub roots: Vec<PathBuf>,
     pub locks: Vec<PathBuf>,
 }
 
-/// Sandbox key: `(agent, Some(task))` for a lead's or a worker's driver on a task, so each task
-/// runs in a sandbox over its own worktree and shows no other; `(agent, None)` for the chief and
-/// for a driver on no task.
 type BoxKey = (AgentId, Option<TaskId>);
 
 pub(crate) struct Sandboxes {
     containment: Containment,
-    /// Replaced when a rescan finds the programs again.
     programs: RwLock<Vec<PathBuf>>,
-    /// Replaced when the daemon has its Playwright ready.
     toolchain: RwLock<Toolchain>,
     boxes: tokio::sync::Mutex<HashMap<BoxKey, Arc<AgentBox>>>,
-    /// Project-level preview servers running on each project's main checkout.
     previews: tokio::sync::Mutex<HashMap<ProjectId, PreviewBox>>,
     next_preview: std::sync::atomic::AtomicU64,
     registry: Arc<ProcessRegistry>,
 }
 
-/// The addresses a sandbox's own programs and servers use, which must not go through the proxy.
 const NO_PROXY: &[&str] = &["localhost", "127.0.0.1", "::1"];
 
 impl Sandboxes {
@@ -407,16 +310,8 @@ impl Sandboxes {
         }
     }
 
-    /// What a command in `sandbox` is given so its builds use what the sandbox shows: the
-    /// builder's toolchain ([`toolchain_env`]), the shared Node and Playwright the sandbox shows
-    /// ([`Self::toolchain_in`]) first on its `PATH`, and with the daemon's build slots shown a
-    /// `cargo` before them that takes one, and no incremental data. Given before the project's
-    /// own variables.
     fn build_env(&self, settings: &DaemonSettings, sandbox: &Sandbox) -> Vec<(String, String)> {
         let mut env = toolchain_env(sandbox.programs());
-        // Incremental data only speeds a rebuild of the same crate, and across a team's worktrees
-        // it filled the builder's disk (2026-11-30). A project's own variables, given after, may
-        // turn it back on.
         env.push(("CARGO_INCREMENTAL".into(), "0".into()));
         let shared = self.toolchain_in(settings, sandbox);
         let mut path = shared.path_front();
@@ -424,8 +319,6 @@ impl Sandboxes {
         let shown = sandbox.programs();
         let slots = match (&self.containment.builds, self.slots(settings)) {
             (Some(builds), Some((dir, n))) if shown.contains(builds) => {
-                // A sandbox made before the folder was set shows x100's own slots, and keeps
-                // taking them.
                 let dir = if shown.contains(&dir.join("slot0")) {
                     dir
                 } else {
@@ -468,9 +361,6 @@ impl Sandboxes {
         env
     }
 
-    /// The shared toolchain as sandboxes made now are given it: the daemon's, with its Node
-    /// replaced by a Node install the builder lists in the daemon's `sandbox_programs` (a folder
-    /// holding `bin/node`), the first there is.
     fn toolchain_now(&self, settings: &DaemonSettings) -> Toolchain {
         let mut chain = self.toolchain.read().expect("toolchain lock").clone();
         if let Some(node) = settings
@@ -484,8 +374,6 @@ impl Sandboxes {
         chain
     }
 
-    /// What `sandbox` shows of the shared toolchain: a part made ready after the sandbox was made,
-    /// or one the builder changed since, is left out, since its files are not there.
     fn toolchain_in(&self, settings: &DaemonSettings, sandbox: &Sandbox) -> Toolchain {
         let mut chain = self.toolchain_now(settings);
         let shown = |paths: Vec<PathBuf>| paths.iter().all(|p| sandbox.programs().contains(p));
@@ -494,9 +382,6 @@ impl Sandboxes {
         chain
     }
 
-    /// The build slots' folder and how many there are, with `slot0` to `slot<n-1>` made where
-    /// missing, there and in x100's own folder, which a sandbox made before the folder was set
-    /// still takes. `None` while builds are not limited.
     fn slots(&self, settings: &DaemonSettings) -> Option<(PathBuf, u32)> {
         let builds = self.containment.builds.as_ref()?;
         let n = settings.build_slots;
@@ -518,15 +403,11 @@ impl Sandboxes {
         Some((dir, n))
     }
 
-    /// What a sandbox shows read-only so drivers run: the programs drivers run and the daemon's
-    /// `sandbox_programs`, each only if it exists.
     fn programs_with(&self, settings: &DaemonSettings) -> Vec<PathBuf> {
         let mut programs = self.programs.read().expect("programs lock").clone();
         programs.extend(settings.sandbox_programs.iter().cloned());
         programs.extend(self.toolchain_now(settings).paths());
         programs.extend(self.containment.builds.iter().cloned());
-        // Of a folder the builder names, the slot files alone, each read-only: nothing else the
-        // builder keeps there is shown. x100's own folder is shown whole above.
         if let Some((dir, n)) = self.slots(settings)
             && self.containment.builds.as_ref() != Some(&dir)
         {
@@ -538,7 +419,6 @@ impl Sandboxes {
         programs
     }
 
-    /// The vault's proxy, the daemon's only way out, when there is a vault.
     pub fn proxy(&self) -> Option<&Proxy> {
         self.containment.proxy.as_ref().map(|(proxy, _)| proxy)
     }
@@ -547,8 +427,6 @@ impl Sandboxes {
         *self.programs.write().expect("programs lock") = programs;
     }
 
-    /// The shared toolchain sandboxes made from now on are given. One made before keeps what it
-    /// shows, and is told only of that.
     pub fn set_toolchain(&self, toolchain: Toolchain) {
         *self.toolchain.write().expect("toolchain lock") = toolchain;
     }
@@ -557,8 +435,6 @@ impl Sandboxes {
         &self.containment.private
     }
 
-    /// Whether the agent's sandbox, if it has one, shows what `wanted` says. A sandbox's mounts
-    /// are fixed when it is made, on both backends, so one that does not is made again.
     pub async fn current(&self, agent: AgentId, task: Option<TaskId>, wanted: &[Mount]) -> bool {
         self.boxes
             .lock()
@@ -567,8 +443,6 @@ impl Sandboxes {
             .is_none_or(|b| b.shown == wanted)
     }
 
-    /// Destroys every sandbox of `project` that does not show what `wanted` says, returning the
-    /// processes that ended with each. Called once their agents' drivers have ended.
     pub(crate) async fn destroy_stale(
         &self,
         project: ProjectId,
@@ -593,12 +467,6 @@ impl Sandboxes {
         ended
     }
 
-    /// Places `driver` of `agent`, which works in `dir`, in the agent's sandbox, making one if
-    /// it has none over `dir`. `login_hosts` are relayed untouched by its proxy route,
-    /// `provider` are the hosts of its model provider, which the gate is not asked about,
-    /// `login` is the builder's login the driver runs on, of which the sandbox shows what the
-    /// harness needs and nothing else, and `shown` what the project's setup and grants show. A
-    /// sandbox made for another login, or none, is made again: its processes end with it.
     #[allow(clippy::too_many_arguments)]
     pub async fn place(
         &self,
@@ -678,8 +546,6 @@ impl Sandboxes {
         })
     }
 
-    /// The agent's sandbox over `dir`: the one it has, or a new one, replacing one over another
-    /// directory or one that died. Returns the processes that ended with a replaced one.
     #[allow(clippy::too_many_arguments)]
     async fn sandbox_for(
         &self,
@@ -695,8 +561,6 @@ impl Sandboxes {
     ) -> Result<(Arc<AgentBox>, Vec<ProcessName>), String> {
         let (agent, task) = box_key;
         let mut boxes = self.boxes.lock().await;
-        // A sandbox made before the builder changed what the project shows, or granted or took
-        // back a path, is made again.
         if let Some(b) = boxes.get(&box_key)
             && b.sandbox.worktree() == dir
             && b.shown == shown
@@ -771,8 +635,6 @@ impl Sandboxes {
         Ok((made, ended))
     }
 
-    /// A route on the proxy for `requester`, mapped into `sandbox` when there is one, and the
-    /// environment that sends a program's traffic through it.
     async fn route(
         &self,
         requester: Requester,
@@ -809,9 +671,6 @@ impl Sandboxes {
         ))
     }
 
-    /// Starts `command` in the agent's sandbox, owned by the sandbox, its output appended to a
-    /// file inside that the agent can read. With `port`, that port inside is opened on the
-    /// host's loopback while the process runs.
     #[allow(clippy::too_many_arguments)]
     pub async fn start_process(
         &self,
@@ -838,7 +697,6 @@ impl Sandboxes {
             );
         };
         let sandbox = &agent_box.sandbox;
-        // In the agent's home, so a link it left there is removed rather than followed.
         let logs = real_dir(sandbox.home(), Path::new("processes"))
             .map_err(|e| format!("making {}/processes: {e}", sandbox.home().display()))?;
         let log = logs.join(format!("{}.log", name.0));
@@ -876,8 +734,6 @@ impl Sandboxes {
         })
     }
 
-    /// Crosses off a process that has exited, if it is still the one running under `name`: one
-    /// stopped, or gone with its sandbox, was crossed off by what ended it. True if it was.
     pub async fn exited(
         &self,
         agent: AgentId,
@@ -904,15 +760,12 @@ impl Sandboxes {
         })
     }
 
-    /// Stops a process `start_process` started, with everything it started.
     pub async fn stop_process(
         &self,
         agent: AgentId,
         task: Option<TaskId>,
         name: &ProcessName,
     ) -> Result<(), String> {
-        // The sandbox of the driver's task first; a process started on another of the agent's
-        // tasks runs in that task's sandbox.
         let agent_boxes: Vec<Arc<AgentBox>> = {
             let boxes = self.boxes.lock().await;
             let mut ours: Vec<(bool, Arc<AgentBox>)> = boxes
@@ -931,7 +784,6 @@ impl Sandboxes {
                 .map(|(id, way)| (id, way, b))
         });
         let Some((id, _way, b)) = found else {
-            // Its sandbox went with the daemon or with the project's setting up: nothing runs.
             return Ok(());
         };
         match b.sandbox.stop_process(id).await {
@@ -940,12 +792,6 @@ impl Sandboxes {
         }
     }
 
-    /// A sandbox of its own for one run of the objective's eval, made fresh: `run_in` (the
-    /// directory the command starts in) inside `checkout` (the copy of main) read-write, the
-    /// hidden files read-only, the programs agents have read-only, a home and a `/tmp` of its own,
-    /// no credential and no proxy, and the machine's network only if `network`. It shows nothing
-    /// an agent's sandbox shows read-write. With `run_without_sandbox` on it runs uncontained,
-    /// as drivers then do; with no sandbox to be had otherwise, it does not run.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn eval_box(
         &self,
@@ -1014,9 +860,6 @@ impl Sandboxes {
         })
     }
 
-    /// Starts a project-level preview server over `code_dir` (the project's main branch). Uses a
-    /// dedicated sandbox when containment is enabled, or runs directly in `code_dir` when
-    /// `run_without_sandbox` is set.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn start_project_preview(
         &self,
@@ -1037,7 +880,6 @@ impl Sandboxes {
             .into_iter()
             .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_owned(), v)))
             .collect();
-        // Where the project's variables go: after the toolchain's, once the sandbox is made.
         let vars_at = env.len();
         env.extend(vars);
 
@@ -1111,8 +953,6 @@ impl Sandboxes {
         let name = format!("{}-preview-{}", self.containment.tag, short(project));
         let mut paths = Vec::new();
         paths.extend(x100_sandbox::repo_paths(code_dir));
-        // The agents' worktrees and what their sandboxes write of the repository are no
-        // preview's to see or change.
         let agents = code_dir.join(".x100");
         if agents.symlink_metadata().is_ok_and(|m| m.is_dir()) {
             paths.push(Mount::hidden(agents));
@@ -1140,7 +980,6 @@ impl Sandboxes {
             eprintln!("x100: could not write down sandbox {name}'s process: {e}");
         }
         env.splice(vars_at..vars_at, self.build_env(settings, &sandbox));
-        // In the agent's home, so a link it left there is removed rather than followed.
         let logs = real_dir(sandbox.home(), Path::new("processes"))
             .map_err(|e| format!("making {}/processes: {e}", sandbox.home().display()))?;
         let log = logs.join("preview.log");
@@ -1186,8 +1025,6 @@ impl Sandboxes {
         })
     }
 
-    /// Stops a project's daemon-managed preview server, if one is running. Returns the project's
-    /// CEO id when one was stopped.
     pub(crate) async fn stop_project_preview(&self, project: ProjectId) -> Option<AgentId> {
         let preview = self.previews.lock().await.remove(&project)?;
         let ceo = preview.ceo;
@@ -1195,7 +1032,6 @@ impl Sandboxes {
         Some(ceo)
     }
 
-    /// Crosses off a project preview that exited by itself. True if it was still the active one.
     pub(crate) async fn preview_exited(&self, project: ProjectId, id: u64) -> bool {
         let exited = {
             let mut previews = self.previews.lock().await;
@@ -1230,10 +1066,6 @@ impl Sandboxes {
         }
     }
 
-    /// Destroys every sandbox of `project`, returning the processes that ended with each agent's.
-    /// Removes what the daemon made for builds, its shim and its own slots, once every sandbox
-    /// that ran them is gone: like the sandboxes' own directories, it does not outlive the
-    /// daemon. A folder the settings name for the slots is the builder's and stays.
     pub(crate) fn remove_builds(&self) {
         if let Some(builds) = &self.containment.builds
             && let Err(e) = std::fs::remove_dir_all(builds)
@@ -1243,8 +1075,6 @@ impl Sandboxes {
         }
     }
 
-    /// Where `agent`'s builds in its sandboxes leave output on the host: each sandbox's home and
-    /// `/tmp`, and the lock file the cargo shim holds in each home while a build runs.
     pub(crate) async fn build_places(&self, agent: AgentId) -> BuildPlaces {
         let boxes = self.boxes.lock().await;
         let mut places = BuildPlaces::default();
@@ -1312,7 +1142,6 @@ impl Sandboxes {
             .collect();
         names.sort();
         let name = key(&b.name);
-        // Every driver of the agent has ended, so nothing else holds the sandbox.
         match Arc::try_unwrap(b) {
             Ok(b) => {
                 if let Err(e) = b.sandbox.destroy().await {
@@ -1326,16 +1155,13 @@ impl Sandboxes {
     }
 }
 
-/// A process [`Sandboxes::start_process`] started.
 pub(crate) struct StartedProcess {
-    /// Where its output goes, inside the sandbox's home.
     pub log: PathBuf,
     pub id: ProcessId,
     pub exposed: Option<Exposed>,
     pub exit: Exit,
 }
 
-/// A project-level preview server [`Sandboxes::start_project_preview`] started.
 pub(crate) struct StartedPreview {
     pub id: u64,
     pub log: PathBuf,
@@ -1343,14 +1169,9 @@ pub(crate) struct StartedPreview {
     pub exit: tokio::sync::oneshot::Receiver<Option<i32>>,
 }
 
-/// One run of the objective's eval: how its command is run, and the sandbox made for it alone,
-/// which goes, with everything still running in it, when this does: at the run's end, at its
-/// time limit, or when the daemon stops mid-run.
 pub(crate) struct EvalBox {
     pub wrap: CommandWrapper,
-    /// Its own home: inside the sandbox, or beside the copy of main when it runs uncontained.
     pub home: PathBuf,
-    /// What its builds are given ([`Sandboxes::build_env`]), before the project's own variables.
     pub build_env: Vec<(String, String)>,
     sandbox: Option<Sandbox>,
     name: String,
@@ -1362,7 +1183,6 @@ impl EvalBox {
         self.sandbox.is_some()
     }
 
-    /// Ends everything the run started and removes its sandbox.
     pub async fn end(mut self) {
         if let Some(sandbox) = self.sandbox.take()
             && let Err(e) = sandbox.destroy().await
@@ -1374,23 +1194,17 @@ impl EvalBox {
 
 impl Drop for EvalBox {
     fn drop(&mut self) {
-        // A sandbox dropped undestroyed kills its anchor, and so everything inside, itself.
         if !self.name.is_empty() {
             let _ = self.registry.forget_named(&key(&self.name));
         }
     }
 }
 
-/// The file `/etc/resolv.conf` leads to when it is a link out of `/etc`, as under WSL
-/// (`/mnt/wsl/resolv.conf`) or systemd-resolved (`/run/systemd/resolve/...`). A sandbox shows
-/// `/etc` but not where such a link points, so an eval given the network could not resolve a name
-/// without it. Only that one file is shown, read-only.
 fn resolver_outside_etc() -> Option<PathBuf> {
     let real = std::fs::canonicalize("/etc/resolv.conf").ok()?;
     (!real.starts_with("/etc") && real.is_file()).then_some(real)
 }
 
-/// How the process list names a sandbox's anchor.
 fn key(name: &str) -> String {
     format!("sandbox {name}")
 }
@@ -1418,8 +1232,6 @@ mod login_tests {
         std::fs::write(path, text).unwrap();
     }
 
-    /// A dummy Claude Code login as the builder's would be, with their history beside the token,
-    /// and a second harness's login.
     fn logins(base: &Path) -> (PathBuf, PathBuf) {
         let claude = base.join("claude-login");
         write(&claude.join(".credentials.json"), "dummy token");
@@ -1467,7 +1279,6 @@ mod login_tests {
                 ),
             ]
         );
-        // Nothing of either login is shown but the token file, wherever it would appear.
         for m in &mounts {
             let from = match &m.source {
                 Source::Same => m.path.clone(),
@@ -1481,8 +1292,6 @@ mod login_tests {
         }
         let place = place.expect("a place for the login");
         assert_eq!((place.inside, place.here), (inside, own.clone()));
-        // The agent's own directory holds only the mount point of the token file, empty here:
-        // the builder's token is never copied.
         let names: Vec<_> = std::fs::read_dir(&own)
             .unwrap()
             .map(|e| e.unwrap().file_name())
@@ -1491,8 +1300,6 @@ mod login_tests {
         assert_eq!(std::fs::read(own.join(".credentials.json")).unwrap(), b"");
     }
 
-    /// The builder's program refreshing by renaming a new file over the old one leaves a driver
-    /// started before on the old file; a driver's own refresh, written in place, does not.
     #[test]
     fn a_login_renamed_over_is_replaced_and_one_written_in_place_is_not() {
         let base = tempfile::tempdir().unwrap();
@@ -1564,9 +1371,6 @@ mod login_tests {
         assert_eq!(std::fs::read_dir(shared.join("login")).unwrap().count(), 0);
     }
 
-    /// A link an agent left where the daemon makes the login's place, as one in a sandbox
-    /// directory that outlived its sandbox would be, is removed and not followed: nothing is made
-    /// or bound under the place it names, and the sandbox still gets its token file.
     #[test]
     fn links_left_where_the_login_goes_are_not_followed() {
         let base = tempfile::tempdir().unwrap();
@@ -1714,8 +1518,6 @@ mod toolchain_tests {
 
     use super::toolchain_env;
 
-    /// Cargo and rustup are pointed at what the sandbox shows of the builder's, and at nothing
-    /// it does not show.
     #[test]
     fn cargo_and_rustup_are_pointed_at_the_builders_toolchain_only_when_it_is_shown() {
         let shown: Vec<PathBuf> = [
@@ -1740,7 +1542,6 @@ mod toolchain_tests {
             .map(PathBuf::from)
             .collect();
         assert!(toolchain_env(&other).is_empty());
-        // A name that only ends the same way is not the registry.
         let like = vec![PathBuf::from("/home/b/x.cargo/registry")];
         assert!(toolchain_env(&like).is_empty());
     }

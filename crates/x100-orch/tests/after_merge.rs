@@ -1,10 +1,3 @@
-//! The project's after-merge command, in-process on the fake clock with real git and a real
-//! `/bin/sh`: a merge into main runs it once on the new main after main is quiet, merges close
-//! together or during a run are covered by one run of the newest, a merge into a lead's branch
-//! runs nothing, a run that does not pass waits for the builder until one passes, a run past its
-//! limit is stopped with what it started, and what it prints is cut of credential values. Only
-//! the builder sets it.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -37,8 +30,6 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 "#;
 
-/// The chief hands each of the builder's tasks to a worker of its own, which writes a file of its
-/// own, and accepts and reports it, so each lands on main as a merge of its own.
 const CHIEF: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Change " }
@@ -69,8 +60,6 @@ repeat = true
 steps = [{ text = "noted" }]
 "#;
 
-/// The chief hands the work to a lead, whose worker's work merges into the lead's branch; the lead
-/// accepts it and never reports, so nothing reaches main.
 const LEAD: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship it" }
@@ -117,12 +106,10 @@ async fn world_with(turns: &str, redactor: x100_vault::Redactor) -> World {
     World::new(setup).await
 }
 
-/// `path` quoted for the shell.
 fn quoted(path: &Path) -> String {
     format!("'{}'", path.display())
 }
 
-/// A command on the host, after main has been quiet for [`QUIET`].
 fn on_host(command: String) -> AfterMerge {
     AfterMerge {
         on_host: true,
@@ -141,8 +128,6 @@ fn set(w: &World, a: Option<AfterMerge>) {
         .expect("the builder's setting is taken");
 }
 
-/// A command that writes the commit it runs for as a line of `ran`, and then waits for `go` to
-/// exist when it is given.
 fn recording(ran: &Path, go: Option<&Path>) -> String {
     let wait = go.map_or_else(String::new, |go| {
         format!("\nwhile [ ! -e {} ]; do sleep 0.05; done", quoted(go))
@@ -192,8 +177,6 @@ fn looks_scheduled(w: &World) -> usize {
         .count()
 }
 
-/// The looks scheduled, once there are `n` or after the usual wait: the project's loop schedules
-/// one after it records the merge, so a count read at once can come before it.
 async fn looks_scheduled_soon(w: &World, n: usize) -> usize {
     for _ in 0..500 {
         if looks_scheduled(w) >= n {
@@ -204,8 +187,6 @@ async fn looks_scheduled_soon(w: &World, n: usize) -> usize {
     looks_scheduled(w)
 }
 
-/// Sends the builder a task the chief does itself, and waits for its merge into main: the commit
-/// main is at after it.
 async fn merge(w: &World, n: u32) -> CommitId {
     let task = w.send(&format!("Change {n}")).await;
     w.until("the change is on main", |s| {
@@ -230,7 +211,6 @@ fn running(s: &ProjectState) -> bool {
     s.project().is_some_and(|p| p.after_merge.running.is_some())
 }
 
-/// Waits until `n` runs have ended, by the log.
 async fn ended(w: &World, n: usize) {
     let (_, mut events) = w.store.log.snapshot_and_follow();
     loop {
@@ -244,7 +224,6 @@ async fn ended(w: &World, n: usize) {
     }
 }
 
-/// Waits, in real time, for a file the command writes.
 async fn written(path: &Path) {
     let until = std::time::Instant::now() + WAIT;
     while !path.exists() {
@@ -314,7 +293,6 @@ async fn a_merge_into_main_runs_the_command_once_on_the_new_main() {
     set(&w, Some(on_host(recording(&ran, None))));
     let commit = merge(&w, 1).await;
 
-    // Nothing runs until main has been quiet for a while; a look is scheduled for then.
     assert!(starts(&w).is_empty());
     assert_eq!(looks_scheduled_soon(&w, 1).await, 1);
     let merged_at = w
@@ -342,7 +320,6 @@ async fn a_merge_into_main_runs_the_command_once_on_the_new_main() {
         "X100_COMMIT is main's tip"
     );
 
-    // Main is not run again for the same merge.
     w.clock_to(merged_at + 3 * QUIET).await;
     w.settle().await;
     assert_eq!(starts(&w).len(), 1);
@@ -361,7 +338,6 @@ async fn merges_close_together_are_run_once_on_the_newest() {
         w.clock_to(t + MINUTE * (n - 1)).await;
         last = merge(&w, n).await;
     }
-    // Five minutes after the first merge main has been quiet for three only.
     w.clock_to(t + QUIET).await;
     w.settle().await;
     assert!(starts(&w).is_empty(), "{:?}", starts(&w));
@@ -393,7 +369,6 @@ async fn merges_during_a_run_are_run_once_after_it_on_the_newest() {
 
     std::fs::write(&go, "").unwrap();
     ended(&w, 1).await;
-    // The merges that came in while it ran are owed one run, once main is quiet.
     w.clock_to(t + QUIET * 4).await;
     ended(&w, 2).await;
     let commits: Vec<CommitId> = starts(&w).into_iter().map(|s| s.commit).collect();
@@ -414,7 +389,6 @@ async fn a_workers_task_its_lead_accepts_lands_on_main_and_runs_the_command() {
     })
     .await;
     w.settle().await;
-    // Every accepted task lands on main, so the lead's accept is a merge the command follows.
     let site = w
         .state()
         .tasks()
@@ -458,7 +432,6 @@ async fn a_run_that_fails_waits_for_the_builder_until_one_passes() {
         "{waiting:?}"
     );
 
-    // Mended, and run by hand: it passes, and the item leaves.
     set(&w, Some(on_host("true".into())));
     assert!(
         w.state()
@@ -547,7 +520,6 @@ async fn what_a_run_prints_is_cut_of_credential_values() {
         output.contains("before") && output.contains("after"),
         "{output}"
     );
-    // The whole output, kept in the project's store, is cut the same way.
     let runs: Vec<_> = std::fs::read_dir(w.store.dir.join("after-merge"))
         .expect("the runs' directory")
         .flatten()

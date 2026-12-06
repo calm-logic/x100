@@ -1,8 +1,3 @@
-//! Held actions in the app against a real daemon on the fake clock: at "Every decision" the CEO's
-//! first calls wait in the strip above the composer, and the builder's Approve and Deny, clicked
-//! there, reach the daemon. The approved call is carried out (its message reaches the chat), the
-//! denied one is not, and each leaves the strip.
-
 mod common;
 
 use common::*;
@@ -78,7 +73,6 @@ fn approve_and_deny_from_the_strip_reach_the_daemon() {
             None,
         ))
         .expect("the first message is sent");
-    // The CEO's answer and its setting the project up both wait for the builder.
     let (message, spec) = run
         .rt
         .block_on(client.wait_for(WAIT, |s| {
@@ -113,7 +107,6 @@ fn approve_and_deny_from_the_strip_reach_the_daemon() {
             .expect("in the strip")
     };
 
-    // Approve: the daemon carries the held call out, and the CEO's message reaches the chat.
     let i = at(&mut vcx, message);
     click(&mut vcx, leak(format!("approve-{i}")));
     let state = |client: &x100_client::Client| client.project(project).unwrap();
@@ -126,7 +119,6 @@ fn approve_and_deny_from_the_strip_reach_the_daemon() {
         vcx.read(|cx| held.read(cx).shown().iter().all(|h| h.id != message))
     });
 
-    // Deny: nothing is done, and it leaves the strip too.
     let i = at(&mut vcx, spec);
     click(&mut vcx, leak(format!("deny-{i}")));
     let c = client.clone();

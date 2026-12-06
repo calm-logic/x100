@@ -1,6 +1,3 @@
-//! The `agy acp` protocol (Agent Client Protocol, JSON-RPC 2.0 on stdio), as verified against
-//! Antigravity 1.5.14 on the fake provider.
-
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
@@ -17,7 +14,6 @@ use crate::limits::quota_notice;
 use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, Input, Protocol, Ready};
 
-/// A failed prompt, in the words of a login that could not be saved when that is what it is.
 fn failed(detail: String) -> Failure {
     if is_prompt_too_long(&detail) {
         return Failure::PromptTooLong { detail };
@@ -34,10 +30,8 @@ fn failed(detail: String) -> Failure {
     }
 }
 
-/// The MCP server name x100's tools appear under.
 const TOOLS_SERVER: &str = "x100";
 
-/// Prefix `agy` writes in an `agent_message_chunk` when the underlying model call fails.
 const EXECUTOR_ERROR_MARKER: &str = "agent executor error:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,11 +77,7 @@ pub(crate) struct AntigravityAcp {
     phase: Option<Phase>,
     last_context: Option<ContextFill>,
     turn_error: Option<String>,
-    /// What the agent said this turn, which is `agy`'s own notice when a quota is spent.
     turn_text: String,
-    /// The thought `agy` has streamed since its last update of another kind, which is one entry
-    /// of the transcript. ACP's `agent_thought_chunk` is what the agent shows its user of its
-    /// reasoning, so it is kept as thinking; the model's hidden reasoning is never in it.
     thought: String,
     seen_tools: HashSet<String>,
     emitted_results: HashSet<String>,
@@ -292,7 +282,6 @@ impl AntigravityAcp {
             }
             (Request::SetEffort, None) => self.ready(fx),
             (Request::SetEffort, Some(error)) => {
-                // Some models do not expose configurable thought levels; continue with a warning.
                 self.warnings
                     .push(format!("Antigravity did not set thought_level: {error}"));
                 self.ready(fx);
@@ -327,7 +316,6 @@ impl AntigravityAcp {
         }
     }
 
-    /// Emits the thought streamed so far as one piece of thinking.
     fn flush_thought(&mut self, fx: &mut Effects) {
         let thought = std::mem::take(&mut self.thought);
         if !thought.trim().is_empty() {
@@ -349,8 +337,6 @@ impl AntigravityAcp {
             fx.emit(DriverOutput::Failed(failed(detail)));
             return;
         }
-        // A spent quota comes as the turn's ordinary text, and the turn then ends as completed:
-        // it is the account's failure, not the agent's answer. The reset is read from the words.
         let said = std::mem::take(&mut self.turn_text);
         if quota_notice(&said) {
             let said = said.trim().to_owned();
@@ -416,8 +402,6 @@ impl AntigravityAcp {
                 let name = tool_name(update);
                 let input = tool_input(update);
                 fx.emit(DriverOutput::ToolCall { id, name, input });
-                // A tool that finished before agy told of it comes as one `tool_call` already
-                // completed, with its result and no update after (seen on a busy machine).
                 self.on_tool_result(update, fx);
             }
             Some("tool_call_update") => self.on_tool_result(update, fx),
@@ -433,7 +417,6 @@ impl AntigravityAcp {
         }
     }
 
-    /// The result of a tool call whose `update` says it completed or failed, once per call.
     fn on_tool_result(&mut self, update: &Value, fx: &mut Effects) {
         let status = update["status"].as_str();
         if !matches!(status, Some("completed" | "failed")) {
@@ -470,7 +453,6 @@ impl AntigravityAcp {
         let input = tool_input(call);
         let (allow_option, deny_option) = permission_options(&params["options"]);
 
-        // The daemon gates its own MCP tools, so never block them on a harness permission prompt.
         if self.tools.is_some() && is_x100_mcp_tool(&tool) {
             fx.send_json(&permission_reply(&id, &allow_option));
             return;
@@ -582,7 +564,6 @@ impl Protocol for AntigravityAcp {
 
 fn extract_usage(u: &Value) -> Usage {
     let n = |k: &str| u[k].as_u64().unwrap_or(0);
-    // `agy` already subtracts cached reads from `inputTokens`. Thought tokens are billed as output.
     Usage {
         input: n("inputTokens"),
         output: n("outputTokens").saturating_add(n("thoughtTokens")),
@@ -800,8 +781,6 @@ mod tests {
         assert_eq!(ready.session.as_deref(), Some("sess-1"));
     }
 
-    /// agy tells of a tool that finished before it reported the call in one `tool_call`, already
-    /// completed and with no update after: its result is still the turn's, once.
     #[test]
     fn a_tool_call_that_comes_already_completed_has_its_result() {
         let mut p = AntigravityAcp::new(&test_spec(Effort::Low), price(), false);
@@ -829,7 +808,6 @@ mod tests {
                 .count()
         };
         assert_eq!(results(&fx), 1, "{:?}", fx.emit);
-        // An update that comes after all the same is not a second result.
         p.line(
             &json!({
                 "jsonrpc": "2.0", "method": "session/update",
@@ -850,8 +828,6 @@ mod tests {
         assert_eq!(results(&fx), 1, "{:?}", fx.emit);
     }
 
-    /// `agent_thought_chunk` is what `agy` shows its user of its reasoning, streamed in pieces:
-    /// it is kept as one piece of thinking, apart from what the agent said.
     #[test]
     fn thought_chunks_are_one_piece_of_thinking_and_not_the_agents_words() {
         let mut p = AntigravityAcp::new(&test_spec(Effort::Low), price(), false);
@@ -891,7 +867,6 @@ mod tests {
         p.session = Some("sess-1".into());
         let mut fx = Effects::default();
 
-        // First turn prepends initial_context once.
         p.input(Input::Turn("hello".into()), &mut fx).unwrap();
         let req = &sent_json(&fx)[0];
         assert_eq!(req["method"], "session/prompt");
@@ -997,7 +972,6 @@ mod tests {
         );
         assert_eq!(fx.emit[5], DriverOutput::TurnEnded(TurnEnd::Completed));
 
-        // Second turn does not repeat initial_context, and executor error chunk becomes Failed.
         fx.emit.clear();
         fx.send.clear();
         p.input(Input::Turn("again".into()), &mut fx).unwrap();
@@ -1027,7 +1001,6 @@ mod tests {
         ));
     }
 
-    /// One turn of `text` chunks, ended as `agy` ended the turns the quota stopped: completed.
     fn turn_of(p: &mut AntigravityAcp, chunks: &[&str]) -> Vec<DriverOutput> {
         let mut fx = Effects::default();
         p.input(Input::Turn("go".into()), &mut fx).unwrap();
@@ -1064,15 +1037,12 @@ mod tests {
         );
     }
 
-    /// PRD-84: `agy`'s notice of a spent third-party quota, as recorded, arrives as the turn's
-    /// text in a turn that ends as completed. It is a usage limit, not the agent's answer.
     #[test]
     fn a_turn_that_is_only_agys_quota_notice_fails_on_a_usage_limit() {
         let recorded = include_str!("../../fixtures/failures/antigravity-third-party-quota.txt");
         for line in recorded.lines() {
             let mut p = AntigravityAcp::new(&test_spec(Effort::Low), price(), false);
             p.session = Some("sess-1".into());
-            // As the transcript showed it: blank lines, then the notice.
             let said = format!("\n\n{line}\n");
             let out = turn_of(&mut p, &[&said]);
             assert_eq!(
@@ -1087,7 +1057,6 @@ mod tests {
                 })),
                 "{out:#?}"
             );
-            // Split across chunks it is the same notice.
             let (a, b) = line.split_at(line.len() / 2);
             let out = turn_of(&mut p, &[a, b]);
             assert!(
@@ -1097,7 +1066,6 @@ mod tests {
                 "{out:#?}"
             );
         }
-        // An answer that mentions a quota, and the turn after a notice, end as completed.
         let mut p = AntigravityAcp::new(&test_spec(Effort::Low), price(), false);
         p.session = Some("sess-1".into());
         let out = turn_of(&mut p, &["The staging quota reached its cap; I raised it."]);
@@ -1113,7 +1081,6 @@ mod tests {
         p.session = Some("sess-1".into());
         let mut fx = Effects::default();
 
-        // x100 MCP tools are auto-approved without prompting the daemon.
         p.line(
             &json!({
                 "jsonrpc": "2.0", "id": 10, "method": "session/request_permission",
@@ -1134,7 +1101,6 @@ mod tests {
             "allow_once_id"
         );
 
-        // Other tools go to the daemon.
         fx.send.clear();
         p.line(
             &json!({

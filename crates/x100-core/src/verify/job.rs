@@ -1,6 +1,3 @@
-//! "A cancelled job never fires, and a one-off job fires at most once", whatever the scheduler
-//! attempts and whenever, including after the daemon was stopped past several due times.
-
 use std::time::Duration;
 
 use stateright::{Model, Property};
@@ -32,9 +29,7 @@ struct State {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Step {
-    /// Time passes: a tick, or the daemon stopped across several due times.
     Wait(u64),
-    /// The scheduler tries to fire the job now, due or not.
     Fire,
     Cancel,
 }
@@ -92,7 +87,6 @@ impl Model for Jobs {
                     },
                 )
                 .ok()?;
-                // Counting past two is enough for every property, and keeps a buggy model finite.
                 s.fired = (s.fired + 1).min(2);
                 s.fired_after_cancel |= s.cancelled;
                 s.fired_early |= due.is_none_or(|due| s.now < due);
@@ -126,7 +120,6 @@ impl Model for Jobs {
     }
 }
 
-/// Bug: a one-off job is treated as if it repeated, so it is still scheduled after it fires.
 fn one_off_stays_scheduled(s: &JobState, e: &JobEvent) -> Result<JobState, Rejected> {
     match (s, e) {
         (JobState::Scheduled { due, every: None }, JobEvent::Fired { at }) if at >= due => Ok(*s),
@@ -134,7 +127,6 @@ fn one_off_stays_scheduled(s: &JobState, e: &JobEvent) -> Result<JobState, Rejec
     }
 }
 
-/// Bug: firing a cancelled job is accepted.
 fn cancelled_job_fires(s: &JobState, e: &JobEvent) -> Result<JobState, Rejected> {
     match (s, e) {
         (JobState::Cancelled, JobEvent::Fired { .. }) => Ok(JobState::Cancelled),

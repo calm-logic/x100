@@ -1,12 +1,3 @@
-//! The daemon's tools served to the real harnesses over MCP: streamable HTTP on a loopback port
-//! the system chooses, one address per driver, `/drivers/<driver id>/mcp`, with the driver's
-//! token as a bearer token.
-//!
-//! The protocol is the official SDK's (`rmcp`), served by hyper with no web framework. Requests are
-//! stateless and answered as plain JSON: every request carries who is calling, so there is no
-//! session to keep, and a harness's client needs nothing more. What a caller may do is decided by
-//! the [`Desk`], the same way for every transport; this module only carries calls to it.
-
 use std::convert::Infallible;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -38,7 +29,6 @@ const INSTRUCTIONS: &str = "The x100 daemon's tools. You are one agent of a team
      instructions and each turn's input name your task, your id and what reached your inbox. Act \
      on the team and the project through these tools. After `report` or `wait`, end your turn.";
 
-/// The tools server, listening until it is dropped.
 pub struct ToolServer {
     url: String,
     task: JoinHandle<()>,
@@ -46,14 +36,11 @@ pub struct ToolServer {
 
 impl Drop for ToolServer {
     fn drop(&mut self) {
-        // Aborting the accept loop drops its connections with it.
         self.task.abort();
     }
 }
 
 impl ToolServer {
-    /// Listens on a loopback port the system chooses and serves `desk`'s tools there. Drivers
-    /// started from now on are given an address on it.
     pub async fn start(desk: Arc<Desk>) -> std::io::Result<ToolServer> {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let url = format!("http://{}", listener.local_addr()?);
@@ -74,12 +61,10 @@ impl ToolServer {
         Ok(ToolServer { url, task })
     }
 
-    /// `http://127.0.0.1:<port>`, under which each driver has its own address.
     pub fn url(&self) -> &str {
         &self.url
     }
 
-    /// Stops listening, and returns once the port is closed.
     pub async fn stop(mut self) {
         self.task.abort();
         let _ = (&mut self.task).await;
@@ -110,14 +95,12 @@ async fn accept(listener: TcpListener, mcp: Mcp) {
     }
 }
 
-/// Who the request says is calling. The desk decides whether it may.
 #[derive(Debug, Clone)]
 struct Caller {
     driver: DriverId,
     token: String,
 }
 
-/// Finds the driver from the path and its token from the header, and hands the request on.
 async fn route(mcp: Mcp, mut req: http::Request<Incoming>) -> Result<Response, Infallible> {
     let driver = req
         .uri()
@@ -148,7 +131,6 @@ fn plain(status: http::StatusCode, body: &'static str) -> Response {
     response
 }
 
-/// One request's handler. Requests are stateless, so it lives as long as the request.
 struct Session {
     desk: Arc<Desk>,
 }
@@ -198,8 +180,6 @@ impl ServerHandler for Session {
         }
     }
 
-    /// Every answer, a refusal included, is a tool result the model reads: a protocol error
-    /// would reach it as a bare failure, without the reason.
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
@@ -225,8 +205,6 @@ impl ServerHandler for Session {
             Ok(reply) => reply,
             Err(why) => return Ok(result(why, true)),
         };
-        // An image `read_file` read goes to the model as an image, after the reply that names it.
-        // The fake harness and ACP have only the text.
         if let Some(file) = read
             && let Some((media_type, bytes)) =
                 self.desk.image(caller.driver, &caller.token, file).await

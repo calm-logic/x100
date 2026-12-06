@@ -1,19 +1,3 @@
-//! Settings' Integrations and the project's Homebox project in the terminal, against a real daemon
-//! on the fake clock, with the daemon's tests' Homebox stand-in on loopback and stand-in `docker`
-//! and `gh` programs that find it and are logged in, as the app's test has them; `gh` also makes
-//! repositories in a directory that stands for GitHub.
-//!
-//! - Homebox offers "Use local" first, since one is found; it asks before anything is made, and
-//!   No makes nothing. Yes, the daemon mints a key with its one command and connects.
-//! - GitHub offers the local `gh` and connects with it, and `x100 integrations` says both are
-//!   connected.
-//! - The project's Homebox project lists the instance's managed projects; Enter on one links the
-//!   project, Deploy now pushes its main branch there and deploys it, and Unlink removes the link.
-//! - Disconnected, the other way is an address and a key, typed masked; the key is drawn nowhere
-//!   and held nowhere but the daemon's vault. GitHub disconnects too.
-//!
-//! What the screen says is compared with what the client holds, which is what the daemon wrote.
-
 mod common;
 #[path = "../../x100d/tests/standin/homebox.rs"]
 mod homebox;
@@ -30,11 +14,9 @@ use x100_tui::app::Tab;
 use x100_tui::page::{Setting, Target};
 use x100_tui::remember::Remember;
 
-/// What the stand-in `docker` prints as the minted key, and a key pasted later; invented here.
 const MINTED: &str = "hbk_tui_test_minted_key_4c1e9b7a";
 const PASTED: &str = "hbk_tui_test_pasted_key_8e2d5f3c";
 
-/// No turn here does anything but answer.
 const SCRIPT: &str = r##"
 [harness]
 name = "fake-anthropic"
@@ -132,13 +114,11 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
             .expect("the client holds it");
         project
     });
-    // Tall enough for the whole of Settings, Integrations at its foot included.
     let mut screen = run.tui_sized(Remember::none(), 200, 80);
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Settings);
     let settings = || -> DaemonSettings { client.with_state(|s| s.daemon.settings().clone()) };
 
-    // What the daemon found: the local Homebox, offered first, and gh.
     let found = run.rt.block_on(client.list_integrations()).unwrap();
     let local = found
         .homebox
@@ -161,7 +141,6 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
         "{text}"
     );
 
-    // "Use local" asks first; No makes nothing.
     assert!(screen.select(&setting(Setting::HomeboxLocal)));
     screen.press(KeyCode::Enter);
     let asked = screen.text();
@@ -189,7 +168,6 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
         "{text}"
     );
 
-    // GitHub through the local gh.
     assert!(screen.select(&setting(Setting::GitHub(GitHubMethod::LocalGh))));
     screen.press(KeyCode::Enter);
     screen.wait_for("GitHub is connected", |_| settings().github.is_some());
@@ -204,7 +182,6 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
         ))
     });
     assert!(!text.contains("Use local gh"), "{text}");
-    // The single command a script waits on says the same.
     let said = std::process::Command::new(env!("CARGO_BIN_EXE_x100"))
         .arg("--socket")
         .arg(run.daemon.socket())
@@ -221,7 +198,6 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
         )
     );
 
-    // The project's Homebox project: the instance's managed projects, Enter to link.
     let listed = run.rt.block_on(client.homebox_projects()).unwrap();
     let shop = format!("{ACCOUNT}/shop");
     let text = screen.wait_for("the Homebox projects are listed", |t| t.contains(&shop));
@@ -254,8 +230,6 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     );
     assert!(text.contains(&format!("[x] shop  {shop}")), "{text}");
 
-    // Enable Remote repository (required for cloud deployments), then Deploy now: the project's
-    // main branch is pushed to the linked repository and deployed.
     std::fs::write(dir.join("index.html"), "<h1>hello</h1>").unwrap();
     git(&dir, &["add", "index.html"]);
     git(&dir, &["commit", "-q", "-m", "a page"]);
@@ -279,7 +253,6 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     assert_eq!(head(&remotes, &shop), Some(page.clone()), "main was pushed");
     assert_eq!(hb.deployments_of("shop", &page).len(), 1, "one deploy");
 
-    // Unlink.
     assert!(screen.select(&setting(Setting::UnlinkHomebox)));
     screen.press(KeyCode::Enter);
     screen.wait_for("the project is unlinked", |t| {
@@ -290,7 +263,6 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
             && t.contains("Not linked. Pick the Homebox project")
     });
 
-    // Disconnect, and connect the other way: the address and a key.
     assert!(screen.select(&setting(Setting::Disconnect(Integration::Homebox))));
     screen.press(KeyCode::Enter);
     screen.type_text("y");
@@ -332,7 +304,6 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
         assert!(!text.contains(key));
     }
 
-    // GitHub disconnects too, and the local gh is offered again.
     assert!(screen.select(&setting(Setting::Disconnect(Integration::GitHub))));
     screen.press(KeyCode::Enter);
     screen.type_text("y");

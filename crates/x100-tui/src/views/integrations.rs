@@ -1,7 +1,3 @@
-//! Settings' Integrations, then the project's Homebox project. Each service says whether it is
-//! connected and how, from the daemon's settings; the ways to connect are what the daemon found on
-//! its machine, the one it would choose first.
-
 use x100_core::integration::{GitHubWay, HomeboxWay};
 use x100_proto::{GitHubMethod, Integration};
 
@@ -86,7 +82,6 @@ pub fn section(page: &mut Page, c: &Ctx, ig: &Integrations) {
                 "  A Homebox elsewhere, with an API key made there.".to_owned(),
                 Setting::HomeboxAddress,
             ));
-            // The way the daemon would choose comes first.
             let first = found.map(|f| f.homebox.default_way);
             ways.sort_by_key(|(w, ..)| Some(*w) != first);
             for (_, label, about, s) in ways {
@@ -175,8 +170,6 @@ pub fn section(page: &mut Page, c: &Ctx, ig: &Integrations) {
     homebox_project(page, c, ig);
 }
 
-/// The Homebox project this project deploys to, picked from the connected Homebox's managed
-/// projects, Unlink and Deploy.
 fn homebox_project(page: &mut Page, c: &Ctx, ig: &Integrations) {
     page.blank().heading("Homebox project");
     let connected = c.d.settings().homebox.is_some();

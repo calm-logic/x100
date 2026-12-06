@@ -1,24 +1,3 @@
-//! R7, review before merge, in-process on the fake harness and the fake clock. A worker writes a
-//! page, its lead accepts it, and the chief reports the builder's task, whose merge into main is
-//! the one under review:
-//!
-//! - held by the project's setting, its diff is the real difference between main and the merge
-//!   made ready, main is untouched until Approve, and Approve lands exactly that commit;
-//! - a comment on a line reaches the worker that wrote it and wakes it; Send back reopens the
-//!   worker's and its lead's tasks, and the worker's next report carries the change up to a new
-//!   held merge whose diff has the line changed;
-//! - a check command that fails stops the merge and the chief is told why with the end of its
-//!   output; one that passes lets it through; one that times out or cannot start is the builder's,
-//!   in the list of what needs them, and Check again runs it once more; the check runs on the
-//!   tree the merge would make, so a branch that passes alone and fails merged is stopped;
-//! - a check, each run of it, waits for the daemon's disk floor and the project's build room;
-//! - a worker's ignored build output goes when its merge lands with no other work open, and stays
-//!   while it holds another task or runs a process; the repository's `AGENTS.md` is in every
-//!   role's start pack;
-//! - a merge is not started in a pause, and a check running when the pause lands is let end;
-//! - a daemon stopped between Approve and the landing lands the merge once, and one that landed
-//!   it without recording it records it once.
-
 mod common;
 
 use std::process::Command;
@@ -42,7 +21,6 @@ use x100_core::sandbox::SandboxSetup;
 use x100_core::settings::DaemonSettings;
 use x100_core::task::{TaskEvent, TaskState};
 
-/// The page as the worker first writes it, and as it rewrites it when its task comes back.
 const FIRST: &str = "<html>\n<h1>Welcome</h1>\n<p>Fernleaf</p>\n</html>\n";
 const SECOND: &str = "<html>\n<h1>Welcome</h1>\n<p>Fernleaf Farms</p>\n</html>\n";
 
@@ -50,8 +28,6 @@ fn script(first: &str) -> String {
     script_with(first, SECOND, "")
 }
 
-/// `script` with the page the worker writes when its task comes back, and any steps the worker
-/// takes first when it first writes the page.
 fn script_with(first: &str, second: &str, before: &str) -> String {
     let toml = |s: &str| s.replace('\n', "\\n");
     format!(
@@ -237,7 +213,6 @@ fn candidate(s: &ProjectState, task: TaskId) -> String {
         .0
 }
 
-/// The task whose title is `title`.
 fn task(s: &ProjectState, title: &str) -> TaskId {
     s.tasks()
         .find(|t| t.task.title == title)
@@ -262,8 +237,6 @@ fn merged_count(w: &World, task: TaskId) -> usize {
         .count()
 }
 
-/// What Approve appends for `action`, the held merge of `task`: the approval, and the change it
-/// is of, the merge made ready now.
 fn approval_events(w: &World, task: TaskId, action: ActionId) -> Vec<(Actor, ProjectEvent)> {
     let commit = CommitId(candidate(&w.state(), task));
     let git = x100_store::Git::new(w.project_dir());
@@ -291,8 +264,6 @@ fn approval_events(w: &World, task: TaskId, action: ActionId) -> Vec<(Actor, Pro
     ]
 }
 
-/// Commits `body` as `file` on main, as the builder by hand or another session might while a
-/// merge waits, and returns main's new head.
 fn commit_on_main(w: &World, file: &str, body: &str, message: &str) -> String {
     let dir = w.project_dir();
     std::fs::write(dir.join(file), body).unwrap();
@@ -312,7 +283,6 @@ fn commit_on_main(w: &World, file: &str, body: &str, message: &str) -> String {
     head(w)
 }
 
-/// The worker's task, whose landing on main is the one checked and reviewed, once it is opened.
 async fn site(w: &World) -> TaskId {
     w.until("the site's task is opened", |s| {
         s.tasks().any(|t| t.task.title == "Write the site")
@@ -321,8 +291,6 @@ async fn site(w: &World) -> TaskId {
     task(&w.state(), "Write the site")
 }
 
-/// Sends the builder's task and waits until the worker's landing on main is held for review:
-/// every task's work lands on main as it is accepted, so that is the one under review.
 async fn held(w: &World) -> TaskId {
     set(w, SettingChange::MergeReview(Some(true)));
     w.send("Ship it").await;
@@ -352,7 +320,6 @@ async fn a_held_merge_shows_its_diff_and_lands_on_approve_and_not_before() {
     let diff = w.orch.merge_diff(w.project, task, 0).await.unwrap();
     assert_eq!(diff.base.0, before, "the diff is against main as it is");
     assert_eq!(diff.commit.0, candidate(&s, task));
-    // The same difference git itself reads between the two trees.
     let git_files = git(
         &w.project_dir(),
         &["diff", "--name-only", &diff.base.0, &diff.commit.0],
@@ -414,11 +381,6 @@ async fn a_held_merge_shows_its_diff_and_lands_on_approve_and_not_before() {
     w.finish().await;
 }
 
-/// A client folds the daemon's log an event at a time, so it sees the states between the events
-/// of one append. The merge's proposal and the gate's ruling on it are one append: between them
-/// the merge is still being ruled on, and must never read as landing, which told the builder
-/// "Merging into main" just before it was held for their review, and let an approve find nothing
-/// held.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_merge_the_gate_has_not_ruled_on_never_reads_as_landing_event_by_event() {
     let script = script(FIRST);
@@ -586,8 +548,6 @@ async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
     set(
         &w,
         check(
-            // The failing test's name is made as it runs, so the words told are its output's,
-            // not the command's.
             "echo running the suite; for t in site; do echo \"test $t ... FAILED\" >&2; done; exit 3",
             Duration::from_secs(60),
         ),
@@ -636,8 +596,6 @@ async fn a_checks_whole_output_is_kept_as_a_file_of_the_project_its_end_alone_in
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(false)));
-    // A suite that names its failure first and then prints more than the log keeps of it, as a
-    // workspace's tests do when an early test binary fails.
     set(
         &w,
         check(
@@ -699,7 +657,6 @@ async fn a_passing_check_lets_the_landing_through() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(false)));
-    // Set as a client that does not say which merges it gates: every landing on main.
     set(
         &w,
         SettingChange::Check(Some(
@@ -723,7 +680,6 @@ async fn a_passing_check_lets_the_landing_through() {
     })
     .await;
     let s = w.state();
-    // The lead's task and the builder's land nothing more, so nothing of theirs is checked.
     let built = self::task(&s, "Build the site");
     assert!(
         runs(&s, built).is_empty(),
@@ -734,7 +690,6 @@ async fn a_passing_check_lets_the_landing_through() {
     let run = r[0].clone();
     assert_eq!(run.outcome, CheckOutcome::Passed);
     assert_eq!(head(&w), run.commit.0, "the checked commit is what landed");
-    // The lead waited on the landing and hears of it in its inbox.
     assert!(delivered(
         &w,
         w.agent("Tech"),
@@ -763,7 +718,6 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
     })
     .await;
     let s = w.state();
-    // What it printed before its limit is kept, as a failing run's is.
     let run = s.merge_of(task).and_then(|v| v.checked).unwrap();
     assert_eq!(run.outcome, CheckOutcome::TimedOut);
     assert_eq!(
@@ -791,7 +745,6 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
         "the task does not go back to the worker as a fault of the work"
     );
 
-    // Check again runs the same command once more.
     w.orch.check_again(w.project, task).await.unwrap();
     w.until("the second run ran past its limit too", |s| {
         let runs = s
@@ -804,7 +757,6 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
     })
     .await;
 
-    // A program that is not there is the builder's too. A new command runs by itself.
     set(
         &w,
         check("no-such-program-x100 --all", Duration::from_secs(60)),
@@ -817,7 +769,6 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
     .await;
     let s = w.state();
     assert_eq!(stage(&s, task), Some(MergeStage::CheckStuck));
-    // A suite can exit 127 itself, so what is known is said, and the builder decides.
     let outcome = s
         .merge_of(task)
         .and_then(|v| v.checked)
@@ -854,13 +805,10 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
     w.finish().await;
 }
 
-/// The worker's steps before it writes the page: an ignore file and build output it names.
 const BUILDS: &str = r##"
   { write = ".gitignore", content = "target/\n" },
   { write = "target/site.o", content = "built" },"##;
 
-/// R12: a worktree holds build output only while its task is open. A worker whose task merges has
-/// its ignored files removed from the task's worktree; its branch keeps the work.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_idle_workers_build_output_goes_once_its_work_merges() {
     let script = script_with(FIRST, SECOND, BUILDS);
@@ -889,9 +837,6 @@ async fn an_idle_workers_build_output_goes_once_its_work_merges() {
     w.finish().await;
 }
 
-/// The merge review script, but Tech hands the worker a second task before it accepts the first,
-/// and the worker is still on the second when the first merges. The first turn that matches is
-/// played, so these go before the script's own.
 fn second_task_script() -> String {
     let busy = r#"[[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Site written." }
@@ -909,8 +854,6 @@ steps = [{ stall = true }]
     script_with(FIRST, SECOND, BUILDS).replacen("[[turn]]", busy, 1)
 }
 
-/// Each task has a worktree of its own, so a task that merges while the worker holds another
-/// frees its own build output, and the other task's worktree is left as it is.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workers_merged_task_frees_its_build_output_while_it_holds_another_task() {
     let script = second_task_script();
@@ -947,9 +890,6 @@ async fn a_workers_merged_task_frees_its_build_output_while_it_holds_another_tas
     w.finish().await;
 }
 
-/// A process the worker runs, a server it started say, may read its build output, so the output
-/// stays while one runs. The worker's merge into its lead's branch is held so the process is
-/// recorded, as the daemon records one, before the merge lands.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workers_build_output_stays_while_it_runs_a_process() {
     let script = script_with(FIRST, SECOND, BUILDS);
@@ -1001,8 +941,6 @@ async fn a_workers_build_output_stays_while_it_runs_a_process() {
     w.finish().await;
 }
 
-/// R12: the repository's `AGENTS.md` on main is in the start pack of every role: the chief's, a
-/// lead's and a worker's.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_repositorys_rules_reach_every_roles_start_pack() {
     let script = script(FIRST);
@@ -1035,8 +973,6 @@ async fn the_repositorys_rules_reach_every_roles_start_pack() {
     w.finish().await;
 }
 
-/// A check is a build: it starts only while the disk has the daemon's floor free and the
-/// project's build room above it, and starts once it has.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_check_waits_for_the_disk_floor_and_the_build_room_and_starts_once_there_is_room() {
     let script = script(FIRST);
@@ -1064,8 +1000,6 @@ async fn a_check_waits_for_the_disk_floor_and_the_build_room_and_starts_once_the
     })
     .await;
 
-    // Above the floor, below the floor and the build room: a new command does not start,
-    // whether the lane's loop or a new spawn takes it up.
     *w.room.lock().unwrap() = disk_free(25);
     set(
         &w,
@@ -1097,7 +1031,6 @@ async fn a_check_waits_for_the_disk_floor_and_the_build_room_and_starts_once_the
 async fn the_check_runs_on_the_tree_the_merge_would_make() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
-    // It fails only where the page and the guard meet.
     let command = "if [ -f guard.txt ] && [ -f site.html ]; then echo 'the guard forbids the page'; exit 4; fi";
     set(&w, check(command, Duration::from_secs(60)));
     let task = held(&w).await;
@@ -1107,7 +1040,6 @@ async fn the_check_runs_on_the_tree_the_merge_would_make() {
             .is_some_and(|r| r.outcome.passed())
     })
     .await;
-    // The builder puts the guard on main while the merge waits for review.
     let dir = w.project_dir();
     std::fs::write(dir.join("guard.txt"), "no pages\n").unwrap();
     git(&dir, &["add", "guard.txt"]);
@@ -1157,8 +1089,6 @@ async fn the_check_runs_on_the_tree_the_merge_would_make() {
     );
     assert_eq!(head(&w), guarded, "nothing landed");
     assert_eq!(s.action(action).unwrap().state, ActionState::Failed);
-    // The guard is a file the merge does not touch, so the approval carried over; the pass on the
-    // tree reviewed did not, and the check ran again on the tree the merge made again would make.
     assert_eq!(
         remade(&s, task)
             .iter()
@@ -1171,12 +1101,8 @@ async fn the_check_runs_on_the_tree_the_merge_would_make() {
     w.finish().await;
 }
 
-/// The check as the builder sets it, in `dir`, with the network or not, run under `limit`.
 type CheckAs = (&'static str, bool, Duration);
 
-/// The merge into main passes a check set `before` that adds a line to a file each time it really
-/// runs, and is held for review; the builder changes the check to `after` and approves. How many
-/// times it really ran by the time the merge landed.
 async fn runs_when_the_check_changed_under_review(before: CheckAs, after: CheckAs) -> usize {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
@@ -1314,7 +1240,6 @@ async fn a_daemon_stopped_after_approve_lands_the_merge_once() {
     let task = held(&w).await;
     w.settle().await;
     let action = held_action(&w.state(), task).unwrap();
-    // The approval is in the log, as Approve writes it, and the daemon stops before the merge.
     w.store
         .log
         .append_all(approval_events(&w, task, action))
@@ -1346,7 +1271,6 @@ async fn a_merge_that_landed_before_its_record_is_recorded_once_and_not_merged_a
         .log
         .append_all(approval_events(&w, task, action))
         .unwrap();
-    // The daemon moved main to the merge and stopped before writing it down.
     let commit = candidate(&w.state(), task);
     git(&w.project_dir(), &["merge", "--ff-only", "-q", &commit]);
     w.restart().await;
@@ -1364,7 +1288,6 @@ async fn a_merge_that_landed_before_its_record_is_recorded_once_and_not_merged_a
 async fn a_held_merge_whose_worker_is_retired_still_lands_on_approve() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
-    // Every landing waits: the worker's onto main is the first held.
     set(&w, SettingChange::MergeReview(Some(true)));
     w.send("Ship it").await;
     w.until("the worker's merge is held", |s| {
@@ -1404,9 +1327,6 @@ async fn a_held_merge_whose_worker_is_retired_still_lands_on_approve() {
     w.finish().await;
 }
 
-/// A team where the check gates every merge: the lead accepts a report, waits on its merge into
-/// its branch, and reports once it has landed; a merge that does not land sends the lead back to
-/// waiting for the next report. The worker makes the page pass when its check sends it back.
 fn every_merge_script() -> String {
     let toml = |s: &str| s.replace('\n', "\\n");
     format!(
@@ -1496,7 +1416,6 @@ steps = [{{ text = "noted: {{{{input}}}}" }}]
     )
 }
 
-/// The check runs of `task`, oldest first.
 fn runs(s: &ProjectState, task: TaskId) -> Vec<x100_core::review::CheckRun> {
     s.thread(Target::Task(task))
         .unwrap()
@@ -1508,7 +1427,6 @@ fn runs(s: &ProjectState, task: TaskId) -> Vec<x100_core::review::CheckRun> {
         .collect()
 }
 
-/// The seq of the first event of `task` that `is` matches.
 fn seq_of(w: &World, task: TaskId, is: impl Fn(&TaskEvent) -> bool) -> u64 {
     w.log()
         .iter()
@@ -1522,7 +1440,6 @@ async fn a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_
     let script = every_merge_script();
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(false)));
-    // The builder chose every merge.
     set(
         &w,
         check(
@@ -1542,7 +1459,6 @@ async fn a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_
     );
     let (worker, tech) = (agent(&s, "Site"), agent(&s, "Tech"));
 
-    // The worker's landing on main failed its check, and the worker was told why.
     let first = &runs(&s, written)[0];
     assert_eq!(first.outcome, CheckOutcome::Failed { exit: Some(3) });
     let back = log_conflict(&w, written);
@@ -1559,7 +1475,6 @@ async fn a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_
         worker,
         |i| matches!(i, InboxItem::Task { task: t } if *t == written)
     ));
-    // Its lead was told the work did not reach main, and was never nudged for waiting.
     assert!(delivered(
         &w,
         tech,
@@ -1569,7 +1484,6 @@ async fn a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_
         !delivered(&w, tech, |i| matches!(i, InboxItem::Nudge { .. })),
         "a lead that waits on a merge is not nudged"
     );
-    // The lead reported only once main had the worker's fixed work.
     let landed = seq_of(&w, written, |e| matches!(e, TaskEvent::Merged { .. }));
     let reported = seq_of(&w, built, |e| matches!(e, TaskEvent::Reported(_)));
     assert!(
@@ -1581,8 +1495,6 @@ async fn a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_
         Some(SECOND)
     );
 
-    // The fixed work passed; the lead's task and the builder's land nothing more, so nothing of
-    // theirs is checked.
     let fixed = &runs(&s, written)[1];
     assert_eq!(
         (fixed.outcome.clone(), fixed.reused.clone()),
@@ -1595,7 +1507,6 @@ async fn a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_
     w.finish().await;
 }
 
-/// What the latest `MergeFailed` of `task` said, from the log.
 fn log_conflict(w: &World, task: TaskId) -> String {
     w.log()
         .iter()
@@ -1609,10 +1520,8 @@ fn log_conflict(w: &World, task: TaskId) -> String {
         .expect("its merge failed")
 }
 
-/// The page as the worker rewrites it after a send back: its third line changed and a line added.
 const THIRD: &str = "<html>\n<h1>Welcome</h1>\n<p>Fernleaf Farms</p>\n<p>Open daily</p>\n</html>\n";
 
-/// Comments `body` on line `line` of `task`'s merge made ready now, and returns where it landed.
 async fn comment_on(
     w: &World,
     task: TaskId,
@@ -1659,7 +1568,6 @@ async fn a_line_reaches_its_writer_whichever_pass_of_its_task_wrote_it() {
     let (worker, written) = (agent(&s, "Site"), self::task(&s, "Write the site"));
     let first = candidate(&s, task);
     comment_on(&w, task, "site.html", 3, false, "Name the farm in full.").await;
-    // The worker answers on the line first, so its task comes back to it on a turn of its own.
     w.until("the worker answers on the line", |s| {
         s.thread(Target::Task(task)).unwrap().iter().any(|e| {
             e.comment()
@@ -1676,8 +1584,6 @@ async fn a_line_reaches_its_writer_whichever_pass_of_its_task_wrote_it() {
     })
     .await;
     w.settle().await;
-    // Line 2 was written in the worker's first pass, line 4 in its second: both are its, in the
-    // one squash commit its landing makes.
     for (line, text) in [(2, "<h1>Welcome</h1>"), (4, "<p>Open daily</p>")] {
         let at = comment_on(&w, task, "site.html", line, false, "Why this?").await;
         assert_eq!(at.text, text);
@@ -1694,7 +1600,6 @@ async fn a_line_reaches_its_writer_whichever_pass_of_its_task_wrote_it() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_comment_on_a_removed_line_reaches_the_agent_whose_task_removed_it() {
-    // The worker rewrites the README the project began with, without its second line.
     let before = r##"
   { write = "README.md", content = "# Fernleaf\n" },"##;
     let script = script_with(FIRST, SECOND, before);
@@ -1749,7 +1654,6 @@ async fn a_comment_on_a_removed_line_reaches_the_agent_whose_task_removed_it() {
         i,
         InboxItem::Comment { .. }
     )));
-    // A line the merge keeps is not one it removes.
     let commit = candidate(&w.state(), task);
     let refused = w
         .orch
@@ -1767,7 +1671,6 @@ async fn a_comment_on_a_removed_line_reaches_the_agent_whose_task_removed_it() {
         )
         .await;
     assert!(refused.is_err(), "{refused:?}");
-    // Send back reopens the task that removed it, as for a line it wrote.
     w.orch
         .send_back(w.project, task, String::new())
         .await
@@ -1779,8 +1682,6 @@ async fn a_comment_on_a_removed_line_reaches_the_agent_whose_task_removed_it() {
     w.finish().await;
 }
 
-/// One lead with two workers, whose reports it accepts together once both have come, so their
-/// merges into its branch are underway at once.
 fn one_lead_two_workers_script() -> String {
     let worker = |part: &str| {
         format!(
@@ -1854,7 +1755,6 @@ async fn checks_of_merges_into_the_same_branch_run_one_after_another_on_what_lan
     set(&w, SettingChange::MergeReview(Some(false)));
     let times = w.dir.path().join("times");
     std::fs::create_dir_all(&times).unwrap();
-    // Named for the files the merge holds: one, then both.
     let command = format!(
         "f={}/$(ls *.txt | tr -d '\\n'); date +%s%N > $f.start; sleep 1; date +%s%N > $f.end",
         times.display()
@@ -1895,21 +1795,15 @@ async fn checks_of_merges_into_the_same_branch_run_one_after_another_on_what_lan
     ran.sort_by_key(|r| r.1);
     assert_eq!(ran.len(), 2, "{ran:?}");
     assert!(ran[0].2 <= ran[1].1, "one after another: {ran:?}");
-    // The later check ran on the merge made on what the earlier one landed: both files.
     assert_eq!(ran[1].0, "copy.txtsite.txt", "{ran:?}");
     w.finish().await;
 }
 
-/// The README the builder puts on main before the work, the worker's rewrite of its second line,
-/// and main's edit of its fourth while the merge waits: a line among the three read around the
-/// worker's change, two lines off, so the merge made again on it still merges cleanly.
 const README: &str = "# Fernleaf\nA plant shop.\nOpen daily.\nIn the valley.\n";
 const README_ON_MAIN: &str = "# Fernleaf\nA plant shop.\nOpen daily.\nBy the river.\n";
 const README_REWRITE: &str = r##"
   { write = "README.md", content = "# Fernleaf\nA farm shop.\nOpen daily.\nIn the valley.\n" },"##;
 
-/// The worker's README rewrite and page, held for review into main, with the README on main
-/// first.
 async fn held_with_readme() -> (World, TaskId) {
     let script = script_with(FIRST, SECOND, README_REWRITE);
     let w = World::new(Setup::new(&script)).await;
@@ -1919,7 +1813,6 @@ async fn held_with_readme() -> (World, TaskId) {
     (w, task)
 }
 
-/// The merge actions ever proposed for `task`.
 fn merge_actions(s: &ProjectState, task: TaskId) -> Vec<ActionId> {
     s.actions()
         .filter(|a| a.action.request == Request::Merge { task })
@@ -1943,7 +1836,6 @@ async fn an_approved_merge_made_again_with_another_change_is_held_again_and_land
     let (w, task) = held_with_readme().await;
     let reviewed = candidate(&w.state(), task);
     let first = held_action(&w.state(), task).unwrap();
-    // Main moves while the merge waits: a line the builder read around the change is edited.
     let moved = commit_on_main(&w, "README.md", README_ON_MAIN, "Main moves");
     w.orch
         .decide(w.project, first, Decision::Approved)
@@ -1968,7 +1860,6 @@ async fn an_approved_merge_made_again_with_another_change_is_held_again_and_land
         (&r[0].commit.0, r[0].carries, r[0].moved),
         (&again, Carries::Different, Some(1))
     );
-    // It is in the list again, and the builder reads the new diff, against main as it moved.
     let second = held_action(&s, task).unwrap();
     assert!(
         s.waiting()
@@ -1981,7 +1872,6 @@ async fn an_approved_merge_made_again_with_another_change_is_held_again_and_land
         (diff.base.0.as_str(), diff.commit.0.as_str()),
         (moved.as_str(), again.as_str())
     );
-    // The spent approval cannot be given twice.
     assert!(
         w.orch
             .decide(w.project, first, Decision::Approved)
@@ -2048,9 +1938,6 @@ async fn an_approved_merge_made_again_with_the_same_change_lands_once_and_says_m
     w.finish().await;
 }
 
-/// Two workers' merges into their lead's branch, both held under every merge, approved one after
-/// the other in `order`: the second was made on the branch before the first landed, so it is made
-/// again on it, and lands on the approval given because it carries the change approved.
 async fn two_held_merges_approved_in_turn(order: [&str; 2]) {
     let script = one_lead_two_workers_script();
     let w = World::new(Setup::new(&script)).await;
@@ -2124,8 +2011,6 @@ async fn a_daemon_stopped_between_the_merge_made_again_and_its_new_hold_holds_it
     let (mut w, task) = held_with_readme().await;
     let first = held_action(&w.state(), task).unwrap();
     let moved = commit_on_main(&w, "README.md", README_ON_MAIN, "Main moves");
-    // Approve is in the log, the merge was made again on main as it moved, and the daemon
-    // stopped before comparing it with what was approved.
     w.store
         .log
         .append_all(approval_events(&w, task, first))
@@ -2134,7 +2019,6 @@ async fn a_daemon_stopped_between_the_merge_made_again_and_its_new_hold_holds_it
     let scratch = w.dir.path().join("remade");
     let at = scratch.display().to_string();
     git(&dir, &["worktree", "add", "-q", "--detach", &at, &moved]);
-    // The task's branch squashed onto main as it moved, as a landing made again is.
     let work = w
         .state()
         .task_branches(task)
@@ -2192,7 +2076,6 @@ async fn a_daemon_stopped_between_the_merge_made_again_and_its_new_hold_holds_it
     w.finish().await;
 }
 
-/// What the lead's accept of the worker's report answered, from its transcript.
 fn accept_reply(w: &World) -> String {
     let lead = w.agent("Tech");
     let items: Vec<_> = w
@@ -2225,7 +2108,6 @@ fn accept_reply(w: &World) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_accept_whose_merge_landed_says_so_and_does_not_say_to_wait() {
-    // With no check the landing is made in the accept itself; with one, as below, it is not.
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(false)));
@@ -2245,8 +2127,6 @@ async fn an_accept_whose_merge_landed_says_so_and_does_not_say_to_wait() {
     assert!(!reply.contains("`wait`"), "{reply}");
     w.settle().await;
     w.finish().await;
-    // A merge whose check runs after the accept has not landed when it answers: then it says to
-    // wait.
     let script = every_merge_script();
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(false)));
@@ -2267,7 +2147,6 @@ async fn an_accept_whose_merge_landed_says_so_and_does_not_say_to_wait() {
     w.finish().await;
 }
 
-/// What `found` gives, looked for every 50 milliseconds for up to thirty seconds.
 async fn eventually<T>(what: &str, found: impl Fn() -> Option<T>) -> T {
     for _ in 0..600 {
         if let Some(t) = found() {
@@ -2278,9 +2157,6 @@ async fn eventually<T>(what: &str, found: impl Fn() -> Option<T>) -> T {
     panic!("timed out waiting until {what}");
 }
 
-/// The merge into main is checked by a command that writes its process id and would sleep for a
-/// minute; while it runs, the builder changes the check to `then`. What the check's file then
-/// holds, once the merge landed, and whether the first command's process is gone.
 async fn a_running_check_changed_to(then: Option<&str>) -> (World, TaskId, String) {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;

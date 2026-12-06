@@ -1,7 +1,3 @@
-//! The arms of a climb, each a named set of settings, so a reader sees they differ in nothing
-//! else: the same models, budgets, approval level and review settings, and only the reflection
-//! settings between the two x100 arms.
-
 use std::collections::BTreeSet;
 use std::fmt;
 use std::str::FromStr;
@@ -18,14 +14,8 @@ use crate::task::{Operator, Setup};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Arm {
-    /// One coding agent with the whole budget and a loop that says "improve the score". It runs
-    /// outside x100: x100's chief works only through a lead, which the owner decided on
-    /// 2026-11-14, so no x100 project is one agent.
     Solo,
-    /// x100 with the team the chief first forms, never changed, and reflection off.
     Fixed,
-    /// x100 with reflection at every round's end and on a stall, and the chief allowed to reshape
-    /// the team itself.
     Evolving,
 }
 
@@ -40,7 +30,6 @@ impl Arm {
         }
     }
 
-    /// In words, for the report.
     pub fn describe(self) -> &'static str {
         match self {
             Arm::Solo => "one coding agent, outside x100, told each round to improve the score",
@@ -54,7 +43,6 @@ impl Arm {
         }
     }
 
-    /// The reflection settings of an x100 arm: the one thing the two differ in.
     pub fn reflection(self) -> Option<ReflectionSettings> {
         match self {
             Arm::Solo => None,
@@ -72,7 +60,6 @@ impl Arm {
         }
     }
 
-    /// The x100 project settings of this arm, or `None` for solo.
     pub(crate) fn project_settings(
         self,
         setup: &Setup,
@@ -93,8 +80,6 @@ impl Arm {
     }
 }
 
-/// Every way the solo arm still differs from the x100 arms, with why each is fair or what it costs
-/// the comparison. The report shows it, and `docs/BENCHMARK.md` holds it word for word.
 pub(crate) const SOLO_DIFFERS: [(&str, &str); 9] = [
     (
         "It is one agent with no team, no tools of x100's and no project lead.",
@@ -151,11 +136,6 @@ pub(crate) const SOLO_DIFFERS: [(&str, &str); 9] = [
     ),
 ];
 
-/// An x100 arm's review settings. No merge waits for the builder: nobody reads one in a run, the
-/// operator's script would answer each unread, and solo has no merge to hold. It is stated
-/// rather than left unset, since unset follows the approval level by a rule a later build may
-/// change. No check command: the score is the objective's eval alone, and a check would be a
-/// second gate the task does not define.
 pub fn review() -> Review {
     Review {
         merges: Some(false),
@@ -223,14 +203,11 @@ impl FromStr for Arm {
     }
 }
 
-/// What a run of an arm was given, as its result records it, so runs can be compared setting by
-/// setting.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Given {
     pub budget: Money,
     pub round_budget: Money,
     pub harness: String,
     pub model: String,
-    /// The x100 project's settings as the daemon holds them; none for solo.
     pub project: Option<Settings>,
 }

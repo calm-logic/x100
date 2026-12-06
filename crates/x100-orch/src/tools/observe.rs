@@ -1,10 +1,3 @@
-//! What `wait` reports of a subject it observes: a task, a message or a job, read only.
-//!
-//! Observing grants nothing. The caller must already be allowed to see the subject, by the rule
-//! for its kind below, and each field returned is one the caller may see: a message's reply only
-//! when the caller is a party to the reply, a job's state but never what it did. Nothing here
-//! writes to the subject or to anyone's inbox.
-
 use serde_json::{Value, json};
 use x100_core::id::{JobId, MessageId, TaskId};
 use x100_core::job::{JobState, ProjectJob};
@@ -16,9 +9,7 @@ use x100_core::tool::Subject;
 
 use super::{At, Refusal, who};
 
-/// What is known of the subject now.
 pub(super) struct Observed {
-    /// It has happened already, or can no longer: there is nothing to wait for on it.
     pub finished: bool,
     pub state: Value,
 }
@@ -32,9 +23,6 @@ pub(super) fn of(at: &At, subject: Subject) -> Result<Observed, Refusal> {
 }
 
 impl At<'_> {
-    /// Whether the caller may see where `task` stands: the chief, anyone who delegated it or
-    /// holds it, anyone above them in the team, and whoever holds a task it is part of.
-    /// A task in a sibling branch is not.
     pub(super) fn observes_task(&self, task: TaskId) -> bool {
         if self.is_ceo() {
             return true;
@@ -63,7 +51,6 @@ impl At<'_> {
 }
 
 fn task_state(at: &At, task: TaskId) -> Result<Observed, Refusal> {
-    // A task that is not there and one that is not the caller's are refused alike.
     let rec = at
         .state
         .task(task)
@@ -134,7 +121,6 @@ fn task_state(at: &At, task: TaskId) -> Result<Observed, Refusal> {
 
 fn message_state(at: &At, message: MessageId) -> Result<Observed, Refusal> {
     let me = at.id();
-    // A message that is not there and one the caller is no party to are refused alike.
     let rec = at
         .state
         .message(message)
@@ -144,7 +130,6 @@ fn message_state(at: &At, message: MessageId) -> Result<Observed, Refusal> {
         })?;
     let sent = matches!(rec.message.route, Route::Between { from, .. } if from == me)
         || (at.is_ceo() && matches!(rec.message.route, Route::CeoToBuilder));
-    // The reply is shown only when the caller is a party to it as well.
     let reply = at
         .state
         .messages()

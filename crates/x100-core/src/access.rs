@@ -1,8 +1,3 @@
-//! The builder's own files and folders outside the project, which its agents reach only once the
-//! builder grants them (R16): by naming one with `@` in a message, or by approving an agent's
-//! `request_access`. A grant shows the path at the same path in every sandbox of the project.
-//! What no grant may show is decided here, with the file system's answers given to it.
-
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -10,8 +5,6 @@ use serde::{Deserialize, Serialize};
 use crate::id::{ActionId, MessageId};
 use crate::sandbox::shows_credentials;
 
-/// What a grant lets the project's sandboxes do with a path. An `@` grants read and write; an
-/// agent asks for read alone where it only needs to look, as for a toolchain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Access {
@@ -35,51 +28,38 @@ pub enum PathKind {
     Folder,
 }
 
-/// One path the builder gave the project's agents.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Grant {
-    /// Where it leads, links resolved: what every sandbox shows.
     pub path: PathBuf,
     pub kind: PathKind,
     pub access: Access,
     pub given: Given,
 }
 
-/// How the builder gave a path.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Given {
-    /// Named with `@` in this message of the builder's, and granted as it arrived.
     Mention {
         message: MessageId,
-        /// The mention as the message wrote it, `@` and quotes included, which the fold finds in
-        /// the message. `None` in a grant stored before it was recorded (2026-11-20), which the
-        /// fold took without that check.
         #[serde(default)]
         written: Option<String>,
     },
-    /// Asked for by an agent with `request_access`, and approved by the builder.
-    Request { action: ActionId },
+    Request {
+        action: ActionId,
+    },
 }
 
-/// What the daemon found at a path an agent asked for, as the call arrived: shown to the builder
-/// with the request, and granted as it stands if the builder approves.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Found {
-    /// Where it leads, links resolved.
     pub path: PathBuf,
     pub kind: PathKind,
-    /// The bytes of its files, counted up to [`COUNTED`] files.
     pub bytes: u64,
     pub files: u64,
-    /// False when the count stopped at [`COUNTED`] files: there are more.
     pub counted_all: bool,
-    /// It is a git repository, or inside one.
     pub repository: bool,
 }
 
 impl Found {
-    /// The path and what is there, as the builder reads it on the request.
     pub fn words(&self) -> String {
         let path = self.path.display();
         let size = match self.bytes {
@@ -105,26 +85,15 @@ impl Found {
     }
 }
 
-/// How many files the daemon counts in a folder an agent asks for, so a request for a large one
-/// is answered at once.
 pub const COUNTED: u64 = 20_000;
 
-/// A path named with `@` in a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mention {
-    /// As it was written, `@` and quotes included.
     pub written: String,
-    /// The path, `~` not yet expanded.
     pub path: String,
-    /// For a mention without quotes, which ends at the first space: the longer paths it could
-    /// also be read as, it and the words after it on its line, one more word each time, up to
-    /// the next `@`. Where one of these exists, the daemon cannot tell which was meant and
-    /// refuses the message.
     pub longer: Vec<String>,
 }
 
-/// The paths a message names with `@`: `@/abs/path`, `@~/path`, `@~`, or quoted, `@"/a path"`,
-/// at the start or after a space or an opening bracket. `@chief` or an address is not one.
 pub fn mentions(body: &str) -> Vec<Mention> {
     let mut out = Vec::new();
     let mut from = 0;
@@ -161,8 +130,6 @@ pub fn mentions(body: &str) -> Vec<Mention> {
     out
 }
 
-/// What `after`, the text after an `@` whose first word reads as `path`, also reads as to the
-/// end of each word after the first: to the end of its line, or to a word that starts with `@`.
 fn longer(after: &str, path: &str) -> Vec<String> {
     let line = after.split('\n').next().unwrap_or_default();
     let mut end = line.find(char::is_whitespace).unwrap_or(line.len());
@@ -180,9 +147,6 @@ fn longer(after: &str, path: &str) -> Vec<String> {
     }
 }
 
-/// How a message names `path` with `@` so that [`mentions`] reads back that path and no other:
-/// as it is, or in quotes where it holds a space or ends in punctuation. `None` where neither
-/// does, for a path that is not UTF-8, or that needs quotes and holds one.
 pub fn mention(path: &Path) -> Option<String> {
     let text = path.to_str()?;
     [format!("@{text}"), format!("@\"{text}\"")]
@@ -192,8 +156,6 @@ pub fn mention(path: &Path) -> Option<String> {
         })
 }
 
-/// The paths a message writes plainly, without `@`: absolute or under `~`, which an agent may
-/// ask for. Each once, in the order written.
 pub fn spotted(body: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for word in body.split_whitespace() {
@@ -209,12 +171,10 @@ pub fn spotted(body: &str) -> Vec<String> {
     out
 }
 
-/// A word up to the first space, without the punctuation that ends a sentence or a quote.
 fn token(s: &str) -> &str {
     ends(&s[..s.find(char::is_whitespace).unwrap_or(s.len())])
 }
 
-/// `s` without the punctuation that ends a sentence or a quote.
 fn ends(s: &str) -> &str {
     s.trim_end_matches([
         '.', ',', ';', ':', '!', '?', ')', ']', '}', '"', '\'', '`', '>',
@@ -225,7 +185,6 @@ fn names_a_path(p: &str) -> bool {
     p == "~" || p.starts_with("~/") || (p.starts_with('/') && !p.starts_with("//"))
 }
 
-/// `path` with a leading `~` made the builder's home.
 pub fn expand(path: &str, home: &Path) -> PathBuf {
     match path.strip_prefix('~') {
         Some("") => home.to_owned(),
@@ -234,10 +193,6 @@ pub fn expand(path: &str, home: &Path) -> PathBuf {
     }
 }
 
-/// Why `path`, where a path the builder or an agent named leads with links resolved, can never be
-/// granted, in words for whoever named it. `home` is the builder's home, links resolved too;
-/// `private` names what no sandbox may see besides credentials, each with how to call it: x100's
-/// own data, the project's own folder.
 pub fn refusal(path: &Path, home: &Path, private: &[(PathBuf, &str)]) -> Option<String> {
     if let Some(found) = shows_credentials(path, home) {
         return Some(if path.starts_with(&found) {
@@ -275,8 +230,6 @@ pub fn refusal(path: &Path, home: &Path, private: &[(PathBuf, &str)]) -> Option<
     None
 }
 
-/// Whether `grant` covers `path` for `wants`: the same path or one inside
-/// it, with at least that access.
 pub fn covers(grant: &Grant, path: &Path, wants: Access) -> bool {
     path.starts_with(&grant.path) && grant.access >= wants
 }
@@ -390,8 +343,6 @@ mod tests {
         assert!(refusal(Path::new("/srv/photos/a.png"), home, &private).is_none());
     }
 
-    /// Written out rather than read from `CREDENTIAL_PATHS`, so that an entry dropped there fails
-    /// here.
     const EVERY_CREDENTIAL: &[&str] = &[
         ".cargo/credentials",
         ".cargo/credentials.toml",

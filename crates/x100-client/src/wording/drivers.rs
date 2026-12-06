@@ -1,5 +1,3 @@
-//! Wording for drivers: why none fits, handoffs, failures and what a driver's events say.
-
 use x100_core::capacity::Account;
 use x100_core::driver::Driver;
 use x100_core::driver::{
@@ -124,7 +122,6 @@ pub(crate) fn planned(p: PlannedReason) -> &'static str {
     }
 }
 
-/// Why a warm driver no longer fits, in the words both the log and the Team tab use.
 pub(crate) fn unfit(u: Unfit) -> &'static str {
     match u {
         Unfit::Disallowed => "the builder stopped allowing it",
@@ -139,7 +136,6 @@ pub(crate) fn unfit(u: Unfit) -> &'static str {
     }
 }
 
-/// Why a driver was retired, in the words the Log and an agent's transcript use.
 pub(crate) fn retired(r: RetireReason) -> &'static str {
     match r {
         RetireReason::ContextFull => "its context was past the share x100 keeps it under",
@@ -157,8 +153,6 @@ pub(crate) fn retired(r: RetireReason) -> &'static str {
     }
 }
 
-/// A driver retired as its own agent moved on to another of its tasks, and what became of its
-/// conversation.
 fn next_task(n: NextTask) -> &'static str {
     match n {
         NextTask::Carried => {
@@ -184,7 +178,6 @@ pub(crate) fn stop_reason(s: StopReason) -> &'static str {
     }
 }
 
-/// A forced compaction or reset, in one line with the share it was at.
 fn over_share(who: &str, o: &OverShare) -> String {
     let then = match o.then {
         BringUnder::Compact => "compacting it before its next turn",
@@ -308,7 +301,6 @@ pub(super) fn one_off(n: &Names, c: &OneOffCall) -> String {
     }
 }
 
-/// What came of rating the builder's first message or task, and what it asks for.
 pub(super) fn rating(n: &Names, r: &ChiefRating) -> String {
     let what = match r.of {
         Rates::Message(_) => "the builder's first message".to_owned(),
@@ -344,8 +336,6 @@ pub(super) fn rating(n: &Names, r: &ChiefRating) -> String {
     }
 }
 
-/// For the chief's first driver after its rating: the tier it runs on and why, put first on the
-/// line that names its model and effort, so a narrow Log shows it. `None` for every other driver.
 pub(super) fn rated_choice(n: &Names, d: &Driver) -> Option<String> {
     let r = n.project.chief_rating()?;
     if n.project.first_rated_driver() != Some(d.id) {
@@ -371,7 +361,6 @@ pub(super) fn rated_choice(n: &Names, d: &Driver) -> Option<String> {
     Some(format!("{}{rated}{short}", words::tier(tier)))
 }
 
-/// What a rating rated, as the line for the driver it chose says it.
 fn rated_what(r: &ChiefRating) -> &'static str {
     match r.of {
         Rates::Message(_) => "a first message",

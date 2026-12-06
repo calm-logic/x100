@@ -1,7 +1,3 @@
-//! What the Budget tab shows of capacity, for both interfaces: each login's usage windows with how
-//! full they are and when they reset, the project's queued work with why and when it is expected
-//! to start, and the machine's memory and disk against the daemon's floors.
-
 use x100_core::agent::{AgentState, Position, Waiting};
 use x100_core::capacity::{Account, ByteCount, Room};
 use x100_core::driver::DriverWait;
@@ -18,7 +14,6 @@ pub struct CapacityView {
     pub machine: Option<MachineRow>,
 }
 
-/// One account the project can run on, with its windows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AllowanceRow {
     pub name: String,
@@ -31,9 +26,7 @@ pub struct WindowRow {
     pub used: u8,
     pub resets_at: Option<Timestamp>,
     pub heard: Timestamp,
-    /// What the harness said when a turn stopped on it.
     pub limit: Option<String>,
-    /// Past where new workers stop starting.
     pub holding: bool,
 }
 
@@ -41,7 +34,6 @@ pub struct WindowRow {
 pub struct QueuedRow {
     pub agent: String,
     pub task: Option<String>,
-    /// The reasons, in the Log's words.
     pub why: String,
     pub expected: Option<Timestamp>,
 }
@@ -57,9 +49,6 @@ pub struct MachineRow {
 }
 
 impl CapacityView {
-    /// The accounts of the harnesses the project allows, and any other that has reported
-    /// windows; the agents queued for capacity, in the order they will start; and the machine,
-    /// once its room has been asked for.
     pub fn read(
         project: &ProjectState,
         daemon: &DaemonState,
@@ -88,7 +77,6 @@ impl CapacityView {
                     .windows(account)
                     .iter()
                     .map(|w| WindowRow {
-                        // A window that holds back only some models names them.
                         name: match &w.window.models {
                             Some(models) => format!(
                                 "{} ({})",
@@ -115,8 +103,6 @@ impl CapacityView {
             daemon,
             files: &Default::default(),
         };
-        // The order the queue starts in, as far as the records say it: the chief, then the
-        // leads, then the workers, each by its delegator's mark, then the oldest task first.
         let place = |a: &x100_core::fold::AgentRecord| {
             let role = match project.project().and_then(|p| p.team.position(a.id)) {
                 Some(Position::Ceo { .. }) => 0,
@@ -175,7 +161,6 @@ impl CapacityView {
 }
 
 impl WindowRow {
-    /// "96% used, resets 11 Nov 10:00:00", or "spent until …" once a turn stopped on it.
     pub fn summary(&self) -> String {
         let resets = self.resets_at.map_or_else(
             || "reset time not known".into(),
@@ -226,7 +211,6 @@ impl MachineRow {
         self.room.is_some_and(|r| r.disk_free < self.disk_floor)
     }
 
-    /// Share of memory in use, for a meter.
     pub fn memory_used(&self) -> u8 {
         self.room.map_or(0, |r| used(r.memory_free, r.memory_total))
     }

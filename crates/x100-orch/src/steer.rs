@@ -1,4 +1,3 @@
-//! Builder messages addressed to one agent use the ordinary inbox wake path.
 use x100_core::agent::AgentState;
 use x100_core::event::ProjectEvent;
 use x100_core::id::{AgentId, FileId, MessageId, ProjectId};
@@ -20,9 +19,6 @@ impl Orchestrator {
         if body.trim().is_empty() && attachments.is_empty() {
             return Err(Refused::Rejected("The message is empty.".into()));
         }
-        // The chief is spoken to in the project's chat: it is read there with the history, the
-        // paths given with @ and the question being answered, which a message to it as one agent
-        // among the others would skip.
         if ctx
             .store
             .log

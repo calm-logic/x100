@@ -1,15 +1,3 @@
-//! Settings' Integrations part and a project's Homebox project, against a real daemon on the fake
-//! clock without a display, with the daemon's tests' Homebox stand-in on loopback and stand-in
-//! `docker` and `gh` programs that find it and are logged in.
-//!
-//! - Homebox offers "Use local" first, since one is found; it asks before anything is made, and
-//!   Cancel makes nothing. Confirmed, the daemon mints a key with its one command and connects.
-//! - GitHub offers the local `gh` first and connects with it.
-//! - The project's Homebox project lists the instance's managed projects; picking one links the
-//!   project and Unlink removes the link.
-//! - Disconnected, Homebox's other way is one click away: an address and a key, which is emptied
-//!   from its field once the daemon has it.
-
 mod common;
 #[path = "../../x100d/tests/standin/homebox.rs"]
 mod homebox;
@@ -24,7 +12,6 @@ use x100_app::tabs::Tab;
 use x100_core::integration::{GitHubWay, HomeboxWay};
 use x100_proto::GitHubMethod;
 
-/// What the stand-in `docker` prints as the minted key, and a key pasted later; invented here.
 const MINTED: &str = "hbk_app_test_minted_key_7d3e1a9c";
 const PASTED: &str = "hbk_app_test_pasted_key_2b8f6c4e";
 
@@ -32,7 +19,6 @@ fn script(path: &Path, body: String) {
     program::write_program(path, &format!("#!/bin/sh\n{body}"));
 }
 
-/// Scrolls the page down, as the wheel would, until `selector` is drawn inside the window.
 fn reach(vcx: &mut VisualTestContext, selector: &'static str) {
     for _ in 0..20 {
         let found = bounds(vcx, selector);
@@ -42,8 +28,6 @@ fn reach(vcx: &mut VisualTestContext, selector: &'static str) {
         {
             return;
         }
-        // A part drawn once its answer arrives can appear above a page already scrolled past it,
-        // so the wheel turns toward it rather than always down.
         let step = match found {
             Some(b) if b.origin.y <= gpui::px(0.) => 300.,
             _ => -300.,
@@ -58,9 +42,6 @@ fn reach(vcx: &mut VisualTestContext, selector: &'static str) {
     panic!("{selector} is never in view");
 }
 
-/// A click as two events, each followed by every task that is ready. Something the page reads
-/// can land between them and move the control, and GPUI then drops the click, so a move is
-/// reported as what it is rather than as a wait that times out.
 fn press(vcx: &mut VisualTestContext, selector: &'static str) {
     reach(vcx, selector);
     let down = bounds(vcx, selector).unwrap();
@@ -149,7 +130,6 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked() {
     let part: Entity<IntegrationsPart> = vcx.read(|cx| settings.read(cx).integrations().clone());
     let linked: Entity<HomeboxPart> = vcx.read(|cx| settings.read(cx).homebox().clone());
 
-    // What the daemon found: the local Homebox, offered first, and gh, offered first.
     pump_until(&mut vcx, "the daemon says what it found", |vcx| {
         vcx.read(|cx| part.read(cx).shown().found.is_some())
     });
@@ -163,7 +143,6 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked() {
     );
     assert!(vcx.read(|cx| linked.read(cx).shown().connected.is_none()));
 
-    // "Use local" asks first; Cancel makes nothing.
     press(&mut vcx, "homebox-use-local");
     assert!(vcx.read(|cx| part.read(cx).confirming()));
     press(&mut vcx, "homebox-cancel");
@@ -185,13 +164,10 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked() {
         None
     );
 
-    // Connected, the project's Homebox project asks for the instance's projects and lists them
-    // above Integrations, which moves GitHub's Connect down; it is pressed once they are there.
     pump_until(&mut vcx, "the Homebox projects are listed", |vcx| {
         vcx.read(|cx| linked.read(cx).shown().projects.is_some())
     });
 
-    // GitHub through the local gh.
     press(&mut vcx, "github-connect");
     pump_until(&mut vcx, "GitHub is connected", |vcx| {
         vcx.read(|cx| part.read(cx).shown().github.is_some())
@@ -202,8 +178,6 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked() {
         (GitHubWay::LocalGh, ACCOUNT)
     );
 
-    // The project's Homebox project: pick one of the instance's managed projects from the
-    // dropdown to link it, then Unlink.
     press(&mut vcx, "homebox-projects");
     press(&mut vcx, "homebox-project-shop");
     let link = pump_for(&mut vcx, &client, ("the project is linked", WAIT), |s| {
@@ -224,13 +198,10 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked() {
             .then_some(())
     });
 
-    // Disconnect, and the other way is one click away: the address and a key.
     press(&mut vcx, "homebox-disconnect");
     pump_until(&mut vcx, "Homebox is disconnected", |vcx| {
         vcx.read(|cx| part.read(cx).shown().homebox.is_none())
     });
-    // The daemon removes the key in a second event. It leaves Credentials, at the end of the
-    // page, which moves what is above when the page is scrolled to its end.
     pump_until(&mut vcx, "Homebox's key is removed", |_| {
         client.with_state(|s| {
             !s.daemon

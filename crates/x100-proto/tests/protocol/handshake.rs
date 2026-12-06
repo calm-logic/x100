@@ -1,6 +1,3 @@
-//! The handshake that keeps two builds from talking: the build id covers the sources it claims
-//! to, the version changes with the handshake's shape, and each side's reading of the other.
-
 #[path = "../../build_id.rs"]
 mod build_id;
 
@@ -29,7 +26,6 @@ fn the_build_id_is_the_hash_of_the_sources_as_they_are_now() {
     }
 }
 
-/// Sorted: the workspace may build serde_json with `preserve_order`, which keeps field order.
 fn keys(v: Value) -> Vec<String> {
     let mut keys: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
     keys.sort();
@@ -49,9 +45,6 @@ fn the_handshake_is_the_shape_its_version_names() {
         keys(serde_json::to_value(hello).unwrap()),
         keys(serde_json::to_value(welcome()).unwrap()),
     );
-    // A build reads another's hello and welcome only as far as `protocol` and `build`, so their
-    // shape is the one thing every build must agree on. If this fails, raise PROTOCOL_VERSION and
-    // write the new shape here.
     assert_eq!(
         shapes,
         (
@@ -77,7 +70,6 @@ fn the_daemon_reads_any_builds_hello_and_refuses_another_build_with_its_welcome(
     let ours = json!({"client": "x100", "protocol": PROTOCOL_VERSION, "build": BUILD});
     assert_eq!(check_hello(&ours), Ok(()));
 
-    // A client from before builds were compared, and one of this protocol but another build.
     for theirs in [
         json!({"client": "x100-app", "protocol": 1}),
         json!({"client": "x100-app", "protocol": PROTOCOL_VERSION, "build": "000000000000"}),
@@ -100,7 +92,6 @@ fn a_client_names_both_builds_and_what_to_do() {
         None
     );
 
-    // The daemon the owner ran on 2026-11-14 answered this.
     let old = Mismatch::of_daemon(&json!({"protocol": 1, "daemon": "0.0.0"})).unwrap();
     assert_eq!(
         old.to_string(),

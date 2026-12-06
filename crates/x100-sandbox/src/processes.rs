@@ -1,5 +1,3 @@
-//! The processes a sandbox owns: started outside any driver, so a handoff leaves them running.
-
 use std::collections::BTreeMap;
 use std::fmt;
 use std::net::SocketAddr;
@@ -28,31 +26,21 @@ impl fmt::Display for ProcessId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessInfo {
     pub id: ProcessId,
-    /// The command as it was asked for, before the sandbox wrapped it.
     pub command: CommandLine,
-    /// Its standard output and error, on the host.
     pub log: PathBuf,
-    /// False once it has exited by itself. A stopped process is no longer listed.
     pub running: bool,
-    /// Where the host reaches the port it was started to serve, while it runs.
     pub exposed: Option<SocketAddr>,
 }
 
-/// How a process ended: its exit code, or `None` when a signal ended it. `None` in the channel
-/// while it runs.
 type Ended = Option<Option<i32>>;
 
-/// Resolves when a process started with [`crate::Sandbox::start_process`] has exited, whether by
-/// itself, stopped, or with its sandbox.
 #[derive(Debug, Clone)]
 pub struct Exit(watch::Receiver<Ended>);
 
 impl Exit {
-    /// The exit code, or `None` when a signal ended it.
     pub async fn wait(mut self) -> Option<i32> {
         match self.0.wait_for(Option::is_some).await {
             Ok(ended) => ended.flatten(),
-            // The watcher went with the runtime, and the child was killed with it.
             Err(_) => None,
         }
     }
@@ -64,22 +52,17 @@ impl Exit {
 
 struct Running {
     info: ProcessInfo,
-    /// The leader of the process's group on the host.
     pid: Option<u32>,
     exit: Exit,
-    /// Dropping it closes the listener.
     _exposure: Option<Exposure>,
 }
 
 pub(crate) struct Processes {
     logs: PathBuf,
-    /// How long a process has to end after SIGTERM before it is killed.
     grace: Duration,
     table: Arc<Mutex<(u32, BTreeMap<ProcessId, Running>)>>,
 }
 
-/// How long a process has to end after SIGTERM before it is killed, where nothing between it and
-/// the host needs longer.
 pub(crate) const GRACE: Duration = Duration::from_secs(3);
 
 impl Processes {
@@ -91,8 +74,6 @@ impl Processes {
         }
     }
 
-    /// Starts `wrapped`. The exposure, if any, is already listening; it closes when the process
-    /// ends or is stopped.
     pub(crate) async fn start(
         &self,
         asked: CommandLine,
@@ -116,7 +97,6 @@ impl Processes {
             .env_clear()
             .envs(env.iter().map(|(k, v)| (k, v)))
             .current_dir(dir)
-            // Its own group, so stopping it reaches the host side of the sandbox's runner.
             .process_group(0)
             .stdin(Stdio::null())
             .stdout(out)
@@ -131,7 +111,6 @@ impl Processes {
         let table = Arc::clone(&self.table);
         tokio::spawn(async move {
             let code = child.wait().await.ok().and_then(|s| s.code());
-            // The listener closes as the process ends, not when someone next looks.
             if let Some(r) = table.lock().expect("process table").1.get_mut(&id) {
                 r._exposure = None;
                 r.info.exposed = None;
@@ -202,9 +181,6 @@ impl Processes {
     }
 }
 
-/// SIGTERM, a grace period, then SIGKILL, to the process's whole group on the host. Inside, the
-/// runner ends everything the process started: bubblewrap's process namespace dies with it, and
-/// a container's runner has its own stopped and returns once it has ended.
 async fn end(r: Running, grace: Duration) {
     group(&r, Signal::SIGTERM);
     if tokio::time::timeout(grace, r.exit.clone().wait())
@@ -217,7 +193,6 @@ async fn end(r: Running, grace: Duration) {
 }
 
 fn group(r: &Running, signal: Signal) {
-    // Once reaped, its id may belong to someone else.
     if r.exit.ended() {
         return;
     }

@@ -1,10 +1,3 @@
-//! Steering comments, on the fake harness. The builder's work is built through a lead and a
-//! worker. The builder then comments on the lead's finished story: the comment wakes the lead,
-//! which answers in the story's thread and raises the change it asks for under the story; that
-//! reaches the chief, which takes it up for the builder and has it built, and the change is on
-//! main. A comment on a file a worker added wakes that worker, whose answer joins the file's
-//! thread.
-
 mod common;
 
 use common::*;
@@ -134,7 +127,6 @@ fn task(s: &ProjectState, title: &str) -> TaskId {
         .id
 }
 
-/// The agent each comment was delivered to.
 fn comment_reached(log: &[Envelope<ProjectEvent>], comment: CommentId) -> Vec<AgentId> {
     log.iter()
         .filter_map(|e| match &e.event {
@@ -151,7 +143,6 @@ fn comment_reached(log: &[Envelope<ProjectEvent>], comment: CommentId) -> Vec<Ag
         .collect()
 }
 
-/// The comments in a thread as (author, answers, text).
 fn comments(s: &ProjectState, on: Target) -> Vec<(Party, Option<CommentId>, String)> {
     s.thread(on)
         .unwrap()
@@ -173,7 +164,6 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
     let tech = w.agent("Tech");
     let ui = w.agent("UI");
 
-    // The builder's steering comment on the finished story reaches Tech, which owns it.
     let asked = w
         .orch
         .comment(
@@ -214,7 +204,6 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
         "the thread opens with the story's report, before the comments"
     );
 
-    // What Tech was told: the comment, the thread before it, and to act and answer there.
     let told = x100_orch::pack::describe(
         &s,
         tech,
@@ -233,8 +222,6 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
         assert!(told.contains(needed), "{needed:?} is not in:\n{told}");
     }
 
-    // The change Tech raised under the story reached the chief, which took it up for the builder,
-    // and it is built and on main.
     let change = task(&s, "Email only");
     let rec = s.task(change).unwrap();
     assert_eq!(rec.task.parent, Some(story));
@@ -248,8 +235,6 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
     );
     assert_eq!(s.rollup(epic).unwrap().phase, Phase::Done);
 
-    // Standalone file comments are refused under Rule 1, while specification comments reach the
-    // chief and are answered in the spec's thread.
     let file = FileId::from_u128(91);
     w.store
         .log

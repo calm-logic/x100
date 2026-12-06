@@ -1,8 +1,3 @@
-//! M9's check, through the daemon as a child process on the fake harness posing as two providers,
-//! on the fake clock with a seed: three failures in a row hold the agent with its task, which is
-//! never reported failed for it (the owner's rule of 2026-12-01, T-210), and killing the daemon
-//! mid-task, every working agent carries on after the restart.
-
 mod common;
 #[path = "handoff/rig.rs"]
 mod rig;
@@ -78,8 +73,6 @@ async fn three_failures_in_a_row_hold_the_agent_with_its_task_and_list_it() {
         })
         .await;
 
-    // The harness that failed is avoided while the other is there; with both failed, the skip is
-    // dropped rather than leaving nothing to try.
     let drivers = rig.drivers_of(crasher);
     let providers: Vec<String> = drivers.iter().map(|d| rig.provider(d.driver.id)).collect();
     assert_eq!(providers, [CHEAP, DEAR, CHEAP]);
@@ -94,8 +87,6 @@ async fn three_failures_in_a_row_hold_the_agent_with_its_task_and_list_it() {
         ));
     }
 
-    // Nothing is reported: the task stays with the crasher, and the chief, which delegated it,
-    // hears nothing of drivers that started. The builder's list shows the crasher held.
     let s = rig.state();
     assert!(
         reported(&s, task).is_none(),

@@ -1,5 +1,3 @@
-//! The builder's project source menu and its keyboard controls.
-
 use crate::app::{App, Where};
 use crate::page::{ACCENT, BOLD, DIM};
 use ratatui::Frame;

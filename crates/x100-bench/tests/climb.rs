@@ -1,14 +1,3 @@
-//! R4's check, on the fake harness: the three arms each run to their budget, the runner writes
-//! each one's curve and its area, the evolving arm's team changes between rounds, two runs of one
-//! arm give the same curve, and the report holds every arm with the numbers of its results.
-//!
-//! The arms are real runs of a small task of the climb's own: the product build with one scenario
-//! of each part of its reference solution (see [`common::climb_task`]). A daemon on the fake clock
-//! runs the x100 arms and one sandboxed agent runs solo, and every round is scored by the hidden
-//! suite in a headless browser against the files the scripted agents wrote. What each scores
-//! follows from the scripts in `bench/tasks/product-build/fake`, so the numbers below are worked
-//! out from them. The product build's own suite is proved part by part in `suite.rs`.
-
 mod common;
 
 use x100_bench::arm::Arm;
@@ -37,8 +26,6 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     let task = Task::read(&common::climb_task(dir.path())).unwrap();
     assert_eq!(task.max_score, 4.0);
     let out = dir.path().join("out");
-    // The four runs go at once, each with a daemon or a sandbox of its own: the arms share
-    // nothing, so running together must not change what any of them scores.
     let some = |v: &[f64]| v.iter().map(|s| Some(*s)).collect::<Vec<_>>();
     let arms = [
         (Arm::Evolving, 1, [1.0, 2.0, 2.0, 2.0, 3.0, 4.0]),
@@ -59,13 +46,8 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
         let r = r.unwrap_or_else(|e| panic!("{arm} run {run}: {e}"));
         assert_eq!(found(&dir), Found::Finished);
         assert!(dir.join("curve.csv").exists());
-        // Each ran to its budget, $3, in six rounds of fifty cents, scoring as its script says,
-        // and each round ended by its work being done, not by its budget.
         assert_eq!(r.ending, Ending::Budget, "{arm} {}", r.ending.words());
         assert_eq!(r.spent, dollars(3.0), "{arm}");
-        // Each round's eval runs the suite under its scenarios' own limits on the wall clock (the
-        // app's first answer, a page coming to rest, a scenario's whole time), so a score off its
-        // script's names the scenarios that failed and why an eval gave none.
         assert_eq!(
             scores(&r),
             some(&expected),
@@ -95,9 +77,6 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
         unreachable!()
     };
 
-    // The area under each curve from $0 to $3, of a most of 4 × $3 = 12.
-    // Solo: 2 from $0.50 to $3. Fixed: 1 for 50 cents, then 2 for $2. Evolving: as fixed to
-    // $2, then 2 to $2.50 and 3 for 50 cents; its 4 comes at $3, with no money left to hold it.
     close(solo.figures.area, 5.0, "solo's area");
     close(fixed.figures.area, 4.5, "fixed's area");
     close(evolving.figures.area, 5.0, "evolving's area");
@@ -109,8 +88,6 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     let csv = std::fs::read_to_string(out.join("evolving-1/curve.csv")).unwrap();
     assert!(csv.contains("\n5,2.50,0.50,3,3,"), "{csv}");
 
-    // The evolving arm's team changed between rounds, by the chief, from the stall's reflection,
-    // and the round after ran with the new lead; the fixed arm's never changed.
     let by_chief: Vec<_> = evolving
         .team_changes
         .iter()
@@ -127,7 +104,6 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     assert!(fixed.reflections.is_empty());
     assert!(evolving.reflections.iter().any(|f| f.proposals == 1));
 
-    // Two runs of one arm give the same curve and the same team.
     let curve = |r: &RunResult| {
         r.rounds
             .iter()
@@ -138,8 +114,6 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     assert_eq!(evolving.team_changes, again.team_changes);
     assert_eq!(evolving.figures, again.figures);
 
-    // The arms differ in nothing but the settings named for them: the x100 arms only in
-    // reflection, and solo in having no project at all.
     for r in &runs {
         assert_eq!(
             (
@@ -164,7 +138,6 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     );
     assert_ne!(f.reflection, e.reflection);
     e.reflection = f.reflection;
-    // Each daemon gives the harness an id of its own, so only the count of harnesses compares.
     assert_eq!(f.allowed.len(), e.allowed.len());
     e.allowed = f.allowed.clone();
     assert_eq!(f, e, "the x100 arms differ only in reflection");
@@ -178,8 +151,6 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     );
     assert!(solo.given.project.is_none());
 
-    // The report holds each run of each arm, its curve drawn, and every number it shows is the
-    // number in the `result.json` of its run.
     let report = x100_bench::report::write(&task, &out).unwrap();
     let html = std::fs::read_to_string(report).unwrap();
     for slot in 0..3 {

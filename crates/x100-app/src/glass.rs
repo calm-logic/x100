@@ -1,21 +1,3 @@
-//! Liquid glass, as the mock's `.pab` on the marketing page: the primary action button and the
-//! piece of glass a toggle's chosen option sits on.
-//!
-//! The glass is a dark pill with a bright rim, a radial highlight from above its top left, light
-//! drifting slowly inside, a glow that follows the pointer, rings spreading from where the pointer
-//! moves, and a squeeze like a drop on a press. GPUI has no radial gradient, blur or rounded clip,
-//! so [`fill`] works the inside out pixel by pixel and it is painted as one image clipped to the
-//! pill; the rim and the soft inner and outer glows are GPUI's shadows. A lift or a squeeze moves
-//! and scales the glass. The label is laid out as text and GPUI cannot scale it, so it lifts with
-//! a hover but holds still through a squeeze.
-//!
-//! Motion costs nothing when nothing happens. The inside is painted again only when something it
-//! shows has changed, and frames run only while a hover, ring, press or slide lasts. The light
-//! drifts only while the pointer is on the glass, a few frames a second, in the active window, and
-//! not under reduced motion. On the mock it drifts always; here that redrew the window a dozen
-//! times a second for as long as a button was on screen, which measured at 40% of a core in a
-//! debug build. Reduced motion also stops the rings and the squeeze, as on the mock.
-
 mod fill;
 
 use std::cell::{Cell, RefCell};
@@ -35,31 +17,20 @@ fn white(a: f32) -> Hsla {
     hsla(0., 0., 1., a)
 }
 
-/// How long a hover takes to brighten the glass, and a press to squeeze and settle.
 const HOVER: f32 = 0.5;
 const PRESS: f32 = 0.6;
-/// The pointer leaves at most one ring per this many seconds as it moves, as on the mock.
 const RING_EVERY: f32 = 0.18;
-/// One turn of the light inside, as `pab-flow` on the mock.
 const FLOW: f32 = 11.;
-/// The light inside moves slowly, so a few frames a second keep it smooth.
 const FLOW_FPS: f32 = 12.;
-/// The primary button's padding, which is also where its label sits.
 const PAD: (f32, f32) = (15., 6.);
 
-/// The glass's box shadows, as the mock's, with blurs as CSS gives them.
 #[derive(Clone, Copy)]
 struct Shadows {
-    /// `inset 0 0 0 1px`: the rim.
     rim: f32,
-    /// `inset 0 Ypx 0`: the bright line along the top.
     top: f32,
     top_y: f32,
-    /// `inset 0 -12px B`: light pooled at the bottom, as alpha and blur.
     pool: Option<(f32, f32)>,
-    /// `inset 0 0 B`: the soft glow all round inside.
     inner: (f32, f32),
-    /// `0 0 B`: the glow around the outside.
     outer: Option<(f32, f32)>,
 }
 
@@ -78,18 +49,13 @@ impl Shadows {
     }
 }
 
-/// What a piece of glass does besides catch the light.
 #[derive(Clone, Copy)]
 struct Kind {
-    /// Its shadows at rest and hovered.
     shadows: [Shadows; 2],
-    /// Hovered, it lifts a pixel and grows a little, as `.pab:hover`.
     lifts: bool,
-    /// Hovered, it glows under the pointer, as `.pab:hover::after`.
     glows: bool,
 }
 
-/// `.pab` and `.pab:hover`.
 const PRIMARY: Kind = Kind {
     shadows: [
         Shadows {
@@ -113,7 +79,6 @@ const PRIMARY: Kind = Kind {
     glows: true,
 };
 
-/// `.prompt b.pab`: inside a card that glows itself, the rim only, hovered or not.
 const RIM_ONLY: Shadows = Shadows {
     rim: 0.6,
     top: 0.95,
@@ -123,8 +88,6 @@ const RIM_ONLY: Shadows = Shadows {
     outer: None,
 };
 
-/// `.seg > .seg__glass`. The options lie over it, so it is never hovered itself: no lift and no
-/// glow, but rings, a squeeze and drifting light, as the mock sends them to it.
 const TOGGLE: Kind = {
     let rest = Shadows {
         rim: 0.6,
@@ -141,7 +104,6 @@ const TOGGLE: Kind = {
     }
 };
 
-/// A CSS `cubic-bezier` easing at `t`.
 pub fn bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
     let t = t.clamp(0., 1.);
     let curve = |a: f32, b: f32, s: f32| {
@@ -160,17 +122,14 @@ pub fn bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
     curve(y1, y2, (lo + hi) / 2.)
 }
 
-/// CSS's `ease`, which the mock's shadow and glow transitions use.
 fn ease(t: f32) -> f32 {
     bezier(0.25, 0.1, 0.25, 1., t)
 }
 
-/// The springy curve of the mock's hover lift.
 fn spring(t: f32) -> f32 {
     bezier(0.2, 1.5, 0.4, 1., t)
 }
 
-/// The mock's `pab-press`: wide and short, then narrow and tall, then settled.
 fn squash(t: f32) -> (f32, f32) {
     const KEYS: [(f32, f32, f32); 5] = [
         (0., 1., 1.),
@@ -183,7 +142,6 @@ fn squash(t: f32) -> (f32, f32) {
     for w in KEYS.windows(2) {
         let (a, b) = (w[0], w[1]);
         if t <= b.0 {
-            // As in CSS, the easing applies between each pair of keyframes.
             let k = bezier(0.2, 1.4, 0.4, 1., (t - a.0) / (b.0 - a.0));
             return (a.1 + (b.1 - a.1) * k, a.2 + (b.2 - a.2) * k);
         }
@@ -195,37 +153,27 @@ fn shadow(color: Hsla, x: f32, y: f32, css_blur: f32, inset: bool) -> BoxShadow 
     BoxShadow {
         color,
         offset: point(px(x), px(y)),
-        // GPUI's blur radius is the Gaussian's spread, which is half of CSS's.
         blur_radius: px(css_blur / 2.),
         spread_radius: px(0.),
         inset,
     }
 }
 
-/// What a piece of glass needs next.
 enum Motion {
-    /// Something moves: every frame.
     Frames,
-    /// Only the light inside drifts: a few frames a second.
     Drift,
     Still,
 }
 
-/// One piece of glass: what the pointer has done to it, and the inside last painted.
 #[derive(Default)]
 struct Glass {
     hovered: bool,
-    /// When the hover last changed, and how far through its transition it was then, 0 to 1.
     hover_changed: Option<(Instant, f32)>,
-    /// The glass as last laid out, before any lift or squeeze. Pointer positions are kept
-    /// relative to it, as the mock's are to the button's box.
     bounds: Bounds<Pixels>,
     pointer: Point<Pixels>,
-    /// Each ring's start, centre and whether a press sent it.
     rings: Vec<(Instant, Point<Pixels>, bool)>,
     last_ring: Option<Instant>,
     press: Option<Instant>,
-    /// How far the light inside has turned while hovered before, and since when it is turning.
     turned: f32,
     turning_since: Option<Instant>,
     drawn: Option<(Fill, Arc<RenderImage>)>,
@@ -233,7 +181,6 @@ struct Glass {
 }
 
 impl Glass {
-    /// How far through the hover transition, 0 at rest to 1 hovered.
     fn progress(&self, now: Instant) -> f32 {
         let Some((at, from)) = self.hover_changed else {
             return if self.hovered { 1. } else { 0. };
@@ -246,7 +193,6 @@ impl Glass {
         }
     }
 
-    /// The hover transition through `curve`, run backwards when leaving, as CSS reverses it.
     fn hover_by(&self, now: Instant, curve: fn(f32) -> f32) -> f32 {
         let p = self.progress(now);
         if self.hovered {
@@ -274,8 +220,6 @@ impl Glass {
         }
     }
 
-    /// The pointer moved to `at`, in window coordinates: the glow follows and, now and then, a
-    /// ring spreads from there.
     fn moved(&mut self, at: Point<Pixels>, still: bool, now: Instant) {
         self.pointer = at - self.bounds.origin;
         let due = self
@@ -287,7 +231,6 @@ impl Glass {
         }
     }
 
-    /// A press at `at`: a big ring from there, and the squeeze.
     fn pressed(&mut self, at: Point<Pixels>, still: bool, now: Instant) {
         self.pointer = at - self.bounds.origin;
         if !still {
@@ -296,7 +239,6 @@ impl Glass {
         }
     }
 
-    /// Paints the glass laid out at `bounds`, and says what it needs next.
     fn paint(
         &mut self,
         window: &mut Window,
@@ -378,8 +320,6 @@ impl Glass {
         }
     }
 
-    /// The inside as an image, painted again only when what it shows has changed. The image it
-    /// replaces leaves the window's atlas.
     fn image(&mut self, window: &mut Window, fill: Fill) -> Arc<RenderImage> {
         if let Some((drawn, image)) = &self.drawn
             && *drawn == fill
@@ -399,7 +339,6 @@ impl Glass {
     }
 }
 
-/// Asks for what `motion` needs: the next frame, or a redraw of the current view a little later.
 fn schedule(window: &mut Window, cx: &mut App, motion: Motion, pending: &Rc<Cell<bool>>) {
     match motion {
         Motion::Frames => window.request_animation_frame(),
@@ -422,7 +361,6 @@ fn schedule(window: &mut Window, cx: &mut App, motion: Motion, pending: &Rc<Cell
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
-/// The primary action button: a pill of liquid glass, the action's label or icon on it.
 #[derive(IntoElement)]
 pub struct Primary {
     id: ElementId,
@@ -433,7 +371,6 @@ pub struct Primary {
     on_click: Option<OnClick>,
 }
 
-/// A primary button. Every primary action in the app is one of these.
 pub fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Primary {
     Primary {
         id: id.into(),
@@ -445,7 +382,6 @@ pub fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Prim
     }
 }
 
-/// A round primary glass button holding a single icon, such as the composer's send arrow.
 pub fn primary_icon(id: impl Into<ElementId>, icon: impl IntoElement) -> Primary {
     Primary {
         id: id.into(),
@@ -458,7 +394,6 @@ pub fn primary_icon(id: impl Into<ElementId>, icon: impl IntoElement) -> Primary
 }
 
 impl Primary {
-    /// Inside a card that glows itself, such as the message box: the glass rim only.
     pub fn rim_only(mut self) -> Self {
         self.outer_glow = false;
         self
@@ -506,7 +441,6 @@ impl RenderOnce for Primary {
         let on_click = self.on_click;
         let selector = self.selector;
         let is_icon = self.icon.is_some();
-        // The label carries a second selector, so a test can tell this widget drew the action.
         let content = div()
             .relative()
             .top(px(-lift))
@@ -529,7 +463,6 @@ impl RenderOnce for Primary {
             .rounded_full()
             .cursor_pointer()
             .text_size(px(theme::SMALL))
-            // The browser's normal line for 12px text, so the pill is the mock's 26px tall.
             .line_height(px(14.))
             .font_weight(gpui::FontWeight::MEDIUM)
             .text_color(theme::text())
@@ -567,8 +500,6 @@ struct Glide {
     glass: Glass,
 }
 
-/// The mock's `.seg__glass`: the edge moving toward the new choice leads and the one behind it
-/// follows, both overshooting a little, so the glass stretches and settles like a drop.
 fn glide(from: Bounds<Pixels>, to: Bounds<Pixels>, t: f32) -> Bounds<Pixels> {
     let (lead, trail) = (0.32, 0.56);
     let ease = |d: f32| bezier(0.3, 1.25, 0.45, 1., t / d);
@@ -583,8 +514,6 @@ fn glide(from: Bounds<Pixels>, to: Bounds<Pixels>, t: f32) -> Bounds<Pixels> {
     Bounds::from_corners(point(left, top), point(rgt, bottom))
 }
 
-/// A choice of one among a few, in a pill. The chosen option sits on a piece of glass, which
-/// slides to the next choice when it changes. Options are made with [`crate::widgets::segment`].
 #[derive(IntoElement)]
 pub struct Segments {
     id: ElementId,
@@ -631,7 +560,6 @@ impl RenderOnce for Segments {
                         g.from = Some(shown);
                         g.since = Some(now);
                     } else if g.to != Some(target) && !moved {
-                        // Laid out again, as when the window is resized: no slide.
                         g.from = Some(target);
                         g.since = None;
                     }
@@ -672,8 +600,6 @@ impl RenderOnce for Segments {
                 )
                 .child(item)
         });
-        // The pointer's rings and press go to the glass while the pointer is on it, as the mock
-        // sends a toggle's effects to the glass behind its chosen option.
         let (move_state, leave_state, press_state) = (state.clone(), state.clone(), state);
         div()
             .id(self.id)

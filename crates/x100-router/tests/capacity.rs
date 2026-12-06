@@ -1,7 +1,3 @@
-//! Capacity: a usage window that holds new work back while what is in flight and the agents that
-//! coordinate go on, the machine's floors of free memory and disk, the order of the queue, and
-//! what is recorded of a harness's reports.
-
 mod common;
 
 use std::time::Duration;
@@ -41,8 +37,6 @@ fn window(name: &str, used: u8, resets_in: Option<Duration>) -> UsageWindow {
     }
 }
 
-/// The cheap harness on the builder's login, the dear one on a key, and the login's windows as
-/// reported at the start.
 fn daemon_reporting(windows: Vec<UsageWindow>) -> DaemonState {
     let base = daemon_on_login(8, &[], true, Some((LOGIN, 8)));
     let mut d = base;
@@ -62,8 +56,6 @@ fn daemon_reporting(windows: Vec<UsageWindow>) -> DaemonState {
     d
 }
 
-/// The CEO, a lead and a worker under it, each with a task, and only the cheap harness allowed
-/// unless `dear` is.
 struct Team {
     p: Project,
     worker_task: TaskId,
@@ -127,7 +119,6 @@ fn decide(
     let occupancy = occupied(0, None);
     let mut w = world(daemon, t.p.state(), &installed, &occupancy, now);
     w.room = room;
-    // The dear harness is installed but, in most of these, not allowed, which every refusal says.
     choose(&w, need).map_err(|why| {
         why.into_iter()
             .filter(|i| *i != Incompatible::NothingAllowed)
@@ -166,14 +157,10 @@ fn a_window_past_where_new_work_stops_queues_a_new_worker_until_it_resets() {
             expected: Some(START + 2 * HOUR)
         }
     );
-    // Once the reset time has passed, the window holds nothing back, job or no job.
     let after = started(decide(&d, &t, &need(WORKER), None, START + 2 * HOUR));
     assert_eq!(after.harness, CHEAP);
 }
 
-/// The objective's round ends while a worker is queued for a window. Rules are checked in order,
-/// so the window is what it waits for while the window is spent, and the round's end once the
-/// window has reset.
 #[test]
 fn a_worker_queued_for_a_window_when_the_round_ends_waits_for_the_window_then_for_the_round() {
     let d = daemon_reporting(vec![window("5-hour", 96, Some(2 * HOUR))]);
@@ -240,14 +227,12 @@ fn a_worker_queued_for_a_window_when_the_round_ends_waits_for_the_window_then_fo
 fn the_reserve_above_it_is_for_the_chief_the_leads_and_work_in_flight() {
     let t = team(false);
     let at = |used| daemon_reporting(vec![window("5-hour", used, Some(HOUR))]);
-    // At 96 the lead and the chief still start; at 97 they wait.
     started(decide(&at(96), &t, &need(t.p.lead), None, START));
     started(decide(&at(96), &t, &need(t.p.ceo), None, START));
     assert!(matches!(
         decide(&at(97), &t, &need(t.p.lead), None, START).unwrap_err()[..],
         [Incompatible::Allowance { stops_at, .. }] if stops_at.value() == 97
     ));
-    // A worker whose task is begun goes on until the window is spent.
     let mut t = t;
     t.p.b.push(
         Actor::Agent(WORKER),
@@ -264,7 +249,6 @@ fn the_reserve_above_it_is_for_the_chief_the_leads_and_work_in_flight() {
         decide(&at(100), &t, &need(WORKER), None, START).unwrap_err()[..],
         [Incompatible::Allowance { stops_at, .. }] if stops_at == Percent::ALL
     ));
-    // So does one whose last driver ended mid-task, as the turn loop says.
     let fresh = team(false);
     let resuming = Need {
         in_flight: true,
@@ -307,12 +291,9 @@ fn the_machine_floors_refuse_a_new_driver_until_there_is_room() {
         }]
     );
     started(decide(&d, &t, &need(WORKER), Some(room(16, 500)), START));
-    // A machine that could not be measured is refused nothing.
     started(decide(&d, &t, &need(WORKER), None, START));
 }
 
-/// R12: with a build room set, each live driver of the project may be building, so a new one
-/// needs the floor and that room again for itself and for each of them.
 #[test]
 fn a_project_with_a_build_room_keeps_that_much_disk_for_each_live_driver_and_the_new_one() {
     let d = daemon_reporting(vec![]);
@@ -323,7 +304,6 @@ fn a_project_with_a_build_room_keeps_that_much_disk_for_each_live_driver_and_the
         disk_free: ByteCount::gib(gib),
         disk_total: ByteCount::gib(1000),
     };
-    // Without one, the floor alone: 60 GB is enough.
     started(decide(&d, &t, &need(WORKER), Some(disk(60)), START));
     t.p.b.push(
         Actor::Builder,
@@ -346,7 +326,6 @@ fn a_project_with_a_build_room_keeps_that_much_disk_for_each_live_driver_and_the
             x100_core::driver::StartReason::Wake,
         );
     }
-    // Two live drivers and this one: 50 + 3 x 40 = 170 GB.
     assert_eq!(
         decide(&d, &t, &need(WORKER), Some(disk(169)), START).unwrap_err(),
         vec![Incompatible::BuildRoom {
@@ -433,7 +412,6 @@ fn a_report_is_recorded_when_it_says_something_new_and_a_full_window_gets_its_re
     );
     apply(&mut d, START, first);
     assert_eq!(d.windows(&account()).len(), 2);
-    // Only the window that holds work back gets a reset job.
     assert_eq!(scheduled_resets(&d), vec![START + HOUR]);
     let same = || vec![window("5-hour", 92, Some(HOUR))];
     assert!(
@@ -455,7 +433,6 @@ fn a_report_is_recorded_when_it_says_something_new_and_a_full_window_gets_its_re
         1,
         "heard again after a while, with no second job"
     );
-    // The reset moved: the old job is called off and a new one scheduled.
     let moved = heard(
         &d,
         &account(),
@@ -483,10 +460,8 @@ fn a_limit_spends_the_window_until_the_time_it_names_or_a_fallback() {
         START,
     );
     assert_eq!(named, (window("7-day", 100, Some(80 * HOUR)), None));
-    // Words that name no window: the fullest one that resets later is taken to be it.
     let unnamed = spent(&d, &account(), None, None, START);
     assert_eq!(unnamed, (window("5-hour", 100, Some(2 * HOUR)), None));
-    // Nothing known at all: held for the account's first backoff.
     let bare = daemon_reporting(vec![]);
     let (fallback, backoff) = spent(&bare, &account(), None, None, START);
     assert_eq!(fallback.name, "limit");
@@ -494,10 +469,6 @@ fn a_limit_spends_the_window_until_the_time_it_names_or_a_fallback() {
     assert_eq!(backoff.map(|b| b.count), Some(1));
 }
 
-/// The owner, on a Gemini key's 429 (`RESOURCE_EXHAUSTED`, which names no reset): about two
-/// minutes after a first one, doubling on each repeat up to an hour, and back to two minutes once
-/// a turn completes on the account. Each hold is recorded with the limit, so the next one reads
-/// the count from the log.
 #[test]
 fn a_limit_with_no_reset_backs_off_from_two_minutes_doubling_to_the_fallback_until_a_turn_completes()
  {
@@ -546,7 +517,6 @@ fn a_limit_with_no_reset_backs_off_from_two_minutes_doubling_to_the_fallback_unt
             (8, 60)
         ]
     );
-    // A completed turn on the account starts it again from two minutes.
     let reset = x100_router::turn_completed(&d, &account()).expect("it had a backoff");
     apply(&mut d, now, vec![(Actor::Daemon, reset)]);
     assert_eq!(d.backoff(&account()), None);
@@ -593,7 +563,6 @@ fn a_full_window_with_no_reset_time_clears_the_fallback_after_it_was_heard() {
         "{why:?}"
     );
     started(decide(&d, &t, &need(WORKER), None, START + fallback));
-    // Its report schedules the job that clears it then, and the job records it.
     let mut fresh = daemon_reporting(vec![]);
     let events = heard(
         &fresh,
@@ -621,9 +590,6 @@ fn a_full_window_with_no_reset_time_clears_the_fallback_after_it_was_heard() {
     assert_eq!(fresh.windows(&account())[0].window.used, Percent::ZERO);
 }
 
-/// R2's reflection is the chief's work like any other in R9's queue: a chief that holds only a
-/// reflection ranks as the chief at normal priority, starts below the chief's share of a window
-/// and waits above it, and starts no turn while an ended round waits for its score.
 #[test]
 fn a_reflection_held_alone_queues_as_the_chiefs_work_and_waits_out_a_rounds_end() {
     let mut p = Project::new(
@@ -725,7 +691,6 @@ fn the_builder_releases_a_wrong_hold_and_the_next_report_restores_the_real_readi
         n += 1;
         JobId::from_u128(900 + n)
     };
-    // A turn's prompt mentioned a limit, and the words were taken for the login's notice.
     let said = "Waiting for driver: Login 7-day usage limit 100%, resets Dec 1, 1am";
     let (spent_window, backoff) = spent(&d, &account(), None, None, START);
     let held = heard(
@@ -754,13 +719,11 @@ fn the_builder_releases_a_wrong_hold_and_the_next_report_restores_the_real_readi
         ),
         (Percent::ZERO, None, None)
     );
-    // Released once, it holds nothing to release again, and an unknown window is refused.
     assert_eq!(release(&d, &account(), "7-day", START), Err(NotHeld::Free));
     assert_eq!(
         release(&d, &account(), "5-hour", START),
         Err(NotHeld::Unknown)
     );
-    // The harness's next report is news, and gives the real reading back.
     let later = START + Duration::from_secs(60);
     let real = heard(
         &d,

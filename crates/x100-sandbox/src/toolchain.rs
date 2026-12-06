@@ -1,33 +1,10 @@
-//! What every sandbox is given for a project's own work besides the drivers' programs: a current
-//! Node, and the Playwright package x100 keeps with the Chromium build that package drives.
-//!
-//! Before this, every agent that tested a page installed its own browser, through the proxy, in a
-//! home that went with its driver: minutes each, and a sandbox's default Node was whichever came
-//! first on the daemon's `PATH` (an `nvm` default of v14 on the builder's machine), too old for a
-//! current Playwright, so one run installed Playwright 1.20.2 and a Chromium of its own (2026-12-02).
-//!
-//! The Node is found on the machine: the newest of the long-term-support line among those on the
-//! daemon's `PATH` and `nvm`'s installs ([`find_node`]). The Playwright is x100's own, of the
-//! version [`PLAYWRIGHT`] names, installed by the daemon with that Node's npm into the builder's
-//! cache folder ([`toolchain_dir`]) laid out as an npm global prefix, its browsers in the
-//! builder's own Playwright cache, where the builder's own Playwright keeps them
-//! ([`prepare_playwright`]). A
-//! package and a browser build come together or not at all: a Chromium alone left agents
-//! installing a package of another version, which then looked for a browser that was not there.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The Playwright x100 installs, `playwright` and `@playwright/test` both. Pinned in x100's
-/// source, so what the daemon fetches on the builder's machine is never chosen by an agent, and
-/// every sandbox has the same one. Raising it makes each daemon install the new one, and its
-/// browsers, once.
 pub const PLAYWRIGHT: &str = "1.64.1";
 
-/// The oldest Node major the pinned Playwright runs on.
 const NODE_MIN_MAJOR: u32 = 18;
 
-/// A Node install: `root/bin/node`, with `npm` beside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Node {
     pub root: PathBuf,
@@ -35,7 +12,6 @@ pub struct Node {
 }
 
 impl Node {
-    /// The Node installed at `root`, asked its version.
     pub fn at(root: &Path) -> Option<Node> {
         let bin = root.join("bin/node");
         if !executable(&bin) {
@@ -53,9 +29,6 @@ impl Node {
         self.root.join("bin")
     }
 
-    /// What a sandbox shows read-only of it: its install. Nothing for the system's own Node in
-    /// `/usr`, which a bubblewrap sandbox shows already and which over a container's own `/usr`
-    /// would hide the image's system.
     pub fn paths(&self) -> Vec<PathBuf> {
         if self.root == Path::new("/usr") {
             return Vec::new();
@@ -69,8 +42,6 @@ impl Node {
     }
 }
 
-/// x100's Playwright, ready: its package under `prefix`, an npm global prefix (`bin/playwright`,
-/// `lib/node_modules/playwright` and `@playwright/test`), and its browsers in `browsers`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Playwright {
     pub prefix: PathBuf,
@@ -78,13 +49,11 @@ pub struct Playwright {
 }
 
 impl Playwright {
-    /// What a sandbox shows read-only of it: the prefix and the browsers' folder.
     pub fn paths(&self) -> Vec<PathBuf> {
         vec![self.prefix.clone(), self.browsers.clone()]
     }
 }
 
-/// What a sandbox is given of the toolchain. Each part only when it is there.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Toolchain {
     pub node: Option<Node>,
@@ -92,8 +61,6 @@ pub struct Toolchain {
 }
 
 impl Toolchain {
-    /// What a sandbox shows read-only for it: the Node's install, the Playwright prefix and the
-    /// browsers' folder.
     pub fn paths(&self) -> Vec<PathBuf> {
         let mut out = Vec::new();
         out.extend(self.node.iter().flat_map(Node::paths));
@@ -101,8 +68,6 @@ impl Toolchain {
         out
     }
 
-    /// The folders that go first on a command's `PATH`, in order: the Node's, so `node` and `npm`
-    /// are this one, then the Playwright's `bin`.
     pub fn path_front(&self) -> Vec<PathBuf> {
         let mut out = Vec::new();
         if let Some(node) = &self.node {
@@ -114,10 +79,6 @@ impl Toolchain {
         out
     }
 
-    /// The variables that make the Playwright the one a command finds: `require('playwright')`
-    /// from any folder (`NODE_PATH`), `npx playwright` (npm's global prefix, which npx looks in
-    /// before it fetches), and the browsers where it looks for them. An older package's install
-    /// script is told not to download browsers, which it could not write anyway.
     pub fn env(&self) -> Vec<(String, String)> {
         let Some(p) = &self.playwright else {
             return Vec::new();
@@ -131,8 +92,6 @@ impl Toolchain {
         ]
     }
 
-    /// The line an agent's start pack carries, so it does not probe for a Node or fetch a
-    /// browser. `None` with nothing to say.
     pub fn note(&self) -> Option<String> {
         let node = self.node.as_ref().map(|n| {
             format!(
@@ -169,16 +128,10 @@ fn executable(p: &Path) -> bool {
         .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-/// The Node sandboxes are given: of every `node` on `path` and every install under `nvm`'s
-/// folder (`$NVM_DIR`, else `~/.nvm`), the newest of an even major, the long-term-support line
-/// that tools test against, else the newest; none older than Playwright runs on. `nvm`'s are
-/// read by their folders' names, which `nvm` gives them, so finding them starts no program.
-/// `nvm` is `nvm`'s folder ([`nvm_dir`]).
 pub fn find_node(path: Option<&std::ffi::OsStr>, nvm: Option<&Path>) -> Option<Node> {
     let mut found: Vec<Node> = Vec::new();
     for dir in path.into_iter().flat_map(std::env::split_paths) {
         let bin = dir.join("node");
-        // The install that holds it, through a link such as /usr/local/bin/node into a cellar.
         let Some(root) = bin
             .canonicalize()
             .ok()
@@ -212,15 +165,12 @@ pub fn find_node(path: Option<&std::ffi::OsStr>, nvm: Option<&Path>) -> Option<N
         .max_by_key(|n| (n.version.0 % 2 == 0, n.version))
 }
 
-/// `nvm`'s folder: `$NVM_DIR`, else `~/.nvm`.
 pub fn nvm_dir(home: Option<&Path>) -> Option<PathBuf> {
     std::env::var_os("NVM_DIR")
         .map(PathBuf::from)
         .or_else(|| home.map(|h| h.join(".nvm")))
 }
 
-/// The builder's cache folder: `~/Library/Caches` on macOS, else `$XDG_CACHE_HOME` when it is an
-/// absolute path, else `~/.cache`.
 fn cache_dir(home: &Path) -> PathBuf {
     if cfg!(target_os = "macos") {
         return home.join("Library/Caches");
@@ -231,8 +181,6 @@ fn cache_dir(home: &Path) -> PathBuf {
         .unwrap_or_else(|| home.join(".cache"))
 }
 
-/// Where the builder's Playwright keeps its browsers: `PLAYWRIGHT_BROWSERS_PATH` when it names a
-/// folder, else Playwright's own default for this system, `ms-playwright` in the cache folder.
 pub fn browsers_dir(home: Option<&Path>) -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("PLAYWRIGHT_BROWSERS_PATH")
         && !p.is_empty()
@@ -243,15 +191,10 @@ pub fn browsers_dir(home: Option<&Path>) -> Option<PathBuf> {
     Some(cache_dir(home?).join("ms-playwright"))
 }
 
-/// Where x100 keeps the Playwright it installs: `x100/toolchain` in the builder's cache folder,
-/// beside the browsers, so every daemon on the machine, a benchmark run's among them, installs it
-/// once, and nothing of a daemon's data directory is shown to its sandboxes for it.
 pub fn toolchain_dir(home: Option<&Path>) -> Option<PathBuf> {
     Some(cache_dir(home?).join("x100/toolchain"))
 }
 
-/// x100's Playwright at `prefix`, if it is there, of the pinned version, and every browser build
-/// its Chromium needs is fully installed in `browsers`.
 pub fn playwright_at(prefix: &Path, browsers: &Path) -> Option<Playwright> {
     let modules = prefix.join("lib/node_modules");
     for package in ["playwright", "@playwright/test"] {
@@ -299,19 +242,10 @@ fn package_version(dir: &Path) -> Option<String> {
     v["version"].as_str().map(str::to_owned)
 }
 
-/// The folder x100's Playwright of the pinned version goes in, under `dir`.
 pub fn playwright_prefix(dir: &Path) -> PathBuf {
     dir.join(format!("playwright-{PLAYWRIGHT}"))
 }
 
-/// Makes x100's Playwright ready in `dir` ([`playwright_prefix`]) with `node`'s npm, its
-/// browsers in `browsers`, and returns it. What is there already is kept: a ready one is
-/// returned at once, and a package already installed only has its browsers installed, which
-/// Playwright skips where they are complete. The package goes into a folder of this process's
-/// beside it first and is renamed into place, so a daemon stopped halfway leaves nothing taken
-/// for ready, and two daemons installing at once each finish with the one that landed first.
-/// Prefixes of other versions are left: another x100 build on the machine may use one. Fetches from npm's registry and
-/// Playwright's download site, as the builder: run on a thread of its own.
 pub fn prepare_playwright(dir: &Path, node: &Node, browsers: &Path) -> Result<Playwright, String> {
     let prefix = playwright_prefix(dir);
     if let Some(ready) = playwright_at(&prefix, browsers) {
@@ -371,7 +305,6 @@ pub fn prepare_playwright(dir: &Path, node: &Node, browsers: &Path) -> Result<Pl
                 .arg(format!("@playwright/test@{PLAYWRIGHT}")),
         )?;
         if installed() {
-            // Another daemon's landed meanwhile.
             let _ = std::fs::remove_dir_all(&part);
         } else {
             let _ = std::fs::remove_dir_all(&prefix);
@@ -417,7 +350,6 @@ mod tests {
         for v in ["v14.18.3", "v22.14.0", "v24.22.0", "v25.1.0", "v16.20.2"] {
             fake_node(&versions.join(v));
         }
-        // Not a version: passed over.
         fake_node(&versions.join("system"));
         let nvm = home.path().join(".nvm");
         let node = find_node(None, Some(&nvm)).expect("a node");

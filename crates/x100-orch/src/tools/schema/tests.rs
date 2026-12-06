@@ -1,8 +1,3 @@
-//! Every tool's schema accepts the arguments serde writes for its call and refuses wrong ones, for
-//! a sample of every variant of every argument type. The samples come from a match on [`Tool`],
-//! and [`Tool::of`] matches on [`ToolCall`], so a new tool cannot be added without a schema, a
-//! description and a sample here.
-
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -53,8 +48,6 @@ fn skill() -> SkillName {
     SkillName("deploy".into())
 }
 
-/// Calls of `tool` that between them use every variant of every argument type it takes, and
-/// both a set and a missing value of every optional argument.
 fn samples(tool: Tool) -> Vec<ToolCall> {
     let task = TaskId::from_u128(7);
     match tool {
@@ -836,7 +829,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
     }
 }
 
-/// The arguments a client sends for `call`: its variant's serde form, without the name.
 fn arguments(call: &ToolCall) -> Value {
     match serde_json::to_value(call).unwrap() {
         Value::Object(m) => m.into_iter().next().unwrap().1,
@@ -885,7 +877,6 @@ fn every_tool_refuses_arguments_of_the_wrong_shape_as_serde_does() {
     for tool in Tool::ALL {
         let valid = validator(tool);
         let mut wrong = vec![json!([]), json!("text")];
-        // An empty object is wrong only for a tool that requires something.
         if schema(tool)["required"]
             .as_array()
             .is_some_and(|r| !r.is_empty())
@@ -894,10 +885,9 @@ fn every_tool_refuses_arguments_of_the_wrong_shape_as_serde_does() {
         }
         for call in samples(tool) {
             let args = arguments(&call);
-            // Each argument in turn replaced by a value of a type none of them takes.
             for key in args.as_object().unwrap().keys() {
                 if tool == Tool::EnvHttp && key == "body" {
-                    continue; // Every JSON type is a valid body.
+                    continue;
                 }
                 let mut bad = args.clone();
                 bad[key] = if args[key].is_boolean() {
@@ -924,9 +914,6 @@ fn every_tool_refuses_arguments_of_the_wrong_shape_as_serde_does() {
 
 #[test]
 fn every_tool_accepts_a_client_injected_top_level_wrapper_property() {
-    // MCP clients such as Antigravity inject a required top-level `toolSummary` into each tool's
-    // `properties` and `required`. Every tool's schema must still validate its calls when that
-    // property is added, without a `oneOf` branch's `additionalProperties: false` rejecting it.
     for tool in Tool::ALL {
         let mut wrapped = schema(tool);
         let obj = wrapped.as_object_mut().expect("object schema");
@@ -972,8 +959,6 @@ fn an_id_of_the_wrong_kind_is_refused() {
     assert!(Tool::CancelJob.parse(task).is_err());
 }
 
-/// A model may cite events as the reflection's ask writes them, as text. The call reads them as
-/// numbers, and a cite that is no number is refused, saying so.
 #[test]
 fn a_proposal_reads_event_numbers_written_as_text() {
     let team = |signals: Value| {
@@ -991,7 +976,6 @@ fn a_proposal_reads_event_numbers_written_as_text() {
         panic!("{call:?}")
     };
     assert_eq!(p.signals(), [Seq(12), Seq(13), Seq(14), Seq(15)]);
-    // Each cited once, in the order first cited, however often the model repeats one.
     let cited = |signals: Value| {
         let call = Tool::ProposeChange.parse(team(signals)).unwrap();
         let ToolCall::ProposeChange(p) = call else {
@@ -1011,12 +995,10 @@ fn a_proposal_reads_event_numbers_written_as_text() {
             "{refused}"
         );
     }
-    // What is stored reads numbers only, as before.
     let stored = json!({ "propose_change": team(json!(["13"])) });
     assert!(serde_json::from_value::<ToolCall>(stored).is_err());
 }
 
-/// Every string in a schema that a model reads: descriptions, and nothing else that holds prose.
 fn descriptions(schema: &Value, out: &mut Vec<String>) {
     match schema {
         Value::Object(map) => {
@@ -1032,8 +1014,6 @@ fn descriptions(schema: &Value, out: &mut Vec<String>) {
     }
 }
 
-/// A string continued across source lines with a missing `\` keeps the next line's indent, and a
-/// stray line break reads as broken text: both reach the model as they are.
 #[test]
 fn no_text_a_model_reads_about_its_tools_has_a_run_of_spaces_or_a_line_break() {
     let mut texts: Vec<(String, String)> = vec![
@@ -1060,8 +1040,6 @@ fn no_text_a_model_reads_about_its_tools_has_a_run_of_spaces_or_a_line_break() {
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
-/// A size outside 1 to 5 is refused whichever tool carries it, in words that quote the scale; the
-/// schema says the same range to the model before it calls.
 #[test]
 fn a_size_outside_one_to_five_is_refused_with_the_scale_and_the_schema_gives_the_range() {
     let task = x100_core::id::TaskId::from_u128(7).to_string();
@@ -1101,7 +1079,6 @@ fn a_size_outside_one_to_five_is_refused_with_the_scale_and_the_schema_gives_the
     for tool in [Tool::SetTaskSize, Tool::RaiseTask, Tool::Delegate] {
         let schema = schema(tool);
         let property = &schema["properties"]["size"];
-        // An optional argument is the schema or null.
         let size = property.get("anyOf").map_or(property, |any| &any[0]);
         assert_eq!(size["type"], "integer", "{}", tool.name());
         assert_eq!(size["minimum"], 1, "{}", tool.name());
@@ -1117,7 +1094,6 @@ fn a_size_outside_one_to_five_is_refused_with_the_scale_and_the_schema_gives_the
         schema(Tool::SetTaskSize)["required"],
         json!(["task", "size", "why"])
     );
-    // Optional where it is set with the task, and left out, the task has none.
     for tool in [Tool::RaiseTask, Tool::Delegate] {
         let required = schema(tool)["required"].clone();
         assert!(!required.to_string().contains("size"), "{}", tool.name());

@@ -1,5 +1,3 @@
-//! The runner on the system clock. The happy path waits about 0.2 s; the timeouts only bound a hang.
-
 mod common;
 
 use std::sync::Arc;
@@ -12,9 +10,6 @@ use x100_core::party::Actor;
 use x100_core::time::{Clock, Timestamp};
 use x100_jobs::SystemClock;
 
-/// Real time that cannot step. This machine's wall clock (WSL2) was measured stepping by 16 s
-/// within half a minute, which would make a test of 100 ms waits fail at random. `SystemClock`
-/// is checked against the wall clock in its own unit test.
 struct Steady {
     wall: Timestamp,
     since: Instant,
@@ -40,7 +35,6 @@ async fn a_job_a_short_time_ahead_fires_and_an_earlier_one_wakes_the_runner() {
     let (tx, mut fired) = unbounded_channel();
     let runner = tokio::spawn(sched.clone().run(tx));
 
-    // A job 100 ms ahead fires, and not much before then.
     sched
         .schedule_after(
             Actor::Builder,
@@ -56,7 +50,6 @@ async fn a_job_a_short_time_ahead_fires_and_an_earlier_one_wakes_the_runner() {
     assert_eq!(note(&first.job.does), "soon");
     assert!(started.elapsed() >= Duration::from_millis(100));
 
-    // The runner is now asleep until a job a minute away. One scheduled sooner wakes it.
     sched
         .schedule_after(
             Actor::Builder,
@@ -80,7 +73,6 @@ async fn a_job_a_short_time_ahead_fires_and_an_earlier_one_wakes_the_runner() {
         .unwrap();
     assert_eq!(note(&second.job.does), "earlier");
 
-    // Closing the channel ends the runner at its next firing.
     drop(fired);
     sched
         .schedule_after(Actor::Builder, Duration::ZERO, wake("nudge"), no_minimum())
@@ -107,8 +99,6 @@ async fn a_job_appended_in_a_batch_fires_promptly_once_the_runner_is_woken() {
     let (tx, mut fired) = unbounded_channel();
     let runner = tokio::spawn(sched.clone().run(tx));
 
-    // Once a job has fired and nothing else is scheduled, the runner sleeps for its longest sleep.
-    // The pause lets it reach that sleep; a job appended before then it would see by itself.
     sched
         .schedule_after(Actor::Builder, Duration::ZERO, wake("now"), no_minimum())
         .unwrap();
@@ -116,8 +106,6 @@ async fn a_job_appended_in_a_batch_fires_promptly_once_the_runner_is_woken() {
     assert_eq!(note(&now.expect("the job fires").unwrap().job.does), "now");
     tokio::time::sleep(Duration::from_millis(50)).await;
 
-    // Two jobs go into the log in one append, as the orchestrator writes them, so `schedule`
-    // never sees them.
     let job = |n: u128, delay: Duration, what: &str| Job {
         id: JobId::from_u128(n),
         when: x100_core::job::Schedule::Once {

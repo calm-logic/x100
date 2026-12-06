@@ -1,4 +1,3 @@
-//! The chief's team in hierarchy order, followed by idle agents.
 use x100_core::agent::AgentState;
 use x100_core::fold::ProjectState;
 use x100_core::id::AgentId;
@@ -24,8 +23,6 @@ pub fn hierarchy(project: &ProjectState, expanded: bool) -> (Vec<TeamRow>, bool)
         let mut children = project.children(id);
         children.sort_by_key(|id| project.agent(*id).map(|a| (a.joined, &a.role, a.id)));
         pending.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
-        // A lead the chief has named and not yet given work is not working; it is listed with the
-        // idle ones, last, since no driver has used it.
         let row = TeamRow {
             agent: id,
             depth,

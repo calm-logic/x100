@@ -1,7 +1,3 @@
-//! The colours a cell names, resolved: the 16 named ones from a palette that sits on the app's
-//! dark background, the 256-colour cube and grey ramp by their standard formula, and true colour
-//! as given. A colour the program set with OSC 4, 10 or 11 wins over the palette.
-
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
 use gpui::{Hsla, Rgba};
@@ -28,7 +24,6 @@ fn rgb(c: Rgb) -> Hsla {
     hex((u32::from(c.r) << 16) | (u32::from(c.g) << 8) | u32::from(c.b))
 }
 
-/// One of the 256 indexed colours.
 pub fn indexed(i: u8) -> u32 {
     match i {
         0..16 => ANSI[i as usize],
@@ -68,7 +63,6 @@ pub fn resolve(color: Color, colors: &Colors) -> Hsla {
     }
 }
 
-/// Faint text: the same hue, closer to the background.
 pub fn dim(mut c: Hsla) -> Hsla {
     c.l *= 0.66;
     c

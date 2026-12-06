@@ -1,7 +1,3 @@
-//! What needs the builder, across every project, in the main area of the window: each item with
-//! its project, since when, and what can be done about it from here. Opened from the sidebar's
-//! first row, which counts the items and marks the ones that came since it was last open.
-
 use std::collections::HashMap;
 
 use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*, px};
@@ -20,14 +16,12 @@ use crate::shell::Shell;
 use crate::tabs::Tab;
 use crate::{theme, widgets, words};
 
-/// One row as drawn, read from the session's list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NeedsRow {
     pub item: Item,
     pub label: &'static str,
     pub project: String,
     pub title: String,
-    /// Under the title: the end of a stuck check's output.
     pub detail: Option<String>,
     pub since: String,
 }
@@ -36,7 +30,6 @@ pub struct NeedsView {
     session: Entity<Session>,
     shell: gpui::WeakEntity<Shell>,
     outcomes: HashMap<(Option<ProjectId>, Key), Outcome>,
-    /// Stopping everything asks for a second click.
     confirm: bool,
     everything: Option<Outcome>,
     _subscription: Subscription,
@@ -63,7 +56,6 @@ impl NeedsView {
         }
     }
 
-    /// The rows the view draws, oldest first.
     pub fn rows(&self, cx: &gpui::App) -> Vec<NeedsRow> {
         let session = self.session.read(cx);
         session.client().with_state(|s| {
@@ -95,7 +87,6 @@ impl NeedsView {
         cx.notify();
         notice::run(cx, request, move |this, result, cx| {
             match result {
-                // The item leaves the list when the state says it is handled.
                 Ok(_) => this.outcomes.remove(&key),
                 Err(outcome) => this.outcomes.insert(key, outcome),
             };
@@ -200,7 +191,6 @@ impl NeedsView {
         }
     }
 
-    /// Opens the project, on a tab and an agent where one is named.
     fn go(
         &mut self,
         project: ProjectId,
@@ -397,13 +387,10 @@ impl Render for NeedsView {
     }
 }
 
-/// What a stop of `target` is called on a button: stopping it, or starting it again.
 pub fn stop_label(stopped: bool) -> &'static str {
     if stopped { "Start again" } else { "Stop" }
 }
 
-/// Stops `target`, or starts it again when a stop of its own holds it. The effect shows when
-/// the state changes.
 pub fn stop_or_start<V: 'static>(
     session: &Entity<Session>,
     project: ProjectId,

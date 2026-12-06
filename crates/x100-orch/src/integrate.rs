@@ -1,9 +1,3 @@
-//! A deploy, done by the daemon in the background once the gate let the call through or the
-//! builder approved it. It takes minutes, so it holds neither the driver's call nor the project's
-//! lock. What it makes true on the way (the repository, the link) is recorded at once; the action
-//! ends when it is done, and the agent is told through its inbox: as the decision's result for a
-//! held call, or as `Finished` for one that was let through.
-
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -27,26 +21,20 @@ use crate::settle::deliver;
 use crate::store::blocking;
 use crate::tools::{DeployJob, RemoteRepoJob, UpsertHomeboxJob};
 
-/// A pending `update_project_settings(remote_repo: true)` executed outside the project's writer
-/// lock so creating a private GitHub repository and pushing do not block other calls.
 pub(crate) struct PendingRemoteRepo {
     pub action: Action,
     pub job: RemoteRepoJob,
     pub tell: bool,
 }
 
-/// A pending `upsert_homebox` executed outside the project's writer lock.
 pub(crate) struct PendingUpsertHomebox {
     pub action: Action,
     pub job: UpsertHomeboxJob,
     pub tell: bool,
 }
 
-/// What the connected Homebox's projects were found to be, before a call that reads them.
 pub(crate) type Prefetched = Option<Result<Vec<crate::tools::HomeboxProject>, String>>;
 
-/// The connected Homebox's projects, for a call that reads them; `None` for any other call, or
-/// with no Homebox connected.
 pub(crate) async fn prefetch(
     integrations: Option<&Integrations>,
     call: &x100_core::tool::ToolCall,
@@ -66,7 +54,6 @@ pub(crate) async fn prefetch(
     })
 }
 
-/// What the driver reads at once.
 pub(crate) fn started(action: &Action) -> String {
     serde_json::json!({
         "under_way": action.id,
@@ -76,7 +63,6 @@ pub(crate) fn started(action: &Action) -> String {
     .to_string()
 }
 
-/// Starts the deploy. `held` says the builder approved it, so the result is the decision's.
 pub(crate) fn start(
     ctx: Arc<ProjectCtx>,
     integrations: Arc<Integrations>,
@@ -131,7 +117,6 @@ pub(crate) fn start(
     });
 }
 
-/// Completes a pending `update_project_settings(remote_repo: true)` outside the writer lock.
 pub(crate) async fn finish_remote_repo(
     ctx: Arc<ProjectCtx>,
     integrations: Option<Arc<Integrations>>,
@@ -214,8 +199,6 @@ pub(crate) async fn finish_remote_repo(
     }
 }
 
-/// Completes a pending `upsert_homebox` outside the writer lock, syncing all discovered Homebox
-/// environments and URLs into first-class `Environment` records.
 pub(crate) async fn finish_upsert_homebox(
     ctx: Arc<ProjectCtx>,
     integrations: Option<Arc<Integrations>>,
@@ -305,8 +288,6 @@ pub(crate) async fn finish_upsert_homebox(
     }
 }
 
-/// Best-effort fast-forward pull of `main` from the project's remote GitHub repository when
-/// `settings.remote_repo` is enabled. Logs warnings and never blocks or overwrites local work.
 pub(crate) async fn maybe_auto_pull(
     ctx: &Arc<ProjectCtx>,
     integrations: Option<&Integrations>,
@@ -337,8 +318,6 @@ pub(crate) async fn maybe_auto_pull(
     }
 }
 
-/// Spawns a background push of `main` to the project's remote GitHub repository when
-/// `settings.remote_repo` is enabled.
 pub(crate) fn spawn_auto_push(
     ctx: Arc<ProjectCtx>,
     integrations: Option<Arc<Integrations>>,
@@ -371,8 +350,6 @@ pub(crate) fn spawn_auto_push(
     });
 }
 
-/// Maps Homebox's reported environments and instance URLs to `EnvironmentAdded` /
-/// `EnvironmentUpdated` events against the project's current state.
 pub(crate) fn homebox_environment_events(
     state: &ProjectState,
     link: &HomeboxLink,
@@ -410,8 +387,6 @@ pub(crate) fn homebox_environment_events(
             status,
             http: state.environment(id).and_then(|env| env.http.clone()),
         };
-        // Always emit `EnvironmentUpdated` (an upsert in the fold) so syncing in the same event
-        // batch as `SettingChange::Homebox` never collides with `sync_homebox_environment`.
         if state.environment(id) != Some(&desired) {
             events.push(ProjectEvent::EnvironmentUpdated(desired));
         }
@@ -460,7 +435,6 @@ pub(crate) fn homebox_env_json(
     })
 }
 
-/// The project as it is now, as a deploy needs it.
 pub(crate) fn project_at(ctx: &ProjectCtx) -> Option<ProjectAt> {
     ctx.store.log.with_state(|s| {
         let p = s.project()?;
@@ -511,7 +485,6 @@ fn told(done: &Deployed) -> String {
         format!("\nEnvironments: {}", env_lines.join(" | "))
     };
     match &done.address {
-        // The address on a line of its own as well, where a model or a script reads it as a value.
         Some(address) => format!(
             "The deploy is live at {address} (commit {short}). Tell the builder the address.\n\
              Address: {address}{env_suffix}"
@@ -523,7 +496,6 @@ fn told(done: &Deployed) -> String {
     }
 }
 
-/// Appends each setting a step makes true.
 pub(crate) struct Recorder {
     pub ctx: Arc<ProjectCtx>,
     pub by: Actor,

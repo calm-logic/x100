@@ -1,17 +1,10 @@
-//! Randomness the daemon's decisions use, such as a new agent's look. Like the clock it is a trait,
-//! so a test or a scripted run fixes it with a seed and gets the same choices every time. The
-//! operating system's randomness is I/O, so it lives with the callers.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub trait Dice: Send + Sync {
-    /// Any number, uniformly.
     fn roll(&self) -> u64;
 }
 
-/// The same numbers from the same seed, in the order they are asked for. Clones share the
-/// sequence.
 #[derive(Debug, Clone)]
 pub struct SeededDice {
     state: Arc<AtomicU64>,
@@ -25,12 +18,9 @@ impl SeededDice {
     }
 }
 
-/// SplitMix64's increment, the fractional part of the golden ratio.
 const GAMMA: u64 = 0x9e37_79b9_7f4a_7c15;
 
 impl Dice for SeededDice {
-    /// SplitMix64: a counter stepped by one atomic add, then mixed, so concurrent callers each
-    /// get a distinct number of the sequence.
     fn roll(&self) -> u64 {
         let mut z = self
             .state

@@ -1,8 +1,3 @@
-//! The CEO's integration tools: `list_integrations`, `link_project` and `deploy`. Like every
-//! tool, each is decided from the state alone; what Homebox said is asked before the call is
-//! decided and handed in on the context. A deploy takes minutes, so its plan only names it, and
-//! the daemon does it in the background ([`crate::integrate`]).
-
 use serde_json::{Value, json};
 use x100_core::action::{ActionState, Request};
 use x100_core::event::ProjectEvent;
@@ -121,8 +116,6 @@ pub(super) fn link(at: &At, wanted: &str, environment: Option<&str>) -> Result<P
     })
 }
 
-/// Upserts this project into Homebox and reads its remote environments and app URLs.
-/// Requires `remote_repo` to be enabled first.
 pub(super) fn upsert_homebox(at: &At, environment: Option<String>) -> Result<Plan, Refusal> {
     Integrations::can_deploy(at.ctx.settings)?;
     if !at.project.settings.remote_repo {
@@ -137,8 +130,6 @@ pub(super) fn upsert_homebox(at: &At, environment: Option<String>) -> Result<Pla
     })
 }
 
-/// Refused before the gate when it could not be done: so the builder is never asked to approve a
-/// deploy that would fail at once for want of a connection or remote repository.
 pub(super) fn deploy(at: &At, environment: Option<String>) -> Result<Plan, Refusal> {
     Integrations::can_deploy(at.ctx.settings)?;
     if !at.project.settings.remote_repo {
@@ -163,14 +154,10 @@ pub(super) fn deploy(at: &At, environment: Option<String>) -> Result<Plan, Refus
     })
 }
 
-/// Why a deploy waits for the caller's report: it ships main, which the caller's work reaches only
-/// when its task is reported.
 const UNMERGED: &str = "your work is not on the project's main branch yet, and a deploy ships \
      main as it is. `report` your task first, which puts your work on main, then call `deploy` \
      again in the same turn.";
 
-/// Whether a deploy was let through and has not finished: two at once would push and deploy
-/// twice.
 fn under_way(at: &At) -> bool {
     at.state.actions().any(|a| {
         matches!(a.state, ActionState::Allowed | ActionState::Approved)

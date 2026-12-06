@@ -1,7 +1,3 @@
-//! The terminal interface against a daemon of another build, the one the owner ran on 2026-11-14,
-//! whose answer to a hello is played here: it says which builds differ and what to do, and exits
-//! with its own code, from a single command and from the full screen alike.
-
 #[path = "../../x100-proto/tests/common/old_daemon.rs"]
 mod old_daemon;
 

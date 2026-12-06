@@ -1,5 +1,3 @@
-//! The team's shape: one root, one parent each, and who pays.
-
 use proptest::prelude::*;
 use x100_core::action::AskMeAbout;
 use x100_core::agent::Position;
@@ -40,7 +38,6 @@ fn worker(n: u128, parent: u128) -> TeamOp {
     }
 }
 
-/// CEO 0, lead 1 with worker 2 and its worker 3, lead 4, and worker 5 run by the CEO directly.
 fn team() -> Team {
     [lead(1), worker(2, 1), worker(3, 2), lead(4), worker(5, 0)]
         .iter()
@@ -180,8 +177,6 @@ fn op(n: u128) -> impl Strategy<Value = TeamOp> {
 }
 
 proptest! {
-    /// Whatever sequence of changes is tried, the ones accepted leave one root and every other
-    /// agent with a parent on the team, from which the root is reached.
     #[test]
     fn accepted_changes_keep_one_root_and_one_parent_each(
         ops in prop::collection::vec(op(8), 0..40)
@@ -267,7 +262,6 @@ fn set_budget_and_the_builders_changes_are_checked_against_the_total() {
         })
         .unwrap();
     assert!(check(50, &raised).is_err());
-    // The builder lowering the total under what the leads hold is refused the same way.
     assert!(check(39, &t).is_err());
     assert_eq!(check(40, &t), Ok(()));
 }

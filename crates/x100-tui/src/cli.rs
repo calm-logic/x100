@@ -1,5 +1,3 @@
-//! The single commands: no full screen, one record per line, for scripts and pipelines.
-
 use std::io::Write;
 use std::time::{Duration, Instant};
 
@@ -20,16 +18,13 @@ pub const FAILED: u8 = 1;
 pub const USAGE_ERROR: u8 = 2;
 pub const NO_DAEMON: u8 = 3;
 pub const TIMED_OUT: u8 = 4;
-/// The daemon is another build. Unlike no daemon, waiting or retrying cannot help.
 pub const OTHER_BUILD: u8 = 5;
 
-/// What ended a command early.
 #[derive(Debug)]
 pub enum Stop {
     Usage(String),
     Failed(String),
     Timeout,
-    /// The reader of our output went away, as `head` does. Not an error.
     Closed,
 }
 
@@ -71,13 +66,10 @@ pub fn help() {
     print!("{USAGE}");
 }
 
-/// One field of a record: a tab or a line break in it would split the record.
 fn field(s: &str) -> String {
     s.replace(['\t', '\r'], " ").replace('\n', "\\n")
 }
 
-/// The after-merge command: shown, set, cleared or run now. One on the host is set only after
-/// the builder answers yes on a terminal, so no script sets one by itself.
 async fn after_merge(
     client: &Client,
     id: ProjectId,
@@ -164,7 +156,6 @@ fn out(line: &str) -> Result<(), Stop> {
     Ok(())
 }
 
-/// The project a command is about.
 fn project_for(
     client: &Client,
     given: Option<ProjectId>,
@@ -291,7 +282,6 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             });
             rows.iter().try_for_each(|r| out(r))
         }
-        // A line for each, connected or not, so a script can wait on one with grep.
         Command::Integrations => {
             let rows = client.with_state(|s| {
                 let settings = s.daemon.settings();
@@ -482,7 +472,6 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
     }
 }
 
-/// Prints each line, and says whether `until` was met by it.
 struct Printer<'a> {
     until: Option<&'a str>,
 }
@@ -494,7 +483,6 @@ impl Printer<'_> {
     }
 }
 
-/// Waits for the client's state to change, up to the time left.
 async fn changed(
     changes: &mut tokio::sync::broadcast::Receiver<x100_client::Change>,
     deadline: Option<Instant>,
@@ -571,7 +559,6 @@ async fn log(
                 .collect()
         })
     };
-    // History, oldest first, then whatever follows the newest event printed.
     let mut newest = None;
     let mut before = None;
     let mut pages = Vec::new();
@@ -592,7 +579,6 @@ async fn log(
             break;
         }
     }
-    // One read of the whole history, so a run of egress across pages folds into one line.
     let mut history: Vec<_> = pages.into_iter().rev().flatten().collect();
     for (_, line) in format(&history, &mut files, None) {
         if printer.line(&line)? {
@@ -606,7 +592,6 @@ async fn log(
             Ok(())
         };
     }
-    // Print updated groups at their stable sequence with cumulative counts across follow batches.
     loop {
         let held = client.project(id).and_then(|p| p.seq());
         if held > newest {

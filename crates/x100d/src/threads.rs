@@ -1,12 +1,3 @@
-//! Reading threads: what one driver, and each subagent it spawned, saw and did.
-//!
-//! A thread's rows come from two places that share no order: the agent's transcript, whose
-//! positions count per agent and whose entries say which driver and which spawning call they
-//! belong to, and the project's log, where the gate's rulings on the driver's actions are. One
-//! cursor holds a place in each, and [`x100_core::thread::merge`] puts what each holds after it
-//! into one page, so a page may end between two events of the project, and a ruling that comes
-//! after the thread's last transcript entry is a row like any other.
-
 use std::collections::BTreeMap;
 
 use serde::Serialize;
@@ -21,14 +12,12 @@ use x100_store::{ProjectStore, ThreadSummary};
 
 use crate::methods::store_error;
 
-/// The most rows one page holds, of both sources together.
 pub const MOST_ROWS: u32 = 500;
 
 fn not_found(key: &ThreadKey) -> RpcError {
     RpcError::new(ErrorCode::NotFound, format!("no thread {key}"))
 }
 
-/// Every thread of the agents asked for, oldest first. `task` keeps those that acted for it.
 pub fn list(
     store: &ProjectStore,
     agent: Option<AgentId>,
@@ -54,7 +43,6 @@ pub fn list(
     Ok(out)
 }
 
-/// One thread's header.
 pub fn info(store: &ProjectStore, key: &ThreadKey) -> Result<ThreadInfo, RpcError> {
     if store.log.with_state(|s| s.agent(key.agent).is_none()) {
         return Err(RpcError::new(
@@ -69,7 +57,6 @@ pub fn info(store: &ProjectStore, key: &ThreadKey) -> Result<ThreadInfo, RpcErro
         .ok_or_else(|| not_found(key))
 }
 
-/// The rows of a thread after a cursor, at most `limit` of them.
 pub fn read(
     store: &ProjectStore,
     key: &ThreadKey,
@@ -87,8 +74,6 @@ pub fn read(
             limit,
         )
         .map_err(|e| store_error(&e))?;
-    // The gate's steps are the driver's own thread's: a subagent's calls are the driver's to
-    // answer for, and the driver's actions are what the project's log holds.
     let actions = if key.is_child() {
         Vec::new()
     } else {
@@ -100,7 +85,6 @@ pub fn read(
     Ok(merge(after, transcript, actions, limit))
 }
 
-/// Each thread of one agent, built from what the transcript holds and the driver's record.
 fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadInfo>> {
     let summaries = store.transcripts.threads(agent)?;
     let mut lifecycles: BTreeMap<DriverId, Vec<(String, Entry)>> = BTreeMap::new();
@@ -120,8 +104,6 @@ fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadI
             .collect();
         lifecycles.insert(driver, events);
     }
-    // A subagent known only from its start, partial capture or end has no entries of its own, and
-    // is a thread all the same: its spawning call and what is said of its capture are known.
     let mut summaries = summaries;
     for (driver, events) in &lifecycles {
         let mut calls: Vec<&String> = events.iter().map(|(c, _)| c).collect();
@@ -285,8 +267,6 @@ fn child_thread(
     info
 }
 
-/// A reason in words: its serde form, flattened. `{"retired":"warm_too_long"}` reads as
-/// `retired: warm too long`.
 fn say<T: Serialize>(reason: &T) -> String {
     fn words(v: &Value, out: &mut Vec<String>) {
         match v {

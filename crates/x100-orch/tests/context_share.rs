@@ -1,10 +1,3 @@
-//! A driver's context is kept under the daemon's `retire_at_context` share of its window (50%):
-//! no turn starts on a driver past it. A worker's turn mid-task fills its context past the share
-//! and ends with its task neither reported nor waited on, so a nudge brings its next turn. Before
-//! that turn the driver compacts, or, where its harness cannot compact or compacting leaves it
-//! past the share, a new driver takes the work over from the progress note, with no last turn on
-//! the full one. On the fake harness and the fake clock.
-
 mod common;
 
 use common::*;
@@ -18,7 +11,6 @@ use x100_core::id::{AgentId, DriverId};
 use x100_core::money::Percent;
 use x100_core::task::TaskState;
 
-/// The fake harness, with or without compaction, and what a compaction leaves.
 fn script(compaction: bool, context_after: u64) -> String {
     format!(
         r#"
@@ -92,7 +84,6 @@ fn done(s: &ProjectState, title: &str) -> bool {
         .any(|t| t.task.title == title && matches!(t.state, TaskState::Done(..)))
 }
 
-/// `driver`'s events, in the order the log holds them.
 fn events_of(w: &World, driver: DriverId) -> Vec<DriverEvent> {
     w.log()
         .into_iter()
@@ -114,7 +105,6 @@ fn over(then: BringUnder) -> DriverEvent {
     })
 }
 
-/// Dev's work on `title`, until it is done: its first turn ends mid-task at 60% of the window.
 async fn run(w: &World, title: &str) -> AgentId {
     w.send(&format!("Start: {title}")).await;
     w.until("the task is done", |s| done(s, title)).await;
@@ -224,7 +214,6 @@ async fn a_worker_still_past_half_its_window_after_compacting_gets_a_new_driver(
     w.finish().await;
 }
 
-/// The new driver takes the old one's work over as a planned handoff, from the progress note.
 fn assert_handed_over(w: &World, old: &DriverRecord, new: &DriverRecord) {
     let StartReason::Handoff(h) = &new.driver.why else {
         panic!("the new driver takes the work over: {:?}", new.driver.why)

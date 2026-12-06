@@ -1,6 +1,3 @@
-//! Scheduled jobs. One clock fires every job, so everything time-based in x100 takes one path: in
-//! the log, surviving a restart, and on a fake clock in tests.
-
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -14,8 +11,6 @@ use crate::objective::RoundNo;
 use crate::party::Actor;
 use crate::time::Timestamp;
 
-/// A job as it is scheduled. `D` is what it does: [`ProjectJob`] in a project's log, [`DaemonJob`]
-/// in the daemon's.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Job<D> {
     pub id: JobId,
@@ -23,7 +18,6 @@ pub struct Job<D> {
     pub does: D,
 }
 
-/// When a job fires. A delay is turned into a time when the job is scheduled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Schedule {
@@ -31,8 +25,6 @@ pub enum Schedule {
     Every { first: Timestamp, every: Interval },
 }
 
-/// The time between firings of a repeating job. Never zero. The minimum a builder or agent may ask
-/// for is a setting checked when the job is scheduled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "Duration", into = "Duration")]
 pub struct Interval(Duration);
@@ -69,70 +61,46 @@ impl From<Interval> for Duration {
     }
 }
 
-/// What a job in a project does. Each variant names who scheduled it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectJob {
-    /// Deliver a note to an agent's inbox: itself or one of its children.
     Wake {
         scheduled_by: AgentId,
         agent: AgentId,
         note: String,
     },
-    /// Delegate a fresh task from the same description at every firing, as if `scheduled_by`
-    /// delegated it.
     Delegate {
         scheduled_by: AgentId,
         to: AgentId,
         title: String,
         ask: String,
         effort: Effort,
-        /// The task each fresh one goes under: the one the scheduler held when it scheduled the
-        /// job. `None` for a job an earlier build scheduled, whose tasks sit at the top.
         #[serde(default)]
         parent: Option<TaskId>,
-        /// The tier of the driver that scheduled this delegation.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parent_tier: Option<crate::harness::Tier>,
     },
-    /// One of the daemon's own routines.
     Routine(ProjectRoutine),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectRoutine {
-    /// A warm driver's warm period is over and it retires.
     EndWarmPeriod { driver: DriverId },
-    /// A wait reached its deadline.
     WaitDeadline { agent: AgentId, wait: WaitId },
-    /// The agent's wait for a driver reached its deadline. Nothing is given up: it goes on
-    /// waiting, and the list of what needs the builder shows it until a driver is found.
     DriverWaitDeadline { agent: AgentId },
-    /// A round of the objective reached its time limit and ends, if it is still open.
     RoundTime { round: RoundNo },
-    /// The builder's schedule for reflection: the chief reflects if there is anything new.
     Reflect,
-    /// An agent whose drivers kept failing has waited long enough, and is tried again.
     RetryDrivers { agent: AgentId },
-    /// The watchdog sweeps the project for stuck work and tells each manager of what is stuck
-    /// under it. Due when the next piece of work would become stuck or be told again.
     Watchdog,
-    /// Main may have been quiet long enough since x100 last merged into it for the project's
-    /// after-merge command to run.
     AfterMerge,
 }
 
-/// What a job in the daemon's log does. These belong to no project.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DaemonJob {
     EndCoolOff(HarnessModel),
-    /// A usage window of an account resets: work queued for it starts again, in order.
-    ResetWindow {
-        account: Account,
-        window: String,
-    },
+    ResetWindow { account: Account, window: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -185,11 +153,6 @@ impl JobEvent {
     }
 }
 
-/// The job machine. Scheduled → Done when a one-off job fires, or back to Scheduled with its next
-/// time when a repeating job fires. Scheduled → Cancelled. A job never fires before it is due.
-///
-/// A repeating job's next time is the first one in its series after the firing, so a job that fell
-/// due many times while the daemon was stopped fires once when it starts.
 pub fn next(state: &JobState, event: &JobEvent) -> Result<JobState, Rejected> {
     let rejected = |event: &'static str| Rejected {
         machine: MachineKind::Job,
@@ -216,7 +179,6 @@ pub fn next(state: &JobState, event: &JobEvent) -> Result<JobState, Rejected> {
     }
 }
 
-/// The first time in the series `due + k * every` that is after `at`.
 fn next_after(due: Timestamp, every: Interval, at: Timestamp) -> Timestamp {
     let step = u64::try_from(every.get().as_millis())
         .unwrap_or(u64::MAX)

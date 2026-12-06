@@ -1,6 +1,3 @@
-//! When shutdown returns, nothing of the orchestrator's runs and no driver is on record, however
-//! late a driver's own task is in finishing.
-
 mod common;
 
 use std::fs::{File, OpenOptions};
@@ -36,9 +33,6 @@ steps = [
 ]
 "#;
 
-/// The process list is written to `drivers.part` and renamed into place. A full pipe there holds
-/// the next write, which is the one a stopped driver's task makes as it finishes, until the test
-/// reads from the pipe. Returns the reading end and how many bytes fill it.
 fn hold_the_next_write(part: &std::path::Path) -> (File, usize) {
     nix::unistd::mkfifo(part, Mode::S_IRWXU).expect("a pipe");
     let nonblocking = OFlag::O_NONBLOCK.bits();
@@ -60,7 +54,6 @@ fn hold_the_next_write(part: &std::path::Path) -> (File, usize) {
             Err(e) => panic!("filling the pipe: {e}"),
         }
     }
-    // Reads block from here on, and end once no writer has the pipe open.
     fcntl(reader.as_raw_fd(), FcntlArg::F_SETFL(OFlag::empty())).expect("a blocking reader");
     (reader, filled)
 }
@@ -85,8 +78,6 @@ async fn shutdown_returns_only_once_every_driver_task_has_finished() {
         !s.driver(driver).unwrap().state.is_live()
     })
     .await;
-    // The driver has ended and its task is on its last lines, held at the write. Shutdown must
-    // still be waiting for it; the old shutdown returned here, leaving it on record.
     let early = tokio::time::timeout(Duration::from_millis(500), &mut shutdown).await;
     assert!(
         early.is_err(),
@@ -99,7 +90,6 @@ async fn shutdown_returns_only_once_every_driver_task_has_finished() {
     shutdown
         .await
         .expect("shutdown finishes once the write goes through");
-    // Whatever the write left in the pipe after the first read ended.
     let (_, rest) = tokio::task::spawn_blocking(move || read_all(reader))
         .await
         .unwrap();
@@ -149,7 +139,6 @@ steps = [
 ]
 "#;
     let w = World::new(Setup::new(script)).await;
-    // Dev queues on its only model's cool-off without delivering a notice to the chief.
     let cool_off = w.daemon.with_state(|s| {
         x100_router::cool_off(
             s,
@@ -166,7 +155,6 @@ steps = [
     });
     w.daemon.append_all(cool_off).unwrap();
     w.send("Get started.").await;
-    // Serial routing cannot queue Dev until the turn loop handles the chief going warm.
     w.until("Dev is queued for a driver", |s| {
         s.agents().any(|a| {
             a.role == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)))
@@ -181,8 +169,6 @@ steps = [
         .await
         .expect("stopped");
     w.clock_to(START + HOUR).await;
-    // The separate request follows the loop's routing pass for the wake. The old driver's
-    // registry write is still held, so Exited cannot reach the loop.
     let running = w.orch.drivers_running(w.project).await;
     let _ = tokio::task::spawn_blocking(move || read_all(reader))
         .await

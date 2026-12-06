@@ -1,7 +1,3 @@
-//! What the end-to-end run on real logins keeps and checks after the work is done: its account
-//! in numbers, the records it keeps for looking at, the page in a browser, and that nothing is
-//! left running.
-
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -19,7 +15,6 @@ use x100_core::message::Route;
 use x100_core::terminal::ChunkKind;
 use x100_proto::{LogId, LogPage, Page, ReadLog, ReadTerminal, ReadTranscript};
 
-/// The run in numbers, as the daemon's log has it.
 pub struct Account {
     turns: usize,
     drivers: Vec<String>,
@@ -176,7 +171,6 @@ pub fn read_terminal(
     }
 }
 
-/// Each agent's transcript as JSON lines, and each driver's terminal as its last screen, in `dir`.
 pub fn keep_records(
     rt: &tokio::runtime::Runtime,
     client: &Client,
@@ -244,17 +238,11 @@ pub fn git(dir: &Path, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Why the app was not seen to work in a browser.
 pub enum Browser {
-    /// There is no browser, or no Node, to look with.
     Missing(String),
     Failed(String),
 }
 
-/// Runs the project's main branch as the brief says, `node server.js` on a free port, and opens
-/// its page in headless Chromium twice on one profile, restarting the server between: once adding
-/// a todo through the page's own input, once fresh, as a reload. So the todo must be kept by the
-/// API, not the browser. Says what each saw, or why it could not look.
 pub fn browser_check(project: &Path, scratch: &Path) -> Result<String, Browser> {
     let chromium = x100_recorder::Chromium::default()
         .find()
@@ -262,7 +250,6 @@ pub fn browser_check(project: &Path, scratch: &Path) -> Result<String, Browser> 
     if !installed("node") {
         return Err(Browser::Missing("node is not installed".into()));
     }
-    // Under the home directory, which the snap can read; its own /tmp is private.
     let dir = scratch.join("browser");
     let app = dir.join("app");
     std::fs::create_dir_all(&dir).map_err(|e| Browser::Missing(e.to_string()))?;
@@ -289,7 +276,6 @@ pub fn browser_check(project: &Path, scratch: &Path) -> Result<String, Browser> 
     }
 }
 
-/// The app's `node server.js`, stopped when dropped.
 struct Server {
     child: std::process::Child,
     url: String,
@@ -332,7 +318,6 @@ impl Drop for Server {
     }
 }
 
-/// Whether the page shows `text`, outside its scripts and styles.
 const SHOWN: &str = r#"
 function shown(text) {
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -343,9 +328,6 @@ function shown(text) {
 }
 "#;
 
-/// Types into the page's text input and adds it by the page's own means: its form, a button that
-/// says Add, the first button after the input, or Enter. The text is put together at run time, so
-/// the script's own source never matches it.
 const ADD: &str = r#"
 window.addEventListener('load', () => setTimeout(() => {
   const text = ['x100', 'todo', 'check'].join(' ');
@@ -375,9 +357,7 @@ window.addEventListener('load', () => setTimeout(() => {
 }, 400));
 "#;
 
-/// The title the page at `url` ends with, on the browser profile kept in `dir`.
 fn run_page(chromium: &Path, dir: &Path, url: &str) -> Result<String, String> {
-    // Chromium's sockets go under TMPDIR, whose path here is otherwise too long for one.
     let tmp = tempfile::tempdir_in("/tmp").map_err(|e| e.to_string())?;
     let out = Command::new(chromium)
         .env("TMPDIR", tmp.path())
@@ -409,9 +389,6 @@ fn run_page(chromium: &Path, dir: &Path, url: &str) -> Result<String, String> {
     Ok(title.to_owned())
 }
 
-/// Fails if any process still names one of `dirs` in its command line or environment, which every
-/// driver process does through its home or its working directory. Looks at every process, not only
-/// a group, since the programs start helpers in sessions of their own.
 pub fn nothing_left(dirs: &[&Path]) {
     let me = std::process::id();
     let until = Instant::now() + Duration::from_secs(20);
@@ -449,7 +426,6 @@ pub fn installed(program: &str) -> bool {
         .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
 }
 
-/// A subscription login as Claude Code writes it, with dummy tokens.
 pub fn dummy_login(dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
     let expires = std::time::SystemTime::now()
@@ -467,7 +443,6 @@ pub fn dummy_login(dir: &Path) {
     std::fs::write(dir.join(".credentials.json"), credentials.to_string()).unwrap();
 }
 
-/// What the fake UI worker writes: a todo page that keeps its todos through the API.
 pub const TODO_UI: &str = r#"<!doctype html>
 <html><head><meta charset="utf-8"><title>Todo</title>
 <style>body { font-family: sans-serif; max-width: 30em; margin: 2em auto; } .done span { text-decoration: line-through; }</style>
@@ -510,8 +485,6 @@ draw();
 </body></html>
 "#;
 
-/// What the fake API worker writes: the API the brief asks for, which also serves the page and
-/// keeps the todos in todos.json.
 pub const TODO_API: &str = r#"const http = require('http');
 const fs = require('fs');
 const path = require('path');

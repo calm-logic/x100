@@ -1,9 +1,3 @@
-//! Agents queued behind one window start in priority order when it resets, even when the clock
-//! passes the reset while the turn loop is judging them. Seen on the builder's host at load 30:
-//! `route::decide` read the clock afresh for each agent of a pass, so Urgent, judged just before
-//! the clock reached the window's reset, found it 96% used, and Normal, judged just after, found
-//! it empty and started first.
-
 mod common;
 
 use std::sync::{Arc, Mutex};
@@ -18,8 +12,6 @@ use x100_core::task::TaskState;
 
 const TITLES: [&str; 3] = ["w-later", "w-urgent", "w-normal"];
 
-/// The scenario of x100d's capacity test: one worker in flight reports the account's 5-hour
-/// window at 96% for an hour, and three workers delegated after it are queued.
 const SCRIPT: &str = r#"
 [harness]
 name = "fake-subscription"
@@ -107,7 +99,6 @@ fn all_handled(s: &ProjectState) -> bool {
     })
 }
 
-/// The workers' titles in the order their first turns began in the log.
 fn started(w: &World) -> Vec<String> {
     let s = w.state();
     let mut seen = Vec::new();
@@ -157,9 +148,6 @@ async fn queued_agents_start_in_priority_order_though_the_clock_passes_the_reset
     assert_eq!(reported, Some((96, Some(resets))));
     assert!(started(&w).is_empty(), "nothing of theirs started yet");
 
-    // The next pass judges Urgent first. As the router asks for the machine's room for it, the
-    // clock reaches the reset, before the daemon's job for it has fired, so Normal and Later are
-    // judged after the clock passed it.
     let (reached, was_reached) = tokio::sync::oneshot::channel();
     let reached = Arc::new(Mutex::new(Some(reached)));
     let clock = w.clock.clone();
@@ -175,7 +163,6 @@ async fn queued_agents_start_in_priority_order_though_the_clock_passes_the_reset
         .expect("a pass judged an agent")
         .unwrap();
 
-    // The job for the reset fires as it would, and the queue drains.
     w.clock_to(resets).await;
     w.until("every queued task is reported", all_handled).await;
     w.settle().await;

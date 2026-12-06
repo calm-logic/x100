@@ -1,5 +1,3 @@
-//! The project writer fences an environment operation before granting its single dispatch.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -606,7 +604,6 @@ fn existing(
 }
 
 fn reply(evidence: &HttpEvidence) -> String {
-    // The evidence also serves the builder's approval view. The tool reply only needs the outcome.
     json!({
         "operation_id": evidence.operation_id, "status": evidence.status,
         "detail": evidence.detail, "output": evidence.output,

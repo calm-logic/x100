@@ -1,9 +1,3 @@
-//! A window opened on a client that may still be connecting ends up on the daemon's projects
-//! whatever the order of things: when the client took its first snapshot before the window
-//! subscribed, as through the WSL relay, where the opening animation outlasts the handshake; and
-//! when the daemon went away during the first handshake and came back. While it waits, after a
-//! few seconds, the window says which step it waits on.
-
 mod common;
 
 use std::cell::Cell;
@@ -57,8 +51,6 @@ fn a_window_made_after_the_client_took_its_snapshot_opens_on_the_first_project()
     let mut run = Run::start();
     let project = run.fernleaf_project(&run.client());
 
-    // The client connects and takes its snapshot before any window subscribes to it: its
-    // `Reset` and `Connection` have both gone by, and `ready` has said `Ok`.
     let (client, ready) = start(&run);
     run.rt
         .block_on(client.wait_for(WAIT, |s| s.daemon.project(project).map(|_| ())))
@@ -85,8 +77,6 @@ fn a_first_connection_cut_off_before_its_snapshot_is_tried_again() {
     let project = run.fernleaf_project(&run.client());
     run.daemon.stop();
 
-    // Something answers on the daemon's socket and hangs up before saying welcome, as a relay
-    // does when it is restarted during the first handshake.
     let socket = run.daemon.socket();
     let _ = std::fs::remove_file(&socket);
     let listener = std::os::unix::net::UnixListener::bind(&socket).expect("the socket");
@@ -106,7 +96,6 @@ fn a_first_connection_cut_off_before_its_snapshot_is_tried_again() {
         .expect("the first connection was cut off");
     hang_up.join().unwrap();
     let _ = std::fs::remove_file(&socket);
-    // The cut reaches the window before the daemon is back.
     pump(&mut vcx);
     assert!(
         says(window, &mut vcx).is_some_and(|s| s.starts_with("Connecting to the daemon…")),

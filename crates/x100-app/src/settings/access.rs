@@ -1,6 +1,3 @@
-//! Settings, Paths given to the agents (R16): each file or folder of the builder's the project's
-//! sandboxes show, how it was given and when, and Take back.
-
 use std::path::PathBuf;
 
 use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
@@ -13,7 +10,6 @@ use crate::session::{Session, SessionEvent};
 use crate::settings::ui;
 use crate::theme;
 
-/// One grant as the part lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrantLine {
     pub path: PathBuf,
@@ -85,7 +81,6 @@ impl AccessPart {
         }
     }
 
-    /// Takes the grant of `path` back. The daemon answers once no sandbox shows it.
     pub fn take_back(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let (client, project) = (self.session.read(cx).client().clone(), self.project);
         self.outcome = Some(Outcome::Working);

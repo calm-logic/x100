@@ -1,5 +1,3 @@
-//! Helpers shared by the integration tests.
-
 #![allow(dead_code)]
 
 #[path = "../../../x100-sandbox/tests/common/available.rs"]
@@ -18,15 +16,12 @@ use x100_drivers::{
     StallPolicy, ToolEndpoint,
 };
 
-/// How long a test waits for a driver to say something before it gives up. Only a guard against a
-/// hung test: no test waits this long for anything it expects.
 pub const PATIENCE: Duration = Duration::from_secs(120);
 
 pub fn stall_policy() -> StallPolicy {
     StallPolicy {
         silent: Duration::from_secs(5 * 60),
         while_tool_runs: Duration::from_secs(30 * 60),
-        // Stalls are checked by hand after the fake clock moves.
         check_every: Duration::from_secs(3600),
     }
 }
@@ -37,7 +32,6 @@ pub fn spec(n: u128, dir: &Path, model: &str, effort: Effort) -> DriverSpec {
         model: ModelName(model.to_owned()),
         effort,
         dir: dir.to_owned(),
-        // Beside the worktree, in the test's own directory.
         state: dir.with_file_name(format!("driver-{n}")),
         wrap: CommandWrapper::identity(),
         expose: Expose::nothing(),
@@ -63,9 +57,6 @@ pub fn endpoint(url: &str) -> ToolEndpoint {
     }
 }
 
-/// The outputs with each that carries the harness's own id for it taken out of its wrapper, so a
-/// test says what was said and not which row it was read from. A subagent's stay as they are.
-/// One output out of its wrapper, if it has the id of the row it was read from.
 pub fn unplaced(o: &DriverOutput) -> &DriverOutput {
     match o {
         DriverOutput::Placed {
@@ -97,7 +88,6 @@ pub async fn next(handle: &mut DriverHandle) -> Option<DriverOutput> {
         .expect("the driver said nothing for too long")
 }
 
-/// Everything up to and including the end of a turn or compaction, or a failure.
 pub async fn until_end(handle: &mut DriverHandle) -> Vec<DriverOutput> {
     let mut seen = Vec::new();
     while let Some(out) = next(handle).await {
@@ -113,7 +103,6 @@ pub async fn until_end(handle: &mut DriverHandle) -> Vec<DriverOutput> {
     seen
 }
 
-/// Reads until `wanted` matches, returning what came before it and the match.
 pub async fn until(
     handle: &mut DriverHandle,
     wanted: impl Fn(&DriverOutput) -> bool,
@@ -130,7 +119,6 @@ pub async fn until(
     }
 }
 
-/// Polls real time for a condition about processes or files, which no clock drives.
 pub async fn eventually(what: &str, check: impl Fn() -> bool) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     while !check() {

@@ -1,4 +1,3 @@
-//! The chief's thread and the question awaiting the builder's reply.
 use super::Ctx;
 use crate::page::{BOLD, Page};
 

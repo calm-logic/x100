@@ -1,8 +1,5 @@
-//! What the runner's tests share: the programs a run needs, the browser, and smaller copies of
-//! the product build for tests that are not about its numbers.
 #![allow(dead_code)]
 
-// One rule for every package that starts a daemon: see the file.
 #[path = "../../../x100-sandbox/tests/common/available.rs"]
 pub mod available;
 pub mod numbers;
@@ -20,12 +17,9 @@ pub const TASK: &str = concat!(
     "/../../bench/tasks/product-build"
 );
 
-// A workspace binary beside the test executable, with a build-id check for x100d: see the file.
 #[path = "../../../x100d/tests/common/binary.rs"]
 mod binary_helper;
 
-/// The daemon's programs, from beside this package's own binary. Panics with a clear message if
-/// x100d is missing or was built from different sources than this test.
 pub fn programs() -> Programs {
     let bench = PathBuf::from(env!("CARGO_BIN_EXE_x100-bench"));
     let dir = bench.parent().expect("target/<profile>").to_path_buf();
@@ -39,8 +33,6 @@ pub fn programs() -> Programs {
     programs
 }
 
-/// The browser the suite plays in, or `None` where there is none and `X100_SKIP` names
-/// `browser`; without one the test otherwise fails.
 pub fn browser() -> Option<PathBuf> {
     match x100_bench::score::find_browser() {
         Ok(b) => Some(b),
@@ -51,8 +43,6 @@ pub fn browser() -> Option<PathBuf> {
     }
 }
 
-/// Whether this test should return at once, as `X100_SKIP` asks: a run needs a sandbox and a
-/// browser, and fails without either otherwise.
 pub fn skip() -> Option<PathBuf> {
     if available::skip_without_sandbox() {
         return None;
@@ -60,10 +50,6 @@ pub fn skip() -> Option<PathBuf> {
     browser()
 }
 
-/// A temporary directory for a run, under the system's temporary directory rather than the
-/// build's: a run's daemon listens on a socket inside it, and a socket's path is limited to about
-/// a hundred bytes, which a build in an agent's worktree under `.x100/worktrees/<agent>/target`
-/// already nearly uses up.
 pub fn dir() -> tempfile::TempDir {
     tempfile::tempdir().expect("a temporary directory")
 }
@@ -82,9 +68,6 @@ pub fn plan(task: &Task, arm: Arm, run: u32, out: &Path, browser: &Path) -> Plan
     }
 }
 
-/// A copy of the product build in `dir` with only the scenarios named, a run's budget and a
-/// round's as given, and the files of `start` added to the starting state: for a test that is
-/// about the runner, not the climb, so each eval is quick.
 pub fn small_task(
     dir: &Path,
     scenarios: &[&str],
@@ -122,13 +105,8 @@ pub fn small_task(
     to
 }
 
-/// The scenarios of the climb's small task: one of each part of the reference solution, so the
-/// books score 1, the loans 2, search and removal 3 and the history 4.
 pub const CLIMB: [&str; 4] = ["01-", "09-", "16-", "22-"];
 
-/// The climb's small task: the product build with [`CLIMB`]'s scenarios, a budget of $3 and
-/// rounds of $1, and its team script's turns that read the score reading this suite's scores in
-/// place of the product build's.
 pub fn climb_task(dir: &Path) -> PathBuf {
     let to = small_task(dir, &CLIMB, "3.0", "1.0", &[]);
     let script = to.join("fake/team.toml");
@@ -150,7 +128,6 @@ pub fn climb_task(dir: &Path) -> PathBuf {
     to
 }
 
-/// Every file named `name` under `dir`.
 pub fn find(dir: &Path, name: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(entries) = std::fs::read_dir(dir) else {

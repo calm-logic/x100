@@ -14,33 +14,19 @@ use crate::error::Error;
 use crate::host::JobHost;
 use crate::step;
 
-/// The longest the runner sleeps before it looks at the clock again. A monotonic timer does not
-/// count time the machine spent suspended, so a job due meanwhile would fire late by the rest of a
-/// long sleep.
 const LONGEST_SLEEP: Duration = Duration::from_secs(30);
 
-/// A job that has fired: its `Fired` event is in the log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fired<D> {
     pub job: Job<D>,
-    /// The time it was due, which is before `at` when the daemon was late or was stopped.
     pub due: Timestamp,
     pub at: Timestamp,
 }
 
-/// Schedules, cancels and fires the jobs of one log. Cloning shares it, and so may several
-/// schedulers over clones of one log: the append decides who fired a job, so it fires once.
-///
-/// The methods block on SQLite like the store's. Async code calls them through `spawn_blocking`;
-/// [`Scheduler::run`] does.
 pub struct Scheduler<S: JobHost> {
     log: EventLog<S>,
     clock: Arc<dyn Clock>,
-    // Woken when a job is scheduled or cancelled, so the runner's sleep follows the earliest job.
     changed: Arc<Notify>,
-    // Held while a job is fired, and by the log's other writers while they read, decide and
-    // append, through [`Scheduler::writer`]: a writer that cancels a job it read as scheduled
-    // would otherwise have its whole append refused when the job fires in between.
     writer: Arc<Mutex<()>>,
 }
 
@@ -56,9 +42,6 @@ impl<S: JobHost> Clone for Scheduler<S> {
 }
 
 impl<S: JobHost> Scheduler<S> {
-    /// A scheduler over `log` reading time from `clock`, which should be the clock the log was
-    /// opened with. Everything it needs is in the log's folded state, so after a restart this is
-    /// all it takes to carry on.
     pub fn new(log: EventLog<S>, clock: Arc<dyn Clock>) -> Self {
         Self {
             log,
@@ -68,21 +51,14 @@ impl<S: JobHost> Scheduler<S> {
         }
     }
 
-    /// The lock the log's writers hold while they read, decide and append, which firing a job
-    /// holds too, so no job fires between a writer's read and its append. Blocks while it is held.
     pub fn writer(&self) -> MutexGuard<'_, ()> {
         self.writer.lock().expect("job writer lock")
     }
 
-    /// The same lock if it is free now, without waiting, so a caller can tell whether a writer
-    /// holds it.
     pub fn try_writer(&self) -> Option<MutexGuard<'_, ()>> {
         self.writer.try_lock().ok()
     }
 
-    /// Schedules a job. A repeat shorter than `minimum_repeat` (the daemon's setting, which the
-    /// caller reads) is refused with [`Error::RepeatTooShort`] and nothing is written. Core
-    /// exempts no job from it, the daemon's own included.
     pub fn schedule(
         &self,
         by: Actor,
@@ -105,7 +81,6 @@ impl<S: JobHost> Scheduler<S> {
         Ok(id)
     }
 
-    /// Schedules a one-off job `delay` from now.
     pub fn schedule_after(
         &self,
         by: Actor,
@@ -117,7 +92,6 @@ impl<S: JobHost> Scheduler<S> {
         self.schedule(by, Schedule::Once { at }, does, minimum_repeat)
     }
 
-    /// Cancels a job, which never fires afterwards.
     pub fn cancel(&self, by: Actor, job: JobId) -> Result<(), Error> {
         self.log
             .append(by, S::job_event(job, JobEvent::Cancelled { by }))?;
@@ -125,29 +99,16 @@ impl<S: JobHost> Scheduler<S> {
         Ok(())
     }
 
-    /// Tells the runner the jobs changed, for a job appended to the log other than through
-    /// [`Scheduler::schedule`], such as in one batch with other events. Without it the runner
-    /// notices such a job only at its next look at the clock, which may be [`LONGEST_SLEEP`] away.
     pub fn wake(&self) {
         self.changed.notify_one();
     }
 
-    /// When the next job falls due, or `None` with nothing scheduled. May be in the past.
     pub fn next_due(&self) -> Option<Timestamp> {
         self.log.with_state(|s| step::next_due(states(s)))
     }
 
-    /// Fires every job due now, earliest first, handing each to `hand_over` as it is fired.
-    ///
-    /// A job is fired by appending its `Fired` event, and `hand_over` runs only after that
-    /// append succeeded. If the process dies before the append, the job is still due and fires
-    /// on the next start; if it dies after, the job has fired and is not handed over again. A
-    /// repeating job fires once however many intervals have passed, and its next time is the
-    /// next one in its series. An error stops the pass; what was fired before it was handed over.
     pub fn fire_due(&self, mut hand_over: impl FnMut(Fired<S::Does>)) -> Result<(), Error> {
         let now = self.clock.now();
-        // Each job is read with the list, so nothing is looked up after its `Fired` is in: a
-        // pause appended meanwhile hides the job from what may fire, not from what fired.
         let due: Vec<(step::Due, Job<S::Does>)> = self.log.with_state(|s| {
             step::due(states(s), now)
                 .into_iter()
@@ -160,7 +121,6 @@ impl<S: JobHost> Scheduler<S> {
         for (due, job) in due {
             let fired = {
                 let _writer = self.writer();
-                // A pause that came since the list was made holds the rest of it.
                 if !self
                     .log
                     .with_state(|s| s.runnable().any(|r| r.job.id == due.job))
@@ -172,7 +132,6 @@ impl<S: JobHost> Scheduler<S> {
             };
             match fired {
                 Ok(_) => {}
-                // Cancelled, or fired by another scheduler, since the list was made.
                 Err(x100_store::Error::Rejected(_)) => continue,
                 Err(e) => return Err(e.into()),
             }
@@ -185,10 +144,6 @@ impl<S: JobHost> Scheduler<S> {
         Ok(())
     }
 
-    /// Fires jobs as they fall due and sends each to `out`, until `out` is closed or the log
-    /// fails. For the real clock: it sleeps until the next job, and wakes early when a job is
-    /// scheduled or cancelled. On a fake clock it would sleep in real time, so tests call
-    /// [`Scheduler::fire_due`] instead.
     pub async fn run(self, out: UnboundedSender<Fired<S::Does>>) -> Result<(), Error> {
         loop {
             let pass = self.clone();
@@ -203,8 +158,6 @@ impl<S: JobHost> Scheduler<S> {
             if closed {
                 return Ok(());
             }
-            // A change made after this point leaves a permit in `changed`, so the wait ends at
-            // once and nothing is slept through.
             let wait = self.next_due().map_or(LONGEST_SLEEP, |due| {
                 due.since(self.clock.now()).min(LONGEST_SLEEP)
             });
@@ -217,7 +170,6 @@ impl<S: JobHost> Scheduler<S> {
     }
 }
 
-/// The jobs the clock may fire now, with their states.
 fn states<S: JobHost>(s: &S) -> impl Iterator<Item = (JobId, x100_core::job::JobState)> + '_ {
     s.runnable().map(|r| (r.job.id, r.state))
 }

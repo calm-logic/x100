@@ -34,8 +34,6 @@ fn chmod(path: &Path, mode: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
 }
 
-/// Every file under `dir` outside `.git`, by relative path, with its mode and bytes (or link
-/// target), for comparing two states of a working tree.
 fn files_of(dir: &Path) -> BTreeMap<String, (u32, Vec<u8>)> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, (u32, Vec<u8>)>) {
         for e in fs::read_dir(dir).unwrap() {
@@ -59,7 +57,6 @@ fn files_of(dir: &Path) -> BTreeMap<String, (u32, Vec<u8>)> {
                     (0o120000, target.to_string_lossy().into_owned().into_bytes()),
                 );
             } else {
-                // Git records only the executable bit; the rest of a mode is the umask's.
                 let mode = if meta.permissions().mode() & 0o111 != 0 {
                     0o755
                 } else {
@@ -131,7 +128,6 @@ fn an_empty_folder_held_nothing_and_one_with_files_or_a_commit_held_something() 
         "x100's own first commit does not count as the folder's"
     );
 
-    // A repository with no commit yet, and x100's own folder, are not the builder's files.
     let bare = tempfile::tempdir().unwrap();
     sh(bare.path(), &["init", "-q", "-b", "main"]);
     write(&bare.path().join(".x100/store.sqlite"), "db");
@@ -144,7 +140,6 @@ fn an_empty_folder_held_nothing_and_one_with_files_or_a_commit_held_something() 
     write(&files.path().join("notes.txt"), "n\n");
     assert!(Git::new(files.path()).prepare_holding().unwrap().1);
 
-    // A repository whose files were all deleted still has its history.
     let committed = tempfile::tempdir().unwrap();
     let p = committed.path();
     sh(p, &["init", "-q", "-b", "main"]);
@@ -236,7 +231,6 @@ fn a_worktree_gets_its_own_branch_under_x100_worktrees() {
     assert!(!wt.exists());
 }
 
-/// The state a checkpoint must not disturb.
 fn git_state(wt: &Path) -> (String, String, String) {
     (
         sh(wt, &["rev-parse", "HEAD"]),
@@ -252,28 +246,22 @@ fn a_checkpoint_restores_the_same_files_and_modes_and_disturbs_neither_branch_no
         .create_worktree(AgentId::from_u128(1), "x100/a", "main")
         .unwrap();
 
-    // Staged edit, then a further unstaged edit to the same file.
     write(&wt.join("README.md"), "staged\n");
     sh(&wt, &["add", "README.md"]);
     write(&wt.join("README.md"), "staged\nand unstaged\n");
-    // Staged new file.
     write(&wt.join("staged_new.txt"), "new and staged\n");
     sh(&wt, &["add", "staged_new.txt"]);
-    // Unstaged edit of a tracked file, made executable.
     write(&wt.join("src/main.rs"), "fn main() { println!(); }\n");
     chmod(&wt.join("src/main.rs"), 0o755);
-    // Deleted tracked files, one deleted from the index too.
     fs::remove_file(wt.join("src/old.rs")).unwrap();
     sh(&wt, &["rm", "-q", "--cached", "keep/inside.txt"]);
     fs::remove_file(wt.join("keep/inside.txt")).unwrap();
-    // Untracked: a plain file, an executable, a file in a new directory, a symlink, an empty file.
     write(&wt.join("untracked.txt"), "untracked\n");
     write(&wt.join("run.sh"), "#!/bin/sh\n");
     chmod(&wt.join("run.sh"), 0o755);
     write(&wt.join("brand/new/dir/file.txt"), "deep\n");
     symlink("README.md", wt.join("link")).unwrap();
     write(&wt.join("empty"), "");
-    // Ignored files are not work.
     write(&wt.join(".gitignore"), "*.log\n");
     write(&wt.join("noise.log"), "noise");
 
@@ -299,7 +287,6 @@ fn a_checkpoint_restores_the_same_files_and_modes_and_disturbs_neither_branch_no
         cp
     );
 
-    // Now wreck the worktree: change, delete and add files, and move the branch.
     write(&wt.join("README.md"), "wrecked\n");
     fs::remove_file(wt.join("run.sh")).unwrap();
     fs::remove_dir_all(wt.join("brand")).unwrap();
@@ -312,7 +299,6 @@ fn a_checkpoint_restores_the_same_files_and_modes_and_disturbs_neither_branch_no
     git.restore(&wt, &cp).unwrap();
 
     let mut got = files_of(&wt);
-    // The ignored file was never part of the checkpoint and is left where it was.
     assert_eq!(got.remove("noise.log").unwrap().1, b"noise");
     let mut want = want;
     want.remove("noise.log");
@@ -400,7 +386,6 @@ fn merging_reports_up_to_date_a_merge_and_a_conflict_as_values() {
     };
     assert!(main.join("a.txt").exists() && main.join("b.txt").exists());
 
-    // Both change the same line differently.
     write(&a.join("README.md"), "a's version\n");
     sh(&a, &["commit", "-q", "-am", "a edits"]);
     write(&b.join("README.md"), "b's version\n");
@@ -411,7 +396,6 @@ fn merging_reports_up_to_date_a_merge_and_a_conflict_as_values() {
         MergeOutcome::Conflict { files, .. } => assert_eq!(files, ["README.md"]),
         other => panic!("expected a conflict, got {other:?}"),
     }
-    // Undone: the branch and the files are as they were.
     assert_eq!(sh(&a, &["rev-parse", "HEAD"]), tip);
     assert_eq!(
         fs::read_to_string(a.join("README.md")).unwrap(),
@@ -442,7 +426,6 @@ fn the_daemons_commit_leaves_out_dependencies_and_build_output_with_no_gitignore
     write(&wt.join("app/__pycache__/m.cpython-312.pyc"), "x\n");
     write(&wt.join("dist/bundle.js"), "x\n");
     write(&wt.join("build/out.o"), "x\n");
-    // A source folder named like build output deeper down is kept.
     write(&wt.join("src/build/mod.rs"), "pub fn b() {}\n");
     write(&wt.join("src/app.js"), "console.log(1)\n");
 
@@ -466,15 +449,12 @@ fn the_daemons_commit_leaves_out_dependencies_and_build_output_with_no_gitignore
             "{left} was committed: {committed}"
         );
     }
-    // A checkpoint leaves them out the same way.
     let checkpoint = git.checkpoint(&wt, "deps").unwrap();
     let tree = sh(&wt, &["ls-tree", "-r", "--name-only", &checkpoint.0]);
     assert!(
         !tree.contains("node_modules/") && !tree.contains("target/"),
         "{tree}"
     );
-    // Nothing is left to commit, and the project's own git is unchanged: an agent's `git add`
-    // still takes what it names.
     assert_eq!(git.commit(&wt, "again").unwrap(), None);
     sh(&wt, &["add", "node_modules"]);
     assert!(sh(&wt, &["diff", "--cached", "--name-only"]).contains("node_modules/left-pad"));
@@ -489,7 +469,6 @@ fn a_commit_puts_a_worktrees_work_on_its_branch_so_a_merge_carries_it() {
         .unwrap();
     let before = sh(&wt, &["rev-parse", "HEAD"]).trim().to_owned();
 
-    // Nothing changed: no commit, and the branch stays where it was.
     assert_eq!(git.commit(&wt, "nothing").unwrap(), None);
     assert_eq!(sh(&wt, &["rev-parse", "HEAD"]).trim(), before);
 
@@ -512,11 +491,9 @@ fn a_commit_puts_a_worktrees_work_on_its_branch_so_a_merge_carries_it() {
         sh(&wt, &["log", "-1", "--format=%s"]).trim(),
         "x100: work of c"
     );
-    // Everything but the ignored file is committed.
     assert_eq!(sh(&wt, &["status", "--porcelain", "-uall"]), "");
     assert!(!sh(&wt, &["ls-files"]).contains("debug.log"));
 
-    // The merge of the branch carries all of it to main.
     let MergeOutcome::Merged { .. } = git.merge(main, "x100/c").unwrap() else {
         panic!("expected a fast-forward");
     };
@@ -528,17 +505,12 @@ fn a_commit_puts_a_worktrees_work_on_its_branch_so_a_merge_carries_it() {
     assert!(!tree.contains_key("src/old.rs") && !tree.contains_key("debug.log"));
 }
 
-/// What a merge made again on a moved target carries: the same change only when its patch is the
-/// one approved, wherever its lines now sit. The work changes line 15 of a 30-line page; each
-/// case moves main from where the work was first merged, and the merge is made again on it.
 #[test]
 fn a_merge_made_again_carries_the_same_change_only_when_its_patch_is_the_same() {
     use x100_store::git::Prepared;
     let (dir, git) = project_with_history();
     let main = dir.path();
     let mut page: Vec<String> = (1..=30).map(|n| format!("line {n}")).collect();
-    // A blank line among those read around the hunk, which `diff.suppressBlankEmpty` prints
-    // otherwise.
     page[13] = String::new();
     let text = |lines: &[String]| lines.join("\n") + "\n";
     write(&main.join("page.txt"), &text(&page));
@@ -551,7 +523,6 @@ fn a_merge_made_again_carries_the_same_change_only_when_its_patch_is_the_same() 
     let mut changed = page.clone();
     changed[14] = "line 15, rewritten".into();
     write(&work.join("page.txt"), &text(&changed));
-    // A path `core.quotePath` prints otherwise.
     write(&work.join("café.txt"), "un café\n");
     sh(&work, &["add", "-A"]);
     sh(&work, &["commit", "-q", "-m", "the work"]);
@@ -570,7 +541,6 @@ fn a_merge_made_again_carries_the_same_change_only_when_its_patch_is_the_same() 
     };
     let (approved, onto) = made("first").unwrap();
 
-    // Main as it was, then one commit made by `edit` on top of it.
     let moved = |edit: &dyn Fn(&mut Vec<String>)| {
         sh(main, &["reset", "-q", "--hard", &start]);
         let mut now = page.clone();
@@ -625,7 +595,6 @@ fn a_merge_made_again_carries_the_same_change_only_when_its_patch_is_the_same() 
             (other, _) => panic!("{case}: {other:?}"),
         }
     }
-    // The identity is of the change, not of the user's settings for showing one.
     let attributes = scratch.path().join("attributes");
     write(&attributes, "* -diff\n");
     sh(main, &["config", "diff.context", "9"]);
@@ -645,8 +614,6 @@ fn a_merge_made_again_carries_the_same_change_only_when_its_patch_is_the_same() 
     assert_eq!(made("configured").unwrap().0, approved);
 }
 
-/// Git run as a sandbox runs it on `wt`: new objects into the private store, the repository's
-/// own objects as its alternate.
 fn inside(git: &Git, wt: &Path, p: &x100_store::git::Private, args: &[&str]) -> String {
     let o = Command::new("git")
         .arg("-C")
@@ -668,13 +635,10 @@ fn inside(git: &Git, wt: &Path, p: &x100_store::git::Private, args: &[&str]) -> 
     String::from_utf8_lossy(&o.stdout).trim().to_owned()
 }
 
-/// The branch's own ref in its private store, where its sandbox writes it.
 fn own_ref(p: &x100_store::git::Private) -> std::path::PathBuf {
     p.refs.join("heads").join(&p.branch)
 }
 
-/// A commit made in a sandbox: its objects in the private store and the private ref moved to
-/// it, the repository untouched.
 fn commit_inside(git: &Git, wt: &Path, p: &x100_store::git::Private, file: &str) -> String {
     write(&wt.join(file), &format!("{file} from the agent\n"));
     let blob = inside(git, wt, p, &["hash-object", "-w", file]);
@@ -727,11 +691,9 @@ fn a_sandboxs_commit_is_taken_into_its_own_branch_and_the_daemons_moves_reach_it
     assert!(config.contains("repositoryformatversion"), "{config}");
     let commit = commit_inside(&git, &wt, &p, "feature.txt");
     assert!(!has(&git, &commit), "the repository does not have it yet");
-    // Any read of the branch takes it first.
     assert_eq!(git.resolve(&branch).unwrap().0, commit);
     assert!(has(&git, &commit));
     sh(git.project_dir(), &["rev-list", "--objects", &commit]);
-    // A move the daemon makes reaches the sandbox's private ref.
     write(&git.project_dir().join("later.txt"), "later\n");
     sh(git.project_dir(), &["add", "-A"]);
     sh(git.project_dir(), &["commit", "-qm", "later"]);
@@ -740,13 +702,10 @@ fn a_sandboxs_commit_is_taken_into_its_own_branch_and_the_daemons_moves_reach_it
         panic!("{merged:?}");
     };
     assert_eq!(fs::read_to_string(own_ref(&p)).unwrap().trim(), tip.0);
-    // Removing the worktree takes what is left and removes the store.
     git.remove_worktree(agent).unwrap();
     assert!(!p.refs.exists());
 }
 
-/// Store-layer regression guard. The sandbox contract test proves a real sandbox can shadow
-/// the checkpoint name while the daemon still recovers the project's commit.
 #[test]
 fn recovery_resolves_the_checkpoint_in_the_project_after_private_refs_change() {
     let (_dir, git) = project_with_history();
@@ -768,7 +727,6 @@ fn recovery_resolves_the_checkpoint_in_the_project_after_private_refs_change() {
         ),
     );
     fs::remove_file(own_ref(&private)).unwrap();
-    // Refresh and reopen after the sandbox shadowed the checkpoint name.
     git.sync_in();
     git.private_for(&wt, &branch).unwrap();
     assert_eq!(git.resolve(&branch).unwrap().0, commit);
@@ -803,7 +761,6 @@ fn upstream_refresh_skips_unchanged_tips_until_a_backing_directory_is_recreated(
     let name = private.common.with_file_name("upstream-names").join("main");
     let main = git.resolve("main").unwrap().0;
 
-    // A walk would restore these files even with the same tips.
     write(&value, "left alone");
     write(&name, "left alone");
     let reopened = Git::new(git.project_dir());
@@ -826,7 +783,6 @@ fn upstream_refresh_skips_unchanged_tips_until_a_backing_directory_is_recreated(
         main
     );
 
-    // Keep the old directory alive so the empty replacement has a different identity.
     let names = name.parent().unwrap();
     fs::rename(names, names.with_file_name("old-upstream-names")).unwrap();
     fs::create_dir(names).unwrap();
@@ -847,7 +803,6 @@ fn upstream_refresh_tracks_host_branches_and_keeps_private_packed_refs() {
     let upstream = private.common.with_file_name("upstream");
     let upstream_names = private.common.with_file_name("upstream-names");
 
-    // Host branch foo starts as a file, then becomes foo/bar, then foo again.
     sh(git.project_dir(), &["branch", "foo", "main"]);
     let main_before = git.resolve("main").unwrap().0;
     git.sync_in();
@@ -862,7 +817,6 @@ fn upstream_refresh_tracks_host_branches_and_keeps_private_packed_refs() {
         "ref: upstream/foo"
     );
 
-    // Pack the assigned branch and a private tag, and prune the empty loose directory.
     let commit = commit_inside(&git, &wt, &private, "packed.txt");
     let packed_text = format!(
         "# pack-refs with: peeled fully-peeled sorted\n{commit} refs/heads/{branch}\n{commit} refs/tags/local-only\n"
@@ -871,7 +825,6 @@ fn upstream_refresh_tracks_host_branches_and_keeps_private_packed_refs() {
     fs::remove_file(own_ref(&private)).unwrap();
     let _ = fs::remove_dir(own_ref(&private).parent().unwrap());
 
-    // Advance main and replace foo with foo/bar on the host.
     sh(git.project_dir(), &["branch", "-D", "foo"]);
     write(&git.project_dir().join("host.txt"), "from host\n");
     sh(git.project_dir(), &["add", "-A"]);
@@ -902,7 +855,6 @@ fn upstream_refresh_tracks_host_branches_and_keeps_private_packed_refs() {
         "refresh kept private packed refs intact"
     );
 
-    // Daemon merge writes the advanced tip back even when the loose x100 dir was pruned.
     let MergeOutcome::Merged { commit: merged } = git.merge(&wt, "main").unwrap() else {
         panic!("expected merge");
     };
@@ -911,7 +863,6 @@ fn upstream_refresh_tracks_host_branches_and_keeps_private_packed_refs() {
         merged.0
     );
 
-    // Replace foo/bar back with foo.
     sh(git.project_dir(), &["branch", "-D", "foo/bar"]);
     sh(git.project_dir(), &["branch", "foo", "main"]);
     git.sync_in();
@@ -934,7 +885,6 @@ fn an_object_whose_content_is_not_its_name_is_never_taken() {
     let p = git.private_for(&wt, &branch).unwrap();
     let before = git.resolve(&branch).unwrap();
     let commit = commit_inside(&git, &wt, &p, "feature.txt");
-    // The blob the commit names, replaced in the private store by another object's bytes.
     let blob = inside(&git, &wt, &p, &["rev-parse", "HEAD:README.md"]);
     let named = inside(
         &git,
@@ -965,7 +915,6 @@ fn a_rewritten_history_is_not_taken() {
     let p = git.private_for(&wt, &branch).unwrap();
     commit_inside(&git, &wt, &p, "first.txt");
     let first = git.resolve(&branch).unwrap();
-    // A commit beside the branch's tip rather than after it.
     let tree = inside(&git, &wt, &p, &["write-tree"]);
     let parent = git.resolve("main").unwrap().0;
     let beside = inside(
@@ -976,7 +925,6 @@ fn a_rewritten_history_is_not_taken() {
     );
     write(&own_ref(&p), &format!("{beside}\n"));
     assert_eq!(git.resolve(&branch).unwrap(), first);
-    // The agent is told at its next report, in words that say what to do.
     write(&wt.join("more.txt"), "more\n");
     let refused = git.commit(&wt, "report").unwrap_err().to_string();
     assert!(refused.contains("were not taken"), "{refused}");
@@ -989,19 +937,14 @@ fn a_rewritten_history_is_not_taken() {
         first,
         "nothing was committed"
     );
-    // A branch rewound inside is refused the same way.
     write(&own_ref(&p), &format!("{parent}\n"));
     let refused = git.commit(&wt, "report").unwrap_err().to_string();
     assert!(refused.contains("is behind"), "{refused}");
-    // Put back on top, the work is taken.
     write(&own_ref(&p), &format!("{}\n", first.0));
     let commit = git.commit(&wt, "report").unwrap().expect("a commit");
     assert_eq!(git.resolve(&branch).unwrap(), commit);
 }
 
-/// A program named as `core.fsmonitor` in the one configuration a sandbox could write for its
-/// worktree, its `config.worktree`, which git reads when the repository enables
-/// `extensions.worktreeConfig`. Plain git outside the sandbox runs it; x100's git never does.
 #[test]
 fn a_planted_fsmonitor_runs_nothing_outside_the_sandbox() {
     let (dir, git) = project_with_history();
@@ -1030,7 +973,6 @@ fn a_planted_fsmonitor_runs_nothing_outside_the_sandbox() {
     git.diff_since(&wt, &git.resolve("main").unwrap()).unwrap();
     assert!(git.commit(&wt, "report").is_err(), "refused");
     assert!(!marker.exists(), "x100's git ran the planted program");
-    // The same planted line is a real threat: git run plainly in the worktree runs it.
     sh(&wt, &["status", "--porcelain"]);
     assert!(marker.exists(), "plain git would have run it");
 }
@@ -1066,8 +1008,6 @@ fn what_a_sandbox_staged_and_did_not_commit_is_committed_whole() {
     sh(git.project_dir(), &["rev-list", "--objects", &commit.0]);
 }
 
-/// What a sandbox writes in its store is never followed through a link: a ref made a link to a
-/// file of the builder's is neither read nor written through, and the file is left as it was.
 #[test]
 fn a_link_planted_in_the_store_is_neither_read_nor_written_through() {
     let (dir, git) = project_with_history();
@@ -1080,7 +1020,6 @@ fn a_link_planted_in_the_store_is_neither_read_nor_written_through() {
     write(&builders, &format!("{}\n", main.0));
     fs::remove_file(own_ref(&p)).unwrap();
     symlink(&builders, own_ref(&p)).unwrap();
-    // The daemon's merge into the worktree writes the branch back to the store.
     write(&git.project_dir().join("later.txt"), "later\n");
     sh(git.project_dir(), &["add", "-A"]);
     sh(git.project_dir(), &["commit", "-qm", "later"]);
@@ -1100,8 +1039,6 @@ fn a_link_planted_in_the_store_is_neither_read_nor_written_through() {
     );
 }
 
-/// A worktree's `config.worktree` that is a link, as one planted under an earlier build would
-/// be, makes x100 refuse to commit there.
 #[test]
 fn a_linked_config_worktree_is_refused() {
     let (dir, git) = project_with_history();
@@ -1118,8 +1055,6 @@ fn a_linked_config_worktree_is_refused() {
     assert!(refused.contains("not a file of its own"), "{refused}");
 }
 
-/// Commits of one worktree made at once, as a report and a handoff can make them, give one commit
-/// and no error: each that finds the tree clean has nothing to commit (log #24730).
 #[test]
 fn commits_of_one_worktree_at_once_make_one_commit_and_no_error() {
     let (dir, git) = project_with_history();
@@ -1144,7 +1079,6 @@ fn commits_of_one_worktree_at_once_make_one_commit_and_no_error() {
     }
 }
 
-/// A commit git refuses says why: here another git holds the worktree's index.
 #[test]
 fn a_commit_git_refuses_says_why() {
     let (_dir, git) = project_with_history();
@@ -1166,8 +1100,6 @@ fn a_commit_git_refuses_says_why() {
     assert!(said.contains("index.lock"), "{said}");
 }
 
-/// The daemon's own commit of an agent's work works once the worktree has its private store and
-/// its config, with no identity of the builder's: it names x100, whoever the private config names.
 #[test]
 fn the_daemons_commit_works_from_a_worktree_with_a_private_store() {
     let (_dir, git) = project_with_history();
@@ -1195,8 +1127,6 @@ fn the_daemons_commit_works_from_a_worktree_with_a_private_store() {
     assert_eq!(git.resolve(branch).unwrap(), made);
 }
 
-/// A worktree put back as it was before a merge into its branch would undo that merge's work if
-/// committed: the check names each such file and its merge, and nothing else (T-091).
 #[test]
 fn a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo() {
     let (dir, git) = project_with_history();
@@ -1224,7 +1154,6 @@ fn a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo() {
         ],
     );
     let merge = sh(&lead, &["rev-parse", "HEAD"]).trim().to_owned();
-    // Changed again after the merge: not the merge's work any more.
     write(&lead.join("later.txt"), "the lead's later\n");
     git.commit(&lead, "x100: work of lead").unwrap();
     assert_eq!(
@@ -1233,11 +1162,9 @@ fn a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo() {
         "a clean worktree undoes nothing"
     );
 
-    // The lead's files go back to main's, as a reset of its worktree leaves them.
     sh(&lead, &["checkout", "main", "--", "."]);
     fs::remove_file(lead.join("merged.txt")).unwrap();
     fs::remove_file(lead.join("later.txt")).unwrap();
-    // And an edit of its own, which is not a merge's.
     write(
         &lead.join("src/main.rs"),
         "fn main() { println!(\"own\"); }\n",
@@ -1256,15 +1183,11 @@ fn a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo() {
         ],
         "each file the merge changed and the worktree puts back, and nothing else"
     );
-    // Only read: the worktree and its branch are as they were.
     assert!(!lead.join("merged.txt").exists());
     assert_eq!(sh(&lead, &["rev-parse", "x100/lead^"]).trim(), merge);
     let _ = main;
 }
 
-/// A sandbox whose tip does not follow the branch the daemon holds is refused by its import, and
-/// the undo check says that: it does not compare the worktree with the daemon's older tip, which
-/// still holds what the sandbox dropped (T-184).
 #[test]
 fn a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_old_tip() {
     let (_dir, git) = project_with_history();
@@ -1289,7 +1212,6 @@ fn a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_
         ],
     );
     let daemon_tip = sh(&lead, &["rev-parse", "HEAD"]).trim().to_owned();
-    // The sandbox's own tip: main's tree on main, so it does not descend from the daemon's branch.
     let main = sh(&project, &["rev-parse", "main"]).trim().to_owned();
     let agent_tip = sh(
         &project,
@@ -1306,7 +1228,6 @@ fn a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_
     .to_owned();
     let p = git.private_for(&lead, "x100/lead").unwrap();
     write(&own_ref(&p), &format!("{agent_tip}\n"));
-    // The worktree holds main's files, as the sandbox that wrote that tip has them.
     sh(&lead, &["read-tree", "-u", "--reset", "main"]);
 
     let err = git.undone_merges(&lead).unwrap_err().to_string();
@@ -1330,8 +1251,6 @@ fn a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_
     assert!(err.contains("does not follow"), "{err}");
 }
 
-/// A worktree that follows its branch commits after a merge deleted files: the deletion is the
-/// merge's own work, so nothing is named and the commit goes through (T-184).
 #[test]
 fn a_worktree_following_its_branch_commits_after_a_merge_deleted_files() {
     let (_dir, git) = project_with_history();

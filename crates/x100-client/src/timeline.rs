@@ -1,11 +1,3 @@
-//! The Tasks view's timeline, as both interfaces lay it out: one lane per worker, each task a
-//! bar from when its work started to when it finished, or to now while it runs, and the work not
-//! started yet laid after now in the order it will run. Within a lane the tasks are grouped under
-//! the tasks they are under, epic over story over task, so a lane reads as the tree it serves.
-//!
-//! The times are the log's, from the daemon's `tasks.times`; a task the times do not cover yet
-//! starts when it was opened.
-
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
@@ -18,8 +10,6 @@ use x100_core::task_history::TaskTimes;
 use x100_core::task_search::{Matcher, Numbered, TaskFilter, TaskStatus, ancestors};
 use x100_core::time::Timestamp;
 
-/// The shortest a bar is drawn, and the length of a planned task's slot after now, as a share of
-/// the time the timeline spans.
 const SLOT_SHARE: u64 = 24;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,30 +20,23 @@ pub struct Timeline {
     pub lanes: Vec<Lane>,
 }
 
-/// One worker's tasks. `agent` is `None` for the tasks nobody holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lane {
     pub agent: Option<AgentId>,
     pub name: String,
     pub appearance: Option<Appearance>,
-    /// How many of its tasks the filter passes.
     pub tasks: usize,
-    /// The builder folded it: `lines` is empty.
     pub collapsed: bool,
     pub lines: Vec<Line>,
 }
 
-/// One line of a lane: a task with its bar, or a task above some of the lane's tasks shown as
-/// their heading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     pub id: TaskId,
     pub number: usize,
-    /// How deep it sits under the lane's other lines: 0 for a heading at the top.
     pub depth: usize,
     pub title: String,
     pub status: TaskStatus,
-    /// `None` for a heading: the task is not the lane's, or the filter does not pass it.
     pub bar: Option<Bar>,
 }
 
@@ -61,12 +44,9 @@ pub struct Line {
 pub struct Bar {
     pub from: Timestamp,
     pub to: Timestamp,
-    /// Not started: laid after now in the order it will run.
     pub planned: bool,
 }
 
-/// Where a task stands in the order the work runs: what is done first, then what runs, then what
-/// waits in a queue, urgent first and longest queued first, then what is only planned.
 fn run_order(t: &TaskRecord, times: Option<&TaskTimes>) -> (u8, u8, u64, usize) {
     let urgency = match t.priority {
         Priority::Urgent => 0,
@@ -84,8 +64,6 @@ fn run_order(t: &TaskRecord, times: Option<&TaskTimes>) -> (u8, u8, u64, usize) 
     }
 }
 
-/// Lays out the tasks `filter` passes. A lane in `collapsed` keeps its heading and leaves its
-/// lines out.
 pub fn lay_out(
     p: &ProjectState,
     filter: &TaskFilter,
@@ -103,7 +81,6 @@ pub fn lay_out(
     let mut shown: Vec<&TaskRecord> = Vec::new();
     if let Ok(matcher) = Matcher::new(p, filter) {
         for (i, task) in p.opened_tasks().into_iter().enumerate() {
-            // A planned task closed holds no work to lay out.
             if matches!(task.state, TaskState::Cancelled(_, None)) {
                 continue;
             }
@@ -119,7 +96,6 @@ pub fn lay_out(
         }
     }
 
-    // Where each task's work sits in time, planned work laid after now in run order.
     let started = |t: &TaskRecord| times.get(&t.task.id).and_then(|x| x.started);
     let earliest = shown
         .iter()
@@ -192,8 +168,6 @@ pub fn lay_out(
     }
 }
 
-/// The lane's tasks in run order, each under the tasks above it, a heading shown once for the run
-/// of tasks under it: a task's group goes where its first task in run order goes.
 fn grouped(
     p: &ProjectState,
     tasks: &[&TaskRecord],
@@ -241,7 +215,6 @@ fn grouped(
 }
 
 impl Timeline {
-    /// Where `at` falls across the timeline, from 0 at its start to 1 at its end.
     pub fn place(&self, at: Timestamp) -> f32 {
         let span = self
             .until

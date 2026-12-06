@@ -1,7 +1,3 @@
-//! Closing the desk on a driver while a call it made is still being carried out. The project's
-//! writer lock, which carrying out a call needs, holds the call there for as long as the test
-//! likes, so nothing here depends on timing.
-
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -55,7 +51,6 @@ async fn a_close_waits_for_a_call_admitted_before_it_which_takes_effect_once() {
         jobs,
     );
     let desk = Desk::new(Arc::new(DaemonSettings::default), Redactor::for_values(&[]));
-    // The backend's driver, live and acting for it at the end of the scenario.
     let driver = f.backend_driver;
     let token = desk.issue(driver, Arc::clone(&ctx)).token;
     let update = |text: &str| ToolCall::UpdateTask {

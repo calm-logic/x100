@@ -1,7 +1,3 @@
-//! The tabs after the Fernleaf script, against a real daemon on the fake clock, without a display:
-//! each shows what the client library holds, a file removed from Files is in the Log, a task raised
-//! shows in Tasks, Ask me about reaches the daemon, and one task changing redraws its row alone.
-
 mod common;
 
 use common::*;
@@ -24,7 +20,6 @@ use x100_core::fold::ProjectState;
 use x100_core::id::ProjectId;
 use x100_core::spec::SpecKind;
 
-/// A one-pixel PNG, to hold as an image.
 const PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
     0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
@@ -41,7 +36,6 @@ struct Open {
     vcx: VisualTestContext,
 }
 
-/// The Fernleaf script, run to the end with two files held, and the window open on it.
 fn script() -> Open {
     let mut run = Run::start();
     let client = run.client();
@@ -91,7 +85,6 @@ impl Open {
         })
     }
 
-    /// Opens a tab and returns its view.
     fn open<V: 'static>(&mut self, tab: Tab) -> Entity<V> {
         let selector = leak(format!("tab-{}", tab.name()));
         click(&mut self.vcx, selector);
@@ -109,7 +102,6 @@ impl Open {
         pump_until(&mut self.vcx, what, done);
     }
 
-    /// Pumps until the client's state for the project satisfies `done`.
     fn until_state(&mut self, what: &str, done: impl Fn(&ProjectState) -> bool) {
         let (client, project) = (self.client.clone(), self.project);
         pump_until(&mut self.vcx, what, move |_| {
@@ -129,7 +121,6 @@ fn shown_rows(vcx: &VisualTestContext, tasks: &Entity<TasksView>) -> Vec<Row> {
     })
 }
 
-/// Scrolls the page under the pointer down, as the wheel would, to reach what is below the fold.
 fn scroll_down(vcx: &mut VisualTestContext) {
     vcx.simulate_event(gpui::ScrollEvent {
         position: gpui::point(gpui::px(900.), gpui::px(500.)),
@@ -146,7 +137,6 @@ fn leak(s: String) -> &'static str {
 #[test]
 fn fernleaf_tabs_show_and_change_the_daemons_state() {
     let mut o = script();
-    // A new window for each interaction resets the tab, focus and scroll position.
     let checks = [
         (
             "every_tab_shows_what_the_client_holds_after_the_script",
@@ -202,7 +192,6 @@ fn fernleaf_tabs_show_and_change_the_daemons_state() {
 fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
     let state = o.state();
 
-    // Specs: each of the three, with its author, revision and status as the state has it.
     let specs = o.open::<SpecsView>(Tab::Specs);
     let mut written = 0;
     for (kind, selector) in [
@@ -228,7 +217,6 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
     assert_eq!(written, state.specs().count());
     assert!(written >= 2, "the script writes at least the BRD and PRD");
 
-    // Tasks: the roadmap, with finished work folded away.
     let tasks = o.open::<TasksView>(Tab::Tasks);
     let want = Roadmap::read(&state, &Folding::default());
     assert!(want.rows.len() >= 2 && want.finished >= 1, "{want:?}");
@@ -244,13 +232,11 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
         "the script leaves work in progress, and nothing finished is in sight: {want:?}"
     );
 
-    // Files tab is removed (folded into Evidence inside task threads).
     assert!(
         bounds(&mut o.vcx, "tab-Files").is_none(),
         "Files tab is removed"
     );
 
-    // Budget: the project line, each lead's, each agent's spend, the lab.
     let budget = o.open::<BudgetTab>(Tab::Budget);
     let daemon = o.client.state().daemon;
     let want = BudgetModel::read(&state, &daemon, None).expect("a budget");
@@ -263,7 +249,6 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
         want.view.project.budget,
         x100_core::money::Money::from_dollars(50)
     );
-    // The machine's room is measured, not recorded, so it is checked only for being there.
     o.pump_until("the budget is shown", |vcx| {
         vcx.read(|cx| {
             budget.read(cx).shown().cloned().is_some_and(|mut shown| {
@@ -272,12 +257,10 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
             })
         })
     });
-    // The project's one harness reports no windows, and nothing is queued.
     assert_eq!(want.capacity.allowances.len(), 1);
     assert!(want.capacity.allowances[0].windows.is_empty());
     assert!(want.capacity.queue.is_empty());
 
-    // Preview: no address, so a plain line. Infra tab is hidden while there is no remote infra yet.
     let preview = o.open::<PreviewView>(Tab::Preview);
     assert_eq!(
         vcx_read(&o.vcx, |cx| preview.read(cx).address().map(str::to_owned)),
@@ -289,7 +272,6 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
         "Infra tab is hidden when no remote infra exists yet"
     );
 
-    // Settings: what the project's settings, team and harnesses say.
     let settings = o.open::<SettingsView>(Tab::Settings);
     let daemon = o.client.state().daemon;
     let want = SettingsModel::read(&state, &daemon).expect("settings");
@@ -322,9 +304,6 @@ fn the_log_lists_the_newest_events_first_and_lays_out_only_what_is_in_view(o: &m
         drawn > 0 && drawn < 60 && drawn < count,
         "{drawn} of {count} rows were laid out"
     );
-    // The view is the shared folded projection of the daemon's log, newest first. Its newest
-    // lines are the first lines of the projection of the whole log, and an outcome line can
-    // stand for several events, so the projection holds fewer lines than there are events.
     assert_eq!(newest[0].seq, seq);
     let mut events = o
         .run
@@ -414,7 +393,6 @@ fn removing_a_file_reaches_the_daemon_and_shows_in_the_log(o: &mut Open) {
     o.until_state("the daemon has removed it", |p| {
         !p.files().any(|f| f.file.name == "sketch.png")
     });
-    // The daemon's own log has the removal as its newest event.
     let newest = o
         .run
         .rt
@@ -425,7 +403,6 @@ fn removing_a_file_reaches_the_daemon_and_shows_in_the_log(o: &mut Open) {
         "{:?}",
         newest[0].event
     );
-    // And the Log tab says so, naming the file although the state has forgotten it.
     let log = o.open::<LogView>(Tab::Log);
     o.pump_until("the log shows the removal", |vcx| {
         vcx.read(|cx| {
@@ -443,7 +420,6 @@ fn changing_ask_me_about_reaches_the_daemon_and_the_log(o: &mut Open) {
         o.state().project().unwrap().settings.ask_me_about,
         AskMeAbout::HighRiskOnly
     );
-    // Every decision is the fourth option in the Ask me about dropdown.
     o.click("ask".into());
     o.click("ask-3".into());
     o.until_state("the daemon holds the new setting", |p| {
@@ -474,7 +450,6 @@ fn toggling_a_configured_harness_reaches_the_daemon(o: &mut Open) {
         !model.harnesses.is_empty(),
         "configured harnesses are listed"
     );
-    // Toggle the first harness off (or on if it started off), then back.
     let idx = 0;
     let harness = model.harnesses[idx].id;
     let target = !model.harnesses[idx].allowed;
@@ -487,8 +462,6 @@ fn toggling_a_configured_harness_reaches_the_daemon(o: &mut Open) {
     });
 }
 
-/// What a control that goes to a method the daemon may not have made yet ends up as: either it
-/// says so beside itself and the state is as it was, or it worked and the state changed.
 fn says_so_or_worked(outcome: Option<Outcome>, unchanged: bool) {
     match outcome {
         Some(Outcome::Unavailable(text)) => {
@@ -521,7 +494,6 @@ fn controls_whose_method_is_not_available_yet_say_so(o: &mut Open) {
     let before = tech_budget(&p);
     let (client2, project) = (o.client.clone(), o.project);
 
-    // A lead's budget: M8 makes it. Saves in real time on blur/Enter without a Set button.
     assert!(bounds(&mut o.vcx, "lead-budget-Tech-set").is_none());
     o.click("lead-budget-Tech-field".into());
     for _ in 0..12 {
@@ -549,11 +521,9 @@ fn controls_whose_method_is_not_available_yet_say_so(o: &mut Open) {
     let now = tech_budget(&o.state());
     says_so_or_worked(outcome, now == before);
 
-    // A lead's effort range is the chief's to manage: Settings has no control for it.
     assert!(bounds(&mut o.vcx, "effort-lo-Tech").is_none());
     assert!(bounds(&mut o.vcx, "effort-hi-Tech").is_none());
 
-    // A bad amount is refused by the app without asking the daemon.
     o.click("lead-budget-Tech-field".into());
     for _ in 0..12 {
         o.vcx.simulate_keystrokes("backspace");
@@ -574,7 +544,6 @@ fn credentials_are_added_with_a_value_and_a_scope(o: &mut Open) {
     let settings = o.open::<SettingsView>(Tab::Settings);
     let creds = vcx_read(&o.vcx, |cx| settings.read(cx).credentials().clone());
     let before = vcx_read(&o.vcx, |cx| creds.read(cx).shown().len());
-    // Credentials are at the foot of the tab, under the project's name, intent and directory.
     scroll_down(&mut o.vcx);
     o.click("cred-add-open".into());
     o.vcx.simulate_input("Stripe test key");
@@ -594,16 +563,12 @@ fn credentials_are_added_with_a_value_and_a_scope(o: &mut Open) {
     assert_eq!(after, before + 1);
     let added = vcx_read(&o.vcx, |cx| creds.read(cx).shown().last().cloned()).unwrap();
     assert_eq!(added.name, "Stripe test key");
-    // The value is not on screen or in the state the app holds.
     let held: Vec<_> = vcx_read(&o.vcx, |cx| creds.read(cx).shown().to_vec());
     assert!(!format!("{held:?}").contains("sk_test_not_a_real_key"));
 }
 
-/// The daemon's one unsafe setting is off and the sandbox works here, and it turns on, once the
-/// builder says so, and off again from Settings.
 #[test]
 fn running_without_a_sandbox_is_shown_and_set_from_settings() {
-    // Where no sandbox can be made, these tests' daemon already runs drivers without one.
     if common::available::skip_without_sandbox() {
         return;
     }
@@ -651,7 +616,6 @@ fn running_without_a_sandbox_is_shown_and_set_from_settings() {
 
 fn one_task_changing_redraws_its_row_alone(o: &mut Open) {
     let tasks = o.open::<TasksView>(Tab::Tasks);
-    // Finished work shown, so every task has a row.
     o.click("tasks-pill-clear-status".into());
     let all = Folding::everything();
     let rows = |vcx: &VisualTestContext| -> Vec<(Row, usize)> {
@@ -674,8 +638,6 @@ fn one_task_changing_redraws_its_row_alone(o: &mut Open) {
     });
     let before = rows(&o.vcx);
 
-    // The clock moves past the hour the script's recheck job is due and the morning its daily job
-    // first fires, from another client, so no input to this window falls inside the count.
     let at = START + std::time::Duration::from_secs(3 * 3600);
     o.run
         .rt
@@ -743,7 +705,6 @@ fn a_log_of_many_pages_is_read_by_the_page_and_laid_out_by_the_screenful(o: &mut
         seq - before
     );
 
-    // Opening the tab reads one page, not the log.
     let log = o.open::<LogView>(Tab::Log);
     o.pump_until("the first page is in", |vcx| {
         vcx.read(|cx| log.read(cx).caught_up(cx))
@@ -757,7 +718,6 @@ fn a_log_of_many_pages_is_read_by_the_page_and_laid_out_by_the_screenful(o: &mut
     );
     assert!(drawn > 0 && drawn < 60, "{drawn} rows were laid out");
 
-    // Scrolling towards the end reads older pages as they come near, and never lays out more.
     o.pump_until("two older pages have been read", |vcx| {
         scroll_down(vcx);
         vcx.read(|cx| log.read(cx).lines().len()) >= loaded + 2 * PAGE as usize

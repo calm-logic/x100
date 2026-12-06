@@ -1,24 +1,3 @@
-//! Running the project's check command on a merge made ready, in a sandbox of its own as the
-//! objective's eval runs (`eval.rs` says what keeps it contained): the files of the merge's commit
-//! copied out with `git archive` under the project's store, no credential, no proxy, and no
-//! network unless the builder turned it on. It runs outside the project's lock, and its result is
-//! appended only while the merge still waits for it.
-//!
-//! Merges into the same branch are checked one at a time, in a lane of that branch, so each is
-//! checked on the branch as the one before it left it. Checks into different branches run side
-//! by side, up to [`AT_ONCE`] on the machine, and each starts only while the machine has the room
-//! a driver needs (the daemon's memory and disk floors), since a test suite takes as much.
-//!
-//! A check whose result would count for nothing, because the builder changed or cleared the
-//! command or its merge is no longer the one made ready, is stopped as one past its limit is, and
-//! nothing is recorded of it, so it neither holds its lane nor lands anything (R7, round 4).
-//!
-//! A check running when the builder pauses the project, stops work or stops everything is let
-//! end: it holds no driver, it ends by its own limit, and its result is kept, so a long suite is
-//! not run twice. What its result calls for waits for the resume. A daemon that stops mid-check
-//! destroys its sandbox; one that is killed leaves the sandbox's anchor written down with the
-//! drivers', and the next daemon stops it and runs the check again.
-
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,18 +11,11 @@ use crate::eval::{Contained, Ran, export, in_sandbox, inside, short};
 use crate::merging::{self, CheckJob, Next, Tell, WholeOutput};
 use crate::store::blocking;
 
-/// Where in a project's store each check's copy of the files is made.
 pub(crate) const WORK: &str = "checks";
-/// The whole of a check's output, in its work directory beside the files and outside its
-/// sandbox, until it is kept in the project's files.
 const LOG: &str = "output.log";
 
-/// How many checks run at once on one machine, across its projects. A workspace's test suite
-/// takes most of a machine's cores while it runs; two side by side keep checks of different
-/// branches from queueing behind each other without starving the drivers.
 pub(crate) const AT_ONCE: usize = 2;
 
-/// Starts `job` unless a check of its task is already running or queued.
 pub(crate) fn spawn(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, job: CheckJob) {
     if !ctx.checking.lock().expect("checks lock").insert(job.task) {
         return;
@@ -52,10 +24,6 @@ pub(crate) fn spawn(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, job: CheckJob) {
         let task = job.task;
         let in_lane = ctx.check_lane.lock().await;
         let slot = shared.checks.acquire().await.expect("never closed");
-        // A landing that went ahead may have reached main while this one waited:
-        // then it is made again on the branch as it is, rather than checked on files that can
-        // no longer land. Each check it needs runs here, before the next merge in the lane, and
-        // each is a build that waits for room, as is a new command set while one ran.
         let mut next = Next::Check(job);
         while let Next::Check(job) = next {
             room(&shared, ctx.sandbox_setup().build_room).await;
@@ -75,8 +43,6 @@ pub(crate) fn spawn(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, job: CheckJob) {
     });
 }
 
-/// Waits until the machine has the room a driver would need to start, and the project's build
-/// room for the one build a check is.
 async fn room(shared: &Shared, build_room: Option<x100_core::capacity::ByteCount>) {
     loop {
         let floors = (shared.settings)();
@@ -129,8 +95,6 @@ async fn advance(shared: &Shared, ctx: &Arc<ProjectCtx>, task: x100_core::id::Ta
     next
 }
 
-/// Carries `task`'s merge on, outside any lock the caller holds, and starts its check if it needs
-/// one.
 pub(crate) async fn drive(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, task: x100_core::id::TaskId) {
     if let Next::Check(job) = advance(&shared, &ctx, task).await {
         spawn(shared, ctx, job);
@@ -152,12 +116,9 @@ async fn run_and_record(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>, job: CheckJ
     let Some(Some(dir)) = wanted else {
         return;
     };
-    // A run stopped because the check it ran is no longer the project's counts for nothing.
     let Some((mut run_result, mut whole)) = run(shared, ctx, &dir, &job).await else {
         return;
     };
-    // When a decision model is connected and classifies a failure as a high-confidence transient
-    // flake, retry the check once automatically before failing the merge or waking any agent.
     let failed_exit = match run_result.outcome {
         CheckOutcome::Failed { exit } => Some(exit),
         CheckOutcome::TimedOut => Some(None),
@@ -201,8 +162,6 @@ async fn run_and_record(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>, job: CheckJ
                 .any(|(_, e)| matches!(e, ProjectEvent::FileAdded(_)));
             (events, kept)
         });
-        // Bytes stored for a result the log did not take are no file's, unless the same bytes
-        // are another's.
         if let Some(hash) = hash
             && !matches!(kept, Ok(true))
             && !c
@@ -220,10 +179,6 @@ async fn run_and_record(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>, job: CheckJ
     }
 }
 
-/// Runs the check on the files of `job.commit`, with the whole of what it printed when it ran.
-/// `took` is measured on the project's clock, so a run on the fake clock records the same log
-/// every time. `None` when it was stopped because its result would count for nothing
-/// ([`superseded`]).
 async fn run(
     shared: &Shared,
     ctx: &Arc<ProjectCtx>,
@@ -267,12 +222,8 @@ async fn run(
     Some((run, whole))
 }
 
-/// How often a running check looks whether it still counts.
 const STILL_WANTED_EVERY: Duration = Duration::from_millis(500);
 
-/// Ends once `job`'s result would count for nothing: the builder changed or cleared the check, or
-/// its merge is no longer the one made ready. Its run is then stopped as one past its limit is,
-/// rather than holding its lane until it ends, up to its limit, for a result that is discarded.
 async fn superseded(ctx: &Arc<ProjectCtx>, job: &CheckJob) {
     loop {
         tokio::time::sleep(STILL_WANTED_EVERY).await;
@@ -330,7 +281,6 @@ async fn contained(
         Ok(b) => b,
         Err(why) => return could_not(why),
     };
-    // Standard error joins standard output, where a test runner's failures often go.
     let command = format!("exec 2>&1\n{}", job.command.command);
     let owner = format!("check {} task {}", ctx.id, job.task);
     let vars: Vec<(String, std::ffi::OsString)> = setup
@@ -342,7 +292,6 @@ async fn contained(
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_os_str()))
         .collect();
-    // Stopped, the run is dropped, which kills everything it started with its process group.
     let ran = tokio::select! {
         ran = in_sandbox(Contained {
             eval_box: &check_box,
@@ -360,8 +309,6 @@ async fn contained(
     check_box.end().await;
     Some(match ran? {
         Err(why) => return could_not(why),
-        // What a long suite printed before its limit is what the builder needs to see where it
-        // stalled.
         Ok(Ran::TimedOut { output }) => (
             CheckOutcome::TimedOut,
             tail(
@@ -379,8 +326,6 @@ async fn contained(
             let code = status.and_then(|s| s.code());
             let outcome = match code {
                 Some(0) => CheckOutcome::Passed,
-                // The shell's own codes for a program it could not find or run. A suite may exit
-                // with either itself, so the words say both, and the builder decides.
                 Some(code @ (126 | 127)) => CheckOutcome::CouldNotRun {
                     why: format!(
                         "exited {code}: the command was not {}, or the command itself exited \

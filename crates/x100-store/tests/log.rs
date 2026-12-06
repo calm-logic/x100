@@ -1,5 +1,3 @@
-//! The event log: replay, late subscribers, concurrent appends, corruption.
-
 mod common;
 
 use std::sync::Arc;
@@ -14,8 +12,6 @@ use x100_core::testing::{daemon_log, fernleaf};
 use x100_core::time::Timestamp;
 use x100_store::{DaemonLog, Error, ProjectStore, database_path, open_daemon_log};
 
-/// Appends runs of events with the same recorded time so each envelope keeps its time and
-/// the fixture only commits once per clock tick.
 fn replay<E: Clone + std::fmt::Debug + PartialEq, S>(
     log: &x100_store::EventLog<S>,
     clock: &x100_core::time::FakeClock,
@@ -44,7 +40,6 @@ fn a_recorded_project_log_replays_to_identical_tab_state_after_reopening() {
     let reopened = ProjectStore::open(dir.path(), clock).unwrap();
     let expected = ProjectState::fold(&recorded).unwrap();
     assert_eq!(reopened.log.state(), expected);
-    // Byte for byte, as a client would receive it.
     assert_eq!(
         serde_json::to_string(&reopened.log.state()).unwrap(),
         serde_json::to_string(&expected).unwrap()
@@ -96,7 +91,6 @@ fn an_event_the_fold_refuses_is_not_stored_and_the_log_carries_on() {
     let store = ProjectStore::open(dir.path(), clock).unwrap();
     replay(&store.log, &fake, &recorded[..20]);
 
-    // A second Created is never valid.
     let again = recorded[0].event.clone();
     assert!(matches!(
         store.log.append(Actor::Builder, again),
@@ -126,7 +120,6 @@ fn a_stored_event_the_fold_rejects_is_reported_as_corruption_with_its_number() {
         let store = ProjectStore::open(dir.path(), clock.clone()).unwrap();
         replay(&store.log, &fake, &recorded[..5]);
     }
-    // Written behind the store's back: a second creation of the project.
     let conn = Connection::open(database_path(dir.path())).unwrap();
     conn.execute(
         "INSERT INTO events (seq, at, by, event) VALUES (6, 1, ?1, ?2)",
@@ -185,8 +178,6 @@ fn a_subscriber_that_connects_while_others_append_gets_a_snapshot_then_every_lat
         })
         .collect();
 
-    // Race a new follower against each group of appends. The next group stays blocked
-    // until the follower is subscribed, so the earlier followers always receive live events.
     let mut subscribers = Vec::new();
     for _ in 0..STEPS {
         step.wait();
@@ -202,7 +193,6 @@ fn a_subscriber_that_connects_while_others_append_gets_a_snapshot_then_every_lat
 
     for (snapshot, mut rx) in subscribers {
         let at = snapshot.seq().map_or(0, |s| s.0);
-        // The snapshot is exactly the fold of the log up to its sequence number.
         assert_eq!(
             snapshot,
             DaemonState::fold(&everything[..at as usize]).unwrap()
@@ -273,7 +263,6 @@ fn a_batch_with_a_refused_event_in_the_middle_writes_nothing_and_leaves_the_stat
     let before = store.log.state();
     let (_, mut follower) = store.log.snapshot_and_follow();
 
-    // A second Created is never valid, and the event before it was already applied to the state.
     let batch = vec![
         (Actor::Daemon, preview(1)),
         (Actor::Builder, recorded[0].event.clone()),
@@ -291,7 +280,6 @@ fn a_batch_with_a_refused_event_in_the_middle_writes_nothing_and_leaves_the_stat
         "a follower saw a refused batch"
     );
 
-    // The log carries on from the same number.
     let ok = store.log.append(Actor::Daemon, preview(3)).unwrap();
     assert_eq!(ok.seq, Seq(21));
 }
@@ -364,7 +352,6 @@ fn a_follower_sees_a_batch_whole_between_concurrent_single_appends() {
         DaemonEvent::SettingChanged(DaemonSetting::RetireAfterTasks(n)) => *n,
         other => panic!("unexpected {other:?}"),
     };
-    // Each batch's values are consecutive and adjacent in what the follower received.
     let batched: Vec<u32> = got.iter().map(value).filter(|n| *n < 1_000_000).collect();
     assert_eq!(batched, (0..BATCHES * SIZE).collect::<Vec<_>>());
     let mut at = 0;
@@ -394,7 +381,6 @@ fn matching_finds_events_by_the_words_in_them_newest_first_and_in_pages() {
     let store = ProjectStore::open(dir.path(), clock).unwrap();
     replay(&store.log, &fake, &recorded);
 
-    // A word from a message in the log is found in that message, whatever the case.
     let body = recorded
         .iter()
         .find_map(|e| match &e.event {
@@ -413,14 +399,12 @@ fn matching_finds_events_by_the_words_in_them_newest_first_and_in_pages() {
         hits.iter()
             .any(|e| matches!(&e.event, ProjectEvent::MessageSent(m) if m.body == body))
     );
-    // Newest first, and a page ends where the next begins.
     assert!(hits.windows(2).all(|w| w[0].seq > w[1].seq));
     let first = store.log.matching(&[word], None, 1).unwrap();
     let second = store.log.matching(&[word], Some(first[0].seq), 1).unwrap();
     assert_eq!(first[0].seq, hits.iter().map(|e| e.seq).max().unwrap());
     assert!(second[0].seq < first[0].seq);
 
-    // Every term must be there, and nothing matches a word that is not.
     assert!(
         store
             .log
@@ -428,13 +412,10 @@ fn matching_finds_events_by_the_words_in_them_newest_first_and_in_pages() {
             .unwrap()
             .is_empty()
     );
-    // LIKE's wildcards are text, not patterns.
     assert!(store.log.matching(&["%"], None, 10).unwrap().is_empty());
     assert!(store.log.matching(&["_"], None, 10).unwrap().len() < recorded.len());
 }
 
-/// A usage window that holds back only some models, as Antigravity's third-party quota records
-/// it, reads back from the stored daemon log after a reopen with its models.
 #[test]
 fn a_window_over_some_models_reads_back_with_them_after_a_reopen() {
     use x100_core::capacity::{Account, UsageWindow};
@@ -485,9 +466,6 @@ fn a_window_over_some_models_reads_back_with_them_after_a_reopen() {
     );
 }
 
-/// The owner asked whether a key's cool-off survives a daemon restart, as the hour's hold did: it
-/// does, since the backoff is recorded with the limit in the daemon's log, and so is its reset
-/// after a completed turn.
 #[test]
 fn a_keys_backoff_and_its_reset_read_back_after_a_reopen() {
     use std::time::Duration;

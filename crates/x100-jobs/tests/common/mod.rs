@@ -34,7 +34,6 @@ pub fn ceo() -> AgentId {
     AgentId::from_u128(1)
 }
 
-/// A job that wakes the CEO; the note tells jobs apart.
 pub fn wake(note: &str) -> ProjectJob {
     ProjectJob::Wake {
         scheduled_by: ceo(),
@@ -50,7 +49,6 @@ pub fn note(job: &ProjectJob) -> &str {
     }
 }
 
-/// No minimum, for tests that are not about it.
 pub fn no_minimum() -> Interval {
     every(1)
 }
@@ -66,8 +64,6 @@ pub fn repeat(first: u64, every_ms: u64) -> Schedule {
     }
 }
 
-/// A project log in `dir`, created if new, with the scheduler over it. Drop both to stop the
-/// daemon; open again to restart it.
 pub fn open_project(
     dir: &Path,
     fake: &FakeClock,

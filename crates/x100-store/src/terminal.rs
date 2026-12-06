@@ -1,11 +1,3 @@
-//! Drivers' terminals: the bytes each terminal driver's program wrote and every resize, so a client
-//! can replay the screen and follow it live.
-//!
-//! A terminal is chattier than a transcript, so it has its own table. It shares the transcripts'
-//! durability: output is small and frequent, and a crash may lose the last moments but never
-//! corrupts the rest. Chunks are numbered from 1 per driver, which is the position a reader resumes
-//! from.
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -26,10 +18,8 @@ CREATE TABLE IF NOT EXISTS terminal (
     PRIMARY KEY (driver, pos)
 ) STRICT, WITHOUT ROWID;";
 
-/// What a terminal follower receives.
 pub type FollowChunks = UnboundedReceiver<(TermPos, Chunk)>;
 
-/// All drivers' terminals in one project. Cloning shares it. Methods block on SQLite.
 #[derive(Clone)]
 pub struct Terminals {
     inner: Arc<Mutex<Inner>>,
@@ -42,7 +32,6 @@ struct Inner {
 }
 
 impl Terminals {
-    /// Opens the terminal table in the database at `path`, which the event log also uses.
     pub fn open(path: &Path) -> Result<Self> {
         let conn = db::connect(path, Durability::Normal)?;
         db::migrate(&conn, SCHEMA)?;
@@ -59,7 +48,6 @@ impl Terminals {
         self.inner.lock().expect("terminal lock poisoned")
     }
 
-    /// Appends one chunk to a driver's terminal and returns its position.
     pub fn append(&self, driver: DriverId, chunk: Chunk) -> Result<TermPos> {
         let mut g = self.lock();
         let pos = g.next_pos(driver)?;
@@ -78,13 +66,11 @@ impl Terminals {
         Ok(pos)
     }
 
-    /// The last position of a driver's terminal, or `None` if it has no chunks.
     pub fn last(&self, driver: DriverId) -> Result<Option<TermPos>> {
         let n = self.lock().next_pos(driver)?;
         Ok((n > 1).then_some(TermPos(n - 1)))
     }
 
-    /// Up to `limit` chunks after `after` (from the start for `None`), in order.
     pub fn read(
         &self,
         driver: DriverId,
@@ -94,8 +80,6 @@ impl Terminals {
         read(&self.lock().conn, driver, after, limit)
     }
 
-    /// A receiver of every chunk after `after`: the stored ones first, then new ones as they are
-    /// appended. Registered under the same lock as appends, so none is missed or repeated.
     pub fn follow(&self, driver: DriverId, after: Option<TermPos>) -> Result<FollowChunks> {
         let mut g = self.lock();
         let (tx, rx) = unbounded_channel();

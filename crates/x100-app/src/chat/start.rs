@@ -1,5 +1,3 @@
-//! The builder chooses a project source before starting a conversation.
-
 use std::time::Instant;
 
 use gpui::{Context, Entity, Focusable, KeyDownEvent, Subscription, Window, div, prelude::*, px};

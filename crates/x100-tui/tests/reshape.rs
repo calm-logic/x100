@@ -1,7 +1,3 @@
-//! R3 in the terminal interface, against a real daemon on the fake harness: the builder turns on
-//! "The project lead reshapes the team" in Settings, a climb stalls and the chief adds a Research lead by
-//! itself, the Team tab's history shows that change with the stall's signal, and `x` reverts it.
-
 mod common;
 
 use std::time::Duration;
@@ -112,9 +108,6 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
         assert!(shown.contains(what), "{what:?} is not on\n{shown}");
     }
 
-    // Research is at work on round 4 for a while; once it is done, x reverts the change. The
-    // revert is also allowed in the moment between the chief adding Research and handing it its
-    // task, which a key pressed then can miss, as it did every time inside a sandbox.
     run.rt
         .block_on(client.wait_for(Duration::from_secs(180), |s| {
             let p = s.projects.get(&project)?;
@@ -128,8 +121,6 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
         }))
         .expect("the change can be reverted once Research is idle");
     assert!(screen.select(&Target::TeamChange(seq)));
-    // Offered only once Research has nothing at work, which the screen catches up to after the
-    // client does.
     screen.wait_for("the revert is offered", |s| s.contains("x reverts it."));
     screen.press(KeyCode::Char('x'));
     screen.press(KeyCode::Char('y'));

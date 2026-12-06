@@ -1,11 +1,5 @@
-//! Which host paths hold an installed program, so a sandbox can show it read-only.
-
 use std::path::{Path, PathBuf};
 
-/// The paths that hold `program`, the file a search path found: the whole install for a program
-/// under a `bin` directory whose real file is in that install (node, and what npm installs
-/// beside it), or else the file found and the directory its link resolves into (a program
-/// installed as a link to a versioned directory). Empty if `program` does not exist.
 pub fn program_paths(program: &Path) -> Vec<PathBuf> {
     let Ok(real) = program.canonicalize() else {
         return Vec::new();
@@ -15,10 +9,7 @@ pub fn program_paths(program: &Path) -> Vec<PathBuf> {
     };
     if let Some(root) = bin.parent()
         && bin.file_name().is_some_and(|n| n == "bin")
-        // Never mount the whole of `~/.local` (which holds unrelated user data and symlinks for
-        // other CLIs); mount only the program binary itself when installed under `~/.local/bin`.
         && root.file_name().is_none_or(|n| n != ".local")
-        // Compared resolved, since the search path itself may run through a link (macOS's /var).
         && let Ok(real_root) = root.canonicalize()
         && (real_dir == real_root.join("bin") || real.starts_with(real_root.join("lib")))
     {

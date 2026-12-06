@@ -1,14 +1,3 @@
-//! The toolchain every sandbox is given, on this machine's real Node and Playwright: a command
-//! in a sandbox with no network, in a folder with no `node_modules`, runs the Node it is given,
-//! requires x100's Playwright, launches its Chromium and reads a page, and `npx playwright` runs
-//! the same version, with nothing downloaded. Before this a sandbox's `node` was whichever came
-//! first on the daemon's `PATH`, and every agent that tested a page installed a browser.
-//!
-//! Needs bubblewrap, a Node of 18 or newer and a Playwright with its Chromium: the daemon's own
-//! preparation is run first into the build's folder, which fetches the package from npm, and the
-//! browsers only where the builder's Playwright cache lacks them. A machine that cannot have them
-//! fails here naming them, unless `X100_SKIP` names `node` or `browser`.
-
 mod common;
 
 use common::{base_env, bubblewrap, run_env, scratch, spec, text, unusable};
@@ -33,7 +22,6 @@ async fn a_sandboxed_command_runs_the_shared_node_and_launches_the_shared_chromi
         common::missing("browser", "no home, so no Playwright cache");
         return;
     };
-    // Kept across runs in the build's folder, so a second run fetches nothing.
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("x100-toolchain");
     let playwright = match toolchain::prepare_playwright(&dir, &node, &browsers) {
         Ok(p) => p,

@@ -1,7 +1,3 @@
-//! The rating's one question through each decision model's adapter, without a network: the
-//! request it builds for a message, and what it reads from an answer, a refusal and an option
-//! that was not offered.
-
 use serde_json::{Value, json};
 use x100_core::decision::DecisionProvider;
 use x100_core::rating::Difficulty;
@@ -10,7 +6,6 @@ use x100_gate::rate;
 
 const MESSAGE: &str = "Build a booking site for my yoga studio";
 
-/// The rating question as `provider` lays it out, with its key.
 fn question(provider: DecisionProvider, body: &Value) -> (String, Value) {
     match provider {
         DecisionProvider::OpenAi => {
@@ -41,7 +36,6 @@ fn options(q: &Value) -> Vec<String> {
     }
 }
 
-/// An answer of `option` to the one question, in `provider`'s shape.
 fn answer(provider: DecisionProvider, option: &str) -> Value {
     let a = json!({"type": "choice", "choice": option, "confidence": 0.8});
     match provider {

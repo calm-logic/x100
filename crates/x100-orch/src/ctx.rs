@@ -1,12 +1,3 @@
-//! One project as the orchestrator holds it: its store, and the lock every writer takes.
-//!
-//! A tool call, a turn's end and a job's firing each read the folded state, decide, and append.
-//! Without one lock a decision could rest on a state that changed before its events were written:
-//! a wait opened just after the report it waits for would wait until its deadline. So every
-//! append the orchestrator makes goes through [`Writer`], which also ends the waits the new events
-//! end, in the same append. The job clock appends a job's firing on its own, and the reaction to
-//! it comes through here like everything else.
-
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -29,18 +20,10 @@ pub(crate) struct ProjectCtx {
     pub data_dir: PathBuf,
     pub clock: Arc<dyn Clock>,
     pub dice: Arc<dyn Dice>,
-    /// The daemon's settings, which the watchdog's thresholds are read from after each append.
     pub settings: crate::Settings,
-    /// The project's job clock, which learns of a job only from `schedule` or a wake.
     jobs: Scheduler<ProjectState>,
-    /// The tasks whose check is running or queued, so a merge is checked once at a time.
     pub checking: Mutex<std::collections::HashSet<x100_core::id::TaskId>>,
-    /// The one lane landings on main are checked in, held while a landing is checked and carried
-    /// on, so landings are checked one after another, each on main as the one before it left
-    /// it, and a check never runs on a landing that is stale before it ends.
     pub check_lane: tokio::sync::Mutex<()>,
-    /// The project's loop, once it runs, for what a tool call asks of a running driver. Weak, so
-    /// the loop still ends when its project's handle goes.
     pub ctl: std::sync::OnceLock<tokio::sync::mpsc::WeakUnboundedSender<crate::project::Ctl>>,
 }
 
@@ -68,7 +51,6 @@ impl ProjectCtx {
         })
     }
 
-    /// Stops `agent`'s running turn, if it has one, without waiting for it to stop.
     pub fn interrupt(&self, agent: x100_core::id::AgentId, task: Option<x100_core::id::TaskId>) {
         if let Some(ctl) = self.ctl.get().and_then(|c| c.upgrade()) {
             let (ack, _) = tokio::sync::oneshot::channel();
@@ -76,7 +58,6 @@ impl ProjectCtx {
         }
     }
 
-    /// What the project's sandboxes are given besides the worktree, as the builder set it.
     pub fn sandbox_setup(&self) -> x100_core::sandbox::SandboxSetup {
         self.store.log.with_state(|s| {
             s.project()
@@ -85,8 +66,6 @@ impl ProjectCtx {
         })
     }
 
-    /// What every sandbox of the project shows besides its worktree: the builder's setup and
-    /// grants.
     pub(crate) fn sandbox_mounts(&self) -> Vec<x100_sandbox::Mount> {
         self.store.log.with_state(crate::access::mounts)
     }
@@ -95,9 +74,6 @@ impl ProjectCtx {
         self.store.log.with_state(git_of)
     }
 
-    /// Takes the lock, which the project's job clock holds too while it fires a job, so no job
-    /// fires between a commit's read and its append. Blocks, so it is called on a blocking
-    /// thread.
     pub fn writer(&self) -> Writer<'_> {
         Writer {
             ctx: self,
@@ -105,7 +81,6 @@ impl ProjectCtx {
         }
     }
 
-    /// Reads, decides and appends under the lock. Blocks.
     pub fn commit<R>(
         &self,
         decide: impl FnOnce(&ProjectState, &dyn Clock) -> (Events, R),
@@ -117,7 +92,6 @@ impl ProjectCtx {
     }
 }
 
-/// The lock, held. Reads and appends made through it see no other writer's events in between.
 pub(crate) struct Writer<'a> {
     ctx: &'a ProjectCtx,
     _held: MutexGuard<'a, ()>,
@@ -136,11 +110,6 @@ impl Writer<'_> {
         &*self.ctx.dice
     }
 
-    /// Appends `events` as one unit, with the end of every wait they end, and wakes the job clock
-    /// for any job among them. Last, it leaves the watchdog's one job due when the next piece of
-    /// work could become stuck, or none ([`crate::watchdog::armed`]). Then, if they freed a slot a queued task waits for, appends that
-    /// task's promotion as a unit of its own: a daemon stopped between the two promotes it when
-    /// the project attaches again.
     pub fn append(&self, events: Events) -> x100_store::Result<Vec<Envelope<ProjectEvent>>> {
         let mut appended = self.append_settled(events)?;
         if !appended.is_empty() {
@@ -162,7 +131,6 @@ impl Writer<'_> {
         }
         let ended = self.read(|s| settle(s, &events, &*self.ctx.clock));
         events.extend(ended);
-        // A resume lets the jobs the pause held fire, so the clock looks again too.
         let scheduled = events
             .iter()
             .any(|(_, e)| matches!(e, ProjectEvent::JobScheduled(_) | ProjectEvent::Resumed));
@@ -174,7 +142,6 @@ impl Writer<'_> {
     }
 }
 
-/// Git for the code directory `state` records, if it records one.
 pub(crate) fn git_of(state: &ProjectState) -> Option<Git> {
     state
         .project()
@@ -195,12 +162,6 @@ mod tests {
 
     use super::ProjectCtx;
 
-    /// tsk_01M8J21K21AWCJDCW1KP2QWSP6: a driver's end is appended with the cancel of its warm
-    /// period's job, read as scheduled under the project's writer. The job clock fired that job
-    /// without the writer, between the read and the append, and the whole append was refused
-    /// ("Job in state Done does not accept Cancelled"): the end never reached the log, the driver
-    /// stayed live there after its room went back, and the log held 7 drivers on a cap of 6.
-    /// Firing a job now takes the writer, so it falls before a commit's read or after its append.
     #[test]
     fn the_job_clock_fires_under_the_project_writer() {
         let f = fernleaf();

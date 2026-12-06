@@ -1,7 +1,3 @@
-//! The Tasks view in Timeline form: a lane per worker that folds to its heading, each task a bar
-//! on one time axis, planned work after the line that marks now. The whole of it scrolls
-//! sideways when it is wider than the panel; the lines are laid out only while in view.
-
 use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px, uniform_list};
 use x100_client::timeline::{Line, Timeline};
 use x100_core::id::AgentId;
@@ -11,12 +7,9 @@ use crate::{face, theme, widgets};
 
 const LINE_H: f32 = 26.;
 const LABEL_W: f32 = 260.;
-/// The track is at least this wide, and wider by this much for every planned slot or hour shown,
-/// so a long history or a long queue scrolls sideways rather than squeezing its bars.
 const TRACK_MIN: f32 = 480.;
 const PX_PER_BAR: f32 = 18.;
 
-/// One row of the laid-out timeline: a lane's heading or one of its lines.
 #[derive(Clone)]
 enum Item {
     Lane {
@@ -101,7 +94,6 @@ pub(super) fn render(view: &mut TasksView, cx: &mut Context<TasksView>) -> AnyEl
         .into_any_element()
 }
 
-/// The time axis: the start, now, and the end, over the track.
 fn axis(view: &TasksView, track: f32) -> impl IntoElement {
     let tl = view.timeline.as_ref().expect("laid out");
     let label = |at| x100_client::words::moment(at);
@@ -119,11 +111,9 @@ fn axis(view: &TasksView, track: f32) -> impl IntoElement {
                 .relative()
                 .w(px(track))
                 .h_full()
-                // The start's time only where it leaves room for now's mark beside it.
                 .when(now * track > 150., |d| {
                     d.child(div().absolute().left_0().top(px(6.)).child(label(tl.from)))
                 })
-                // Now's mark reads away from the nearer edge, so it stays inside the track.
                 .child(
                     div()
                         .absolute()
@@ -260,7 +250,6 @@ fn item(
     }
 }
 
-/// The task a line's number names, to open its thread.
 fn line_id(view: &TasksView, number: usize) -> x100_core::id::TaskId {
     view.timeline
         .as_ref()

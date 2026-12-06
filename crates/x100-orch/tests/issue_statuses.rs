@@ -1,12 +1,3 @@
-//! Tasks behave like issues (owner, 2026-12-01), on the fake harness, real git and the real
-//! store. The chief assigns Feature R to Tech, Pending until x100 starts Tech on it and Tech
-//! starts it; Tech assigns Part X to Coder the same way. Coder's report asks for review; Tech
-//! requests changes, which wakes Coder and keeps X In review; Coder's comment while it reworks
-//! wakes nobody; its next report asks again and wakes Tech with only what is new; Tech approves,
-//! x100 lands X on main, and the merge wakes nobody but Tech as the holder of R, whose last open
-//! task it was. Cancelling, reassigning, the Open-too-long nudge and a gone assignee are below.
-//! Every assertion reads the log.
-
 mod common;
 
 use common::*;
@@ -102,7 +93,6 @@ fn titled(s: &ProjectState, title: &str) -> TaskId {
         .id
 }
 
-/// Each task event of `task` in the log, with the state the fold has it in right after.
 fn history(log: &[Envelope<ProjectEvent>], task: TaskId) -> Vec<(u64, String, String)> {
     let mut state = ProjectState::default();
     let mut out = Vec::new();
@@ -125,7 +115,6 @@ fn history(log: &[Envelope<ProjectEvent>], task: TaskId) -> Vec<(u64, String, St
     out
 }
 
-/// What was delivered to `agent`, each with where in the log.
 fn delivered(log: &[Envelope<ProjectEvent>], agent: AgentId) -> Vec<(u64, InboxItem)> {
     log.iter()
         .filter_map(|e| match &e.event {
@@ -138,7 +127,6 @@ fn delivered(log: &[Envelope<ProjectEvent>], agent: AgentId) -> Vec<(u64, InboxI
         .collect()
 }
 
-/// The state folded up to and including `seq`.
 fn state_at(log: &[Envelope<ProjectEvent>], seq: u64) -> ProjectState {
     let mut state = ProjectState::default();
     for e in log.iter().take_while(|e| e.seq.0 <= seq) {
@@ -171,7 +159,6 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
     let (r, x) = (titled(&s, "Feature R"), titled(&s, "Part X"));
     let (tech, coder) = (agent(&s, "Tech"), agent(&s, "Coder"));
 
-    // Every status X passes, forward only, In review through both rounds.
     let x_history = history(&log, x);
     let states: Vec<&str> = x_history.iter().map(|(_, _, s)| s.as_str()).collect();
     assert_eq!(
@@ -202,11 +189,9 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
             "Merged",
         ]
     );
-    // The worker starts it, and x100 schedules it.
     let actor = |seq: u64| log.iter().find(|e| e.seq.0 == seq).unwrap().by;
     assert_eq!(actor(seq_of(&x_history, "Started", 0)), Actor::Agent(coder));
     assert_eq!(actor(seq_of(&x_history, "Scheduled", 0)), Actor::Daemon);
-    // R went the same way under Tech, and is Done once Tech's report is accepted.
     let r_states: Vec<String> = history(&log, r).into_iter().map(|(_, _, s)| s).collect();
     assert_eq!(
         r_states[..3],
@@ -215,7 +200,6 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
     );
     assert_eq!(r_states.last().map(String::as_str), Some("Done"));
 
-    // Coder is told to start X first, when X is Pending: the item that started it on X says so.
     let to_coder = delivered(&log, coder);
     let (first, item) = to_coder
         .iter()
@@ -224,7 +208,6 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
         .expect("x100 started Coder on X");
     let text = x100_orch::pack::describe(&state_at(&log, first), coder, &item);
     assert!(text.contains("It is Pending: call `start_task`"), "{text}");
-    // Once it is In progress, the same item tells it nothing of the kind.
     let later = x100_orch::pack::describe(
         &state_at(&log, seq_of(&x_history, "Started", 0)),
         coder,
@@ -232,8 +215,6 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
     );
     assert!(!later.contains("call `start_task`"), "{later}");
 
-    // Changes requested wake Coder, and only that while X is In review: the item it is given
-    // says what its reviewer asked.
     let sent_back = seq_of(&x_history, "Reviewed(SendBack)", 0);
     let rereport = seq_of(&x_history, "Reported", 1);
     let woken: Vec<_> = to_coder
@@ -246,8 +227,6 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
     assert!(told.contains("changes requested: your turn"), "{told}");
     assert!(told.contains("Its reviewer asked: Polish X."), "{told}");
 
-    // Coder's comment while it reworks wakes nobody; its report asking again wakes Tech, with
-    // only what is new since its last review.
     let to_tech = delivered(&log, tech);
     assert!(
         !to_tech.iter().any(|(seq, i)| *seq > sent_back
@@ -268,8 +247,6 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
         "its own note is not news to it: {news}"
     );
 
-    // The merge wakes nobody: Coder sees it at its next turn, and Tech, which accepted it and
-    // holds R, saw it land in its accept and reports R in the same turn.
     let merged = seq_of(&x_history, "Merged", 0);
     assert!(
         !to_coder.iter().any(|(seq, _)| *seq >= merged),
@@ -284,8 +261,6 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
     w.finish().await;
 }
 
-/// Tech gives Coder P, which Coder starts and leaves In progress, and Q, which waits Pending as
-/// Coder has no room; Coder2 waits for work. On a wake, Tech does `{THEN}`.
 const TEAM: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Two parts" }
@@ -337,8 +312,6 @@ repeat = true
 steps = [{ text = "Nothing for me here." }]
 "#;
 
-/// The tasks P and Q, once Coder has started P and Q waits, and then once Tech has done `then`
-/// on its wake.
 async fn parts(then: &str) -> (World, TaskId, TaskId, u64) {
     let script = format!("{HEAD}{}", TEAM.replace("{THEN}", then));
     let w = World::new(Setup::new(&script)).await;
@@ -411,7 +384,6 @@ async fn a_reassigned_task_keeps_its_status_and_its_branch_goes_to_the_new_assig
     .await;
     let s = w.state();
     let (coder, helper) = (agent(&s, "Coder"), agent(&s, "Helper"));
-    // Still In progress once it is Helper's; x100 starts Helper on it, which reports it.
     w.until(
         "Helper reported P",
         |s| matches!(&s.task(p).unwrap().state, TaskState::InReview(a, ..) if a.assignee == helper),
@@ -434,7 +406,6 @@ async fn a_reassigned_task_keeps_its_status_and_its_branch_goes_to_the_new_assig
             .iter()
             .any(|(_, i)| *i == InboxItem::Task { task: p })
     );
-    // Helper's branch for P starts where Coder's left it: Coder's committed work is on it.
     let theirs = s.task_branches(p).find(|b| b.worker == coder).unwrap();
     let ours = s.task_branches(p).find(|b| b.worker == helper).unwrap();
     let tip = std::process::Command::new("git")
@@ -482,7 +453,6 @@ async fn a_gone_assignee_is_raised_to_the_reviewer_and_the_status_stays() {
     w.finish().await;
 }
 
-/// Every item ever delivered to `agent`, handled or not.
 fn delivered_in(s: &ProjectState, agent: AgentId) -> impl Iterator<Item = &InboxItem> {
     s.agent(agent).into_iter().flat_map(|a| a.items.values())
 }
@@ -549,8 +519,6 @@ async fn tasks_open_too_long_reach_the_chief_in_one_batched_nudge() {
     w.finish().await;
 }
 
-/// A failing check, a conflict and main moving each request changes of the worker by x100,
-/// and the task stays In review: the wording each item uses.
 #[test]
 fn x100s_reasons_for_changes_read_as_the_board_shows_them() {
     assert_eq!(ChangesBy::Check.words(), "check failed");
@@ -572,8 +540,6 @@ repeat = true
 steps = [{ text = "Nothing for me here." }]
 "#;
 
-/// The chief's report on the builder's own task stays In review when it failed, and the builder
-/// approves or cancels it from its list (T-265 offered only `stop`).
 async fn chiefs_failed_report() -> (World, TaskId) {
     let w = World::new(Setup::new(&format!("{HEAD}{GIVES_UP}"))).await;
     let task = w.send("Try the impossible").await;
@@ -646,7 +612,6 @@ async fn the_builder_approves_the_chiefs_failed_report_and_it_is_done() {
         matches!(s.task(task).unwrap().state, TaskState::Done(..))
     })
     .await;
-    // Approving again is refused: there is nothing left to review.
     assert!(
         w.orch
             .review(w.project, task, x100_orch::BuilderVerdict::Approve)

@@ -1,8 +1,3 @@
-//! The ids a message or a comment names, as every view of the app draws and opens them: chat,
-//! task, file and spec threads, and a merge's line comments. The stored text keeps the ids, so
-//! agents and the builder's MCP server read them unchanged; this is only how the window shows
-//! them. An id the project does not know stays as it was written.
-
 use std::rc::Rc;
 
 use gpui::{App, Entity, WeakEntity, Window};
@@ -17,7 +12,6 @@ use crate::session::Session;
 use crate::tabs::{MainPanel, Tab};
 use crate::theme;
 
-/// `body` parsed with each id the project knows drawn by its name.
 pub fn parse(
     session: &Entity<Session>,
     project: x100_core::id::ProjectId,
@@ -32,8 +26,6 @@ pub fn parse(
         .unwrap_or_else(|| Markdown::parse(body))
 }
 
-/// How `found` is drawn in place of its id: an agent by its role in its own colour, a task by its
-/// number and title, and a comment, message, spec, file or evidence item by a short label.
 pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
     let link = |name: String| Named {
         name,
@@ -82,7 +74,6 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
     }
 }
 
-/// What clicking a named id does in `main`'s window: it opens what the id names.
 pub fn on_ref(main: WeakEntity<MainPanel>) -> OnRef {
     Rc::new(move |found, _: &mut Window, cx: &mut App| {
         if let Some(main) = main.upgrade() {
@@ -91,7 +82,6 @@ pub fn on_ref(main: WeakEntity<MainPanel>) -> OnRef {
     })
 }
 
-/// Where `found` is opened: its thread, its page, or the chat it was said in.
 pub enum Place {
     Task(x100_core::id::TaskId),
     Thread(Target),
@@ -99,7 +89,6 @@ pub enum Place {
     Chat,
 }
 
-/// Where clicking `found` goes, or `None` for an id the project no longer holds.
 pub fn place(p: &ProjectState, found: Ref) -> Option<Place> {
     Some(match found {
         Ref::Task(task) => Place::Task(task),
@@ -119,7 +108,6 @@ pub fn place(p: &ProjectState, found: Ref) -> Option<Place> {
     })
 }
 
-/// Opens `place` in `main`.
 pub fn open(main: &mut MainPanel, place: Place, cx: &mut gpui::Context<MainPanel>) {
     match place {
         Place::Task(task) => main.open_task(task, cx),
@@ -128,12 +116,10 @@ pub fn open(main: &mut MainPanel, place: Place, cx: &mut gpui::Context<MainPanel
             main.team().update(cx, |t, cx| t.open(Some(agent), cx));
         }
         Place::Thread(on) => main.open_thread(on, cx),
-        // The chat is beside every tab already.
         Place::Chat => {}
     }
 }
 
-/// The comment `id`, wherever it was left: on a task, a file, a spec or a spec item.
 pub fn comment(p: &ProjectState, id: CommentId) -> Option<&Comment> {
     p.tasks()
         .find_map(|t| find(&t.thread, id))
@@ -196,8 +182,6 @@ mod tests {
         assert_eq!(name(Ref::Task(unknown_task)), None);
         assert_eq!(name(Ref::Agent(unknown_agent)), None);
 
-        // A comment is named by who left it and opens the thread it is in: its task's, or a
-        // file's.
         let mut b = x100_core::testing::LogBuilder::after(f.log.clone());
         let mut said = |on: Target, by: Party| {
             let id = b.id(CommentId::new);

@@ -1,5 +1,3 @@
-//! The Log tab: every action by every agent, newest first.
-
 use crate::logfeed::LogFeed;
 use crate::page::{BOLD, DIM, Page, cell, clip, span, spans};
 

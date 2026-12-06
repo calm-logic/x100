@@ -1,10 +1,3 @@
-//! A thread in the terminal interface that the daemon refuses or drops while it is read, a
-//! thread read paged up while it grows, the way back from a subagent's thread, and a line of runs
-//! longer than the screen, against a scripted daemon on a socket.
-//!
-//! **Decided by the owner, 2026-12-03:** an agent's work is read as a thread. A reader of a
-//! thread must not lose it to a failed subscription, and must keep the place read.
-
 mod common;
 #[path = "scripted/mod.rs"]
 mod scripted;
@@ -46,7 +39,6 @@ fn open(world: scripted::World, width: u16, height: u16) -> Open {
     }
 }
 
-/// How many blocks of the thread shown have arrived.
 fn arrived(o: &Open) -> usize {
     o.screen
         .tui
@@ -75,7 +67,6 @@ fn a_thread_the_daemon_refuses_is_said_to_be_so_and_opened_again() {
         s.contains("This thread cannot be followed now")
     });
     assert!(!shown.contains("first"), "{shown}");
-    // The follow is opened again, and the thread is there with nothing said of the refusal.
     let shown = o
         .screen
         .wait_for("the thread is read", |s| s.contains("second"));
@@ -91,8 +82,6 @@ fn a_thread_whose_stream_ends_while_it_is_read_goes_on_from_where_it_reached() {
     let (mut w, keys) = world(1);
     w.rows
         .insert(keys[0].clone(), vec![text(1, "first"), text(2, "second")]);
-    // One row, then the connection goes; the daemon then refuses the subscription the client
-    // makes again, which ends the stream; the follow opened after that is served.
     let mut o = open(
         waits(w, &keys[0], &[Plan::Cut(1), Plan::Refuse, Plan::Serve]),
         100,
@@ -139,7 +128,6 @@ fn a_thread_read_paged_up_holds_its_place_as_lines_are_added() {
     }
     let after = o.screen.text();
     assert_eq!(after, before, "what is read moved as lines were added");
-    // Back to the end, the new lines are there.
     o.screen.press(KeyCode::End);
     o.screen.press(KeyCode::PageDown);
     o.screen.press(KeyCode::PageDown);
@@ -196,13 +184,11 @@ fn back_from_a_short_subagent_thread_is_the_place_left_in_the_long_run() {
         terminal: false,
     });
     w.rows.insert(child, vec![text(1, "the log says so")]);
-    // Shown again after the way back, the run comes in as a long thread does: part, then the rest.
     let w = waits(w, &run, &[Plan::Serve, Plan::Trickle(5)]);
     let mut o = open(w, 100, 20);
     o.screen
         .wait_for("the tail is shown", |s| s.contains("late 60"));
 
-    // The card is far from the end: selecting it shows it, and that is the place left.
     assert!(
         o.screen
             .select(&Target::Subagent(format!("{run}:subagent:toolu_x")))

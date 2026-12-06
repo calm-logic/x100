@@ -1,12 +1,3 @@
-//! The real Claude Code and Codex binaries as the CEO's driver, reaching the daemon's tools over
-//! MCP, with the model played by the fake provider on localhost. No request leaves the machine:
-//! the provider's base URL is the fake one, the key is a dummy, each harness has a clean
-//! environment and a throwaway configuration directory, and its proxy is the fake provider,
-//! which refuses and records any attempt to reach another host. Each test asserts none happened.
-//!
-//! A test fails when its program is not installed, unless the run names the program in
-//! `X100_SKIP`.
-
 #[path = "../../x100-sandbox/tests/common/available.rs"]
 mod available;
 mod common;
@@ -53,12 +44,9 @@ struct Run {
     desk: Arc<Desk>,
     _tools: ToolServer,
     provider: FakeProvider,
-    /// Allowed only once the model's replies are queued, so the CEO waits for a driver until then.
     model: HarnessModel,
 }
 
-/// Gives each driver the variables a test harness needs: a home of its own, the dummy key, and
-/// the fake provider as its proxy for everything but loopback.
 struct WithEnv {
     inner: Arc<dyn Harness>,
     env: Vec<(String, String)>,
@@ -117,7 +105,6 @@ impl Run {
                 allowed: Default::default(),
             },
         };
-        // Set up already: these tests are about the tools over MCP, not the beginning.
         let identity = x100_core::project::Identity {
             name: "Fernleaf".into(),
             intent: "A waitlist page for a plant shop.".into(),
@@ -135,7 +122,6 @@ impl Run {
         let (daemon, daemon_jobs) = common::daemon_log(
             &dir.path().join("daemon"),
             Arc::clone(&shared),
-            // In-process, with no sandbox: these tests are about the tools over MCP.
             &DaemonSettings {
                 run_without_sandbox: true,
                 ..DaemonSettings::default()
@@ -215,9 +201,6 @@ impl Run {
         }
     }
 
-    /// The builder's message, which the CEO takes up as the builder's task, opened here as
-    /// `start_task` would before the message wakes it; the model's replies, which name the task,
-    /// are queued before the CEO's driver may start.
     async fn brief(&self, replies: impl FnOnce(TaskId) -> Vec<Reply>) -> TaskId {
         let ceo = self
             .store
@@ -274,7 +257,6 @@ impl Run {
         task
     }
 
-    /// The BRD is written and the task reported, both by the CEO's one driver, through MCP.
     async fn check(self, task: TaskId) {
         self.until("the brief's task is done", |s| {
             matches!(s.task(task).map(|t| &t.state), Some(TaskState::Done(..)))
@@ -299,7 +281,6 @@ impl Run {
         };
         assert_eq!(report.outcome, Outcome::Completed);
         assert_eq!(report.summary, "The BRD is written.");
-        // In the order they were made, which is the log's.
         let log = self.store.log.read_after(None, 10_000).unwrap();
         let calls: Vec<(DriverId, &ToolCall, bool)> = log
             .iter()
@@ -401,8 +382,6 @@ async fn codex_writes_the_brd_and_reports_through_mcp_from_its_exec_tool() {
         ("OPENAI_API_KEY", "sk-x100-fake-openai-key"),
     )
     .await;
-    // On gpt-6-luna Codex gives the model one JavaScript `exec` tool, through which it calls
-    // MCP tools as functions of `tools`.
     let exec = |code: String| Reply::Freeform {
         name: "exec".into(),
         input: code,

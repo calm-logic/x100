@@ -1,7 +1,3 @@
-//! What contains drivers on this machine: the sandbox backend, tried once at start so a machine
-//! that cannot make a sandbox says why before any driver is started, and the programs every
-//! sandbox shows.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -10,41 +6,18 @@ use x100_sandbox::{Backend, Bubblewrap, Container, Runtime, SandboxSpec, Toolcha
 
 use crate::config::{Config, SandboxKind};
 
-/// Where sandboxes keep their own directories, under the data directory. Short, since a Codex
-/// driver's socket is made under it.
 pub fn dir(config: &Config) -> PathBuf {
     config.data_dir.join("sb")
 }
 
-/// Unique to this daemon's data directory, which no other daemon can hold at the same time: a
-/// sandbox's name starts with it, so one daemon's leftovers are told from another's.
 pub fn tag(config: &Config) -> String {
     let path = config.data_dir.display().to_string();
-    // FNV-1a: a stable hash with no dependency, for a name, not for security.
     let hash = path.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });
     format!("x{:08x}", hash as u32)
 }
 
-/// The `cargo` every sandbox finds first on its `PATH`, made by [`build_shim`] with `{real}`, the
-/// cargo it runs. What it limits builds by comes from the command's environment, which the
-/// daemon sets from its settings (`x100_orch::sandbox`, `build_env`): the slots' folder
-/// (`X100_BUILD_SLOTS`), how many (`X100_BUILD_SLOT_COUNT`) and the free memory a build waits
-/// for (`X100_BUILD_MEMORY_FLOOR`, bytes).
-///
-/// A command that compiles takes the first free `slot<i>` there with `flock -n`, exclusive, the
-/// way the builder's own wrapper does, so the two can share a folder. It holds it for as long as
-/// cargo runs; `-o` keeps the lock from what cargo starts, so a server a test left running holds
-/// nothing. Inside the slot it waits for the memory floor, then runs cargo at the lowest CPU and
-/// IO priority: `nice` and `ionice` on Linux, `taskpolicy -b` where there is no `ionice`, as on
-/// macOS (not tried there), and as it is where neither is found. While every slot is held it says so once and tries again every two seconds. The
-/// held slot is passed down as `X100_BUILD_SLOT`, so a cargo started under it takes no second
-/// one and never waits on its own. While it runs it also holds `X100_BUILD_LOCK`, a file in the
-/// agent's sandbox home, shared with the agent's other builds: the daemon removes an idle agent's
-/// build output only holding that lock exclusively. Anything that compiles nothing goes straight through, and so
-/// does `cargo run`, which would hold a slot as long as what it runs. Without `flock`, or with no
-/// slots, it runs cargo as is.
 const SHIM: &str = r#"#!/bin/sh
 # Made by x100d (ADD-29): builds in all of its sandboxes together take a slot.
 real={real}
@@ -136,16 +109,10 @@ while :; do
 done
 "#;
 
-/// Where x100's own build slots and the shim that takes them go: beside the sandboxes' own
-/// directories, so they are no sandbox's.
 pub fn builds_dir_of(data: &Path) -> PathBuf {
     data.join("sb").join("builds")
 }
 
-/// Makes `builds/bin/cargo`, the shim every sandbox runs for cargo, after [`backend`] has
-/// cleared the sandboxes' directory, for the cargo in `~/.cargo/bin`, which every sandbox
-/// shows, or else the first on `PATH`, with x100's own `n` slots beside it. `None` where there
-/// is no cargo. Returns `builds`, where the slots are taken from when no folder is set for them.
 pub fn build_shim(config: &Config, n: u32) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let real = home
@@ -162,7 +129,6 @@ pub fn build_shim(config: &Config, n: u32) -> Option<PathBuf> {
     }
 }
 
-/// Writes the shim that runs `real` as `at/bin/cargo`.
 pub fn write_shim(at: &Path, real: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(at.join("bin"))?;
@@ -209,10 +175,6 @@ pub fn install_orchestrate_helper(config: &Config) {
     }
 }
 
-/// The backend this machine can make sandboxes with, or why it cannot: it makes one and destroys
-/// it. Before that, whatever a daemon killed on this data directory left is removed: the
-/// directories of its sandboxes, and the containers of a container backend, whose client's death
-/// does not stop them. A bubblewrap sandbox's anchor was reaped with the drivers.
 pub async fn backend(config: &Config) -> Result<Arc<dyn Backend>, String> {
     let base = dir(config);
     let _ = std::fs::remove_dir_all(&base);
@@ -267,9 +229,6 @@ async fn probe(backend: &dyn Backend, config: &Config, base: &Path) -> Result<()
     sandbox.destroy().await.map_err(|e| e.to_string())
 }
 
-/// What a sandbox shows read-only so drivers can run: each program's install, found on the
-/// daemon's search path, and the Rust toolchain's parts. Never the whole of `~/.cargo`, which can
-/// hold a registry token.
 pub fn programs(names: &[&str], extra: &[PathBuf]) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = names
         .iter()
@@ -280,9 +239,6 @@ pub fn programs(names: &[&str], extra: &[PathBuf]) -> Vec<PathBuf> {
     out.extend(extra.iter().filter(|p| p.exists()).cloned());
     out.sort();
     out.dedup();
-    // Drop paths already covered by an earlier parent directory mount so bwrap never tries to
-    // bind-mount a symlink (like ~/.local/bin/claude) inside an already-mounted read-only parent
-    // (like ~/.local).
     let mut compact: Vec<PathBuf> = Vec::with_capacity(out.len());
     for p in out {
         if compact
@@ -296,11 +252,6 @@ pub fn programs(names: &[&str], extra: &[PathBuf]) -> Vec<PathBuf> {
     compact
 }
 
-/// The shared toolchain as it is on this machine now: the Node [`x100_sandbox::toolchain::find_node`]
-/// chooses from the daemon's `PATH` and `nvm`'s installs, and x100's Playwright in the builder's
-/// cache folder if it is ready, its browsers in the builder's Playwright cache. With a Node and no
-/// Playwright ready, also what [`prepare_shared_toolchain`] needs to make one: the Node, x100's
-/// folder in the cache and the browsers' folder.
 pub fn shared_toolchain() -> (Toolchain, Option<(Node, PathBuf, PathBuf)>) {
     use x100_sandbox::toolchain::{
         browsers_dir, find_node, nvm_dir, playwright_at, playwright_prefix, toolchain_dir,
@@ -321,8 +272,6 @@ pub fn shared_toolchain() -> (Toolchain, Option<(Node, PathBuf, PathBuf)>) {
     (Toolchain { node, playwright }, missing)
 }
 
-/// Installs x100's Playwright in `dir` with `node`'s npm, and its Chromium into `browsers`, as
-/// the builder, and returns the toolchain with it. Blocks for as long as the downloads take.
 pub fn prepare_shared_toolchain(
     node: Node,
     dir: &Path,
@@ -335,8 +284,6 @@ pub fn prepare_shared_toolchain(
     })
 }
 
-/// The parts of the builder's Rust toolchain every sandbox shows read-only, those there are: never
-/// the whole of `~/.cargo`, which can hold a registry token.
 pub fn toolchain() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
         return Vec::new();
@@ -367,11 +314,8 @@ mod slot_tests {
 
     use super::write_shim;
 
-    /// Long enough for anything here that happens at once; only a failure waits this long.
     const LIMIT: Duration = Duration::from_secs(60);
 
-    /// A stand-in for cargo: a build named `hold…` writes down that it started and runs until
-    /// the test releases it; anything else ends at once. Each says what it ran.
     fn fake_cargo(dir: &Path) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let at = dir.join("real-cargo");
@@ -417,7 +361,6 @@ mod slot_tests {
             .count()
     }
 
-    /// How many of the slots are held now, read with the lock itself.
     fn held(slots: &Path, n: u32) -> usize {
         (0..n)
             .filter(|i| {
@@ -436,10 +379,6 @@ mod slot_tests {
             .unwrap()
     }
 
-    /// Three builds for two slots: two run, each holding a slot as the lock shows, and the third
-    /// says it waits and does not start until one ends. A cargo that builds nothing, and one
-    /// started under a held slot, run at once with every slot held, so neither waits on itself.
-    /// Then all three finish, each with what cargo said.
     #[test]
     fn three_builds_for_two_slots_run_two_at_a_time_and_a_nested_one_takes_none() {
         let dir = tempfile::tempdir().unwrap();
@@ -515,9 +454,6 @@ mod slot_tests {
         assert_eq!(held(&at, 2), 0, "every slot is free again");
     }
 
-    /// While a build runs it holds the agent's lock, shared with the agent's other builds, so
-    /// the daemon, which takes it exclusively, finds the agent building and removes nothing of
-    /// its. A build that finds the daemon holding it waits for the removal to end.
     #[test]
     fn a_build_holds_its_agents_lock_shared_and_waits_for_a_removal_in_progress() {
         use std::fs::File;
@@ -544,7 +480,6 @@ mod slot_tests {
         };
         assert!(daemon_can_take_it(), "no build, so nothing holds it");
 
-        // Two builds of one agent run at once, both holding it shared.
         let (first, second) = (build("hold0"), build("hold1"));
         until("both builds start", || started(d) == 2);
         assert!(!daemon_can_take_it(), "the daemon finds the agent building");
@@ -554,7 +489,6 @@ mod slot_tests {
         }
         assert!(daemon_can_take_it(), "released when the builds end");
 
-        // The daemon removing: a build takes its slot and waits for the lock.
         std::fs::remove_file(d.join("release")).unwrap();
         for f in std::fs::read_dir(d).unwrap().flatten() {
             if f.file_name().to_string_lossy().starts_with("started-") {
@@ -577,9 +511,6 @@ mod slot_tests {
         assert!(daemon_can_take_it());
     }
 
-    /// The builder's own wrapper and the shim share one folder: a stand-in for the wrapper takes
-    /// `slot0` with `flock -n`, and a build in a sandbox skips it and takes `slot1`; the wrapper
-    /// then finds `slot1` taken, and a second build waits until one is free.
     #[test]
     fn the_builders_wrapper_and_the_shim_share_the_slots() {
         let dir = tempfile::tempdir().unwrap();
@@ -650,13 +581,6 @@ mod slot_tests {
         assert_eq!(held(&at, 2), 0);
     }
 
-    /// A build that has its slot waits while the machine has less free memory than the floor,
-    /// holding the slot, and says so.
-    /// tsk_01M8JJVSTY92NFNZE6SKAFR9BD: x100d `dogfood` failed because the cargo the shim was
-    /// written for, the first on the daemon's PATH, was not shown in the sandbox, and every cargo
-    /// there, the merge's check among them, exited 127 ("ionice: failed to execute …"). The shim
-    /// now takes the cargo of the toolchain the sandbox is told of, else the next on PATH that is
-    /// not itself, and with none says what to show.
     #[test]
     fn a_cargo_the_sandbox_does_not_show_is_found_in_the_toolchain_it_is_told_of() {
         let dir = tempfile::tempdir().unwrap();
@@ -681,7 +605,6 @@ mod slot_tests {
         };
         let shim_bin = at.join("bin");
         for args in [&["build", "quick"][..], &["metadata"][..]] {
-            // The toolchain the sandbox is told of.
             let out = wait_out(
                 shim(&at, &at, 1, 0)
                     .args(args)
@@ -697,7 +620,6 @@ mod slot_tests {
                 String::from_utf8_lossy(&out.stdout).trim(),
                 format!("ran {}", args.join(" "))
             );
-            // No toolchain named: the next cargo on PATH after the shim itself.
             let out = wait_out(
                 shim(&at, &at, 1, 0)
                     .args(args)
@@ -714,8 +636,6 @@ mod slot_tests {
                 format!("ran {}", args.join(" "))
             );
         }
-        // None at all, with the shim alone on PATH: it says what to show, as a command not
-        // found.
         let out = wait_out(
             shim(&at, &at, 1, 0)
                 .args(["build"])
@@ -747,7 +667,6 @@ mod slot_tests {
             .find_map(|l| l.strip_prefix("MemTotal:"))
             .and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
             .unwrap();
-        // All of it but one kilobyte: never free while the machine runs anything.
         let floor = total * 1024 - 1024;
         let err = d.join("err");
         let child = shim(&at, &at, 1, floor)

@@ -1,6 +1,3 @@
-//! The loop: keys, messages from background work and changes of the client's state, each applied
-//! and followed by a redraw.
-
 use std::time::Duration;
 
 use ratatui::crossterm::event::{self, Event};
@@ -11,7 +8,6 @@ use crate::app::App;
 use crate::msg::Msg;
 use crate::remember::Remember;
 
-/// An interface on a client: the state of the screen, and the streams that change it.
 pub struct Tui {
     pub app: App,
     msgs: mpsc::UnboundedReceiver<Msg>,
@@ -29,7 +25,6 @@ impl Tui {
         }
     }
 
-    /// Applies everything that has arrived, without waiting. True if anything did.
     pub fn drain(&mut self) -> bool {
         let mut any = false;
         loop {
@@ -49,7 +44,6 @@ impl Tui {
         any
     }
 
-    /// Waits for the next change or message and applies it.
     pub async fn next(&mut self) {
         tokio::select! {
             change = self.changes.recv() => match change {
@@ -63,7 +57,6 @@ impl Tui {
     }
 }
 
-/// Runs the full screen until the builder quits.
 pub async fn run(client: Client, remember: Remember) -> std::io::Result<()> {
     let mut terminal = ratatui::init();
     ratatui::crossterm::execute!(
@@ -85,7 +78,6 @@ async fn event_loop(
     remember: Remember,
 ) -> std::io::Result<()> {
     let (keys_tx, mut keys) = mpsc::unbounded_channel();
-    // The terminal's events are read on a thread of their own: reading blocks.
     std::thread::spawn(move || {
         while let Ok(ev) = event::read() {
             if keys_tx.send(ev).is_err() {
@@ -106,7 +98,6 @@ async fn event_loop(
                     Event::Paste(text) => tui.app.paste(&text),
                     _ => {}
                 }
-                // Typing is answered before anything else arrives.
                 while let Ok(ev) = keys.try_recv() {
                     match ev {
                         Event::Key(k) => tui.app.key(k),

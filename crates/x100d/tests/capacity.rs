@@ -1,8 +1,3 @@
-//! Capacity through a real daemon: a login's usage window nearly spent queues new workers with
-//! the reason and the time they are expected to start, lets work in flight and the agents that
-//! coordinate go on, and at the window's reset starts the queue in order. The daemon is a child
-//! process on the fake clock, so turns run one at a time and the order is the same every run.
-
 mod common;
 
 use std::collections::HashMap;
@@ -30,13 +25,8 @@ use x100_proto::{
 
 const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
 const HOUR: Duration = Duration::from_secs(3600);
-/// How long a step may take before the test gives up: a guard against a hang. With other builds
-/// running on the machine a step took more than the 30 seconds this was.
 const RUN: Duration = Duration::from_secs(90);
 
-/// The chief forms a lead, Dev, which hands four tasks to new workers. The first worker reports
-/// the login's five-hour window at 96 percent and notes its progress, so it is in flight. The
-/// other three are new work, marked later, urgent and normal.
 const SCRIPT: &str = include_str!("scripts/capacity.toml");
 
 struct Run {
@@ -123,7 +113,6 @@ impl Run {
             .expect("the project")
     }
 
-    /// Until no agent is working and no driver is in a turn.
     async fn settle(&self) {
         let project = self.project;
         self.client
@@ -172,7 +161,6 @@ impl Run {
         }
     }
 
-    /// The Log tab's lines, oldest first.
     async fn lines(&self) -> Vec<String> {
         let log = self.log().await;
         let (project, daemon) = self
@@ -223,7 +211,6 @@ async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_th
     .await;
     run.settle().await;
 
-    // The window as the daemon recorded it, and its reset as a job.
     let account = Account::Harness(run.harness);
     let resets = START + HOUR;
     let five = run.client.with_state(|s| {
@@ -237,7 +224,6 @@ async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_th
     assert_eq!(five.window.used.value(), 96);
     assert_eq!(five.window.resets_at, Some(resets));
 
-    // The three new workers are queued with the reason and the time they are expected to start.
     let s = run.state();
     for title in ["w-later", "w-urgent", "w-normal"] {
         let agent = s.agent(assignee(&s, title)).unwrap();
@@ -263,12 +249,9 @@ async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_th
         assert!(agent.drivers.is_empty(), "{title} started no driver");
         assert!(!done(&s, title));
     }
-    // Work in flight finished on its own driver, and the lead and the chief, inside their
-    // reserve, went on: Dev accepted the worker's report and the chief accepted Dev's.
     let long = s.agent(assignee(&s, "long-one")).unwrap();
     assert_eq!(long.drivers.len(), 1);
     assert_eq!(s.driver(long.drivers[0]).unwrap().turns, 2);
-    // Nobody was woken to hear that the workers are queued.
     let dev = s.agents().find(|a| a.role == "Dev").unwrap().id;
     assert!(
         !run.log().await.iter().any(|e| matches!(
@@ -278,8 +261,6 @@ async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_th
         "Dev is not told of a queue it can do nothing about"
     );
 
-    // The Budget tab's view of it: the window holding new work back, and the queue in the order
-    // it will start.
     let view = run.client.with_state(|st| {
         x100_client::capacity::CapacityView::read(
             st.projects.get(&run.project).unwrap(),
@@ -294,7 +275,6 @@ async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_th
     assert_eq!(order, ["Urgent", "Normal", "Later"]);
     assert_eq!(view.queue[0].expected(), "expected 11 Nov 10:00:00");
 
-    // At the reset the queue drains: urgent, then normal, then later.
     run.client.request(SetClock { at: resets }).await.unwrap();
     run.until("every queued task is reported", |s| {
         ["w-later", "w-urgent", "w-normal"].iter().all(|title| {
@@ -346,9 +326,6 @@ async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_th
     eprintln!("The Log, oldest first:\n{}", lines.join("\n"));
 }
 
-/// Twenty agents: the chief, a lead and eighteen workers, each of which writes two megabytes of
-/// build output into its worktree, works a moment and reports. Warm drivers retire after a
-/// second, so the machine's cap of six is what paces the workers.
 fn twenty() -> String {
     let mut lead = String::new();
     for n in 1..=18 {
@@ -417,7 +394,6 @@ steps = [
     )
 }
 
-/// Every process below `root`, by walking the parents in `/proc`.
 fn descendants(root: u32) -> Vec<u32> {
     let mut parent: Vec<(u32, u32)> = Vec::new();
     for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
@@ -427,7 +403,6 @@ fn descendants(root: u32) -> Vec<u32> {
         let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
             continue;
         };
-        // The command is in brackets and may hold spaces; the parent is the second field after it.
         let after = stat.rsplit_once(')').map_or("", |(_, rest)| rest);
         if let Some(ppid) = after.split_whitespace().nth(1).and_then(|p| p.parse().ok()) {
             parent.push((pid, ppid));
@@ -444,7 +419,6 @@ fn descendants(root: u32) -> Vec<u32> {
     out
 }
 
-/// A field of `/proc/<pid>/status` in kilobytes.
 fn status_kb(pid: u32, field: &str) -> u64 {
     std::fs::read_to_string(format!("/proc/{pid}/status"))
         .ok()
@@ -532,7 +506,6 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         .await
         .unwrap();
 
-    // Sample the live drivers and the memory of everything the daemon runs until the end.
     let finished = |s: &ProjectState| {
         let parts: Vec<_> = s
             .tasks()
@@ -547,11 +520,6 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     };
     let pid = daemon.pid();
     let (mut most_live, mut most_room_kb, mut most_children) = (0usize, 0u64, 0usize);
-    // The window runs from after the brief's send returned until the run is finished. The daemon's
-    // CPU is the change in its own time over it. The children's CPU is the change in cutime and
-    // cstime, which the kernel credits when the daemon waits for a child: so it can include CPU a
-    // child used before the window, and it leaves out a child still alive at the end, such as a
-    // warm driver.
     let (cpu_daemon0, cpu_children0) = cpu_ticks(pid);
     let load0 = load_average();
     let started = std::time::Instant::now();
@@ -578,7 +546,6 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     let took = started.elapsed();
     let (cpu_daemon1, cpu_children1) = cpu_ticks(pid);
     let load1 = load_average();
-    // VmHWM is the daemon's peak over its whole life, so it can include the time before the run.
     let daemon_peak_kb = status_kb(pid, "VmHWM:");
     let s = client
         .with_state(|s| s.projects.get(&project).cloned())
@@ -604,9 +571,6 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
             LogPage::Daemon { .. } => unreachable!(),
         }
     };
-    // Every state the log passes through, event by event, as a client folds it: the sample above
-    // sees only some of them. A count over the cap here names the events that made it; one over
-    // the cap only in the sample would be a client that folded something the log does not hold.
     let (replayed, over) = most_live_in(&log);
     assert!(
         replayed <= CAP as usize,
@@ -641,7 +605,6 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         data >> 20,
         code >> 20
     );
-    // Ticks are at USER_HZ, 100 a second on every Linux target this runs on.
     let daemon_cpu = cpu_daemon1.saturating_sub(cpu_daemon0) as f64 / 100.0;
     let agents_cpu = cpu_children1.saturating_sub(cpu_children0) as f64 / 100.0;
     eprintln!(
@@ -651,18 +614,13 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     );
 }
 
-/// The daemon's own CPU time and that of the children it has reaped, in clock ticks, from
-/// `/proc/<pid>/stat`: `utime + stime` and `cutime + cstime`.
 fn cpu_ticks(pid: u32) -> (u64, u64) {
     let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
         return (0, 0);
     };
-    // The command name is in parentheses and may hold spaces, so the fields count from the last `)`.
     let Some((_, rest)) = stat.rsplit_once(')') else {
         return (0, 0);
     };
-    // The fields after the name start at field 3, the state: utime is field 14, stime 15, cutime 16
-    // and cstime 17, which are indices 11 to 14 here.
     let field = |i: usize| {
         rest.split_whitespace()
             .nth(i)
@@ -672,15 +630,12 @@ fn cpu_ticks(pid: u32) -> (u64, u64) {
     (field(11) + field(12), field(13) + field(14))
 }
 
-/// The one, five and fifteen minute load averages, as the kernel reports them at this moment.
 fn load_average() -> String {
     std::fs::read_to_string("/proc/loadavg")
         .map(|s| s.split_whitespace().take(3).collect::<Vec<_>>().join(" "))
         .unwrap_or_else(|_| "unknown".into())
 }
 
-/// The chief forms Dev and hands it the work, and Dev's turn stops on the login's limit in the
-/// words that stopped three builders on one login at once on 2026-11-17.
 const LIMITED: &str = r#"
 [harness]
 name = "fake-subscription"
@@ -758,21 +713,13 @@ async fn a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_
     eprintln!("{queued}");
 }
 
-/// The daemon is stopped while workers are queued for a window, and started again on the real
-/// clock after its reset time has passed: the overdue reset job fires as the daemon starts, the
-/// reset is recorded, and the queue drains.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts_and_the_queue_drains()
  {
-    // The window resets this long after the first worker reports it, on the real clock, and all
-    // four workers must have queued by then, as `sent.elapsed()` checks. Twenty seconds was not
-    // enough with other builds running beside the test.
     const AHEAD: u64 = 45;
     let env = Env::new();
     let scripts = env.dir.path().join("restart-scripts");
     std::fs::create_dir_all(&scripts).unwrap();
-    // Turns run side by side on the real clock, so Dev reports the window before it hands out the
-    // work, and all four workers queue.
     let script = SCRIPT
         .replace(
             "resets_in_secs = 3600",
@@ -860,7 +807,6 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
     drop(client);
     daemon.terminate();
 
-    // Stopped through the reset.
     tokio::time::sleep(Duration::from_secs(AHEAD) + Duration::from_secs(2)).await;
     let _daemon = DaemonProc::spawn(args);
     let client = env.client().await;
@@ -875,8 +821,6 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
         })
         .await
         .expect("the queue drains after the restart");
-    // The queue can drain from the window's own state before the job that records the reset has
-    // appended it, so the log is read until the event is in it, not once.
     let until = std::time::Instant::now() + RUN;
     let reset = loop {
         let log = match client
@@ -908,8 +852,6 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
     assert!(reset.at >= resets);
 }
 
-/// The most drivers live at once in any state `log` passes through, folded an event at a time, and
-/// the events around the first state with the most, for a count over the cap to name its cause.
 fn most_live_in(log: &[Envelope<ProjectEvent>]) -> (usize, Vec<String>) {
     let mut state = ProjectState::default();
     let (mut most, mut at) = (0, 0);

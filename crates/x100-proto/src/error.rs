@@ -1,36 +1,18 @@
-//! Typed errors. On the wire an error is `{"code": -32001, "message": "...", "data": ...}`, and the
-//! code is one of [`ErrorCode`]. The first five are JSON-RPC's own.
-
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// Why a request failed, as a number clients can switch on. Each method lists the codes it can
-/// return in `PROTOCOL.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorCode {
-    /// The line was not JSON.
     ParseError,
-    /// The JSON was not a JSON-RPC 2.0 message this protocol uses.
     InvalidRequest,
     MethodNotFound,
-    /// The params do not fit the method.
     InvalidParams,
-    /// A fault in the daemon, not in the request.
     Internal,
-    /// The project, agent, task or other record the request names does not exist.
     NotFound,
-    /// The record exists but is in a state that does not allow this: deciding an action that is not
-    /// held, cancelling a job that has fired.
     WrongState,
-    /// The request is well formed and the record is fine, but it breaks a rule: a lead's budgets
-    /// would pass the project's total, a directory is not usable as a project. The message says
-    /// which.
     Rejected,
     TooLarge,
-    /// The client is another build than the daemon. The data is the daemon's welcome.
     UnsupportedProtocol,
     UnknownSubscription,
-    /// The daemon cannot do it now: it is shutting down, or nothing on this machine can serve the
-    /// request.
     Unavailable,
 }
 
@@ -67,7 +49,6 @@ impl ErrorCode {
         }
     }
 
-    /// The name used in `PROTOCOL.md`.
     pub const fn name(self) -> &'static str {
         match self {
             ErrorCode::ParseError => "parse_error",
@@ -90,14 +71,11 @@ impl ErrorCode {
     }
 }
 
-/// An error as sent in a response.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[error("{}: {message}", code.name())]
 pub struct RpcError {
     pub code: ErrorCode,
     pub message: String,
-    /// What a client may act on beyond the message: for `unsupported_protocol`, the daemon's
-    /// welcome. Boxed, since every result of every request carries room for an error.
     pub data: Option<Box<serde_json::Value>>,
 }
 

@@ -1,11 +1,3 @@
-//! One driver's life: record its start, build its start pack, give it turns, record its stream,
-//! and end it. A task per driver owns the process handle; the project's loop sends it turns and
-//! never touches the handle.
-//!
-//! A driver that should not go on while its agent is mid-task hands off: right after the turn it
-//! was in, it gets one last turn to bring the progress note up to date, with a time limit, and then
-//! ends. That last turn, how a driver ends, and what it leaves the next one are in [`end`].
-
 mod end;
 
 pub(crate) use end::{Exit, checkpoint};
@@ -46,92 +38,57 @@ use crate::tools::Tool;
 use crate::turns;
 
 pub(crate) enum Cmd {
-    /// Give the driver a turn with these inbox items. `carried` is every task it has had a turn
-    /// on, this one's included.
     Turn {
         items: Vec<InboxItemId>,
         carried: BTreeSet<TaskId>,
     },
     Stop(How, oneshot::Sender<()>),
-    /// The router retired it between turns, with its context past the daemon's share if that is
-    /// why.
     End(RetireReason, Option<OverShare>, oneshot::Sender<()>),
-    /// Compact before its agent's next turn: its context is past the daemon's share, or a task it
-    /// carried was accepted.
     Compact(Option<OverShare>),
-    /// A viewer's pane for its terminal. Answered with whether the terminal took it.
     Resize(Size, oneshot::Sender<bool>),
-    /// Stop the running turn now, keeping the driver: its supervisor or the builder asked.
-    /// Answered with whether a turn was running to stop.
     Interrupt(oneshot::Sender<bool>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum How {
-    /// The builder replaced it.
     Builder,
-    /// The builder stopped its agent's work, or everything.
     Halt,
-    /// The daemon is stopping.
     Shutdown,
-    /// The builder took back a path its sandbox shows.
     TakenBack,
 }
 
 pub(crate) struct Start {
     pub agent: AgentId,
     pub driver: DriverId,
-    /// The task it is started for, whose worktree it works in: `None` for the chief and for a
-    /// driver given only items on no task.
     pub task: Option<TaskId>,
     pub choice: Choice,
     pub first: Vec<InboxItemId>,
     pub carried: BTreeSet<TaskId>,
-    /// The handoff it takes the agent's work over in, if it does.
     pub handoff: Option<Handoff>,
-    /// The provider session it resumes before its prompt cache expires, if it does.
     pub resume: Option<Resume>,
-    /// The prompt a model last refused as too long on the agent's task, if one did.
     pub too_long: Option<TooLong>,
 }
 
-/// A provider session a new driver resumes.
 pub(crate) struct Resume {
-    /// The driver that ran it.
     pub from: DriverId,
     pub session: String,
-    /// Where its harness kept the session's files. A driver on another of the agent's tasks runs
-    /// in another sandbox, where they are copied before it starts.
     pub dir: Option<std::path::PathBuf>,
-    /// The task of the driver that ran it. A driver on another task is told it moved.
     pub task: Option<TaskId>,
 }
 
-/// The last prompt a model refused as longer than its context window, on the agent's task. A
-/// driver whose model's window is no larger is given at most half of each part x100 can shorten:
-/// the volatile half of its start pack and each turn's inbox items. The system half (role,
-/// charter, rules) is the same for every driver. So the same model is never given the same
-/// prompt again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TooLong {
-    /// The context window of the model that refused it, in tokens.
     pub window: u64,
-    /// The characters of what was refused that x100 can shorten.
     pub prompt: Prompt,
 }
 
-/// The characters a driver was given in the parts x100 can shorten.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Prompt {
-    /// The volatile half of its start pack, given with its first turn.
     pub initial: usize,
-    /// The input of its turns.
     pub turns: usize,
 }
 
 impl TooLong {
-    /// The caps on the start pack's volatile half and on each turn's items for a model with
-    /// `window` tokens: none for a model whose window is larger than the one that refused.
     pub(crate) fn caps(self, window: u64) -> Option<Prompt> {
         (window <= self.window).then_some(Prompt {
             initial: self.prompt.initial / 2,
@@ -139,7 +96,6 @@ impl TooLong {
         })
     }
 
-    /// The smaller of two refusals' parts, for a second refusal on the same task.
     pub(crate) fn tighter(self, other: TooLong) -> TooLong {
         TooLong {
             window: self.window.max(other.window),
@@ -151,21 +107,14 @@ impl TooLong {
     }
 }
 
-/// How often a planned handoff's last turn is checked against its time limit, which is on the
-/// agent's clock.
 const LAST_TURN_CHECK: Duration = Duration::from_millis(100);
 
-/// The turn in progress.
 struct Turn {
     given: Vec<InboxItemId>,
-    /// [`turns::waits_opened`] as it began.
     waits_before: usize,
-    /// Last non-empty redacted text emitted during this turn, included if the task fails for
-    /// ending without reporting or waiting so the delegator sees why the agent was stuck.
     last_text: Option<String>,
 }
 
-/// A tool call the driver began in its turn and has not had the result of.
 struct Open {
     id: String,
     name: String,
@@ -193,69 +142,40 @@ struct Actor_ {
     ctx: Arc<ProjectCtx>,
     agent: AgentId,
     driver: DriverId,
-    /// The task it is started for, as [`Start::task`].
     task: Option<TaskId>,
-    /// Its record, once it is in the log.
     record: Option<Driver>,
     carried: BTreeSet<TaskId>,
-    /// The router ended it with the turn that just finished.
     ended: bool,
     offer: Option<ModelOffer>,
     turn: Option<Turn>,
-    /// Its terminal's output, redacted as it arrives.
     screen: redact::Screen,
-    /// Tool calls of the turn in progress without their results yet, oldest first.
     open: Vec<Open>,
-    /// It is handing off, and its last turn began then.
     handing_off: Option<(PlannedReason, Timestamp)>,
-    /// Observed extended prompt cache TTL (set to 1h once any request reports `cache_write_long`).
     observed_cache_ttl: Option<Duration>,
-    /// Its running turn was asked to stop, so the turn's end as interrupted is expected.
     interrupting: bool,
-    /// The prompt a model last refused as too long on this task, which caps this driver's.
     too_long: Option<TooLong>,
-    /// The characters it has been given in the parts x100 can shorten.
     prompt: Prompt,
-    /// Its harness started it. A failure before then is the daemon's or the machine's to mend,
-    /// never the agent's, so its delegator is told instead.
     launched: bool,
-    /// The builder's login its sandbox showed it, as it was when it started.
     login: Option<crate::sandbox::ShownLogin>,
-    /// The task it acts for as its latest turn began, which the entries of that turn name: the
-    /// task it was started for, else the one its agent had taken up. `None` for the chief on no
-    /// task.
     acting: Option<TaskId>,
-    /// How many turns it has begun, which numbers the entries of each from 1.
     turns: u32,
-    /// The turn each tool call began in, so a subagent that goes on after its turn ended is
-    /// recorded under the turn that spawned it.
     calls: HashMap<String, u32>,
 }
 
-/// What became of an item offered to the transcript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Recorded {
     New,
-    /// Its source was stored already: it is what was told before, told again.
     Duplicate,
-    /// The store or the redaction refused it, which says nothing about whether it was told before.
     Failed,
 }
 
-/// Where an entry of the transcript belongs beyond the driver's own thread.
 #[derive(Default)]
 struct Place {
-    /// The call of the subagent whose own work it is.
     parent: Option<String>,
-    /// The harness's own id for it, so that it is recorded once.
     source: Option<String>,
-    /// The call of the subagent it tells of, when it is told in the driver's own thread: its turn
-    /// is that call's.
     describes: Option<String>,
 }
 
-/// Reports how the driver ended, so the loop can count failures in a row and tell the next driver
-/// why it starts.
 pub(crate) async fn run(
     shared: Arc<Shared>,
     ctx: Arc<ProjectCtx>,
@@ -293,7 +213,6 @@ pub(crate) async fn run(
     if let Some(rest) = actor.screen.finish(actor.ctx.clock.now()) {
         actor.record_chunk(rest).await;
     }
-    // A file write, so on the blocking pool like the store's, where it holds up no other task.
     let processes = Arc::clone(&actor.shared.processes);
     if let Err(e) = blocking(move || processes.forget(driver)).await {
         eprintln!("x100: could not cross driver {driver}'s process off the list: {e}");
@@ -343,8 +262,6 @@ impl Actor_ {
                         task.map_or(StartReason::Wake, |task| StartReason::NewTask { task })
                     }
                 };
-                // Chief and leads have bursty turns separated by worker waits, so they request
-                // extended (one-hour) prompt cache TTL where their harness supports it.
                 let long_cache = matches!(
                     s.project().and_then(|p| p.team.position(agent)),
                     Some(
@@ -403,7 +320,6 @@ impl Actor_ {
                 .fail(error("The project has no code directory".into()))
                 .await;
         };
-        // Held to the end of the driver: it holds the driver's way out.
         let placed = match spec::place(
             &self.shared,
             &self.ctx,
@@ -419,8 +335,6 @@ impl Actor_ {
             Ok(p) => p,
             Err(detail) => return self.fail(error(detail)).await,
         };
-        // A sandbox binds the login's files as they are now, and keeps them for the driver's
-        // life. Without one the driver reads the builder's directory itself, never a stale file.
         if placed.contained {
             self.login = spec::login(&self.shared, choice.harness, &*harness)
                 .map(crate::sandbox::ShownLogin::now);
@@ -428,8 +342,6 @@ impl Actor_ {
         let workspace = spec::workspace(hands_out, placed.contained, placed.toolchain.as_deref());
         let split = self.start_pack(why, workspace).await;
         self.prompt.initial = split.initial.len();
-        // The full pack is recorded in the transcript for the builder; only the static system
-        // half goes in the harness's system prompt, and volatile state is prepended to turn 1.
         self.transcript(Item::StartPack { text: split.full() })
             .await;
         self.transcript(Item::DriverChanged { from: previous })
@@ -442,7 +354,6 @@ impl Actor_ {
             (Some(r), Some(to)) => self.carry_session(r, to.clone()).await,
             (r, _) => r,
         };
-        // A session carried from the agent's driver on another task is told where it is now.
         let moved = resume
             .as_ref()
             .filter(|r| r.task != self.task)
@@ -460,8 +371,6 @@ impl Actor_ {
             &placed,
             tools.clone(),
             spec::SessionOpts {
-                // Resumed sessions already hold their conversation history; fresh drivers get
-                // volatile runtime state prepended to turn 1.
                 initial_context: if resume_id.is_some() {
                     moved.unwrap_or_default()
                 } else {
@@ -475,8 +384,6 @@ impl Actor_ {
         let mut handle = match harness.start(spec).await {
             Ok(h) => h,
             Err(e) if resume_id.is_some() => {
-                // Fall back to a fresh cold start so an unreadable or expired provider session
-                // never blocks an agent's work.
                 eprintln!(
                     "x100: driver {driver} could not resume prior session ({e}); starting fresh"
                 );
@@ -558,7 +465,6 @@ impl Actor_ {
                         self.interrupting = running && control.interrupt().await.is_ok();
                         let _ = ack.send(self.interrupting);
                     }
-                    // The loop that owns this driver is gone, so nothing can use it.
                     None => return self.stopped(How::Shutdown, &control).await,
                 },
                 out = handle.next() => match out {
@@ -590,9 +496,6 @@ impl Actor_ {
         }
     }
 
-    /// The session's files, copied from where the driver that ran it kept them into `to`, for
-    /// a driver in another sandbox. A session that cannot be copied is not resumed: the driver
-    /// starts with a fresh conversation, as it would for one its harness cannot resume.
     async fn carry_session(&self, r: Resume, to: std::path::PathBuf) -> Option<Resume> {
         let Some(from) = r.dir.clone().filter(|from| *from != to) else {
             return Some(r);
@@ -627,7 +530,6 @@ impl Actor_ {
         blocking(move || ctx.store.log.with_state(f)).await
     }
 
-    /// Appends through the project's writer, so the waits these events end are closed with them.
     async fn append(&self, events: Events) -> Result<(), String> {
         let ctx = Arc::clone(&self.ctx);
         blocking(move || ctx.writer().append(events).map(drop))
@@ -635,9 +537,6 @@ impl Actor_ {
             .map_err(|e| format!("the log refused a driver's events: {e}"))
     }
 
-    /// The agent's worktree, there and up to date with the work of whoever delegated it a task
-    /// among `items`, between turns and never mid-turn. Before the project has code, the scratch
-    /// directory instead.
     async fn ready(&self, items: &[InboxItemId]) -> Result<Ready, String> {
         let (ctx, agent, task, items) =
             (Arc::clone(&self.ctx), self.agent, self.task, items.to_vec());
@@ -679,7 +578,6 @@ impl Actor_ {
         .await
     }
 
-    /// Its model's context window in tokens, or a common one before its offer is known.
     fn window(&self) -> u64 {
         self.offer.as_ref().map_or(200_000, |o| o.context_window)
     }
@@ -696,9 +594,6 @@ impl Actor_ {
         self.record(item, Place::default()).await;
     }
 
-    /// Records one item, with the redaction every item gets before it is stored, in the thread it
-    /// belongs to. An item whose source is stored already is the same item read again, and is not
-    /// recorded twice.
     async fn record(&self, mut item: Item, place: Place) -> Recorded {
         scrub_environment_request(&mut item);
         let Some(item) = redact::value(&self.shared.redactor, &item) else {
@@ -708,8 +603,6 @@ impl Actor_ {
             );
             return Recorded::Failed;
         };
-        // A subagent's entries, and the entries that say how it began or ended, carry the turn
-        // that spawned it, though they may come in a later one.
         let turn = match place.parent.as_ref().or(place.describes.as_ref()) {
             Some(call) => self.calls.get(call).copied(),
             None => (self.turns > 0).then_some(self.turns),
@@ -722,7 +615,6 @@ impl Actor_ {
             turn,
             parent: place.parent,
             source: place.source,
-            // Said by the store, which knows where the project's log is as it stores it.
             after: None,
         };
         let (ctx, agent) = (Arc::clone(&self.ctx), self.agent);
@@ -736,8 +628,6 @@ impl Actor_ {
         }
     }
 
-    /// A piece of the driver's terminal, recorded as it arrives so a client follows it live, with
-    /// every credential value replaced by its reference.
     async fn record_chunk(&self, chunk: Chunk) {
         let (ctx, driver) = (Arc::clone(&self.ctx), self.driver);
         if let Err(e) = blocking(move || ctx.store.terminals.append(driver, chunk)).await {
@@ -745,14 +635,12 @@ impl Actor_ {
         }
     }
 
-    /// The driver is healthy but the log would not take what it did: record why and stop it.
     async fn abort(&mut self, control: &DriverControl, detail: String) -> Exit {
         let exit = self.fail(error(detail)).await;
         control.stop().await;
         exit
     }
 
-    /// Records the turn and gives it to the driver.
     async fn begin_turn(
         &mut self,
         control: &DriverControl,
@@ -761,9 +649,6 @@ impl Actor_ {
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<(), String> {
         let (agent, driver, task, mut notes) = (self.agent, self.driver, self.task, ready.notes);
-        // Past the daemon's cap on build output, the turn says so and what to remove. A figure
-        // is as of the agent's last turn, so what has gone since (a merge drops a worktree's
-        // build output) is left out.
         let build_cap = (self.shared.settings)().build_output_cap;
         let measured = self
             .read(move |s| {
@@ -803,8 +688,6 @@ impl Actor_ {
         .await
         .map_err(|e| format!("the log refused the start of a turn: {e}"))?;
         if !started {
-            // A round stopped after the turn was decided: the driver stays warm, the items wait,
-            // and the loop decides again, which queues the agent for the next round.
             let _ = msgs.send(Msg::TurnHeld {
                 agent: self.agent,
                 driver,
@@ -823,13 +706,11 @@ impl Actor_ {
             .await
             .or(self.task);
         self.transcript(Item::TurnStarted).await;
-        // What the driver is given, as it is given: the turn's words, which the inbox items made.
         self.transcript(Item::Input {
             text: text.clone(),
             inbox: items,
         })
         .await;
-        // If the driver is already gone, its output ends with the reason and the loop records it.
         let _ = control.turn(text).await;
         Ok(())
     }
@@ -852,15 +733,12 @@ impl Actor_ {
                 is_error,
             } => self.resulted(id, output, is_error, None).await,
             DriverOutput::Subagent { call, event } => self.subagent(call, event, None).await,
-            // Only a subagent is given a prompt of its own.
             DriverOutput::Input(_) => {}
             DriverOutput::Placed {
                 parent,
                 source,
                 output,
             } => self.placed(parent, source, *output).await,
-            // Answered at once, since the hook pauses the harness's turn while it waits: a held
-            // command is denied with a reason that says it is held.
             DriverOutput::PermissionRequest(request) => {
                 let at = (&self.shared, &self.ctx, self.agent, self.driver);
                 let decision = admit::hook(at, &request).await;
@@ -905,8 +783,6 @@ impl Actor_ {
                     self.record_chunk(chunk).await;
                 }
             }
-            // Nothing in the log holds a warning yet, such as a harness version x100 was not
-            // tested with, so the daemon's own output is where the builder can see it.
             DriverOutput::Warning(w) => eprintln!(
                 "x100: driver {}: {}",
                 self.driver,
@@ -917,10 +793,6 @@ impl Actor_ {
         Ok(None)
     }
 
-    /// What the model said. Recorded for its transcript and nothing else: what the CEO tells the
-    /// builder it sends with `message`, so a program's running narration never reaches the chat.
-    /// Its last words in the turn are kept for the delegator, unless the harness read them again
-    /// from where the driver's last turn put them.
     async fn said(&mut self, text: String, source: Option<String>) {
         let stored = self
             .record(
@@ -940,8 +812,6 @@ impl Actor_ {
         }
     }
 
-    /// A tool call of the driver's. One the harness gave an id for, told again, is the same call:
-    /// it is recorded once, and opens no second call to wait for a result of.
     async fn called(
         &mut self,
         id: String,
@@ -1002,7 +872,6 @@ impl Actor_ {
         }
     }
 
-    /// The life of a subagent, which is told in the thread of the driver that spawned it.
     async fn subagent(&mut self, call: String, event: SubEvent, source: Option<String>) {
         self.record(
             Item::Subagent {
@@ -1018,10 +887,6 @@ impl Actor_ {
         .await;
     }
 
-    /// An output that says where it belongs. A subagent's own work is recorded in its own thread
-    /// and does nothing else: it is not part of the turn, so it ends none, fails none, says none's
-    /// last words and starts or finishes none of the driver's tool calls. What is not a subagent's
-    /// is the driver's own, only with the harness's id for it.
     async fn placed(
         &mut self,
         parent: Option<String>,
@@ -1093,9 +958,6 @@ impl Actor_ {
         .await;
     }
 
-    /// Records what a request used and charges it. A request the harness gave an id for is
-    /// charged once: a session read again, as a resumed one is from its top, tells of requests
-    /// charged already, and the entry that records one is what says so.
     async fn charge(&mut self, spent: Spent, source: Option<String>) {
         let recorded = self
             .record(
@@ -1130,9 +992,6 @@ impl Actor_ {
         }
     }
 
-    /// The turn stopped on request. What it was given goes back to the inbox, so the comment that
-    /// asked for the stop, and anything given with it, starts the next turn, and the driver is
-    /// warm for it as after a turn that completed.
     async fn turn_interrupted(&mut self, msgs: &mpsc::UnboundedSender<Msg>) -> Result<(), String> {
         if self.turn.take().is_none() {
             return Ok(());
@@ -1181,8 +1040,6 @@ impl Actor_ {
         Ok(())
     }
 
-    /// It compacts, and is warm again once it says so. Why, when its context is past the
-    /// daemon's share, is in the same append.
     async fn compact(
         &mut self,
         control: &DriverControl,
@@ -1202,9 +1059,6 @@ impl Actor_ {
             .map_err(|e| format!("the driver would not compact: {e}"))
     }
 
-    /// The turn completed: checkpoint the work, count the items handled, and decide what follows,
-    /// all in one append. A crash before it gives the items to the next driver, so none is ever
-    /// half recorded.
     async fn finish_turn(
         &mut self,
         control: &DriverControl,
@@ -1237,7 +1091,6 @@ impl Actor_ {
             if let Some(harness) = harness {
                 route::turn_completed(&shared, harness);
             }
-            // Everything the turn was given, at its start and since, as answers to its calls.
             close.given = ctx.store.log.with_state(|s| {
                 s.agent(agent)
                     .map(|a| a.inbox.held_by(driver).collect())
@@ -1262,9 +1115,6 @@ impl Actor_ {
     }
 }
 
-/// Makes sure the agent's worktree is there before `items` are given to a turn, at a turn's start
-/// or to a `wait` held open inside one: its task's, which takes main in when the items deliver
-/// the task to it again, or its own, which takes main in each time. Blocks.
 pub(crate) fn ready_for(
     ctx: &ProjectCtx,
     agent: AgentId,
@@ -1302,8 +1152,6 @@ fn error(detail: String) -> Failure {
     Failure::Error { detail, provider }
 }
 
-/// A start that failed for a reason only the builder can fix, no login to run on or a program
-/// gone from where the daemon found it, is `Unusable`.
 fn start_failure(e: StartError) -> Failure {
     let unusable = |why| Failure::Unusable {
         why,
@@ -1319,8 +1167,6 @@ fn start_failure(e: StartError) -> Failure {
     }
 }
 
-/// Formats the harnesses allowed in this project, each with the models it offers, for the chief's
-/// and leads' start packs.
 fn format_allowed_drivers(ctx: &ProjectCtx, shared: &Shared) -> String {
     let allowed = ctx
         .store

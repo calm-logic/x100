@@ -1,24 +1,3 @@
-//! Threads: what one driver saw and did, in the order it happened, with what x100 did about it.
-//!
-//! **Decided by the owner, 2026-12-03:** "rather than showing TUI for agents and subagents, use
-//! 'threads' similar to how they work in T3 code (all context is in the thread similar to how it
-//! is inside of Claude code, subagents are linked off from the thread alongside tool calls,
-//! thoughts, actions)".
-//!
-//! A thread is selected by [`ThreadKey`]: an agent's driver, which is the execution until runs
-//! exist, and for a subagent the tool call that spawned it. It is read from two logs that have no
-//! shared order: the agent's transcript, whose positions count per agent, and the project's log,
-//! whose sequence numbers count per project and which holds what the gate did about the driver's
-//! actions. One [`Cursor`] holds a place in each, so a page boundary can fall between two
-//! project events, and reading to the end and then following lose nothing and repeat nothing.
-//!
-//! The rows of a page are the two sources merged, taking the earlier head of the two each time, so
-//! each source keeps its own order whatever its clocks said. An entry stored with the log event it
-//! came after (`Entry::after`) goes after that event and before the next, which is what happened
-//! first, whatever the clock says: a follower that hears an event and then an entry, and a reader
-//! that reads both later, agree. An entry stored before that was kept is placed by its time, the
-//! transcript before the log where the milliseconds are equal.
-
 use std::fmt;
 use std::str::FromStr;
 
@@ -32,13 +11,10 @@ use crate::transcript::{
     Entry, Item, Partial, Pos, SubEnd, SubEvent, TurnEnd, UNATTRIBUTED_PREFIX,
 };
 
-/// Which thread: a driver of an agent, or one subagent of it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ThreadKey {
     pub agent: AgentId,
     pub driver: DriverId,
-    /// The spawning tool call's id; `None` for the driver's own thread. `agent:<id>` for a
-    /// subagent no call could be joined to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<String>,
 }
@@ -59,7 +35,6 @@ impl ThreadKey {
         }
     }
 
-    /// The driver's own thread, whichever thread this is.
     pub fn parent(&self) -> Self {
         Self {
             call: None,
@@ -67,12 +42,10 @@ impl ThreadKey {
         }
     }
 
-    /// Whether this is a subagent's thread.
     pub fn is_child(&self) -> bool {
         self.call.is_some()
     }
 
-    /// Whether this subagent could not be joined to the call that spawned it.
     pub fn is_unattributed(&self) -> bool {
         self.call
             .as_deref()
@@ -80,8 +53,6 @@ impl ThreadKey {
     }
 }
 
-/// `agt_…/drv_…` or, for a subagent, `agt_…/drv_…/<call>`. The call is the rest of the text, so
-/// a provider's id with a slash in it still reads back.
 impl fmt::Display for ThreadKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}/{}", self.agent, self.driver)?;
@@ -110,7 +81,6 @@ impl FromStr for ThreadKey {
     }
 }
 
-/// A place in a thread: the last position read in each of its two sources. `None` is the start.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Cursor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -119,7 +89,6 @@ pub struct Cursor {
     pub events: Option<Seq>,
 }
 
-/// Where a row came from, which is also its number in its source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "source", rename_all = "snake_case")]
 pub enum Origin {
@@ -143,25 +112,20 @@ impl Origin {
     }
 }
 
-/// One row of a thread.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Row {
     pub at: Timestamp,
     pub origin: Origin,
-    /// For a transcript row, the last event of the project's log when it was stored, if kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<Seq>,
-    /// The turn of the driver it belongs to, where known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<u32>,
     pub item: RowItem,
 }
 
 impl Row {
-    /// Whether this transcript row comes before the project's event row `event`.
     fn before(&self, event: &Row) -> bool {
         match (self.origin, self.after, event.origin) {
-            // Stored after event `k`, so before the events that come after `k`.
             (Origin::Transcript { .. }, Some(k), Origin::Event { seq }) => k < seq,
             _ => {
                 (self.at, self.origin.rank(), self.origin.number())
@@ -186,14 +150,10 @@ impl Row {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RowItem {
-    /// Something the driver's transcript holds.
     Entry { item: Item },
-    /// A step of what the gate did about one of the driver's actions.
     Action(ActionRow),
 }
 
-/// One step of one action, as the project's log recorded it. Steps of one action share its id,
-/// so a reader folds them into one row, from proposal to disposition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionRow {
     pub action: ActionId,
@@ -201,12 +161,9 @@ pub struct ActionRow {
     pub step: Step,
 }
 
-/// What an action asked for, in words.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionBrief {
-    /// `tool`, `command`, `egress` or `merge`.
     pub kind: String,
-    /// The tool's name, the command, the request out or the task merged.
     pub text: String,
 }
 
@@ -274,22 +231,13 @@ impl Step {
     }
 }
 
-/// The rows after a cursor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Slice {
     pub rows: Vec<Row>,
-    /// Where to read from next.
     pub cursor: Cursor,
-    /// Whether the thread held more than this page when it was read. `false` means the reader is
-    /// caught up, and follows from `cursor`.
     pub more: bool,
 }
 
-/// Merges what each source holds after the cursor into one page of at most `limit` rows, advancing
-/// the cursor over exactly the rows taken. Each input is in its source's own order.
-///
-/// `more` is true when either source holds rows beyond the page, or filled its own page and may
-/// hold more than it was asked for.
 pub fn merge(
     from: Cursor,
     transcript: Vec<(Pos, Entry)>,
@@ -332,15 +280,11 @@ pub fn merge(
     Slice { rows, cursor, more }
 }
 
-/// How a thread's capture stands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Capture {
     Whole,
-    /// The harness gives only a summary, a gap or an unattributed child, as `why` says.
-    Partial {
-        why: Vec<Partial>,
-    },
+    Partial { why: Vec<Partial> },
 }
 
 impl Capture {
@@ -352,21 +296,16 @@ impl Capture {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThreadState {
-    /// Its driver is in a turn, starting or compacting, or its subagent has not ended.
     Running,
-    /// Its driver is between turns.
     Idle,
     Ended,
     Failed,
-    /// Entries only: the driver's record is gone or the subagent's end was never seen.
     Unknown,
 }
 
-/// A thread's header: what the list shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadInfo {
     pub key: ThreadKey,
-    /// The task its driver acted for, where the entries or the driver's record say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<TaskId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -380,31 +319,20 @@ pub struct ThreadInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<Timestamp>,
     pub state: ThreadState,
-    /// How it ended, in words, once it has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub how: Option<String>,
-    /// Entries in its transcript.
     pub entries: u64,
     pub capture: Capture,
-    /// A subagent's kind and the description its spawner gave it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// Written before threads were kept: the whole of a driver's entries as one historical
-    /// transcript, with no task, turns or subagents.
     #[serde(default)]
     pub historical: bool,
-    /// The driver's own program runs in a terminal that is recorded, which `terminal.read` reads.
-    /// What the program drew and asked there, such as a dialog it shows only on its screen, is not
-    /// in the thread: the raw terminal is where to look for it.
     #[serde(default)]
     pub terminal: bool,
 }
 
-/// A thread as it reads, built a row at a time from [`Row`]s so a page, a whole thread and a
-/// followed one assemble the same way. Calls, their output and their results, a subagent's start
-/// and end, and an action's steps each fold into one block.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct View {
     pub blocks: Vec<Block>,
@@ -437,21 +365,16 @@ pub struct Tool {
     pub call: String,
     pub name: String,
     pub input: serde_json::Value,
-    /// Output that came while it ran.
     pub live: String,
-    /// `None` while it runs.
     pub result: Option<(String, bool)>,
 }
 
 impl Tool {
-    /// Whether the harness may have started a subagent with this call.
     pub fn spawns(&self) -> bool {
         spawns_subagent(&self.name)
     }
 }
 
-/// The names the harnesses give the tool that starts a subagent: Claude Code's `Agent` (`Task`
-/// before 2.1.3xx), Antigravity's `invoke_subagent`, Codex's `spawn_agent`.
 pub fn spawns_subagent(tool: &str) -> bool {
     let tool = tool.rsplit("__").next().unwrap_or(tool);
     matches!(
@@ -474,7 +397,6 @@ pub struct Subagent {
 }
 
 impl Subagent {
-    /// The key of its thread, under its spawner's.
     pub fn key(&self, parent: &ThreadKey) -> ThreadKey {
         parent.child(self.call.clone())
     }
@@ -485,12 +407,10 @@ pub struct ActionBlock {
     pub at: Timestamp,
     pub action: ActionId,
     pub brief: ActionBrief,
-    /// Each step with its time, in order.
     pub steps: Vec<(Timestamp, Step)>,
 }
 
 impl ActionBlock {
-    /// How the action stands: its latest ruling or outcome.
     pub fn standing(&self) -> &Step {
         self.steps
             .iter()
@@ -550,7 +470,6 @@ impl View {
                     t.result = Some((output, is_error));
                 }
             }
-            // What a turn used is in the ledger; a thread is what was said and done.
             Item::Usage { .. } => {}
             Item::TurnEnded { how } => self.blocks.push(Block::TurnEnded(at, how)),
             Item::DriverChanged { from } => self.blocks.push(Block::DriverChanged(at, from)),
@@ -624,7 +543,6 @@ impl View {
         }
     }
 
-    /// The subagent block of a call, if one has been seen.
     pub fn subagent_of(&self, call: &str) -> Option<&Subagent> {
         self.blocks.iter().find_map(|b| match b {
             Block::Subagent(s) if s.call == call => Some(s),

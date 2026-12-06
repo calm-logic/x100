@@ -1,13 +1,9 @@
-//! Setting the objective from Settings: one prompt per field, the network last, each holding what
-//! is in force so Enter keeps it, and then the daemon is asked to set it. Clearing asks first.
-
 use x100_client::objective::Form;
 use x100_core::id::ProjectId;
 use x100_core::objective::Direction;
 
 use crate::app::{App, Then};
 
-/// The field a prompt asks for, with what was answered so far.
 #[derive(Debug, Clone)]
 pub struct Asked {
     step: Step,
@@ -54,7 +50,6 @@ impl Step {
         })
     }
 
-    /// The text field the step fills; the direction and the network are choices, not text.
     fn field(self, form: &mut Form) -> Option<&mut String> {
         match self {
             Step::Command => Some(&mut form.command),
@@ -66,7 +61,6 @@ impl Step {
         }
     }
 
-    /// The word for what a choice holds now.
     fn chosen(self, form: &Form) -> &'static str {
         match (self, form.direction, form.network) {
             (Step::Direction, Direction::Higher, _) => "higher",
@@ -76,7 +70,6 @@ impl Step {
         }
     }
 
-    /// Sets a choice from the word answered, or says which words it takes.
     fn choose(self, form: &mut Form, word: &str) -> Result<(), &'static str> {
         match (self, word.trim().to_ascii_lowercase().as_str()) {
             (Step::Direction, "higher" | "h") => form.direction = Direction::Higher,
@@ -91,7 +84,6 @@ impl Step {
 }
 
 impl App {
-    /// Enter on the objective: its fields in turn, starting from the one in force.
     pub(crate) fn ask_objective(&mut self, project: ProjectId) {
         let form = self
             .client

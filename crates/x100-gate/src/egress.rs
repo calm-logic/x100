@@ -1,14 +1,3 @@
-//! Network requests out of the sandbox, by host, method and, for git over HTTPS, what git does.
-//!
-//! A git fetch (`git-upload-pack`, and its `info/refs?service=git-upload-pack` discovery) is a
-//! read on any host, and a push (`git-receive-pack`) is high risk on any host, since x100 itself
-//! never pushes from an agent's work.
-//!
-//! Hosts of a known kind (registries, code hosts, messaging, hosting, payments, sign-in) are ruled
-//! by what they are. Any other host is ruled by whether the builder has already approved a request
-//! to it. A host nobody has approved is not ruled: the classifier is asked, and its answer cannot
-//! go below the floor given here.
-
 use x100_core::action::{GitService, Risk, egress_line, normal_host};
 use x100_core::fold::ProjectState;
 
@@ -17,19 +6,13 @@ pub use x100_core::action::http_is_read as is_read;
 use crate::gate::{Ruling, from_rule};
 use crate::rule::{self, Matched, Rule};
 
-/// Egress that x100 settled itself, so the gate records it without judging it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Settled {
-    /// The harness's own traffic to the model provider x100 started the driver on.
     Provider,
-    /// The proxy refused the host before anything went out.
     RefusedByProxy,
-    /// A request the driver's harness makes as known telemetry, dropped before it went out.
     TelemetryDropped,
 }
 
-/// The ruling recorded for egress x100 settled: allowed, since the gate holds nothing back from
-/// it, with the row that says why.
 pub fn settled(how: Settled, host: &str, method: &str, path: &str) -> Ruling {
     let row = match how {
         Settled::Provider => &rule::EGRESS_PROVIDER,
@@ -43,10 +26,7 @@ pub fn settled(how: Settled, host: &str, method: &str, path: &str) -> Ruling {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reading {
     Matched(Matched),
-    /// No row covers it. The classifier decides, but never below `floor`.
-    Unknown {
-        floor: Risk,
-    },
+    Unknown { floor: Risk },
 }
 
 enum Method {
@@ -116,7 +96,6 @@ const AUTH: &[&str] = &[
     "iam.amazonaws.com",
 ];
 
-/// First match wins, so the narrower method rows come before the general ones.
 const ROWS: &[Row] = &[
     Row {
         hosts: REGISTRIES,

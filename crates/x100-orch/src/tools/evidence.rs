@@ -1,8 +1,3 @@
-//! `record_evidence`, and the rule a report keeps: completed work that changed the app's pages
-//! has a recording of it running, made by the reporter or an agent under it since the task
-//! opened, or says why it has none. The recording itself is the desk's to make, outside the
-//! project's lock.
-
 use std::path::{Component, Path};
 
 use x100_core::comment::{Said, Target as CommentTarget};
@@ -15,12 +10,10 @@ use x100_store::Git;
 
 use super::{At, Plan, Refusal};
 
-/// A recording the desk makes for a call that passed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RecordJob {
     pub start: Start,
     pub evidence: Evidence,
-    /// The file's name in the project.
     pub name: String,
 }
 
@@ -58,7 +51,6 @@ pub(super) fn record(
                 ));
             }
             Start::Page {
-                // Where the calling driver works: its task's worktree, or its agent's own.
                 root: crate::branches::worktree_dir(
                     &Git::new(dir.clone()),
                     at.id(),
@@ -92,8 +84,6 @@ pub(super) fn record(
     })
 }
 
-/// A recording may start only at an address the project exposed, so the browser on the
-/// builder's machine opens nothing but the team's own servers.
 fn exposed(state: &ProjectState, url: &str) -> Result<(), Refusal> {
     let served = state
         .agents()
@@ -125,10 +115,6 @@ fn slug(title: &str) -> String {
     }
 }
 
-/// What a report on `task` by its assignee says about recordings, or why it is refused. `pages`
-/// are the page files the assignee's work changed against its delegator's. The recordings are
-/// those of the task's own thread and of every task under it, so a report carries up the
-/// evidence of the work it is made of, and nothing of work elsewhere.
 pub(super) fn shown(
     at: &At,
     task: TaskId,
@@ -163,10 +149,6 @@ pub(super) fn shown(
     }
     let why = match no_evidence.map(str::trim).filter(|w| !w.is_empty()) {
         Some(why) => why.to_owned(),
-        // An agent the reporter handed a part to said why its part has none, and that holds for
-        // this one too. Its own report already carries the reasons from below it, so only the
-        // task's own parts are read, and a lead between a worker and the chief does not repeat
-        // the worker's reason.
         None => {
             let said: Vec<String> = at
                 .state
@@ -191,7 +173,6 @@ pub(super) fn shown(
     })
 }
 
-/// `task` and every task under it.
 fn branch(state: &ProjectState, task: TaskId) -> Vec<TaskId> {
     let mut out = vec![task];
     let mut i = 0;

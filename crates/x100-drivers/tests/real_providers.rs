@@ -1,15 +1,3 @@
-//! Each real harness against its real provider. These cost money, so they are ignored by default
-//! and run only when asked for, with keys from the environment:
-//!
-//! ```sh
-//! X100_REAL_PROVIDERS=1 ANTHROPIC_API_KEY=... OPENAI_API_KEY=... \
-//!   cargo test -p x100-drivers --test real_providers -- --ignored --test-threads=1
-//! ```
-//!
-//! Each test uses the cheapest model at low effort and makes about three model calls: the edit
-//! (a tool call, then a reply) and the second turn. A model that reads before it edits makes one
-//! more.
-
 mod common;
 
 use std::path::PathBuf;
@@ -23,8 +11,6 @@ use x100_drivers::claude::{ClaudeCode, ClaudeCodeConfig};
 use x100_drivers::codex::{Codex, CodexConfig};
 use x100_drivers::{DriverOutput, Harness, TurnEnd, group_is_empty};
 
-/// The key. Without the opt-in a test fails before any call rather than passing having done
-/// nothing.
 fn opted_in(key_var: &str) -> String {
     available::opted_in("X100_REAL_PROVIDERS", "calls a paid provider");
     match std::env::var(key_var) {

@@ -1,14 +1,3 @@
-//! One run of one arm of one task, from an empty directory to its result.
-//!
-//! A run's directory holds everything it made: the daemon's data, the project's code, the
-//! programs its sandboxes are shown, and at the end `result.json` and `curve.csv`. While it runs
-//! it holds `running.json`, naming the runner and the daemon. A directory with `running.json`
-//! and no result is a run that was killed part way. It is not resumed: the next run of the same
-//! arm and number stops the daemon it names, if that is still running, empties the directory
-//! and starts again, since a curve pieced together from two runs would not be one run's. A run
-//! that failed, such as one whose daemon was killed under it, keeps its result for the record and
-//! starts again the same way.
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -20,49 +9,34 @@ use crate::daemon::{self, Daemon, Fake, Programs};
 use crate::record::{RESULT, RunResult};
 use crate::task::{Setup, Task};
 
-/// What a run needs, settled before it starts.
 pub struct Plan {
     pub task: Task,
     pub arm: Arm,
-    /// Which run of the arm this is, from 1.
     pub run: u32,
-    /// The run's own directory.
     pub dir: PathBuf,
     pub programs: Programs,
-    /// The browser the suite plays in.
     pub browser: PathBuf,
     pub provider: Provider,
     pub wall_limit: Duration,
-    /// The provider's key for the solo arm, which its proxy puts on the provider's requests. It
-    /// is taken by the run, and never reaches the agent.
     pub key: Option<SecretValue>,
 }
 
 #[derive(Debug, Clone)]
 pub enum Provider {
-    /// The scripted fake harness on the fake clock: the numbers show the runner works and say
-    /// nothing about the mission.
     Fake,
-    /// A real provider: the pilot. An x100 arm attaches to the daemon at `socket`, which the
-    /// operator started on a data directory of its own and connected a credential to.
     Real { socket: Option<PathBuf> },
 }
 
-/// What a run's parts share.
 pub struct Ctx<'a> {
     pub task: &'a Task,
     pub arm: Arm,
     pub run: u32,
     pub setup: &'a Setup,
-    /// The project's code directory.
     pub code: PathBuf,
-    /// The programs every sandbox is shown: the runner's copy and the browser's directory.
     pub shown: Vec<PathBuf>,
-    /// The runner's copy, which the eval runs.
     pub scorer: PathBuf,
     pub browser: PathBuf,
     pub wall_limit: Duration,
-    /// How long nothing may happen, with nothing running and money left, before the run is idle.
     pub quiet: Duration,
     pub on: String,
     pub fake: bool,
@@ -70,23 +44,18 @@ pub struct Ctx<'a> {
     pub programs: &'a Programs,
 }
 
-/// Where the fake clock starts: 2026-11-12 09:00 UTC, as the scripted dry runs do.
 pub(crate) const FAKE_CLOCK: u64 = 1_794_387_600_000;
-/// The seed of the daemon's choices, such as agents' looks, so two fake runs are alike.
 pub const SEED: u64 = 7;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Running {
     runner: u32,
     daemon: Option<u32>,
-    /// The daemon's data directory, which its command line names: a recorded process id is
-    /// stopped only while it is still that daemon.
     data: PathBuf,
 }
 
 const RUNNING: &str = "running.json";
 
-/// Runs the plan to its end and writes its result.
 pub async fn run(plan: &mut Plan) -> Result<RunResult, String> {
     let key = plan.key.take();
     prepare(&plan.dir)?;
@@ -185,8 +154,6 @@ async fn team(ctx: &Ctx<'_>, plan: &Plan, started: Instant) -> Result<RunResult,
     result
 }
 
-/// Readies the run's directory: a finished run is left alone and refused, a killed one is
-/// cleared, and a new one is made.
 fn prepare(dir: &Path) -> Result<(), String> {
     if found(dir) == Found::Finished {
         return Err(format!(
@@ -229,8 +196,6 @@ fn note_running(dir: &Path, daemon: Option<u32>, data: &Path) -> Result<(), Stri
     .map_err(|e| format!("{}: {e}", dir.display()))
 }
 
-/// Whether process `pid` is alive and is a daemon on `data`: a process id the system has given
-/// to something else since is left alone.
 fn is_daemon_of(pid: u32, data: &Path) -> bool {
     let Ok(cmdline) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
         return false;
@@ -240,16 +205,10 @@ fn is_daemon_of(pid: u32, data: &Path) -> bool {
     args.contains(&data)
 }
 
-/// What a run's directory holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Found {
-    /// A run that ended by one of the endings a benchmark counts: its budget, idle, blocked or
-    /// its wall-clock limit.
     Finished,
-    /// A run that could not go on, such as one whose daemon was killed under it. Its result is
-    /// kept for the record, and the next run of its number starts again.
     Failed,
-    /// A run killed part way, which wrote no result.
     Killed,
     Nothing,
 }

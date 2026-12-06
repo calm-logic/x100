@@ -1,11 +1,3 @@
-//! The invariants STATUS.md gives M8, over random sequences of charges, budget, range, allow-list
-//! and cool-off changes, and turn starts: no turn starts once the budget that pays for it is
-//! reached, and every driver that starts is compatible at that moment by the rules those
-//! changes reach, numbered as the documents number them. Also: the
-//! router never says nothing fits while something does.
-//!
-//! The rules are checked here as the documents state them, apart from the router's own table.
-
 mod common;
 
 use common::*;
@@ -215,7 +207,6 @@ impl Run {
             .push(Actor::Builder, ProjectEvent::SettingChanged(change));
     }
 
-    /// A new task reaches `agent`, and its next turn is decided and, if a driver is found, run.
     fn turn(&mut self, agent: AgentId, effort: Effort) -> Result<(), TestCaseError> {
         let from = match self.team().parent(agent) {
             Some(parent) => Party::Agent(parent),
@@ -332,8 +323,6 @@ fn offered(of: &HarnessModel, effort: Effort) -> bool {
         .any(|m| m.model == of.model && m.levels.iter().any(|(e, _)| *e == effort))
 }
 
-/// "Finding a driver", rule by rule, as the architecture states it. The agent's own live driver
-/// is not counted against the machine, since ending it frees its room.
 fn compatible(
     daemon: &DaemonState,
     state: &ProjectState,

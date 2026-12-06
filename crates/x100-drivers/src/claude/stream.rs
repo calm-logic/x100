@@ -1,15 +1,3 @@
-//! Claude Code's stream-json protocol: `SDKMessage` lines out, user messages and control requests
-//! in. The shapes are those of the Agent SDK's `sdk.d.ts` at 2.1.322, as seen against the fake
-//! provider.
-//!
-//! A subagent's messages come in the same stream, each marked with `parent_tool_use_id`, the id of
-//! the tool call that spawned it. Such a message is the subagent's own work: it is passed on with
-//! that call as its parent, and never counts as the driver's text, its failure or its turn. The
-//! `task_started` and `task_notification` system messages say when a subagent began and how it
-//! ended. A turn's `result` already totals the subagents' usage, so none is read from their
-//! messages. Only the model's `thinking` text is read as thinking: `redacted_thinking`, whose
-//! content is encrypted, and a thinking block's signature are never kept.
-
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
@@ -40,15 +28,11 @@ pub(crate) struct ClaudeStream {
     session: Option<String>,
     phase: Option<Phase>,
     interrupting: bool,
-    /// The end of a turn or compaction, held back until the context fill it asked for arrives.
     held_end: Option<DriverOutput>,
     context_request: Option<String>,
     next_request: u64,
-    /// Each pending permission request's tool input, which an `allow` must send back.
     asked: HashMap<String, Value>,
-    /// The error category of the turn's last assistant message, for classifying its failure.
     error_category: Option<String>,
-    /// Running totals from the last `result`: Claude Code reports cost and usage since it started.
     cost_so_far: f64,
     usage_so_far: Usage,
     mcp_checked: bool,
@@ -139,7 +123,6 @@ impl ClaudeStream {
             }));
             return;
         }
-        // Hooks, elicitation and dialogs are not used; answering keeps the turn from waiting.
         fx.send_json(&json!({
             "type": "control_response",
             "response": {
@@ -150,8 +133,6 @@ impl ClaudeStream {
         }));
     }
 
-    /// The session's id as blocks are scoped to it: the one x100 named, else the one the message
-    /// says.
     fn scope(&self, message: &Value) -> String {
         let session = self
             .session
@@ -181,7 +162,6 @@ impl ClaudeStream {
                 (None, Said::Thinking(text)) => {
                     fx.emit(DriverOutput::Thinking(text).placed(None, block.source))
                 }
-                // With the id of its row, so that the same row told again is one call.
                 (None, said @ Said::Call { .. }) => fx.emit(rows::output(said, None, block.source)),
                 (None, _) => {}
             }
@@ -203,7 +183,6 @@ impl ClaudeStream {
             }
             return;
         }
-        // The driver's own results, each with the id of its row.
         let scope = self.scope(message);
         for block in blocks(message, &scope) {
             if matches!(block.said, Said::Result { .. }) {
@@ -212,7 +191,6 @@ impl ClaudeStream {
         }
     }
 
-    /// A subagent began, or ended. Its id here is the one its messages are marked with.
     fn on_task(&mut self, message: &Value, fx: &mut Effects) {
         let (Some(call), Some(task)) = (
             message["tool_use_id"].as_str().filter(|c| !c.is_empty()),
@@ -273,7 +251,6 @@ impl ClaudeStream {
         }
     }
 
-    /// Cost and tokens since the last `result`, from the running totals Claude Code reports.
     fn spent(&mut self, result: &Value) -> Spent {
         let total_cost = result["total_cost_usd"]
             .as_f64()
@@ -350,7 +327,6 @@ impl ClaudeStream {
             (_, true) => DriverOutput::TurnEnded(TurnEnd::Interrupted),
             _ => DriverOutput::TurnEnded(TurnEnd::Completed),
         };
-        // Ask how full the context is now, and end the turn when the answer arrives.
         let id = self.request_id("context");
         fx.send_json(&json!({
             "type": "control_request",
@@ -458,8 +434,6 @@ mod tests {
         );
     }
 
-    /// What the real program's stream held for two subagents given one description: each
-    /// subagent's messages say which call spawned it, and none of them is the driver's.
     #[test]
     fn a_subagents_messages_are_its_own_under_the_call_that_spawned_it() {
         let lines =
@@ -494,7 +468,6 @@ mod tests {
         assert!(a.iter().any(|o| matches!(o, DriverOutput::ToolResult { output, .. } if output.contains("CHILD-BASH"))));
         let b = under("toolu_1_4");
         assert_eq!(b, [&DriverOutput::Text("child B says ANSWER-B".into())]);
-        // The driver's own calls are the two spawns, and its words are its own.
         let own_calls: Vec<_> = fx
             .emit
             .iter()
@@ -519,14 +492,12 @@ mod tests {
         };
         assert!(own("Both done."));
         assert!(!own("child A says ANSWER-A") && !own("child B says ANSWER-B"));
-        // The program's usage is what its `result`s total: three of them, and none from a subagent.
         let spent = fx
             .emit
             .iter()
             .filter(|o| matches!(o, DriverOutput::Spent(_)))
             .count();
         assert_eq!(spent, 3);
-        // A subagent's start and end are the driver's thread's, joined by the call.
         let lifecycle = |call: &str| -> Vec<SubEvent> {
             fx.emit
                 .iter()
@@ -554,7 +525,6 @@ mod tests {
         assert!(
             matches!(&events[1], SubEvent::Ended { how: SubEnd::Completed { summary: Some(s) } } if s == "child A says ANSWER-A")
         );
-        // The thinking the model shows is kept as thinking, and what it sealed is nowhere.
         assert!(
             fx.emit
                 .iter()
@@ -565,8 +535,6 @@ mod tests {
         assert!(!everything.contains("SEALED-DATA") && !everything.contains("signature"));
     }
 
-    /// The same assistant row, delivered twice, is the same call: both tellings carry the row's
-    /// id, so the call is recorded once and opens one call to wait for.
     #[test]
     fn a_row_told_twice_makes_the_same_call_and_result_under_the_same_ids() {
         let call = json!({ "type": "assistant", "uuid": "u-1", "session_id": "s",

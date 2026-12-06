@@ -1,7 +1,3 @@
-//! The Log tab's lines, and the same lines for the `log` command. The daemon's log is read a page
-//! at a time, newest first, and followed by reading what came after the newest event held. The
-//! lines, runs of routine egress folded, are `x100_client::loglines`, which the app shares.
-
 use std::collections::HashMap;
 
 use x100_client::loglines::{LogLines, Row, learn_file_names};
@@ -13,7 +9,6 @@ use x100_core::id::FileId;
 pub const PAGE: u32 = 200;
 pub const CATCH_UP: u32 = 500;
 
-/// The audit view: one line for every event, oldest first in and out, none folded or hidden.
 pub fn raw_rows(
     events: &[Envelope<ProjectEvent>],
     p: &ProjectState,
@@ -31,7 +26,6 @@ pub fn raw_rows(
     lines.raw_iter().rev().cloned().collect()
 }
 
-/// The lines for `events`, oldest first in and out.
 pub fn rows(
     events: &[Envelope<ProjectEvent>],
     p: &ProjectState,
@@ -54,7 +48,6 @@ pub fn rows(
         .collect()
 }
 
-/// What to ask the daemon for next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Read {
     First,
@@ -75,7 +68,6 @@ pub struct LogFeed {
 }
 
 impl LogFeed {
-    /// The next read, given the newest event the client holds, if any is needed.
     pub fn next_read(&mut self, held: Option<Seq>, wants_older: bool) -> Option<Read> {
         if self.loading {
             return None;
@@ -113,7 +105,6 @@ impl LogFeed {
         *self = LogFeed::default();
     }
 
-    /// Takes in a page read for `read`, as the daemon returned it.
     pub fn ingest(
         &mut self,
         read: Read,
@@ -164,8 +155,6 @@ mod tests {
 
     use super::*;
 
-    /// The Fernleaf run with the CEO fetching three packages after it, each let through, recorded
-    /// one event a request or, as older logs hold them, step by step.
     fn fetched(one_event: bool) -> (Vec<Envelope<ProjectEvent>>, ProjectState) {
         let f = fernleaf();
         let mut log = f.log;
@@ -230,22 +219,16 @@ mod tests {
 
     const RUN: &str = "Sent 3 read requests to registry.npmjs.org (low risk, by rule).";
 
-    /// The Fernleaf run's routine successful actions: each is four events (proposed, rated, allowed,
-    /// carried out) and one outcome line under PRD-77 rev5.
     const ROUTINE_ACTIONS: usize = 64;
-    /// The rows a routine action hides: its proposal, rating and allowance. The outcome stays.
     const HIDDEN_PER_ACTION: usize = 3;
 
     #[test]
     fn the_log_tab_and_the_log_command_show_a_run_of_egress_as_one_line() {
-        // Twelve events step by step, or three of one event each: one line either way.
         for (one_event, added) in [(false, 12), (true, 3)] {
             let (log, p) = fetched(one_event);
             let d = DaemonState::default();
 
             let printed = rows(&log, &p, &d, &mut HashMap::new());
-            // The old count was 685: every event a line. Now each routine action's hidden rows
-            // are gone and its outcome is one line, on top of the egress run.
             assert_eq!(
                 printed.len(),
                 log.len() - added + 1

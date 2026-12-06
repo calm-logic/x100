@@ -1,7 +1,3 @@
-//! The window when the daemon it follows goes away, or is started again from another build: a
-//! notice above everything says so, with how to recover, in the words the terminal and the MCP
-//! server use. Once the daemon of its build is back, the notice goes.
-
 #[path = "../../x100-proto/tests/common/old_daemon.rs"]
 mod old_daemon;
 
@@ -38,7 +34,6 @@ fn the_window_says_the_daemon_is_gone_or_another_build_until_its_own_is_back() {
     assert_eq!(notice(window, &mut vcx), None);
     assert!(bounds(&mut vcx, "connection-notice").is_none());
 
-    // Gone.
     run.daemon.stop();
     pump_until(&mut vcx, "the window says the connection is lost", |vcx| {
         notice(window, vcx).is_some_and(|n| n.contains(LOST))
@@ -47,7 +42,6 @@ fn the_window_says_the_daemon_is_gone_or_another_build_until_its_own_is_back() {
     let said = notice(window, &mut vcx).unwrap();
     assert!(said.contains(RECOVER), "{said}");
 
-    // Another build takes the socket.
     old_daemon::old_daemon(&run.daemon.socket());
     pump_until(
         &mut vcx,
@@ -57,7 +51,6 @@ fn the_window_says_the_daemon_is_gone_or_another_build_until_its_own_is_back() {
     let said = notice(window, &mut vcx).unwrap();
     assert!(said.contains(RECOVER) && !said.contains(LOST), "{said}");
 
-    // Its own build is back on the same data.
     std::fs::remove_file(run.daemon.socket()).unwrap();
     run.daemon.restart(START);
     pump_until(&mut vcx, "the notice goes once the daemon is back", |vcx| {

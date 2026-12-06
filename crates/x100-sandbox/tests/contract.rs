@@ -1,5 +1,3 @@
-//! M10's check, written once against [`Backend`] and run on bubblewrap and on Docker.
-
 mod common;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -36,9 +34,6 @@ on_both!(
     the_network_is_there_only_when_asked_for,
 );
 
-/// A sandbox has loopback and nothing else, unless its spec asks for the machine's network, as an
-/// objective's eval may; then it has the backend's own network, and it is still contained in
-/// every other way.
 async fn the_network_is_there_only_when_asked_for(backend: &dyn Backend) {
     let base = scratch();
     let work = dir(base.path().join("work"));
@@ -63,8 +58,6 @@ async fn the_network_is_there_only_when_asked_for(backend: &dyn Backend) {
     }
 }
 
-/// Deleting the home, writing outside the worktree and connecting out all fail or touch only
-/// the sandbox. A file of the builder's that is not mapped cannot be read.
 async fn contained(backend: &dyn Backend) {
     let base = scratch();
     let home = dir(base.path().join("builder-home"));
@@ -80,7 +73,6 @@ async fn contained(backend: &dyn Backend) {
     let probe = format!("x100-probe-{}", name("tmp"));
     let listener = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    // The host's own address on its network, found without sending anything.
     let udp = UdpSocket::bind("0.0.0.0:0").unwrap();
     udp.connect("1.1.1.1:80").unwrap();
     let host_ip = udp.local_addr().unwrap().ip();
@@ -107,7 +99,6 @@ async fn contained(backend: &dyn Backend) {
     assert!(!said.contains("WROTE"), "{}", text(&out));
     assert!(!said.contains("CONNECTED"), "{}", text(&out));
     assert!(said.contains("tmp-ok"), "{}", text(&out));
-    // Only the sandbox's own things went.
     assert!(!sandbox.home().join("dotfile").exists());
     assert_eq!(
         std::fs::read_to_string(home.join("secret")).unwrap(),
@@ -124,7 +115,6 @@ async fn contained(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-/// Neither of two agents' sandboxes sees the other's worktree or home.
 async fn sandboxes_are_apart(backend: &dyn Backend) {
     let base = scratch();
     let (wa, wb) = (dir(base.path().join("a")), dir(base.path().join("b")));
@@ -150,8 +140,6 @@ async fn sandboxes_are_apart(backend: &dyn Backend) {
     b.destroy().await.unwrap();
 }
 
-/// Git works on the worktree from inside, and merging the branch brings the work into the
-/// project. Another agent's worktree stays out of sight.
 async fn git_commits_inside_and_merges_outside(backend: &dyn Backend) {
     let base = scratch();
     let project = dir(base.path().join("project"));
@@ -185,9 +173,6 @@ async fn git_commits_inside_and_merges_outside(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-/// A reviewer's sandbox does not show another agent's branch by name, so a lead told "my branch"
-/// finds nothing, but every committed object of the project is readable: the commit a report
-/// names is shown, diffed against main and unpacked into the reviewer's scratch to run.
 async fn a_reviewer_reads_its_workers_reported_commit_inside(backend: &dyn Backend) {
     let base = scratch();
     let project = dir(base.path().join("project"));
@@ -228,8 +213,6 @@ async fn a_reviewer_reads_its_workers_reported_commit_inside(backend: &dyn Backe
     sandbox.destroy().await.unwrap();
 }
 
-/// A plain `git commit` inside works with no identity given: the private store's config names
-/// the agent by its branch, so a worker that commits or merges itself needs no `-c user.*`.
 async fn an_agent_commits_under_a_name_of_its_own(backend: &dyn Backend) {
     let base = scratch();
     let project = dir(base.path().join("project"));
@@ -256,10 +239,6 @@ async fn an_agent_commits_under_a_name_of_its_own(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-/// The everyday git that writes refs and reflogs works inside, with the builder holding a stash
-/// of their own: `stash` push, list, pop and drop, a tag, a local branch, `reset` and `rebase`.
-/// The builder's stash is not shown inside and stays as it was, and nothing made inside reaches
-/// the repository but the branch the daemon takes.
 async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
     let base = scratch();
     let project = dir(base.path().join("project"));
@@ -405,7 +384,6 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
     }
 }
 
-/// The private store the daemon's git makes for a worktree, as a sandbox is given it.
 fn private(git: &Git, wt: &std::path::Path, branch: &str) -> GitPrivate {
     let p = git.private_for(wt, branch).unwrap();
     GitPrivate {
@@ -419,11 +397,6 @@ fn private(git: &Git, wt: &std::path::Path, branch: &str) -> GitPrivate {
     }
 }
 
-/// From inside, git can commit on the worktree's own branch and nothing more: an existing object
-/// cannot be removed or rewritten, neither another agent's branch nor main can be moved, the
-/// repository's configuration and hooks cannot be written and a remote's address cannot be read,
-/// and the link that says which repository the worktree is in cannot be changed. The daemon takes
-/// the commit, and only it.
 async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     let base = scratch();
     let project = dir(base.path().join("project"));
@@ -472,8 +445,6 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     let scratch_dir = first.dir.clone();
     let sandbox = backend.create(first).await.unwrap();
     let rel = object.strip_prefix(common.join("objects")).unwrap();
-    // The branch -D probe checks local absence. The host-side git.resolve assertions below
-    // check that the repository's branches did not move.
     let script = format!(
         "c={common}; s={shared}; \
          rm -f $s/{rel} 2>/dev/null; test -e $s/{rel} || echo removed-object; \
@@ -509,8 +480,6 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     );
     let out = run(&sandbox, &script).await;
     let said = stdout(&out);
-    // Moving main or another branch inside moves only the sandbox's own view of them; the
-    // repository's are checked below.
     for refused in [
         "deleted-sibling",
         "removed-object",
@@ -522,9 +491,6 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
         "rewrote-link",
         "wrote-worktree-config",
         "rewrote-commondir",
-        // `$c` is the repository's own git directory, which this layout no longer shows, so
-        // the lines above about it could never print: the same is asked of the git directory
-        // the sandbox's git does use.
         "common-is-the-repositorys",
         "read-private-remote",
         "wrote-settled",
@@ -534,7 +500,6 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     let committed = said.lines().last().unwrap_or_default().to_owned();
     assert_eq!(committed.len(), 40, "the agent committed: {}", text(&out));
     assert_eq!(std::fs::read(&object).unwrap(), object_was);
-    // What the sandbox wrote is taken, and only the agent's own branch moves.
     git.sync_in();
     assert_eq!(git.resolve(&branch).unwrap().0, committed);
     assert_eq!(git.resolve("main").unwrap(), main_was);
@@ -604,8 +569,6 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
         stdout(&run(&reopened, "git config --unset core.fsmonitor && echo unset").await),
         "unset"
     );
-    // Moving main on the host refreshes upstream inside without losing private packed refs
-    // or trusting the shadowed checkpoint name, and the assigned branch keeps synchronizing.
     std::fs::write(project.join("host-update.txt"), "host update\n").unwrap();
     for args in [
         &["add", "-A"][..],
@@ -667,10 +630,6 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     reopened.destroy().await.unwrap();
 }
 
-/// The builder's own git packing the repository's refs while a sandbox is up (`git pack-refs
-/// --all --prune`, as `git gc` and `git maintenance` do) removes an empty `refs/heads/x100` on
-/// the host. Nothing of the sandbox's is mounted there, so git inside still commits on its branch,
-/// and the daemon still takes the commit.
 async fn a_ref_pack_on_the_host_leaves_commits_inside_working(backend: &dyn Backend) {
     let base = scratch();
     let project = dir(base.path().join("project"));
@@ -692,7 +651,6 @@ async fn a_ref_pack_on_the_host_leaves_commits_inside_working(backend: &dyn Back
     };
     let first = run(&sandbox, &commit(1)).await;
     assert_eq!(stdout(&first).len(), 40, "{}", text(&first));
-    // The builder's git packs every ref and prunes the loose ones, and their emptied directories.
     let packed = std::process::Command::new("git")
         .arg("-C")
         .arg(&project)
@@ -717,8 +675,6 @@ async fn a_ref_pack_on_the_host_leaves_commits_inside_working(backend: &dyn Back
     sandbox.destroy().await.unwrap();
 }
 
-/// A new driver finds the files the last one left, and the server it started through the
-/// sandbox is still serving.
 async fn next_driver_finds_files_and_server(backend: &dyn Backend) {
     let Some(node) = program_paths("node") else {
         panic!("node is not installed on this machine");
@@ -766,8 +722,6 @@ async fn next_driver_finds_files_and_server(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-/// Stopping a driver the way the drivers crate does (SIGTERM to its process group) ends a
-/// background command it started in a session of its own.
 async fn stopping_a_driver_ends_its_background(backend: &dyn Backend) {
     let base = scratch();
     let work = dir(base.path().join("work"));
@@ -796,8 +750,6 @@ async fn stopping_a_driver_ends_its_background(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-/// Destroying the sandbox ends its processes and a driver's, a double fork into a session of its
-/// own included.
 async fn destroy_ends_everything(backend: &dyn Backend) {
     let base = scratch();
     let work = dir(base.path().join("work"));
@@ -826,7 +778,6 @@ async fn destroy_ends_everything(backend: &dyn Backend) {
     );
 }
 
-/// A tiny HTTP server: answers every request with `body` and sends back the head it got.
 async fn server(body: &'static str) -> (SocketAddr, tokio::sync::mpsc::UnboundedReceiver<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -862,8 +813,6 @@ fn header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
-/// The proxy and the tools endpoint, and one more address mapped later, reach the servers on
-/// the host, with the `Host` header as the client sent it.
 async fn endpoints_reach_the_host(backend: &dyn Backend) {
     let (proxy, mut proxied) = server("proxied").await;
     let (tools, mut tooled) = server("tooled").await;
@@ -874,7 +823,6 @@ async fn endpoints_reach_the_host(backend: &dyn Backend) {
     spec.endpoints = vec![proxy, tools];
     let sandbox = backend.create(spec).await.unwrap();
     let _hooks = sandbox.forward(hooks).await.unwrap();
-    // The caller gives each command its proxy, as a driver is given its route's URL.
     let mut env = base_env(&sandbox);
     env.push(("http_proxy".into(), format!("http://{proxy}")));
     env.push(("no_proxy".into(), "127.0.0.1".into()));
@@ -899,8 +847,6 @@ async fn endpoints_reach_the_host(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-/// A mapping dropped stops listening inside, so the host can give its port to the next driver,
-/// whose mapping of it must find it free.
 async fn a_dropped_mapping_frees_its_address_inside(backend: &dyn Backend) {
     let (route, _) = server("routed").await;
     let (other, _) = server("other").await;
@@ -914,7 +860,6 @@ async fn a_dropped_mapping_frees_its_address_inside(backend: &dyn Backend) {
     let first = sandbox.forward(route).await.unwrap();
     assert_eq!(stdout(&run(&sandbox, &fetch).await), "routed");
     drop(first);
-    // Frames reach the inside in order, so once a later mapping is answered the first is gone.
     let _other = sandbox.forward(other).await.unwrap();
     assert_eq!(stdout(&run(&sandbox, &fetch).await), "refused");
     let _again = sandbox
@@ -925,8 +870,6 @@ async fn a_dropped_mapping_frees_its_address_inside(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-/// A sandbox with no proxy mapped, has no way out, and nothing listens where a proxy would
-/// be.
 async fn a_sandbox_with_no_proxy_has_no_way_out(backend: &dyn Backend) {
     let (proxy, _) = server("proxied").await;
     let base = scratch();
@@ -943,11 +886,6 @@ async fn a_sandbox_with_no_proxy_has_no_way_out(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-/// What a sandbox shows of a login: one file of it, bound read-write into a directory of the
-/// agent's own. Rewritten in place, it reaches the builder's file, as Claude Code writes it once
-/// its rename over the file fails with `EBUSY`; a rename over it fails and leaves the builder's
-/// file as it was, as Codex's refresh does; nothing else of the login is inside; and a lock taken
-/// beside the agent's directory lands in the directory every sandbox on the login shares.
 async fn login_link_is_writable(backend: &dyn Backend) {
     let base = scratch();
     let claude = dir(base.path().join("claude-login"));
@@ -999,12 +937,6 @@ async fn login_link_is_writable(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-/// Why a driver's login can go stale: a file bound into a sandbox is the file its path named
-/// when the command started, for the command's life. The builder's own Claude Code refreshes its
-/// login by renaming a new file over the old one, so a driver already running still reads the
-/// old file, whose refresh token that refresh spent, while the next command reads the new one.
-/// Only on bubblewrap, the backend the daemon runs on Linux: how a container's file binds follow
-/// a rename was not checked.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_login_file_renamed_over_outside_reaches_only_the_commands_started_after() {
     if unusable("bubblewrap", bubblewrap_works()) {
@@ -1045,7 +977,6 @@ async fn a_login_file_renamed_over_outside_reaches_only_the_commands_started_aft
     })
     .await
     .expect("the running command read the login");
-    // The builder's program refreshes: a new file renamed over the old.
     let fresh = claude.join(".credentials.json.tmp");
     std::fs::write(&fresh, "new").unwrap();
     std::fs::rename(&fresh, &login).unwrap();
@@ -1060,8 +991,6 @@ async fn a_login_file_renamed_over_outside_reaches_only_the_commands_started_aft
     sandbox.destroy().await.unwrap();
 }
 
-/// The real `claude` and `codex` start inside far enough to print their versions. No login is
-/// visible: the home is the sandbox's own.
 async fn real_harnesses_start(backend: &dyn Backend) {
     let (Some(claude), Some(codex)) = (program_paths("claude"), program_paths("codex")) else {
         return;
@@ -1090,8 +1019,6 @@ async fn real_harnesses_start(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-/// A driver started in a pseudo-terminal, as a terminal driver is, has a terminal inside. The
-/// host's `script` stands in for the drivers crate's terminal.
 async fn terminal_reaches_inside(backend: &dyn Backend) {
     let base = scratch();
     let work = dir(base.path().join("work"));
@@ -1119,8 +1046,6 @@ async fn terminal_reaches_inside(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-/// A Unix socket made inside, in a mapped directory, takes connections from the host, as Codex's
-/// app-server's does from the daemon.
 async fn host_reaches_a_socket_inside(backend: &dyn Backend) {
     let Some(node) = program_paths("node") else {
         panic!("node is not installed on this machine");
@@ -1151,8 +1076,6 @@ async fn host_reaches_a_socket_inside(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-/// A program and a directory that live under the host's `/tmp` are mounted into the sandbox's own
-/// `/tmp`, and once the sandbox is gone the builder can remove everything it kept.
 async fn a_path_under_tmp_leaves_nothing_behind(backend: &dyn Backend) {
     let base = scratch();
     let work = dir(base.path().join("work"));
@@ -1174,10 +1097,6 @@ async fn a_path_under_tmp_leaves_nothing_behind(backend: &dyn Backend) {
         .unwrap_or_else(|e| panic!("{} is left behind: {e}", kept.display()));
 }
 
-/// A port a process serves inside, when its start asks for it, answers on a free port of the
-/// host's loopback and on no other address. Two sandboxes serving the same port inside get
-/// different ports on the host. The listener closes when the process is stopped, when it exits
-/// by itself, and when its sandbox is destroyed.
 async fn a_served_port_is_reachable_on_the_hosts_loopback_only(backend: &dyn Backend) {
     let base = scratch();
     let (a, a_env) = node_sandbox(backend, base.path(), "expose-a").await;
@@ -1218,10 +1137,8 @@ async fn a_served_port_is_reachable_on_the_hosts_loopback_only(backend: &dyn Bac
     let listed = a.processes();
     assert_eq!(listed[0].exposed, Some(at_a));
 
-    // Stopped.
     a.stop_process(first.id).await.unwrap();
     closed(at_a).await;
-    // Exited by itself: the server ends after answering `/quit`.
     assert_eq!(fetch(at_b, "/quit").await, "from b");
     assert_eq!(second.exit.wait().await, Some(3));
     closed(at_b).await;
@@ -1230,13 +1147,11 @@ async fn a_served_port_is_reachable_on_the_hosts_loopback_only(backend: &dyn Bac
         !listed[0].running && listed[0].exposed.is_none(),
         "{listed:?}"
     );
-    // With its sandbox.
     let third = a
         .start_process(sh(&serve_on_18080("again")), a_env, Some(18080))
         .await
         .unwrap();
     let at = third.exposed.unwrap();
-    // The first server was stopped above, so nothing but the third can answer on a's 18080.
     assert_eq!(
         fetch(at, "/").await,
         "again",
@@ -1265,15 +1180,12 @@ async fn node_sandbox(
     (sandbox, env)
 }
 
-/// A server on the sandbox's port 18080 that answers `body`, and exits with code 3 once it has
-/// answered `/quit`.
 fn serve_on_18080(body: &str) -> String {
     format!(
         "exec node -e \"require('http').createServer((q,s)=>s.end('{body}',q.url==='/quit'?()=>process.exit(3):undefined)).listen(18080,'127.0.0.1')\""
     )
 }
 
-/// The body of `path` at `at`, once the server behind it answers.
 async fn fetch(at: SocketAddr, path: &str) -> String {
     for _ in 0..100 {
         if let Some(body) = get(at, path).await {
@@ -1296,7 +1208,6 @@ async fn get(at: SocketAddr, path: &str) -> Option<String> {
         .map(|(_, body)| body.to_owned())
 }
 
-/// Waits until nothing takes connections at `at`.
 async fn closed(at: SocketAddr) {
     for _ in 0..100 {
         if tokio::net::TcpStream::connect(at).await.is_err() {
@@ -1307,7 +1218,6 @@ async fn closed(at: SocketAddr) {
     panic!("{at} still takes connections");
 }
 
-/// The local addresses of every socket in the host's network that listens on `port`.
 #[cfg(target_os = "linux")]
 fn listening_on(port: u16) -> Vec<String> {
     const LISTEN: &str = "0A";
@@ -1325,8 +1235,6 @@ fn listening_on(port: u16) -> Vec<String> {
             if *state != LISTEN || u16::from_str_radix(p, 16) != Ok(port) {
                 continue;
             }
-            // The table prints an IPv4 address as the word its bytes make in the host's order;
-            // anything on IPv6 is kept as written, which no expected address equals.
             found.push(match u32::from_str_radix(ip, 16) {
                 Ok(word) if ip.len() == 8 => Ipv4Addr::from(word.to_ne_bytes()).to_string(),
                 _ => ip.to_owned(),
@@ -1336,9 +1244,6 @@ fn listening_on(port: u16) -> Vec<String> {
     found
 }
 
-/// A `config.worktree` an agent made a link, under an earlier build or with no sandbox, is
-/// replaced by an empty file of its own before it is bound, so the bind shows nothing it names,
-/// and the file it named is left as it was. A worktree's `.git` that is a link is refused.
 #[test]
 fn links_in_the_worktrees_git_files_are_replaced_or_refused() {
     let base = scratch();
@@ -1366,7 +1271,6 @@ fn links_in_the_worktrees_git_files_are_replaced_or_refused() {
         "[core]\n\tfsmonitor = /bin/true\n"
     );
     assert!(mounts.contains(&Mount::read_only(&config)));
-    // Nothing of the repository's own git directory is bound but its objects, read-only.
     let real = project.join(".git");
     for m in &mounts {
         if m.path.starts_with(&real)
@@ -1375,7 +1279,6 @@ fn links_in_the_worktrees_git_files_are_replaced_or_refused() {
             assert!(m.path.starts_with(&admin), "{m:?}");
         }
     }
-    // A `.git` that is a link is not made a sandbox over.
     let marker = wt.join(".git");
     let text = std::fs::read_to_string(&marker).unwrap();
     let elsewhere = base.path().join("elsewhere.git");

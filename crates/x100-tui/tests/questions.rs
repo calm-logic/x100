@@ -1,4 +1,3 @@
-//! Cards in the terminal use the same order and answer text as the app and MCP.
 mod common;
 #[path = "../../x100d/tests/common/until.rs"]
 #[allow(dead_code)]

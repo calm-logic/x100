@@ -1,17 +1,3 @@
-//! The rating of the builder's requests: the project's first message, and each new task of the
-//! builder's after it, while the chat's picker is on Automatic. It says how hard the request is,
-//! and the tier and effort the chief works at because of it until the next rating.
-//!
-//! The table, which `docs/ARCHITECTURE.md` states as well:
-//!
-//! | Rating | Tier | Effort |
-//! |---|---|---|
-//! | Easy | Mid | Low |
-//! | Medium | Mid | Medium |
-//! | Hard | Top | High |
-//! | Very hard | Top | Max |
-//! | Not rated | Mid | the chief's range as it stands, Low to Medium for a new project |
-
 use serde::{Deserialize, Serialize};
 
 use crate::effort::Effort;
@@ -19,7 +5,6 @@ use crate::harness::Tier;
 use crate::id::{MessageId, OneOffCallId, TaskId};
 use crate::money::Percent;
 
-/// How hard a request is, on the closed scale the decision model chooses from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Difficulty {
@@ -37,7 +22,6 @@ impl Difficulty {
         Difficulty::VeryHard,
     ];
 
-    /// The tier and effort work this hard gets: the top tier only for hard and very hard work.
     pub fn fit(self) -> (Tier, Effort) {
         match self {
             Difficulty::Easy => (Tier::Mid, Effort::Low),
@@ -48,32 +32,23 @@ impl Difficulty {
     }
 }
 
-/// The tier the chief gets when the message could not be rated. Its effort range stays the
-/// default it was created with.
 pub(crate) const UNRATED: Tier = Tier::Mid;
 
-/// What came of asking the decision model.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Rated {
     Answered {
         call: OneOffCallId,
         difficulty: Difficulty,
-        /// How sure the model said it was. Recorded, not acted on.
         confidence: Percent,
     },
-    /// No decision model is connected, so nothing was asked.
     NotConnected,
-    /// An error, a refusal, a malformed reply, no answer in time, or a spent budget. `call` is the
-    /// call that was made, if one was.
     NoAnswer {
         call: Option<OneOffCallId>,
         why: String,
     },
 }
 
-/// What a rating rates: the builder's first message, which comes before the chief has a task, or
-/// a task of the builder's opened after it. Stored flattened, as `"message"` or `"task"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Rates {
@@ -93,22 +68,16 @@ impl From<TaskId> for Rates {
     }
 }
 
-/// The rating of one of the builder's requests and what it gives the chief. The tier and effort
-/// are the table's at the time, kept so a later table does not change what a stored rating meant.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ChiefRating {
     #[serde(flatten)]
     pub of: Rates,
     pub rated: Rated,
-    /// The least tier the chief's new drivers run on, while the builder allows one that high.
     pub tier: Tier,
-    /// The chief's effort: its range becomes this alone, unless its range was set before. `None`
-    /// when the message could not be rated, which leaves the range as it is.
     pub effort: Option<Effort>,
 }
 
 impl ChiefRating {
-    /// The rating of `of`, with the tier and effort the table gives it.
     pub fn new(of: impl Into<Rates>, rated: Rated) -> Self {
         let (tier, effort) = match &rated {
             Rated::Answered { difficulty, .. } => {
@@ -125,7 +94,6 @@ impl ChiefRating {
         }
     }
 
-    /// The rating the model gave, if it gave one.
     pub fn difficulty(&self) -> Option<Difficulty> {
         match self.rated {
             Rated::Answered { difficulty, .. } => Some(difficulty),
@@ -163,8 +131,6 @@ mod tests {
         assert_eq!((failed.tier, failed.effort), (Tier::Mid, None));
     }
 
-    /// A rating of the first message is stored as every earlier build stored it, and one of a
-    /// task names the task in its place.
     #[test]
     fn a_rating_names_what_it_rates_flattened() {
         let of_message = ChiefRating::new(MessageId::from_u128(1), Rated::NotConnected);

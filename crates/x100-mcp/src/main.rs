@@ -1,7 +1,3 @@
-//! `x100-mcp [--socket PATH] [--daemon PATH] [--connect-timeout SECS]`: the builder's MCP server on
-//! stdin and stdout. It finds the daemon the way the app and `x100` do, starting `x100d` beside it
-//! if nothing answers.
-
 use std::process::ExitCode;
 use std::time::Duration;
 

@@ -1,6 +1,3 @@
-//! A task's size, 1 to 5: what can be a size, how it is set and changed, who may change it, what
-//! the timeline says of each change, and the outcomes it is kept beside.
-
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -98,7 +95,6 @@ impl Log {
             task,
             TaskEvent::Delegated(Assignment::new(delegator, assignee, Effort::Medium)),
         );
-        // An agent's assignee starts what it is given; the builder's work starts at once.
         if delegator != Party::Builder {
             self.task_by(Actor::Agent(assignee), task, TaskEvent::Started);
         }
@@ -133,8 +129,6 @@ impl Log {
     }
 }
 
-/// A project with a chief, two leads, Tech and Design, and a worker, UI, under Tech. The builder's
-/// epic is the chief's, the story is Tech's, and the step under it is the worker's.
 fn project() -> Log {
     let mut log = Log {
         state: ProjectState::default(),
@@ -229,8 +223,6 @@ fn report(summary: &str) -> Report {
     }
 }
 
-/// Only a whole number from 1 to 5 is a size, whether it is made in code, read from a tool call
-/// or read from the log, and what refuses anything else quotes the scale.
 #[test]
 fn only_one_to_five_is_a_size_and_the_refusal_quotes_the_scale() {
     let scale = "1 Very simple: a contained change with one obvious way to do it.\n\
@@ -268,14 +260,11 @@ fn only_one_to_five_is_a_size_and_the_refusal_quotes_the_scale() {
     assert!(Size::new(0).is_err() && Size::new(6).is_err());
     assert!(serde_json::from_value::<Size>(serde_json::json!("3")).is_err());
     assert!(serde_json::from_value::<Size>(serde_json::json!(2.5)).is_err());
-    // The text the tool descriptions and the agents' instructions carry is the same scale.
     assert!(
         x100_core::size::guidance().ends_with(&format!("The scale: {}", scale.replace('\n', " ")))
     );
 }
 
-/// A size is set when the task is opened and changed later, each time by an event that names who
-/// and why, and each change is one entry of the task's timeline.
 #[test]
 fn each_set_and_change_is_an_entry_in_the_timeline_naming_who_and_why() {
     let mut log = project();
@@ -348,8 +337,6 @@ fn each_set_and_change_is_an_entry_in_the_timeline_naming_who_and_why() {
     );
 }
 
-/// The builder changes any open task. An agent changes a task it delegated, or one it raised and
-/// holds the work above, and nobody else does, the task's own assignee included.
 #[test]
 fn only_the_delegator_or_the_builder_may_change_a_size() {
     let log = project();
@@ -358,7 +345,6 @@ fn only_the_delegator_or_the_builder_may_change_a_size() {
     for task in [EPIC, STORY, STEP, IDEA, LOOSE] {
         assert_eq!(s.size_authority(task, Actor::Builder), Ok(()), "{task}");
     }
-    // Delegated: the delegator, and no one else.
     assert_eq!(s.size_authority(STEP, agent(TECH)), Ok(()));
     assert_eq!(s.size_authority(STORY, agent(CHIEF)), Ok(()));
     let refusal = |task: TaskId| {
@@ -372,7 +358,6 @@ fn only_the_delegator_or_the_builder_may_change_a_size() {
     assert_eq!(s.size_authority(STEP, agent(CHIEF)), Err(refusal(STEP)));
     assert_eq!(s.size_authority(STORY, agent(TECH)), Err(refusal(STORY)));
     assert_eq!(s.size_authority(EPIC, agent(CHIEF)), Err(refusal(EPIC)));
-    // Raised and held by no one: its raiser, or whoever holds the work above it.
     assert_eq!(s.size_authority(IDEA, agent(TECH)), Ok(()));
     assert_eq!(s.size_authority(LOOSE, agent(CHIEF)), Ok(()));
     assert_eq!(s.size_authority(IDEA, agent(DESIGN)), Err(refusal(IDEA)));
@@ -381,13 +366,10 @@ fn only_the_delegator_or_the_builder_may_change_a_size() {
         s.size_authority(IDEA, Actor::Daemon),
         Err("the daemon does not size tasks".into())
     );
-    // The chief holds the epic above the story, so it sizes what Tech raised under the story,
-    // but Tech holds nothing above what the chief raised under the epic.
     assert_eq!(s.size_authority(IDEA, agent(CHIEF)), Ok(()));
     assert_eq!(s.size_authority(LOOSE, agent(TECH)), Err(refusal(LOOSE)));
 }
 
-/// Once the work is merged or cancelled a size is no longer an estimate to change.
 #[test]
 fn a_size_is_not_changed_once_the_work_is_done_or_cancelled() {
     let mut log = project();
@@ -414,7 +396,6 @@ fn a_size_is_not_changed_once_the_work_is_done_or_cancelled() {
         STEP,
         TaskEvent::Reviewed(Verdict::Accept),
     );
-    // Accepted, it is still being merged, so its size still changes.
     assert_eq!(log.state.size_authority(STEP, Actor::Builder), Ok(()));
     log.task_by(
         Actor::Daemon,
@@ -431,7 +412,6 @@ fn a_size_is_not_changed_once_the_work_is_done_or_cancelled() {
     );
 }
 
-/// The size is stored beside what happened: turns taken, send-backs, and the time to Done.
 #[test]
 fn outcomes_hold_the_size_beside_turns_send_backs_and_the_time_to_done() {
     let mut log = project();
@@ -446,7 +426,6 @@ fn outcomes_hold_the_size_beside_turns_send_backs_and_the_time_to_done() {
     log.drive(driver, WORKER);
     log.turn(driver);
     log.turn(driver);
-    // Not Done yet: no time to Done, and the two turns are counted.
     assert_eq!(
         log.state.task(STEP).unwrap().outcome(),
         TaskOutcome {
@@ -503,7 +482,6 @@ fn outcomes_hold_the_size_beside_turns_send_backs_and_the_time_to_done() {
     );
     assert_eq!(opened, Timestamp::from_millis(10_000));
     assert_eq!(done_after, Duration::from_millis(1_000 * merged.0 - 10_000));
-    // Every task has one, oldest first, and a task nobody sized shows none.
     let all = log.state.outcomes();
     assert_eq!(
         all.iter().map(|o| o.task).collect::<Vec<_>>(),
@@ -520,14 +498,12 @@ fn outcomes_hold_the_size_beside_turns_send_backs_and_the_time_to_done() {
             time_to_done: None,
         }
     );
-    // A change made after the first keeps what the task was first called.
     log.task_by(Actor::Agent(TECH), IDEA, size_set(5, "set when raised"));
     log.task_by(Actor::Builder, IDEA, size_set(2, "It is small."));
     let idea = log.state.task(IDEA).unwrap().outcome();
     assert_eq!((idea.size, idea.first_size), (Some(size(2)), Some(size(5))));
 }
 
-/// A list shows the size after the priority: `urgent, S3`, only what is not usual.
 #[test]
 fn a_list_marks_urgent_and_later_tasks_and_the_size_badge() {
     use x100_core::capacity::Priority;

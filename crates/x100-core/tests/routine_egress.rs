@@ -1,8 +1,3 @@
-//! A request out that the rules let through at low risk is one `RoutineEgress` event. Logs written
-//! before that event existed hold such requests as a proposal and three steps, and a log may hold
-//! both. Either form folds to the same record, and the fold refuses a one-event record it would
-//! refuse step by step.
-
 use x100_core::action::{
     Action, ActionEvent, ActionKind, ActionState, Classification, ClassifiedBy, Ended, Request,
     Risk, RoutineEgress,
@@ -45,7 +40,6 @@ impl Log {
         self.events.push(e);
     }
 
-    /// The step-by-step form the daemon wrote before it wrote one event.
     fn old_form(&mut self, id: u128, error: Option<&str>) -> ActionId {
         let id = ActionId::from_u128(id);
         let (agent, request) = (self.ceo, registry_read());
@@ -105,7 +99,6 @@ fn registry_read() -> Request {
     }
 }
 
-/// The record with what tells two actions apart set aside: the id, and when it was recorded.
 fn content(r: &ActionRecord) -> ActionRecord {
     let mut r = r.clone();
     r.action.id = ActionId::from_u128(0);
@@ -140,7 +133,6 @@ fn a_log_with_both_forms_folds_each_request_to_the_same_record() {
     assert_eq!(content(&failed), content(&log.record(old_failed)));
     assert!(log.state.held_actions().next().is_none());
 
-    // A restarted daemon folds the same log to the same state, and a client reads it back.
     assert_eq!(
         ProjectState::fold(&log.events).expect("the mixed log folds"),
         log.state

@@ -1,11 +1,3 @@
-//! System settings modal in the desktop app, against a real daemon on the fake clock and without
-//! a display. Opened from the sidebar as a modal over the window, it shows a side panel of
-//! categories and live search. Switching categories shows every setting `daemon.set_setting`
-//! takes; searching filters across categories; a value typed in a field reaches the daemon and the
-//! field then shows what the daemon holds; a value the app cannot read and one the daemon refuses
-//! are each refused beside the field; Default puts a setting back; running without a sandbox asks
-//! before it turns on; and Close dismisses the modal.
-
 mod common;
 
 use std::time::Duration;
@@ -20,7 +12,6 @@ use x100_client::daemon_settings::{Field, Group};
 use x100_core::capacity::ByteCount;
 use x100_core::settings::DaemonSettings;
 
-/// A selector for one of a field's parts, as the modal draws it.
 fn part(field: Field, what: &str) -> &'static str {
     Box::leak(format!("daemon-{}-{what}", field.name()).into_boxed_str())
 }
@@ -42,8 +33,6 @@ fn settings(client: &Client) -> DaemonSettings {
     client.with_state(|s| s.daemon.settings().clone())
 }
 
-/// Switches to `field`'s category, replaces its text, blurs (or submits) to trigger real-time
-/// save without a Set button, and waits for the answer.
 fn set(
     vcx: &mut VisualTestContext,
     view: &Entity<DaemonSettingsView>,
@@ -69,7 +58,6 @@ fn set(
         vcx.simulate_keystrokes("backspace");
     }
     vcx.simulate_input(text);
-    // Blur by clicking the search box (or category) so real-time save fires on blur.
     vcx.simulate_keystrokes("enter");
     pump(vcx);
     answer(vcx, view, field)
@@ -86,7 +74,6 @@ fn answer(
     vcx.read(|cx| view.read(cx).outcome(field).cloned())
 }
 
-/// What the modal shows of `field`: its field's text, and its value as the row says it.
 fn shown(
     vcx: &mut VisualTestContext,
     view: &Entity<DaemonSettingsView>,
@@ -135,7 +122,6 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_in_the_modal() {
         }
     }
 
-    // Live search finds a setting from any category without switching categories manually.
     let search = vcx.read(|cx| view.read(cx).search_input().clone());
     vcx.update(|_, cx| search.update(cx, |s, cx| s.set_text("disk", cx)));
     pump(&mut vcx);
@@ -148,7 +134,6 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_in_the_modal() {
         ("5m".into(), "5m".into())
     );
 
-    // 600 seconds is ten minutes, which the daemon holds and the field then says its own way.
     assert_eq!(set(&mut vcx, &view, Field::StallTimeout, "600s"), None);
     assert_eq!(settings(&client).stall_timeout, Duration::from_secs(600));
     pump_until(&mut vcx, "the field shows the daemon's value", |vcx| {
@@ -158,13 +143,11 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_in_the_modal() {
     assert_eq!(set(&mut vcx, &view, Field::DiskFloor, "70G"), None);
     assert_eq!(settings(&client).disk_floor, ByteCount::gib(70));
 
-    // Refused by the app: nothing is sent.
     match set(&mut vcx, &view, Field::StallTimeout, "soon") {
         Some(Outcome::Failed(why)) => assert!(why.contains("not a length of time"), "{why}"),
         other => panic!("refused beside the field, not {other:?}"),
     }
     assert_eq!(settings(&client).stall_timeout, Duration::from_secs(600));
-    // Refused by the daemon: its own words, beside the field.
     match set(&mut vcx, &view, Field::NewWorkBelow, "40") {
         Some(Outcome::Failed(why)) => assert!(why.contains("below half a window"), "{why}"),
         other => panic!("refused beside the field, not {other:?}"),
@@ -183,7 +166,6 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_in_the_modal() {
         "a setting at its default offers no Default"
     );
 
-    // Path settings use file/folder pickers rather than naked text inputs, and save immediately.
     run.cx.update(|cx| cx.set_global(FileDialog::System));
     click(&mut vcx, category_selector(Group::Room));
     assert!(
@@ -219,7 +201,6 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_in_the_modal() {
         settings(&client).sandbox_programs.is_empty()
     });
 
-    // Close dismisses the modal.
     click(&mut vcx, "daemon-settings-close");
     pump_until(&mut vcx, "the modal closes", |vcx| {
         bounds(vcx, "daemon-settings-modal").is_none()
@@ -228,7 +209,6 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_in_the_modal() {
 
 #[test]
 fn running_without_a_sandbox_asks_before_it_turns_on_from_the_modal() {
-    // Where no sandbox can be made, these tests' daemon already runs drivers without one.
     if available::skip_without_sandbox() {
         return;
     }
@@ -263,7 +243,6 @@ fn running_without_a_sandbox_asks_before_it_turns_on_from_the_modal() {
     pump_until(&mut vcx, "the row says it is on", |vcx| {
         shown(vcx, &view, field).1 == "On"
     });
-    // Off needs no question.
     click(&mut vcx, part(field, "switch"));
     assert_eq!(answer(&mut vcx, &view, field), None);
     assert!(!uncontained());

@@ -1,7 +1,3 @@
-//! The paths the builder gives the project's agents (R16), as the fold holds them: only the
-//! builder grants, by an `@` in a message of theirs or by an approved request; a denied request
-//! stands until the builder names the path again; only the builder takes a grant back.
-
 use std::path::{Path, PathBuf};
 
 use x100_core::access::{Access, Found, Given, Grant, PathKind};
@@ -87,7 +83,6 @@ impl Log {
         id
     }
 
-    /// An agent's request for the photos, held for the builder.
     fn request(&mut self, n: u128) -> ActionId {
         let id = ActionId::from_u128(n);
         let call = ToolCall::RequestAccess {
@@ -186,7 +181,6 @@ fn a_grant_by_at_names_a_mention_its_message_makes() {
     let quoted = log.message(2, Route::BuilderToCeo, "resize @\"/srv/photos\"");
     log.push(Actor::Builder, by_mention(quoted, "@\"/srv/photos\""))
         .unwrap();
-    // A grant stored before the mention was recorded was taken without that check.
     let before = grant(
         PHOTOS,
         Given::Mention {

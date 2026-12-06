@@ -1,5 +1,3 @@
-//! The scoped path for a daemon call on behalf of an environment operation.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -38,7 +36,6 @@ pub struct EnvironmentCall {
     pub allowed_addresses: BTreeSet<IpAddr>,
     pub auth_header_template: Option<AuthHeaderTemplate>,
     pub allowed_response_headers: BTreeSet<String>,
-    /// Set for production, even if there are no approved fields.
     pub approved_response_fields: Option<BTreeSet<String>>,
 }
 
@@ -55,8 +52,6 @@ impl Proxy {
         })
     }
 
-    /// Resolve once before approval. The chosen socket address is part of the operation, and
-    /// dispatch checks it again without making another DNS lookup.
     pub async fn environment_address(
         &self,
         host: &str,
@@ -270,7 +265,6 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
         .await
         .map_err(|_| "environment HTTP connection failed")?;
     authenticate(&mut request)?;
-    // Cancel the underlying exchange when the hard limit or timeout ends this call.
     let task = tokio::spawn(conn);
     let _stop = StopConnection(task.abort_handle());
     attempted.store(true, Ordering::Relaxed);
@@ -310,7 +304,6 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     })
 }
 
-/// Observe the flushed headers so a lost response still records an injection that was sent.
 struct Outbound<S> {
     stream: S,
     sent: Arc<AtomicBool>,
@@ -421,7 +414,6 @@ fn sanitize(
             Err(_) => redact(&String::from_utf8_lossy(&raw.body)),
         }
     } else {
-        // At a hard cut the final bytes could be the start of a credential.
         let bytes = injected.map_or_else(|| raw.body.clone(), |r| r.mask_prefix(&raw.body));
         let bytes = redactor.mask_prefix(&bytes);
         String::from_utf8_lossy(&bytes).into_owned()

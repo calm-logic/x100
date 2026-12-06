@@ -1,8 +1,3 @@
-//! Configured harnesses in Settings: one item per configured harness x account (not per model),
-//! clicking `+` connects multiple distinct provider accounts (Claude Code, Codex, Antigravity)
-//! with their own auth method (local login directory or vault API key), and Remove disconnects
-//! them.
-
 mod common;
 
 use common::*;
@@ -12,7 +7,6 @@ use x100_app::tabs::Tab;
 use x100_core::capacity::Account;
 use x100_core::harness::HarnessKind;
 
-/// Invented for this test; it opens nothing anywhere.
 const KEY: &str = "sk-ant-app-test-not-a-real-key-99b1";
 
 #[test]
@@ -53,7 +47,6 @@ fn connecting_multiple_distinct_provider_accounts_shows_one_row_per_account() {
         .unwrap_or(0);
     assert!(before >= 1, "scripted harness is shown");
 
-    // Connect two distinct Claude Code local login accounts via the `+` form's folder picker.
     run.cx.update(|cx| cx.set_global(FileDialog::System));
     for (label, dir) in [("Work Max", &work_dir), ("Personal Pro", &max_dir)] {
         click(&mut vcx, "harness-add-open");
@@ -77,7 +70,6 @@ fn connecting_multiple_distinct_provider_accounts_shows_one_row_per_account() {
         });
     }
 
-    // Connect a third Claude Code account using an API key instead of a login directory.
     click(&mut vcx, "harness-add-open");
     click(&mut vcx, "connect-auth");
     click(&mut vcx, "connect-auth-1");
@@ -98,8 +90,6 @@ fn connecting_multiple_distinct_provider_accounts_shows_one_row_per_account() {
         })
     });
 
-    // Verify all three connected accounts exist with distinct handover Account identities,
-    // and the secret value never appears in state.
     let shown = vcx.read(|cx| settings.read(cx).shown().cloned().unwrap());
     assert_eq!(shown.harnesses.len(), before + 3);
     let daemon = client.state().daemon;
@@ -132,7 +122,6 @@ fn connecting_multiple_distinct_provider_accounts_shows_one_row_per_account() {
     assert_ne!(Account::of(work_h), Account::of(api_h));
     let cred_ref = api_h.credential.expect("bound vault credential");
 
-    // Removing the API-key account disconnects it and removes its vault credential.
     let api_idx = shown.harnesses.iter().position(|h| h.id == api_id).unwrap();
     let remove_sel: &'static str =
         Box::leak(format!("harness-disconnect-{api_idx}").into_boxed_str());

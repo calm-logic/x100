@@ -1,5 +1,3 @@
-//! Wording for actions: what a request is, and each step an action goes through.
-
 use x100_core::action::{
     ActionEvent, ActionKind, ClassifiedBy, Ended, Request, RoutineEgress, egress_phrase,
 };
@@ -10,7 +8,6 @@ use x100_core::tool::{Delegated, Delegatee, Recipient, ToolCall};
 use super::{Names, quote, snippet};
 use crate::words;
 
-/// What an action is, as a phrase that follows "wants to".
 pub fn request(n: &Names, r: &Request) -> String {
     match r {
         Request::Tool { call, .. } => tool(n, call),
@@ -247,8 +244,6 @@ fn team_change_short(n: &Names, change: &x100_core::team::TeamChange) -> String 
     }
 }
 
-/// Concise detail lines explaining what a held action will actually change, shown beneath its
-/// headline so the builder can decide without guessing.
 pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
     if let Request::EnvironmentHttp(op) = r {
         return op
@@ -436,8 +431,6 @@ pub(super) fn action_event(n: &Names, action: ActionId, event: &ActionEvent) -> 
     }
 }
 
-/// One line for a routine request out: what was sent, the rule that let it through and how it
-/// ended, which the step-by-step record says in four.
 pub(super) fn routine_egress(r: &RoutineEgress) -> String {
     let sent = format!(
         "Sent {}, let through at low risk by rule",

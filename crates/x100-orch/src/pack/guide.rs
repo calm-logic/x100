@@ -1,11 +1,3 @@
-//! The standing instructions at the head of every start pack: what a model must understand about
-//! its place in the organisation before it reads its task. One text per position, kept short,
-//! since every line is paid for on every driver's start.
-//!
-//! What the driver may do in its working directory depends on its harness, so that part comes
-//! from [`crate::spec`], beside the setting it describes.
-
-/// The guide for an agent in `position`, ending in a newline.
 pub(super) fn guide(position: Position) -> String {
     let (who, talk, work, task, report) = match position {
         Position::Ceo => (CEO, CEO_TALK, CEO_WORK, CEO_TASK, CEO_REPORT),
@@ -35,8 +27,6 @@ pub(super) enum Position {
     Worker,
 }
 
-/// What a manager is told about sizing the tasks it raises and hands out. The scale itself is
-/// core's ([`x100_core::size`]), so the tool descriptions and this say it in the same words.
 fn sizing() -> String {
     format!(
         "Sizing. When you `raise_task` or `delegate` a task, set its `size`. {} Use it to plan: \
@@ -156,9 +146,6 @@ const LEAD_WORK: &str = "The work. As a manager you are encouraged to plan your 
      items via `spec_links`), or raise planned follow-ups under your story with `raise_task`, \
      then `wait`, and `review` each report as it reaches your inbox.";
 
-/// How a lead keeps the builder's wait short without lowering the bar. Agreed with a second model
-/// family after a benchmark run: the evaluator started only after the build, three repair rounds
-/// followed where the first already met the ask, and one worker built everything alone.
 const LEAD_PACE: &str = "Pace. The builder waits for the whole result, so plan for elapsed time as \
      well as quality. When your part needs verifying, start an independent evaluator at the same \
      time as the build, not after it: it prepares its own inputs and checks from the ask, the specs \
@@ -170,7 +157,6 @@ const LEAD_PACE: &str = "Pace. The builder waits for the whole result, so plan f
      data or a serious regression the repair brought; minor issues go in your report as known \
      limits.";
 
-/// How a worker keeps test runs from eating the build's time.
 const WORKER_TESTS: &str = "Testing. While you work, run the checks for what you changed; run \
      the full suite once, before you report. Bound every whole test command, setup and teardown \
      included (for example with `timeout`), and say in your report when one timed out rather than \

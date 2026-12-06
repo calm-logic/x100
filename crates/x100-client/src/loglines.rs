@@ -1,18 +1,3 @@
-//! The Log's lines, shared by the app's Log tab, the terminal's Log tab and `x100 log`: one line
-//! per event, except that a successful low-risk action shows as one outcome line and repeated
-//! routine actions show as one line with a count. Installing packages alone sends hundreds and
-//! would bury everything else. Only the lines fold: every event stays in the log as it was written.
-//!
-//! A run is a series of successful low-risk actions by one agent. Egress reads form a run
-//! per host, so individual successful writes can fall between reads without splitting the
-//! count. Other actions end the agent's read runs. An action that was held, approved by the
-//! builder, denied, failed or is still under way never folds and ends the agent's runs.
-//! A run shows where it began, so lines already read do not move as it grows.
-//!
-//! A request the rules let through at low risk is one `RoutineEgress` event. Any other, and every
-//! request in a log written before that event existed, is a proposal and its steps. A run takes
-//! both forms.
-
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
@@ -31,8 +16,6 @@ use x100_core::tool::ToolCall;
 use crate::wording::{self, Names};
 use crate::words;
 
-/// Learns the name of every file `events` add, so a removal read later can still name it. Read
-/// oldest first, an added file is known by the time its removal is.
 pub fn learn_file_names(events: &[Envelope<ProjectEvent>], files: &mut HashMap<FileId, String>) {
     for e in events {
         if let ProjectEvent::FileAdded(f) = &e.event {
@@ -41,23 +24,17 @@ pub fn learn_file_names(events: &[Envelope<ProjectEvent>], files: &mut HashMap<F
     }
 }
 
-/// One line of the Log as shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
-    /// The event it is, or for a run, the first event of the run.
     pub seq: Seq,
-    /// Latest raw event represented by this row; pagination advances by raw events.
     pub through: Seq,
-    /// One of the routine records hidden only by the Compact selector.
     pub housekeeping: bool,
     pub at: String,
-    /// The agent that acted, whose face the app shows. The builder and x100 have none.
     pub by: Option<AgentId>,
     pub who: String,
     pub text: String,
 }
 
-/// The same selectors on every client. Housekeeping adds routine records to compact outcomes.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     #[default]
@@ -73,7 +50,6 @@ impl LogLines {
             .collect()
     }
 
-    /// Number of selected rows, without walking the loaded history.
     pub fn view_len(&self, view: View) -> usize {
         match view {
             View::Compact => self.compact.len(),
@@ -82,7 +58,6 @@ impl LogLines {
         }
     }
 
-    /// One selected row in constant time, for clients that render a viewport.
     pub fn view_get(&self, view: View, index: usize) -> Option<&Row> {
         match view {
             View::Compact => self.compact.get(index).and_then(|&i| self.get(i)),
@@ -92,8 +67,6 @@ impl LogLines {
     }
 }
 
-/// Only PRD-77's named routine records are hidden. Job cancellation uses the typed job,
-/// so a user-scheduled job with similar wording remains visible.
 fn housekeeping(event: &ProjectEvent, n: &Names) -> bool {
     use x100_core::driver::DriverEvent;
     use x100_core::job::{JobEvent, ProjectJob, ProjectRoutine};
@@ -103,7 +76,6 @@ fn housekeeping(event: &ProjectEvent, n: &Names) -> bool {
             job.does,
             ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { .. } | ProjectRoutine::AfterMerge)
         ),
-        // The after-merge command's looks: its start and end are the lines that say what it did.
         ProjectEvent::Job { job, .. }
             if n.project
                 .job(*job)
@@ -135,13 +107,10 @@ fn housekeeping(event: &ProjectEvent, n: &Names) -> bool {
     }
 }
 
-/// What one event says of its action, as far as folding goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
-    /// Proposed, rated or let through: nothing yet of how it ends.
     UnderWay,
     CarriedOut,
-    /// Held, decided by the builder, or failed.
     NeverFolds,
 }
 
@@ -159,19 +128,14 @@ enum Shown {
     Run(Row),
 }
 
-/// The lines of a stretch of the log with no gaps, newest first.
 #[derive(Debug, Default)]
 pub struct LogLines {
-    /// Every event's line, newest first.
     made: VecDeque<Made>,
-    /// What is shown, newest first: indexes into `made`, and the runs.
     shown: Vec<Shown>,
-    /// Compact indexes are rebuilt with the projection, never during render or scroll.
     compact: Vec<usize>,
 }
 
 impl LogLines {
-    /// Adds `events`, oldest first, which follow every event held.
     pub fn add_newer(&mut self, events: &[Envelope<ProjectEvent>], n: &Names) {
         for e in events {
             self.made.push_front(made(e, n));
@@ -179,7 +143,6 @@ impl LogLines {
         self.refold(n);
     }
 
-    /// Adds `events`, oldest first, which come before every event held.
     pub fn add_older(&mut self, events: &[Envelope<ProjectEvent>], n: &Names) {
         for e in events.iter().rev() {
             self.made.push_back(made(e, n));
@@ -187,7 +150,6 @@ impl LogLines {
         self.refold(n);
     }
 
-    /// How many lines are shown.
     pub fn len(&self) -> usize {
         self.shown.len()
     }
@@ -196,7 +158,6 @@ impl LogLines {
         self.shown.is_empty()
     }
 
-    /// The `i`th line shown, counting from the newest.
     pub fn get(&self, i: usize) -> Option<&Row> {
         self.shown.get(i).map(|s| self.row(s))
     }
@@ -205,15 +166,10 @@ impl LogLines {
         self.get(0)
     }
 
-    /// The lines shown, newest first.
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Row> + ExactSizeIterator {
         self.shown.iter().map(|s| self.row(s))
     }
 
-    /// Every event's line, newest first, without the presentation folding.
-    ///
-    /// The normal iterator is intentionally compact, but callers that need an audit view can
-    /// still inspect every event. The stored events themselves are never changed by folding.
     pub fn raw_iter(&self) -> impl DoubleEndedIterator<Item = &Row> + ExactSizeIterator {
         self.made.iter().map(|m| &m.row)
     }
@@ -225,8 +181,6 @@ impl LogLines {
         }
     }
 
-    /// Works out the runs again from every line held. An action's fate is known only once it
-    /// ends, so a line made while it was under way may fold later.
     fn refold(&mut self, n: &Names) {
         let mut seen: HashMap<ActionId, Step> = HashMap::new();
         let mut latest: HashMap<ActionId, Seq> = HashMap::new();
@@ -379,7 +333,6 @@ impl LogLines {
     }
 }
 
-/// A burst of reads to the same destination gets one line. A later burst gets a new line.
 const EGRESS_WINDOW: Duration = Duration::from_secs(30);
 
 struct Run<'a> {
@@ -393,7 +346,6 @@ struct Rated<'a> {
     classification: &'a Classification,
 }
 
-/// The request's identity, independent of its driver and how the request is worded.
 #[derive(PartialEq, Eq)]
 enum ActionKey<'a> {
     Tool(&'a ToolCall),
@@ -460,9 +412,6 @@ fn routine<'a>(r: &'a ActionRecord, seen: &HashMap<ActionId, Step>) -> Option<Ra
     })
 }
 
-/// The desk writes a comment between allowance and completion, in the same append as completion.
-/// A page can begin inside that append, so the completion can identify a preceding comment even
-/// when the allowance is on an older page.
 fn comment_outcomes(
     made: &VecDeque<Made>,
     n: &Names<'_>,

@@ -1,25 +1,3 @@
-//! M12I's check through the daemon as a child process, on the fake harness and the fake clock,
-//! with stand-ins for everything outside: Homebox's API (`standin/homebox.rs`) on a loopback port
-//! as a local Homebox, and over TLS as `homebox.x100.test` for one elsewhere; a `docker` script
-//! that finds that local Homebox and prints a minted key; a `gh` script that is logged in and
-//! makes bare repositories in a directory that stands for GitHub; and GitHub's device flow on the
-//! same TLS port.
-//!
-//! - "Use local" is offered first when the local Homebox is found and connects with no key typed;
-//!   without one, the builder gives a host and a key, and a wrong key, a read key and plain HTTP
-//!   to another machine are refused. GitHub's sign-in is offered only with an OAuth app's id.
-//! - No key or token is in any file under the test's directory, any event, the state, a
-//!   transcript or a reply, in the encodings a careless program might use.
-//! - A project is linked from the protocol, as Settings does, and by the CEO by name from the
-//!   chat; a name that fits none answers with the choices. The link survives a restart.
-//! - A deploy asked for in the chat is held at "High risk only", runs on Approve, and the CEO is
-//!   told the address; a failing one and a crash-looping one say why. Without GitHub a deploy is
-//!   refused with the reason. A project with no repository is created, pushed, added, linked and
-//!   deployed. A change asked for with its deploy is deployed once the CEO's report has put it on
-//!   main, not before. With `auto_deploy` on x100 waits for the pushed commit's deployment; off, it asks
-//!   for one; neither deploys twice. A deploy cut off by the daemon stopping fails when it starts
-//!   again, and the CEO is told.
-
 mod common;
 #[path = "integrations/rig.rs"]
 mod rig;
@@ -59,7 +37,6 @@ async fn use_local_is_offered_first_and_connects_with_no_key_typed() {
     assert_eq!(connected.address, r.hb.address());
     assert_eq!(connected.primary_domain.as_deref(), Some(DOMAIN));
     assert_eq!(connected.github_accounts, [ACCOUNT]);
-    // The one fixed command, run once.
     assert_eq!(
         r.ran("docker")
             .iter()
@@ -67,8 +44,6 @@ async fn use_local_is_offered_first_and_connects_with_no_key_typed() {
             .collect::<Vec<_>>(),
         ["exec -w /srv homebox-admin python -c"]
     );
-    // The key went to the stand-in in the header, and is kept for that port alone, for no
-    // project.
     let me =
         r.hb.received()
             .into_iter()
@@ -92,7 +67,6 @@ async fn use_local_is_offered_first_and_connects_with_no_key_typed() {
     assert!(projects.projects.is_empty());
     no_key_anywhere(&r, &[LOCAL_KEY]).await;
 
-    // It is still connected after a restart, and Disconnect removes the key.
     r.restart().await;
     assert!(r.client.homebox_projects().await.is_ok());
     r.client
@@ -163,7 +137,6 @@ async fn without_a_local_homebox_the_builder_gives_a_host_and_a_key() {
         "refused keys are not kept"
     );
 
-    // GitHub's sign-in, on its stand-in: a code for the builder, then the token in the vault.
     let approve = r
         .client
         .connect_github(GitHubMethod::DeviceFlow)
@@ -183,7 +156,6 @@ async fn without_a_local_homebox_the_builder_gives_a_host_and_a_key() {
         .unwrap();
     assert_eq!(github.account, ACCOUNT);
     assert!(matches!(github.way, GitHubWay::DeviceFlow { .. }));
-    // Pushing with that token is not built: a deploy says so instead of trying.
     let p = project(&r, "signed-in").await;
     let (why, message) = code(r.client.deploy(p.id, None).await.unwrap_err());
     assert_eq!(why, ErrorCode::WrongState);
@@ -210,7 +182,6 @@ async fn a_project_is_linked_from_settings_and_by_the_ceo_by_name_and_the_link_s
     r.connect_local().await;
     let p = project(&r, "linked").await;
 
-    // From the protocol, as Settings does: by name, and refused for an unmanaged project.
     let link = r.client.link_homebox(p.id, "shop", None).await.unwrap();
     assert_eq!(link.repo_full_name, format!("{ACCOUNT}/shop"));
     assert_eq!(link.environment, "production");
@@ -235,7 +206,6 @@ async fn a_project_is_linked_from_settings_and_by_the_ceo_by_name_and_the_link_s
         .await
         .unwrap();
 
-    // By the CEO, from the chat: a name that fits none gets the choices, then the right one.
     say(&r, &p, "LINK\nHomebox: foobaz").await;
     let choices = ceo_saw(&r, &p, "Choose one of").await;
     assert!(choices.contains("foobar (builder/foobar)"), "{choices}");
@@ -327,7 +297,6 @@ async fn a_deploy_from_the_chat_waits_for_approve_and_the_ceo_is_told_the_addres
     let page = commit(&p, "<h1>hello</h1>");
     r.client.link_homebox(p.id, "foobar", None).await.unwrap();
 
-    // Deploying before remote_repo is turned on is refused with the reason.
     say(&r, &p, "DEPLOY").await;
     let refused = ceo_saw(&r, &p, "remote repository is off").await;
     assert!(refused.contains("update_project_settings"), "{refused}");
@@ -335,7 +304,6 @@ async fn a_deploy_from_the_chat_waits_for_approve_and_the_ceo_is_told_the_addres
     assert_eq!(why, ErrorCode::WrongState);
     assert!(msg.contains("remote repository is off"), "{msg}");
 
-    // Turning on remote_repo enables auto-pull-and-push and unlocks deployment.
     r.client
         .request(x100_proto::ChangeProjectSetting {
             project: p.id,
@@ -374,8 +342,6 @@ async fn a_deploy_from_the_chat_waits_for_approve_and_the_ceo_is_told_the_addres
     );
     assert_eq!(r.hb.deployments_of("foobar", &page).len(), 1);
 
-    // A deploy that fails says why, with Homebox's error and the end of its log; a container
-    // that does not answer is a failure too.
     for (name, why) in [
         ("broken", "Missing script"),
         ("crashy", "crashing over and over"),
@@ -390,7 +356,6 @@ async fn a_deploy_from_the_chat_waits_for_approve_and_the_ceo_is_told_the_addres
         assert!(told.contains("The deploy failed"), "{told}");
     }
 
-    // At "Nothing" it is not held: it runs at once, and the result still reaches the CEO.
     r.client
         .request(x100_proto::ChangeProjectSetting {
             project: p.id,
@@ -430,7 +395,6 @@ async fn a_project_with_no_repository_is_published_added_linked_and_deployed() {
     let p = project(&r, "fresh").await;
     let page = commit(&p, "<h1>fresh</h1>");
 
-    // Step 1: Chief enables remote_repo, creating the private GitHub repository and pushing main.
     say(&r, &p, "ENABLE REMOTE").await;
     let enabled = ceo_saw(&r, &p, "\"remote_repo\":true").await;
     assert!(enabled.contains("builder/fresh"), "{enabled}");
@@ -442,14 +406,11 @@ async fn a_project_with_no_repository_is_published_added_linked_and_deployed() {
     );
     assert_eq!(head(&r.remotes, "builder/fresh"), Some(page.clone()));
 
-    // Step 2: Chief upserts the project in Homebox and reads its environments.
     say(&r, &p, "UPSERT HOMEBOX").await;
     let upserted = ceo_saw(&r, &p, "\"homebox_project\":\"fresh\"").await;
     assert!(upserted.contains("\"environments\""), "{upserted}");
     assert!(r.hb.managed("fresh"));
 
-    // Step 3: Deploy waits for approval, finishes, and syncs Homebox environment URLs into
-    // first-class Environment records.
     say(&r, &p, "DEPLOY").await;
     let held = deploy_action(&r, &p, ActionState::Held, &[]).await;
     assert!(
@@ -509,11 +470,9 @@ async fn remote_repo_toggle_creates_private_repo_once_and_auto_pulls_and_pushes(
     let p = project(&r, "autosync").await;
     let initial = commit(&p, "<h1>initial</h1>");
 
-    // Upsert Homebox is refused while remote_repo is off.
     say(&r, &p, "UPSERT HOMEBOX").await;
     ceo_saw(&r, &p, "remote repository is off").await;
 
-    // Chief turns remote_repo on: creates private GH repo once and pushes main.
     say(&r, &p, "ENABLE REMOTE").await;
     ceo_saw(&r, &p, "\"remote_repo\":true").await;
     let creates = || {
@@ -525,7 +484,6 @@ async fn remote_repo_toggle_creates_private_repo_once_and_auto_pulls_and_pushes(
     assert_eq!(creates(), 1);
     assert_eq!(head(&r.remotes, "builder/autosync"), Some(initial.clone()));
 
-    // Turning off via Chief pauses auto-sync while keeping the recorded repository.
     say(&r, &p, "DISABLE REMOTE").await;
     r.client
         .wait_for(WAIT, |s| {
@@ -539,7 +497,6 @@ async fn remote_repo_toggle_creates_private_repo_once_and_auto_pulls_and_pushes(
         Some("builder/autosync")
     );
 
-    // Turning back on via builder reuses the same repository without creating a duplicate.
     r.client
         .request(x100_proto::ChangeProjectSetting {
             project: p.id,
@@ -549,8 +506,6 @@ async fn remote_repo_toggle_creates_private_repo_once_and_auto_pulls_and_pushes(
         .unwrap();
     assert_eq!(creates(), 1, "re-enabling does not recreate the repository");
 
-    // Make a team change that merges into main: auto-pull brings in REMOTE.txt from the remote
-    // before merging, and auto-push pushes the merged main commit back to the remote.
     let git_in = |dir: &std::path::Path, args: &[&str]| {
         let out = std::process::Command::new("git")
             .arg("-C")
@@ -600,7 +555,6 @@ async fn remote_repo_toggle_creates_private_repo_once_and_auto_pulls_and_pushes(
     assert_ne!(remote_head2, init2);
 
     say(&r, &p_sync, "ONLY CHANGE").await;
-    // Wait until the bare remote advances past `remote_head2` (auto-pushed after landing on main).
     let until = std::time::Instant::now() + WAIT;
     let pushed = loop {
         if let Some(h) = head(&r.remotes, "builder/autosync2")
@@ -627,7 +581,6 @@ async fn remote_repo_toggle_creates_private_repo_once_and_auto_pulls_and_pushes(
         );
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     };
-    // Verify BOTH the pulled remote file and the locally merged file exist on the pushed commit!
     let show = |file: &str| {
         let out = std::process::Command::new("git")
             .arg("--git-dir")
@@ -667,8 +620,6 @@ async fn a_change_asked_with_its_deploy_is_deployed_once_it_is_on_main() {
         .unwrap();
 
     say(&r, &p, "CHANGE AND DEPLOY").await;
-    // Its lead's accept landed the change on main, so the chief's deploy before its report ships
-    // it; the report's reply says the same.
     let told = ceo_saw(&r, &p, "If the builder asked for a deploy").await;
     assert!(told.contains("call `deploy` now"), "{told}");
     let held = deploy_action(&r, &p, ActionState::Held, &[]).await;
@@ -712,7 +663,6 @@ async fn both_auto_deploy_settings_follow_the_rule_and_never_deploy_twice() {
         .unwrap();
     let p = project(&r, "rules").await;
 
-    // On: the push deploys by webhook, and x100 waits for that deployment.
     let first = commit(&p, "<h1>one</h1>");
     r.client
         .request(x100_proto::ChangeProjectSetting {
@@ -727,12 +677,10 @@ async fn both_auto_deploy_settings_follow_the_rule_and_never_deploy_twice() {
     assert_eq!(done.commit, first);
     assert_eq!(r.hb.deploy_calls("auto"), 0);
     assert_eq!(r.hb.deployments_of("auto", &first).len(), 1);
-    // Nothing new: what is live is that commit already.
     r.client.deploy(p.id, None).await.unwrap();
     assert_eq!(r.hb.deploy_calls("auto"), 0);
     assert_eq!(r.hb.deployments_of("auto", &first).len(), 1);
 
-    // Off: x100 asks for the deploy, once, and checks the commit.
     let second = commit(&p, "<h1>two</h1>");
     r.client.link_homebox(p.id, "manual", None).await.unwrap();
     let done = r.client.deploy(p.id, None).await.unwrap();
@@ -780,7 +728,6 @@ async fn a_deploy_cut_off_by_the_daemon_stopping_fails_when_it_starts_again() {
         .unwrap();
     say(&r, &p, "DEPLOY").await;
     let going = deploy_action(&r, &p, ActionState::Allowed, &[]).await;
-    // Under way: asked for, and its deployment still queued.
     let until = std::time::Instant::now() + common::WAIT;
     while r.hb.deploy_calls("slow") == 0 {
         assert!(
@@ -813,7 +760,6 @@ async fn archive_unarchive_and_delete_project_respects_remote_cleanup_scope() {
         .await
         .unwrap();
 
-    // Two projects, both with local .x100 metadata, a remote GitHub repo, and a Homebox link.
     let p_keep = project(&r, "keep-remote").await;
     commit(&p_keep, "<h1>keep</h1>");
     r.client
@@ -846,7 +792,6 @@ async fn archive_unarchive_and_delete_project_respects_remote_cleanup_scope() {
     std::fs::create_dir_all(p_drop.dir.join(".x100")).unwrap();
     std::fs::write(p_drop.dir.join(".x100/meta"), "x100").unwrap();
 
-    // Archive hides the project and persists across a daemon restart; unarchive restores it.
     r.client.archive_project(p_keep.id, true).await.unwrap();
     r.client
         .wait_for(WAIT, |s| {
@@ -880,8 +825,6 @@ async fn archive_unarchive_and_delete_project_respects_remote_cleanup_scope() {
         .await
         .expect("project unarchived in daemon state");
 
-    // Default deletion removes daemon data and .x100, while keeping the remote Homebox project,
-    // remote GitHub repo, and the user's source files intact.
     let keep_data = r.env.data.join("projects").join(p_keep.id.to_string());
     assert!(keep_data.exists());
     r.client
@@ -912,8 +855,6 @@ async fn archive_unarchive_and_delete_project_respects_remote_cleanup_scope() {
         "default delete does not delete remote GitHub repo"
     );
 
-    // Scoped deletion with both checkboxes checked releases Homebox infra and deletes the remote
-    // GitHub repo, then cleans local x100 state.
     let drop_hb_id = r
         .client
         .project(p_drop.id)

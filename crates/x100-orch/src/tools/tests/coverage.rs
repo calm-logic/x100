@@ -1,6 +1,3 @@
-//! The coverage a completed report carries and how its reviewer reads it, and who reads a merge
-//! request, as the folded state alone decides them.
-
 use x100_core::event::ProjectEvent;
 use x100_core::evidence::{EvidenceItem, EvidenceKind};
 use x100_core::git::CommitId;
@@ -47,7 +44,6 @@ fn covered(requirement: &str, spec: Option<&str>, met: bool) -> Covered {
     }
 }
 
-/// The scene with Backend's API linked to two PRD line items, as its delegator would link them.
 fn linked(s: &mut Scene) {
     let mut state = s.state.clone();
     let mut seq = state.seq().unwrap().0;
@@ -87,19 +83,16 @@ fn a_report_that_leaves_out_a_linked_spec_item_is_refused_naming_it() {
     );
     assert!(!one.contains("PRD-3"), "{one}");
     assert!(one.contains("PRD-4 Tables kept"), "{one}");
-    // An item not met is reported as not met: the report goes.
     let both = vec![
         covered("Non-Latin text", Some("PRD-3"), true),
         covered("Tables", Some("prd-4"), false),
     ];
     s.call(backend, &report(api, both.clone()))
         .expect("every linked item is covered");
-    // Evidence the project does not have is refused, never shown to a reviewer as if it were.
     let mut made_up = both;
     made_up[0].evidence = vec![EvidenceId::from_u128(0xe71)];
     let refused = s.refused(backend, &report(api, made_up));
     assert!(refused.contains("names evidence evi_"), "{refused}");
-    // A failed report names no coverage.
     let failed = ToolCall::Report {
         task: api,
         outcome: AgentOutcome::Failed {
@@ -150,7 +143,6 @@ fn the_reviewer_sees_an_item_not_met_first_and_the_merge_request() {
     let plan = s
         .call(backend, &report(api, vec![met, unmet]))
         .expect("covered");
-    // The desk puts the merge request on the report once its commit is made.
     let changed: Vec<Changed> = (0..14)
         .map(|n| Changed {
             path: format!("src/f{n}.rs"),
@@ -222,8 +214,6 @@ fn only_a_delegator_above_the_task_reads_its_merge_request() {
         page: None,
         file: None,
     };
-    // The worker that holds it and a lead elsewhere are refused; the chief, above Tech's
-    // story, is not refused for who it is.
     assert!(
         s.refused(s.f.backend, &call).contains("managers"),
         "{}",
@@ -237,9 +227,6 @@ fn only_a_delegator_above_the_task_reads_its_merge_request() {
     }
 }
 
-/// The tools say the rules where they are used: `review` to read the work first and never accept
-/// what cannot be seen, `report` to give coverage, and every tool that writes an ask or a
-/// requirement to name the inputs that make it hard.
 #[test]
 fn the_tool_texts_carry_the_review_coverage_and_hard_input_rules() {
     use crate::tools::{HARD_INPUTS, Tool};

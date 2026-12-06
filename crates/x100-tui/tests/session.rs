@@ -1,5 +1,3 @@
-//! Creating a project, chatting, and reopening the saved project and tab.
-
 mod common;
 
 use common::*;
@@ -65,7 +63,6 @@ fn creation_opens_a_ready_project_and_the_next_run_reopens_it() {
     let project = first.tui.app.project_ui().expect("a project is open").id;
     run.settle(project);
     assert_eq!(run.client.state().projects.len(), 1);
-    // Leave on another tab: the next run opens there.
     first.press(KeyCode::Tab);
     first.press(KeyCode::Char('6'));
     assert_eq!(first.tui.app.project_ui().unwrap().tab, Tab::Budget);
@@ -77,7 +74,6 @@ fn creation_opens_a_ready_project_and_the_next_run_reopens_it() {
     assert_eq!((ui.id, ui.tab), (project, Tab::Budget), "{text}");
     assert!(text.contains("spent of this project's"), "{text}");
 
-    // The list shows it with its agent count, and Enter opens it again on the chat.
     second.press(KeyCode::Char('p'));
     let text = second.text();
     let agents = run.client.project(project).unwrap().agent_count();
@@ -89,7 +85,6 @@ fn creation_opens_a_ready_project_and_the_next_run_reopens_it() {
     second.press(KeyCode::Enter);
     assert_eq!(second.tui.app.project_ui().unwrap().tab, Tab::Chat);
 
-    // The project list can open the source picker again.
     second.ctrl('o');
     second.press(KeyCode::Char('n'));
     assert!(second.text().contains("Sources"));

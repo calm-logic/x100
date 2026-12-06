@@ -1,5 +1,3 @@
-//! What each tab and view shows after the Fernleaf scenario, as a builder would see it.
-
 use x100_core::action::{ActionKind, ActionState, AskMeAbout, ClassifiedBy, Risk};
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::driver::{
@@ -69,7 +67,6 @@ fn the_team_tab_shows_the_tree_with_each_agents_task_driver_and_range() {
     assert!(marketing.task.is_none());
     assert_eq!(marketing.effort, range(Effort::Low, Effort::Medium));
 
-    // A worker without a range of its own has its parent's.
     let backend = s.row(f.backend).unwrap();
     assert_eq!(backend.agent.state, AgentState::Working);
     assert_eq!(backend.task.unwrap().task.title, "Build the API");
@@ -77,7 +74,6 @@ fn the_team_tab_shows_the_tree_with_each_agents_task_driver_and_range() {
     assert_eq!(backend.driver.unwrap().driver.effort, Effort::High);
     assert_eq!(backend.effort, range(Effort::Medium, Effort::Max));
 
-    // Research's last driver retired at the end of its warm period.
     assert!(s.row(f.research).unwrap().driver.is_none());
     assert_eq!(
         s.trail(f.migrations),
@@ -112,7 +108,6 @@ fn an_agents_view_shows_its_drivers_and_why_each_ended() {
             command: "cargo test".into()
         }
     );
-    // Another provider carried on.
     assert_ne!(takeover.driver.harness, failed.driver.harness);
     assert_eq!(
         takeover.state,
@@ -133,12 +128,9 @@ fn an_agents_view_shows_its_drivers_and_why_each_ended() {
 fn an_agents_view_shows_its_wait_its_inbox_jobs_and_processes() {
     let (f, s) = scenario();
     let ceo = s.agent(f.ceo).unwrap();
-    // What woke the chief ended the wait it had, so the one open is the last it opened.
     assert_eq!(ceo.waits.len(), 1, "{:?}", ceo.waits);
-    // Every item delivered to anyone has been handled by a completed turn.
     assert!(s.agents().all(|a| a.inbox.is_empty() && a.items.is_empty()));
 
-    // The one-off recheck fired; the daily smoke tests fired once and the builder cancelled them.
     let recheck = s.job(f.recheck_job).unwrap();
     assert_eq!((recheck.state, recheck.fired), (JobState::Done, 1));
     let smoke = s.job(f.smoke_job).unwrap();
@@ -153,7 +145,6 @@ fn an_agents_view_shows_its_wait_its_inbox_jobs_and_processes() {
         frontend.processes[&ProcessName("dev".into())].command,
         "npm run dev -- --port 4321"
     );
-    // The dev server outlives the driver that started it.
     assert_eq!(frontend.state, AgentState::Idle);
 }
 
@@ -179,7 +170,6 @@ fn the_drivers_list_shows_every_live_driver() {
     for d in s.live_drivers() {
         assert_eq!(d.driver.machine, MACHINE);
         assert_eq!(d.state, DriverState::Warm);
-        // Product's driver compacted last, and what its context holds since is not reported.
         if d.driver.agent == f.product {
             assert_eq!(d.context, None);
         } else {
@@ -205,7 +195,6 @@ fn the_tasks_tab_lists_every_task_with_its_status_and_a_live_dot() {
     assert_eq!(status(f.bug), "Open");
     assert_eq!(status(f.brief), "InProgress");
     assert_eq!(status(f.site), "InProgress");
-    // Sent back, the API stays In review with changes requested.
     assert_eq!(status(f.api), "InReview");
     assert!(matches!(
         s.task(f.api).unwrap().state.review(),
@@ -228,7 +217,6 @@ fn the_tasks_tab_lists_every_task_with_its_status_and_a_live_dot() {
     assert_eq!(bug.task.part.as_deref(), Some("Website"));
     assert_eq!(bug.task.attachments, vec![f.screenshot]);
 
-    // The API was sent back asking for more effort.
     let api = s.task(f.api).unwrap();
     let TaskState::InReview(a, ..) = &api.state else {
         panic!("in review");
@@ -273,12 +261,10 @@ fn the_budget_tab_shows_spend_against_each_budget() {
 
     let tech = b.leads[&f.tech];
     assert_eq!(tech.budget, Money::from_dollars(18));
-    // Tech, Backend, Frontend and Migrations.
     assert_eq!(tech.spent, dollars(1_235_000));
     assert!(!tech.stopped);
     let product = b.leads[&f.product];
     assert_eq!(product.spent, dollars(350_000));
-    // Marketing's turns and the classifier call for its email.
     let marketing = b.leads[&f.marketing];
     assert_eq!(marketing.spent, dollars(5_000_090));
     assert!(marketing.stopped);
@@ -335,7 +321,6 @@ fn the_chat_holds_the_builder_and_ceo_messages_and_the_open_question() {
     assert_eq!(s.message(f.question).unwrap().reply, Some(f.answer));
     let open: Vec<_> = s.open_questions().map(|m| m.message.id).collect();
     assert_eq!(open, vec![f.budget_question]);
-    // The question between leads is not in the chat, and was answered.
     assert!(s.message(f.lead_question).unwrap().reply.is_some());
 }
 
@@ -412,7 +397,6 @@ fn each_event_says_which_parts_of_the_interface_it_changed() {
                 assert!(ch.parts.contains(&ProjectPart::Files));
                 assert!(ch.records.contains(&Record::File(*file)));
             }
-            // A setting changes Settings and nothing else.
             ProjectEvent::SettingChanged(_) => {
                 assert_eq!(
                     ch.parts.iter().copied().collect::<Vec<_>>(),

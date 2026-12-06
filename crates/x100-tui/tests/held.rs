@@ -1,7 +1,3 @@
-//! Held actions against a real daemon on the fake clock: at "Every decision" the CEO's first calls
-//! wait on the Held tab, and Approve and Deny, pressed there, reach the daemon. The approved call
-//! is carried out, the denied one is not, and each leaves the tab.
-
 mod common;
 
 use common::*;
@@ -40,7 +36,6 @@ fn approve_and_deny_on_the_held_tab_reach_the_daemon() {
     run.rt
         .block_on(run.client.send_chat(project, BRIEF, vec![], None))
         .expect("the first message is sent");
-    // The CEO's answer and its setting the project up both wait for the builder.
     let (message, spec) = run
         .rt
         .block_on(run.client.wait_for(WAIT, |s| {
@@ -55,7 +50,6 @@ fn approve_and_deny_on_the_held_tab_reach_the_daemon() {
         |s: &ProjectState| s.messages().any(|m| m.message.route == Route::CeoToBuilder);
     assert!(!chat_from_ceo(&state()));
 
-    // Both are listed with who wants what, as the Log words them.
     let text = screen.wait_for("both are listed", |s| s.matches(" wants to ").count() == 2);
     let daemon = run.client.state().daemon;
     let p = state();
@@ -74,7 +68,6 @@ fn approve_and_deny_on_the_held_tab_reach_the_daemon() {
         );
     }
 
-    // Approve: the daemon carries the held call out, and the CEO's message reaches the chat.
     let select = |screen: &mut Screen, id: ActionId| {
         for _ in 0..4 {
             if screen.tui.app.selected() == Some(Target::Action(id)) {
@@ -95,7 +88,6 @@ fn approve_and_deny_on_the_held_tab_reach_the_daemon() {
     });
     assert!(text.contains("write the business requirements"), "{text}");
 
-    // Deny: nothing is done, and it leaves the tab too.
     select(&mut screen, spec);
     screen.press(KeyCode::Char('d'));
     screen.wait_for("the denied call is dropped", |_| {

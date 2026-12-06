@@ -1,6 +1,3 @@
-//! The credential store: values sealed at rest, held in memory as [`SecretValue`], and handed
-//! out only to the proxy and the wrapper in this crate.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
@@ -31,25 +28,18 @@ pub(crate) struct Inner {
     redaction: Arc<redact::Shared>,
 }
 
-/// The vault. Cheap to clone: every clone is the same store.
 #[derive(Clone)]
 pub struct Vault {
     pub(crate) inner: Arc<Inner>,
 }
 
-/// Why a credential was not handed out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Denied {
-    /// No credential has this reference. Nothing to record: it is not a use.
     Unknown,
     Refused(Refusal),
 }
 
 impl Vault {
-    /// Opens the vault in `dir`, creating the directory, the key and an empty store on first
-    /// run. The key comes from `keychain` where it is available and otherwise from a key file in
-    /// `dir`. A store sealed with a key that is now missing or wrong is an error. This reads
-    /// files and may talk to D-Bus, so call it from a blocking context.
     pub fn open(dir: &Path, keychain: &dyn Keychain) -> Result<Self, VaultError> {
         seal::ensure_dir(dir)?;
         let path = dir.join(CREDENTIALS);
@@ -81,8 +71,6 @@ impl Vault {
         &self.inner.dir
     }
 
-    /// Adds a credential under a reference the caller chose (the daemon makes ids from its
-    /// clock). Refuses a reference already in use and a value too short to redact.
     pub fn add(&self, credential: Credential, value: SecretValue) -> Result<(), VaultError> {
         if value.len() < MIN_LEN {
             return Err(VaultError::TooShort(MIN_LEN));
@@ -103,7 +91,6 @@ impl Vault {
         })
     }
 
-    /// Replaces a credential's value, keeping its reference and scope.
     pub fn replace(&self, reference: CredentialRef, value: SecretValue) -> Result<(), VaultError> {
         if value.len() < MIN_LEN {
             return Err(VaultError::TooShort(MIN_LEN));
@@ -148,19 +135,14 @@ impl Vault {
         self.read().values().map(|e| e.credential.clone()).collect()
     }
 
-    /// A redactor that always knows the vault's current values.
     pub fn redactor(&self) -> Redactor {
         Redactor(Arc::clone(&self.inner.redaction))
     }
 
-    /// The certificate authority the proxy ends TLS with, created in the vault's directory on
-    /// first call, its private key sealed like a value.
     pub fn authority(&self) -> Result<Authority, VaultError> {
         Authority::load_or_create(&self.inner.dir, &self.inner.sealer)
     }
 
-    /// The value for one use, after checking the use against the credential's scope. Only the
-    /// proxy and the wrapper call this.
     pub(crate) fn take(
         &self,
         reference: CredentialRef,
@@ -173,8 +155,6 @@ impl Vault {
         Ok(Arc::clone(&entry.value))
     }
 
-    /// The value for a request the daemon makes itself to `host`. Only [`crate::Proxy::call`]
-    /// calls this.
     pub(crate) fn take_for_daemon(
         &self,
         reference: CredentialRef,
@@ -190,8 +170,6 @@ impl Vault {
         self.inner.entries.read().expect("vault lock")
     }
 
-    /// Applies a change to a copy, writes it, and only then makes it current, so a failed write
-    /// changes nothing.
     fn change(
         &self,
         apply: impl FnOnce(&mut BTreeMap<CredentialRef, Entry>) -> Result<(), VaultError>,
@@ -221,9 +199,6 @@ fn patterns(entries: &BTreeMap<CredentialRef, Entry>) -> Patterns {
     Patterns::build(entries.iter().map(|(r, e)| (*r, e.value.as_ref())))
 }
 
-/// Each entry is the credential's record as JSON and then its value, each behind a four-byte
-/// length. The buffer is sized up front so it is never reallocated, which would leave an unwiped
-/// copy of the values behind.
 fn persist(
     path: &Path,
     sealer: &Sealer,

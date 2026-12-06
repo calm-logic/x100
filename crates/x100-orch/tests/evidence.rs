@@ -1,8 +1,3 @@
-//! Evidence on the fake harness, with a recorder that stands in for the browser. A worker builds a
-//! page and reports: refused, since the page has no recording. It records one and reports again.
-//! The recording is a file of the project linked to the worker's task, its lead reads it named in
-//! the report, and the lead's report to the chief and the chief's to the builder carry it too.
-
 mod common;
 
 use std::sync::{Arc, Mutex};
@@ -17,10 +12,8 @@ use x100_core::tool::ToolCall;
 use x100_recorder::{Record, Recording, Start};
 use x100_store::Git;
 
-/// A 1x1 GIF.
 const GIF: &[u8] = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;";
 
-/// Keeps what it was asked to record, and gives the same GIF each time.
 #[derive(Default)]
 struct Stand {
     asked: Mutex<Vec<(Start, Vec<Step>)>>,
@@ -111,7 +104,6 @@ async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task(
         .task
         .id;
 
-    // The first report was refused, before anything was recorded, and said what to do.
     let refusals: Vec<String> = s
         .actions()
         .filter(|a| {
@@ -126,7 +118,6 @@ async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task(
         refusals[0]
     );
 
-    // The recording was of the worker's own page, in its worktree for the task, with its steps.
     let asked = stand.asked.lock().unwrap().clone();
     let dir = s.project().unwrap().code_dir.clone().unwrap();
     assert_eq!(
@@ -146,7 +137,6 @@ async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task(
         )]
     );
 
-    // It is a file of the project, linked to the task, and its bytes are the recording.
     let file = s
         .files()
         .find(|f| f.file.evidence.is_some())
@@ -157,8 +147,6 @@ async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task(
     assert_eq!(file.file.added_by, x100_core::party::Party::Agent(frontend));
     assert_eq!(w.store.files.read(&file.file.hash).unwrap(), GIF);
 
-    // Every report carries it: the worker's to Tech, Tech's to the chief, and the chief's to the
-    // builder.
     let feature = s
         .tasks()
         .find(|t| t.task.title == "Todo feature")
@@ -173,7 +161,6 @@ async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task(
         assert_eq!(shown, Shown::Recorded(vec![file.file.id]), "{task}");
     }
 
-    // The recording's action ended once the file was in, after it was let through.
     let recording = s
         .actions()
         .find(|a| {
@@ -395,7 +382,6 @@ steps = [{ text = "noted" }]
         .task
         .id;
 
-    // Comment and evidence were created together and cross-linked.
     let ev: Vec<_> = s.task_evidences(worker_task).collect();
     assert_eq!(ev.len(), 1, "one evidence item recorded: {ev:?}");
     let ev = &ev[0].item;
@@ -412,7 +398,6 @@ steps = [{ text = "noted" }]
     assert_eq!(comment.body, "Verified unit tests pass.");
     assert_eq!(comment.evidence, vec![ev.id]);
 
-    // Tech received exactly 1 notification (the Report) and 0 separate Comment notifications.
     let log = w.log();
     let tech_reports = log
         .iter()

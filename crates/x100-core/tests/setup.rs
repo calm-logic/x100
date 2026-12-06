@@ -1,5 +1,3 @@
-//! A project's identity, its recorded code directory and later renames.
-
 use std::path::Path;
 
 use x100_core::action::AskMeAbout;
@@ -43,7 +41,6 @@ fn identity(name: &str) -> Identity {
     }
 }
 
-/// Folds `events` one after another, returning the state and what the last one changed.
 fn fold(events: Vec<ProjectEvent>) -> Result<(ProjectState, Vec<ProjectPart>), Corrupt> {
     let mut state = ProjectState::default();
     let mut parts = Vec::new();

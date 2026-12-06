@@ -1,11 +1,3 @@
-//! What the builder's requests do to a project's log. There is one chat per project, with the
-//! CEO: the builder's messages go to the CEO only.
-//!
-//! The chief decides whether to answer a message
-//! in the chat, joins work under way, or opens new work, which it raises at the top of the tree
-//! and takes up with `start_task`. Only the last makes a task, so a short answer leaves the task
-//! list as it was.
-
 use x100_core::agent::{AgentEvent, AgentState};
 use x100_core::appearance::Appearance;
 use x100_core::comment::{LineRef, Target};
@@ -33,14 +25,12 @@ use crate::ctx::{Events, ProjectCtx, git_of};
 use crate::ids::new_id;
 use crate::settle::deliver;
 
-/// Why a request was refused.
 #[derive(Debug, thiserror::Error)]
 pub enum Refused {
     #[error("{0}")]
     NotFound(String),
     #[error("{0}")]
     WrongState(String),
-    /// It breaks a rule, such as the leads' budgets passing the project's total.
     #[error("{0}")]
     Rejected(String),
     #[error(transparent)]
@@ -67,10 +57,6 @@ fn ceo(state: &ProjectState) -> Result<AgentId, Refused> {
         .ok_or_else(|| Refused::NotFound("the project has no project lead".into()))
 }
 
-/// A task the builder delegates to the CEO, at the top of the tree. `title` is what the builder
-/// sees it as and `ask` what the CEO works from, which may be the CEO's own wording of the
-/// request. `serves` is the part of a spec it is for, which reflection, being about the team
-/// rather than the product, has none of.
 pub(crate) fn builder_task(
     state: &ProjectState,
     clock: &dyn Clock,
@@ -109,7 +95,6 @@ pub(crate) fn builder_task(
     )
 }
 
-/// The effort the builder's work starts at: high, within the chief's range.
 pub(crate) fn builder_effort(state: &ProjectState, ceo: AgentId) -> Effort {
     state
         .project()
@@ -118,8 +103,6 @@ pub(crate) fn builder_effort(state: &ProjectState, ceo: AgentId) -> Effort {
         .clamp(Effort::High)
 }
 
-/// The task the CEO has in progress for the builder, if any. A reflection is not one: it runs
-/// beside the builder's work and never keeps a round's task from opening.
 pub(crate) fn builder_task_open(state: &ProjectState, ceo: AgentId) -> Option<TaskId> {
     state.tasks().find_map(|t| match &t.state {
         TaskState::InProgress(a)
@@ -133,20 +116,12 @@ pub(crate) fn builder_task_open(state: &ProjectState, ceo: AgentId) -> Option<Ta
     })
 }
 
-/// A message the builder sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sent {
     pub message: MessageId,
-    /// Where each path it named with `@` leads, in the order named: what every agent of the
-    /// project can read and write from now.
     pub granted: Vec<std::path::PathBuf>,
 }
 
-/// The builder's message to the chief. Each path it names with `@` is looked at first, and
-/// granted read-write in the same append as the message, before the chief's turn on it, with a
-/// notice in the chat that says where each leads; one that cannot be granted, or that could be
-/// read as a longer path that exists too, refuses the whole message, naming why, so nothing
-/// reaches the chief that names a path its sandbox does not show. Blocks.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn send_chat(
     ctx: &ProjectCtx,
@@ -210,7 +185,6 @@ pub(crate) fn send_chat(
             question: None,
         };
         let mut events = Vec::new();
-        // The pick goes first, so the chief's turn on the message runs on it.
         if let Some(pick) = pick.map(|p| p.normalized())
             && s.project().map(|p| &p.chat_pick) != Some(&pick)
         {
@@ -257,7 +231,6 @@ pub(crate) fn send_chat(
     })?
 }
 
-/// The builder takes back a path given to the project's agents. Blocks.
 pub(crate) fn revoke_access(ctx: &ProjectCtx, path: &std::path::Path) -> Result<(), Refused> {
     ctx.commit(|s, _| -> Decided<()> {
         if !s.grants().any(|g| g.grant.path == path) {
@@ -273,8 +246,6 @@ pub(crate) fn revoke_access(ctx: &ProjectCtx, path: &std::path::Path) -> Result<
     })?
 }
 
-/// The builder renames a project its CEO has set up. Its intent and its code directory stay.
-/// Blocks.
 pub(crate) fn rename(ctx: &ProjectCtx, name: String) -> Result<(), Refused> {
     ctx.commit(|s, _| -> Decided<()> {
         let name = name.trim();
@@ -295,9 +266,6 @@ pub(crate) fn rename(ctx: &ProjectCtx, name: String) -> Result<(), Refused> {
     })?
 }
 
-/// The builder comments on a task (including its evidence), a spec item, or a file, which wakes
-/// its owner; or on a line of a task's merge, which wakes the agent that wrote the line. Optional
-/// evidence items are created and linked to the comment atomically. Blocks.
 pub(crate) fn comment(
     ctx: &ProjectCtx,
     on: Target,
@@ -346,8 +314,6 @@ pub(crate) fn comment(
     })?
 }
 
-/// The builder sends a task's merge back with a note: held for review, or stopped by a check
-/// that could not run. Blocks.
 pub(crate) fn send_back(ctx: &ProjectCtx, task: TaskId, note: String) -> Result<(), Refused> {
     ctx.commit(|s, clock| -> Decided<()> {
         if s.task(task).is_none() {
@@ -360,7 +326,6 @@ pub(crate) fn send_back(ctx: &ProjectCtx, task: TaskId, note: String) -> Result<
     })?
 }
 
-/// The builder sets or changes a task's size and says why. Blocks.
 pub(crate) fn set_task_size(
     ctx: &ProjectCtx,
     task: TaskId,
@@ -402,8 +367,6 @@ pub(crate) fn set_task_size(
     })?
 }
 
-/// The builder runs a check that could not run once more: the merge is made ready again on what
-/// it goes into as it is now, and checked. Blocks.
 pub(crate) fn check_again(ctx: &ProjectCtx, task: TaskId) -> Result<(), Refused> {
     let w = ctx.writer();
     let stage = w.read(|s| match s.task(task) {
@@ -421,7 +384,6 @@ pub(crate) fn check_again(ctx: &ProjectCtx, task: TaskId) -> Result<(), Refused>
     crate::merging::again(ctx, &w, task).map_err(Refused::Rejected)
 }
 
-/// The diff of task `task`'s merge made ready, page `page` of it. Blocks.
 pub(crate) fn merge_diff(
     ctx: &ProjectCtx,
     task: TaskId,
@@ -463,8 +425,6 @@ pub(crate) fn merge_diff(
     })
 }
 
-/// The builder cancels a job an agent scheduled. Waits on it end, as it can no longer fire.
-/// Blocks.
 pub(crate) fn cancel_job(ctx: &ProjectCtx, job: JobId) -> Result<(), Refused> {
     ctx.commit(|s, _| -> Decided<()> {
         match s.job(job).map(|j| j.state) {
@@ -484,9 +444,6 @@ pub(crate) fn cancel_job(ctx: &ProjectCtx, job: JobId) -> Result<(), Refused> {
     })?
 }
 
-/// The builder reverts a change to the team from its history: the change that undoes it, worked
-/// out from the log alone, appended as one event with word of it to the chief. A change the team
-/// has moved on from is refused with why. Blocks.
 pub(crate) fn revert_team_change(ctx: &ProjectCtx, change: Seq) -> Result<(), Refused> {
     ctx.commit(|s, clock| -> Decided<()> {
         if s.team_change(change).is_none() {
@@ -510,7 +467,6 @@ pub(crate) fn revert_team_change(ctx: &ProjectCtx, change: Seq) -> Result<(), Re
     })?
 }
 
-/// An agent on the team and not retired.
 fn live(state: &ProjectState, agent: AgentId) -> Result<(), Refused> {
     match state.agent(agent).map(|a| &a.state) {
         Some(AgentState::Retired) => Err(Refused::WrongState(format!("{agent} is retired"))),
@@ -519,8 +475,6 @@ fn live(state: &ProjectState, agent: AgentId) -> Result<(), Refused> {
     }
 }
 
-/// The builder sets a lead's budget, which the leads' budgets together may not take past the
-/// project's total. Blocks.
 pub(crate) fn set_budget(ctx: &ProjectCtx, lead: AgentId, budget: Money) -> Result<(), Refused> {
     ctx.commit(|s, _| -> Decided<()> {
         if let Err(e) = live(s, lead) {
@@ -548,7 +502,6 @@ pub(crate) fn set_budget(ctx: &ProjectCtx, lead: AgentId, budget: Money) -> Resu
     })?
 }
 
-/// The builder sets an agent's effort range. Blocks.
 pub(crate) fn set_effort(
     ctx: &ProjectCtx,
     agent: AgentId,
@@ -566,7 +519,6 @@ pub(crate) fn set_effort(
     })?
 }
 
-/// The builder changes how an agent looks. Blocks.
 pub(crate) fn set_appearance(
     ctx: &ProjectCtx,
     agent: AgentId,
@@ -584,18 +536,12 @@ pub(crate) fn set_appearance(
     })?
 }
 
-/// The builder's verdict on a report that waits on its review: the chief's on the builder's own
-/// task, which a failed report leaves In review.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BuilderVerdict {
-    /// Approve: x100 lands what the task holds, if anything, and it is Done.
     Approve,
-    /// Cancel it, for the reason given.
     Cancel { reason: String },
 }
 
-/// The builder approves or cancels a report it reviews. Returns whether a landing follows, for
-/// the caller to drive. Blocks.
 pub(crate) fn review(
     ctx: &ProjectCtx,
     task: TaskId,

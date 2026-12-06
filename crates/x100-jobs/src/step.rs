@@ -1,19 +1,13 @@
-//! What is due, as a pure function of the jobs and the time. The scheduler reads the log's state
-//! into these and acts on the answer, so the decision itself needs no log, clock or runtime.
-
 use x100_core::id::JobId;
 use x100_core::job::JobState;
 use x100_core::time::Timestamp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Due {
-    /// First so that the derived order is the order of firing.
     pub due: Timestamp,
     pub job: JobId,
 }
 
-/// The jobs due at `now`, in the order they fire: earliest first, and by id when two are due
-/// together. A repeating job appears once however many times it has come round.
 pub fn due(jobs: impl IntoIterator<Item = (JobId, JobState)>, now: Timestamp) -> Vec<Due> {
     let mut due: Vec<Due> = jobs
         .into_iter()
@@ -26,7 +20,6 @@ pub fn due(jobs: impl IntoIterator<Item = (JobId, JobState)>, now: Timestamp) ->
     due
 }
 
-/// When the next job falls due, which may be in the past.
 pub fn next_due(jobs: impl IntoIterator<Item = (JobId, JobState)>) -> Option<Timestamp> {
     jobs.into_iter()
         .filter_map(|(_, state)| match state {

@@ -1,5 +1,3 @@
-//! Curation advice belongs in the tool result, without refusing or changing the chief's text.
-
 use x100_core::tool::ToolCall;
 
 pub(super) fn warning(call: &ToolCall) -> Option<&'static str> {
@@ -36,7 +34,6 @@ fn contains_work_notes(text: &str) -> bool {
             .collect();
         let lower = plain.to_lowercase();
         let mut line = lower.trim().trim_start_matches(['#', '-', ' ', '\t']);
-        // A code or a numbered marker identifies the item, rather than its subject.
         if let Some((first, rest)) = line.split_once(char::is_whitespace)
             && first.chars().any(|c| c.is_ascii_digit())
             && ((first.starts_with(char::is_alphabetic) && first.contains('-'))
@@ -47,8 +44,6 @@ fn contains_work_notes(text: &str) -> bool {
         if starts_word(line, "decided") || starts_word(line, "proposed") {
             return false;
         }
-        // A bullet that opens with a progress word is a note on the work, such as "- Pending
-        // review on the storage engine", not a requirement that happens to start with it.
         let bullet = bulleted;
         let progress = bullet
             && [

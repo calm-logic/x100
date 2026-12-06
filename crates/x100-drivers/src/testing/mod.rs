@@ -1,17 +1,3 @@
-//! A fake model provider on localhost, so the real harnesses can be driven end to end at no cost.
-//!
-//! It speaks enough of the Anthropic Messages API (`POST /v1/messages`, streaming), the OpenAI
-//! Responses API (`POST /v1/responses`, streaming), and the Google Gemini API
-//! (`POST /v1beta/models/*:streamGenerateContent`, streaming) to play a queue of [`Reply`] values,
-//! one per model request, and records every request. It also serves a minimal MCP endpoint at
-//! `/mcp` with one tool, `ping`, standing in for the daemon's tools, and refuses and records any
-//! `CONNECT`, so a harness pointed at it as its proxy cannot reach anything else.
-//!
-//! One provider can play several agents at once: [`FakeProvider::reply_for`] queues replies for
-//! the requests whose system prompt holds a marker, such as a worker's charter. And since ids are
-//! made while the run goes, a string `{{last:PREFIX}}` in a tool's input becomes the id that follows
-//! the last `PREFIX` in the request, as a model reads an id from its input or a tool's result.
-
 use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -22,55 +8,30 @@ use tokio::task::{JoinHandle, JoinSet};
 
 use crate::http;
 
-/// Tokens every reply reports: fresh input, cache reads and writes, and output.
 pub const REPLY_INPUT: u64 = 100;
 pub const REPLY_CACHE_READ: u64 = 30;
-/// Anthropic replies only: OpenAI's usage has no cache writes.
 pub const REPLY_CACHE_WRITE: u64 = 20;
 pub const REPLY_OUTPUT: u64 = 7;
 
-/// What the provider answers to the next model request.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
     Text(String),
-    /// An Anthropic `tool_use`, or an OpenAI `function_call` whose arguments are `input`.
-    Tool {
-        name: String,
-        input: Value,
-    },
-    /// An OpenAI custom tool call with free-form input, such as Codex's `apply_patch`.
-    Freeform {
-        name: String,
-        input: String,
-    },
-    /// An HTTP error with the provider's error body.
+    Tool { name: String, input: Value },
+    Freeform { name: String, input: String },
     Status(u16),
-    /// An OpenAI `compaction` item, which Codex asks for when it compacts on an OpenAI login.
-    /// Its content is opaque to Codex and goes back in the next request.
     Compaction(String),
-    /// One Anthropic message of several content blocks, such as a thought, some text and two
-    /// parallel tool calls. Anthropic only: the other providers' replies are one item.
     Blocks(Vec<Block>),
-    /// The reply, sent only after this many milliseconds, so one of several concurrent requests,
-    /// such as a subagent's, comes late.
     After(u64, Box<Reply>),
 }
 
-/// A content block of an Anthropic message, for [`Reply::Blocks`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {
     Text(String),
-    /// A thinking block with the text the model shows.
     Thinking(String),
-    /// A thinking block whose content is encrypted: what a model hides from the user.
     RedactedThinking(String),
-    Tool {
-        name: String,
-        input: Value,
-    },
+    Tool { name: String, input: Value },
 }
 
-/// A model request the provider received.
 #[derive(Debug, Clone)]
 pub struct Recorded {
     pub path: String,
@@ -87,7 +48,6 @@ impl Recorded {
     }
 }
 
-/// A JSON-RPC message the MCP endpoint received.
 #[derive(Debug, Clone)]
 pub struct McpCall {
     pub method: String,
@@ -98,10 +58,7 @@ pub struct McpCall {
 #[derive(Default)]
 struct Shared {
     replies: VecDeque<Reply>,
-    /// Queues for the requests whose system prompt holds the marker, tried before `replies`.
     routed: Vec<(String, VecDeque<Reply>)>,
-    /// Queues for the requests whose first message holds the marker, tried before `routed`: how a
-    /// subagent, whose own prompt is that message, is told from its parent and its sibling.
     asked: Vec<(String, VecDeque<Reply>)>,
     requests: Vec<Recorded>,
     mcp: Vec<McpCall>,
@@ -117,7 +74,6 @@ pub struct FakeProvider {
 
 impl Drop for FakeProvider {
     fn drop(&mut self) {
-        // Aborting the server drops its connections, including any held open.
         self.server.abort();
     }
 }
@@ -142,7 +98,6 @@ impl FakeProvider {
         })
     }
 
-    /// The base URL, `http://127.0.0.1:<port>`.
     pub fn url(&self) -> String {
         format!("http://{}", self.addr)
     }
@@ -151,13 +106,10 @@ impl FakeProvider {
         format!("{}/mcp", self.url())
     }
 
-    /// Queues the answer to a later model request, in order.
     pub fn reply(&self, reply: Reply) {
         self.shared.lock().expect("lock").replies.push_back(reply);
     }
 
-    /// Queues the answer to a later model request whose system prompt holds `marker`, in order.
-    /// Such a request takes only from this queue.
     pub fn reply_for(&self, marker: &str, reply: Reply) {
         let mut shared = self.shared.lock().expect("lock");
         match shared.routed.iter_mut().find(|(m, _)| m == marker) {
@@ -168,9 +120,6 @@ impl FakeProvider {
         }
     }
 
-    /// Queues the answer to a later model request whose first message holds `marker`, in order.
-    /// A subagent's conversation starts with the prompt its parent gave it, so this tells a child
-    /// from its parent and from its sibling.
     pub fn reply_to_first(&self, marker: &str, reply: Reply) {
         let mut shared = self.shared.lock().expect("lock");
         match shared.asked.iter_mut().find(|(m, _)| m == marker) {
@@ -181,7 +130,6 @@ impl FakeProvider {
         }
     }
 
-    /// Replies queued and not yet used, routed ones included.
     pub fn unused(&self) -> usize {
         let shared = self.shared.lock().expect("lock");
         shared.replies.len()
@@ -197,7 +145,6 @@ impl FakeProvider {
         self.shared.lock().expect("lock").mcp.clone()
     }
 
-    /// Every host a client tried to reach through this server as its proxy.
     pub fn proxy_attempts(&self) -> Vec<String> {
         self.shared.lock().expect("lock").connects.clone()
     }
@@ -208,8 +155,6 @@ async fn serve(mut stream: TcpStream, shared: Arc<Mutex<Shared>>) {
         return;
     };
     let (status, content_type, body, late) = answer(&request, &shared);
-    // `hold` answers only after the seconds it is given, without the lock, so a harness's own
-    // limit on how long a tool call may stay open can be measured.
     if let Some(secs) = held(&request) {
         tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
     }
@@ -219,7 +164,6 @@ async fn serve(mut stream: TcpStream, shared: Arc<Mutex<Shared>>) {
     let _ = http::respond(&mut stream, status, content_type, &body).await;
 }
 
-/// The seconds a `tools/call` of `hold` asks to be held for.
 fn held(request: &http::Request) -> Option<u64> {
     if !request.target.starts_with("/mcp") {
         return None;
@@ -230,7 +174,6 @@ fn held(request: &http::Request) -> Option<u64> {
         .flatten()
 }
 
-/// The answer to a request, and the milliseconds to wait before sending it.
 fn answer(request: &http::Request, shared: &Mutex<Shared>) -> (u16, &'static str, Vec<u8>, u64) {
     let mut late = 0;
     let (status, kind, body) = respond(request, shared, &mut late);
@@ -279,7 +222,6 @@ fn respond(
         return (404, JSON, Vec::new());
     }
     if anthropic && body["stream"] != true {
-        // Side requests, such as a title, are answered without using the queue.
         let message = json!({
             "id": "msg_side", "type": "message", "role": "assistant", "model": body["model"],
             "content": [{ "type": "text", "text": "ok" }], "stop_reason": "end_turn",
@@ -292,8 +234,6 @@ fn respond(
         return (200, SSE, anthropic_stream(&title, &body["model"], 0));
     }
     if gemini && path.contains("flash-lite") {
-        // Antigravity sends a background title request to flash-lite; answer it without consuming
-        // the test's reply queue.
         let side = gemini_candidate(&Reply::Text("ok".into()), 0);
         return if path.contains(":streamGenerateContent") {
             (200, SSE, format!("data: {side}\n\n").into_bytes())
@@ -373,7 +313,6 @@ fn asks_for_a_session_title(body: &Value) -> bool {
         && first.contains("Write the title in")
 }
 
-/// Every string in `value`, in order and decoded, so a tool's result reads as the model sees it.
 fn strings(value: &Value, out: &mut String) {
     match value {
         Value::String(s) => {
@@ -386,8 +325,6 @@ fn strings(value: &Value, out: &mut String) {
     }
 }
 
-/// `reply` with each `{{last:PREFIX}}` in a tool's input replaced by the id after the last
-/// `PREFIX` in the request.
 fn fill(reply: Reply, body: &Value) -> Reply {
     let Reply::Tool { name, input } = reply else {
         return reply;
@@ -534,7 +471,6 @@ fn anthropic_stream(reply: &Reply, model: &Value, n: u64) -> Vec<u8> {
     out.into_bytes()
 }
 
-/// A message of several blocks. A block's id is made from the message's and its place in it.
 fn anthropic_blocks(blocks: &[Block], model: &Value, n: u64) -> Vec<u8> {
     let mut out = event(
         "message_start",

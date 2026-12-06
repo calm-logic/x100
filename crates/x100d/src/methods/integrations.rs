@@ -1,12 +1,3 @@
-//! `integrations.*`, and the project methods that use them: connecting Homebox and GitHub, a
-//! project's link to a Homebox project, and the builder's own deploy.
-//!
-//! Homebox connects as a decision model does: its key goes into the vault as a credential scoped
-//! to that Homebox's host and port and to no project, so the proxy gives it to no driver and only
-//! the daemon's own calls can use it; then the daemon's setting names it. The key is checked with
-//! Homebox before the setting is made, and a connection made before is replaced and its key
-//! removed. GitHub's "use local" way holds nothing: `gh` keeps its own token.
-
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -89,7 +80,6 @@ pub async fn connect_homebox(hub: &Hub, p: ConnectHomebox) -> Result<HomeboxConn
                 )
             })?;
             let at = Endpoint::parse(&found.address).map_err(rejected)?;
-            // The one command run in its container, once, after the builder confirmed.
             let key = i.local.mint().await.map_err(rejected)?;
             (HomeboxWay::Local, at, key)
         }
@@ -233,8 +223,6 @@ pub async fn connect_github(hub: &Hub, p: ConnectGitHub) -> Result<GitHubConnect
     }
 }
 
-/// Polls GitHub until the builder approves x100, then keeps the token in the vault, scoped to
-/// GitHub's hosts and to no project, and connects. Gives up when GitHub says the flow is over.
 async fn device_flow(
     i: Arc<Integrations>,
     vault: Vault,
@@ -311,7 +299,6 @@ async fn set_github(hub: &Hub, connection: GitHubConnection) -> Result<(), RpcEr
         .map_err(|e| store_error(&e))
 }
 
-/// Makes `connection` GitHub's, and removes the token of the one before it, if it had one.
 fn set_github_in(
     vault: &Vault,
     log: &DaemonLog,
@@ -359,8 +346,6 @@ pub async fn disconnect(hub: &Hub, p: DisconnectIntegration) -> Result<Done, Rpc
     Ok(Done {})
 }
 
-/// Removes a key that no connection names any more. Best effort: a value the log still names is
-/// reconciled away at the next start.
 fn forget(vault: &Vault, log: &DaemonLog, credential: CredentialRef) {
     if let Err(e) = vault.remove(credential) {
         eprintln!("x100d: the old integration key {credential} could not be removed: {e}");
@@ -374,8 +359,6 @@ fn forget(vault: &Vault, log: &DaemonLog, credential: CredentialRef) {
     }
 }
 
-/// The setting that ends when the builder removes the key it names from Credentials, so no
-/// connection names a key that is gone.
 pub(crate) fn without(
     settings: &DaemonSettings,
     credential: CredentialRef,
@@ -473,8 +456,6 @@ async fn append(store: &ProjectStore, change: SettingChange) -> Result<(), RpcEr
         .map_err(|e| store_error(&e))
 }
 
-/// Records each setting a step of the builder's deploy or remote-repo toggle makes true, as the
-/// builder's.
 pub(super) struct BuilderRecord(pub(super) ProjectStore);
 
 #[async_trait]

@@ -1,5 +1,3 @@
-//! How records read on screen, in the words `PRODUCT.md` uses.
-
 use x100_core::action::{AskMeAbout, Risk};
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::appearance::{Appearance, Hue, Outline};
@@ -24,7 +22,6 @@ pub fn effort(e: Effort) -> &'static str {
     }
 }
 
-/// A model's tier, as a noun phrase.
 pub fn tier(t: Tier) -> &'static str {
     match t {
         Tier::Small => "the small tier",
@@ -33,7 +30,6 @@ pub fn tier(t: Tier) -> &'static str {
     }
 }
 
-/// A rating of the builder's first message, as an adjective.
 pub fn difficulty(d: Difficulty) -> &'static str {
     match d {
         Difficulty::Easy => "easy",
@@ -53,8 +49,6 @@ pub fn harness(daemon: &DaemonState, id: HarnessId) -> String {
     }
 }
 
-/// Concise label for a configured harness account in Settings: provider name plus account label,
-/// login path, or auth method when needed to distinguish accounts.
 pub fn harness_account(daemon: &DaemonState, h: &x100_core::harness::Harness) -> String {
     let base = match &h.kind {
         x100_core::harness::HarnessKind::ClaudeCode
@@ -89,8 +83,6 @@ pub fn harness_account(daemon: &DaemonState, h: &x100_core::harness::Harness) ->
     base.to_owned()
 }
 
-/// Whose allowance a usage window is: the harnesses on a login, named with the login's
-/// directory, or a headless harness's own account.
 pub fn account(daemon: &DaemonState, account: &Account) -> String {
     match account {
         Account::Login(login) => {
@@ -137,8 +129,6 @@ pub fn outline(o: Outline) -> &'static str {
     }
 }
 
-/// A colour's name, or "No color" for the text colour every agent starts from. Spelled as the
-/// popover's Color tab is.
 pub fn hue(h: Option<Hue>) -> &'static str {
     match h {
         None => "No color",
@@ -153,7 +143,6 @@ pub fn hue(h: Option<Hue>) -> &'static str {
     }
 }
 
-/// "a teal hexagon", or "a plain circle" without a colour.
 pub fn look(a: Appearance) -> String {
     let colour = match a.hue {
         None => "plain".to_owned(),
@@ -169,7 +158,6 @@ pub fn machine(daemon: &DaemonState, id: MachineId) -> String {
         .map_or_else(|| "Unknown machine".into(), |m| m.name.clone())
 }
 
-/// What an agent is doing, when it has no task to name.
 pub fn agent_state(state: &AgentState) -> &'static str {
     match state {
         AgentState::Planned => "Not started",
@@ -198,8 +186,6 @@ pub fn driver_state(state: &DriverState) -> &'static str {
     }
 }
 
-/// Dollars and cents. Spend that rounds to no cents is shown as under a cent, not as nothing: a
-/// small task on a cheap model costs a fraction of one.
 pub fn money(m: Money) -> String {
     let cents = (m.micros() + 5_000) / 10_000;
     if cents == 0 && m.micros() > 0 {
@@ -215,9 +201,6 @@ pub fn context(fill: Option<ContextFill>) -> String {
     }
 }
 
-/// What an agent's builds take on the disk, for a row of the team: `builds 12.3 GB`, and past the
-/// daemon's cap on it, `builds 41.0 GB (over the 30.0 GB cap)`. `None` before it was measured, or
-/// when there is nothing.
 pub fn builds(
     output: Option<&x100_core::sandbox::BuildOutput>,
     cap: x100_core::capacity::ByteCount,
@@ -243,7 +226,6 @@ pub fn size(bytes: u64) -> String {
     }
 }
 
-/// A file's kind, from its media type.
 pub fn kind(media_type: &str) -> String {
     let (top, sub) = media_type.split_once('/').unwrap_or((media_type, ""));
     match (top, sub) {
@@ -258,7 +240,6 @@ pub fn kind(media_type: &str) -> String {
     }
 }
 
-/// A media type for a file the builder attaches, from its extension.
 pub fn media_type(name: &str) -> &'static str {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
     match ext.as_deref() {
@@ -279,7 +260,6 @@ pub fn media_type(name: &str) -> &'static str {
     }
 }
 
-/// The name from the project snapshot, or a placeholder while it is loading.
 pub fn project_name(p: Option<&x100_core::fold::ProjectState>) -> String {
     p.and_then(|p| p.project())
         .map(|p| p.name())
@@ -295,7 +275,6 @@ pub fn agents(n: usize) -> String {
     }
 }
 
-/// The three specs, as the Specs tab names them.
 pub fn spec_name(kind: SpecKind) -> &'static str {
     match kind {
         SpecKind::Brd => "Business requirements",
@@ -304,7 +283,6 @@ pub fn spec_name(kind: SpecKind) -> &'static str {
     }
 }
 
-/// A spec's status as every client names it.
 pub fn spec_status(status: SpecStatus) -> &'static str {
     match status {
         SpecStatus::Draft => "Draft",
@@ -313,8 +291,6 @@ pub fn spec_status(status: SpecStatus) -> &'static str {
     }
 }
 
-/// The chief's chat pick: a model and effort the builder chose, or Auto, and whether every other
-/// agent is fixed to its model. A pick may leave either to the router.
 pub fn chat_pick(pick: Option<&x100_core::message::ChatPick>) -> String {
     let Some(pick) = pick else {
         return "Auto, the router chooses".into();
@@ -327,7 +303,6 @@ pub fn chat_pick(pick: Option<&x100_core::message::ChatPick>) -> String {
     }
 }
 
-/// A chat pick's model and effort, without whether subagents are fixed to it.
 pub(crate) fn chat_pick_alone(pick: &x100_core::message::ChatPick) -> String {
     let model = pick
         .model
@@ -366,7 +341,6 @@ pub fn ask_me_about(level: AskMeAbout) -> &'static str {
     }
 }
 
-/// Whether merges wait for the builder, as Settings names the choice. `None` follows Ask me about.
 pub fn merge_review(review: Option<bool>) -> &'static str {
     match review {
         None => "as Ask me about says",
@@ -383,7 +357,6 @@ pub fn risk(risk: Risk) -> &'static str {
     }
 }
 
-/// An amount the builder typed, in dollars: `50`, `12.5`, `$12.50`.
 pub fn parse_money(text: &str) -> Option<Money> {
     let text = text.trim().trim_start_matches('$').replace(',', "");
     let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
@@ -410,7 +383,6 @@ pub fn parse_money(text: &str) -> Option<Money> {
         .map(Money::from_micros)
 }
 
-/// Tokens in thousands and millions.
 pub fn tokens(n: u64) -> String {
     match n {
         0..1_000 => n.to_string(),
@@ -419,12 +391,9 @@ pub fn tokens(n: u64) -> String {
     }
 }
 
-/// A moment as `12 Nov 09:00:03`, in UTC: the log's clock is the daemon's, and a machine's time
-/// zone is not known to it.
 pub fn moment(at: Timestamp) -> String {
     let secs = at.as_millis() / 1000;
     let (days, rest) = (secs / 86_400, secs % 86_400);
-    // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
     let z = days as i64 + 719_468;
     let doe = z.rem_euclid(146_097);
     let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
@@ -444,7 +413,6 @@ pub fn moment(at: Timestamp) -> String {
     )
 }
 
-/// Which way an objective's score should go, as a phrase.
 pub fn direction(d: x100_core::objective::Direction) -> &'static str {
     match d {
         x100_core::objective::Direction::Higher => "higher is better",
@@ -452,7 +420,6 @@ pub fn direction(d: x100_core::objective::Direction) -> &'static str {
     }
 }
 
-/// A score as the builder reads it: as printed, without a run of noise digits.
 pub fn score(s: x100_core::objective::Score) -> String {
     let v = s.get();
     if v.fract() == 0.0 && v.abs() < 1e15 {
@@ -463,7 +430,6 @@ pub fn score(s: x100_core::objective::Score) -> String {
     }
 }
 
-/// Why a round ended.
 pub fn round_end(end: &x100_core::objective::RoundEnd) -> &'static str {
     match end {
         x100_core::objective::RoundEnd::Reported { .. } => "the lead reported",
@@ -472,7 +438,6 @@ pub fn round_end(end: &x100_core::objective::RoundEnd) -> &'static str {
     }
 }
 
-/// What a run of the objective's command gave.
 pub fn eval(outcome: &x100_core::objective::EvalOutcome) -> String {
     use x100_core::objective::{EvalFailure, EvalOutcome};
     match outcome {
@@ -488,7 +453,6 @@ pub fn eval(outcome: &x100_core::objective::EvalOutcome) -> String {
     }
 }
 
-/// How an after-merge run ended, after "the after-merge command on main at …".
 pub fn after_merge_outcome(o: &x100_core::after_merge::AfterMergeOutcome) -> String {
     use x100_core::after_merge::AfterMergeOutcome as O;
     match o {
@@ -501,7 +465,6 @@ pub fn after_merge_outcome(o: &x100_core::after_merge::AfterMergeOutcome) -> Str
     }
 }
 
-/// The after-merge setting in a line: the command, where it runs and its limits.
 pub fn after_merge(a: &x100_core::after_merge::AfterMerge) -> String {
     let place = if a.on_host {
         "on this machine as you, outside every sandbox".to_owned()
@@ -518,8 +481,6 @@ pub fn after_merge(a: &x100_core::after_merge::AfterMerge) -> String {
     )
 }
 
-/// What the builder is asked before an after-merge command runs on the host: every interface
-/// asks it, and none sets one without a yes.
 pub fn after_merge_on_host_question(a: &x100_core::after_merge::AfterMerge) -> String {
     format!(
         "Run `{}` on this machine as you, outside every sandbox, after x100 merges into main? It \
@@ -528,7 +489,6 @@ pub fn after_merge_on_host_question(a: &x100_core::after_merge::AfterMerge) -> S
     )
 }
 
-/// A length of time, short: `45s`, `4m 5s`, `1h 30m`, and `<1s` for less than a second.
 pub fn duration(d: std::time::Duration) -> String {
     match d.as_secs() {
         0 => "<1s".into(),
@@ -540,12 +500,6 @@ pub fn duration(d: std::time::Duration) -> String {
     }
 }
 
-/// A length of time the builder typed, as [`duration`] writes one: `90s`, `10m`, `1h 30m`. A bare
-/// number is minutes.
-/// The project's sandbox setup as the builder writes it in three fields: the paths shown, each
-/// on its own or separated by `:` as on a search path; the variables as `NAME=value` separated by
-/// spaces; and the build room as gigabytes, such as `40G`, or `none`. `Err` says which field
-/// cannot be read; the daemon says what else is wrong.
 pub fn parse_sandbox_setup(
     show: &str,
     env: &str,
@@ -615,7 +569,6 @@ pub fn parse_duration(text: &str) -> Option<std::time::Duration> {
         .then_some(std::time::Duration::from_secs(secs))
 }
 
-/// When one of reflection's triggers starts one, as the end of "Turned on reflection ...".
 pub(crate) fn auto_trigger(t: x100_core::signal::AutoTrigger) -> &'static str {
     use x100_core::signal::AutoTrigger as T;
     match t {
@@ -625,7 +578,6 @@ pub(crate) fn auto_trigger(t: x100_core::signal::AutoTrigger) -> &'static str {
     }
 }
 
-/// The reflection schedule.
 pub fn reflect_every(e: x100_core::signal::ReflectEvery) -> &'static str {
     use x100_core::signal::ReflectEvery as E;
     match e {
@@ -635,7 +587,6 @@ pub fn reflect_every(e: x100_core::signal::ReflectEvery) -> &'static str {
     }
 }
 
-/// A signal as one line for an agent's page or a task's: what it is, how strong, and its words.
 pub fn signal(s: &x100_core::signal::Signal) -> String {
     use x100_core::signal::Strength;
     let strength = match s.strength {
@@ -651,18 +602,13 @@ pub fn signal(s: &x100_core::signal::Signal) -> String {
     line
 }
 
-/// What a window still connecting to the daemon says, once that has taken a while: the step it
-/// waits on, and why the last try failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Connecting {
-    /// The client's step; `None` once the client holds the daemon's state and the window has not
-    /// taken it.
     pub awaiting: Option<crate::Awaiting>,
     pub last_error: Option<String>,
 }
 
 impl Connecting {
-    /// What the window says until its projects fill in.
     pub const START: &'static str = "Connecting to the daemon…";
 
     pub fn says(&self) -> String {
@@ -683,16 +629,10 @@ impl Connecting {
     }
 }
 
-/// The tag at the foot of Settings in both clients, such as "x100 0.1.0-dev · build e313f776cd85":
-/// the workspace's version and the build id a client and a daemon compare, so a builder reporting
-/// a problem can say exactly which x100 they run.
 pub fn version_tag() -> String {
     format!("x100 {} · build {}", x100_proto::VERSION, x100_proto::BUILD)
 }
 
-/// One step of an agent's activity as a line: its verb, then what it acted on. A target that
-/// already opens with the verb, as a harness's own description of a command often does ("Run
-/// the tests", "Reading the log"), says it once, so the line never reads "Run Run the tests".
 pub fn step(verb: &str, target: &str) -> String {
     let target = target.trim();
     if target.is_empty() {
@@ -708,12 +648,9 @@ pub fn step(verb: &str, target: &str) -> String {
     format!("{verb} {target}")
 }
 
-/// Whether `target`'s first word is `verb` or one of its forms: "run", "runs", "running".
 fn opens_with_verb(verb: &str, target: &str) -> bool {
-    // A verb of several words ("Set up project") is matched whole, against as many words.
     let verb = verb.to_lowercase();
     let lower = target.to_lowercase();
-    // Only a space ends the verb: "run.sh" and "read_me.rs" are names, not the verb.
     let whole = lower
         .strip_prefix(&verb)
         .is_some_and(|rest| rest.chars().next().is_none_or(char::is_whitespace));
@@ -747,7 +684,6 @@ mod tests {
 
     #[test]
     fn a_step_says_its_verb_once() {
-        // The builder's screenshot read "Run Run turns analysis script".
         assert_eq!(
             step("Run", "Run turns analysis script"),
             "Run turns analysis script"
@@ -762,14 +698,12 @@ mod tests {
             step("Set up project", "Set up project x"),
             "Set up project x"
         );
-        // A word that only starts with the verb's letters is not the verb.
         assert_eq!(step("Run", "Runtime checks"), "Run Runtime checks");
         assert_eq!(step("Read", "README.md"), "Read README.md");
         assert_eq!(step("Edit", "editor.rs"), "Edit editor.rs");
         assert_eq!(step("Run", "run.sh --fast"), "Run run.sh --fast");
         assert_eq!(step("Read", "read_me.rs"), "Read read_me.rs");
         assert_eq!(step("Run", "running.log"), "Run running.log");
-        // Every other step keeps its verb.
         assert_eq!(step("Run", "Check main branch"), "Run Check main branch");
         assert_eq!(step("Read", "src/main.rs"), "Read src/main.rs");
         assert_eq!(step("Read", ""), "Read");

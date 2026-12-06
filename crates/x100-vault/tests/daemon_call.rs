@@ -1,8 +1,3 @@
-//! A request the daemon makes itself through the proxy: the named credential's value goes into
-//! its headers for an allowed host and nowhere else, a reference in the body stays a reference,
-//! the answer is redacted, a refused host gets nothing, and a host that never answers is given up
-//! on.
-
 mod common;
 
 use std::collections::HashMap;
@@ -108,8 +103,6 @@ struct Rig {
     reference: CredentialRef,
 }
 
-/// A vault holding one key for `DECIDER` that no project may use, and a closed proxy that sends
-/// both test hosts to `port` on loopback.
 fn rig(ca: &TestCa, port: u16) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let vault = Vault::open(&dir.path().join("vault"), &NoKeychain).unwrap();
@@ -141,7 +134,6 @@ fn rig(ca: &TestCa, port: u16) -> Rig {
 
 type Got = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 
-/// Echoes the authorization it was sent, and the body.
 async fn echo(ca: &TestCa) -> (TestServer, Got) {
     let got: Got = Arc::default();
     let log = Arc::clone(&got);
@@ -245,9 +237,6 @@ async fn a_host_that_never_answers_is_given_up_on() {
     assert!(why.contains("did not answer"), "{why}");
 }
 
-/// A Homebox on this machine is plain HTTP on loopback. The daemon's own call reaches it only
-/// once its port is opened, a GET with the key in its headers for a credential scoped to that
-/// port; and a driver's route still cannot reach the same port.
 #[tokio::test]
 async fn plain_http_reaches_only_an_opened_loopback_port_and_never_from_a_route() {
     let got: Got = Arc::default();
@@ -292,12 +281,10 @@ async fn plain_http_reaches_only_an_opened_loopback_port_and_never_from_a_route(
         got.lock().unwrap()[0],
         (format!("Bearer {VALUE}"), b"GET".to_vec())
     );
-    // A loopback address with another port is not opened by it.
     let mut other = get.clone();
     other.port = Some(server.port.wrapping_add(1));
     assert!(s.proxy.call(other).await.answer.is_err());
 
-    // A driver's route refuses the opened port as it refuses all of loopback.
     let route = s
         .proxy
         .open_route(requester(x100_core::driver::Purpose::Work), &[], &[])
@@ -335,7 +322,6 @@ async fn an_environment_credential_refused_for_the_project_sends_nothing() {
     let rig = rig(&ca, server.port);
     let mut request = call(&rig, DECIDER);
     request.port = Some(server.port);
-    // The credential is daemon-only. The live project requester must be refused before sending.
     request.environment = Some(EnvironmentCall {
         requester: requester(Purpose::Work),
         address: (Ipv4Addr::LOCALHOST, server.port).into(),

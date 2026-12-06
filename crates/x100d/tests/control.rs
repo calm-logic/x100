@@ -1,8 +1,3 @@
-//! R8's check, second and third parts, through the daemon as a child process on the fake harness
-//! and the fake clock: a paused project starts no turn and resumes where it was, every timer it
-//! held happening once; stopping a task ends the drivers under it, keeps its work and tells its
-//! delegator; and both hold across a daemon killed with SIGKILL.
-
 mod common;
 #[path = "handoff/rig.rs"]
 mod rig;
@@ -43,9 +38,6 @@ fn reported_summary(p: &ProjectState, task: TaskId) -> Option<String> {
     }
 }
 
-/// The chief hands "Site work" to a lead, which starts two workers: B waits on a job of its own,
-/// and A writes a file it does not commit, then runs a command that ignores SIGTERM and never
-/// ends, so A is mid-turn when the builder stops the lead's task.
 const STOP: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO STOP" }
@@ -101,7 +93,6 @@ struct Stopped {
     b_task: TaskId,
 }
 
-/// Runs STOP until worker A is in its endless command, with B and the lead warm.
 async fn until_a_is_mid_turn(rig: &Rig) -> Stopped {
     rig.brief("STOP").await;
     let (lead, site) = rig
@@ -137,7 +128,6 @@ fn last_driver_state(p: &ProjectState, agent: AgentId) -> Option<DriverState> {
     Some(p.driver(d)?.state.clone())
 }
 
-/// The commit `agent`'s branch is at, as its worktree has it checked out.
 fn head(rig: &Rig, agent: AgentId) -> String {
     let out = Command::new("git")
         .arg("-C")
@@ -149,8 +139,6 @@ fn head(rig: &Rig, agent: AgentId) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-/// The file as the checkpoint of the worktree `agent` last worked in holds it: the checkpoint is
-/// named for the agent and its task, by whole ids.
 fn checkpointed(rig: &Rig, agent: AgentId, file: &str) -> String {
     let name = match rig.drivers_of(agent).last().and_then(|d| d.driver.task) {
         Some(t) => format!("{agent}-{t}"),
@@ -198,7 +186,6 @@ async fn stopping_a_task_ends_its_drivers_keeps_its_work_and_tells_its_delegator
         "the stop returns though A ignores SIGTERM"
     );
 
-    // Every driver under the task has ended, stopped by the builder, A's mid-turn.
     let p = rig.state();
     for agent in [s.lead, s.a, s.b] {
         assert_eq!(
@@ -212,10 +199,8 @@ async fn stopping_a_task_ends_its_drivers_keeps_its_work_and_tells_its_delegator
         assert!(p.stop_holding(agent).is_some());
     }
     common::gone(&a_pids).await;
-    // The chief, which delegated the task, is not stopped.
     assert!(p.stop_holding(rig.ceo).is_none());
 
-    // The tasks say they are stopped, and stay with the same agents.
     for (task, agent) in [(s.site, s.lead), (s.a_task, s.a), (s.b_task, s.b)] {
         assert!(p.stop_covering(task).is_some());
         assert_eq!(
@@ -229,17 +214,13 @@ async fn stopping_a_task_ends_its_drivers_keeps_its_work_and_tells_its_delegator
             .any(|w| w.key() == Key::Stopped(StopTarget::Task(s.site)))
     );
 
-    // A's uncommitted file is still in its worktree, and in the checkpoint taken at its end.
     assert_eq!(
         std::fs::read_to_string(rig.worktree(s.a).join("a.txt")).unwrap(),
         "part A, not committed"
     );
     assert_eq!(checkpointed(&rig, s.a, "a.txt"), "part A, not committed");
-    // Nothing was committed to its branch: half-done work never lands where its delegator merges
-    // from.
     assert_eq!(head(&rig, s.a), a_head, "the stop committed to A's branch");
 
-    // The delegator was told, and woke to it: its turn handled the item.
     let log = rig.log().await;
     assert!(log.iter().any(|e| matches!(&e.event,
         ProjectEvent::Agent { agent, event: x100_core::agent::AgentEvent::Delivered { what: InboxItem::Stopped { task }, .. } }
@@ -255,7 +236,6 @@ async fn stopping_a_task_ends_its_drivers_keeps_its_work_and_tells_its_delegator
     })
     .await;
 
-    // A comment wakes nobody it holds: no driver starts for A.
     let drivers_before = rig.drivers_of(s.a).len();
     rig.client
         .request(PostComment {
@@ -279,7 +259,6 @@ async fn stopping_a_task_ends_its_drivers_keeps_its_work_and_tells_its_delegator
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(rig.drivers_of(s.a).len(), drivers_before);
 
-    // Started again: A takes its work over and reports it.
     rig.client
         .request(StartWorkAgain {
             project: rig.project,
@@ -308,8 +287,6 @@ async fn stopping_a_task_ends_its_drivers_keeps_its_work_and_tells_its_delegator
     rig.finish().await;
 }
 
-/// Without a sandbox to take it down with the driver, A's command ignores SIGTERM: the stop does
-/// not wait on it, and nothing of it is left running.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_ends_a_driver_whose_command_ignores_sigterm() {
     let turns = format!("{}{STOP}", set_up("STOP"));
@@ -366,8 +343,6 @@ async fn a_stop_holds_across_a_daemon_killed_before_its_drivers_ended() {
         .map(|(_, p)| p)
         .collect();
 
-    // The stop is asked and recorded; A's command ignores SIGTERM, so its driver takes seconds to
-    // end, and the daemon is killed meanwhile.
     let client = rig.client.clone();
     let project = rig.project;
     let site = s.site;
@@ -429,8 +404,6 @@ async fn a_stop_holds_across_a_daemon_killed_before_its_drivers_ended() {
     rig.finish().await;
 }
 
-/// The chief hands "Timed work" to one lead and schedules a check by another every two hours; the
-/// first lead wakes itself in an hour and waits for that. Every turn after the pause is counted.
 const PAUSE: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO PAUSE" }
@@ -518,7 +491,6 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         .until("Timers has its task", |p| holder(p, "Timed work"))
         .await;
     let ceo = rig.ceo;
-    // Both wait, each on its own wait, with its deadline a job.
     rig.until("the chief and the lead wait", |p| {
         let waiting = |a: AgentId| p.agent(a).is_some_and(|r| !r.waits.is_empty());
         let running = p.drivers().any(|d| d.state == DriverState::Running);
@@ -553,13 +525,11 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         .await
         .unwrap();
     let paused_at = rig.state().seq().unwrap().0;
-    // The builder can still write; the message waits for the resume.
     rig.client
         .send_chat(rig.project, "WHILE PAUSED", vec![], None)
         .await
         .unwrap();
 
-    // Ten hours pass: the wake and the check fall due, and nothing starts a turn.
     let ten_hours = START + Duration::from_secs(10 * 3600);
     rig.clock_to(ten_hours).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -571,8 +541,6 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
     );
     assert_eq!(fired(&log, wake), 0);
     assert_eq!(fired(&log, check), 0);
-    // No deadline runs out in a pause. The builder's message reaches the chief's inbox, which ends
-    // its wait as anything arriving does, and its turn waits for the resume.
     assert!(!log.iter().any(|e| e.seq.0 > paused_at
         && matches!(
             &e.event,
@@ -585,7 +553,6 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
             }
         )));
 
-    // Killed and started again, it is still paused, and still starts nothing.
     rig.kill_and_restart_daemon().await;
     assert!(rig.state().is_paused());
     rig.clock_to(ten_hours + Duration::from_secs(3600)).await;
@@ -605,8 +572,6 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         .await
         .unwrap();
     let resumed = rig.state();
-    // The deadlines moved later by the pause; the jobs that start turns did not. The chief's wait
-    // was ended by the message, so its deadline was cancelled; the lead's still waits.
     let mut moved = 0;
     for (job, due) in &deadlines {
         match resumed.job(*job).unwrap().state {
@@ -619,7 +584,6 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         }
     }
     assert_eq!(moved, 1, "the lead's deadline is still to come, later");
-    // The clock looks again, and each thing that fell due happens once.
     rig.clock_to(ten_hours + Duration::from_secs(3600) + Duration::from_millis(1))
         .await;
     rig.until("the lead woke and reported", |p| reported_summary(p, timed))
@@ -649,7 +613,6 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         .filter(|e| matches!(&e.item, x100_core::transcript::Item::Text { text } if text == "woke on WAKE-NOTE"))
         .count();
     assert_eq!(woke, 1);
-    // The same agents hold the same work.
     let p = rig.state();
     assert_eq!(
         p.task(timed).unwrap().state.assignment().unwrap().assignee,

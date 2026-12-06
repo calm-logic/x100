@@ -1,7 +1,3 @@
-//! The search over tasks that `search_tasks` and the builder's MCP `tasks` share: every filter on
-//! its own and combined, the limit and the total, the roadmap numbers in opening order (which a
-//! filter never renumbers), discarded history, and the two ways to name a task.
-
 use std::collections::BTreeSet;
 
 use x100_core::action::AskMeAbout;
@@ -38,7 +34,6 @@ struct Log {
 }
 
 impl Log {
-    /// A project with a chief, a Tech lead and a worker named by its role, `UI`, under Tech.
     fn new() -> Log {
         let mut log = Log {
             state: ProjectState::default(),
@@ -155,8 +150,6 @@ impl Log {
     }
 }
 
-/// Six tasks, in this opening order: the epic (T-001), a planned form (T-002), a check delegated
-/// to the worker (T-003), a planned idea (T-004), a planned task that was discarded (T-005).
 fn sample() -> Log {
     let mut log = Log::new();
     log.open(
@@ -259,7 +252,6 @@ fn status_takes_any_of_the_listed_states() {
         },
     );
     assert_eq!(numbers(&found), vec![3, 5]);
-    // The delegated task was never started by its worker: it is Pending, not In progress.
     let on = search(
         &log.state,
         TaskFilter {
@@ -602,7 +594,6 @@ fn size_takes_any_of_the_listed_sizes_and_never_a_task_nobody_sized() {
 #[test]
 fn opened_after_and_before_bound_when_a_task_was_opened() {
     let log = sample();
-    // One event a second: the epic opened at 4 s, the form at 5 s, the check at 6 s, the idea at 7 s.
     let opened = |after: Option<u64>, before: Option<u64>| {
         numbers(&search(
             &log.state,

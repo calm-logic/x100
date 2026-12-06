@@ -1,8 +1,3 @@
-//! Where the ratings of the builder's requests stand in the fold: the first message due once the
-//! builder writes, rated by one `ChiefRated`, passed for a log from before ratings, and refused
-//! when no message waits for it; each new task of the builder's after the first due in turn,
-//! while the chat's picker is on Automatic.
-
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{Corrupt, ProjectState};
@@ -63,7 +58,6 @@ fn rated(message: MessageId) -> ProjectEvent {
     ProjectEvent::ChiefRated(ChiefRating::new(message, Rated::NotConnected))
 }
 
-/// The cause the fold gives for `event` after `b`'s log.
 fn refused(b: LogBuilder, event: ProjectEvent) -> Corrupt {
     let mut log = b.finish();
     let last = log.last().unwrap();
@@ -84,7 +78,6 @@ fn the_first_message_waits_for_its_rating_and_later_ones_do_not() {
     b.push(Actor::Daemon, rated(first));
     assert_eq!(b.state().rating_due(), None);
     assert_eq!(b.state().chief_rating().unwrap().of, Rates::Message(first));
-    // Only one rating, and only of the message that waits.
     assert!(matches!(refused(b, rated(first)), Corrupt::RatingNotDue));
 }
 
@@ -116,7 +109,6 @@ fn a_range_set_for_the_chief_is_remembered() {
     assert!(b.state().chief_range_set());
 }
 
-/// The builder's task `n`, opened for the chief at the top of the tree.
 fn builder_task(b: &mut LogBuilder, n: u128) -> TaskId {
     let id = TaskId::from_u128(n);
     b.push(
@@ -159,26 +151,21 @@ fn effort_set(by: Actor, range: EffortRange) -> (Actor, ProjectEvent) {
     )
 }
 
-/// The owner's decision of 2026-11-28: each new task of the builder's is rated, not only the
-/// first message, and only while the picker is on Automatic.
 #[test]
 fn each_new_builder_task_after_the_first_waits_for_its_rating_while_the_picker_is_automatic() {
     let mut b = created();
     let first = message(&mut b, 1);
     b.push(Actor::Daemon, rated(first));
-    // The rating's own range is the daemon's, not a choice a later rating must keep.
     let (by, set) = effort_set(
         Actor::Daemon,
         EffortRange::new(Effort::Low, Effort::Low).unwrap(),
     );
     b.push(by, set);
     assert!(!b.state().chief_range_set());
-    // The first task is the first message's request, rated with it.
     builder_task(&mut b, 10);
     assert_eq!(b.state().rating_due(), None);
     let second = builder_task(&mut b, 11);
     assert_eq!(b.state().rating_due(), Some(Rates::Task(second)));
-    // A pick in the chat decides instead, for as long as it holds.
     let pick = ProjectEvent::ChatPickSet;
     b.push(
         Actor::Builder,
@@ -206,7 +193,6 @@ fn each_new_builder_task_after_the_first_waits_for_its_rating_while_the_picker_i
     ));
 }
 
-/// A reflection is the chief's own, and asks nothing of the product, so it is never rated.
 #[test]
 fn a_reflection_is_not_rated() {
     let mut b = created();

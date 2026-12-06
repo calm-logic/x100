@@ -1,8 +1,3 @@
-//! Settings, Objective: the command the daemon runs at the end of each round and reads a score
-//! from, where it runs (via a folder picker), which way is better, the eval's time limit, a
-//! round's budget and time, and whether the eval's sandbox has the network. Changes save in real
-//! time once the required fields are filled.
-
 use std::path::PathBuf;
 
 use gpui::{
@@ -22,13 +17,11 @@ use crate::theme;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ObjectiveModel {
-    /// The chief has set the project up, so it has a main branch to score.
     pub set_up: bool,
     pub code_dir: Option<PathBuf>,
     pub record: Option<ObjectiveRecord>,
 }
 
-/// The text fields, in the order they are shown. Directory is a folder picker, not a text box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Command,
@@ -190,7 +183,6 @@ impl ObjectivePart {
         cx.notify();
     }
 
-    /// The fields hold the objective in force, or a new one's defaults, when it changes.
     fn fill(&mut self, cx: &mut Context<Self>) {
         let mut form = self
             .model
@@ -219,7 +211,6 @@ impl ObjectivePart {
         self.save(false, cx);
     }
 
-    /// Whether the eval's sandbox is given the network.
     pub fn network(&self) -> bool {
         self.network
     }
@@ -267,7 +258,6 @@ impl ObjectivePart {
         self.save(false, cx);
     }
 
-    /// Sends what the fields hold.
     pub fn set(&mut self, cx: &mut Context<Self>) {
         self.save(true, cx);
     }
@@ -283,8 +273,6 @@ impl ObjectivePart {
         for (f, (field, _)) in FIELDS.iter().zip(&self.fields) {
             *f.of(&mut form) = field.read(cx).text().to_owned();
         }
-        // When configuring a brand-new objective, wait until both required fields are entered
-        // before validating on blur or debounce.
         if !explicit
             && self.model.record.is_none()
             && (form.command.trim().is_empty() || form.round_budget.trim().is_empty())

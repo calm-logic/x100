@@ -1,12 +1,3 @@
-//! A worker that runs one task at a time, on the fake harness, real git and the real store. Tech
-//! gives Coder, which has one slot, Feature A and then Feature B. Coder works on each in a
-//! worktree and on a branch of its own, one after the other, and each accept lands only its own
-//! task's work on main as one commit, whichever lands first, and a task delegated while the slot
-//! is taken waits in Coder's queue. A done task's
-//! worktree goes once no driver works in it. A daemon that stops mid-task
-//! takes each open task up again by itself, and a first start on an earlier build's layout, one
-//! branch per agent, carries the agent's uncommitted work into its open task's branch.
-
 mod common;
 
 use std::collections::BTreeSet;
@@ -40,9 +31,6 @@ steps = [
 
 "#;
 
-/// Tech accepts `{F}`, the task Coder finished second, first: it holds the report on `{S}` until
-/// `{F}`'s is in, and accepts `{S}` once `{F}`'s merge has landed, which it does in the accept. The
-/// reports may come in one turn or two.
 const REVIEW: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder finished {F}." }
@@ -59,7 +47,6 @@ steps = [
 ]
 "#;
 
-/// Tech makes Coder, with one slot, and gives it both features; `{B}` is Feature B's priority.
 const DELEGATE: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Ship two features" }
@@ -89,7 +76,6 @@ steps = [
 ]
 "#;
 
-/// The script for Feature B at `b_priority`, Tech accepting `first` first, of "A" and "B".
 fn script(b_priority: &str, first: &str) -> String {
     let second = if first == "A" { "B" } else { "A" };
     let review = REVIEW
@@ -128,7 +114,6 @@ fn is_in(dir: &Path, commit: &str, rev: &str) -> bool {
         .success()
 }
 
-/// An agent's drivers in the order they started.
 fn drivers_of(s: &ProjectState, agent: AgentId) -> Vec<&x100_core::fold::DriverRecord> {
     s.agent(agent)
         .unwrap()
@@ -154,7 +139,6 @@ fn reported(s: &ProjectState, title: &str) -> bool {
         .is_some_and(|t| matches!(t.state, TaskState::InReview(..) | TaskState::Done(..)))
 }
 
-/// The merges of Coder's work into Tech's, in the order they landed.
 fn coder_merges(w: &World, coder: AgentId) -> Vec<(TaskId, CommitId)> {
     let s = w.state();
     w.log()
@@ -174,8 +158,6 @@ fn coder_merges(w: &World, coder: AgentId) -> Vec<(TaskId, CommitId)> {
         .collect()
 }
 
-/// Each of Coder's tasks is on a branch of its own, each of its commits on the branch of the task
-/// it was for, and each merge carries that task's commits and no other's.
 fn each_merge_carries_its_own_task(w: &World, coder: AgentId, merges: &[(TaskId, CommitId)]) {
     let s = w.state();
     let dir = w.project_dir();
@@ -227,7 +209,6 @@ fn each_merge_carries_its_own_task(w: &World, coder: AgentId, merges: &[(TaskId,
             merge.0
         );
     }
-    // The other task's file is not on main until its own landing brings it.
     let (first, second) = (&merges[0], &merges[1]);
     let listed = git(&dir, &["ls-tree", "--name-only", &first.1.0]);
     assert!(listed.lines().any(|f| f == file(first.0)), "{listed}");
@@ -256,15 +237,11 @@ async fn two_tasks_in_turn(
     let coder = w.agent("Coder");
     let merges = coder_merges(&w, coder);
     each_merge_carries_its_own_task(&w, coder, &merges);
-    // Each driver on one task: Coder's own worktree was never made.
     let git = x100_store::Git::new(w.project_dir());
     assert!(!git.worktree_path(coder).exists());
     (w, coder, merges)
 }
 
-/// Whether `path` is gone within the usual wait. The sweep that removes a done task's worktree
-/// runs in the project's loop once the merge that finished the task is in the log, and logs
-/// nothing itself, so a test that reads the folder as the merge lands waits for it.
 async fn removed(path: &Path) -> bool {
     let since = std::time::Instant::now();
     while path.exists() {
@@ -276,8 +253,6 @@ async fn removed(path: &Path) -> bool {
     true
 }
 
-/// Coder works on its tasks in `order`, one driver after the other, and Tech's merges land in
-/// the other order.
 async fn worked_and_merged(
     w: &World,
     coder: AgentId,
@@ -298,8 +273,6 @@ async fn worked_and_merged(
         [worked[1], worked[0]],
         "the task worked second merges first"
     );
-    // The first task is done and its driver ended when the second's started, so its worktree is
-    // gone; its branch stays.
     let git = x100_store::Git::new(w.project_dir());
     assert!(
         removed(&git.task_worktree_path(coder, worked[0])).await,
@@ -318,8 +291,6 @@ async fn a_one_slot_worker_does_two_tasks_in_turn_and_each_accept_merges_only_it
     w.finish().await;
 }
 
-/// A has Coder's one slot from the moment it is delegated, so B, urgent as it is, waits in
-/// Coder's queue until A is reported.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_urgent_task_waits_for_a_busy_one_slot_worker_and_each_accept_still_merges_only_its_own()
 {
@@ -339,8 +310,6 @@ async fn an_urgent_task_waits_for_a_busy_one_slot_worker_and_each_accept_still_m
     w.finish().await;
 }
 
-/// Coder's first turn on A stops mid-command when the daemon stops; the driver that takes it up
-/// again after the restart is told so, and reports.
 const RESTART_CODER: &str = r#"
 [[turn]]
 when = { start_pack_contains = "You take over", input_contains = "A task for you: Feature A" }
@@ -381,7 +350,6 @@ async fn after_a_restart_mid_task_a_one_slot_worker_takes_up_both_its_tasks_in_t
         let git = x100_store::Git::new(s.project().unwrap().code_dir.clone().unwrap());
         git.task_worktree_path(coder, a).join("a.txt").exists()
     };
-    // The file is written with nothing in the log after it, so it is looked for, not followed.
     let since = std::time::Instant::now();
     while !wrote(&w.state()) {
         assert!(
@@ -412,7 +380,6 @@ async fn after_a_restart_mid_task_a_one_slot_worker_takes_up_both_its_tasks_in_t
         &drivers[1].driver.why,
         x100_core::driver::StartReason::Handoff(h) if h.replaces == drivers[0].driver.id
     ));
-    // Nothing the first driver wrote was lost.
     let a_head = format!("x100/{coder}-{a}");
     let dir = w.project_dir();
     let listed = git(&dir, &["ls-tree", "--name-only", &a_head]);
@@ -421,9 +388,6 @@ async fn after_a_restart_mid_task_a_one_slot_worker_takes_up_both_its_tasks_in_t
     w.finish().await;
 }
 
-/// Tech's turn on its task stops mid-command, so Coder's task waits for a driver while the test
-/// lays out what an earlier build left: one branch and worktree for all of Coder's tasks, with
-/// work committed and work not.
 const OLD_LAYOUT: &str = r#"
 [[turn]]
 when = { start_pack_contains = "You take over", input_contains = "Ship two features" }
@@ -467,8 +431,6 @@ async fn a_first_start_on_one_branch_per_agent_carries_its_uncommitted_work_into
         !store.task_worktree_path(coder, a).exists(),
         "Coder has not started on A"
     );
-    // The earlier build's layout: Coder's own branch from main, a commit on it, and a file not
-    // committed.
     let own = store.worktree_path(coder);
     let main = git(&dir, &["rev-parse", "HEAD"]);
     git(

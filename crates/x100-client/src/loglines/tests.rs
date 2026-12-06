@@ -1,5 +1,3 @@
-//! What the Log shows for runs of egress, read through `LogLines` the way every surface reads it.
-
 use std::collections::HashMap;
 
 use x100_core::action::{
@@ -20,11 +18,9 @@ use super::*;
 
 const DRIVER: DriverId = DriverId::from_u128(900);
 
-/// The Fernleaf run, carried on with the events a test adds.
 struct Log {
     state: ProjectState,
     events: Vec<Envelope<ProjectEvent>>,
-    /// Where the Fernleaf run ends and the test's events begin.
     from: usize,
     serial: u128,
     ceo: AgentId,
@@ -96,7 +92,6 @@ impl Log {
         self.step(id, Actor::Daemon, ActionEvent::Classified(c));
     }
 
-    /// A request out of the sandbox, rated, let through and carried out, its four events together.
     fn egress(&mut self, agent: AgentId, method: &str, host: &str) -> ActionId {
         let id = self.propose(agent, method, host);
         self.rate(id);
@@ -130,7 +125,6 @@ impl Log {
         id
     }
 
-    /// A request out the rules let through at low risk, as one event once it ended.
     fn routine(&mut self, agent: AgentId, method: &str, host: &str, error: Option<&str>) {
         self.routine_path(agent, method, host, "", error);
     }
@@ -178,13 +172,11 @@ impl Log {
         );
     }
 
-    /// The test's events, as the Log shows them read in one go: `who: text`, oldest first.
     fn shown(&self) -> Vec<String> {
         shown_from(&self.state, &self.events[self.from..], &[])
     }
 }
 
-/// Lines for `newer` added after `older`, read with the state `p`, oldest first.
 fn shown_from(
     p: &ProjectState,
     older: &[Envelope<ProjectEvent>],
@@ -235,7 +227,6 @@ fn four(who: &str, method: &str, host: &str) -> Vec<String> {
 fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
     let mut log = Log::new();
     let (ceo, tech) = (log.ceo, log.tech);
-    // Requests overlap, as a package manager's do, and another agent's lines fall between.
     let a = log.propose(ceo, "GET", NPM);
     let b = log.propose(ceo, "GET", NPM);
     log.rate(a);
@@ -248,11 +239,9 @@ fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
     for _ in 0..3 {
         log.egress(ceo, "GET", NPM);
     }
-    // The write keeps its own row while the chief keeps reading from the same host.
     log.egress(ceo, "POST", NPM);
     log.egress(ceo, "GET", NPM);
     log.egress(ceo, "GET", NPM);
-    // So does anything else the chief does.
     log.loads_a_skill(ceo);
     log.egress(ceo, "GET", NPM);
 
@@ -452,7 +441,6 @@ fn a_run_read_in_two_pages_shows_as_one_line_where_it_began() {
     }
     let mid = log.from + 10;
     let (older, newer) = (&log.events[log.from..mid], &log.events[mid..]);
-    // The Log tab reads the newest page first, then an older one as it is scrolled.
     let mut lines = LogLines::default();
     add(&mut lines, &log.state, newer, true);
     add(&mut lines, &log.state, older, false);
@@ -470,8 +458,6 @@ fn a_run_read_in_two_pages_shows_as_one_line_where_it_began() {
 
 #[test]
 fn a_run_recorded_one_event_a_request_folds_as_the_step_by_step_one_did() {
-    // The same requests, recorded each way, and the way an older log carried on by a newer daemon
-    // mixes them.
     let mut old = Log::new();
     let mut new = Log::new();
     let mut mixed = Log::new();
@@ -730,7 +716,6 @@ fn a_task_comments_own_row_is_the_rated_outcome_even_across_pages() {
         }
         assert_eq!(lines.view_get(view, expected.len()), None);
     }
-    // Newer housekeeping must rebuild indexes without moving a comment's stable cursor.
     log.push(
         Actor::Daemon,
         ProjectEvent::BranchRefreshed {
@@ -798,7 +783,6 @@ fn housekeeping_selectors_hide_only_the_named_typed_records() {
             },
         );
     }
-    // These records need no live driver to be worded. Classify against the typed job state above.
     let mut events = log.events[log.from..].to_vec();
     for event in [
         ProjectEvent::Checkpointed {

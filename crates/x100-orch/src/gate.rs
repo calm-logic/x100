@@ -1,12 +1,3 @@
-//! Where the gate attaches. Every daemon tool call, every merge, every request out through the
-//! proxy and every command a harness's permission hook stops is an [`Action`], classified by the
-//! rules of `x100-gate` (and its classifier, for what they do not cover) and either allowed or
-//! held for the builder by the project's "Ask me about" level.
-//!
-//! Tool calls and merges are always settled by the rules, so the desk rules on them under the
-//! project's lock. Egress and commands may need the classifier, a call to a decision model,
-//! which [`crate::admit`] makes outside the lock.
-
 use x100_core::action::{Action, ActionEvent, Ended, Request, RoutineEgress};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
@@ -16,8 +7,6 @@ use x100_gate::{Ruling, Verdict};
 
 use crate::ctx::{Events, git_of};
 
-/// The rules' ruling on an action they always settle: a tool call or a merge. Should one ever
-/// need the classifier, it is held, since an action is never let through for want of an answer.
 pub(crate) fn rule(state: &ProjectState, action: &Action) -> Ruling {
     let workspace = workspace(state, action);
     match x100_gate::assess(state, action, workspace.as_deref()) {
@@ -33,8 +22,6 @@ pub(crate) fn rule(state: &ProjectState, action: &Action) -> Ruling {
     }
 }
 
-/// The worktree the action's driver works in, its task's or its agent's own, as the path its
-/// commands name it by, so a delete inside it is not flagged. `None` before the project has code.
 pub(crate) fn workspace(state: &ProjectState, action: &Action) -> Option<String> {
     let driver = match &action.request {
         Request::Tool { driver, .. }
@@ -51,7 +38,6 @@ pub(crate) fn workspace(state: &ProjectState, action: &Action) -> Option<String>
     })
 }
 
-/// The action proposed and the gate's ruling on it, as the log records them.
 pub(crate) fn proposed(action: &Action, ruling: &Ruling) -> Events {
     let mut events = vec![proposal(action)];
     events.extend(ruled(action.id, ruling));
@@ -66,7 +52,6 @@ pub(crate) fn proposal(action: &Action) -> (Actor, ProjectEvent) {
     (by, ProjectEvent::ActionProposed(action.clone()))
 }
 
-/// The classification and the decision to allow or hold.
 pub(crate) fn ruled(action: ActionId, ruling: &Ruling) -> Events {
     let event = |event| (Actor::Daemon, ProjectEvent::Action { action, event });
     vec![
@@ -87,8 +72,6 @@ pub(crate) fn finished(action: ActionId, error: Option<String>) -> (Actor, Proje
     (Actor::Daemon, ProjectEvent::Action { action, event })
 }
 
-/// A request out the rules let through at low risk, as it is recorded if it is carried out.
-/// `None` for any other action, which is recorded step by step.
 pub(crate) fn routine(action: &Action, ruling: &Ruling) -> Option<RoutineEgress> {
     match ruling {
         Ruling::Allow(rated) => RoutineEgress::of(action, rated, Ended::CarriedOut),
@@ -96,7 +79,6 @@ pub(crate) fn routine(action: &Action, ruling: &Ruling) -> Option<RoutineEgress>
     }
 }
 
-/// The one event that records a routine request, once its report says how it ended.
 pub(crate) fn routine_ended(
     routine: RoutineEgress,
     error: Option<String>,
@@ -109,8 +91,6 @@ pub(crate) fn routine_ended(
     )
 }
 
-/// What the agent reads when its action is held, whatever carried it: a tool's reply, a
-/// permission hook's denial, or the proxy's refusal. `again` says what an Approve lets it do.
 pub(crate) fn held_words(action: ActionId, why: &str, again: &str) -> String {
     format!(
         "x100 is holding this for the builder's decision, as action {action}: {why} Nothing was \
@@ -119,7 +99,6 @@ pub(crate) fn held_words(action: ActionId, why: &str, again: &str) -> String {
     )
 }
 
-/// What Approve does for each kind of request, told to the agent while it is held.
 pub(crate) fn on_approve(request: &Request) -> &'static str {
     match request {
         Request::Tool { .. } | Request::EnvironmentHttp(_) => {

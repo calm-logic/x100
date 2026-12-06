@@ -1,36 +1,17 @@
-//! Fast decision-model triage prompts for the daemon's outer loop (Jev, Gemini Decision 1, or
-//! OpenAI Decisions):
-//!
-//! - Per-turn effort and intent routing (`turn_asking` / `turn_decision`) so simple follow-up
-//!   turns run on fast, cheap models rather than waking a slow high-effort frontier turn.
-//! - Comment wake suppression (`comment_asking` / `comment_decision`) so pure FYI/acknowledgment
-//!   comments between workers are recorded in the thread without spinning up wasted harness turns.
-//! - Merge-check failure triage (`failure_asking` / `failure_decision`) so transient infra flakes
-//!   are retried automatically once without bouncing the merge back to a coding agent.
-//! - Batch classification (`batch_asking`) backing the `classify_batch` tool for workers.
-//!
-//! Pure: this module never makes network calls. The orchestrator calls the connected decision
-//! model through `oneoff::call` / `oneoff::call_dynamic`.
-
 use x100_core::effort::Effort;
 
 use crate::decision::{Asking, Choice, DynamicAsking, DynamicChoice, Picked};
 
-/// Longest stretch of untrusted text quoted in a triage prompt.
 const MAX_QUOTED: usize = 3000;
 
-/// Minimum confidence required to suppress a worker comment wake. Below this, we wake normally.
 pub(crate) const WAKE_SUPPRESS_CONFIDENCE: f64 = 0.75;
 
-/// Minimum confidence required to auto-retry a failing merge check as a transient flake.
 pub(crate) const FLAKE_RETRY_CONFIDENCE: f64 = 0.75;
 
-/// Bounds for `classify_batch`.
 pub const MAX_BATCH_ITEMS: usize = 64;
 pub const MIN_BATCH_OPTIONS: usize = 2;
 pub const MAX_BATCH_OPTIONS: usize = 32;
 
-/// What kind of turn arrived for an agent, used alongside effort routing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TurnIntent {
     Question,
@@ -40,7 +21,6 @@ pub enum TurnIntent {
     StopOrRedirect,
 }
 
-/// Decoded per-turn routing recommendation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TurnRoute {
     pub effort: Effort,
@@ -48,7 +28,6 @@ pub struct TurnRoute {
     pub confidence: f64,
 }
 
-/// Decoded comment wake triage result.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CommentWake {
     pub action_required: bool,
@@ -56,13 +35,11 @@ pub struct CommentWake {
 }
 
 impl CommentWake {
-    /// True only when the model is confident this comment is purely FYI/acknowledgment.
     pub fn suppress_wake(&self) -> bool {
         !self.action_required && self.confidence >= WAKE_SUPPRESS_CONFIDENCE
     }
 }
 
-/// Classification of a failing merge check command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureCause {
     TransientFlake,
@@ -70,7 +47,6 @@ pub enum FailureCause {
     EnvBlocker,
 }
 
-/// Decoded merge-check failure triage result.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FailureTriage {
     pub cause: FailureCause,
@@ -78,7 +54,6 @@ pub struct FailureTriage {
 }
 
 impl FailureTriage {
-    /// True only when the model is confident the failure is a transient flake worth retrying once.
     pub fn should_retry(&self) -> bool {
         self.cause == FailureCause::TransientFlake && self.confidence >= FLAKE_RETRY_CONFIDENCE
     }
@@ -203,7 +178,6 @@ fn quote(text: &str) -> String {
     out
 }
 
-/// Builds the per-turn effort & intent triage question.
 pub fn turn_asking(role: &str, summary: &str) -> Asking {
     Asking {
         input: format!(
@@ -214,7 +188,6 @@ pub fn turn_asking(role: &str, summary: &str) -> Asking {
     }
 }
 
-/// Reads the decision model's picks for [`turn_asking`].
 pub fn turn_decision(picks: &[Picked]) -> TurnRoute {
     let [effort_pick, intent_pick] = picks else {
         unreachable!("turn_asking asks two questions")
@@ -239,7 +212,6 @@ pub fn turn_decision(picks: &[Picked]) -> TurnRoute {
     }
 }
 
-/// Builds the worker comment wake-suppression question.
 pub fn comment_asking(target_desc: &str, author_role: &str, body: &str) -> Asking {
     Asking {
         input: format!(
@@ -250,7 +222,6 @@ pub fn comment_asking(target_desc: &str, author_role: &str, body: &str) -> Askin
     }
 }
 
-/// Reads the decision model's pick for [`comment_asking`].
 pub fn comment_decision(picks: &[Picked]) -> CommentWake {
     let [pick] = picks else {
         unreachable!("comment_asking asks one question")
@@ -261,7 +232,6 @@ pub fn comment_decision(picks: &[Picked]) -> CommentWake {
     }
 }
 
-/// Builds the merge-check failure triage question.
 pub fn failure_asking(command: &str, exit: Option<i32>, output: &str) -> Asking {
     let exit_str = exit
         .map(|c| c.to_string())
@@ -275,7 +245,6 @@ pub fn failure_asking(command: &str, exit: Option<i32>, output: &str) -> Asking 
     }
 }
 
-/// Reads the decision model's pick for [`failure_asking`].
 pub fn failure_decision(picks: &[Picked]) -> FailureTriage {
     let [pick] = picks else {
         unreachable!("failure_asking asks one question")
@@ -291,7 +260,6 @@ pub fn failure_decision(picks: &[Picked]) -> FailureTriage {
     }
 }
 
-/// Builds one dynamic classification request for an item in `classify_batch`.
 pub fn batch_asking(question: &str, options: &[(String, String)], item: &str) -> DynamicAsking {
     DynamicAsking {
         input: quote(item),

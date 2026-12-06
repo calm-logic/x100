@@ -1,9 +1,3 @@
-//! When models tie on tier and price, the router picks the newest, not the first by name.
-//!
-//! Claude Code's discovery gives every model it can still run the same inferred price within a
-//! tier, so before this the model name alone broke the tie and every worker ran on the oldest
-//! model, with a fifth of the context window. The chief's Top-tier case is in `tiers.rs`.
-
 mod common;
 
 use std::time::Duration;
@@ -40,8 +34,6 @@ fn offer(model: &str, tier: Tier, dollars: (u64, u64)) -> ModelOffer {
     }
 }
 
-/// The model a lead with a task at the default Mid target starts on when Claude Code offers
-/// `models`. A worker under a Mid manager goes through the same ordering of options.
 fn worker_gets(models: Vec<ModelOffer>) -> String {
     let daemon = fold_daemon(vec![
         DaemonEvent::MachineAdded(Machine {
@@ -93,8 +85,6 @@ fn worker_gets(models: Vec<ModelOffer>) -> String {
 
 #[test]
 fn at_the_same_price_the_newest_mid_model_wins() {
-    // Listed oldest first and newest first, so neither the offer order nor the name order can be
-    // what picks it.
     let mid = ["claude-sonnet-4-6", "claude-sonnet-5", "claude-sonnet-5-5"];
     let forward: Vec<_> = mid.iter().map(|m| offer(m, Tier::Mid, (2, 10))).collect();
     let backward: Vec<_> = forward.iter().rev().cloned().collect();

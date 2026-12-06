@@ -1,17 +1,3 @@
-//! Runtime model discovery from the installed agent CLIs (`claude`, `codex`, `agy`), with an
-//! on-disk cache keyed by binary path, modification time, size, and TTL.
-//!
-//! Each probe asks the agent binary itself for its current models and supported effort levels
-//! without spending tokens:
-//! - Claude Code: `claude --print --input-format stream-json --output-format stream-json --verbose`
-//!   with an `initialize` control request, reading `response.response.models`.
-//! - Codex: `codex app-server`, sending `initialize` followed by `model/list`.
-//! - Antigravity: `agy models`, grouping effort-suffixed entries into base models that match
-//!   `agy acp` `session/set_config_option`.
-//!
-//! Probes time out quickly and never block daemon startup: any failure falls back to the static
-//! catalogs in [`crate::claude`], [`crate::codex`], and [`crate::antigravity`].
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -26,17 +12,12 @@ use x100_core::money::{LongContext, Money, Price, Rates};
 
 use crate::{antigravity, claude, codex};
 
-/// How long a cached probe result stays fresh before the daemon re-queries the agent binary.
 pub const CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 
-/// Maximum wall time given to one CLI probe before giving up and falling back.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 
-/// Schema version of `model-cache.json`. Bump when the enrichment/mapping rules change so stale
-/// cache files refresh automatically.
 const CACHE_VERSION: u32 = 1;
 
-/// Raw model entry parsed from an agent CLI before pricing/tier enrichment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscoveredModel {
     pub id: String,
@@ -58,9 +39,6 @@ struct CacheEntry {
     models: Vec<ModelOffer>,
 }
 
-/// Returns the current models for `provider` from the on-disk cache at `cache_path` when fresh, or
-/// probes `program` and updates the cache. When `force_refresh` is true (on rescan), skips the TTL
-/// check and re-queries the binary. Falls back to the static catalog on any error.
 pub fn discover_models(
     cache_path: &Path,
     provider: HarnessProvider,
@@ -89,8 +67,6 @@ pub fn discover_models(
     let models = match probed {
         Some(list) if !list.is_empty() => enrich(provider, list),
         _ => {
-            // If a probe failed transiently (for example offline), prefer an existing cached list
-            // for the same binary over the older static fallback.
             if let Some(cached) = load_cache(cache_path)
                 && cached.version == CACHE_VERSION
                 && let Some(entry) = cached.entries.get(key)
@@ -131,12 +107,9 @@ struct BinaryStamp {
     size: u64,
 }
 
-/// An installed program to ask for its models.
 pub struct Probe {
     pub provider: HarnessProvider,
     pub program: PathBuf,
-    /// The home it is asked in, when not the daemon's. A program with no login in the daemon's
-    /// home would make its directory there on the first run, which would then pass for a login.
     pub home: Option<PathBuf>,
 }
 
@@ -154,8 +127,6 @@ struct ProbeResult {
     list: Option<Vec<DiscoveredModel>>,
 }
 
-/// Discovers models for multiple installed providers in parallel, reading and writing `cache_path`
-/// once so concurrent probes never race on the cache file.
 pub fn discover_all(
     cache_path: &Path,
     programs: &[Probe],
@@ -263,8 +234,6 @@ pub fn discover_all(
     result
 }
 
-/// Filters Antigravity's discovered models down to the direct Gemini API models available on a
-/// `GEMINI_API_KEY` (excluding login-only hosted Claude, GPT-OSS, and Orchestrator models).
 pub fn filter_antigravity_api_models(models: &[ModelOffer]) -> Vec<ModelOffer> {
     let filtered: Vec<ModelOffer> = models
         .iter()
@@ -333,7 +302,6 @@ fn save_cache(path: &Path, cache: &DiskCache) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-/// Probes `claude` via its stream-json `initialize` control request (zero tokens spent).
 fn probe(
     provider: HarnessProvider,
     program: &Path,
@@ -387,7 +355,6 @@ fn probe_claude(mut command: Command) -> Option<Vec<DiscoveredModel>> {
     (!parsed.is_empty()).then_some(parsed)
 }
 
-/// Probes `codex app-server` via JSON-RPC `initialize` + `model/list`.
 fn probe_codex(mut command: Command) -> Option<Vec<DiscoveredModel>> {
     let mut child = command
         .arg("app-server")
@@ -416,7 +383,6 @@ fn probe_codex(mut command: Command) -> Option<Vec<DiscoveredModel>> {
     (!parsed.is_empty()).then_some(parsed)
 }
 
-/// Probes `agy models` for the live Antigravity model list.
 fn probe_antigravity(mut command: Command) -> Option<Vec<DiscoveredModel>> {
     let mut child = command
         .arg("models")
@@ -469,7 +435,6 @@ fn map_effort(raw: &str) -> Option<Effort> {
     }
 }
 
-/// Parses Claude Code's `control_response` to `initialize`.
 pub fn parse_claude_init(json_line: &str) -> Vec<DiscoveredModel> {
     let Ok(val) = serde_json::from_str::<serde_json::Value>(json_line) else {
         return Vec::new();
@@ -499,9 +464,6 @@ pub fn parse_claude_init(json_line: &str) -> Vec<DiscoveredModel> {
             .collect();
         efforts.sort();
         efforts.dedup();
-        // Left empty when Claude Code names no levels: `enrich` then takes the levels the static
-        // list knows for the model (Claude Code names none for Haiku 5.5, which takes all five),
-        // and only a model x100 does not know falls back to Low.
         out.push(DiscoveredModel {
             id: id.to_owned(),
             efforts,
@@ -510,7 +472,6 @@ pub fn parse_claude_init(json_line: &str) -> Vec<DiscoveredModel> {
     out
 }
 
-/// Parses Codex `app-server`'s `model/list` JSON-RPC response.
 pub fn parse_codex_models(json_line: &str) -> Vec<DiscoveredModel> {
     let Ok(val) = serde_json::from_str::<serde_json::Value>(json_line) else {
         return Vec::new();
@@ -550,11 +511,8 @@ pub fn parse_codex_models(json_line: &str) -> Vec<DiscoveredModel> {
     out
 }
 
-/// Parses `agy models` stdout (`<id>\t<Display Name>`) into base models and their supported
-/// effort levels.
 pub fn parse_agy_models(stdout: &str) -> Vec<DiscoveredModel> {
     let mut order: Vec<String> = Vec::new();
-    // base -> (raw ids seen, efforts seen)
     let mut groups: BTreeMap<String, (Vec<String>, Vec<Effort>)> = BTreeMap::new();
     for line in stdout.lines() {
         let Some((raw_id, _name)) = line.split_once('\t') else {
@@ -581,8 +539,6 @@ pub fn parse_agy_models(stdout: &str) -> Vec<DiscoveredModel> {
         let Some((raw_ids, mut efforts)) = groups.remove(&base) else {
             continue;
         };
-        // A single effort-suffixed entry (like `gpt-oss-120b-medium`) keeps its wire id as-is
-        // because `agy acp` expects that exact string; multi-effort models use the base id.
         let id = if raw_ids.len() == 1 && !efforts.is_empty() {
             raw_ids.into_iter().next().unwrap_or(base)
         } else {
@@ -777,9 +733,6 @@ mod tests {
         );
     }
 
-    /// Claude Code refused prompts of 231k and 249k tokens to claude-sonnet-4-6 as too long, and
-    /// took 361k to claude-opus-5-5, so a 4 model is offered 200k and a 5 model a million, both in
-    /// the static list and for a model only discovery names.
     #[test]
     fn claude_4_models_have_a_200k_window_and_claude_5_models_a_million() {
         for offer in claude::models() {
@@ -816,8 +769,6 @@ mod tests {
         );
     }
 
-    /// Claude Code names no effort levels for Haiku 5.5, which takes all five: a known model takes
-    /// the levels the static list gives it, and only a model x100 does not know falls back to Low.
     #[test]
     fn a_known_model_discovery_names_no_levels_for_keeps_its_levels_and_an_unknown_one_gets_low() {
         let offers = enrich(
@@ -901,7 +852,6 @@ gpt-oss-120b-medium\tGPT-OSS 120B (Medium)
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("codex");
-        // As Codex does: its home is made on any run, a model list asked for or not.
         std::fs::write(
             &program,
             "#!/bin/sh\nmkdir -p \"$HOME/.codex\"\nread a; read b\n\
@@ -966,7 +916,6 @@ gpt-oss-120b-medium\tGPT-OSS 120B (Medium)
         )
         .unwrap();
 
-        // Cache hit returns the cached models without running the non-executable binary.
         let hit = discover_models(&cache_path, HarnessProvider::Codex, &fake_bin, false);
         assert_eq!(hit, cached_models);
     }

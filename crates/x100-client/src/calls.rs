@@ -1,6 +1,3 @@
-//! The typed calls the interfaces' tabs make beyond the connection itself. Each is one request with
-//! the protocol's own params; none holds state or logic.
-
 use x100_core::action::Decision;
 use x100_core::appearance::Appearance;
 use x100_core::comment::Target;
@@ -26,8 +23,6 @@ use x100_proto::{
 use crate::{Client, ClientError};
 
 impl Client {
-    /// Connects a provider account (Claude Code, Codex or Antigravity) with a local login
-    /// directory or API key.
     pub async fn connect_harness(
         &self,
         provider: x100_core::harness::HarnessProvider,
@@ -44,7 +39,6 @@ impl Client {
         Ok(connected.harness)
     }
 
-    /// Disconnects a builder-connected harness account and removes its vault key if it used one.
     pub async fn disconnect_harness(
         &self,
         harness: x100_core::id::HarnessId,
@@ -54,7 +48,6 @@ impl Client {
         Ok(())
     }
 
-    /// Renames a project its CEO has set up.
     pub async fn rename_project(
         &self,
         project: ProjectId,
@@ -68,7 +61,6 @@ impl Client {
         .map(drop)
     }
 
-    /// Archives or unarchives a project in the sidebar.
     pub async fn archive_project(
         &self,
         project: ProjectId,
@@ -79,8 +71,6 @@ impl Client {
             .map(drop)
     }
 
-    /// Permanently deletes a project and its local x100 data. Remote infrastructure and the remote
-    /// GitHub repository are preserved unless explicitly requested.
     pub async fn delete_project(
         &self,
         project: ProjectId,
@@ -96,7 +86,6 @@ impl Client {
         .map(drop)
     }
 
-    /// Sets the project's objective, changes it, or clears it with `None`.
     pub async fn set_objective(
         &self,
         project: ProjectId,
@@ -107,8 +96,6 @@ impl Client {
             .map(drop)
     }
 
-    /// Tells a live terminal driver how many cells the viewer's pane holds, so its program redraws
-    /// at that size.
     pub async fn resize_terminal(
         &self,
         project: ProjectId,
@@ -126,7 +113,6 @@ impl Client {
         .map(drop)
     }
 
-    /// A page of a project's log, in the order `page` asks for.
     pub async fn read_events(
         &self,
         project: ProjectId,
@@ -146,7 +132,6 @@ impl Client {
         }
     }
 
-    /// Up to `limit` events below `before`, newest first: the Log tab's pages.
     pub async fn read_events_before(
         &self,
         project: ProjectId,
@@ -157,8 +142,6 @@ impl Client {
             .await
     }
 
-    /// The newest events of a project's log, up to `cap`, newest first, and whether older ones
-    /// were left unread. Read in pages, so a long log costs `cap` events and no more.
     pub async fn read_recent_events(
         &self,
         project: ProjectId,
@@ -179,7 +162,6 @@ impl Client {
                 return Ok((events, false));
             }
             if events.len() >= cap {
-                // A full last page may still be the log's first.
                 let older = match before {
                     Some(b) => !self
                         .read_events_before(project, Some(b), 1)
@@ -192,7 +174,6 @@ impl Client {
         }
     }
 
-    /// Up to `limit` events above `after`, oldest first: what a log follows with.
     pub async fn read_events_after(
         &self,
         project: ProjectId,
@@ -203,13 +184,10 @@ impl Client {
             .await
     }
 
-    /// The machine's free memory and disk now, and its live drivers.
     pub async fn machine_room(&self) -> Result<x100_proto::MachineRoom, ClientError> {
         self.request(x100_proto::GetRoom {}).await
     }
 
-    /// Comments on a spec item, a task or a file (evidence files share their task's thread), or
-    /// answers a comment in its thread. Its owner is woken.
     pub async fn comment(
         &self,
         project: ProjectId,
@@ -222,7 +200,6 @@ impl Client {
             .map(|(id, _)| id)
     }
 
-    /// Comments on a task with one or more evidence items created and linked atomically.
     pub async fn comment_with_evidence(
         &self,
         project: ProjectId,
@@ -244,8 +221,6 @@ impl Client {
         Ok((posted.comment, posted.evidence))
     }
 
-    /// Comments on a line of a task's merge, as its diff showed it. The agent that wrote the line
-    /// is woken.
     pub async fn comment_on_line(
         &self,
         project: ProjectId,
@@ -266,7 +241,6 @@ impl Client {
         Ok(posted.comment)
     }
 
-    /// One page of a task's merge made ready, from 0.
     pub async fn merge_diff(
         &self,
         project: ProjectId,
@@ -281,7 +255,6 @@ impl Client {
         .await
     }
 
-    /// Sends a task's merge back with a note; the comments on its lines go with it.
     pub async fn send_back(
         &self,
         project: ProjectId,
@@ -297,7 +270,6 @@ impl Client {
         Ok(())
     }
 
-    /// Approves or cancels a report that waits on the builder's review.
     pub async fn review_report(
         &self,
         project: ProjectId,
@@ -313,7 +285,6 @@ impl Client {
         Ok(())
     }
 
-    /// Sets or changes a task's size, with the reason its timeline shows.
     pub async fn set_task_size(
         &self,
         project: ProjectId,
@@ -331,8 +302,6 @@ impl Client {
         Ok(())
     }
 
-    /// Tasks over time for the chart: `range` back from now, buckets following the range, the
-    /// tasks `filter` passes.
     pub async fn task_series(
         &self,
         project: ProjectId,
@@ -348,8 +317,6 @@ impl Client {
         .await
     }
 
-    /// When each task was opened, started, reported and finished, for the timeline, and the
-    /// daemon's time.
     pub async fn task_times(
         &self,
         project: ProjectId,
@@ -357,7 +324,6 @@ impl Client {
         self.request(x100_proto::ReadTaskTimes { project }).await
     }
 
-    /// Runs a check that could not run once more.
     pub async fn check_again(&self, project: ProjectId, task: TaskId) -> Result<(), ClientError> {
         self.request(x100_proto::CheckAgain { project, task })
             .await?;
@@ -369,7 +335,6 @@ impl Client {
         Ok(())
     }
 
-    /// Changes Ask me about, the total budget, or a harness and model allowed.
     pub async fn change_setting(
         &self,
         project: ProjectId,
@@ -380,7 +345,6 @@ impl Client {
         Ok(())
     }
 
-    /// Takes back a path given to the project's agents.
     pub async fn revoke_access(
         &self,
         project: ProjectId,
@@ -421,7 +385,6 @@ impl Client {
         Ok(())
     }
 
-    /// Changes how an agent looks.
     pub async fn set_appearance(
         &self,
         project: ProjectId,
@@ -437,7 +400,6 @@ impl Client {
         Ok(())
     }
 
-    /// Reverts the change to the team made at event `change`.
     pub async fn revert_team_change(
         &self,
         project: ProjectId,
@@ -447,7 +409,6 @@ impl Client {
         Ok(())
     }
 
-    /// Approves or denies a held action.
     pub async fn decide_action(
         &self,
         project: ProjectId,
@@ -463,7 +424,6 @@ impl Client {
         Ok(())
     }
 
-    /// Adds a credential. The value goes to the daemon's vault and is not held here.
     pub async fn add_credential(
         &self,
         name: impl Into<String>,
@@ -509,8 +469,6 @@ impl Client {
         Ok(())
     }
 
-    /// Connects a decision model to classify. The key goes to the daemon's vault and is not held
-    /// here.
     pub async fn connect_decision_model(
         &self,
         provider: DecisionProvider,
@@ -592,7 +550,6 @@ impl Client {
         .await
     }
 
-    /// Reflect now: the CEO is given a reflection task, which is returned.
     pub async fn reflect(&self, project: ProjectId) -> Result<TaskId, ClientError> {
         Ok(self.request(Reflect { project }).await?.task)
     }

@@ -1,11 +1,3 @@
-//! OpenAI's Decisions API, `POST /v1/decisions`, whose only model is `gpt-6-luna`.
-//!
-//! Questions are an array, each with an optional `name`; answers come back in the same order
-//! with the same names. A choice's options are an array of `{value, description}`. Any one
-//! question may be answered `{"type": "refusal"}` while the others are answered. Input tokens are
-//! `usage.input_tokens`. Error bodies are not documented; OpenAI's usual `{"error": {"message"}}`
-//! is read when it is there.
-
 use serde::Deserialize;
 use serde_json::{Value, json};
 use x100_core::decision::DecisionProvider;
@@ -206,7 +198,6 @@ fn read_dynamic_answers(
     })
 }
 
-/// Finds each question's answer by its name. A refusal of any is no answer.
 fn read_answers(asking: &Asking, answers: Vec<Value>) -> Result<Vec<Picked>, Unanswered> {
     let mut found: Vec<Option<ChoiceAnswer>> = asking.questions.iter().map(|_| None).collect();
     for answer in answers {

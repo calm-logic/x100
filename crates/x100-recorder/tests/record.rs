@@ -1,12 +1,3 @@
-//! A real recording with the machine's own Chrome or Chromium, of a page served by the test, with
-//! no model and no network. The page tells its own server what it did, so the test knows the
-//! steps were played and not only that a GIF came out, and it tries to reach a second server on
-//! another loopback port, which the browser must never reach.
-//!
-//! A machine with no browser fails these tests, unless the run names `browser` in `X100_SKIP`
-//! (see `x100-sandbox/tests/common/available.rs`). With `X100_KEEP_RECORDING` set to a path, the
-//! first test writes its GIF there, for a person to look at.
-
 #[path = "../../x100-sandbox/tests/common/available.rs"]
 mod available;
 
@@ -52,7 +43,6 @@ fn browser() -> Option<Chromium> {
     }
 }
 
-/// A server answering every request with `body`, keeping each request's first line.
 async fn server(body: String) -> (u16, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -91,7 +81,6 @@ fn steps() -> Vec<Step> {
     ]
 }
 
-/// The GIF's size, its frame count, and how long one loop of it plays, in milliseconds.
 fn read_gif(bytes: &[u8]) -> (u16, u16, usize, u32) {
     let mut options = gif::DecodeOptions::new();
     options.set_color_output(gif::ColorOutput::RGBA);

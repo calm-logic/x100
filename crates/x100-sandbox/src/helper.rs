@@ -1,12 +1,3 @@
-//! The `x100-sandbox` helper program, which the sandbox runs on both sides of its boundary:
-//!
-//! - `tunnel`, inside: the sandbox's anchor and the inside end of [`crate::tunnel`]. As the first
-//!   process of the sandbox it also reaps what others leave behind.
-//! - `exec`, on the host, container backend only: starts one command in the container with the
-//!   environment the caller gave it, and ends it when told to stop.
-//! - `run` and `kill`, inside a container: run one command and end it with everything it
-//!   started, which a runtime does not do when its `exec` client is killed.
-
 use std::collections::{HashMap, HashSet};
 use std::io::{IsTerminal, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -20,7 +11,6 @@ use nix::sys::wait::{WaitPidFlag, WaitStatus, waitpid};
 use nix::unistd::Pid;
 use tokio::signal::unix::{SignalKind, signal};
 
-/// Where a container's `run` records the commands it runs, by tag.
 const RUNS: &str = "/tmp/.x100-run";
 
 pub fn main() -> ExitCode {
@@ -61,7 +51,6 @@ async fn tunnel() -> ExitCode {
     }
 }
 
-/// Reaps every child that has exited, returning their statuses.
 fn reap_all() -> Vec<WaitStatus> {
     let mut reaped = Vec::new();
     while let Ok(status) = waitpid(None, Some(WaitPidFlag::WNOHANG)) {
@@ -73,7 +62,6 @@ fn reap_all() -> Vec<WaitStatus> {
     reaped
 }
 
-/// The command's options, then `--`, then the command.
 struct Parsed {
     options: Vec<(String, String)>,
     command: Vec<String>,
@@ -129,8 +117,6 @@ async fn exec(args: &[String]) -> ExitCode {
         .map(|d| d.as_nanos())
         .unwrap_or_default();
     let tag = format!("{}-{nanos}", std::process::id());
-    // The command's environment goes in a file only the builder can read, not on a command line
-    // anyone can see.
     let env_file = PathBuf::from(env_dir).join(format!("{tag}.env"));
     let written = std::fs::OpenOptions::new()
         .write(true)
@@ -178,9 +164,6 @@ async fn exec(args: &[String]) -> ExitCode {
     ) else {
         return fail("exec: cannot handle signals");
     };
-    // The stop signal goes to this process's whole group, the runtime's client included, so the
-    // client may die of it before this process sees it: a signal is looked at first, and a client
-    // a signal ended is taken for a stop too. Either way the command inside still runs.
     let ended = tokio::select! {
         biased;
         _ = term.recv() => None,
@@ -213,23 +196,14 @@ async fn exec(args: &[String]) -> ExitCode {
     ExitCode::from(status.and_then(|c| u8::try_from(c).ok()).unwrap_or(1))
 }
 
-/// How long a command has after SIGTERM before it and all it started are killed.
 const GRACE: Duration = Duration::from_secs(3);
 
-/// How long `kill` waits for `run` to have ended the command and all it started: the grace and
-/// the killing after it.
 const ENDED: Duration = GRACE.saturating_add(Duration::from_secs(2));
 
-/// How long `exec` gives the runtime to start `kill` inside and `kill` to see the command end.
-/// A runtime under load can take seconds to start an `exec`.
 const KILL_CARRIED: Duration = ENDED.saturating_add(Duration::from_secs(15));
 
-/// How long `exec` then waits for the runtime's client to end.
 const CLIENT_ENDS: Duration = Duration::from_secs(5);
 
-/// The longest `exec` takes to stop its command once told to, which the host waits before it
-/// kills `exec` itself: killed sooner, it may not have reached inside yet, and the command would
-/// go on running in the container.
 pub(crate) const STOP_TAKES: Duration = KILL_CARRIED.saturating_add(CLIENT_ENDS);
 
 async fn run(args: &[String]) -> ExitCode {
@@ -239,10 +213,6 @@ async fn run(args: &[String]) -> ExitCode {
     let Some(tag) = p.one("tag") else {
         return fail("run: no tag");
     };
-    // Whatever the command starts and abandons, a process that left its session included,
-    // becomes this process's child, so it can be found and ended.
-    // Linux only, which is where the helper ever runs: inside a sandbox, or inside a container's
-    // Linux. The crate still has to build on macOS, where the daemon starts containers.
     #[cfg(target_os = "linux")]
     if let Err(e) = nix::sys::prctl::set_child_subreaper(true) {
         return fail(&format!("run: cannot become a subreaper: {e}"));
@@ -301,8 +271,6 @@ fn stop(pid: Pid) -> tokio::time::Instant {
     tokio::time::Instant::now() + GRACE
 }
 
-/// Kills everything below this process until nothing is left, so a command that forks while it
-/// is being killed is still caught.
 fn kill_descendants() {
     let me = std::process::id();
     for _ in 0..50 {
@@ -330,7 +298,6 @@ fn descendants(root: u32) -> Vec<u32> {
             let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
                 continue;
             };
-            // The name in brackets may hold spaces and brackets of its own.
             let ppid = stat
                 .rsplit_once(')')
                 .and_then(|(_, rest)| rest.split_whitespace().nth(1))
@@ -367,8 +334,6 @@ fn end(args: &[String]) -> ExitCode {
         return fail("kill: no such command");
     };
     let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
-    // `run` removes its record once the command and everything it started have ended. Until
-    // then the stop is not done, and a server stopped this way could still be answering.
     let until = std::time::Instant::now() + ENDED;
     while record.exists() {
         if std::time::Instant::now() >= until {

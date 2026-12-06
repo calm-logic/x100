@@ -1,5 +1,3 @@
-//! Table tests: every tool, merge, egress and command row, at every level.
-
 mod common;
 
 use common::*;
@@ -34,7 +32,6 @@ fn lead(budget: Money) -> LeadSpec {
     }
 }
 
-/// One call of every variant, each with the row it should fall under.
 fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)> {
     let t = f.landing;
     let child = Delegatee::Child(f.backend);
@@ -493,9 +490,6 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
     ]
 }
 
-/// Maps every variant, and every kind of proposal, to a number with no wildcard, so a new
-/// `ToolCall` or `Proposal` variant stops this test from compiling until it is added here and
-/// given a case in `every_tool`.
 fn variant_index(call: &ToolCall) -> usize {
     match call {
         ToolCall::Delegate { .. } => 0,
@@ -672,7 +666,6 @@ fn schedules_budgets_and_efforts_read_the_state() {
         "Medium is held at Medium and up"
     );
 
-    // Budgets: raising a lead's is spend, lowering it is not, and passing the project's is High.
     let budget = |b| {
         tool(
             f.ceo,
@@ -702,7 +695,6 @@ fn schedules_budgets_and_efforts_read_the_state() {
         Some("tool.set_budget.not_raised")
     );
 
-    // Effort: a range above the agent's is spend; the same range is not.
     let narrow = EffortRange::new(Effort::Low, Effort::Medium).expect("a range");
     let effort = |r| {
         tool(
@@ -808,9 +800,6 @@ fn a_started_process_is_read_as_a_command() {
     }
 }
 
-/// Opening a served port on the builder's machine is low risk by rule, since it is on the
-/// loopback and nothing beyond the machine reaches it, and it waits like any other action at
-/// "Every decision".
 #[test]
 fn a_port_opened_on_the_builders_machine_is_low_risk_and_waits_only_for_every_decision() {
     for level in LEVELS {
@@ -832,9 +821,6 @@ fn a_port_opened_on_the_builders_machine_is_low_risk_and_waits_only_for_every_de
 
 #[test]
 fn a_landing_and_the_builders_close_are_rated_apart_and_held_alike() {
-    // The brief is the builder's task for the CEO, closed by its report. The landing page was
-    // delegated between agents, and lands on main when accepted. Every landing is on main, so
-    // the level holds both alike, whatever each is rated.
     for level in LEVELS {
         let (state, f) = fern(level);
         let main = ruling(&state, &merge(f.ceo, f.brief));
@@ -856,14 +842,9 @@ fn a_landing_and_the_builders_close_are_rated_apart_and_held_alike() {
     assert_eq!(rule_of(&unknown).as_deref(), Some("merge.main"));
 }
 
-/// R7: which merges wait for the builder, for each value of the project's setting and each kind
-/// of merge, with the answers written out. Unset, the setting follows "Ask me about" as merges did
-/// before R7; set, it alone decides, whatever the level.
 #[test]
 fn the_review_setting_says_which_merges_wait() {
     use x100_core::party::Party;
-    // (setting, level, every landing held). Every accepted task lands on main, so whoever
-    // accepted it, a lead or the chief, the setting holds it or not alike.
     let table: [(Option<bool>, AskMeAbout, bool); 9] = [
         (None, AskMeAbout::Nothing, false),
         (None, AskMeAbout::HighRiskOnly, false),
@@ -925,7 +906,6 @@ fn egress_is_ruled_by_host_and_method() {
         ("api.stripe.com", "POST", "egress.payment.write", true),
         ("api.stripe.com", "GET", "egress.payment.read", false),
         ("oauth2.googleapis.com", "POST", "egress.auth.write", true),
-        // A host that only ends the same way is not that host.
         ("notgithub.com", "GET", "", false),
     ];
     for (host, method, rule_id, held) in cases {
@@ -940,10 +920,6 @@ fn egress_is_ruled_by_host_and_method() {
     }
 }
 
-/// PRD-75: git over HTTPS is told from its path and, for the discovery, the service in its query.
-/// A fetch is a read on any host and a push is high risk on any host, held at "High risk only";
-/// a code host's other writes keep their own rows. Every ruling names the method and the path,
-/// and nothing of the query.
 #[test]
 fn a_git_fetch_is_a_read_and_a_push_to_any_remote_is_held() {
     let (state, f) = fern(AskMeAbout::HighRiskOnly);
@@ -1031,9 +1007,6 @@ fn a_git_fetch_is_a_read_and_a_push_to_any_remote_is_held() {
     }
 }
 
-/// A push however its path is spelled for a server that normalises it, or sent to any path with
-/// git's push content type, is held at High; a path that does not decode is held too; a code
-/// host's plain API POST is still Medium, and git's fetch content type alone does not lower it.
 #[test]
 fn a_push_however_spelled_is_held_at_high() {
     let (state, f) = fern(AskMeAbout::HighRiskOnly);
@@ -1073,7 +1046,6 @@ fn a_push_however_spelled_is_held_at_high() {
         if held {
             assert_eq!(r.classification().risk, Risk::High, "{target}");
         }
-        // The line shows the path as sent, and nothing of the headers.
         let why = &r.classification().why;
         assert!(
             why.contains(&format!("POST {target} to github.com")),
@@ -1083,8 +1055,6 @@ fn a_push_however_spelled_is_held_at_high() {
     }
 }
 
-/// What x100 settled itself, the driver's own provider and a host the proxy refuses, is recorded
-/// as allowed at every level, under a row of the table, and never asks the classifier.
 #[test]
 fn egress_x100_settled_is_recorded_under_its_own_rows() {
     for (how, id) in [
@@ -1106,7 +1076,6 @@ fn egress_x100_settled_is_recorded_under_its_own_rows() {
     }
 }
 
-/// A proposed team change is held with what it changes and the telemetry behind it.
 #[test]
 fn a_team_change_shows_its_changes_and_its_telemetry() {
     let (state, f) = fern(AskMeAbout::Nothing);
@@ -1149,7 +1118,6 @@ fn a_new_host_goes_to_the_classifier_and_a_host_the_builder_approved_does_not() 
     assert!(asks(&state, &new));
     assert!(asks(&state, &egress(f.backend, "api.acme.example", "GET")));
 
-    // A request the classifier let through does not make the host familiar...
     let first = egress(f.backend, "api.acme.example", "GET");
     decide(&mut state, &first, Decision::Denied);
     assert!(
@@ -1157,7 +1125,6 @@ fn a_new_host_goes_to_the_classifier_and_a_host_the_builder_approved_does_not() 
         "a denied request makes nothing familiar"
     );
 
-    // ...a request the builder approved does.
     let approved = egress(f.backend, "API.acme.example.", "POST");
     decide(&mut state, &approved, Decision::Approved);
     let r = ruling(&state, &new);
@@ -1185,7 +1152,6 @@ fn the_rule_table_has_unique_ids_and_every_ruling_names_one() {
     }
 }
 
-/// Prints the table for the report: `cargo test -p x100-gate print_the_table -- --nocapture`.
 #[test]
 fn print_the_table() {
     for row in rule::ALL {

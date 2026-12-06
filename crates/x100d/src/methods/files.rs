@@ -31,7 +31,6 @@ pub async fn upload(hub: &Hub, p: UploadFile) -> Result<FileUploaded, RpcError> 
         size,
         hash,
         added_by: Party::Builder,
-        // The message it goes with does not exist yet: the message lists it.
         attached_to: None,
         evidence: None,
     };
@@ -69,7 +68,6 @@ pub async fn remove(hub: &Hub, p: RemoveFile) -> Result<Done, RpcError> {
         store
             .log
             .append(Actor::Builder, ProjectEvent::FileRemoved { file: p.file })?;
-        // The same bytes may be another file's, since files are stored by content.
         let shared = store
             .log
             .with_state(|s| s.files().any(|f| f.file.hash == file.hash));

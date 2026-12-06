@@ -1,9 +1,3 @@
-//! A reviewer sees the work it is asked to accept, in-process on the fake harness and the fake
-//! clock. A worker writes a converter on its task branch and reports it with its coverage, one
-//! requirement not met; its lead's inbox item carries the merge request (the reported commit,
-//! the files with their lines, the coverage with what is not met first), and `read_merge_request`
-//! gives the lead the diff of that commit against main and a file as the commit has it.
-
 mod common;
 
 use common::*;
@@ -60,7 +54,6 @@ repeat = true
 steps = [{ text = "noted: {{input}}" }]
 "#;
 
-/// What each `read_merge_request` the lead made answered, in order, once it has answered.
 fn reads(w: &World, lead: x100_core::id::AgentId) -> Vec<String> {
     let items: Vec<_> = w
         .store

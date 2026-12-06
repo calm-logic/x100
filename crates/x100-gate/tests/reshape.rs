@@ -1,7 +1,3 @@
-//! R3 at the gate: with the project's setting on, the chief's team change from a reflection, citing
-//! a signal it was given, is applied at once at every level but Every decision. Anything outside
-//! the setting's bounds is held as before, with why.
-
 mod common;
 
 use common::*;
@@ -47,7 +43,6 @@ fn reshape(state: &mut ProjectState, on: bool) {
     );
 }
 
-/// Opens a reflection for the chief, as the daemon does, and returns a signal it was given.
 fn reflect(state: &mut ProjectState, f: &Fernleaf) -> Seq {
     reflect_on(state, f, TaskId::from_u128(0x5ef))
 }
@@ -93,7 +88,6 @@ fn reflect_on(state: &mut ProjectState, f: &Fernleaf, task: TaskId) -> Seq {
     state.signals().last().unwrap().seq
 }
 
-/// Ends the open reflection with its report, as the chief does.
 fn close(state: &mut ProjectState) {
     let task = state.open_reflection().unwrap().reflection.task;
     let report = x100_core::task::Report {
@@ -126,7 +120,6 @@ fn allowed(state: &ProjectState, f: &Fernleaf, call: ToolCall) {
     );
 }
 
-/// The project with the setting on and a reflection open, and a signal it was given.
 fn ready(level: AskMeAbout) -> (ProjectState, Fernleaf, Seq) {
     let (mut state, f) = fern(level);
     reshape(&mut state, true);
@@ -194,7 +187,6 @@ fn outside_its_bounds_a_change_is_held_and_says_why() {
     let held = why(&state, &f, propose(add(), vec![]));
     assert!(held.contains("cites none of the signals"), "{held}");
 
-    // A lead that ran out of budget is retired, and a new one would take its budget again.
     let marketing = f.marketing;
     let recycled = vec![
         TeamChange::Retire { agent: marketing },
@@ -203,7 +195,6 @@ fn outside_its_bounds_a_change_is_held_and_says_why() {
     let held = why(&state, &f, propose(recycled, vec![given]));
     assert!(held.contains("a retired lead spent"), "{held}");
 
-    // One change per reflection.
     let call = propose(add(), vec![given]);
     let carried = tool(f.ceo, call.clone());
     push(
@@ -251,8 +242,6 @@ fn outside_its_bounds_a_change_is_held_and_says_why() {
     assert!(held.contains("changed the team already"), "{held}");
 }
 
-/// A held change from a project that lets the chief reshape still says it is always held only
-/// when it is.
 #[test]
 fn a_held_change_says_whether_it_waits_at_every_level() {
     let (state, f, given) = ready(AskMeAbout::EveryDecision);
@@ -279,10 +268,6 @@ fn a_held_change_says_whether_it_waits_at_every_level() {
     );
 }
 
-/// Every number a change cites must be the event of a signal its reflection was given: zero, a
-/// number past the log, an event inside the reflection's window that made no signal, the
-/// reflection's own event, and a signal an earlier reflection was given each hold the change, and
-/// one bad number among good ones holds it whole, named.
 #[test]
 fn a_change_cites_only_signals_its_reflection_was_given() {
     let (mut state, f) = fern(AskMeAbout::Nothing);
@@ -313,7 +298,6 @@ fn a_change_cites_only_signals_its_reflection_was_given() {
     }
     allowed(&state, &f, propose(add(1), vec![old]));
 
-    // The next reflection is given only what is new since this one started.
     close(&mut state);
     decide(
         &mut state,
@@ -329,8 +313,6 @@ fn a_change_cites_only_signals_its_reflection_was_given() {
     allowed(&state, &f, propose(add(1), vec![new]));
 }
 
-/// A signal made while the reflection is open is not one it was given, so citing it holds the
-/// change, alone or beside one it was given.
 #[test]
 fn a_signal_made_during_the_reflection_is_not_one_it_was_given() {
     let (mut state, f, given) = ready(AskMeAbout::Nothing);
@@ -353,7 +335,6 @@ fn a_signal_made_during_the_reflection_is_not_one_it_was_given() {
     allowed(&state, &f, propose(add(1), vec![given]));
 }
 
-/// A reflection that has ended lets no later change through, though it cited the same signal.
 #[test]
 fn a_change_after_its_reflection_ended_is_held() {
     let (mut state, f, given) = ready(AskMeAbout::Nothing);
@@ -363,8 +344,6 @@ fn a_change_after_its_reflection_ended_is_held() {
     assert!(held.contains("only from a reflection"), "{held}");
 }
 
-/// The bounds on the chief's own change: how many changes, how many leads, the least budget of a
-/// lead it adds, and never no lead. Each holds the change for the builder, saying which.
 #[test]
 fn a_change_past_the_chiefs_bounds_is_held_for_the_builder() {
     use x100_gate::{CHIEF_CHANGES, CHIEF_LEADS, CHIEF_LEAST_BUDGET};
@@ -402,7 +381,6 @@ fn a_change_past_the_chiefs_bounds_is_held_for_the_builder() {
     let held = why(&state, &f, propose(everyone, vec![given]));
     assert!(held.contains("no lead"), "{held}");
 
-    // Leads the builder's team already has beyond the bound are kept; the chief adds none.
     for n in 0..(CHIEF_LEADS - leads(&state)) {
         push(
             &mut state,
@@ -434,8 +412,6 @@ fn a_change_past_the_chiefs_bounds_is_held_for_the_builder() {
     };
     allowed(&state, &f, propose(swap(), vec![given]));
 
-    // A team grown past the bound, as the builder's approval can grow it, may still swap a lead
-    // for another, and not grow.
     push(
         &mut state,
         Actor::Agent(f.ceo),
@@ -460,8 +436,6 @@ fn a_change_past_the_chiefs_bounds_is_held_for_the_builder() {
     );
 }
 
-/// A change the chief makes itself cites at most `CHIEF_SIGNALS` distinct signals, and one signal
-/// cited many times counts once.
 #[test]
 fn a_change_citing_more_signals_than_the_bound_is_held() {
     use x100_gate::CHIEF_SIGNALS;

@@ -1,6 +1,3 @@
-//! Replacing credential values with their references in what a driver emits, before anything is
-//! recorded or shown: every string in a value, whatever its shape.
-
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -9,8 +6,6 @@ use x100_core::terminal::{Chunk, ChunkKind};
 use x100_core::time::Timestamp;
 use x100_vault::{RedactStream, Redactor};
 
-/// One terminal's output, redacted as it arrives: a value split across two chunks is still found,
-/// so the bytes that might start one wait for the next chunk.
 pub(crate) struct Screen(RedactStream);
 
 impl Screen {
@@ -18,7 +13,6 @@ impl Screen {
         Self(redactor.stream())
     }
 
-    /// The chunk as it may be recorded, or `None` while all its bytes are held back.
     pub fn chunk(&mut self, mut chunk: Chunk) -> Option<Chunk> {
         if let ChunkKind::Output { bytes } = &mut chunk.what {
             bytes.0 = self.0.push(&bytes.0);
@@ -29,7 +23,6 @@ impl Screen {
         Some(chunk)
     }
 
-    /// What was held back, at the end of the output.
     pub fn finish(&mut self, at: Timestamp) -> Option<Chunk> {
         let rest = self.0.finish();
         (!rest.is_empty()).then_some(Chunk {
@@ -39,16 +32,12 @@ impl Screen {
     }
 }
 
-/// `value` with every string in it redacted, or `None` if the result no longer fits its type,
-/// which a caller treats as a refusal rather than keep the unredacted original.
 pub(crate) fn value<T: Serialize + DeserializeOwned>(redactor: &Redactor, value: &T) -> Option<T> {
     let mut json = serde_json::to_value(value).ok()?;
     strings(redactor, &mut json);
     serde_json::from_value(json).ok()
 }
 
-/// Redacts every string in place, keys included, since an object can be keyed by what a driver
-/// chose.
 fn strings(redactor: &Redactor, value: &mut Value) {
     match value {
         Value::String(s) => *s = redactor.redact_str(s),
@@ -96,8 +85,6 @@ mod tests {
         assert!(text.contains(&reference.to_string()), "{text}");
     }
 
-    /// Every kind of item a thread holds is cleared before it is stored: what the model shows of
-    /// its thinking, what a subagent was given and said, and how a subagent ended.
     #[test]
     fn what_a_thread_holds_is_cleared_of_credential_values_whatever_the_kind() {
         use x100_core::transcript::{Partial, SubEnd, SubEvent};

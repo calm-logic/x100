@@ -1,8 +1,3 @@
-//! R16 in the terminal interface, against a real daemon on the fake harness: Tab completes a
-//! path after `@` in the message box, so a file and a folder named that way are the chief's to
-//! read and write in its turn on the message; a message naming a credential location is refused
-//! and stays in the box; Settings lists the grants, and x takes one back.
-
 mod common;
 
 use std::path::PathBuf;
@@ -67,7 +62,6 @@ fn paths_completed_after_at_are_granted_listed_in_settings_and_taken_back_with_x
                 .wait_for(WAIT, |s| s.projects.get(&project).map(|_| ())),
         )
         .unwrap();
-    // Wide, so a refusal naming two long paths is shown whole.
     let mut screen = run.tui_sized(Remember::none(), 400, 40);
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Chat);
@@ -80,7 +74,6 @@ fn paths_completed_after_at_are_granted_listed_in_settings_and_taken_back_with_x
             .unwrap()
     };
 
-    // Tab completes as far as the candidates share and lists them, then the rest.
     let at = album.display().to_string();
     screen.type_text(&format!("@{at}/in"));
     screen.press(KeyCode::Tab);
@@ -135,7 +128,6 @@ fn paths_completed_after_at_are_granted_listed_in_settings_and_taken_back_with_x
         "in the album\ntui\n"
     );
 
-    // A credential location is refused, and the message stays in the box with why.
     let ssh = format!("@{}/.ssh look", home.display());
     screen.type_text(&ssh);
     screen.press(KeyCode::Enter);
@@ -145,7 +137,6 @@ fn paths_completed_after_at_are_granted_listed_in_settings_and_taken_back_with_x
     assert!(text.contains("Not sent"), "{text}");
     assert_eq!(typed(&mut screen), ssh);
 
-    // Settings lists both, and x takes the folder back after asking.
     screen.tui.app.set_tab(Tab::Settings);
     let inner = Target::Grant(album.join("inner"));
     assert!(screen.select(&inner), "the folder's row is selectable");
@@ -218,8 +209,6 @@ fn a_folder_with_a_space_completed_after_at_is_quoted_and_granted_as_chosen() {
     let at = out.display().to_string();
     let length = |s: &str| s.chars().count();
 
-    // The only folder it can be holds a space: it goes in quotes, which stay open after the
-    // cursor so that Tab goes on into it, and close behind a file.
     screen.type_text(&format!("@{at}/so"));
     screen.press(KeyCode::Tab);
     let open = format!("@\"{at}/solo dir/");
@@ -228,7 +217,6 @@ fn a_folder_with_a_space_completed_after_at_is_quoted_and_granted_as_chosen() {
     let first = format!("@\"{at}/solo dir/y.txt\"");
     assert_eq!(typed(&mut screen), (first.clone(), length(&first)));
 
-    // `my` and `my dir` share `my`; an open quote is how the builder goes on past the space.
     screen.type_text(&format!(" and @\"{at}/my d"));
     screen.press(KeyCode::Tab);
     screen.press(KeyCode::Tab);

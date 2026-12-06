@@ -1,13 +1,3 @@
-//! The app's opening: a liquid glass ball on a window of its own, with no frame and nothing drawn
-//! round it, that swells in and at once spreads out to the window's size. When it covers the
-//! window, the app's window opens under it and the ball's window fades away, so the frame and the
-//! interface appear in one step. Nothing in it waits for the daemon.
-//!
-//! The glass follows the website's `site/x100/glass.js`: a sphere lit by the same studio
-//! environment, its Fresnel reflection mixed with the light refracted through folds inside it.
-//! While spreading it is the website's ring piece, a rounded box extruded as a tube. Each frame is
-//! drawn on the CPU into a `RenderImage`, on every core, because GPUI takes no shaders of its own.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -21,51 +11,30 @@ use gpui::{
 use crate::glass::bezier;
 use crate::theme;
 
-/// How long the ball takes to swell in. It starts to spread the moment it has.
 pub const BALL: Duration = Duration::from_millis(180);
 
-/// How long the ball takes to spread to the window's size.
 pub const EXPAND: Duration = Duration::from_millis(460);
 
-/// How long the covering shape takes to fade, once the app's window under it has drawn.
 pub const FADE: Duration = Duration::from_millis(140);
 
-/// The longest the covering shape waits for the app's window to draw before it fades anyway.
 pub const COVER_WAIT: Duration = Duration::from_millis(700);
 
-/// The corner radius of the shape at full size, the radius of a window's corner on Windows 11.
 pub const CORNER: f32 = 8.0;
 
-/// The sphere's radius in the website's world units, which its folds and lights are scaled to.
 const CORE_R: f32 = 0.42;
 
-/// Where the opening is at a moment.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Stage {
-    /// The ball swelling in. `born` runs from 0 to 1.
-    Ball {
-        elapsed: f32,
-        born: f32,
-    },
-    /// The ball spreading out. `morph` runs from 0 to 1.
-    Spreading {
-        elapsed: f32,
-        morph: f32,
-    },
-    /// The window's whole shape, plain, while the app's window opens under it.
+    Ball { elapsed: f32, born: f32 },
+    Spreading { elapsed: f32, morph: f32 },
     Covering,
-    /// The covering shape fading away over the app's window. `opacity` runs from 1 to 0.
-    Fading {
-        opacity: f32,
-    },
+    Fading { opacity: f32 },
     Done,
 }
 
-/// When each stage of the opening starts. Pure, so tests can step it with a clock of their own.
 #[derive(Debug, Clone, Copy)]
 pub struct Timeline {
     started: Instant,
-    /// When the app's window under the cover had drawn.
     revealed: Option<Instant>,
 }
 
@@ -77,12 +46,10 @@ impl Timeline {
         }
     }
 
-    /// When the shape covers the window and the app's window should open under it.
     pub fn covered_at(&self) -> Instant {
         self.started + BALL + EXPAND
     }
 
-    /// The app's window has drawn its first frame at `now`.
     pub fn reveal(&mut self, now: Instant) {
         self.revealed.get_or_insert(now);
     }
@@ -119,33 +86,21 @@ impl Timeline {
     }
 }
 
-/// The parameters of one frame of liquid.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LiquidFrame {
-    /// Seconds since the ball appeared, which moves its folds.
     pub elapsed: f32,
-    /// How far the ball has swelled in, from 0 to 1.
     pub born: f32,
-    /// How far it has spread, from 0 to 1.
     pub morph: f32,
 }
 
-/// Tells the opening that the app's window under it has drawn, so it can fade.
 pub type Revealed = Box<dyn FnOnce(&mut App)>;
 
-/// Opens the app's window under the opening, given what to call once it has drawn.
 type OpenApp = Box<dyn FnOnce(Revealed, &mut App)>;
 
-/// The window of the opening: the ball, spreading to cover it, then fading off the app's window.
 pub struct Splash {
-    /// Started by the first frame drawn: making the window can take longer than the ball lasts.
     timeline: Option<Timeline>,
     liquid: Rc<RefCell<LiquidRenderer>>,
-    /// Opens the app's window, once the shape covers this one. It is given a callback to call
-    /// when the app's window has drawn.
     on_covered: Option<OpenApp>,
-    /// When it last drew, how many frames it has drawn and the longest wait between two, for the
-    /// startup log.
     frames: Option<(Instant, u32, Duration)>,
 }
 
@@ -182,7 +137,6 @@ impl Render for Splash {
                     cx.notify();
                 });
             });
-            // A window cannot be opened while this one draws.
             cx.defer(move |cx| open(revealed, cx));
         }
         let (last, count, longest) = self.frames.get_or_insert((now, 0, Duration::ZERO));
@@ -211,14 +165,12 @@ impl Render for Splash {
     }
 }
 
-/// Holds the frame last uploaded, so a replaced frame leaves GPUI's atlas.
 #[derive(Default)]
 pub struct LiquidRenderer {
     image: Option<Arc<RenderImage>>,
 }
 
 impl LiquidRenderer {
-    /// Releases the cached frame from the window's atlas.
     pub fn release(&mut self, window: &mut Window) {
         if let Some(old) = self.image.take()
             && let Err(e) = window.drop_image(old)
@@ -265,9 +217,6 @@ impl LiquidRenderer {
         );
         let scale = window.scale_factor();
         let orb_r = orb_radius(vw, vh);
-        // The texture covers the shape and its glow, at the display's own pixels while it is
-        // small, and at most `MOST` texels across once it is large, which the GPU's filtering
-        // smooths. One rule for every frame, so nothing changes sharpness from one to the next.
         const MOST: f32 = 448.0;
         let s = shape(frame, vw, vh, orb_r);
         let pad = orb_r * 0.3;
@@ -301,7 +250,6 @@ impl LiquidRenderer {
     }
 }
 
-/// The texture a frame is drawn into: its size in texels, and the window area it covers.
 #[derive(Debug, Clone, Copy)]
 pub struct Target {
     pub pw: u32,
@@ -350,19 +298,16 @@ fn reflect(i: V3, n: V3) -> V3 {
     add(i, mul(n, -2.0 * dot(n, i)))
 }
 
-/// GLSL's `refract`: `None` where the light is wholly reflected.
 fn refract(i: V3, n: V3, eta: f32) -> Option<V3> {
     let ni = dot(n, i);
     let k = 1.0 - eta * eta * (1.0 - ni * ni);
     (k >= 0.0).then(|| add(mul(i, eta), mul(n, -(eta * ni + k.sqrt()))))
 }
 
-/// A light band of the studio round the glass, as `glass.js` has it.
 fn band(d: V3, axis: V3, w: f32) -> f32 {
     smoothstep(w, w * 0.35, dot(d, norm(axis)).abs())
 }
 
-/// The studio's light in direction `d`: a key light, three bands and a fill from above.
 fn env(d: V3) -> f32 {
     let key = smoothstep(0.86, 0.95, dot(d, norm([0.42, 0.72, 0.55]))) * 3.6;
     let a = band(d, [0.8, -0.25, 0.55], 0.07) * smoothstep(-0.3, 0.5, d[1]) * 1.3;
@@ -372,7 +317,6 @@ fn env(d: V3) -> f32 {
     key + a + b + c + fill
 }
 
-/// The bright folds inside the glass at `x`, moving with time `t`.
 fn folds(x: V3, t: f32) -> f32 {
     let mut w = mul(x, 2.1);
     w = add(
@@ -392,10 +336,6 @@ fn folds(x: V3, t: f32) -> f32 {
     (1.0 - s).powi(7) + 0.22 * (1.0 - s).powf(1.6)
 }
 
-/// The glass's brightness, from 0 to 1, where the view ray meets it at `p` with outward normal
-/// `n`, on a surface curved with radius `r` round a centre at `p - n * r`: exactly the sphere,
-/// and the tube near enough. `glass.js`'s fragment shader, for a view straight down the z axis,
-/// with the refracted ray's path inside found from the curvature instead of by marching.
 fn shade(p: V3, n: V3, r: f32, t: f32) -> f32 {
     let rd = [0.0, 0.0, -1.0];
     let nv = n[2].max(0.0);
@@ -416,8 +356,6 @@ fn shade(p: V3, n: V3, r: f32, t: f32) -> f32 {
         mul(sin3(add(mul([w[2], w[0], w[1]], 2.9), [-t * 0.17; 3])), 0.4),
     );
     let n2 = norm(add(n2, mul(sin3(mul(w, 2.2)), 0.8)));
-    // Where the light leaving the glass turns to wholly reflected, the two are blended, or the
-    // turn shows as a jagged seam at this resolution.
     let leaving = match refract(ri, n2, 1.4) {
         Some(out) => {
             let k = 1.0 - 1.96 * (1.0 - dot(n2, ri).powi(2));
@@ -436,8 +374,6 @@ fn shade(p: V3, n: V3, r: f32, t: f32) -> f32 {
     1.0 - (-c * 1.55).exp()
 }
 
-/// The spreading shape in window pixels: a rounded box of half extents `ex`, `ey` and corner
-/// `rc`, hollowed to `hx`, `hy`, `hr`, extruded as a tube of radius `ro`.
 #[derive(Debug, Clone, Copy)]
 struct Shape {
     ro: f32,
@@ -451,13 +387,10 @@ struct Shape {
 }
 
 fn shape(frame: LiquidFrame, vw: f32, vh: f32, orb_r: f32) -> Shape {
-    // Eased in and out, so the spreading starts from the ball's own stillness and settles on
-    // the window's edge.
     let k = bezier(0.3, 0.0, 0.15, 1.0, frame.morph.clamp(0.0, 1.0));
     let born_scale = lerp(0.56, 1.0, bezier(0.34, 1.56, 0.64, 1.0, frame.born));
     let breathe = 1.0 + 0.022 * (frame.elapsed * 2.5).sin() * (1.0 - frame.morph);
     let r0 = orb_r * born_scale * breathe;
-    // At full size the tube's outer edge is the window's edge, with the window's corner.
     let ro1 = 5.5f32;
     let ro = lerp(r0, ro1, k).max(1.5);
     let ex = (vw * 0.5 - ro1).max(0.0) * k;
@@ -480,16 +413,12 @@ fn shape(frame: LiquidFrame, vw: f32, vh: f32, orb_r: f32) -> Shape {
     }
 }
 
-/// 2D signed distance to a rounded box centred on the origin.
 fn sd_rounded_box(qx: f32, qy: f32, ex: f32, ey: f32, r: f32) -> f32 {
     let bx = qx - ex + r;
     let by = qy - ey + r;
     bx.max(0.0).hypot(by.max(0.0)) + bx.max(by).min(0.0) - r
 }
 
-/// Draws one frame of liquid into `target`, as straight RGBA. The window is `view` pixels and
-/// the ball's radius `orb_r`. Inside the shape the window's background shows wherever the glass
-/// does not, so the shape is never see-through; outside it only a faint glow is drawn.
 pub fn render_liquid_pixels(
     target: Target,
     view: (f32, f32),
@@ -531,7 +460,6 @@ fn paint_row(
     let m = frame.morph.clamp(0.0, 1.0);
     let s = shape(frame, vw, vh, orb_r);
     let texel = (target.span.0 / target.pw as f32).max(1.0);
-    // The glass gives way to the plain window as the shape reaches full size.
     let solid = 1.0 - smoothstep(0.70, 1.0, m);
     let ripple = (std::f32::consts::PI * m).sin().max(0.0).powf(1.3) * 6.0;
     let wobble = (1.0 - m) * s.ro * 0.02;
@@ -566,22 +494,18 @@ fn paint_row(
         let (d, d_hollow) = sdf(x, y);
         let (u, v) = ((x - cx) / unit, -(y - cy) / unit);
 
-        // The glass's own brightness, if this texel is on it.
         let glass = (d < texel).then(|| {
             let depth = -d;
             let (dxp, _) = sdf(x + texel, y);
             let (dyp, _) = sdf(x, y + texel);
             let (gx, gy) = (dxp - d, dyp - d);
             let gl = gx.hypot(gy).max(1e-4);
-            // How far across the tube's round edge this point is: 0 on its flat top, 1 at its
-            // rim. The ball is all edge.
             let edge = (1.0 - depth / s.ro).clamp(0.0, 1.0);
             let nz = (1.0 - edge * edge).max(0.0).sqrt();
             let n = norm([gx / gl * edge, -gy / gl * edge, nz]);
             shade([u, v, nz * s.ro / unit], n, s.ro / unit, t)
         });
 
-        // Coverage of the glass across its edge, smoothed over one texel.
         let cover = smoothstep(texel * 0.5, -texel * 0.5, d);
         let inside_hollow = smoothstep(texel * 0.5, -texel * 0.5, d_hollow);
         let filled = cover.max(inside_hollow);
@@ -591,7 +515,6 @@ fn paint_row(
             let liquid = lerp(bg[k], c, solid);
             rgb[k] = lerp(bg[k], liquid, cover / filled.max(1e-4));
         }
-        // A thin bright line at the rim and a faint glow round the shape, on whatever is behind.
         let outside = (d / unit).max(0.0);
         let line = (1.0 - smoothstep(0.0, 1.5 * texel, d.max(0.0))) * 0.5 * (1.0 - cover);
         let glow = (0.05 * (-outside * 9.0).exp() + line) * solid;
@@ -650,7 +573,6 @@ mod tests {
         );
         assert_eq!(timeline.at(covered + ms(40) + FADE), Stage::Done);
 
-        // The app drawing before the shape covers the window does not cut the spreading short.
         let mut early = Timeline::new(t0);
         early.reveal(t0 + ms(10));
         assert!(matches!(early.at(t0 + BALL), Stage::Spreading { .. }));
@@ -701,7 +623,6 @@ mod tests {
             "bright folds and bands cover some of it: {lit} of {}",
             inside.len()
         );
-        // Its folds move.
         assert_ne!(ball(0.4).0, ball(0.9).0);
     }
 

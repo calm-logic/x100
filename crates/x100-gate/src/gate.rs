@@ -1,6 +1,3 @@
-//! The two stages and the decision: rules first, the classifier for what they miss, then the
-//! builder's "Ask me about" level.
-
 use x100_core::action::{
     Action, ActionKind, AskMeAbout, Classification, ClassifiedBy, Request, Risk,
 };
@@ -15,8 +12,6 @@ use crate::egress;
 use crate::rule::{self, Matched};
 use crate::tools;
 
-/// The gate's answer: carry the action out now, or hold it for the builder. One or the other, by
-/// construction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ruling {
     Allow(Classification),
@@ -43,38 +38,26 @@ impl Ruling {
     }
 }
 
-/// What the rules could do with an action.
 #[derive(Debug)]
 pub enum Verdict {
     Ruled(Ruling),
-    /// No rule covers it. The caller asks the decision model (see [`Pending::question`]) and
-    /// finishes with [`Pending::resolve`]. If it cannot wait for an answer it resolves with
-    /// [`crate::Asked::NoAnswer`], which holds the action.
     Ask(Pending),
 }
 
-/// Whether an action with this classification waits for the builder at `level`. A change to the
-/// team after the first, and a request for a path of the builder's, wait at every level. The
-/// chief's own team change under the project's setting is of another kind, and waits only where
-/// the level holds its risk.
 pub fn holds(level: AskMeAbout, classification: &Classification) -> bool {
     always_held(classification.kind) || level.holds(classification.risk)
 }
 
-/// The kinds of action only the builder can let through.
 pub fn always_held(kind: ActionKind) -> bool {
     matches!(kind, ActionKind::TeamChange | ActionKind::PathAccess)
 }
 
-/// The level in force. A project that cannot be read is asked about everything.
 pub(crate) fn level(state: &ProjectState) -> AskMeAbout {
     state
         .project()
         .map_or(AskMeAbout::EveryDecision, |p| p.settings.ask_me_about)
 }
 
-/// Applies the rules to `action`. `workspace` is the directory of the agent's own sandbox, so that
-/// a delete inside it is not flagged.
 pub fn assess(state: &ProjectState, action: &Action, workspace: Option<&str>) -> Verdict {
     let level = level(state);
     let ruled = |m: Matched| Verdict::Ruled(Ruling::new(level, from_rule(&m)));
@@ -141,8 +124,6 @@ pub fn assess(state: &ProjectState, action: &Action, workspace: Option<&str>) ->
     }
 }
 
-/// [`assess`], then the classifier's answer if one is needed, raised a level when its confidence
-/// is under `threshold`. A classifier that gives no answer holds the action.
 pub fn judge(
     state: &ProjectState,
     action: &Action,
@@ -173,8 +154,6 @@ pub(crate) fn from_rule(m: &Matched) -> Classification {
     }
 }
 
-/// A delegated task's landing puts its work on main; the builder's task closes on the work its
-/// tasks landed.
 fn merge_rule(state: &ProjectState, task: TaskId) -> Matched {
     let delegator = state
         .task(task)
@@ -186,9 +165,6 @@ fn merge_rule(state: &ProjectState, task: TaskId) -> Matched {
     }
 }
 
-/// Whether a merge waits for the builder is the project's review setting's alone (R7): which
-/// merges wait, or, where the builder never chose, what "Ask me about" held before. The rule's
-/// rating is kept for the record. A project that cannot be read holds every merge.
 fn merge_ruling(state: &ProjectState, mut rated: Classification) -> Ruling {
     let holds = state.project().is_none_or(|p| p.settings.merges_wait());
     if holds {

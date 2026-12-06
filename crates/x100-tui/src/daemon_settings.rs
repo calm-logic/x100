@@ -1,10 +1,3 @@
-//! Settings for every project: the daemon's own settings, a place of their own apart from any
-//! project, opened with Ctrl-G from anywhere and left with Esc for where the builder was. Each row
-//! says what the setting does, its value as the daemon holds it and its default. Enter asks for a
-//! new value, filled with the one in force, or turns a switch over; running without a sandbox
-//! asks first. `d` puts a setting back to its default. A value this interface cannot read, and the
-//! daemon's refusal, show under the row they are about.
-
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -22,22 +15,16 @@ use crate::msg::Msg;
 use crate::page::{BAD, BOLD, DIM, Page, Target, WARN, cell, span, spans};
 
 pub struct DaemonUi {
-    /// The selected row, among the settings.
     pub sel: usize,
-    /// The first line shown.
     off: usize,
     pub prompt: Option<Prompt>,
-    /// The last refusal, the interface's or the daemon's, and the setting it is about.
     pub refused: Option<(Field, String)>,
-    /// Where the builder was, to go back to.
     back: Box<Where>,
 }
 
-/// What a question on this page was asked for.
 #[derive(Debug, Clone, Copy)]
 pub enum Asked {
     Value(Field),
-    /// Whether drivers may run without a sandbox, before it turns on.
     Unsafe(Field),
 }
 
@@ -63,7 +50,6 @@ impl App {
         }
     }
 
-    /// The setting selected on the page, if it is open.
     pub fn daemon_selected(&self) -> Option<Field> {
         match &self.at {
             Where::Daemon(ui) => Field::ALL.get(ui.sel).copied(),
@@ -179,8 +165,6 @@ impl App {
         });
     }
 
-    /// The daemon's answer to a change. What it took shows when its state does; a refusal is
-    /// said in the daemon's own words, under the row.
     pub(crate) fn daemon_setting_answered(
         &mut self,
         field: Field,
@@ -237,7 +221,6 @@ impl App {
         } else if line >= top + h {
             top = line + 1 - h;
         }
-        // The explanation under the first row stays in view at the top.
         if ui.sel == 0 {
             top = 0;
         }
@@ -266,7 +249,6 @@ impl App {
         self.footer(frame, rows[3]);
     }
 
-    /// The page's lines, built from the daemon's state each time it is drawn.
     pub fn daemon_page(&self, width: usize) -> Page {
         let refused = match &self.at {
             Where::Daemon(ui) => ui.refused.clone(),
@@ -333,7 +315,6 @@ impl App {
     }
 }
 
-/// The footer's keys on this page.
 pub(crate) fn hints(app: &App) -> String {
     let switch = app
         .daemon_selected()

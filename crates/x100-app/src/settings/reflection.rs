@@ -1,6 +1,3 @@
-//! Settings, Reflection: automatic reflection triggers and schedule,
-//! whether the chief reshapes the team itself, and Reflect now.
-
 use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
@@ -13,20 +10,16 @@ use crate::session::{Session, SessionEvent};
 use crate::settings::ui;
 use crate::theme;
 
-/// What Reflect now answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reflected {
     Said(Outcome),
-    /// The daemon opened this task for the CEO.
     Opened(TaskId),
 }
 
 pub struct ReflectionPart {
     session: Entity<Session>,
     project: ProjectId,
-    /// When the chief reflects by itself, `None` until the client holds the project.
     triggers: Option<ReflectionSettings>,
-    /// What came back from changing one of them.
     triggers_said: Option<Outcome>,
     reflected: Option<Reflected>,
     schedule_open: bool,
@@ -62,12 +55,10 @@ impl ReflectionPart {
         part
     }
 
-    /// When the chief reflects by itself, as the tab shows it.
     pub fn triggers(&self) -> Option<ReflectionSettings> {
         self.triggers
     }
 
-    /// What came back beside Reflect now.
     pub fn reflected(&self) -> Option<&Reflected> {
         self.reflected.as_ref()
     }
@@ -88,7 +79,6 @@ impl ReflectionPart {
         cx.notify();
     }
 
-    /// Changes when the chief reflects by itself.
     pub fn change_trigger(&mut self, change: SettingChange, cx: &mut Context<Self>) {
         self.schedule_open = false;
         let (client, project) = (self.client(cx), self.project);
@@ -118,8 +108,6 @@ impl ReflectionPart {
         );
     }
 
-    /// The line beside Reflect now once a task was opened, with its title once the client holds
-    /// it.
     pub fn opened_line(&self, task: TaskId, cx: &gpui::App) -> String {
         let title = self
             .session

@@ -1,9 +1,3 @@
-//! The shape of a project's team: one CEO at the root, leads under it, workers under leads and
-//! workers.
-//!
-//! [`Team::apply`] is the one check on every change to that shape, so the tree keeps one root and
-//! every other agent keeps exactly one parent that is on the team.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -15,7 +9,6 @@ use crate::id::{ActionId, AgentId};
 use crate::ledger::Payer;
 use crate::money::Money;
 
-/// A lead as `form_team` or a team change names it, before it has an id.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LeadSpec {
     pub role: String,
@@ -24,13 +17,10 @@ pub struct LeadSpec {
     pub budget: Money,
 }
 
-/// A change to the team after the first, as reflection proposes it. It is held for the builder,
-/// unless the project lets the chief reshape its team and the change comes from a reflection.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TeamChange {
     AddLead(LeadSpec),
-    /// Move a lead's workers under another lead, then retire it.
     Fold {
         lead: AgentId,
         into: AgentId,
@@ -43,34 +33,27 @@ pub enum TeamChange {
     Retire {
         agent: AgentId,
     },
-    /// Rewrite a lead's or a worker's charter. An agent at work reads it in its next start pack.
     Charter {
         agent: AgentId,
         charter: String,
     },
 }
 
-/// One step of an applied team change, with what it replaced, so that undoing it needs nothing
-/// but the step.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TeamStep {
-    /// A lead joins the team.
     Join(Agent),
     Retire {
         agent: AgentId,
     },
-    /// A retired agent comes back where it was, as a revert of its retirement.
     Reinstate {
         agent: AgentId,
     },
-    /// A worker moves from under one agent to under another.
     Move {
         agent: AgentId,
         from: AgentId,
         to: AgentId,
     },
-    /// A worker under `parent`, with `worker_effort`, becomes a lead with `effort` and `budget`.
     Promote {
         agent: AgentId,
         parent: AgentId,
@@ -78,7 +61,6 @@ pub enum TeamStep {
         effort: EffortRange,
         budget: Money,
     },
-    /// The other way: a lead becomes a worker under `parent` again, as a revert of a promotion.
     Demote {
         agent: AgentId,
         parent: AgentId,
@@ -94,7 +76,6 @@ pub enum TeamStep {
 }
 
 impl TeamStep {
-    /// The agent the step is about.
     pub fn agent(&self) -> AgentId {
         match self {
             TeamStep::Join(a) => a.id,
@@ -107,7 +88,6 @@ impl TeamStep {
         }
     }
 
-    /// The step that undoes this one. A lead that joined is retired.
     pub fn inverse(&self) -> TeamStep {
         match self.clone() {
             TeamStep::Join(a) => TeamStep::Retire { agent: a.id },
@@ -152,7 +132,6 @@ impl TeamStep {
         }
     }
 
-    /// The step in words, naming each agent with `name`.
     pub fn words(&self, name: &dyn Fn(AgentId) -> String) -> String {
         match self {
             TeamStep::Join(a) => format!("added {} as a lead", a.role),
@@ -178,7 +157,6 @@ impl TeamStep {
         }
     }
 
-    /// The event the fold applies for this step, as if it stood alone in the log.
     pub fn event(&self) -> ProjectEvent {
         let agent = self.agent();
         let event = match self.clone() {
@@ -201,24 +179,15 @@ impl TeamStep {
     }
 }
 
-/// A change to the team after the first, applied: the chief's proposal, approved by the builder
-/// or applied by the chief under the project's setting, or the builder's revert of an earlier
-/// one. It is one event, so a change is in the log whole or not at all.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TeamChanged {
-    /// The chief's `propose_change` that carried it. `None` for a revert, which the builder makes
-    /// directly.
     pub action: Option<ActionId>,
-    /// The events of the signals that prompted it.
     pub signals: Vec<Seq>,
-    /// What prompted it, in the chief's words: its telemetry. Empty for a revert.
     pub why: String,
     pub steps: Vec<TeamStep>,
-    /// The change it undoes, by the event that made it.
     pub reverts: Option<Seq>,
 }
 
-/// One change to the team's shape, as the log records it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TeamOp {
     Join {
@@ -256,7 +225,6 @@ pub enum TeamOp {
 }
 
 impl TeamOp {
-    /// The change to the team's shape that `event` records, if it records one.
     pub fn from_event(event: &ProjectEvent) -> Option<TeamOp> {
         match event {
             ProjectEvent::AgentAdded(a) => Some(TeamOp::Join {
@@ -335,7 +303,6 @@ pub struct Team {
 }
 
 impl Team {
-    /// A team of one: the CEO, created with its project.
     pub fn new(ceo: AgentId, effort: EffortRange) -> Team {
         let ceo_member = Member {
             position: Position::Ceo { effort },
@@ -384,7 +351,6 @@ impl Team {
             .filter(move |a| self.parent(*a) == Some(agent))
     }
 
-    /// Each lead or budgeted manager on the team and its budget. Retired members are left out.
     pub fn lead_budgets(&self) -> impl Iterator<Item = (AgentId, Money)> + '_ {
         self.members.iter().filter_map(|(id, m)| {
             if m.retired {
@@ -402,7 +368,6 @@ impl Team {
         })
     }
 
-    /// The effort range in force for `agent`: its own, or for a worker without one, its parent's.
     pub fn effort(&self, agent: AgentId) -> Option<EffortRange> {
         let mut at = agent;
         for _ in 0..self.members.len() {
@@ -422,8 +387,6 @@ impl Team {
         None
     }
 
-    /// Who pays for `agent`'s drivers: the lead or budgeted manager at the top of its branch, or
-    /// the project for the CEO and for workers without a budgeted manager above them.
     pub fn payer(&self, agent: AgentId) -> Option<Payer> {
         let mut at = agent;
         for _ in 0..self.members.len() {
@@ -444,7 +407,6 @@ impl Team {
         None
     }
 
-    /// Whether `agent` is `ancestor` or somewhere below it.
     pub fn is_within(&self, agent: AgentId, ancestor: AgentId) -> bool {
         let mut at = Some(agent);
         for _ in 0..=self.members.len() {

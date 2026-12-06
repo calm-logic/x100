@@ -1,7 +1,3 @@
-//! R3: a team change is one event that records what each step replaced, every kind is reverted
-//! from the log alone to the team it found, a revert the team has moved on from is refused with
-//! why, only the builder reverts or turns the setting on, and memory edits commit independently of the team setting.
-
 use std::collections::BTreeMap;
 
 use x100_core::agent::{AgentEvent, Position};
@@ -18,8 +14,6 @@ use x100_core::tool::{Proposal, ToolCall};
 
 use super::{Scene, scene};
 
-/// The team as the builder sees it: every agent on it and not retired, with its role, charter
-/// and place.
 type Live = BTreeMap<AgentId, (String, String, Position)>;
 
 fn live(state: &ProjectState) -> Live {
@@ -52,13 +46,11 @@ fn push(state: &mut ProjectState, by: Actor, event: ProjectEvent) -> Result<Seq,
         .map_err(|e| e.cause)
 }
 
-/// The chief's change as the desk appends it, and the seq of its event.
 fn change(s: &mut Scene, changes: Vec<TeamChange>) -> Seq {
     s.state = s.folds(s.f.ceo, &propose(changes));
     s.state.team_history().last().unwrap().seq
 }
 
-/// The builder's revert, as `team.revert` appends it.
 fn revert(state: &mut ProjectState, seq: Seq) -> Result<Seq, String> {
     let undo = state.revert(seq).map_err(|e| e.0)?;
     Ok(push(state, Actor::Builder, ProjectEvent::TeamChanged(undo)).expect("a revert folds"))
@@ -142,7 +134,6 @@ fn each_step_records_what_it_replaced() {
         }],
     );
     let record = s.state.team_change(seq).unwrap();
-    // The scene's action is never decided by the builder, so the change reads as the chief's.
     assert_eq!(record.by, ChangedBy::Chief);
     assert_eq!(
         record.change.steps,
@@ -305,7 +296,6 @@ fn only_the_builder_turns_the_setting_on_or_reverts() {
     .unwrap();
 }
 
-/// The action that carries a change, recorded and allowed as the desk would, and the change.
 fn carried(s: &mut Scene, steps: Vec<TeamStep>) -> (x100_core::id::ActionId, TeamChanged) {
     let id = x100_core::id::ActionId::from_u128(0xbad);
     let ceo = Actor::Agent(s.f.ceo);
@@ -357,9 +347,6 @@ fn a_step_that_misstates_what_it_replaced_does_not_fold() {
     assert_eq!(folded, Err(Corrupt::NotAsStated));
 }
 
-/// The fold stands behind the gate: the chief's own change that cites no signal, or an event that
-/// made none beside one that did, does not fold, so a later build's planner bug cannot append one.
-/// The same change citing a signal folds as the chief's.
 #[test]
 fn a_chiefs_own_change_that_cites_no_signal_does_not_fold() {
     let not_a_signal = Seq(1);
@@ -394,8 +381,6 @@ fn a_chiefs_own_change_that_cites_no_signal_does_not_fold() {
     assert_eq!(s.state.team_history().last().unwrap().by, ChangedBy::Chief);
 }
 
-/// One proposal changes the team once at most: once its action has ended, a second application
-/// of it, as a restart that replayed the call would make, does not fold.
 #[test]
 fn a_proposal_changes_the_team_once_at_most() {
     let mut s = scene();
@@ -450,8 +435,6 @@ fn a_change_the_limits_refuse_is_refused_whatever_the_setting() {
     }
 }
 
-/// A charter a team change writes, for a new lead or an agent already on the team, is at most
-/// [`CHARTER_CHARS`] characters, whoever applies the change.
 #[test]
 fn a_charter_longer_than_the_limit_is_refused() {
     use crate::tools::reflect::CHARTER_CHARS;
@@ -482,8 +465,6 @@ fn a_charter_longer_than_the_limit_is_refused() {
     }
 }
 
-/// A change reverted, its revert reverted and that reverted too is refused with the revert to
-/// make now: the last of the chain, not the first revert, which is itself undone.
 #[test]
 fn a_chain_of_reverts_names_the_one_to_revert_now() {
     let mut s = scene();
@@ -514,7 +495,6 @@ fn a_chain_of_reverts_names_the_one_to_revert_now() {
     assert_eq!(live(&s.state), with_ops);
 }
 
-/// The builder's stop of `agent` by name, as `projects.stop` records it for an agent on no task.
 fn stop(state: &mut ProjectState, agent: AgentId) {
     let stop = x100_core::control::Stop {
         target: x100_core::control::StopTarget::Agent(agent),
@@ -524,11 +504,6 @@ fn stop(state: &mut ProjectState, agent: AgentId) {
     push(state, Actor::Builder, ProjectEvent::Stopped(stop)).unwrap();
 }
 
-/// R8's stop keeps an agent's work for the builder's start again, so a team change treats an
-/// agent a stop holds as at work, even one on no task: retiring or folding a stopped lead, or
-/// folding the lead of a stopped worker, is refused by the plan, which the chief's own change and
-/// an approved one share; a revert that would demote a stopped lead is refused. A revert that
-/// moves a stopped worker back under the lead it left goes through, and the stop still holds it.
 #[test]
 fn an_agent_a_stop_holds_is_not_retired_folded_or_demoted() {
     let base = scene();

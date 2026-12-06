@@ -1,25 +1,14 @@
-//! Charging a turn: who pays, what it cost and on what basis, and which budgets it reaches.
-//!
-//! The charge goes to the lead at the top of the agent's branch, to the project for the CEO and
-//! for a worker the CEO runs directly. Whether a turn may
-//! start is core's rule, [`x100_core::ledger::Budgets::admits`]; this says which lines a charge
-//! has just taken to their limit, so the daemon can tell whoever must hear of it once.
-
 use x100_core::driver::Driver;
 use x100_core::fold::ProjectState;
 use x100_core::ledger::{BudgetReached, Budgets, Charge, ChargeSource, CostBasis, Payer, Spend};
 use x100_core::money::{Money, Usage};
 
-/// A charge, and the budgets it took to their limit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Billed {
     pub charge: Charge,
     pub reached: Vec<BudgetReached>,
 }
 
-/// Charges one turn of `driver`. `cost` and `basis` are what its harness said: a cost it reported,
-/// or the tokens it reported at the model's listed price. `None` for an agent no longer on the
-/// team, whom nobody pays for.
 pub fn bill(
     project: &ProjectState,
     driver: &Driver,
@@ -53,8 +42,6 @@ pub fn bill(
     })
 }
 
-/// The lines that pay for a turn of `payer` and are at their limit: the project's total, and the
-/// payer's own budget.
 fn reached(budgets: &Budgets, spend: &Spend, payer: Payer) -> Vec<BudgetReached> {
     let mut out = Vec::new();
     if spend.project >= budgets.project {

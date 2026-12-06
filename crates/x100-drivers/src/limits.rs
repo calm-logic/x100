@@ -1,21 +1,3 @@
-//! Subscription usage windows as each harness reports them, and the words it stops a turn with
-//! when one is used up.
-//!
-//! Claude Code gives its status line `rate_limits.five_hour` and `rate_limits.seven_day`, each with
-//! `used_percentage` and `resets_at` in Unix seconds, and stops a turn with words such as
-//! "You've hit your 5-hour limit · resets 11pm" or "You've hit your weekly limit · resets Nov 16,
-//! 11pm", in the machine's local time. Codex sends `account/rateLimits/updated` with a `primary`
-//! and a `secondary` window, each with `usedPercent`, `windowDurationMins` and `resetsAt`, and ends
-//! a turn on one with `usageLimitExceeded`. Antigravity says "⚠ Third-party quota reached. …
-//! Resets in 126h29m45s." as a turn's ordinary text, which spends the account's non-Gemini models.
-//!
-//! [`read_limit`] reads which window a limit message names and when it says the window resets.
-//! It understands a time of day ("11pm", "11:30 pm", "23:00"), a month and day before it ("Nov
-//! 16, 11pm"), an optional time zone in brackets ("3pm (Europe/London)"), and a delay ("try again
-//! in 2 hours 5 minutes", or packed, "Resets in 24m59s"). A time with no date is the next one after now; a date with no year is
-//! this year's, or next year's if this year's passed more than half a year ago. Words it cannot
-//! read give no time, and the daemon falls back on what it knows of the account's windows.
-
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use jiff::{Span, ToSpan, Zoned};
@@ -23,24 +5,17 @@ use x100_core::capacity::UsageWindow;
 use x100_core::money::Percent;
 use x100_core::time::Timestamp;
 
-/// What a limit message says: which window, when it resets, and the models it leaves out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Limit {
     pub window: Option<String>,
     pub resets_at: Option<Timestamp>,
-    /// The start of the names of models the limit does not cover, empty when it covers every
-    /// model on the account. Antigravity's third-party quota tells the builder to "switch to
-    /// Gemini models", so it spares the account's `gemini` ones.
     pub spares: Vec<String>,
 }
 
-/// Reads a limit message at `now`, in the machine's own time zone, which is the one the harness
-/// wrote it in.
 pub fn read_limit(said: &str, now: Timestamp) -> Limit {
     read_limit_in(said, now, &TimeZone::system())
 }
 
-/// Reads a limit message at `now`, in `zone` unless the message names one.
 pub fn read_limit_in(said: &str, now: Timestamp, zone: &TimeZone) -> Limit {
     let text = said.to_lowercase();
     let spares = if text.contains(THIRD_PARTY) {
@@ -55,24 +30,13 @@ pub fn read_limit_in(said: &str, now: Timestamp, zone: &TimeZone) -> Limit {
     }
 }
 
-/// How Antigravity names the quota its non-Gemini models share, lowered.
 const THIRD_PARTY: &str = "third-party quota";
 
-/// Whether a turn's whole text is Antigravity's own notice that a quota is spent, which `agy`
-/// sends as ordinary assistant text in a turn that ends as completed: "⚠ Third-party quota
-/// reached. Please switch to Gemini models or upgrade your subscription to increase your limits.
-/// Resets in 126h29m45s." The warning sign at the start is `agy`'s, so an agent's answer that
-/// talks about quotas is not taken for one.
 pub(crate) fn quota_notice(text: &str) -> bool {
     let text = text.trim();
     text.starts_with('\u{26a0}') && text.to_lowercase().contains("quota reached")
 }
 
-/// Whether text reads like a subscription's usage limit, as Claude Code words it: a limit, with
-/// "usage", "hit your" or "reset" beside it. The wording changes between versions, so this is
-/// broad on purpose: a limit taken for a rate limit would cool the harness off, or, with no
-/// category, count toward giving the task up. A provider throttling every caller says it is "not
-/// your usage limit", and is a rate limit to cool off from instead.
 pub(crate) fn looks_like_usage_limit(text: &str) -> bool {
     let text = text.to_lowercase();
     if text.contains("not your usage limit") || usage_warning(&text) {
@@ -82,9 +46,6 @@ pub(crate) fn looks_like_usage_limit(text: &str) -> bool {
         && (text.contains("usage") || text.contains("hit your") || text.contains("reset"))
 }
 
-/// Whether lowered text is Claude Code's warning that a window is filling, such as "You've used
-/// 93% of your weekly limit · resets 11pm". It names a limit and a reset, but the window still
-/// has room: taken for a limit, it held the whole login until the reset.
 fn usage_warning(text: &str) -> bool {
     let text = text.replace('\u{2019}', "'");
     ["you've used ", "you have used "].iter().any(|start| {
@@ -95,11 +56,6 @@ fn usage_warning(text: &str) -> bool {
     })
 }
 
-/// Whether a line of a terminal's screen is Claude Code's own notice that a usage window is spent,
-/// such as "⎿ You've hit your 5-hour limit · resets 11pm". The screen also shows the prompt the
-/// driver typed, the model's text and tools' output, any of which may talk about usage limits
-/// (x100's own inbox does), so a line counts only if it begins as the notice does, past the
-/// markers Claude Code draws before it.
 pub(crate) fn limit_notice(line: &str) -> bool {
     const STARTS: [&str; 9] = [
         "you've hit your",
@@ -119,8 +75,6 @@ pub(crate) fn limit_notice(line: &str) -> bool {
     STARTS.iter().any(|s| text.starts_with(s)) && looks_like_usage_limit(&text)
 }
 
-/// The readable name of a window as a harness keys it: `five_hour` is "5-hour", `seven_day` is
-/// "7-day", and a model's own weekly window keeps the model's name after it.
 pub(crate) fn window_name(key: &str) -> String {
     match key {
         "five_hour" => "5-hour".into(),
@@ -132,7 +86,6 @@ pub(crate) fn window_name(key: &str) -> String {
     }
 }
 
-/// A window named by its length in minutes, as Codex gives it.
 pub(crate) fn window_of_minutes(minutes: i64) -> Option<String> {
     match minutes {
         m if m > 0 && m % 1440 == 0 => Some(format!("{}-day", m / 1440)),
@@ -141,7 +94,6 @@ pub(crate) fn window_of_minutes(minutes: i64) -> Option<String> {
     }
 }
 
-/// One window from a share used and a reset time in Unix seconds.
 pub(crate) fn window(name: String, used: f64, resets_at_secs: Option<i64>) -> UsageWindow {
     UsageWindow {
         name,
@@ -153,8 +105,6 @@ pub(crate) fn window(name: String, used: f64, resets_at_secs: Option<i64>) -> Us
     }
 }
 
-/// When the window a turn stopped on resets, from the windows last reported: the fullest one's
-/// reset, if it gave one.
 pub(crate) fn spent_reset(windows: &[UsageWindow]) -> Option<Timestamp> {
     windows
         .iter()
@@ -210,14 +160,8 @@ fn reset_named(text: &str, now: Timestamp, zone: &TimeZone) -> Option<Timestamp>
         .map(Timestamp::from_millis)
 }
 
-/// The longest delay a limit message is believed: past it, the words are taken as unreadable and
-/// the daemon falls back on what it knows. Antigravity's quota has been seen to reset more than
-/// five days on ("Resets in 130h21m34s"), and none is longer than a month.
 const LONGEST_DELAY_SECS: i64 = 31 * 24 * 3600;
 
-/// "2 hours 5 minutes", "45 minutes", "1 day", or packed as Antigravity writes it: "126h29m45s",
-/// "24m59s", "45s", "2d3h". The numbers are the provider's words, so a negative one or one past
-/// [`LONGEST_DELAY_SECS`] makes the delay unreadable rather than overflowing.
 fn span(text: &str) -> Option<Span> {
     let secs = packed(text).or_else(|| spelled(text))?;
     if !(0..=LONGEST_DELAY_SECS).contains(&secs) {
@@ -226,7 +170,6 @@ fn span(text: &str) -> Option<Span> {
     Span::new().try_seconds(secs).ok()
 }
 
-/// The unit a word or letter names, in seconds.
 fn unit_secs(unit: &str) -> Option<i64> {
     if unit.starts_with("day") || unit == "d" {
         Some(24 * 3600)
@@ -241,7 +184,6 @@ fn unit_secs(unit: &str) -> Option<i64> {
     }
 }
 
-/// A delay packed into one word, each number followed by its unit's letter, as in "126h29m45s".
 fn packed(text: &str) -> Option<i64> {
     let word = text.split_whitespace().next()?;
     let word = word.trim_end_matches(['.', ',', ';', ')']);
@@ -265,7 +207,6 @@ fn packed(text: &str) -> Option<i64> {
     (found && digits.is_empty()).then_some(secs)
 }
 
-/// A delay in words, each number before its unit: "2 hours 5 minutes".
 fn spelled(text: &str) -> Option<i64> {
     let words: Vec<&str> = text
         .split(|c: char| c.is_whitespace() || c == ',' || c == '.')
@@ -292,18 +233,12 @@ fn spelled(text: &str) -> Option<i64> {
     found.then_some(secs)
 }
 
-/// What the brackets after a time say of its zone.
 enum Zone {
     Named(TimeZone),
-    /// A zone's name this machine's time zone database does not know. The time is unreadable:
-    /// read in the machine's own zone it could be hours wrong either way.
     Unknown,
-    /// No zone named: the time is in the machine's own zone, which is the one the harness wrote.
     None,
 }
 
-/// A time zone named in brackets, such as "(Europe/London)". Brackets that hold no `Area/City`
-/// name say nothing of the zone.
 fn named_zone(text: &str) -> Zone {
     let Some(open) = text.find('(') else {
         return Zone::None;
@@ -315,7 +250,6 @@ fn named_zone(text: &str) -> Zone {
     if !name.contains('/') || name.contains(' ') {
         return Zone::None;
     }
-    // The text was lowered; zone names are matched without regard to case.
     let titled: Vec<String> = name.split('/').map(capitalised).collect();
     TimeZone::get(name)
         .or_else(|_| TimeZone::get(&titled.join("/")))
@@ -326,7 +260,6 @@ const MONTHS: [&str; 12] = [
     "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
 ];
 
-/// "11pm", "11:30 pm", "23:00", "nov 16, 11pm", after `now`.
 fn clock_time(text: &str, now: &Zoned) -> Option<Zoned> {
     let mut rest = text;
     let mut date = None;
@@ -363,7 +296,6 @@ fn clock_time(text: &str, now: &Zoned) -> Option<Zoned> {
     }
 }
 
-/// "11pm", "11 pm", "11:30pm", "23:00".
 fn time_of_day(text: &str) -> Option<Time> {
     let digits: String = text.chars().take_while(char::is_ascii_digit).collect();
     let mut hour: i8 = digits.parse().ok()?;
@@ -383,7 +315,6 @@ fn time_of_day(text: &str) -> Option<Time> {
         (false, false)
             if digits.len() <= 2 && minute == 0 && !text[digits.len()..].starts_with(':') =>
         {
-            // A bare number is not a time.
             return None;
         }
         _ => {}
@@ -399,7 +330,6 @@ mod tests {
         TimeZone::get("America/Los_Angeles").unwrap()
     }
 
-    /// 2026-11-16 09:00 in Los Angeles.
     fn now() -> Timestamp {
         let z = Date::new(2026, 11, 16)
             .unwrap()
@@ -422,13 +352,10 @@ mod tests {
         read_limit_in(said, now(), &zone())
     }
 
-    /// Three builders on one login were stopped at once with this, an HTTP 429 of type
-    /// `rate_limit`, on 2026-11-17.
     const CHICAGO: &str = "You've hit your 5-hour limit \u{b7} resets 1:20pm (America/Chicago)";
 
     #[test]
     fn the_limit_three_builders_hit_names_its_own_time_zone() {
-        // 09:00 in Los Angeles is 11:00 in Chicago, so 1:20pm there is 11:20am here.
         assert_eq!(
             read(CHICAGO),
             Limit {
@@ -449,7 +376,6 @@ mod tests {
                 spares: Vec::new(),
             }
         );
-        // Written on 2026-11-12, read on the 16th before it passed.
         assert_eq!(
             read("You've hit your weekly limit \u{b7} resets Nov 16, 11pm"),
             Limit {
@@ -463,7 +389,6 @@ mod tests {
     #[test]
     fn times_and_dates_in_the_other_forms() {
         let at = |said| read(said).resets_at;
-        // A time already past today is tomorrow's.
         assert_eq!(at("resets 3am"), Some(local(11, 17, 3, 0)));
         assert_eq!(at("resets 11:30 pm"), Some(local(11, 16, 23, 30)));
         assert_eq!(at("resets 12pm"), Some(local(11, 16, 12, 0)));
@@ -477,7 +402,6 @@ mod tests {
             at("try again in 2 hours 5 minutes"),
             Some(local(11, 16, 11, 5))
         );
-        // 6pm in London is 10am in Los Angeles.
         let london =
             read("Claude usage limit reached. Your limit will reset at 6pm (Europe/London)");
         assert_eq!(london.resets_at, Some(local(11, 16, 10, 0)));
@@ -531,9 +455,7 @@ mod tests {
             Some(now() + std::time::Duration::from_secs(31 * 24 * 3600))
         );
         assert_eq!(at("try again in 0 minutes"), Some(now()));
-        // An unclosed bracket names no zone, and the time stands.
         assert_eq!(at("resets 3pm ("), Some(local(11, 16, 15, 0)));
-        // Times and dates out of range are unreadable too.
         for said in [
             "resets 99pm",
             "resets 25:00",
@@ -550,14 +472,12 @@ mod tests {
     #[test]
     fn a_zone_this_machine_does_not_know_makes_the_time_unreadable() {
         assert_eq!(read("resets 1:20pm (Mars/Olympus_Mons)").resets_at, None);
-        // Brackets that name no zone say nothing of it.
         assert_eq!(
             read("resets 1:20pm (or later)").resets_at,
             Some(local(11, 16, 13, 20))
         );
     }
 
-    /// Antigravity's notices, as recorded (see `fixtures/failures/README.md`).
     const THIRD_PARTY_QUOTA: &str =
         include_str!("../fixtures/failures/antigravity-third-party-quota.txt");
 
@@ -607,7 +527,6 @@ mod tests {
         assert_eq!(at("Resets in 745h."), None, "past a month");
         assert_eq!(at("Resets in 12x."), None);
         assert_eq!(at("Resets in 12."), None);
-        // Other limits leave no model out.
         assert!(
             read("You've hit your 5-hour limit \u{b7} resets 11pm")
                 .spares
@@ -627,7 +546,6 @@ mod tests {
         for line in notices {
             assert!(limit_notice(line), "a notice: {line}");
         }
-        // Lines of x100's own prompt and of agents' work, which the screen shows too.
         let others = [
             "Waiting for driver: Login 7-day usage limit 100%, resets Dec 1, 1am",
             "- Usage instead of Budget: one optional project usage limit, reset weekly",

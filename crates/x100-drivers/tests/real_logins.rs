@@ -1,14 +1,3 @@
-//! Each terminal harness on the builder's own local login. These use the builder's subscription,
-//! so they are ignored by default and run only when asked for:
-//!
-//! ```sh
-//! X100_REAL_LOGINS=1 cargo test -p x100-drivers --test real_logins -- --ignored --test-threads=1 --nocapture
-//! ```
-//!
-//! Each makes two turns on the cheapest model at low effort, in a temporary directory: a one-file
-//! edit, then a question only the first turn's context answers. The login is the builder's
-//! `~/.claude` or `~/.codex`, which the harness reads itself; the test only names the directory.
-
 mod common;
 
 use std::path::PathBuf;
@@ -27,8 +16,6 @@ const EDIT: &str = "Create a file named hello.txt in the current directory conta
 const RECALL: &str =
     "What is the name of the file you just created? Reply with the file name only.";
 
-/// The login's directory under the builder's home. Without the opt-in the test fails before any
-/// call rather than passing having done nothing.
 fn opted_in(dir: &str) -> PathBuf {
     available::opted_in("X100_REAL_LOGINS", "runs on the builder's own login");
     let home = PathBuf::from(std::env::var_os("HOME").expect("HOME is set"));
@@ -37,8 +24,6 @@ fn opted_in(dir: &str) -> PathBuf {
     login
 }
 
-/// What the login said about its usage windows, read from the driver's own directory under
-/// `state` once the turns are done.
 type Usage = fn(&std::path::Path) -> std::pin::Pin<Box<dyn std::future::Future<Output = String>>>;
 
 async fn edit_and_recall(
@@ -146,7 +131,6 @@ async fn codex_in_a_terminal_on_the_builders_login() {
     .await;
 }
 
-/// Asks the driver's app-server, as a second client, what the login's usage windows stand at.
 async fn read_codex_limits(socket: &std::path::Path) -> String {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;

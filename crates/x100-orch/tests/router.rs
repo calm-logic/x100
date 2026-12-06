@@ -1,11 +1,3 @@
-//! The router choosing for real: the plan's M8 check, with the fake harness posing as two
-//! providers at different prices, the orchestrator in this process, and the fake clock.
-//!
-//! The builder names each piece of work in a message ("Start: first", "Level: low") and the chief
-//! hands it to its lead Dev, or to its leads Tech and Product. A title says what the lead's turn
-//! does: `big-` fills its context, `costly-` spends two dollars, `flaky-` fails at the cheap
-//! provider.
-
 mod common;
 
 use std::time::Duration;
@@ -178,7 +170,6 @@ async fn world_on(
     World::new(setup).await
 }
 
-/// A further request, which the chief takes up as new work.
 async fn say(w: &World, body: &str) {
     w.send(body).await;
 }
@@ -212,9 +203,6 @@ fn waiting_for_driver(s: &ProjectState, agent: AgentId) -> Option<Vec<Incompatib
     }
 }
 
-/// A lead's driver works on one task, in that task's worktree, so its next task has a driver of
-/// its own: Dev runs one task at a time, and its warm driver gives up its slot to the next task's,
-/// which the router keeps on the same model and which resumes the first's conversation.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_arriving_while_a_drivers_warm_on_another_gets_a_driver_of_its_own() {
     let w = world(None, Money::from_dollars(50)).await;
@@ -259,7 +247,6 @@ async fn one_arriving_after_the_warm_period_gets_a_new_driver() {
     w.until("the first task is done", |s| done(s, "first"))
         .await;
     w.settle().await;
-    // The cheap model keeps its cache five minutes.
     w.clock_to(START + Duration::from_secs(600)).await;
     let dev = agent(&w.state(), "Dev");
     w.until("the warm driver is retired", |s| {
@@ -290,23 +277,16 @@ async fn one_needing_more_effort_than_the_warm_driver_has_gets_a_new_driver() {
     let s = w.state();
     let ds = drivers(&s, agent(&s, "Dev"));
     assert_eq!(ds.len(), 2);
-    // The second task has a driver of its own, which the first gives its slot up for, as it
-    // runs below the effort the task needs.
     assert_eq!(
         ds[0].state,
         DriverState::Ended(EndReason::Retired(RetireReason::Unfit(
             Unfit::EffortChanged
         )))
     );
-    // Only the dear provider runs at Max.
     assert_eq!(of(ds[1]), (on(&w, 1, "dear"), Effort::Max));
     w.finish().await;
 }
 
-/// A driver past the daemon's share of its window when its task ends is not retired with that
-/// turn: whether it compacts or ends is decided with its agent's next turn. Here the next task
-/// has a driver of its own, which the full one compacts for and then gives its slot and its
-/// conversation to.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_driver_past_the_share_when_its_task_ends_stays_warm_and_its_successor_has_what_it_needed()
  {
@@ -338,7 +318,6 @@ async fn a_driver_past_the_share_when_its_task_ends_stays_warm_and_its_successor
         )))
     );
     assert_eq!(ds[1].driver.why, StartReason::Resumed { from: first });
-    // The start pack recorded for the builder still says what it needed.
     let pack = w
         .orch
         .start_pack(w.project, ds[1].driver.id)
@@ -353,7 +332,6 @@ async fn a_driver_past_the_share_when_its_task_ends_stays_warm_and_its_successor
     w.finish().await;
 }
 
-/// Only the cheap provider is allowed, and its model does not run at Max.
 async fn waiting_for_max() -> (World, AgentId) {
     let allowed: &[usize] = &[0];
     let w = world(Some(allowed), Money::from_dollars(50)).await;
@@ -372,13 +350,11 @@ async fn waiting_for_max() -> (World, AgentId) {
         "every rule that excluded something says so"
     );
     assert!(drivers(&s, dev).is_empty());
-    // Its parent was told why.
     let told = w.log().iter().any(|e| {
         matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::NoDriver { agent: a, .. }, .. } }
             if *agent == s.project().unwrap().ceo && *a == dev)
     });
     assert!(told, "the CEO is told");
-    // The wait has a deadline.
     let deadline = s.jobs().any(|j| {
         matches!(&j.job.does, ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) if *agent == dev)
             && matches!(j.state, JobState::Scheduled { .. })
@@ -426,9 +402,6 @@ async fn a_login_at_its_cap_evicts_a_warm_driver_and_resumes_it_within_the_cap()
     };
     let w = world_on(Some(allowed), Money::from_dollars(50), &[(0, LOGIN)], one).await;
     w.send("Start: first\nLevel: low").await;
-    // The CEO finishes its turn and sits warm on the login's one slot. Dev needs that slot, so
-    // the CEO's warm driver is retired with SlotNeeded; when Dev finishes and reports, Dev's
-    // warm driver yields back and the CEO resumes its session before the cache expires.
     w.until("the task is done", |s| done(s, "first")).await;
     w.settle().await;
     let s = w.state();
@@ -472,13 +445,10 @@ async fn changing_a_range_changes_the_next_decision() {
     w.orch.set_effort(w.project, dev, range).await.unwrap();
     w.until("the task is done", |s| done(s, "first")).await;
     let s = w.state();
-    // The task asked for Max; inside the new range that is High, which the cheap model runs.
     assert_eq!(of(drivers(&s, dev)[0]), (on(&w, 0, "cheap"), Effort::High));
     w.finish().await;
 }
 
-/// Infrastructure never fails a task: past its deadline, Dev's wait goes on with its task in
-/// progress, listed as only a setting can clear it, and Dev starts once the setting changes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wait_for_a_driver_past_its_deadline_gives_nothing_up() {
     let (w, dev) = waiting_for_max().await;
@@ -561,7 +531,6 @@ async fn a_lead_at_its_budget_starts_nothing_while_other_leads_carry_on() {
     );
     assert!(!drivers(&s, product).is_empty());
 
-    // The builder raises Tech's budget, and the next decision lets it start.
     w.orch
         .set_budget(w.project, tech, Money::from_dollars(4))
         .await
@@ -634,7 +603,6 @@ async fn a_harness_and_model_that_fail_with_a_provider_error_are_skipped_until_t
         "the dear one meanwhile"
     );
 
-    // Still cooling off: a new task stays off the cheap model.
     w.clock_to(START + Duration::from_secs(400)).await;
     say(&w, "Next: during\nLevel: low").await;
     w.until("the task is done", |s| done(s, "during")).await;
@@ -643,7 +611,6 @@ async fn a_harness_and_model_that_fail_with_a_provider_error_are_skipped_until_t
     let last = drivers(&s, dev).last().map(|d| of(d).0).unwrap();
     assert_eq!(last, on(&w, 1, "dear"));
 
-    // Once its job ends the cool-off, the cheap model is chosen again.
     w.clock_to(cooling.cool_off.until + Duration::from_secs(600))
         .await;
     assert!(w.daemon.with_state(|d| d.cooling_off(&cheap).is_none()));
@@ -913,7 +880,6 @@ steps = [
     let s = w.state();
     let drivers = drivers(&s, role_id(&s, "Leaf"));
     assert_eq!(drivers[0].driver.model.0, "small");
-    // The follow-up has a driver of its own on the model its tier prefers, so it starts clean.
     assert_eq!(
         drivers[0].state,
         DriverState::Ended(EndReason::Retired(RetireReason::Unfit(
@@ -928,7 +894,6 @@ steps = [
     w.finish().await;
 }
 
-/// A model offered at one level only, as Claude Code's Haiku is.
 const HAIKU: &str = r#"
 [[model]]
 model = "haiku"
@@ -938,11 +903,6 @@ efforts = ["low"]
 price = { input = 3.0, output = 3.0 }
 "#;
 
-/// The builder picks Haiku for the chief and, with "Fix subagents", for every agent: the chief
-/// forms a lead whose range is High alone, the lead takes on a worker whose task lists another
-/// model, and all three run on Haiku. The lead runs at Haiku's one level, as nothing it offers is
-/// in the lead's range; the worker keeps its own Low. Without the flag the router chooses for the
-/// lead and the worker as before: the tier the chief's delegates to, and the worker's task's list.
 #[tokio::test(flavor = "multi_thread")]
 async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_it_the_router_chooses()
  {
@@ -997,7 +957,6 @@ async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_i
                 "no driver of the project ran on another model"
             );
         } else {
-            // The lead's tier follows the chief's actual one, which Haiku makes Small.
             assert!(matches!(
                 first("Manager"),
                 (model, Effort::High, Chosen::Delegated { .. }) if model == "small"
@@ -1011,8 +970,6 @@ async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_i
     }
 }
 
-/// A turn held to the chat pick's model, when no harness the project allows offers it any more,
-/// waits and says so, rather than run on another model.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_held_to_a_picked_model_no_allowed_harness_offers_waits_and_says_why() {
     let other = format!("[harness]\nname = \"other\"\n{HAIKU}{DELEGATED_TURNS}");

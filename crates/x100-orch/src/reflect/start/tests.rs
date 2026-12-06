@@ -1,6 +1,3 @@
-//! When a reflection starts, as the folded state alone decides it: each trigger only while the
-//! builder leaves it on, only with something new since the last one, and one at a time.
-
 use std::time::Duration;
 
 use x100_core::action::AskMeAbout;
@@ -37,8 +34,6 @@ struct Scene {
     work: TaskId,
 }
 
-/// A project set up with the builder's task in the chief's hands and one signal: the builder
-/// steering it.
 fn scene(reflection: ReflectionSettings) -> Scene {
     let mut b = LogBuilder::new(START);
     let ceo = b.id(AgentId::new);
@@ -104,7 +99,6 @@ impl Scene {
         })
     }
 
-    /// Appends a reflection as `started` would, and returns its task.
     fn reflect(&mut self, trigger: Trigger) -> TaskId {
         let events = started(self.state(), &self.clock(), &Vec::new(), |_| Some(trigger));
         assert!(!events.is_empty(), "{trigger:?} started nothing");
@@ -369,8 +363,6 @@ fn the_schedule_job_follows_the_setting_and_running_twice_changes_nothing() {
     );
 }
 
-/// Scores round `n` at `score` and starts the reflection its score would, closing it at once as a
-/// chief that reports it in the next round does. Returns what started.
 fn score_and_reflect(s: &mut Scene, n: u32, score: f64) -> Option<Trigger> {
     scored(s, n, score);
     let round = RoundNo(n);
@@ -424,7 +416,6 @@ fn a_flat_round_with_something_else_new_still_reflects_and_the_count_starts_from
     let mut started = Vec::new();
     for n in 1..=10 {
         if n == 4 {
-            // The builder steers the work during round 4, while the score stays flat.
             s.b.builder_says("Make it blue.", None);
         }
         if let Some(t) = score_and_reflect(&mut s, n, 5.0) {
@@ -433,8 +424,6 @@ fn a_flat_round_with_something_else_new_still_reflects_and_the_count_starts_from
     }
     let end = |n| Trigger::RoundEnd { round: RoundNo(n) };
     let stall = |n| Trigger::Stalled { round: RoundNo(n) };
-    // Round 4's stall repeats the one reflected on at round 3, so the round's end starts its
-    // reflection, for the steer, and that one is told of the stall: the next is two rounds on.
     assert_eq!(
         started,
         [end(1), stall(3), end(4), stall(6), stall(8), stall(10)]

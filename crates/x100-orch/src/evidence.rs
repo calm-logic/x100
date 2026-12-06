@@ -1,8 +1,3 @@
-//! A recording the gate let through or the builder approved, made outside the project's lock: it
-//! takes seconds, and the rest of the team's calls go on meanwhile. The action is in the log, open,
-//! while it runs. When it is done the file is stored and appended with the action's end, and the
-//! caller reads the result; for a held call the builder approved, it reaches the agent's inbox.
-
 use std::sync::Arc;
 
 use serde_json::json;
@@ -21,19 +16,15 @@ use crate::settle::deliver;
 use crate::store::blocking;
 use crate::tools::RecordJob;
 
-/// A recording whose action is in the log and not yet ended.
 pub(crate) struct Pending {
     pub action: Action,
     pub job: RecordJob,
-    /// The builder approved it, so the agent is told through its inbox.
     pub tell: bool,
 }
 
-/// What the caller reads when the builder's approval starts a recording.
 pub(crate) const UNDER_WAY: &str = "The recording is under way. Its file, or why it could not be \
      made, comes to your inbox.";
 
-/// Makes the recording and records it. `Ok` is the reply: the file and its name.
 pub(crate) async fn finish(
     ctx: Arc<ProjectCtx>,
     recorder: Option<Arc<dyn Record>>,

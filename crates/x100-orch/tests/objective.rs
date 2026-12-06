@@ -1,11 +1,3 @@
-//! R1: a project objective, scored in rounds. In-process, on the fake harness and the fake clock,
-//! with a real store, real git and the eval run as the daemon runs it.
-//!
-//! The scripted team raises a number in `score.txt` by ten each round; the objective's command
-//! prints it. Three rounds are scored with what each cost, the curve rises, the round budget stops
-//! new turns until the round is scored, the eval reads a clean copy of main that agents cannot
-//! touch while it runs, and no agent's tool shows the command.
-
 mod common;
 
 use std::path::PathBuf;
@@ -21,9 +13,6 @@ use x100_core::objective::{
     Score,
 };
 
-/// A round of the chief's: it hands the score to its Tech lead, which hands it to a new worker,
-/// which adds ten to `score.txt`; each accepts the report from below and reports up. Round 4's task
-/// the chief reports failed, which merges nothing and so ends no round: the climb stops there.
 const CLIMB: &str = r#"
 [harness]
 name = "fake-climb"
@@ -101,8 +90,6 @@ steps = [
 ]
 "#;
 
-/// The log's events from a little before `from` to a little after `to`, one a line, for a check
-/// that failed to say what the project did around it.
 fn around(log: &[Envelope<ProjectEvent>], from: usize, to: usize) -> String {
     let start = from.saturating_sub(8);
     let end = (to + 3).min(log.len());
@@ -187,8 +174,6 @@ async fn three_rounds_are_scored_with_their_spend_and_the_best_score_rises() {
         curve.iter().map(|p| p.best).collect::<Vec<_>>(),
         [score(10.0), score(20.0), score(30.0)]
     );
-    // Each round ended by the chief's report, and the spend of the three adds up to the project's
-    // spend at the third score.
     for n in 1..=3 {
         assert!(matches!(
             s.round(RoundNo(n)).unwrap().state,
@@ -200,7 +185,6 @@ async fn three_rounds_are_scored_with_their_spend_and_the_best_score_rises() {
         .fold(Money::ZERO, |a, (_, sc)| a + sc.round_spent);
     assert_eq!(sum, scores[2].1.spent);
     assert_eq!(s.round(RoundNo(4)).unwrap().state, RoundState::Open);
-    // The chief was told each score through its inbox.
     let told = w
         .log()
         .iter()
@@ -209,10 +193,7 @@ async fn three_rounds_are_scored_with_their_spend_and_the_best_score_rises() {
         })
         .count();
     assert_eq!(told, 3);
-    // Nothing of the evals is left behind.
     assert!(!w.store.dir.join("evals").join("1").exists());
-    // The chief read the whole log and searched it in round 4, and its start pack tells it where
-    // the objective stands: none of it shows the command.
     let said: String = w
         .store
         .transcripts
@@ -235,7 +216,6 @@ async fn three_rounds_are_scored_with_their_spend_and_the_best_score_rises() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_round_at_its_budget_ends_and_no_turn_starts_until_it_is_scored() {
     let w = World::new(Setup::new(CLIMB)).await;
-    // The chief's first turn and Tech's first take round 1 past this.
     let o = Objective {
         round_budget: Money::from_micros(300_000),
         ..objective("sleep 1; cat score.txt")
@@ -288,14 +268,11 @@ async fn a_round_at_its_budget_ends_and_no_turn_starts_until_it_is_scored() {
                 }
         )
     });
-    // The host saw this test fail once under load and the run here never did, so each check
-    // below names the events between the round's end and its score, which say which way it went.
     assert!(
         !started_between,
         "a turn started in an ended round\n{}",
         around(&log, ended, scored_at)
     );
-    // An agent that wanted a turn meanwhile waited for the round and told nobody.
     let waited = log[ended..scored_at].iter().any(|e| {
         matches!(&e.event, ProjectEvent::Agent { event: x100_core::agent::AgentEvent::NoDriver(why), .. }
             if why.iter().all(|w| matches!(w, Incompatible::RoundOver(RoundNo(1)))))
@@ -308,12 +285,10 @@ async fn a_round_at_its_budget_ends_and_no_turn_starts_until_it_is_scored() {
     let s = w.state();
     let r1 = s.round(RoundNo(1)).unwrap();
     assert!(r1.spent >= r1.round.budget);
-    // Nothing was reported yet, so main had no score file.
     assert_eq!(
         r1.scored().unwrap().outcome,
         EvalOutcome::Failed(EvalFailure::NoScore { exit: Some(1) })
     );
-    // Round 2 opened and the work that waited goes on in it, to its end.
     w.until("round 2 ends", |s| {
         s.round(RoundNo(2))
             .is_some_and(|r| !matches!(r.state, RoundState::Open))
@@ -368,8 +343,6 @@ async fn a_change_to_the_working_tree_during_the_eval_does_not_change_the_score(
             .is_some_and(|r| !matches!(r.state, RoundState::Open))
     })
     .await;
-    // While the eval sleeps: the project's checkout, the chief's worktree and every worktree
-    // the worker still has are all changed, as an agent or the builder might.
     let dir = w.project_dir();
     let worktrees: Vec<_> = std::fs::read_dir(dir.join(".x100/worktrees"))
         .unwrap()
@@ -412,7 +385,6 @@ async fn an_eval_past_its_time_limit_is_stopped_and_records_no_score() {
     let r = s.round(RoundNo(1)).unwrap().scored().unwrap().clone();
     assert_eq!(r.outcome, EvalOutcome::Failed(EvalFailure::TimedOut));
     assert_eq!(r.best, None);
-    // What it started in the background went with it.
     std::thread::sleep(Duration::from_secs(1));
     assert!(!hidden.join("late").exists());
     w.finish().await;
@@ -525,7 +497,6 @@ async fn the_objective_is_not_changed_or_cleared_while_a_round_is_scored() {
     w.finish().await;
 }
 
-/// The chief's input for round 4 as it read it: the words of round 3's score among them.
 fn round_4_input(w: &World) -> String {
     w.store
         .transcripts
@@ -541,8 +512,6 @@ fn round_4_input(w: &World) -> String {
         .expect("the chief read its round 4 input")
 }
 
-/// Runs the climb to round 4 with `objective`, whose command reads `score.txt` (10, 20 and 30 in
-/// rounds 1 to 3) and prints what it likes, and returns each scored round's record.
 async fn climb(w: &World, objective: Objective) -> Vec<x100_core::objective::Scored> {
     w.orch
         .set_objective(w.project, Some(objective))
@@ -562,7 +531,6 @@ fn bests(scores: &[x100_core::objective::Scored]) -> Vec<Option<f64>> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_round_that_scores_below_the_best_keeps_the_earlier_best_everywhere() {
     let w = World::new(Setup::new(CLIMB)).await;
-    // 10, then 30, then 20.
     let scores = climb(
         &w,
         objective("case $(cat score.txt) in 20) echo 30;; 30) echo 20;; *) cat score.txt;; esac"),
@@ -595,7 +563,6 @@ async fn a_round_that_scores_below_the_best_keeps_the_earlier_best_everywhere() 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rounds_whose_eval_fails_keep_the_earlier_best_and_add_no_score_to_the_curve() {
     let w = World::new(Setup::new(CLIMB)).await;
-    // 10, then no number, then past the time limit.
     let o = Objective {
         eval_limit: Duration::from_secs(2),
         ..objective(
@@ -632,7 +599,6 @@ async fn rounds_whose_eval_fails_keep_the_earlier_best_and_add_no_score_to_the_c
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn with_lower_better_a_higher_later_score_does_not_replace_the_best() {
     let w = World::new(Setup::new(CLIMB)).await;
-    // 10, then 30, then 20, where lower is better.
     let o = Objective {
         direction: Direction::Lower,
         ..objective("case $(cat score.txt) in 20) echo 30;; 30) echo 20;; *) cat score.txt;; esac")
@@ -661,15 +627,10 @@ async fn the_eval_time_and_the_spend_recorded_are_what_the_clock_and_the_ledger_
         )
         .await
         .unwrap();
-    // These tests run uncontained, so the eval can say through its hidden directory that it has
-    // started, and wait there until the clock has moved: a fixed sleep would let a slow machine
-    // see it start only once it had ended.
     let hidden = w.state().objective().unwrap().hidden.clone();
     let started = hidden.join("started");
     let hung = std::time::Instant::now() + HUNG;
     while !started.exists() {
-        // The eval runs once round 1 ends, after the turns that take it past its budget; until
-        // then something works towards it.
         let s = w.state();
         let open = s
             .round(RoundNo(1))
@@ -685,7 +646,6 @@ async fn the_eval_time_and_the_spend_recorded_are_what_the_clock_and_the_ledger_
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    // The eval takes the time the clock says it took, not the machine's.
     w.clock.advance(Duration::from_secs(90));
     std::fs::write(hidden.join("go"), "").unwrap();
     w.until("round 1 is scored", |s| {
@@ -696,7 +656,6 @@ async fn the_eval_time_and_the_spend_recorded_are_what_the_clock_and_the_ledger_
     let r1 = s.round(RoundNo(1)).unwrap();
     let scored = r1.scored().unwrap();
     assert_eq!(scored.took, Duration::from_secs(90));
-    // The spend recorded is the ledger's: the project's in all, and what this round charged.
     let charged: Money = w
         .log()
         .iter()

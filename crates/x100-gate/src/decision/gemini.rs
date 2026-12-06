@@ -1,10 +1,3 @@
-//! Gemini Decision 1, `POST /v1beta/decisions` on the Gemini Developer API.
-//!
-//! Questions are a map from key to question; answers come back under the same keys. A choice's
-//! options are a map from option to description, judged in key order, a tie going to the first.
-//! Input tokens are `usage.total_input_tokens`. Input that a safety filter blocks is answered with
-//! `prompt_feedback.block_reason` and no answers. Errors are `{"error": {"code", "message"}}`.
-
 use std::collections::HashMap;
 
 use serde::Deserialize;

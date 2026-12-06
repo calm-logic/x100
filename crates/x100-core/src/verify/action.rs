@@ -1,5 +1,3 @@
-//! "A Held action never runs before it is Approved", over every sequence of gate events.
-
 use stateright::{Model, Property};
 
 use super::{prove, refute};
@@ -10,7 +8,6 @@ use crate::action::{
 
 type Next = fn(&ActionState, &ActionEvent) -> Result<ActionState, Rejected>;
 
-/// The environment proposes every gate event in every state; the machine decides which take effect.
 struct Gate {
     next: Next,
 }
@@ -20,7 +17,6 @@ struct State {
     action: ActionState,
     was_held: bool,
     was_approved: bool,
-    /// The state the action was in when it was carried out, if it was.
     carried_out_from: Option<ActionState>,
 }
 
@@ -102,7 +98,6 @@ impl Model for Gate {
     }
 }
 
-/// Bug: a held action is carried out without waiting for the builder.
 fn runs_held_action(s: &ActionState, e: &ActionEvent) -> Result<ActionState, Rejected> {
     match (s, e) {
         (ActionState::Held, ActionEvent::CarriedOut) => Ok(ActionState::CarriedOut),

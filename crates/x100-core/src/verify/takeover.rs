@@ -1,21 +1,3 @@
-//! One agent, the task delegated to it, its inbox, and the drivers it has one after another, under
-//! driver failures, a builder replacing a driver, a planned handoff, and a time when no compatible
-//! driver can be found. It checks:
-//!
-//! - "Every delegated task ends in a report to its delegator, even when the assignee's drivers
-//!   fail." The report is the assignee's own: a driver failing never gives the task up.
-//! - "At most one driver acts for an agent at any time."
-//! - "Nothing delivered to an agent is lost: every inbox item is handled by a turn that completed."
-//! - The driver half of "no agent waits forever": waiting for a driver ends.
-//! - A report its delegator discards ends the task Discarded, never Done.
-//!
-//! The real agent, driver, task and job machines and the real inbox decide every step. What the
-//! model adds is the orchestrator's policy from the architecture, which M6 and M9 build: fence the
-//! old driver before starting a new one, tell the agent of each turn that failed with what it held,
-//! hold the agent after three failures in a row until a backoff passes or something new reaches
-//! it, and nudge an agent that neither reports nor waits. A wait for a driver that reaches its
-//! deadline gives nothing up: the agent goes on waiting with its task until a driver is found.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use stateright::{Model, Property};
@@ -40,7 +22,6 @@ type DriverNext = fn(&DriverState, &DriverEvent) -> Result<DriverState, Rejected
 type TaskNext = fn(&TaskState, &TaskEvent) -> Result<TaskState, Rejected>;
 type Give = fn(&mut Inbox, &[InboxItemId], DriverId) -> Result<(), InboxError>;
 
-/// The real code the model runs. Broken variants replace one of these.
 #[derive(Clone, Copy)]
 struct Machines {
     driver: DriverNext,
@@ -54,7 +35,6 @@ const REAL: Machines = Machines {
     give: Inbox::give,
 };
 
-/// Driver failures in one run of the model: enough for three in a row.
 const MAX_FAILURES: u8 = 3;
 const NUDGE_LIMIT: u8 = 2;
 const TASK: TaskId = TaskId::from_u128(1);
@@ -69,35 +49,25 @@ struct State {
     agent: AgentState,
     task: TaskState,
     drivers: Vec<DriverState>,
-    /// The driver the daemon takes to be the agent's current one. Calls from any other are refused.
     current: Option<usize>,
     inbox: Inbox,
     delivered: u8,
-    /// What the model saw handled by a turn that completed.
     handled: BTreeSet<InboxItemId>,
-    /// What each driver's running turn was given, as the model saw it.
     in_turn: BTreeMap<usize, Vec<InboxItemId>>,
     failures: u8,
     in_a_row: u8,
-    /// Three failures in a row: no driver starts for the agent until its backoff passes or
-    /// something new reaches it.
     held: bool,
-    /// It was held at some point.
     was_held: bool,
-    /// The daemon reported the task failed for it.
     gave_up: bool,
     nudges: u8,
     driver_wait: Option<JobState>,
-    /// The wait for a driver passed its deadline at some point.
     deadline_passed: bool,
-    /// The delegator has the report for the task as it now stands.
     reported: bool,
     message_sent: bool,
     no_driver_once: bool,
     replaced: bool,
     planned: bool,
     sent_back: bool,
-    /// The delegator discarded the report.
     discarded: bool,
 }
 
@@ -119,7 +89,6 @@ enum Step {
     EndTurn(Then),
     EndLastTurn,
     Fail,
-    /// A held agent's backoff passed.
     Retry,
     Replace,
     PlanHandoff,
@@ -174,7 +143,6 @@ impl State {
         Some(())
     }
 
-    /// The wait for a driver is over, so its deadline job is cancelled, if it has not fired.
     fn end_driver_wait(&mut self) {
         if let Some(job) = self.driver_wait
             && let Ok(cancelled) = job::next(&job, &JobEvent::Cancelled { by: Actor::Daemon })
@@ -194,8 +162,6 @@ impl State {
 }
 
 impl Takeover {
-    /// The daemon reports on the assignee's behalf. If the task machine refuses, nothing else does
-    /// it.
     fn daemon_reports(&self, s: &mut State, failure: TaskFailure) {
         s.gave_up = true;
         let report = Report {
@@ -329,7 +295,6 @@ impl Model for Takeover {
                     )
                     .ok()?,
                 );
-                // Nothing is given up: it goes on waiting, task and items with it.
                 s.deadline_passed = true;
             }
             Step::StartTurn => {
@@ -398,7 +363,6 @@ impl Model for Takeover {
                 self.fence(&mut s, i, DriverEvent::Failed(Failure::StreamBroke))?;
                 s.failures += 1;
                 s.in_a_row += 1;
-                // A turn that was running is told of, with what it held, which waits again.
                 if let Some(redoing) = redoing {
                     s.deliver(InboxItem::TurnFailed {
                         task: Some(TASK),
@@ -538,8 +502,6 @@ impl Model for Takeover {
     }
 }
 
-/// Bug: a failure report is refused while a task is in progress, as if only success could be
-/// reported.
 fn rejects_failure_reports(s: &TaskState, e: &TaskEvent) -> Result<TaskState, Rejected> {
     match (s, e) {
         (
@@ -557,7 +519,6 @@ fn rejects_failure_reports(s: &TaskState, e: &TaskEvent) -> Result<TaskState, Re
     }
 }
 
-/// Bug: a discarded report ends the task Done, as if its work had been merged.
 fn discard_ends_done(s: &TaskState, e: &TaskEvent) -> Result<TaskState, Rejected> {
     match (s, e) {
         (TaskState::InReview(a, r, _), TaskEvent::Reviewed(Verdict::Discard { .. })) => {
@@ -567,7 +528,6 @@ fn discard_ends_done(s: &TaskState, e: &TaskEvent) -> Result<TaskState, Rejected
     }
 }
 
-/// Bug: inbox items count as handled as soon as they are given to a turn.
 fn handled_when_given(
     inbox: &mut Inbox,
     items: &[InboxItemId],
@@ -578,7 +538,6 @@ fn handled_when_given(
     Ok(())
 }
 
-/// Bug: stopping a driver mid-turn is accepted but leaves it running until its turn ends.
 fn stop_waits_for_turn(s: &DriverState, e: &DriverEvent) -> Result<DriverState, Rejected> {
     match (s, e) {
         (DriverState::Running, DriverEvent::Stopped(_)) => Ok(DriverState::Running),

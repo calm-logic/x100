@@ -1,8 +1,3 @@
-//! The real Antigravity (`agy`) binary, driven end to end over ACP against the fake provider on
-//! localhost. No request leaves the machine: the Gemini base URL is the fake provider, the key is
-//! a dummy, the environment is built from nothing, and the proxy is the fake provider, which
-//! refuses and records any attempt to reach another host.
-
 mod common;
 
 use std::path::PathBuf;
@@ -106,8 +101,6 @@ async fn antigravity_exposes_the_parent_run_mcp_to_a_native_child() {
     let mut spec = s.spec(1);
     spec.tools = Some(endpoint(&s.provider.mcp_url()));
     let mut handle = s.start(spec).await;
-    // A subagent type has MCP tools only when its definition asks for them, so the model's own
-    // definition decides what a child reaches; x100 cannot grant it through ACP.
     s.provider.reply(Reply::Tool {
         name: "define_subagent".into(),
         input: json!({"Name":"reader","Description":"Reads","SystemPrompt":"Read.","EnableMCPTools":true}),
@@ -201,7 +194,6 @@ async fn antigravity_edits_a_file_reports_usage_calls_mcp_and_keeps_context() {
         Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
     );
 
-    // Two model requests, each reporting the fake provider's tokens.
     let usage = Usage {
         input: 2 * REPLY_INPUT,
         output: 2 * REPLY_OUTPUT,
@@ -247,7 +239,6 @@ async fn antigravity_edits_a_file_reports_usage_calls_mcp_and_keeps_context() {
         s.provider.mcp_calls()
     );
 
-    // Discover the exact MCP tool name exposed to the model so the second turn calls it.
     let offered = requests[0].body["tools"]
         .as_array()
         .into_iter()
@@ -338,7 +329,6 @@ async fn antigravity_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
             "toolSummary": "Create ran.txt",
         }),
     });
-    // When a tool call is denied, agy ends the turn directly without another model request.
     s.provider.reply(Reply::Tool {
         name: "mcp_x100_ping".into(),
         input: json!({ "msg": "hi", "toolSummary": "Ping daemon" }),
@@ -375,7 +365,6 @@ async fn antigravity_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
     );
     assert!(!ran.exists(), "a denied command must not run");
 
-    // The daemon's own MCP tools never block on a harness permission prompt.
     handle.turn("Ping the daemon.").await.unwrap();
     let pinged = until_end(&mut handle).await;
     assert!(
@@ -395,7 +384,6 @@ async fn antigravity_compacts_and_resumes_a_session() {
     let Some(s) = setup().await else { return };
     let session_dir = s._dir.path().join("session");
 
-    // First driver runs one turn and compacts.
     s.provider.reply(Reply::Text("Hello from turn one.".into()));
     s.provider.reply(Reply::Text("Summary of turn one.".into()));
     let mut first_spec = s.spec(3);
@@ -415,7 +403,6 @@ async fn antigravity_compacts_and_resumes_a_session() {
     );
     handle.stop().await;
 
-    // Second driver resumes the prior session from the shared session_dir.
     s.provider.reply(Reply::Text("Resumed.".into()));
     let mut second_spec = s.spec(4);
     second_spec.session_dir = Some(session_dir);
@@ -435,8 +422,6 @@ async fn antigravity_compacts_and_resumes_a_session() {
 #[tokio::test]
 async fn antigravity_classifies_provider_failures() {
     let Some(s) = setup().await else { return };
-    // 401, 403 and 500 fail promptly without long internal backoff (429 triggers long backoff in
-    // agy 1.5.14 and is covered in failure::tests::antigravity_errors_seen_against_the_fake_provider).
     for (n, status, check) in [
         (
             10u128,

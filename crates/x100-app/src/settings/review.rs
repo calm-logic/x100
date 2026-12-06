@@ -1,7 +1,3 @@
-//! Settings, Review before merge (R7): whether merges wait for the builder's review, and the check
-//! command that must pass before a merge, with its directory picker, time limit and network.
-//! Changes save automatically in real time.
-
 use std::path::PathBuf;
 
 use gpui::{Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*, px};
@@ -25,7 +21,6 @@ const CHOICES: [(Option<bool>, &str, &str); 3] = [
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ReviewModel {
     pub review: Review,
-    /// What waits now, the builder's choice or the one "Ask me about" gives.
     pub in_force: bool,
     pub code_dir: Option<PathBuf>,
 }
@@ -121,7 +116,6 @@ impl ReviewPart {
         cx.notify();
     }
 
-    /// The fields hold the check in force, or a new one's defaults.
     fn fill(&mut self, cx: &mut Context<Self>) {
         let check = self.model.review.check.clone();
         self.network = check.as_ref().is_some_and(|c| c.network);
@@ -197,7 +191,6 @@ impl ReviewPart {
         self.save(false, cx);
     }
 
-    /// Sends the check command the fields hold.
     pub fn set(&mut self, cx: &mut Context<Self>) {
         self.save(true, cx);
     }

@@ -1,6 +1,3 @@
-//! The store on disk: what one run writes the next reads, the file never holds a value in any
-//! form, and a key that is wrong or missing is an error, never an empty vault.
-
 mod common;
 
 use std::collections::{BTreeSet, HashMap};
@@ -14,7 +11,6 @@ use x100_core::id::CredentialRef;
 use x100_vault::{KeySource, Keychain, NoKeychain, SecretValue, Unavailable, Vault, VaultError};
 use zeroize::Zeroizing;
 
-/// A dummy value for these tests only.
 const VALUE: &str = common::VALUE;
 const OTHER_VALUE: &str = "second-dummy-value-0123456789";
 
@@ -31,7 +27,6 @@ fn mode(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
-/// Stands in for the OS keychain so no test touches the builder's own.
 #[derive(Default)]
 struct StandIn(Mutex<HashMap<String, Vec<u8>>>);
 
@@ -96,7 +91,6 @@ fn what_one_run_writes_the_next_reads() {
         BTreeSet::from(["a.test".to_owned(), "a2.test".to_owned()])
     );
     assert_eq!(vault.get(CredentialRef::from_u128(2)), None);
-    // The values came back too: the redactor knows them.
     let redactor = vault.redactor();
     assert_eq!(
         redactor.redact_str(&format!("{VALUE} {OTHER_VALUE}")),
@@ -234,8 +228,6 @@ fn with_a_keychain_the_key_lives_there_and_nowhere_in_the_directory() {
 
     let reopened = Vault::open(&path, &keychain).unwrap();
     assert_eq!(reopened.list().len(), 1);
-    // A keychain that has lost the entry, or cannot be reached, is an error: the store must not
-    // quietly start again with a key file.
     let err = Vault::open(&path, &StandIn::default())
         .err()
         .expect("refused");

@@ -1,6 +1,3 @@
-//! Spawning a driver's child in a process group of its own, signalling that group, and finding
-//! and stopping what the child started outside it.
-
 use std::path::Path;
 use std::process::Stdio;
 
@@ -11,8 +8,6 @@ use tokio::process::{Child, Command};
 
 use crate::harness::CommandLine;
 
-/// Spawns `line` with exactly `env` as its environment, in `dir`, as the leader of a new process
-/// group, so that stopping it reaches everything it started that did not leave the group.
 pub(crate) fn spawn(
     line: &CommandLine,
     env: &[(String, String)],
@@ -28,20 +23,16 @@ pub(crate) fn spawn(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        // A last resort if the supervisor itself is dropped without stopping the driver.
         .kill_on_drop(true);
     command.spawn()
 }
 
 pub(crate) fn signal_group(pgid: u32, signal: Signal) {
     if let Ok(pgid) = i32::try_from(pgid) {
-        // ESRCH means the group is already empty, which is what stopping wants.
         let _ = killpg(Pid::from_raw(pgid), signal);
     }
 }
 
-/// Whether no process is left in the process group `pgid`. A process that exited but has not been
-/// reaped by its parent still counts.
 pub fn group_is_empty(pgid: u32) -> bool {
     let Ok(pgid) = i32::try_from(pgid) else {
         return true;
@@ -49,8 +40,6 @@ pub fn group_is_empty(pgid: u32) -> bool {
     matches!(killpg(Pid::from_raw(pgid), None), Err(Errno::ESRCH))
 }
 
-/// A process the driver started, as `ps` saw it: its id and group, and when it started, which
-/// tells it from a later process given the same id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Started {
     pid: u32,
@@ -58,8 +47,6 @@ pub(crate) struct Started {
     since: String,
 }
 
-/// Every process below `roots`, found by parent. Background commands that a harness starts in
-/// sessions of their own are outside its process group but still its children.
 pub(crate) async fn descendants(roots: &[u32]) -> Vec<Started> {
     let table = processes().await;
     let mut parents: Vec<u32> = roots.to_vec();
@@ -75,8 +62,6 @@ pub(crate) async fn descendants(roots: &[u32]) -> Vec<Started> {
     found
 }
 
-/// Kills what is left of `started`, with the groups they lead, skipping any id that now belongs
-/// to another process.
 pub(crate) async fn kill_left(started: &[Started]) {
     if started.is_empty() {
         return;
@@ -96,7 +81,6 @@ pub(crate) async fn kill_left(started: &[Started]) {
     }
 }
 
-/// `(parent, process)` for every process, from `ps`, which reads the same on Linux and macOS.
 async fn processes() -> Vec<(u32, Started)> {
     let out = tokio::process::Command::new("ps")
         .args(["-A", "-o", "pid=,ppid=,pgid=,lstart="])

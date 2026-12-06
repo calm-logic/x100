@@ -1,11 +1,3 @@
-//! The solo arm: one coding agent with the whole budget, outside x100, in a sandbox of its own,
-//! told each round to improve the score.
-//!
-//! It runs on the same harness code and the same sandbox the daemon uses, so the agent runs as
-//! an x100 driver does and the score is had as an x100 eval has it: on a clean copy of the
-//! commit, in a sandbox of its own that alone is shown the suite. The loop is the runner's: a
-//! round is one turn, the work is committed after it, and the next turn is told the score.
-
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -34,10 +26,8 @@ use crate::run::{Ctx, FAKE_CLOCK};
 use crate::task::Waits;
 use crate::team::copy_dir;
 
-/// The effort the solo agent works at, every turn.
 pub const EFFORT: Effort = Effort::Medium;
 
-/// The solo agent's instructions: the brief and the loop, nothing about how to build it.
 fn start_pack(brief: &str) -> String {
     format!(
         "ROLE: Developer\nYou are one coding agent working alone in this repository, with no \
@@ -62,8 +52,6 @@ fn turn_input(round: u32, best: Option<f64>, summary: &[String]) -> String {
     text
 }
 
-/// Runs the solo arm. `key` is the provider's key, which goes into the run's own vault and never
-/// into the agent's environment.
 pub async fn run(
     ctx: &Ctx<'_>,
     key: Option<SecretValue>,
@@ -88,15 +76,12 @@ pub async fn run(
         let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(Timestamp::from_millis(FAKE_CLOCK)));
         let harness = FakeHarness::new(&ctx.programs.fake_harness, &script_path, clock, None)
             .map_err(|e| format!("the solo script does not load: {e}"))?;
-        // The fake harness reads its script where it runs, as the daemon's does.
         programs.extend(x100_sandbox::program_paths(&ctx.programs.fake_harness));
         programs.push(scripts.clone());
         Box::new(harness)
     } else {
         real(&mut programs)?
     };
-    // The fake harness runs on no key; it is given the pilot's harness's place for one, so a fake
-    // run hands its agent a key as the pilot's is handed one.
     let at = harness.api_key().unwrap_or_else(pilot_key_at);
     let gate = Gate::new(
         ctx.task.operator.ask_me_about,
@@ -125,7 +110,6 @@ pub async fn run(
             worktree: code.clone(),
             programs,
             paths,
-            // The proxy's route is the only way out, as for an x100 driver.
             endpoints: vec![way.endpoint],
             network: false,
         })
@@ -186,8 +170,6 @@ pub async fn run(
         turns += 1;
         let mut round_spent = Money::ZERO;
         let mut interrupted = false;
-        // Whether the round's own budget stopped it: a round so ended is counted, since its
-        // score measures the budget more than the agent.
         let mut by_round_budget = false;
         let failed = loop {
             match driver.next().await {
@@ -195,8 +177,6 @@ pub async fn run(
                     spent += s.cost;
                     round_spent += s.cost;
                     usage += s.usage;
-                    // A round's budget, and the run's, stop the turn as they stop new turns in
-                    // x100, where the solo agent's whole round is one turn.
                     if !interrupted && (round_spent >= setup.round_budget || spent >= setup.budget)
                     {
                         interrupted = true;
@@ -290,9 +270,6 @@ pub async fn run(
     })
 }
 
-/// The pilot's solo agent: Claude Code headless, as x100's own driver runs it. Its key reaches
-/// the provider through the run's proxy, as an x100 driver's does. Not run: it spends money, and
-/// waits for the owner's yes.
 fn real(programs: &mut Vec<PathBuf>) -> Result<Box<dyn Harness>, String> {
     let program = std::env::var_os("PATH")
         .into_iter()
@@ -306,14 +283,12 @@ fn real(programs: &mut Vec<PathBuf>) -> Result<Box<dyn Harness>, String> {
     Ok(Box::new(ClaudeCode::new(config, Arc::new(WallClock))))
 }
 
-/// Where the pilot's harness reads its key, and the host the key goes to.
 pub fn pilot_key_at() -> ApiKey {
     ClaudeCode::new(ClaudeCodeConfig::new(), Arc::new(WallClock))
         .api_key()
         .expect("Claude Code runs on a key")
 }
 
-/// The machine's clock, for a driver on a real provider.
 struct WallClock;
 
 impl Clock for WallClock {
@@ -325,8 +300,6 @@ impl Clock for WallClock {
     }
 }
 
-/// Scores the commit the code is at, as the daemon scores main: a clean copy, in a sandbox of
-/// its own shown the suite, the copy and the programs, with no network.
 async fn eval(
     ctx: &Ctx<'_>,
     code: &Path,
@@ -445,7 +418,6 @@ fn commit(dir: &Path, message: &str) -> Result<(), String> {
     git(dir, &["commit", "-q", "--allow-empty", "-m", message])
 }
 
-/// Only the builder's user may read the suite's copy, as the daemon keeps its hidden directory.
 fn private(dir: &PathBuf) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))

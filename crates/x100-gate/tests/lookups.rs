@@ -1,8 +1,3 @@
-//! The gate's per-request lookups read indexes the fold keeps. These tests hold them to the rulings
-//! the old scan of every action gave, over varied histories with restarts in the middle, and show
-//! that the lookups no longer read the history at all. The histories hold requests recorded both
-//! step by step and as one `RoutineEgress` event.
-
 mod common;
 
 use common::rule_of;
@@ -23,8 +18,6 @@ use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, Tas
 use x100_core::testing::{START, fernleaf};
 use x100_gate::{AllowedOnce, Grant, Verdict, assess};
 
-/// The scan the daemon ran on every request before the fold kept an index, kept word for word as
-/// the reference the index must agree with.
 mod old {
     use x100_core::action::{ActionState, Request};
     use x100_core::fold::ProjectState;
@@ -75,7 +68,6 @@ mod old {
 }
 
 const COMMANDS: [&str; 3] = ["npm publish", "npm publish ", "NPM publish"];
-/// Hosts no row of the table names, so whether the builder approved one decides its ruling.
 const HOSTS: [&str; 4] = [
     "api.acme.example",
     "API.Acme.Example.",
@@ -101,7 +93,6 @@ fn requests(driver: DriverId) -> Vec<Request> {
     commands.chain(egress).collect()
 }
 
-/// A project whose log is kept, so it can be refolded the way a restarted daemon does.
 struct Run {
     state: ProjectState,
     log: Vec<Envelope<ProjectEvent>>,
@@ -133,7 +124,6 @@ impl Run {
             Actor::Builder,
             ProjectEvent::SettingChanged(SettingChange::AskMeAbout(AskMeAbout::HighRiskOnly)),
         );
-        // A worker with no task yet, so the "never had a task" grants are in play.
         let newcomer = AgentId::from_u128(run.id());
         run.push(
             Actor::Agent(f.tech),
@@ -199,7 +189,6 @@ impl Run {
         self.on(action.id, ActionEvent::Classified(classification));
     }
 
-    /// Held, then the builder's decision.
     fn decide(&mut self, agent: AgentId, request: Request, approve: bool) -> ActionId {
         let action = self.action(agent, request);
         self.propose(&action);
@@ -213,7 +202,6 @@ impl Run {
         action.id
     }
 
-    /// Let through without the builder: by the classifier, and carried out.
     fn allow(&mut self, agent: AgentId, request: Request) {
         let action = self.action(agent, request);
         self.propose(&action);
@@ -221,7 +209,6 @@ impl Run {
         self.on(action.id, ActionEvent::CarriedOut);
     }
 
-    /// Let through by the rules at low risk, recorded as one event, carried out or failed.
     fn routine(&mut self, agent: AgentId, request: Request, failed: bool) -> Option<ActionId> {
         let action = self.action(agent, request);
         let rated = Classification {
@@ -301,8 +288,6 @@ impl Run {
         );
     }
 
-    /// What a restarted daemon holds: the log folded again. A client's snapshot read back from
-    /// JSON must agree too.
     fn restart(&mut self) {
         let refolded = ProjectState::fold(&self.log).expect("the log folds");
         assert_eq!(refolded, self.state, "a replay rebuilds the same state");
@@ -316,7 +301,6 @@ impl Run {
     }
 }
 
-/// Every grant a request would find, in the order the daemon's take loop finds them.
 fn takes(
     mut once: AllowedOnce,
     agent: AgentId,
@@ -330,8 +314,6 @@ fn takes(
     found
 }
 
-/// The ruling on a request out to a host no row names: the rule that decided it, or `None` when
-/// the classifier is asked.
 fn egress_rule(state: &ProjectState, agent: AgentId, request: &Request) -> Option<String> {
     let action = Action {
         id: ActionId::from_u128(u128::MAX),
@@ -344,15 +326,12 @@ fn egress_rule(state: &ProjectState, agent: AgentId, request: &Request) -> Optio
     }
 }
 
-/// What a probe found in one state, so a scenario can count which cases it reached.
 #[derive(Default)]
 struct Seen {
     granted: usize,
     familiar: usize,
 }
 
-/// Compares the index with the old scan for every agent and every probe request, sent from a
-/// driver other than the one the approved request came from.
 fn same_as_the_old_scan(run: &Run, seen: &mut Seen) {
     let state = &run.state;
     let old_once = old::allowed_once(state);
@@ -475,7 +454,6 @@ fn apply(run: &mut Run, op: Op) {
             failed,
         } => {
             let agent = pick(&run.agents, agent).expect("agents");
-            // Commands are never recorded this way; `routine` passes them over.
             let request = all[usize::from(request) % all.len()].clone();
             run.routine(agent, request, failed);
         }
@@ -509,10 +487,6 @@ proptest! {
     }
 }
 
-/// One history written out, with the rulings it must give, so each case is known to be reached:
-/// a grant used, one unused, one for another agent, near misses of the exact command, a grant
-/// that lapses when its agent's task ends and comes back with a new task, familiar and unknown
-/// hosts, and a restart in the middle.
 #[test]
 fn a_written_history_gives_the_rulings_the_old_scan_gave() {
     let mut run = Run::fernleaf();
@@ -540,7 +514,6 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
         )
     };
 
-    // An agent that never had a task holds its grant; another agent holds none of it.
     let first = run.decide(newcomer, publish(DriverId::from_u128(77)), true);
     let second = run.decide(newcomer, publish(DriverId::from_u128(77)), true);
     assert_eq!(grants(&run, newcomer, &publish(retry)), vec![first, second]);
@@ -555,12 +528,9 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
     );
     same_as_the_old_scan(&run, &mut seen);
 
-    // Using one leaves the other.
     run.on(first, ActionEvent::CarriedOut);
     assert_eq!(grants(&run, newcomer, &publish(retry)), vec![second]);
 
-    // A request the classifier let through does not make its host familiar, nor does one the rules
-    // let through recorded as one event; an approved one does.
     let unknown = post("api.acme.example");
     run.allow(backend, unknown.clone());
     assert_eq!(egress_rule(&run.state, backend, &unknown), None);
@@ -596,14 +566,12 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
         "familiar after a restart"
     );
 
-    // Using the approved request keeps its host familiar.
     run.on(approved, ActionEvent::CarriedOut);
     assert_eq!(
         egress_rule(&run.state, backend, &unknown).as_deref(),
         Some("egress.seen_host.write")
     );
 
-    // A task's end hides the grant; a new task brings it back, as the old scan did.
     let task = run.open(newcomer);
     assert_eq!(grants(&run, newcomer, &publish(retry)), vec![second]);
     run.report(task);

@@ -1,26 +1,3 @@
-//! Task throughput over time (PRD-119, ADD-38): how many tasks were opened, done and cancelled in
-//! each hour or day, how many reflections closed, and how many tasks were open at its end. It is
-//! the project's own fold, replayed over its log as [`super::series`] is, and it counts the tasks
-//! the Tasks view's one filter passes, so nothing is stored for it. The daemon answers
-//! `tasks.throughput` with it, and the CLI and the builder's MCP server show that one answer, so
-//! their numbers cannot differ.
-//!
-//! The rules, as the PRD and the ADD put them:
-//!
-//! - **Opened** counts every task at its opening, raised or assigned, reflections too.
-//! - **Done** counts a task once, at the first merge that finishes it, a task handed on included:
-//!   the agent that handed it on reviewed it. A task reopened and merged again is not counted
-//!   again.
-//! - **Reflections closed** counts a task closed with no merge, which only a reflection is. It is
-//!   never in done.
-//! - **Cancelled** counts each cancel that ends a task, from any status, a report cancelled at
-//!   review included. A cancel of work handed on inside a task ends only the hand-off.
-//! - **Open at end** counts the tasks opened by the end of the bucket and neither done, cancelled
-//!   nor closed then. A reopen makes a done task open again from its time.
-//! - **The filter** is read at each bucket's end, as the chart's is: a bucket counts what happened
-//!   in it to the tasks the filter passes at its end, and `open_at_start` the tasks open and
-//!   passing as the range starts.
-
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::str::FromStr;
@@ -34,13 +11,11 @@ use crate::task::{TaskEvent, TaskState};
 use crate::task_search::{Matcher, Numbered, TaskFilter};
 use crate::time::Timestamp;
 
-/// The most rows one answer has: a year and more of hours, decades of days.
 pub(crate) const MAX_ROWS: u64 = 10_000;
 
 const HOUR_MS: u64 = 60 * 60 * 1000;
 const DAY_MS: u64 = 24 * HOUR_MS;
 
-/// How long each row of the series is. Buckets start on the hour or at midnight, in UTC.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Bucket {
@@ -64,13 +39,11 @@ impl Bucket {
         }
     }
 
-    /// The start of the bucket `at` falls in.
     pub const fn start_of(self, at: Timestamp) -> Timestamp {
         let ms = at.as_millis();
         Timestamp::from_millis(ms - ms % self.millis())
     }
 
-    /// `at` if a bucket starts there, else the start of the next one.
     fn end_at(self, at: Timestamp) -> Timestamp {
         let start = self.start_of(at);
         if start == at {
@@ -93,9 +66,6 @@ impl FromStr for Bucket {
     }
 }
 
-/// What to count: the bucket size and the range. `from` is where the range starts and `to` where
-/// it ends, not included. Both are widened to whole buckets. Left out, `from` is the project's
-/// first event and `to` is now: the project's whole life.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Range {
     #[serde(default)]
@@ -106,20 +76,16 @@ pub struct Range {
     pub to: Option<Timestamp>,
 }
 
-/// One bucket of the series.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Row {
-    /// When the bucket starts.
     pub start: Timestamp,
     pub opened: u32,
     pub done: u32,
     pub cancelled: u32,
     pub reflections_closed: u32,
-    /// The tasks open at the bucket's end.
     pub open_at_end: u32,
 }
 
-/// The rows added up, with the tasks open as the range starts and as it ends.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Totals {
     pub opened: u32,
@@ -130,8 +96,6 @@ pub struct Totals {
     pub open_at_end: u32,
 }
 
-/// The series over the range, widened to whole buckets: `from` is the first row's start and `to`
-/// the last row's end. A range that starts and ends at one bucket edge has no rows.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Throughput {
     pub bucket: Bucket,
@@ -141,7 +105,6 @@ pub struct Throughput {
     pub totals: Totals,
 }
 
-/// Why a range has no answer.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RangeError {
     #[error("the range ends at {to} before it starts at {from}")]
@@ -153,7 +116,6 @@ pub enum RangeError {
     TooLong { rows: u64 },
 }
 
-/// What one task event did to the counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
     Opened,
@@ -162,7 +124,6 @@ enum Step {
     ReflectionClosed,
 }
 
-/// What the replay remembers of a task between its events.
 #[derive(Debug, Clone, Copy)]
 struct Track {
     open: bool,
@@ -170,8 +131,6 @@ struct Track {
     reflected: bool,
 }
 
-/// What a throughput asks for: the range, the time it ends at when the range leaves its end out,
-/// and the tasks counted, those the filter passes at each bucket's end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     pub range: Range,
@@ -179,7 +138,6 @@ pub struct Ask {
     pub filter: TaskFilter,
 }
 
-/// Why there is no throughput: the range asked for, or a log the project's fold refuses.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
@@ -188,8 +146,6 @@ pub enum Error {
     Log(String),
 }
 
-/// The tasks the filter passes in `state`, and how many of them are open. A filter naming a task
-/// or an agent the project lacks yet passes none.
 fn passing(state: &ProjectState, filter: &TaskFilter) -> (HashSet<TaskId>, u32) {
     let mut pass = HashSet::new();
     let mut open = 0;
@@ -218,7 +174,6 @@ fn passing(state: &ProjectState, filter: &TaskFilter) -> (HashSet<TaskId>, u32) 
     (pass, open)
 }
 
-/// The throughput `ask` names, from the project's events in log order.
 pub fn throughput(
     events: impl IntoIterator<Item = Envelope<ProjectEvent>>,
     ask: Ask,
@@ -257,11 +212,9 @@ pub fn throughput(
 
     let mut state = ProjectState::default();
     let mut tracks: HashMap<TaskId, Track> = HashMap::new();
-    // The steps of the bucket being filled, counted at its end for the tasks the filter passes.
     let mut pending: Vec<(TaskId, Step)> = Vec::new();
     let mut filled = 0;
     let mut open_at_start = None;
-    // The filter's answer at the last bucket's end, kept while no event changes the state.
     let mut last: Option<(HashSet<TaskId>, u32)> = None;
     let close = |row: &mut Row,
                  state: &ProjectState,
@@ -362,16 +315,12 @@ pub fn throughput(
     })
 }
 
-/// Whether a time names the start of its range or the end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Edge {
     From,
-    /// An end covers the whole day or hour it names: `2026-12-03` ends at the start of 4 Dec.
     To,
 }
 
-/// Reads a UTC time as the CLI and the MCP tool take it: `2026-12-01`, or an hour as
-/// `2026-12-01T13`, `2026-12-01T13:00` or `2026-12-01T13:00Z`.
 pub fn parse_time(text: &str, edge: Edge) -> Result<Timestamp, String> {
     let bad = || {
         format!(
@@ -423,8 +372,6 @@ pub fn parse_time(text: &str, edge: Edge) -> Result<Timestamp, String> {
     }))
 }
 
-/// A bucket's start as the series shows it, in UTC: `2026-12-01` for a day, `2026-12-01T13:00Z`
-/// for an hour. [`parse_time`] reads it back.
 pub fn label(bucket: Bucket, at: Timestamp) -> String {
     let ms = at.as_millis();
     let (y, m, d) = civil_from_days((ms / DAY_MS) as i64);
@@ -440,7 +387,6 @@ impl fmt::Display for Bucket {
     }
 }
 
-/// Days since 1970-01-01 of a civil date (Howard Hinnant's algorithm).
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
@@ -451,7 +397,6 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// The civil date of a day since 1970-01-01 (Howard Hinnant's algorithm).
 fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);

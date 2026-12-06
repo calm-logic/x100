@@ -1,6 +1,3 @@
-//! The command line: where the daemon is, and which command to run. No command opens the full
-//! screen.
-
 use std::path::PathBuf;
 
 use x100_core::control::StopTarget;
@@ -77,7 +74,6 @@ exit codes: 0 done, 1 refused or failed, 2 wrong usage, 3 no daemon answered, 4 
 pub struct Args {
     pub socket: Option<PathBuf>,
     pub daemon: Option<PathBuf>,
-    /// How long to look for the daemon, starting it if need be.
     pub connect_timeout: Option<u64>,
     pub command: Option<Command>,
 }
@@ -124,7 +120,6 @@ pub enum Command {
     TasksThroughput {
         project: Option<ProjectId>,
         range: x100_core::task_history::throughput::Range,
-        /// Boxed: the filter is far larger than any other command.
         filter: Box<x100_core::task_search::TaskFilter>,
         json: bool,
     },
@@ -164,7 +159,6 @@ pub enum SkillsCmd {
     },
 }
 
-/// What `after-merge` does.
 #[derive(Debug, PartialEq, Eq)]
 pub enum AfterMergeCmd {
     Show,
@@ -173,7 +167,6 @@ pub enum AfterMergeCmd {
     Run,
 }
 
-/// Whether to keep printing as lines arrive, and when to stop.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Follow {
     pub follow: bool,
@@ -251,8 +244,6 @@ struct Flags {
     positional: Vec<String>,
 }
 
-/// A value the shared task filter names in its own words, such as `in_review` or `story`, read
-/// by the filter's own reader so the CLI takes what the MCP tool and the protocol take.
 macro_rules! named {
     ($v:expr) => {{
         let v: String = $v;
@@ -717,7 +708,6 @@ mod tests {
         );
         let ms = |t: Option<x100_core::time::Timestamp>| t.map(|t| t.as_millis());
         assert_eq!(ms(range.from), Some(1_796_083_200_000 + 13 * 3_600_000));
-        // --to covers the whole day it names.
         assert_eq!(ms(range.to), Some(1_796_083_200_000 + 24 * 3_600_000));
         assert!(json);
         let Command::TasksThroughput {

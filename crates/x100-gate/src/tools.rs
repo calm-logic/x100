@@ -1,8 +1,3 @@
-//! Which row of the table a daemon tool call falls under.
-//!
-//! The match over [`ToolCall`] has no wildcard on purpose: a new tool does not compile until
-//! someone decides its row.
-
 use std::time::Duration;
 
 use std::collections::BTreeSet;
@@ -21,7 +16,6 @@ use x100_core::tool::{Delegatee, Proposal, ToolCall};
 use crate::command::{self, Reading};
 use crate::rule::{self, Matched, Rule};
 
-/// A job that repeats faster than this is High risk.
 const FAST: Duration = Duration::from_secs(10 * 60);
 
 pub fn rule(
@@ -41,13 +35,11 @@ pub fn rule(
                 &rule::DELEGATE
             }
         }
-        // Either kind of job costs money each time it fires.
         T::Schedule { when, .. } => match when {
             Schedule::Once { .. } => &rule::SCHEDULE_ONCE,
             Schedule::Every { every, .. } if every.get() < FAST => &rule::SCHEDULE_FAST,
             Schedule::Every { .. } => &rule::SCHEDULE_REPEATING,
         },
-        // A command row outranks the port: a deploy is a deploy whether or not it serves.
         T::StartProcess { command, port, .. } => {
             return match command::read(command, workspace) {
                 Reading::Matched(m) => m,
@@ -112,7 +104,6 @@ pub fn rule(
             remote_repo: Some(true),
             ..
         } => &rule::REMOTE_REPO_ENABLE,
-        // Pushing to a repository x100 has not made yet means making it first.
         T::Deploy { .. } => match state.project() {
             Some(p) if p.homebox.is_some() || p.repository.is_some() => &rule::DEPLOY,
             _ => &rule::DEPLOY_PUBLISH,
@@ -155,8 +146,6 @@ pub fn rule(
     Matched::of(row)
 }
 
-/// Whether the project has ever had a lead, retired or not: after the first team, every change
-/// to the team is held.
 fn has_lead(state: &ProjectState) -> bool {
     state.project().is_some_and(|p| {
         p.team
@@ -165,34 +154,14 @@ fn has_lead(state: &ProjectState) -> bool {
     })
 }
 
-/// The most changes one proposal the chief applies itself may make. A plateau's fix is a role
-/// or two and a charter; a larger reshaping goes to the builder.
 pub const CHIEF_CHANGES: usize = 3;
 
-/// The most leads the chief may reach by its own changes.
 pub const CHIEF_LEADS: usize = 6;
 
-/// The most distinct signals a change the chief applies itself may cite. The history shows each
-/// in words as the change's reason, and a fix for a plateau rests on a few; a change that cites
-/// more goes to the builder.
 pub const CHIEF_SIGNALS: usize = 10;
 
-/// The least budget of a lead the chief adds or promotes itself, so that money bounds how many it
-/// adds: a lead with less cannot finish a task on a real model.
 pub const CHIEF_LEAST_BUDGET: Money = Money::from_dollars(1);
 
-/// Whether the chief may apply this team change itself, or why it goes to the builder. Every
-/// condition is here, so a new one is one more check.
-///
-/// The project's setting allows it only while the project is not paused, from an open
-/// reflection, citing only signals that reflection was given, once per reflection, so the team
-/// changes no faster than reflections start, and they need new signals. One cited number that is no such signal holds the whole
-/// change: applied, it would record a reason the chief was never given. The change is small (at
-/// most [`CHIEF_CHANGES`] changes and [`CHIEF_SIGNALS`] cited signals, no more than
-/// [`CHIEF_LEADS`] leads, never no lead where there was one), and a new lead's budget is at least
-/// [`CHIEF_LEAST_BUDGET`] and comes from money no lead holds and no retired lead spent, so
-/// retiring a lead that ran out and adding another is not a way round its budget. A change
-/// outside these is held for the builder, who may still approve it.
 fn chief_reshapes(
     state: &ProjectState,
     changes: &[TeamChange],
@@ -204,7 +173,6 @@ fn chief_reshapes(
     if !project.settings.reflection.reshape_team {
         return Err("the project's setting leaves team changes to the builder".into());
     }
-    // A turn running when the pause landed is left to end, so its call can still come in.
     if state.is_paused() {
         return Err(
             "the project is paused, and the project lead changes the team itself only while it \

@@ -1,6 +1,3 @@
-//! The builder's controls: pause and resume a project, stop work and start it again, and stop
-//! everything. Each goes through the orchestrator, which records it before it ends anything.
-
 use x100_proto::{
     Done, PauseProject, ResumeProject, RpcError, StartWorkAgain, StopEverything, StopWork,
 };

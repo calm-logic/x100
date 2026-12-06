@@ -1,7 +1,3 @@
-//! `harnesses.connect` and `harnesses.disconnect`: connecting multiple provider accounts (Claude
-//! Code, Codex or Antigravity), each with its own local login directory or vault API key, so a
-//! builder with multiple subscriptions or API keys can use all of them with seamless handover.
-
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -201,7 +197,6 @@ fn forget(vault: &Vault, log: &DaemonLog, credential: CredentialRef) {
     }
 }
 
-/// If a removed credential belonged to a connected harness account, drop that account too.
 pub(super) fn removed(log: &DaemonLog, credential: CredentialRef) -> Result<(), RpcError> {
     let Some(setting) = log.with_state(|d| without(d.settings(), credential)) else {
         return Ok(());
@@ -211,7 +206,6 @@ pub(super) fn removed(log: &DaemonLog, credential: CredentialRef) -> Result<(), 
         .map_err(|e| store_error(&e))
 }
 
-/// Updated accounts list with any account backed by `credential` removed, or `None` if none uses it.
 pub(crate) fn without(
     settings: &DaemonSettings,
     credential: CredentialRef,

@@ -1,10 +1,3 @@
-//! R3 in-process, on the fake harness and the fake clock, with a real store and real git.
-//!
-//! Ten rounds of a score that never moves, with the chief allowed to reshape its team and adding a
-//! lead at every stall's reflection: the bounds stop it at six leads, and the team at each
-//! round's opening, read from the log as R4's runner will read it, grows one lead every second
-//! round until then.
-
 mod common;
 
 use std::path::PathBuf;
@@ -124,8 +117,6 @@ async fn ten_stalled_rounds_grow_the_team_only_as_far_as_the_bounds() {
         "a flat score is reflected on every second round"
     );
 
-    // Each stall's reflection proposed a lead; three were applied and the fourth, past the bound
-    // on leads, waits for the builder.
     let ids: Vec<x100_core::id::ActionId> = w
         .log()
         .into_iter()
@@ -186,7 +177,6 @@ async fn ten_stalled_rounds_grow_the_team_only_as_far_as_the_bounds() {
         "each made in the round after its stall"
     );
 
-    // At the end: six leads, and the money they hold.
     let leads = live_leads(&s);
     assert_eq!(leads.len(), CHIEF_LEADS);
     let committed = leads.iter().fold(Money::ZERO, |sum, (_, b)| sum + *b);
@@ -197,7 +187,6 @@ async fn ten_stalled_rounds_grow_the_team_only_as_far_as_the_bounds() {
         .count();
     assert_eq!(research, 3);
 
-    // The team at each round's opening, folded from the log up to that round's opening.
     let mut at_opening = Vec::new();
     let mut folded = ProjectState::default();
     for e in w.log() {
@@ -230,8 +219,6 @@ async fn ten_stalled_rounds_grow_the_team_only_as_far_as_the_bounds() {
         "a change made in round n is in the team that opens round n + 1"
     );
 
-    // Past the bound it waits for the builder, who may still approve it: it is applied then, and
-    // recorded as approved, not as the chief's.
     let fourth = ids[3];
     w.orch
         .decide(w.project, fourth, x100_core::action::Decision::Approved)
@@ -254,8 +241,6 @@ async fn ten_stalled_rounds_grow_the_team_only_as_far_as_the_bounds() {
     w.finish().await;
 }
 
-/// A chief that proposes what the builder asks, each change held and approved, so the test can
-/// shape the team; and the agents that do the work it hands out.
 const SHAPED: &str = r#"
 [harness]
 name = "fake-shaping"
@@ -434,7 +419,6 @@ fn held_team_change(s: &ProjectState) -> Option<x100_core::id::ActionId> {
         .map(|a| a.action.id)
 }
 
-/// The builder asks for a change, the chief proposes it, the builder approves it: its event.
 async fn approved(w: &World, ask: &str) -> x100_core::event::Seq {
     let before = w.state().team_history().len();
     w.say(ask).await;
@@ -472,10 +456,6 @@ fn task_titled(s: &ProjectState, title: &str) -> Option<x100_core::id::TaskId> {
     s.tasks().find(|t| t.task.title == title).map(|t| t.task.id)
 }
 
-/// Every refusal of a revert, through the orchestrator's `revert_team_change`, which the daemon's
-/// `team.revert` calls, with its reason read back. A rewritten charter is what the lead reads
-/// when it is next woken. A lead whose report waits for review can be reverted, and the report
-/// and the work on its branch are kept for the review that follows.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_revert_the_team_has_moved_on_from_is_refused_with_why() {
     use x100_core::task::TaskState;
@@ -497,14 +477,12 @@ async fn a_revert_the_team_has_moved_on_from_is_refused_with_why() {
     let why = refused(&w, formed).await;
     assert!(why.contains("the first team is not reverted"), "{why}");
 
-    // Coder moves from Tech to Ops, then from Ops to Docs: the first fold cannot be undone.
     let first = approved(&w, &format!("Propose a fold.\nLead: {tech}\nInto: {ops}")).await;
     approved(&w, &format!("Propose a fold.\nLead: {ops}\nInto: {docs}")).await;
     assert_eq!(w.state().project().unwrap().team.parent(coder), Some(docs));
     let why = refused(&w, first).await;
     assert!(why.contains("Coder has moved since"), "{why}");
 
-    // Docs's charter rewritten twice: the first cannot be undone while the second stands.
     let one = approved(
         &w,
         &format!("Propose a charter.\nAgent: {docs}\nCharter: v1"),
@@ -515,7 +493,6 @@ async fn a_revert_the_team_has_moved_on_from_is_refused_with_why() {
         &format!("Propose a charter.\nAgent: {docs}\nCharter: v2"),
     )
     .await;
-    // Docs, idle since it joined, is woken with work, and its start pack gives the new charter.
     let read = w
         .send(&format!("Hand it out.\nAgent: {docs}\nTitle: Read"))
         .await;
@@ -561,7 +538,6 @@ async fn a_revert_the_team_has_moved_on_from_is_refused_with_why() {
         "{why}"
     );
 
-    // Ads retired and its money given to a new lead: bringing Ads back would pass the total.
     let retired = approved(&w, &format!("Propose a retirement.\nAgent: {ads}")).await;
     approved(&w, "Propose Big.").await;
     let why = refused(&w, retired).await;
@@ -569,8 +545,6 @@ async fn a_revert_the_team_has_moved_on_from_is_refused_with_why() {
     let big = agent(&w.state(), "Big");
     approved(&w, &format!("Propose a retirement.\nAgent: {big}")).await;
 
-    // A lead that reported work its delegator has not reviewed is not at work: the revert retires
-    // it, and the report and the work on its branch wait for the review, which merges them.
     let scout_added = approved(&w, "Propose a lead.\nRole: Scout").await;
     let scout = agent(&w.state(), "Scout");
     let asked = w
@@ -611,7 +585,6 @@ async fn a_revert_the_team_has_moved_on_from_is_refused_with_why() {
     let main = std::fs::read_to_string(w.project_dir().join("scouted.md"));
     assert_eq!(main.ok().as_deref(), Some("Found it."), "and reaches main");
 
-    // A lead at work is not retired by a revert.
     let research_added = approved(&w, "Propose a lead.\nRole: Research").await;
     let research = agent(&w.state(), "Research");
     w.send(&format!("Hand it out.\nAgent: {research}\nTitle: Hold"))
@@ -628,7 +601,6 @@ async fn a_revert_the_team_has_moved_on_from_is_refused_with_why() {
     w.finish().await;
 }
 
-/// The team proposals in the order the log has them, each with how it stands and its error.
 fn proposals(w: &World) -> Vec<(ActionState, String)> {
     let s = w.state();
     w.log()
@@ -651,13 +623,6 @@ fn proposals(w: &World) -> Vec<(ActionState, String)> {
         .collect()
 }
 
-/// With R8's stop and pause. A stop keeps its agent's work for the builder's start again, so a
-/// team change treats an agent a stop holds as at work: the chief's proposal to retire or fold a
-/// stopped lead is refused by its plan, a change the builder approves after the stop is refused
-/// on approval, and a revert that would retire a stopped lead is refused, each naming the stop.
-/// Started again, the revert goes through and no stop is left naming a retired agent. In a pause
-/// the builder's revert goes through, no turn starts, and the chief is given word of it when the
-/// project resumes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reaches_the_chief() {
     use x100_core::control::StopTarget;
@@ -670,7 +635,6 @@ async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reach
     .await;
     let tech = agent(&w.state(), "Tech");
 
-    // Scout, idle, stopped by name after its retirement was proposed: the approval is refused.
     let scout_added = approved(&w, "Propose a lead.\nRole: Scout").await;
     let scout = agent(&w.state(), "Scout");
     w.say(&format!("Propose a retirement.\nAgent: {scout}"))
@@ -696,7 +660,6 @@ async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reach
     );
     assert!(!s.project().unwrap().team.is_retired(scout));
 
-    // The revert that would retire Scout is refused while the stop holds it.
     let why = refused(&w, scout_added).await;
     assert!(why.contains("Scout is stopped by the builder"), "{why}");
     w.orch
@@ -709,8 +672,6 @@ async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reach
     assert!(s.project().unwrap().team.is_retired(scout));
     assert!(s.stops().is_empty(), "no stop names a retired agent");
 
-    // Research holds its task, which the builder stops: the chief's proposals to retire it or
-    // fold it into Tech are refused by their plan, before anything is held.
     approved(&w, "Propose a lead.\nRole: Research").await;
     let research = agent(&w.state(), "Research");
     w.send(&format!("Hand it out.\nAgent: {research}\nTitle: Hold"))
@@ -757,8 +718,6 @@ async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reach
         Some(TaskState::InProgress(..))
     ));
 
-    // In a pause the builder reverts a change; nothing starts a turn, and the chief is given
-    // word of it on resume.
     let writer_added = approved(&w, "Propose a lead.\nRole: Writer").await;
     w.settle().await;
     w.orch.pause(w.project).await.expect("paused");

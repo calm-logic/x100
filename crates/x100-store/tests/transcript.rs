@@ -84,7 +84,6 @@ fn a_turn_across_two_drivers_reads_back_in_order_with_the_change_marked() {
     ];
     for e in &script {
         t.append(agent, e.clone()).unwrap();
-        // Another agent's entries do not disturb the numbering.
         t.append(other, text(first, 0)).unwrap();
     }
 
@@ -159,7 +158,6 @@ fn two_drivers_of_one_agent_on_two_tasks_read_as_two_threads() {
     let agent = AgentId::from_u128(1);
     let (a, b) = (DriverId::from_u128(1), DriverId::from_u128(2));
     let t = &store.transcripts;
-    // The two drivers run at once, so their entries interleave in the agent's one numbering.
     for i in 1..=4u64 {
         t.append(agent, said(a, i, 1, 10, &format!("a{i}")))
             .unwrap();
@@ -241,8 +239,6 @@ fn a_source_is_stored_once_across_a_reopen_and_equal_text_from_two_sources_is_st
             .collect();
         assert_eq!(got, [Some(Pos(1)), Some(Pos(2)), Some(Pos(3))]);
     }
-    // A resumed provider session is read again from its start by the next driver of the agent,
-    // and its first rows are the ones already stored.
     let store = ProjectStore::open(dir.path(), clock).unwrap();
     let t = &store.transcripts;
     let mut rx = t.follow(agent, Some(Pos(3))).unwrap();
@@ -254,17 +250,14 @@ fn a_source_is_stored_once_across_a_reopen_and_equal_text_from_two_sources_is_st
         .collect();
     assert_eq!(got, [None, None, None, Some(Pos(4))]);
     assert_eq!(t.read(agent, None, 100).unwrap().len(), 4);
-    // A follower hears of what was stored and of nothing that was left out.
     let (pos, e) = rx.try_recv().unwrap();
     assert_eq!(pos, Pos(4));
     assert!(matches!(e.item, Item::Text { text } if text == "new"));
     assert!(rx.try_recv().is_err());
-    // `append` is for entries that are new, and says so when one is not.
     assert!(matches!(
         t.append(agent, sourced(d2, "again", "claude:s:row4:0")),
         Err(x100_store::Error::AlreadyStored(_))
     ));
-    // A source is the agent's: another agent's entry of the same source is its own.
     let other = AgentId::from_u128(2);
     assert_eq!(
         t.admit(other, sourced(d2, "again", "claude:s:row4:0"))
@@ -280,8 +273,6 @@ fn entries_written_before_threads_were_kept_are_one_historical_thread_per_driver
     let (_, clock) = common::clock();
     let agent = AgentId::from_u128(1);
     let d = DriverId::from_u128(1);
-    // The table as an earlier build made it, holding rows as it wrote them: no task, turn,
-    // parent or source, and no index on any of them.
     let db = x100_store::database_path(dir.path());
     std::fs::create_dir_all(db.parent().unwrap()).unwrap();
     {
@@ -310,15 +301,11 @@ fn entries_written_before_threads_were_kept_are_one_historical_thread_per_driver
     assert_eq!(threads.len(), 1);
     assert!(threads[0].historical);
     assert_eq!(threads[0].task, None);
-    // New entries join the same thread, and stop it being historical.
     t.append(agent, said(d, 3, 1, 10, "third")).unwrap();
     assert_eq!(t.read_thread(agent, d, None, None, 10).unwrap().len(), 3);
     assert!(!t.threads(agent).unwrap()[0].historical);
 }
 
-/// An entry says which event of the log it came after, and a reader of the log that reads
-/// transcripts while it holds the log's lock does not stop the entries being stored: neither lock
-/// is waited for while the other is held.
 #[test]
 fn an_entry_is_stored_after_the_logs_last_event_without_a_lock_held_against_the_log() {
     let dir = tempfile::tempdir().unwrap();

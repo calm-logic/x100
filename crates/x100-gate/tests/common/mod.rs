@@ -1,5 +1,3 @@
-//! Shared fixtures: the Fernleaf project, a project with no team yet, and ways to put an action
-//! into a state the way the daemon would.
 #![allow(dead_code)]
 
 use x100_core::action::{
@@ -41,7 +39,6 @@ pub fn set_level(state: &mut ProjectState, level: AskMeAbout) {
     );
 }
 
-/// The Fernleaf project at `level`, with its ids.
 pub fn fern(level: AskMeAbout) -> (ProjectState, Fernleaf) {
     let f = fernleaf();
     let mut state = ProjectState::fold(&f.log).expect("fernleaf folds");
@@ -49,7 +46,6 @@ pub fn fern(level: AskMeAbout) -> (ProjectState, Fernleaf) {
     (state, f)
 }
 
-/// A project that has a CEO and no team.
 pub fn bare(level: AskMeAbout) -> (ProjectState, AgentId) {
     let ceo = AgentId::from_u128(1);
     let mut state = ProjectState::default();
@@ -113,13 +109,10 @@ pub fn command(agent: AgentId, command: &str) -> Action {
     )
 }
 
-/// A request out as the proxy asks it: `target` is the request's path and query, of which the
-/// action keeps the path and what git it is.
 pub fn egress_at(agent: AgentId, host: &str, method: &str, target: &str) -> Action {
     egress_with(agent, host, method, target, None)
 }
 
-/// [`egress_at`], with the request's `Content-Type`.
 pub fn egress_with(
     agent: AgentId,
     host: &str,
@@ -160,7 +153,6 @@ pub fn merge(agent: AgentId, task: TaskId) -> Action {
     action(agent, Request::Merge { task })
 }
 
-/// Records `action` as proposed, classified, held and then decided, as the daemon would.
 pub fn decide(state: &mut ProjectState, action: &Action, decision: Decision) {
     let classification = Classification {
         kind: ActionKind::SendOutside,
@@ -191,12 +183,10 @@ pub fn decide(state: &mut ProjectState, action: &Action, decision: Decision) {
     }
 }
 
-/// The daemon's default confidence threshold.
 pub fn threshold() -> Percent {
     Percent::new(70).unwrap()
 }
 
-/// The call every answer of [`Says`] names.
 pub const CALL: OneOffCallId = OneOffCallId::from_u128(5);
 
 pub fn answered(kind: ActionKind, risk: Risk, confidence: f64) -> Asked {
@@ -217,7 +207,6 @@ pub fn no_answer() -> Asked {
     }
 }
 
-/// A classifier with a fixed reply, which remembers nothing.
 pub struct Says(pub Asked);
 
 impl Classifier for Says {
@@ -227,7 +216,6 @@ impl Classifier for Says {
     }
 }
 
-/// A classifier that must not be called.
 pub struct Silent;
 
 impl Classifier for Silent {
@@ -240,7 +228,6 @@ pub fn ruling(state: &ProjectState, action: &Action) -> Ruling {
     judge(state, action, Some("/work/ws"), &Silent, threshold())
 }
 
-/// The rule id a classification names in its `why`, if a rule decided it.
 pub fn rule_of(r: &Ruling) -> Option<String> {
     let why = &r.classification().why;
     let open = why.rfind('[')?;
@@ -252,7 +239,6 @@ pub fn asks(state: &ProjectState, action: &Action) -> bool {
     matches!(assess(state, action, Some("/work/ws")), Verdict::Ask(_))
 }
 
-/// The Fernleaf project at each level, built once for property tests.
 pub fn fixtures() -> &'static (Vec<(AskMeAbout, ProjectState)>, Fernleaf) {
     static CELL: std::sync::OnceLock<(Vec<(AskMeAbout, ProjectState)>, Fernleaf)> =
         std::sync::OnceLock::new();

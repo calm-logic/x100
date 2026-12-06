@@ -1,11 +1,7 @@
-//! An agent's look in a terminal: its outline as one glyph, drawn in its colour where the terminal
-//! shows colour. The desktop app draws the same two choices as a face.
-
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 use x100_core::appearance::{Appearance, Hue, Outline};
 
-/// One column wide in every terminal, so the tree's columns stay aligned.
 pub fn glyph(o: Outline) -> &'static str {
     match o {
         Outline::Circle => "●",
@@ -19,14 +15,10 @@ pub fn glyph(o: Outline) -> &'static str {
     }
 }
 
-/// How much colour the terminal shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Colours {
-    /// `NO_COLOR` is set: every agent is drawn in the text colour.
     None,
-    /// The sixteen named colours every terminal has.
     Basic,
-    /// 24-bit colour, as `COLORTERM` says: the app's own shades.
     True,
 }
 
@@ -41,12 +33,10 @@ impl Colours {
         }
     }
 
-    /// The terminal colour for `hue`; `None` draws in the text colour.
     pub fn of(self, hue: Option<Hue>) -> Option<Color> {
         let hue = hue?;
         match self {
             Colours::None => None,
-            // The same shades as the app's theme.
             Colours::True => Some(match hue {
                 Hue::Red => Color::Rgb(0xff, 0x6b, 0x6b),
                 Hue::Orange => Color::Rgb(0xff, 0x9f, 0x45),
@@ -57,8 +47,6 @@ impl Colours {
                 Hue::Violet => Color::Rgb(0xa7, 0x8b, 0xfa),
                 Hue::Pink => Color::Rgb(0xf4, 0x72, 0xb6),
             }),
-            // Orange has no name of its own; light red is the nearest that stays apart from red
-            // and yellow.
             Colours::Basic => Some(match hue {
                 Hue::Red => Color::Red,
                 Hue::Orange => Color::LightRed,
@@ -73,7 +61,6 @@ impl Colours {
     }
 }
 
-/// The agent's face as a span: its outline's glyph in its colour.
 pub fn face(look: Appearance, colours: Colours) -> Span<'static> {
     let style = colours
         .of(look.hue)
@@ -81,7 +68,6 @@ pub fn face(look: Appearance, colours: Colours) -> Span<'static> {
     Span::styled(glyph(look.outline), style)
 }
 
-/// "1 Circle  2 Square  …", the choices a prompt offers, numbered from 1.
 pub fn outline_choices() -> String {
     Outline::ALL
         .iter()
@@ -98,7 +84,6 @@ pub fn outline_choices() -> String {
         .join("  ")
 }
 
-/// "0 No color  1 Red  …".
 pub fn hue_choices() -> String {
     std::iter::once(None)
         .chain(Hue::ALL.into_iter().map(Some))
@@ -108,7 +93,6 @@ pub fn hue_choices() -> String {
         .join("  ")
 }
 
-/// The outline a prompt's answer names: its number from 1, or its name.
 pub fn parse_outline(text: &str) -> Option<Outline> {
     let text = text.trim();
     if let Ok(n) = text.parse::<usize>() {
@@ -119,8 +103,6 @@ pub fn parse_outline(text: &str) -> Option<Outline> {
         .find(|o| x100_client::words::outline(*o).eq_ignore_ascii_case(text))
 }
 
-/// The colour a prompt's answer names: 0 or "none" for no colour, its number from 1, or its name.
-/// The outer `None` is an answer that names nothing.
 pub fn parse_hue(text: &str) -> Option<Option<Hue>> {
     let text = text.trim();
     if let Ok(n) = text.parse::<usize>() {

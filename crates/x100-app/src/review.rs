@@ -1,10 +1,3 @@
-//! A merge as the builder reviews it (R7), in place of the Tasks tab's tree: the checks that ran
-//! with the end of their output, the evidence and the report it carries, Approve, Send back with
-//! a note, and Check again; and the diff, a page at a time, with the builder's comments under
-//! the lines they are on. A click on a line opens a box to comment on it, and the comment goes to
-//! the agent that wrote the line. The rows are `x100_client::review`'s, so the terminal interface
-//! shows the same ones.
-
 use std::collections::BTreeSet;
 
 use gpui::{
@@ -27,7 +20,6 @@ use crate::{glass, theme, widgets};
 
 pub enum ReviewEvent {
     Close,
-    /// An id a line's comment names was clicked.
     OpenRef(crate::markdown::Ref),
 }
 
@@ -36,19 +28,13 @@ pub struct ReviewView {
     project: ProjectId,
     task: TaskId,
     model: Option<Review>,
-    /// The page read, and from which merge made ready.
     diff: Option<Result<MergeDiff, String>>,
     page: usize,
     rows: Vec<Row>,
-    /// Each comment row's body, with the ids it names drawn by name, parsed once per set of rows.
     parsed: std::collections::HashMap<usize, crate::markdown::Markdown>,
     list: ListState,
-    /// The line a comment is being written on: its file, its number, and whether it is one the
-    /// merge removes, numbered in the file before the merge.
     line: Option<(String, u32, bool)>,
-    /// How many characters of a diff line fit across the pane, as it was last laid out.
     columns: usize,
-    /// The lines the builder asked to see whole, past [`x100_client::review::LINE_ROWS`] rows.
     whole: BTreeSet<(String, u32, bool)>,
     comment: Entity<TextInput>,
     note: Entity<TextInput>,
@@ -126,26 +112,20 @@ impl ReviewView {
         &self.rows
     }
 
-    /// The line commented on next, as it was picked.
     pub fn picked(&self) -> Option<&(String, u32, bool)> {
         self.line.as_ref()
     }
 
-    /// The rows a line of the diff is drawn in at the pane's width, and how many of its
-    /// characters wait behind its "Show all" row.
     pub fn drawn(&self, text: &str, key: &(String, u32, bool)) -> (Vec<String>, usize) {
         wrap(text, self.columns, self.whole.contains(key))
     }
 
-    /// Shows the whole of a line cut at [`x100_client::review::LINE_ROWS`] rows.
     pub fn show_all(&mut self, key: (String, u32, bool), cx: &mut Context<Self>) {
         self.whole.insert(key);
         self.list.remeasure();
         cx.notify();
     }
 
-    /// The characters of a diff line that fit across the pane, from the list's last layout:
-    /// the pane less the two line numbers, the mark and the padding.
     fn columns(&self, window: &Window) -> Option<usize> {
         let width = self.list.viewport_bounds().size.width;
         if width <= px(0.) {
@@ -188,7 +168,6 @@ impl ReviewView {
         cx.notify();
     }
 
-    /// Reads page `page` of the merge made ready now.
     pub fn load(&mut self, page: usize, cx: &mut Context<Self>) {
         let client = self.session.read(cx).client().clone();
         let (project, task) = (self.project, self.task);
@@ -223,7 +202,6 @@ impl ReviewView {
         }
     }
 
-    /// Opens the box to comment on line `line` of `file`, a line the merge removes if `removed`.
     pub fn pick(
         &mut self,
         file: String,
@@ -240,7 +218,6 @@ impl ReviewView {
         cx.notify();
     }
 
-    /// Posts the comment typed on the line picked, as the diff showed it.
     pub fn post(&mut self, cx: &mut Context<Self>) {
         let body = self.comment.read(cx).text().trim().to_owned();
         let (Some((file, line, removed)), Some(Ok(diff))) = (self.line.clone(), &self.diff) else {
@@ -404,7 +381,6 @@ impl ReviewView {
                 new,
                 text,
             } => {
-                // A removed line is commented on by its number before the merge.
                 let removed = kind == LineKind::Removed;
                 let at = if removed { old } else { new };
                 let picked =
@@ -425,8 +401,6 @@ impl ReviewView {
                     (true, Some(n)) => format!("review-removed-{path}-{n}"),
                     _ => format!("review-line-{path}-{}", new.unwrap_or(0)),
                 };
-                // A long line wraps under itself, its numbers and mark on its first row, and the
-                // whole of it is one target: a click on any of its rows comments on the line.
                 let key = (path.clone(), at.unwrap_or(0), removed);
                 let (pieces, hidden) = self.drawn(&text, &key);
                 let rows: Vec<_> = pieces
@@ -531,13 +505,10 @@ impl ReviewView {
     }
 }
 
-/// What a diff line's text is drawn after: the padding either side, two line numbers and the mark.
 const LINE_INSET: f32 = 14. * 2. + 42. * 2. + 14.;
 
-/// The characters a line wraps at before the pane has been laid out.
 const COLUMNS_BEFORE_LAYOUT: usize = 60;
 
-/// A heading in the side column.
 fn head(text: &'static str) -> gpui::Div {
     div()
         .pt(px(10.))
@@ -562,8 +533,6 @@ fn input_box(id: &'static str, input: &Entity<TextInput>) -> gpui::Stateful<gpui
 
 impl Render for ReviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The lines wrap at the pane's width, known once the list has been laid out: until then
-        // a guess, and a frame more to draw them at the width they have.
         match self.columns(window) {
             Some(columns) if columns != self.columns => {
                 self.columns = columns;

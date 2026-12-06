@@ -1,7 +1,3 @@
-//! `request_access`: an agent asks the builder for a path of theirs outside the project (R16).
-//! The gate holds every such call for the builder, and the plan is carried out only on Approve,
-//! so the grant it makes is always the builder's.
-
 use x100_core::access::{Access, Found, Given, Grant};
 use x100_core::action::ActionState;
 use x100_core::event::ProjectEvent;
@@ -16,8 +12,6 @@ pub(super) fn request(at: &At, access: Access, asked: Option<&Found>) -> Result<
         Some(Err(why)) => return Err(why.clone()),
         None => return Err("the daemon did not look at the path, so it is not asked for".into()),
     };
-    // The builder approves the path the request showed them: one that leads elsewhere by now is
-    // not what they approved.
     if let Some(asked) = asked
         && asked.path != now.path
     {

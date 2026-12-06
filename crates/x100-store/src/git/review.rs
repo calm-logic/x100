@@ -1,6 +1,3 @@
-//! What review before merge needs of git: a merge made ready off to the side and landed later
-//! exactly as it was made, a merge's diff as the builder reads it, and who wrote a line.
-
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
@@ -15,29 +12,20 @@ use x100_core::review::{
 use super::{Git, name_ok, out, run, run_raw};
 use crate::error::{Error, Result, io};
 
-/// What making a merge ready came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Prepared {
-    /// What it goes into has the work already: there is nothing to merge.
     UpToDate { head: CommitId },
-    /// The squash commit, whose one parent is `base`.
     Ready { commit: CommitId, base: CommitId },
-    /// It conflicts. Nothing was made.
     Conflict { files: Vec<String>, detail: String },
 }
 
-/// What landing a merge made ready came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Landed {
-    /// The target now points at the merge.
     Landed,
-    /// The target already holds it: it landed before, and the record of it was lost.
     Already,
-    /// The target moved on from what the merge was made on, so it must be made again.
     Moved { head: CommitId },
 }
 
-/// A merge's diff, one page of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiffPage {
     pub changed: Vec<Changed>,
@@ -46,11 +34,6 @@ pub struct DiffPage {
 }
 
 impl Git {
-    /// Squashes `from` onto a copy of `into`, both revisions, in a worktree of its own at
-    /// `scratch`, which is made and removed here, so neither branch and no agent's worktree is
-    /// touched. What lands is one commit on `into` with `message`, the task's own, like a squash
-    /// merge of a merge request: main's history has one commit per task, and blame on main names
-    /// the task that wrote a line. The branch keeps its own history.
     pub fn prepare_merge(
         &self,
         into: &str,
@@ -127,9 +110,6 @@ impl Git {
         Ok(Prepared::Conflict { files, detail })
     }
 
-    /// Removes a scratch worktree left by this or an earlier run, and git's note of it.
-    /// Removes a worktree a merge was being made in, and its registration: a daemon killed while
-    /// it made one leaves both.
     pub fn drop_scratch(&self, scratch: &Path) {
         let at = scratch.to_string_lossy();
         let _ = run_raw(&self.project, ["worktree", "remove", "--force", &at], &[]);
@@ -137,9 +117,6 @@ impl Git {
         let _ = run_raw(&self.project, ["worktree", "prune"], &[]);
     }
 
-    /// Moves what `dir` has checked out to `commit`, a merge made on `base`, by a fast-forward,
-    /// so what lands is exactly what was made and checked. Says so when it is there already, and
-    /// lands nothing when the target has moved on from `base`.
     pub fn land(&self, dir: &Path, commit: &CommitId, base: &CommitId) -> Result<Landed> {
         self.synced(|_| {
             self.head_is_own(dir)?;
@@ -160,7 +137,6 @@ impl Git {
         Ok(Landed::Landed)
     }
 
-    /// Whether `a` is `b` or in its history.
     pub fn is_ancestor(&self, a: &CommitId, b: &CommitId) -> Result<bool> {
         name_ok(&a.0)?;
         name_ok(&b.0)?;
@@ -179,7 +155,6 @@ impl Git {
         }
     }
 
-    /// A merge commit's first parent, what it was made on. `None` for a commit with none.
     pub fn first_parent(&self, commit: &CommitId) -> Result<Option<CommitId>> {
         name_ok(&commit.0)?;
         let spec = format!("{}^1", commit.0);
@@ -189,7 +164,6 @@ impl Git {
             .then(|| CommitId(String::from_utf8_lossy(&o.stdout).trim().to_owned())))
     }
 
-    /// Whether `commit` is a merge: it has a second parent.
     pub fn is_merge(&self, commit: &CommitId) -> Result<bool> {
         name_ok(&commit.0)?;
         let spec = format!("{}^2", commit.0);
@@ -197,15 +171,6 @@ impl Git {
         Ok(o.status.success())
     }
 
-    /// The change `commit` brings to `base`, as one identity: the patch between them, renames not
-    /// looked for and binary files whole, with each hunk's header reduced to `@@` and each file's
-    /// `index` line dropped, hashed. So a merge made again on a target that gained lines elsewhere,
-    /// even in the same file, has the same one; any changed hunk, any changed line among the three
-    /// around one, and any changed file, mode or whitespace gives another. Every option the user's
-    /// configuration could change is given, so the identity depends on the two commits alone: the
-    /// diff's own, how a blank line, an unusual path and a large file are printed, and the user's
-    /// attributes file, which could mark a file binary. The repository's own attributes still
-    /// count, as the files of the change are read with them.
     pub fn change_id(&self, base: &CommitId, commit: &CommitId) -> Result<ChangeId> {
         name_ok(&base.0)?;
         name_ok(&commit.0)?;
@@ -243,8 +208,6 @@ impl Git {
             &[],
         )?;
         let mut hash = Sha256::new();
-        // A line of a hunk starts with a space, `+`, `-` or `\`, and a line of a binary patch with a
-        // letter, so only the headers are touched.
         for line in o.stdout.split_inclusive(|b| *b == b'\n') {
             if line.starts_with(b"index ") {
                 continue;
@@ -259,8 +222,6 @@ impl Git {
         Ok(ChangeId(digest))
     }
 
-    /// How many commits `to`'s first-parent history holds that `from`'s does not: how far a
-    /// target moved.
     pub fn moved(&self, from: &CommitId, to: &CommitId) -> Result<u32> {
         name_ok(&from.0)?;
         name_ok(&to.0)?;
@@ -276,14 +237,12 @@ impl Git {
         })
     }
 
-    /// The tree `commit` holds.
     pub fn tree_of(&self, commit: &CommitId) -> Result<String> {
         name_ok(&commit.0)?;
         let spec = format!("{}^{{tree}}", commit.0);
         out(&self.project, ["rev-parse", "--verify", &spec], &[])
     }
 
-    /// The commit that brought line `line` (from 1) of `file` as `commit` has it.
     pub fn blame_line(&self, commit: &CommitId, file: &str, line: u32) -> Result<CommitId> {
         name_ok(&commit.0)?;
         let range = format!("{line},{line}");
@@ -301,11 +260,6 @@ impl Git {
             })
     }
 
-    /// The commit between `base` and `commit` that removed line `line` (from 1) of `file` as
-    /// `base` has it, by the history: reverse blame gives the last commit that still had the
-    /// line and its number there, and the commit removing it is the child of that commit whose
-    /// change drops the line, one that is not a merge if there is one. `None` when `commit` still
-    /// has the line or no child can be told to drop it.
     pub fn removed_in(
         &self,
         base: &CommitId,
@@ -342,7 +296,6 @@ impl Git {
         if last == *commit {
             return Ok(None);
         }
-        // Each commit in the range with its parents; the children of `last` are those that name it.
         let listed = out(&self.project, ["log", "--format=%H %P", &range], &[])?;
         let mut children: Vec<(CommitId, bool)> = listed
             .lines()
@@ -364,7 +317,6 @@ impl Git {
         Ok(None)
     }
 
-    /// Whether going from `from` to `to` removes line `line` of `file` as `from` has it.
     fn drops_line(&self, from: &CommitId, to: &CommitId, file: &str, line: u32) -> Result<bool> {
         let diff = out(
             &self.project,
@@ -377,7 +329,6 @@ impl Git {
             .any(|(start, count)| count > 0 && (start..start + count).contains(&line)))
     }
 
-    /// The lines of `file` as `commit` has it.
     pub fn file_lines(&self, commit: &CommitId, file: &str) -> Result<Vec<String>> {
         name_ok(&commit.0)?;
         let spec = format!("{}:{file}", commit.0);
@@ -388,10 +339,6 @@ impl Git {
             .collect())
     }
 
-    /// Page `page` (from 0) of what `commit` changes on `base`, renames found, with each file's
-    /// counts in the list and the page's files with their lines, about `per_page` changed lines
-    /// to a page. A binary file, a generated one and one with more than [`FILE_LINES_MAX`] changed
-    /// lines are named with their counts and not shown.
     pub fn diff_page(
         &self,
         base: &CommitId,
@@ -452,7 +399,6 @@ impl Git {
         })
     }
 
-    /// Every file `commit` changes on `base`, with its counts, in git's order.
     pub fn changed(&self, base: &CommitId, commit: &CommitId) -> Result<Vec<Changed>> {
         name_ok(&base.0)?;
         name_ok(&commit.0)?;
@@ -498,8 +444,6 @@ impl Git {
                 page: 0,
             });
         }
-        // `--numstat -z` writes `added\tremoved\tpath\0`, or for a rename
-        // `added\tremoved\t\0old\0new\0`; a binary file's counts are `-`.
         let mut parts = counts.stdout.split(|b| *b == 0);
         let mut i = 0;
         while let Some(head) = parts.next() {
@@ -521,7 +465,6 @@ impl Git {
         Ok(out)
     }
 
-    /// The hunks of each of `files`, in their order, from one run of git.
     fn hunks(
         &self,
         base: &CommitId,
@@ -552,9 +495,6 @@ impl Git {
         Ok(parse_sections(&String::from_utf8_lossy(&o.stdout)))
     }
 
-    /// Whether the root `.gitattributes` at `commit` marks a path `linguist-generated` or
-    /// `-diff`. Only the root file is read, with its plain patterns: a path, a `*.ext`, or a
-    /// directory ending in `/**` or `/`.
     fn marked_generated(&self, commit: &CommitId) -> Box<dyn Fn(&str) -> bool> {
         let text = self
             .file_lines(commit, ".gitattributes")
@@ -599,9 +539,6 @@ fn matches_pattern(pattern: &str, path: &str) -> bool {
     path == pattern || path.rsplit('/').next() == Some(pattern) && !pattern.contains('/')
 }
 
-/// The hunks of each file section of a unified diff, in order.
-/// The lines a hunk header says it takes from the old file: its first line and how many, with
-/// git's `-a` read as one line.
 fn old_range(line: &str) -> Option<(u32, u32)> {
     let ranges = line.strip_prefix("@@ -")?.split(' ').next()?;
     let mut parts = ranges.split(',');

@@ -1,8 +1,3 @@
-//! The builder's controls: pause and resume a project, stop a task or an agent, and start stopped
-//! work again. Each is decided from the folded state and recorded before anything is ended, so a
-//! daemon that dies part-way still holds what the builder asked when it starts again. No agent
-//! tool reaches any of them.
-
 use std::collections::BTreeSet;
 
 use x100_core::control::{Stop, StopTarget};
@@ -32,11 +27,6 @@ pub(crate) fn resume(state: &ProjectState) -> Result<Events, Refused> {
     Ok(vec![(Actor::Builder, ProjectEvent::Resumed)])
 }
 
-/// The stop of `target`, and its delegators told, in one append. A task's delegator outside what
-/// is stopped finds the stop in its inbox and wakes to it; the builder, when it is the delegator,
-/// sees it among what waits for it. What another stop already holds is refused, naming that
-/// stop, so each piece of work is held by one stop and starting that one again lifts it once. A
-/// stop that holds the chief tells the builder in the chat what that means.
 pub(crate) fn stop(
     state: &ProjectState,
     clock: &dyn Clock,
@@ -132,8 +122,6 @@ pub(crate) fn start_again(state: &ProjectState, target: StopTarget) -> Result<Ev
     )])
 }
 
-/// The agent at work on `task`: its worker while the turn is its, or once x100 started it on the
-/// task still Pending.
 fn worked_on(state: &ProjectState, task: TaskId) -> Option<AgentId> {
     let t = state.task(task)?;
     match &t.state {
@@ -142,7 +130,6 @@ fn worked_on(state: &ProjectState, task: TaskId) -> Option<AgentId> {
     }
 }
 
-/// `tops` and every task in progress below them, each once, the tops first.
 fn in_progress_under(state: &ProjectState, tops: &[TaskId]) -> Vec<TaskId> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
@@ -170,8 +157,6 @@ mod tests {
 
     use super::*;
 
-    /// Stopping an agent holds it and the assignees of every task in progress under the tasks it
-    /// holds; the agents under it that work on other things carry on, and its delegator is told.
     #[test]
     fn an_agent_stop_covers_its_tasks_branches_and_their_assignees() {
         let f = fernleaf();
@@ -184,7 +169,6 @@ mod tests {
         for task in &held {
             assert!(stop.tasks.contains(task));
         }
-        // Every task covered is its worker's to work on, and its worker is held.
         for task in &stop.tasks {
             let Some(a) = worked_on(&s, *task) else {
                 panic!("{task} is not its worker's turn");
@@ -196,12 +180,10 @@ mod tests {
             "Backend works on the API under Tech"
         );
         assert!(!stop.agents.contains(&f.ceo));
-        // The chief, which delegated Tech's work, is told.
         let told = events.iter().any(|(_, e)| {
             matches!(e, ProjectEvent::Agent { agent, event: x100_core::agent::AgentEvent::Delivered { what: InboxItem::Stopped { .. }, .. } } if *agent == f.ceo)
         });
         assert!(told);
-        // Only work in progress can be stopped by its task.
         let done = s
             .tasks()
             .find(|t| matches!(t.state, TaskState::Done(..)))
@@ -211,8 +193,6 @@ mod tests {
         assert!(super::stop(&s, &clock, StopTarget::Task(done)).is_err());
     }
 
-    /// A stop of what another stop holds is refused, so starting the first again lifts the work
-    /// once; a stop of the chief tells the builder what it means.
     #[test]
     fn what_a_stop_holds_is_not_stopped_twice_and_stopping_the_chief_says_what_that_means() {
         let f = fernleaf();

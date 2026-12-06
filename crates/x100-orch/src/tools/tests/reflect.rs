@@ -1,8 +1,3 @@
-//! Reflection's tools, `read_log` and `propose_change`, as the folded state alone decides them:
-//! a correction cites the log, and a
-//! team change is the one event the builder's approval, or the chief under the project's setting,
-//! appends.
-
 use x100_core::agent::AgentState;
 use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
@@ -107,7 +102,6 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
         s.refused(s.f.ceo, &team(vec![], telemetry))
             .contains("at least one")
     );
-    // An agent at work is not retired from under its task.
     let busy = s
         .state
         .agents()
@@ -118,7 +112,6 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
     assert!(s.refused(s.f.ceo, &retire).contains("at work"));
     let ceo = team(vec![TeamChange::Retire { agent: s.f.ceo }], telemetry);
     assert!(!s.refused(s.f.ceo, &ceo).is_empty());
-    // An idle agent is retired.
     let idle = s
         .state
         .agents()
@@ -139,7 +132,6 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
         e,
         ProjectEvent::TeamChanged(c) if c.steps == [TeamStep::Retire { agent: idle.id }]
     )));
-    // A lead's workers fold into another lead, never into the chief, which runs no workers.
     let idle_lead = s
         .state
         .agents()
@@ -239,9 +231,6 @@ fn a_proposal_cites_signals_and_one_made_in_a_reflection_given_signals_must() {
     assert!(s.call(s.f.ceo, &cited(vec![sent_back])).is_ok());
 }
 
-/// A reflection opens at the top of the tree naming no spec, as only the daemon opens one, and no
-/// work goes under it: it merges nothing, so work under it would be lost, and it would put work on
-/// the product beside the specs.
 #[test]
 fn no_work_is_delegated_under_a_reflection() {
     let mut s = scene();

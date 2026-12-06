@@ -1,6 +1,3 @@
-//! The interface's state: where the builder is, what is open, and how background work lands.
-//! Drawing and keys are in their own modules; both act on this.
-
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 
@@ -62,7 +59,6 @@ impl Tab {
         TABS.into_iter().find(|t| t.name() == name)
     }
 
-    /// Whether a change to `part` is a change to this tab.
     fn shows(self, part: ProjectPart) -> bool {
         matches!(
             (self, part),
@@ -79,16 +75,13 @@ impl Tab {
     }
 }
 
-/// A question the interface asks in one line before it acts.
 pub struct Prompt {
     pub title: String,
     pub input: Input,
-    /// Typed characters are shown as dots: a credential's value is entered, never displayed.
     pub masked: bool,
     pub then: Then,
 }
 
-/// What a prompt's answer is for.
 #[derive(Debug, Clone)]
 pub enum Then {
     NewProjectDir,
@@ -96,7 +89,6 @@ pub enum Then {
     ProjectBudget,
     LeadBudget(AgentId),
     Steer(AgentId),
-    /// A comment on a spec item, a task or a file, for the agent that owns it.
     Comment(x100_core::comment::Target),
     CredentialName,
     CredentialHosts {
@@ -113,7 +105,6 @@ pub enum Then {
     },
     ReplaceValue(CredentialRef),
     RemoveCredential(CredentialRef),
-    /// Take back the grant of this path.
     TakeBack(std::path::PathBuf),
     DecisionProvider,
     DecisionKey(x100_core::decision::DecisionProvider),
@@ -122,14 +113,11 @@ pub enum Then {
     Objective(crate::objective_edits::Asked),
     ClearObjective,
     RevertTeamChange(x100_core::event::Seq),
-    /// A comment on a line of a task's merge, for the agent that wrote it.
     LineComment {
         task: x100_core::id::TaskId,
         at: x100_core::comment::LineRef,
     },
-    /// What to change, for Send back of a task's merge.
     SendBack(x100_core::id::TaskId),
-    /// The check command, then its time limit.
     CheckCommand,
     EnvironmentHttp {
         environment: x100_core::id::EnvironmentId,
@@ -138,7 +126,6 @@ pub enum Then {
     CheckLimit {
         command: String,
     },
-    /// The project's sandbox setup: the paths shown, then the variables, then the build room.
     SandboxShow,
     SandboxEnv {
         show: String,
@@ -147,21 +134,16 @@ pub enum Then {
         show: String,
         env: String,
     },
-    /// A question on the page of the daemon's own settings.
     Daemon(crate::daemon_settings::Asked),
 }
 
-/// A merge open for review in place of the Tasks tab, and the page of its diff read.
 pub struct ReviewUi {
     pub task: x100_core::id::TaskId,
     pub page: usize,
     pub diff: Option<Result<x100_core::review::MergeDiff, String>>,
-    /// The lines the builder asked to see whole: file, number, and whether the merge removes it.
     pub whole: std::collections::BTreeSet<(String, u32, bool)>,
 }
 
-/// A selection past every row, so that it is the newest row of a page that grows. A page that
-/// opens on its newest row starts there.
 pub const ON_THE_NEWEST: usize = usize::MAX / 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,12 +167,8 @@ pub struct AgentUi {
 pub struct ProjectUi {
     pub id: ProjectId,
     pub tab: Tab,
-    /// The selected line among those that can be selected, per tab.
     pub sel: HashMap<Tab, usize>,
-    /// How far each tab is scrolled: lines from the top, or from the bottom for a tab that
-    /// follows its end.
     pub off: HashMap<Tab, usize>,
-    /// Tabs that changed while another was open.
     pub dots: BTreeSet<Tab>,
     pub input: Input,
     pub attachments: Vec<FileRef>,
@@ -198,26 +176,16 @@ pub struct ProjectUi {
     pub drivers: bool,
     pub agent: Option<AgentUi>,
     pub chief_thread: Option<ThreadUi>,
-    /// The agents opened before this one, so Esc goes back the way the builder came.
     pub back: Vec<AgentId>,
     pub log: LogFeed,
     pub wants_older: bool,
-    /// The runs that acted for the task whose thread is open, as last listed.
     pub task_runs: Vec<x100_core::thread::ThreadInfo>,
-    /// The selection moved on a page that follows its end: bring it into view once.
     pub reveal: bool,
-    /// The page that follows its end last drawn, by what it is of, and how long it was: a reader
-    /// paged up keeps the place as lines are added to it.
     pub anchored: Option<(String, usize)>,
-    /// Where each such page was left, as lines from its end, for when it is shown again.
     pub places: HashMap<String, (usize, usize)>,
-    /// The place of a page being shown again, and how long the page was there, until it is as
-    /// long again.
     pub restoring: Option<(usize, usize)>,
     pub prompt: Option<Prompt>,
-    /// The thread open in place of the Tasks tab's list, and the tab it is open in.
     pub thread: Option<(Tab, x100_core::comment::Target)>,
-    /// A merge under review, in place of the Tasks tab's tree and thread.
     pub review: Option<ReviewUi>,
 }
 
@@ -249,7 +217,6 @@ impl ProjectUi {
         }
     }
 
-    /// The thread open in the tab shown, if one is.
     pub fn open_thread(&self) -> Option<x100_core::comment::Target> {
         self.thread
             .as_ref()
@@ -259,13 +226,9 @@ impl ProjectUi {
 }
 
 pub enum Where {
-    /// Every project, to choose one.
     Projects,
-    /// No project yet: a box to write the first message in.
     New,
-    /// What waits for the builder, across every project.
     Needs,
-    /// The daemon's own settings, those for every project.
     Daemon(Box<crate::daemon_settings::DaemonUi>),
     Project(Box<ProjectUi>),
 }
@@ -276,7 +239,6 @@ pub struct Notice {
     pub error: bool,
 }
 
-/// How often the open Budget tab asks for the machine's room.
 const ROOM_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub struct App {
@@ -288,17 +250,13 @@ pub struct App {
     pub picker: x100_client::project_picker::ProjectPicker,
     pub notice: Option<Notice>,
     pub quit: bool,
-    /// The size of the area the body is drawn in, as last drawn.
     pub body: (u16, u16),
     pub(crate) remember: Remember,
     next_token: u64,
     pub colours: crate::look::Colours,
     pub integrations: crate::integrations::Integrations,
-    /// The machine's room as last asked for, which the Budget tab shows.
     pub room: Option<x100_proto::MachineRoom>,
     pub needs: crate::needs::Needs,
-    /// What the builder folded and collapsed in each project's Tasks tab, for as long as the
-    /// interface runs.
     pub roadmaps: HashMap<ProjectId, x100_client::roadmap::Folding>,
 }
 
@@ -331,14 +289,12 @@ impl App {
         app.at = app.opening();
         app.ensure_chief();
         if let Where::Project(ui) = &app.at {
-            // Opening on the tab does what switching to it does: the Log reads, Settings looks.
             let tab = ui.tab;
             app.set_tab(tab);
         }
         app
     }
 
-    /// Where a run starts: the project and tab last open, else the list, else the first message.
     fn opening(&mut self) -> Where {
         let r = self.remember.read();
         let held = self
@@ -406,7 +362,6 @@ impl App {
         }
     }
 
-    /// Writes down where the builder is, for the next run.
     pub fn saved(&self) {
         match &self.at {
             Where::Project(ui) => self.remember.write(Some(ui.id), ui.tab.name()),
@@ -426,7 +381,6 @@ impl App {
             Tab::Log => self.sync_log_for(id),
             Tab::Budget => self.ask_room(std::time::Duration::ZERO),
             Tab::Settings => {
-                // Opened again, Settings reads again, so an answer that failed is asked anew.
                 self.integrations.projects = None;
                 self.look_around();
                 self.sync_homebox_projects();
@@ -435,7 +389,6 @@ impl App {
         }
     }
 
-    /// Asks the daemon for the machine's room after `after`.
     fn ask_room(&mut self, after: std::time::Duration) {
         let (client, tx) = (self.client.clone(), self.tx.clone());
         self.handle.spawn(async move {
@@ -463,8 +416,6 @@ impl App {
         });
     }
 
-    /// Runs `work` in the background and shows its outcome as a line. The line is whatever `Ok`
-    /// holds; a refusal from the daemon is shown as it is worded.
     pub fn spawn<F>(&self, work: F)
     where
         F: Future<Output = Result<String, ClientError>> + Send + 'static,
@@ -480,7 +431,6 @@ impl App {
         });
     }
 
-    /// Applies a message from background work.
     pub fn on_msg(&mut self, msg: Msg) {
         match msg {
             Msg::Unsent {
@@ -586,7 +536,6 @@ impl App {
             Msg::DaemonSetting { field, result } => self.daemon_setting_answered(field, result),
             Msg::Room(room) => {
                 self.room = room.ok();
-                // Asked again while the tab stays open: room is measured, not recorded.
                 if self.project_ui().is_some_and(|ui| ui.tab == Tab::Budget) {
                     self.ask_room(ROOM_EVERY);
                 }
@@ -624,8 +573,6 @@ impl App {
             .map(|o| (o, id))
     }
 
-    /// Takes a change of the client's state: dots on tabs that are not open, the open agent's
-    /// threads listed again, the log reading what is new.
     pub fn on_change(&mut self, change: &Change) {
         self.refresh_needs();
         self.ensure_chief();
@@ -687,7 +634,6 @@ impl App {
         }
     }
 
-    /// Asks for the next page of the log if the Log tab is open and behind.
     pub fn sync_log_for(&mut self, id: ProjectId) {
         let client = self.client.clone();
         let tx = self.tx.clone();

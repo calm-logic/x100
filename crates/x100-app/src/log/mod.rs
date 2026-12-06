@@ -1,11 +1,3 @@
-//! The Log tab: every action by every agent, newest first, one line each.
-//!
-//! It reads the project's log from the daemon a page at a time with `events.read`, newest first,
-//! and follows it by reading what came after the newest event it holds whenever the client's state
-//! says there is more. Lines are made once, as the events arrive, and only the rows in view are
-//! laid out, so a log of tens of thousands of events costs what a screenful does. Runs of routine
-//! egress show as one line each, folded by `x100_client::loglines`, which the terminal shares.
-
 use x100_client::wording;
 
 use std::collections::HashMap;
@@ -30,12 +22,8 @@ use crate::session::{Session, SessionEvent};
 use crate::theme;
 
 pub const ROW_HEIGHT: f32 = 36.;
-/// Events in the page read when the tab opens and when the list is scrolled near its end.
-/// Maximum number of events fetched in one Log tab request.
 pub const PAGE: u32 = 200;
-/// Events read at a time when catching up with new ones.
 const CATCH_UP: u32 = 500;
-/// How close to the end of what is loaded the list may scroll before it reads an older page.
 const LOOK_AHEAD: usize = 40;
 
 pub struct LogView {
@@ -46,15 +34,11 @@ pub struct LogView {
     housekeeping: bool,
     newest: Option<Seq>,
     oldest: Option<Seq>,
-    /// There are events older than the oldest loaded.
     older: bool,
     loading: bool,
-    /// The list was scrolled near its end while a read was going.
     wants_older: bool,
-    /// Names of files from the events that added them, for those the session never saw.
     files: HashMap<FileId, String>,
     scroll: UniformListScrollHandle,
-    /// How many rows the last draw laid out, to show that the rest are not.
     drawn: usize,
     error: Option<Outcome>,
     _subscription: Subscription,
@@ -88,12 +72,10 @@ impl LogView {
         view
     }
 
-    /// The lines loaded, newest first.
     pub fn lines(&self) -> &LogLines {
         &self.lines
     }
 
-    /// Every raw event, when the audit selector is on.
     pub fn audit(&self) -> bool {
         self.audit
     }
@@ -105,7 +87,6 @@ impl LogView {
         cx.notify();
     }
 
-    /// An entirely hidden page must not strand older meaningful outcomes.
     fn fill_empty(&mut self, cx: &mut Context<Self>) {
         if self.lines.view_len(self.mode()) == 0 && self.older {
             self.wants_older = true;
@@ -113,7 +94,6 @@ impl LogView {
         }
     }
 
-    /// Selected rows, newest first, while retaining the full loaded audit.
     pub fn visible(&self) -> Vec<&Row> {
         self.lines.view(self.mode())
     }
@@ -126,7 +106,6 @@ impl LogView {
         self.drawn
     }
 
-    /// Whether every event up to the client's newest is loaded and nothing is being read.
     pub fn caught_up(&self, cx: &gpui::App) -> bool {
         let seq = self
             .session
@@ -168,8 +147,6 @@ impl LogView {
         }
     }
 
-    /// Reads whatever is missing: the first page, what came after the newest line, or an older
-    /// page, one read at a time.
     fn sync(&mut self, cx: &mut Context<Self>) {
         if self.loading {
             return;
@@ -217,7 +194,6 @@ impl LogView {
                 match result {
                     Ok(events) => {
                         view.error = None;
-                        // An empty read cannot be asked again to any more effect.
                         if view.ingest(events, forward, limit, cx) {
                             view.fill_empty(cx);
                             view.sync(cx);
@@ -231,8 +207,6 @@ impl LogView {
         .detach();
     }
 
-    /// Takes a page in, and says whether it held anything. `forward` pages are oldest first and
-    /// newer than everything held; the others are newest first and older.
     fn ingest(
         &mut self,
         mut events: Vec<Envelope<ProjectEvent>>,
@@ -245,7 +219,6 @@ impl LogView {
             self.older =
                 events.len() as u32 == limit && events.first().is_some_and(|e| e.seq > Seq(1));
         }
-        // Oldest first from here, so an added file is known by the time its removal is read.
         x100_client::loglines::learn_file_names(&events, &mut self.files);
         let (Some(first), Some(last)) =
             (events.first().map(|e| e.seq), events.last().map(|e| e.seq))
@@ -272,9 +245,6 @@ impl LogView {
         if forward {
             self.newest = Some(last);
             self.oldest.get_or_insert(first);
-            // A reader scrolled down keeps their place while new lines arrive above. Folding can
-            // also take lines away above them, when a request joins a run, so the place moves by
-            // the change in the count either way.
             let after = self.lines.view_len(self.mode());
             let top = self.scroll.0.borrow().base_handle.logical_scroll_top().0;
             if top > 0 && after != before {
@@ -350,7 +320,6 @@ impl Render for LogView {
                         this.wants_older = true;
                         this.sync(cx);
                     }
-                    // Looked up as drawn, so a changed look shows on rows made before it.
                     let looks = this.looks(cx);
                     let mode = this.mode();
                     range

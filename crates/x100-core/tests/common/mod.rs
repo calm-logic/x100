@@ -1,13 +1,7 @@
-//! A table check shared by the transition tests.
-
 use std::fmt::Debug;
 
 use x100_core::{MachineKind, Rejected};
 
-/// Checks a machine against a table of the transitions it accepts. Every state is tried with every
-/// event: a pair in the table must give the table's next state, and any other pair must be
-/// rejected, naming the machine and the state. So the table is the whole machine, as far as these
-/// samples reach.
 pub fn check_table<S, E>(
     machine: MachineKind,
     next: impl Fn(&S, &E) -> Result<S, Rejected>,

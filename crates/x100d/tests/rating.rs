@@ -1,27 +1,3 @@
-//! R5 through the daemon as a child process, on two fake harnesses whose models have different
-//! names and the fake clock, with the stand-in for the decision models' APIs on loopback.
-//!
-//! - Scripted ratings of easy, medium, hard and very hard give the chief its first driver on the
-//!   tier and at the effort the table states, on either harness, through each provider. The
-//!   rating, its charge to the project and the key's use are in the log, the project's spend
-//!   counts the charge, and the Log has one line naming the rating, the model, the effort and why.
-//!   After a restart the chief keeps its tier and effort, and nothing is asked again.
-//! - No decision model, a failed call and a call slower than the daemon waits each give the mid
-//!   tier at the chief's range, and the chief's first turn starts.
-//! - A range the builder set before the first message stays; the rating's tier still holds.
-//!
-//! Where the rating meets R8's list, pause and stop:
-//!
-//! - A chief rated hard whose only top-tier harness is blocked waits for it, as for a cool-off,
-//!   and does not drop to the mid tier the builder also allows. The harness is listed, the wait
-//!   is the harness's, and the Log and the chat say why. Mended, the chief starts on the top tier.
-//! - A rated effort no allowed model of the tier offers lists the chief as stuck until the
-//!   builder widens its range.
-//! - A first message written in a pause is rated only on the resume, once. A pause, a stop of
-//!   the chief or Stop everything that lands while the rating is asked keeps the rating, asks it
-//!   once, and holds the chief's turn until the resume or the start again; one just after it ends
-//!   the chief's driver, and its next driver is on the rated tier and effort.
-
 mod common;
 mod standin;
 
@@ -57,11 +33,8 @@ use x100_proto::{
 
 use Effort::*;
 
-/// Invented for this test; it opens nothing anywhere.
 const KEY: &str = "dm-test-key-5e2b8d1c7a4f9036b1e2";
 
-/// A harness's three tiers under names of its own, every effort offered, and a chief that answers
-/// the builder.
 fn script(name: &str, small: &str, mid: &str, top: &str) -> String {
     format!(
         r#"
@@ -103,7 +76,6 @@ steps = [{{ text = "noted" }}]
     )
 }
 
-/// Each harness's models, small, mid and top.
 const ANTHROPIC: (&str, [&str; 3]) = ("fake-anthropic", ["fake-haiku", "fake-sonnet", "fake-opus"]);
 const OPENAI: (&str, [&str; 3]) = ("fake-openai", ["fake-luna", "fake-sol", "fake-astra"]);
 
@@ -118,7 +90,6 @@ async fn rig() -> Rig {
     rig_on(|(name, [small, mid, top])| script(name, small, mid, top)).await
 }
 
-/// A rig whose harnesses' scripts `script` writes, before the daemon reads their catalogues.
 async fn rig_on(script: impl Fn((&str, [&str; 3])) -> String) -> Rig {
     let env = Env::new();
     std::fs::remove_file(env.scripts.join("fake.toml")).unwrap();
@@ -137,7 +108,6 @@ async fn rig_on(script: impl Fn((&str, [&str; 3])) -> String) -> Rig {
     }
 }
 
-/// A daemon with the providers' hosts sent to the stand-in.
 fn spawn_daemon(env: &Env, standin: &StandIn) -> DaemonProc {
     let mut args = env.daemon_args(Path::new(env!("CARGO_BIN_EXE_x100d-fake-harness")));
     args.extend(["--fake-clock".into(), "1794000000000".into()]);
@@ -182,7 +152,6 @@ fn harness_of(r: &Rig, name: &str) -> HarnessId {
     })
 }
 
-/// A new project that allows only `harness`.
 async fn project_on(r: &Rig, name: &str, harness: &str) -> ProjectId {
     let id = create_project(&r.client, &r.env, name).await;
     let keep = harness_of(r, harness);
@@ -213,7 +182,6 @@ async fn project_on(r: &Rig, name: &str, harness: &str) -> ProjectId {
     id
 }
 
-/// Sends the builder's first message and waits for the chief's first driver.
 async fn first_message(r: &Rig, id: ProjectId, body: &str) -> (String, Effort) {
     r.client.send_chat(id, body, vec![], None).await.unwrap();
     let d = r
@@ -243,7 +211,6 @@ async fn log(client: &Client, id: ProjectId) -> Vec<Envelope<ProjectEvent>> {
     }
 }
 
-/// The Log's line for the chief's first driver, as the app and the terminal interface show it.
 async fn choice_line(r: &Rig, id: ProjectId) -> String {
     let state = r.client.project(id).unwrap();
     let daemon = r.client.with_state(|s| s.daemon.clone());
@@ -322,7 +289,6 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
                 EffortRange::new(effort, effort).unwrap()
             );
 
-            // The call, its charge to the project, the key's use for the chief, and the spend.
             let events: Vec<ProjectEvent> = log(&r.client, id)
                 .await
                 .into_iter()
@@ -365,7 +331,6 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
         }
     }
 
-    // The rating is in the log, so a restarted daemon keeps it and asks nothing again.
     let (id, model, effort) = last.unwrap();
     let asked = r.standin.received().len();
     let before: Vec<_> = r
@@ -449,7 +414,6 @@ async fn without_an_answer_the_chief_gets_the_mid_tier_at_its_range_and_starts()
     let mut r = rig().await;
     let new_range = EffortRange::new(Medium, High).unwrap();
 
-    // No decision model: nothing is asked.
     let id = project_on(&r, "unrated", ANTHROPIC.0).await;
     assert_eq!(
         first_message(&r, id, "Build me a thing").await,
@@ -466,7 +430,6 @@ async fn without_an_answer_the_chief_gets_the_mid_tier_at_its_range_and_starts()
          fake-sonnet at medium effort for Lead to wake it"
     );
 
-    // A call that fails, and one slower than the daemon waits.
     connect(&r, DecisionProvider::Gemini).await;
     for (name, says, why) in [
         ("failed", Says::Fail(500), "answered 500"),
@@ -501,7 +464,6 @@ async fn without_an_answer_the_chief_gets_the_mid_tier_at_its_range_and_starts()
             other => panic!("{name}: {other:?}"),
         }
         assert_eq!(chief_range(&state), new_range, "{name}");
-        // No input was counted, so nothing was charged.
         assert_eq!(state.budget().unwrap().project.spent, Money::ZERO, "{name}");
     }
     r.daemon.terminate();
@@ -535,9 +497,6 @@ async fn a_range_the_builder_set_before_the_first_message_stays() {
     r.daemon.terminate();
 }
 
-/// `script`'s models, with a chief that sets the project up on the first message, then opens each
-/// later request as the builder's task, asks the builder one question in it, and reports once
-/// answered.
 fn takes_up_tasks(name: &str, small: &str, mid: &str, top: &str) -> String {
     let s = script(name, small, mid, top);
     let models = &s[..s.find("[[turn]]").unwrap()];
@@ -579,7 +538,6 @@ steps = [
     )
 }
 
-/// The task titled `title`, once the chief holds it.
 async fn held(r: &Rig, id: ProjectId, title: &'static str) -> TaskId {
     until(&r.client, id, "the chief takes up the task", move |s| {
         let ceo = s.project()?.ceo;
@@ -593,7 +551,6 @@ async fn held(r: &Rig, id: ProjectId, title: &'static str) -> TaskId {
     .await
 }
 
-/// Answers the chief's question in `task`, and waits for the task to be done.
 async fn answer_and_finish(r: &Rig, id: ProjectId, task: TaskId) {
     let question = until(&r.client, id, "the chief asks", |s| {
         s.chat().iter().rev().find_map(|c| match c.item {
@@ -617,9 +574,6 @@ async fn answer_and_finish(r: &Rig, id: ProjectId, task: TaskId) {
     .await;
 }
 
-/// The owner's decision of 2026-11-28: each new task of the builder's is rated before the chief's
-/// turn on it, not only the first message, and only while the chat's picker is on Automatic. The
-/// first task, the first message's own request, is not rated again.
 #[tokio::test(flavor = "multi_thread")]
 async fn each_new_builder_task_is_rated_while_the_picker_is_on_automatic() {
     if common::available::skip_without_sandbox() {
@@ -632,7 +586,6 @@ async fn each_new_builder_task_is_rated_while_the_picker_is_on_automatic() {
         confidence: 0.9,
     });
     let id = project_on(&r, "tasks", ANTHROPIC.0).await;
-    // The script has no reflection's turns.
     r.client
         .change_setting(
             id,
@@ -660,7 +613,6 @@ async fn each_new_builder_task_is_rated_while_the_picker_is_on_automatic() {
         "the first task is the first message's"
     );
 
-    // A new task, rated very hard: the chief's turn on it runs on the top tier at Max.
     r.standin.rate(Says::Rating {
         difficulty: "very_hard",
         confidence: 0.8,
@@ -688,7 +640,6 @@ async fn each_new_builder_task_is_rated_while_the_picker_is_on_automatic() {
         "the Log says why"
     );
 
-    // With a pick in the chat, the pick decides and nothing is asked.
     let pick = ChatPick {
         model: None,
         effort: Some(Max),
@@ -713,7 +664,6 @@ fn list(s: &x100_proto::Snapshot) -> Vec<Item> {
     Across::default().update(&s.projects, &s.daemon)
 }
 
-/// The ratings the stand-in has been asked, by any project.
 fn ratings_asked(r: &Rig) -> usize {
     r.standin
         .received()
@@ -730,7 +680,6 @@ async fn until_asked(r: &Rig, n: usize) {
     }
 }
 
-/// The `ChiefRated` events in the project's log.
 async fn ratings_recorded(r: &Rig, id: ProjectId) -> usize {
     log(&r.client, id)
         .await
@@ -743,7 +692,6 @@ fn chief_of(r: &Rig, id: ProjectId) -> AgentId {
     r.client.project(id).unwrap().project().unwrap().ceo
 }
 
-/// Every driver the chief has had, its model and effort.
 fn chief_drivers(r: &Rig, id: ProjectId) -> Vec<(DriverId, String, Effort)> {
     let p = r.client.project(id).unwrap();
     let ceo = p.project().unwrap().ceo;
@@ -753,7 +701,6 @@ fn chief_drivers(r: &Rig, id: ProjectId) -> Vec<(DriverId, String, Effort)> {
         .collect()
 }
 
-/// The chief's next driver after those in `before`, its model and effort.
 async fn next_chief_driver(
     r: &Rig,
     id: ProjectId,
@@ -772,7 +719,6 @@ async fn next_chief_driver(
         .expect("the chief starts a driver")
 }
 
-/// The rating is recorded, whatever the project's state.
 async fn until_rated(r: &Rig, id: ProjectId) {
     r.client
         .wait_for(WAIT, move |s| {
@@ -782,7 +728,6 @@ async fn until_rated(r: &Rig, id: ProjectId) {
         .expect("the rating is recorded");
 }
 
-/// `script` with every turn replaced by the provider refusing its key.
 fn refusing(name: &str, small: &str, mid: &str, top: &str) -> String {
     let s = script(name, small, mid, top);
     let models = &s[..s.find("[[turn]]").unwrap()];
@@ -795,7 +740,6 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
     if common::available::skip_without_sandbox() {
         return;
     }
-    // The top tier on one harness; the other offers nothing above the mid tier.
     let mut r = rig_on(|(name, [small, mid, top])| {
         let s = script(name, small, mid, top);
         if name != OPENAI.0 {
@@ -822,8 +766,6 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
         .await
         .unwrap();
 
-    // The top tier's harness refuses its key and is blocked. The chief waits for it, read from
-    // the same state as the list.
     let (why, items) = r
         .client
         .wait_for(WAIT, |s| {
@@ -850,7 +792,6 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
     let tried: Vec<String> = chief_drivers(&r, id).into_iter().map(|d| d.1).collect();
     assert_eq!(tried, [a_top], "the top tier only, never the mid tier");
 
-    // The Log says why the chief has no driver, and the chat names the harness.
     let state = r.client.project(id).unwrap();
     let daemon = r.client.with_state(|s| s.daemon.clone());
     let files = HashMap::new();
@@ -874,7 +815,6 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
         said.contains(&format!("{anthropic} is blocked until a try of it works")),
         "{said}"
     );
-    // The notice comes in the same append as the wait, after it, so the client's copy is waited on.
     let notice = format!(
         "{anthropic} is blocked, and the daemon tries it again by itself until a try works"
     );
@@ -904,8 +844,6 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
             panic!("the chat names the harness: {chat:?}")
         });
 
-    // The key works again, and the daemon's first try finds it: the chief starts on the top tier
-    // at the rated effort, and nothing is asked again.
     std::fs::write(&file, script(anthropic, a_small, a_mid, a_top)).unwrap();
     let since = r
         .client
@@ -939,7 +877,6 @@ async fn a_rated_effort_no_model_of_the_tier_offers_lists_the_chief_until_its_ra
     if common::available::skip_without_sandbox() {
         return;
     }
-    // OpenAI's top model offers no Max.
     let mut r = rig_on(|(name, [small, mid, top])| {
         let s = script(name, small, mid, top);
         if name != OPENAI.0 {
@@ -982,7 +919,6 @@ async fn a_rated_effort_no_model_of_the_tier_offers_lists_the_chief_until_its_ra
     else {
         panic!("{item:?}")
     };
-    // OpenAI's top model offers no Max, and Anthropic's is not allowed.
     assert_eq!(
         why,
         [Incompatible::NoEffortInRange, Incompatible::NothingAllowed]
@@ -990,7 +926,6 @@ async fn a_rated_effort_no_model_of_the_tier_offers_lists_the_chief_until_its_ra
     assert_eq!(DriverWait::of(&why), DriverWait::Setting);
     assert!(chief_drivers(&r, id).is_empty(), "no driver started");
 
-    // The builder widens the chief's range: it starts on the top tier, and leaves the list.
     r.client
         .set_effort_range(id, ceo, EffortRange::new(High, Max).unwrap())
         .await
@@ -1020,8 +955,6 @@ async fn a_first_message_in_a_pause_is_rated_on_the_resume_and_a_pause_in_the_wa
     connect(&r, DecisionProvider::Gemini).await;
     let top = OPENAI.1[2];
 
-    // Written in a pause: nothing is asked until the resume, then the rating is asked once and
-    // the chief starts on it.
     r.standin.rate(Says::Rating {
         difficulty: "hard",
         confidence: 0.9,
@@ -1055,8 +988,6 @@ async fn a_first_message_in_a_pause_is_rated_on_the_resume_and_a_pause_in_the_wa
     assert_eq!(ratings_asked(&r), 1);
     assert_eq!(ratings_recorded(&r, id).await, 1);
 
-    // A pause that lands while the rating is asked: the call in flight is kept and recorded, and
-    // the chief's turn waits for the resume, on the rating, with nothing asked again.
     r.standin.rate(Says::RatingAfter {
         wait: Duration::from_secs(3),
         difficulty: "very_hard",
@@ -1108,8 +1039,6 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
         confidence: 0.9,
     };
 
-    // Stopping the chief while its rating is asked: the rating is kept, no driver starts while
-    // it is stopped, and started again it starts on the rating.
     r.standin.rate(slow());
     let id = project_on(&r, "stopped-in-wait", OPENAI.0).await;
     let ceo = chief_of(&r, id);
@@ -1139,7 +1068,6 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
     let (_, model, effort) = next_chief_driver(&r, id, &[]).await;
     assert_eq!((model.as_str(), effort), (top, High));
 
-    // Stop everything while another project's rating is asked: the same, from the resume.
     r.standin.rate(slow());
     let other = project_on(&r, "everything-in-wait", OPENAI.0).await;
     r.client
@@ -1162,8 +1090,6 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
     let (_, model, effort) = next_chief_driver(&r, other, &[]).await;
     assert_eq!((model.as_str(), effort), (top, High));
 
-    // Just after the rating, with the chief's first driver started: stopping the chief or
-    // stopping everything ends it, and the chief's next driver is on the rating again.
     r.standin.rate(Says::Rating {
         difficulty: "hard",
         confidence: 0.9,

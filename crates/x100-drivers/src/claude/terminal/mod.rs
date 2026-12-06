@@ -1,26 +1,3 @@
-//! Claude Code's own terminal program, unmodified, run in a pseudo-terminal on the builder's local
-//! login.
-//!
-//! The login is reached as `$HOME/.claude` in a home of the driver's own, a link to the
-//! [`LoginPlace`](crate::LoginPlace) the driver is given, so Claude Code reads it and rewrites it when the token
-//! refreshes, and x100 never opens it. In a sandbox that place is a directory of the agent's own
-//! holding only the builder's `.credentials.json` ([`Harness::login_files`]), which Claude Code
-//! 2.1.332 rewrites in place when renaming over it fails with `EBUSY`. Without a sandbox it is
-//! the builder's Claude Code directory (`~/.claude`) itself. On macOS the login is in the
-//! Keychain under the default name, which a driver reads because it sets no `CLAUDE_CONFIG_DIR`.
-//! Everything else of the builder's setup is switched off: `--setting-sources ""` (their
-//! settings, hooks and plugins), `--strict-mcp-config` (their MCP servers),
-//! `CLAUDE_CODE_DISABLE_CLAUDE_MDS` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY` (their CLAUDE.md and
-//! memory). The global state file (`$HOME/.claude.json`, with the onboarding, theme and trust
-//! answers) is the driver's own.
-//!
-//! Claude Code writes into that directory what any session writes there: the session file under
-//! `projects/`, `sessions/`, `session-env/`, `file-history/`, `shell-snapshots/`, a prompt line in
-//! `history.jsonl`, and copies of the driver's own `.claude.json` under `backups/`, where it keeps
-//! the five newest. In a sandbox all of it is the agent's, and the session file is read on the
-//! daemon's side at [`LoginPlace::here`](crate::LoginPlace::here). `cleanupPeriodDays` is set very high so that a driver
-//! never sweeps old sessions, the builder's own when it runs without a sandbox.
-
 mod children;
 mod hooks;
 mod protocol;
@@ -52,12 +29,10 @@ use crate::wire::{Wire, remove_dir};
 
 pub(crate) const VERSIONS: VersionPolicy = VersionPolicy {
     harness: "Claude Code",
-    // The program status report on the terminal (OSC 7501) arrived in 2.1.295.
     minimum: "2.1.295",
     tested: "2.1.322",
 };
 
-/// The hooks a driver listens to. Each posts to the driver's own endpoint.
 const HOOKS: &[&str] = &[
     "PreToolUse",
     "PostToolUse",
@@ -71,12 +46,8 @@ const HOOKS: &[&str] = &[
     "SubagentStop",
 ];
 
-/// The one file of its login directory Claude Code needs: the OAuth tokens it reads and, on a
-/// refresh, rewrites.
 const LOGIN_FILES: &[&str] = &[".credentials.json"];
 
-/// Anthropic's API, its console and claude.ai: where Claude Code takes its account's profile,
-/// refreshes its login and sends its requests on that login.
 const LOGIN_HOSTS: &[&str] = &[
     "api.anthropic.com",
     "console.anthropic.com",
@@ -84,22 +55,15 @@ const LOGIN_HOSTS: &[&str] = &[
     "claude.ai",
 ];
 
-/// How long a held tool call may wait on the daemon before Claude Code gives up on the hook. A
-/// builder may take a while to approve.
 const PERMISSION_WAIT_SECS: u64 = 24 * 60 * 60;
 
 #[derive(Debug, Clone)]
 pub struct ClaudeTerminalConfig {
-    /// The `claude` executable.
     pub program: PathBuf,
-    /// Where the provider is reached, if not Anthropic's own API: the fake provider in tests.
     pub base_url: Option<String>,
-    /// Variables taken from the daemon's environment. Keys are never among them, and `HOME` is
-    /// always the driver's own.
     pub inherit_env: Vec<String>,
     pub max_retries: u32,
     pub models: Vec<ModelOffer>,
-    /// The terminal's starting size.
     pub size: Size,
 }
 
@@ -125,8 +89,6 @@ impl ClaudeTerminalConfig {
     }
 }
 
-/// Claude Code in a terminal, as a harness of its own: the router treats it apart from Claude
-/// Code run headless, with its own models and prices.
 pub struct ClaudeTerminal {
     config: ClaudeTerminalConfig,
     clock: Arc<dyn Clock>,
@@ -137,7 +99,6 @@ impl ClaudeTerminal {
         Self { config, clock }
     }
 
-    /// `<program> --version`, run as the driver will be.
     async fn version(
         &self,
         spec: &DriverSpec,
@@ -177,12 +138,8 @@ impl ClaudeTerminal {
         }
         json!({
             "hooks": hooks,
-            // Claude Code tells only its status line how much of the login's usage windows is
-            // used; the command records what it is given beside the driver's settings.
             "statusLine": { "type": "command", "command": status_line },
             "skipDangerousModePermissionPrompt": true,
-            // Sessions older than this are swept from the login's directory, which without a
-            // sandbox is the builder's own, so it is set past any the builder may have chosen.
             "cleanupPeriodDays": 36500,
         })
     }
@@ -207,22 +164,14 @@ impl ClaudeTerminal {
             ("HOME", home.display().to_string()),
             ("TERM", "xterm-256color".into()),
             ("COLORTERM", "truecolor".into()),
-            // x100 compacts between turns, past `retire_at_context`; this is the backstop for a
-            // single turn that grows past the window, which would otherwise fail on "Prompt is
-            // too long" with nothing left to compact it.
             (
                 "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
                 crate::AUTOCOMPACT_PCT.to_string(),
             ),
-            // Claude Code ends a call to an MCP tool after 60 s without this, which a held `wait`
-            // outlasts; measured on 2.1.332.
             ("MCP_TOOL_TIMEOUT", crate::MCP_TOOL_TIMEOUT_MS.to_string()),
             ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1".into()),
             ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1".into()),
-            // Background sessions and agent view share the login's directory, so without this a
-            // driver lists, and can reach, the builder's own sessions.
             ("CLAUDE_CODE_DISABLE_AGENT_VIEW", "1".into()),
-            // Not covered by the variable above: it fetches the official plugin marketplace.
             (
                 "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL",
                 "1".into(),
@@ -246,13 +195,10 @@ impl ClaudeTerminal {
     }
 }
 
-/// Records the status JSON Claude Code gives its status line, whole or not at all, and shows
-/// nothing.
 const STATUS_LINE: &str = "#!/bin/sh\n\
 d=$(dirname \"$0\")\n\
 cat > \"$d/status.json.part\" && mv \"$d/status.json.part\" \"$d/status.json\"\n";
 
-/// A path as one word for `sh`.
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
@@ -267,8 +213,6 @@ fn write_private(path: &Path, content: &str) -> std::io::Result<()> {
     file.write_all(content.as_bytes())
 }
 
-/// The driver's home: its own global state file, which answers the first-run questions, and the
-/// directory that holds its login as `.claude`.
 fn make_home(home: &Path, login: &Path, worktree: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(home)?;
     std::os::unix::fs::symlink(login, home.join(".claude"))?;
@@ -303,7 +247,6 @@ impl Harness for ClaudeTerminal {
             context_fill: true,
             permission_hook: true,
             session_resume: true,
-            // Measured: with the timeout x100 sets, a call stays open past the hold.
             holds_calls: true,
         }
     }
@@ -353,7 +296,6 @@ impl Harness for ClaudeTerminal {
             let mut env = self.environment(&home);
             env.extend(spec.env.iter().cloned());
             let reported = self.version(&spec, &env).await?;
-            // It answers `2.1.322 (Claude Code)`.
             let reported = reported
                 .split_whitespace()
                 .next()
@@ -386,7 +328,6 @@ impl Harness for ClaudeTerminal {
             }
         };
         wire.tasks.push(server);
-        // The program posts its hooks from where it runs, which must reach this port first.
         if let Err(e) = spec.expose.expose(([127, 0, 0, 1], port).into()).await {
             wire.abandon().await;
             remove_dir(cleanup.as_ref()).await;
@@ -443,7 +384,6 @@ impl Harness for ClaudeTerminal {
             String::new(),
             "--strict-mcp-config".into(),
             "--exclude-dynamic-system-prompt-sections".into(),
-            // Nobody answers a question asked on the terminal; agents ask through the daemon.
             "--disallowedTools".into(),
             "AskUserQuestion".into(),
         ];
@@ -458,7 +398,6 @@ impl Harness for ClaudeTerminal {
             ]);
         }
         if let Some(mcp) = mcp {
-            // The daemon gates its own tools, so the harness never asks about them.
             args.extend([
                 "--mcp-config".into(),
                 mcp,
@@ -518,9 +457,6 @@ impl Harness for ClaudeTerminal {
 
 #[cfg(test)]
 mod tests {
-    /// The driver's home: `.claude` is the directory its login place names, which in a sandbox is
-    /// the agent's own holding only the bound token file (`x100-orch`'s `login_view`), never the
-    /// builder's Claude Code directory, and the first-run answers are the driver's own.
     #[test]
     fn the_home_links_claude_to_the_login_place_and_answers_the_first_run_itself() {
         let base = tempfile::tempdir().unwrap();

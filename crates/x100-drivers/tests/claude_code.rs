@@ -1,8 +1,3 @@
-//! The real Claude Code binary, driven end to end against the fake provider on localhost. No
-//! request leaves the machine: the base URL is the fake provider, the key is a dummy, the
-//! environment is built from nothing, and the proxy is the fake provider, which refuses and
-//! records any attempt to reach another host.
-
 mod common;
 
 use std::path::PathBuf;
@@ -73,9 +68,6 @@ impl Setup {
 
     async fn start(&self, spec: DriverSpec) -> DriverHandle {
         let handle = self.harness.start(spec).await.unwrap();
-        // Claude Code updates itself, so the installed version is whatever this machine has.
-        // A version other than the tested one is allowed its one warning, and the tests that
-        // follow say whether the newer program still behaves.
         let other: Vec<_> = handle
             .info()
             .warnings
@@ -143,7 +135,6 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
         first.last(),
         Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
     );
-    // Two model requests, each reporting the fake provider's tokens.
     let usage = Usage {
         input: 2 * REPLY_INPUT,
         output: 2 * REPLY_OUTPUT,
@@ -155,7 +146,6 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
     assert_eq!(turn_spent.len(), 1);
     assert_eq!(turn_spent[0].usage, usage);
     assert_eq!(turn_spent[0].basis, CostBasis::Reported);
-    // Claude Code's own figure agrees with x100's table for the model.
     let listed = models()
         .into_iter()
         .find(|m| m.model.0 == MODEL)
@@ -186,8 +176,6 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
                 && c.authorization.as_deref() == Some("Bearer drv-token-123"))
     );
 
-    // The second turn goes to the same process, which sends the first turn back to the model,
-    // and calls one of the daemon's tools without asking anyone.
     s.provider.reply(Reply::Tool {
         name: "mcp__x100__ping".into(),
         input: json!({ "msg": "hi" }),
@@ -281,7 +269,6 @@ async fn claude_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
     );
     assert!(!ran.exists(), "a denied command must not run");
 
-    // The daemon's own tools never ask.
     handle.turn("Ping the daemon.").await.unwrap();
     let pinged = until_end(&mut handle).await;
     assert!(
@@ -393,8 +380,6 @@ async fn claude_reports_each_provider_error_as_the_right_provider_failure() {
     ];
     for (status, expected) in cases {
         let Some(s) = setup().await else { return };
-        // The harness's own retries are set to one, but how many requests that makes differs by
-        // status and harness, so every request it makes is answered with the error.
         for _ in 0..4 {
             s.provider.reply(Reply::Status(status));
         }
@@ -421,10 +406,6 @@ async fn claude_reports_each_provider_error_as_the_right_provider_failure() {
     }
 }
 
-/// By hand, to choose the daemon's bound on a blocking `wait`: how long Claude Code keeps a call
-/// of one of the daemon's tools open, measured on the fake provider (no model is paid for). The
-/// tool answers after `X100_HOLD_SECS` seconds (900 by default); the test prints when, and with
-/// what, Claude Code took the call's result.
 #[tokio::test]
 #[ignore = "by hand: holds a tool call open for many minutes to measure Claude Code's limit"]
 async fn how_long_claude_code_keeps_a_tool_call_open() {
@@ -440,7 +421,6 @@ async fn how_long_claude_code_keeps_a_tool_call_open() {
     s.provider.reply(Reply::Text("Done.".into()));
     let mut spec = s.spec(1);
     spec.tools = Some(endpoint(&s.provider.mcp_url()));
-    // Claude Code's own setting for the limit, in milliseconds, to see that it moves it.
     if let Ok(ms) = std::env::var("X100_MCP_TOOL_TIMEOUT") {
         spec.env.push(("MCP_TOOL_TIMEOUT".into(), ms));
     }

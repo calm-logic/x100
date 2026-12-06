@@ -1,5 +1,3 @@
-//! What one run of an arm leaves: its result, machine-readable, and its curve as CSV.
-
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -9,42 +7,30 @@ use crate::arm::{Arm, Given};
 use crate::curve::{Figures, Scored};
 use crate::task::Waits;
 
-/// One run of one arm of one task.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunResult {
     pub task: String,
     pub arm: Arm,
     pub run: u32,
-    /// What it ran on, in words: the fake harness, or the harness and model.
     pub on: String,
     pub fake: bool,
     pub given: Given,
     pub max_score: f64,
     pub ending: Ending,
-    /// Everything it spent, metered from the daemon's ledger, or for solo from the harness's
-    /// reports of usage.
     pub spent: Money,
     pub rounds: Vec<RoundRow>,
     pub figures: Figures,
-    /// Each change to the team, in order, with the round it was made in.
     pub team_changes: Vec<TeamChangeRow>,
     pub reflections: Vec<ReflectionRow>,
-    /// Every message the operator sent and every decision it made for the builder.
     pub operator: Vec<OperatorAct>,
-    /// What still waited for the builder when the run ended.
     pub waiting_at_end: Vec<String>,
-    /// How the chief's model and effort were chosen (R5), for an x100 arm.
     pub chief: Option<String>,
-    /// The usage windows the harnesses reported (R9), as the daemon held them at the end.
     pub windows: Vec<String>,
-    /// Prompt cache and session continuity figures for the run (R17).
     #[serde(default)]
     pub cache: Option<CacheRow>,
-    /// How long the run took on the wall clock. Not part of what two runs must agree on.
     pub seconds: f64,
 }
 
-/// Prompt cache efficiency and session continuity for one benchmark run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CacheRow {
     pub hit_rate: Option<u8>,
@@ -56,20 +42,13 @@ pub struct CacheRow {
     pub resumed_starts: u32,
 }
 
-/// How a run ended. Each is named in the report.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ending {
-    /// It spent its budget: no turn could start, none was running and no round waited for its
-    /// score.
     Budget,
-    /// Nothing ran and nothing happened for a while, with money left.
     Idle,
-    /// Something waited for the builder that the operator's script has no answer for.
     Blocked { on: String },
-    /// It ran past its wall-clock limit.
     WallClock,
-    /// It could not go on: the daemon went away, the harness failed, the eval could not run.
     Failed { why: String },
 }
 
@@ -85,20 +64,13 @@ impl Ending {
     }
 }
 
-/// How a round ended. A round ended by its budget measures the budget more than the team, so the
-/// report counts them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RoundEnding {
-    /// The chief reported the round's work.
     Reported,
-    /// The solo agent ended its turn.
     TurnEnded,
-    /// It spent its round's budget before its work was done.
     Budget,
-    /// Its time ran out.
     Time,
-    /// It was still open when the run ended, and was not scored.
     Open,
     Dropped,
 }
@@ -120,33 +92,22 @@ impl RoundEnding {
 pub struct RoundRow {
     pub round: u32,
     pub ended: RoundEnding,
-    /// Whether its eval ran and recorded a result, a score or a failure: only these are points
-    /// of the curve.
     pub scored: bool,
-    /// The run's spend when the round was scored.
     pub spent: Money,
-    /// What the round itself spent.
     pub round_spent: Money,
-    /// Its score, `None` when it has none: its eval failed, or it was not scored.
     pub score: Option<f64>,
-    /// The best so far once it was scored.
     pub best: f64,
-    /// What the eval said in public: the count and the names of the failures.
     pub summary: Vec<String>,
-    /// Why the eval gave no score, if it did not.
     pub eval_failed: Option<String>,
-    /// The team when the round opened, a line per lead.
     pub team: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamChangeRow {
     pub round: Option<u32>,
-    /// Formed, the chief, the builder's approval, or a revert.
     pub by: String,
     pub steps: Vec<String>,
     pub why: String,
-    /// The signals it cites, in words.
     pub signals: Vec<String>,
 }
 
@@ -158,23 +119,16 @@ pub struct ReflectionRow {
     pub proposals: usize,
 }
 
-/// Something the operator did for the builder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorAct {
-    /// The round open when it acted, if any.
     pub round: Option<u32>,
-    /// What it answered; `None` for the operator's own first message.
     pub waits: Option<Waits>,
-    /// What waited, or the message's first line.
     pub what: String,
-    /// What it did: sent a message, approved, denied, left it.
     pub did: String,
-    /// How long it had waited, on the daemon's clock, when the operator acted.
     pub waited_ms: u64,
 }
 
 impl RunResult {
-    /// The scored rounds as the curve takes them.
     pub fn scored(&self) -> Vec<Scored> {
         self.rounds
             .iter()
@@ -202,8 +156,6 @@ impl RunResult {
         out
     }
 
-    /// Writes `result.json` and `curve.csv` into `dir`, the result last and whole, so a run
-    /// directory with a result in it is a finished run.
     pub fn write(&self, dir: &Path) -> Result<(), String> {
         let write = |name: &str, text: &str| {
             let path = dir.join(name);
@@ -225,7 +177,6 @@ impl RunResult {
     }
 }
 
-/// The file a finished run leaves.
 pub(crate) const RESULT: &str = "result.json";
 
 pub fn dollars(m: Money) -> String {

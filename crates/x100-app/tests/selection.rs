@@ -1,6 +1,3 @@
-//! Headless GPUI tests for TextInput cursor positioning / selection and web-like free text
-//! selection across output text and labels.
-
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -127,8 +124,6 @@ fn text_input_click_places_cursor_and_drag_selects_and_edits() {
     let box_bounds = vcx.debug_bounds("single-box").expect("single box drawn");
     let mid_y = box_bounds.origin.y + px(10.);
 
-    // Click near the middle of "hello world today": cursor must land strictly inside the text,
-    // not stuck at the end.
     let click_x = box_bounds.origin.x + px(48.);
     vcx.simulate_click(point(click_x, mid_y), Modifiers::none());
     vcx.run_until_parked();
@@ -138,14 +133,12 @@ fn text_input_click_places_cursor_and_drag_selects_and_edits() {
         "cursor should move into the text on click, got {pos}"
     );
 
-    // Typing inserts at the clicked position instead of appending to the end.
     vcx.simulate_input("!");
     vcx.run_until_parked();
     let after_insert = vcx.read(|cx| single.read(cx).text().to_owned());
     assert_eq!(&after_insert[pos..pos + 1], "!");
     assert!(after_insert.ends_with("today"), "{after_insert}");
 
-    // Reset to clean text, then drag from left to right across the middle.
     vcx.update(|_, cx| single.update(cx, |i, cx| i.set_text("hello world today", cx)));
     vcx.run_until_parked();
 
@@ -162,13 +155,11 @@ fn text_input_click_places_cursor_and_drag_selects_and_edits() {
         "drag should select a prefix slice, got {selected:?}"
     );
 
-    // Copy copies the selected text to the clipboard.
     vcx.simulate_keystrokes("ctrl-c");
     vcx.run_until_parked();
     let clip = vcx.read(|cx| cx.read_from_clipboard().and_then(|c| c.text()));
     assert_eq!(clip.as_deref(), Some(selected.as_str()));
 
-    // Typing replaces the selected range.
     vcx.simulate_input("hi");
     vcx.run_until_parked();
     let replaced = vcx.read(|cx| single.read(cx).text().to_owned());
@@ -178,7 +169,6 @@ fn text_input_click_places_cursor_and_drag_selects_and_edits() {
         "hello world today".len() - selected.len() + 2
     );
 
-    // Select all, cut, and paste.
     vcx.simulate_keystrokes("ctrl-a");
     vcx.run_until_parked();
     assert_eq!(
@@ -192,7 +182,6 @@ fn text_input_click_places_cursor_and_drag_selects_and_edits() {
     vcx.run_until_parked();
     assert_eq!(vcx.read(|cx| single.read(cx).text().to_owned()), replaced);
 
-    // Shift+Left extends selection backwards and Backspace deletes the selection.
     vcx.simulate_keystrokes("shift-left shift-left");
     vcx.run_until_parked();
     assert_eq!(vcx.read(|cx| single.read(cx).selected_text().len()), 2);
@@ -203,7 +192,6 @@ fn text_input_click_places_cursor_and_drag_selects_and_edits() {
         replaced.len() - 2
     );
 
-    // Multiline click on the second line lands past the newline.
     let multi_bounds = vcx.debug_bounds("multi-box").expect("multi box drawn");
     let second_line_pt = point(
         multi_bounds.origin.x + px(24.),
@@ -217,7 +205,6 @@ fn text_input_click_places_cursor_and_drag_selects_and_edits() {
         "clicking second line should place cursor on line 2, got {multi_cur}"
     );
 
-    // Masked field refuses Copy and Cut so credential values never leak to the clipboard.
     vcx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("sentinel".into())));
     let masked_bounds = vcx.debug_bounds("masked-box").expect("masked box drawn");
     vcx.simulate_click(masked_bounds.center(), Modifiers::none());
@@ -254,7 +241,6 @@ fn free_selection_across_labels_and_markdown_copies_without_breaking_clicks() {
     let one = vcx.debug_bounds("label-one").expect("label one drawn");
     let two = vcx.debug_bounds("label-two").expect("label two drawn");
 
-    // Drag across two separate labels and copy with Ctrl+C.
     let start = point(one.origin.x + px(2.), one.center().y);
     let end = point(two.origin.x + px(42.), two.center().y);
     vcx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
@@ -280,7 +266,6 @@ fn free_selection_across_labels_and_markdown_copies_without_breaking_clicks() {
         Some(selected.as_str())
     );
 
-    // A plain click on a clickable row still fires its on_click handler and clears the selection.
     let row = vcx.debug_bounds("clickable-row").expect("row drawn");
     vcx.simulate_click(row.center(), Modifiers::none());
     vcx.run_until_parked();
@@ -291,7 +276,6 @@ fn free_selection_across_labels_and_markdown_copies_without_breaking_clicks() {
         "plain click clears previous selection"
     );
 
-    // Dragging across the clickable row selects its text WITHOUT firing on_click.
     let r_start = point(row.origin.x + px(2.), row.center().y);
     let r_end = point(row.origin.x + px(80.), row.center().y);
     vcx.simulate_mouse_down(r_start, MouseButton::Left, Modifiers::none());
@@ -308,7 +292,6 @@ fn free_selection_across_labels_and_markdown_copies_without_breaking_clicks() {
         .expect("row label selected");
     assert!(row_sel.starts_with("Click"), "{row_sel:?}");
 
-    // Dragging across two Markdown paragraphs selects across both blocks.
     let md = vcx.debug_bounds("md-block").expect("markdown drawn");
     let m_start = point(md.origin.x + px(2.), md.origin.y + px(8.));
     let m_end = point(md.origin.x + px(60.), md.bottom() - px(6.));
@@ -324,7 +307,6 @@ fn free_selection_across_labels_and_markdown_copies_without_breaking_clicks() {
         "expected cross-paragraph markdown selection, got {md_sel:?}"
     );
 
-    // Double-click selects a single word, and Escape clears the selection.
     let word_pt = point(one.origin.x + px(14.), one.center().y);
     vcx.simulate_event(gpui::MouseDownEvent {
         position: word_pt,

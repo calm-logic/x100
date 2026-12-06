@@ -1,10 +1,3 @@
-//! What the sandbox adds to starting work, through the daemon as a child process: the time from a
-//! builder's message to a new project's CEO until the first output of its fake driver is in the
-//! transcript, with every driver in a sandbox and with the daemon's `run_without_sandbox` on.
-//! Each round is a new project, so a new agent, a new sandbox and a new driver, and the two ways
-//! alternate so a machine growing busier or quieter favours neither. Ignored by default:
-//! `cargo test -p x100d --test measure -- --ignored --nocapture`.
-
 mod common;
 
 use std::time::{Duration, Instant};
@@ -68,7 +61,6 @@ async fn a_brief_to_the_first_output_with_and_without_the_sandbox() {
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
         let took = sent.elapsed();
-        // Its warm driver would count against the machine's cap on live drivers.
         let driver = client
             .wait_for(WAIT, |s| {
                 let d = s

@@ -1,7 +1,3 @@
-//! Brief F: x100's own bookkeeping stays out of agents' way. A wait observes without granting,
-//! ancestors observe and comment but do not review, a retry of what is done succeeds, an
-//! ambiguous reference names its candidates, and a free note name becomes a slug.
-
 use x100_core::agent::AgentEvent;
 use x100_core::comment::Target as CommentTarget;
 use x100_core::event::ProjectEvent;
@@ -42,7 +38,6 @@ fn opened_a_wait(plan: &Plan) -> bool {
     })
 }
 
-/// The agent's inbox items, to compare before and after a call.
 fn inbox_of(state: &ProjectState, agent: AgentId) -> Vec<x100_core::inbox::InboxItem> {
     state
         .agent(agent)
@@ -57,7 +52,6 @@ fn inbox_of(state: &ProjectState, agent: AgentId) -> Vec<x100_core::inbox::Inbox
 fn a_wait_observes_a_task_below_it_and_leaves_it_and_its_recipient_untouched() {
     let mut s = scene();
     let (tech, backend, api, site) = (s.f.tech, s.f.backend, s.f.api, s.f.site);
-    // Tech holds the site; the API is below it, with Backend, whose inbox must stay as it is.
     let inbox_before = inbox_of(&s.state, backend);
     let progress_before = s.state.task(api).unwrap().progress.clone();
     let state_before = s.state.task(api).unwrap().state.clone();
@@ -68,7 +62,6 @@ fn a_wait_observes_a_task_below_it_and_leaves_it_and_its_recipient_untouched() {
     let reply = json(&plan);
     assert_eq!(reply["observed"]["task"], serde_json::json!(api), "{reply}");
     assert!(reply["observed"]["ends_when"].as_str().unwrap().len() > 10);
-    // Its only task event is the note on the caller's own task, never on the subject.
     for (_, e) in &plan.events {
         if let ProjectEvent::Task { task, .. } = e {
             assert_eq!(*task, site, "a note on the subject: {e:?}");
@@ -88,10 +81,8 @@ fn a_wait_observes_a_task_below_it_and_leaves_it_and_its_recipient_untouched() {
 fn a_wait_never_grants_access_to_what_the_caller_may_not_see() {
     let s = scene();
     let (tech, backend) = (s.f.tech, s.f.backend);
-    // Tech may not watch the PRD, in the chief's branch beside its own.
     let refused = s.refused(tech, &wait_on(s.f.site, Subject::Task(s.f.prd)));
     assert!(refused.contains("not one you may watch"), "{refused}");
-    // A worker may not watch above it, or in a sibling branch.
     assert!(
         s.refused(backend, &wait_on(s.f.api, Subject::Task(s.f.site)))
             .contains("not one you may watch")
@@ -100,7 +91,6 @@ fn a_wait_never_grants_access_to_what_the_caller_may_not_see() {
         s.refused(backend, &wait_on(s.f.api, Subject::Task(s.f.landing)))
             .contains("not one you may watch")
     );
-    // Nor a message that is not its own, or a job it did not schedule.
     let foreign = s
         .state
         .messages()
@@ -124,7 +114,6 @@ fn a_wait_never_grants_access_to_what_the_caller_may_not_see() {
         s.refused(backend, &wait_on(s.f.api, Subject::Job(others_job)))
             .contains("you wait on your own")
     );
-    // The chief sees every task.
     assert!(
         s.call(s.f.ceo, &wait_on(s.f.brief, Subject::Task(s.f.landing)))
             .is_ok()
@@ -134,7 +123,6 @@ fn a_wait_never_grants_access_to_what_the_caller_may_not_see() {
 #[test]
 fn what_has_happened_already_is_answered_at_once_with_the_state_and_no_wait() {
     let s = scene();
-    // The migrations task below the API is Done: nothing to wait for on it.
     let plan = s
         .call(s.f.tech, &wait_on(s.f.site, Subject::Task(s.f.schema)))
         .expect("success, not an error");
@@ -145,7 +133,6 @@ fn what_has_happened_already_is_answered_at_once_with_the_state_and_no_wait() {
     );
     assert_eq!(reply["observed"]["finished"], true);
     assert!(!opened_a_wait(&plan), "no wait is opened for it");
-    // One in another state returns that state and what would end it.
     let plan = s
         .call(s.f.tech, &wait_on(s.f.site, Subject::Task(s.f.api)))
         .unwrap();
@@ -160,8 +147,6 @@ fn what_has_happened_already_is_answered_at_once_with_the_state_and_no_wait() {
     );
 }
 
-/// A reply the observer is not a party to is not shown: seeing a message's state does not expose a
-/// private reply, on the call that finds it already there or one that comes later.
 #[test]
 fn a_message_shows_its_reply_only_to_a_party_of_the_reply() {
     let mut s = scene();
@@ -181,14 +166,12 @@ fn a_message_shows_its_reply_only_to_a_party_of_the_reply() {
         .unwrap()
         .message
         .id;
-    // Before any reply: it waits for one, and says what ends the wait.
     let before = json(
         &s.call(tech, &wait_on(s.f.site, Subject::Message(asked)))
             .unwrap(),
     );
     assert_eq!(before["observed"]["finished"], false, "{before}");
     assert!(before["observed"]["reply"].is_null());
-    // Backend answers to its own worker instead of back to Tech: a reply Tech is no party to.
     let private = ToolCall::Message {
         to: Recipient::Agent(migrations),
         body: "Private aside.".into(),
@@ -204,7 +187,6 @@ fn a_message_shows_its_reply_only_to_a_party_of_the_reply() {
     assert_eq!(after["observed"]["finished"], false, "{after}");
     assert!(after["observed"]["reply"].is_null(), "private: {after}");
     assert!(!after.to_string().contains("Private aside"));
-    // The recipient is a party to its own reply and sees it.
     let own = json(
         &s.call(backend, &wait_on(s.f.api, Subject::Message(asked)))
             .unwrap(),
@@ -212,8 +194,6 @@ fn a_message_shows_its_reply_only_to_a_party_of_the_reply() {
     assert_eq!(own["observed"]["finished"], true, "{own}");
 }
 
-/// A three-level handoff: the chief hands a story to Tech, Tech to Platform, Platform to
-/// Migrations. Every ancestor watches and comments; only the direct reviewer reviews.
 #[test]
 fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
     let mut s = scene();
@@ -272,22 +252,18 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
         task: story,
         verdict,
     };
-    // Every level above the holder watches it, and comments on it.
     for who in [ceo, tech, platform] {
         assert!(s.state.task(story).is_some());
         assert!(s.observes(who, story), "{who} watches the story");
     }
-    // A sibling branch does not.
     assert!(!s.observes(s.f.product, story));
     assert!(!s.observes(s.f.frontend, story));
-    // Tech and the chief cannot review what Platform delegated, and Migrator cannot review its own.
     s.refused(migrator, &review(Verdict::Accept));
     for not_the_reviewer in [ceo, tech] {
         let why = s.refused(not_the_reviewer, &review(Verdict::Accept));
         assert!(why.contains("you did not delegate"), "{why}");
         assert!(why.contains("`comment`"), "says what they may do: {why}");
     }
-    // Platform, the direct reviewer, accepts; a second accept at once is a no-op explanation.
     let accept = s.call(platform, &review(Verdict::Accept)).unwrap();
     assert!(accept.merge.is_some());
     let mut approved = s.state.clone();
@@ -311,7 +287,6 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
         "no second merge"
     );
     assert!(json(&second)["note"].as_str().unwrap().contains("merging"));
-    // Tech, above the reviewer, accepts nothing: it is told, and nothing is recorded or merged.
     let by_tech = again.call(tech, &review(Verdict::Accept)).unwrap();
     assert!(by_tech.merge.is_none() && by_tech.events.is_empty());
     assert!(
@@ -323,7 +298,6 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
 }
 
 impl Scene {
-    /// Whether the agent may watch the task, through a wait that holds a task of its own.
     fn observes(&self, agent: AgentId, task: TaskId) -> bool {
         let held = self
             .state
@@ -344,7 +318,6 @@ impl Scene {
 #[test]
 fn an_early_review_explains_the_state_and_promises_the_report_only_to_its_reviewer() {
     let s = scene();
-    // A fresh task Tech gave to Backend, not reported yet.
     let give = ToolCall::Delegate {
         to: Delegatee::Child(s.f.backend),
         task: under(s.f.site, "Add rate limits"),
@@ -377,12 +350,10 @@ fn an_early_review_explains_the_state_and_promises_the_report_only_to_its_review
     let note = json(&by_reviewer)["note"].as_str().unwrap().to_owned();
     assert!(by_reviewer.events.is_empty() && by_reviewer.merge.is_none());
     assert!(note.contains("will reach your inbox"), "{note}");
-    // The chief watches it from above, and is told whose report it is, with no promise.
     let by_ancestor = s.call(s.f.ceo, &review).expect("explained");
     let note = json(&by_ancestor)["note"].as_str().unwrap().to_owned();
     assert!(note.contains("not its reviewer"), "{note}");
     assert!(!note.contains("reach your inbox"), "{note}");
-    // A sibling branch is refused.
     assert!(s.refused(s.f.product, &review).contains("that you may see"));
 }
 
@@ -433,7 +404,6 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
         TaskState::InReview(..)
     ));
 
-    // The same call again: what was recorded comes back, and nothing more happens.
     let same = s.call(backend, &original).expect("a retry succeeds");
     assert!(
         same.events.is_empty(),
@@ -443,7 +413,6 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
     assert!(same.merge.is_none() && same.commit.is_empty());
     assert_eq!(json(&same)["already"], "reported");
 
-    // Varying one thing at a time is a different report, refused with how to follow up.
     let corrected = report(
         vec![draft("Tests pass, corrected.")],
         Some("Server code only."),
@@ -484,7 +453,6 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
     };
     assert!(s.refused(backend, &other_summary).contains("differs"));
 
-    // A review request made by `comment` is retried as that operation, and as nothing else.
     let mut c = scene();
     c.pages = vec!["index.html".into()];
     c.state = c.settles(tech, &give);
@@ -519,7 +487,6 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
     };
     assert!(c.refused(backend, &as_report).contains("differs"));
 
-    // A task Done answers a retry the same way, and another agent's report is still not theirs.
     let schema = s.f.schema;
     let TaskState::Done(a, report) = &s.state.task(schema).unwrap().state else {
         panic!("done")
@@ -579,7 +546,6 @@ fn a_late_progress_note_becomes_the_callers_comment_and_changes_no_state() {
         )),
         "no progress is rewritten"
     );
-    // An ancestor's note is its own comment too; a sibling branch's is refused.
     assert!(s.call(s.f.tech, &note).is_ok());
     s.refused(s.f.product, &note);
 }
@@ -596,11 +562,9 @@ fn stop_process_on_an_absent_process_succeeds_only_within_the_callers_own() {
     let stop = ToolCall::StopProcess {
         name: ProcessName("web".into()),
     };
-    // Frontend has none of that name: it is told so and nothing is stopped.
     let plan = s.call(s.f.frontend, &stop).unwrap();
     assert!(plan.process.is_none() && plan.events.is_empty());
     assert_eq!(json(&plan)["stopped"], false);
-    // Backend's own process is stopped.
     let plan = s.call(s.f.backend, &stop).unwrap();
     assert!(plan.process.is_some() && !plan.events.is_empty());
 }
@@ -670,7 +634,6 @@ fn delegating_a_raised_task_at_the_size_it_has_records_no_second_size() {
 #[test]
 fn a_parent_is_inferred_only_when_one_candidate_remains_and_otherwise_listed() {
     let mut s = scene();
-    // Tech holds the site alone: the parent is inferred.
     let give = |title: &str| ToolCall::Delegate {
         to: Delegatee::Child(s.f.backend),
         task: new_task(title),
@@ -681,7 +644,6 @@ fn a_parent_is_inferred_only_when_one_candidate_remains_and_otherwise_listed() {
         fresh: false,
     };
     assert!(s.call(s.f.tech, &give("One candidate")).is_ok());
-    // A second task held makes it ambiguous: the candidates are listed, none is picked.
     let other = ToolCall::Delegate {
         to: Delegatee::Child(s.f.tech),
         task: under(s.f.brief, "A second story"),
@@ -744,10 +706,8 @@ fn raise_linking(item: &str, title: &str) -> ToolCall {
 #[test]
 fn a_spec_reference_is_exact_then_normalized_and_an_unresolved_one_is_kept_for_correction() {
     let mut s = spec_scene();
-    // Exact code: as before.
     let plan = s.call(s.f.ceo, &raise_linking("PRD-2", "Exact")).unwrap();
     assert!(plan.reply.is_none(), "linked and quiet");
-    // Case, spacing and punctuation ignored: the one specification it names, linked by id.
     let plan = s.call(s.f.ceo, &raise_linking("prd 2", "Loose")).unwrap();
     let opened = plan
         .events
@@ -758,7 +718,6 @@ fn a_spec_reference_is_exact_then_normalized_and_an_unresolved_one_is_kept_for_c
         })
         .unwrap();
     assert_eq!(opened.spec_ids.len(), 1, "{opened:?}");
-    // Nothing matches: raised with the link left open, and said so.
     let plan = s
         .call(s.f.ceo, &raise_linking("PRD-77", "Unlinked"))
         .unwrap();
@@ -771,7 +730,6 @@ fn a_spec_reference_is_exact_then_normalized_and_an_unresolved_one_is_kept_for_c
         .unwrap()
         .task
         .id;
-    // The chief may not take it up until it is linked; linking it once is enough.
     let why = s.refused(s.f.ceo, &ToolCall::StartTask { task: unlinked });
     assert!(why.contains("not linked to a spec yet"), "{why}");
     let link = ToolCall::UpdateTask {
@@ -790,7 +748,6 @@ fn a_spec_reference_is_exact_then_normalized_and_an_unresolved_one_is_kept_for_c
         s.call(s.f.ceo, &ToolCall::StartTask { task: unlinked })
             .is_ok()
     );
-    // Two specifications that normalize alike are listed, not guessed.
     let mut dup = spec_scene();
     let write = |code: &str, title: &str| ToolCall::UpsertSpec {
         id: None,
@@ -814,8 +771,6 @@ fn a_spec_reference_is_exact_then_normalized_and_an_unresolved_one_is_kept_for_c
     let _ = SpecRef("x".into());
 }
 
-/// The same words for a task that is not there and one the caller may not see, so what is said
-/// names nothing of the task: not its state, nor who reviews it.
 #[test]
 fn a_refusal_says_nothing_of_a_task_message_or_job_the_caller_may_not_see() {
     let s = scene();
@@ -824,7 +779,6 @@ fn a_refusal_says_nothing_of_a_task_message_or_job_the_caller_may_not_see() {
     let same = |a: &str, b: &str, ida: &str, idb: &str| {
         assert_eq!(a.replace(ida, "X"), b.replace(idb, "X"), "{a} / {b}");
     };
-    // A sibling branch reviewing a task that awaits review learns nothing of its reviewer.
     let review = |task| ToolCall::Review {
         task,
         verdict: Verdict::Accept,
@@ -837,13 +791,11 @@ fn a_refusal_says_nothing_of_a_task_message_or_job_the_caller_may_not_see() {
         !seen.contains("Tech") && !seen.contains(&s.f.tech.to_string()),
         "{seen}"
     );
-    // Nor of the state of one that is not awaiting review.
     for task in [s.f.api, s.f.schema, s.f.site] {
         let seen = s.refused(product, &review(task));
         same(&seen, &none, &task.to_string(), &absent.to_string());
         assert!(!seen.contains("hanges") && !seen.contains("Done"), "{seen}");
     }
-    // A watch of a task, message or job answers alike for what is absent and what is private.
     let held = s.f.api;
     let refused = |subject| s.refused(backend, &wait_on(held, subject));
     let (landing_seen, task_absent) = (
@@ -938,7 +890,6 @@ fn a_heading_two_sections_share_is_refused_with_both_places_not_guessed() {
 
 #[test]
 fn an_exact_specification_id_is_taken_before_a_line_item_that_mentions_it() {
-    // PRD-2's text holds PRD-1's id, which a substring match would read as PRD-2.
     let doc = x100_core::id::SpecDocId::legacy(SpecKind::Prd);
     let first = x100_core::spec::Specification::legacy_id(doc, "PRD-1");
     let s = spec_with(&format!(

@@ -1,5 +1,3 @@
-//! The fold of the daemon's log: what belongs to no project.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -16,8 +14,6 @@ use crate::money::Percent;
 use crate::settings::DaemonSettings;
 use crate::time::Timestamp;
 
-/// The parts of the interface the daemon's events change. Credentials are the Credentials part of
-/// Settings, and projects are the sidebar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DaemonPart {
@@ -27,29 +23,21 @@ pub enum DaemonPart {
     Projects,
     Settings,
     Jobs,
-    /// The accounts' usage windows.
     Usage,
 }
 
-/// What is known of one usage window of an account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowRecord {
     pub window: UsageWindow,
-    /// When the harness last reported it, or the time of the limit message.
     pub heard: Timestamp,
-    /// What the harness said when a turn stopped on it, until it resets.
     pub limit: Option<String>,
 }
 
 impl WindowRecord {
-    /// When the window stops holding work back: its reset, or for a window whose harness gave no
-    /// reset time, `fallback` after it was last heard, since nothing else would ever clear it.
     pub fn clears_at(&self, fallback: std::time::Duration) -> Timestamp {
         self.window.resets_at.unwrap_or(self.heard + fallback)
     }
 
-    /// How full it is at `now`: empty once it has cleared, whether or not the job that records
-    /// that has fired yet.
     pub fn used_at(&self, now: Timestamp, fallback: std::time::Duration) -> Percent {
         if self.clears_at(fallback) <= now {
             Percent::ZERO
@@ -59,60 +47,47 @@ impl WindowRecord {
     }
 }
 
-/// An account's usage windows, ordered by name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Allowance {
     pub account: Account,
     pub windows: Vec<WindowRecord>,
-    /// The last limit with no reset given, until a turn completes on the account.
     pub backoff: Option<Backoff>,
 }
 
-/// A harness and model cooling off after a failure that looked like the provider's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoolOffRecord {
     pub cool_off: CoolOff,
-    /// The job that ends it.
     pub ends: JobId,
 }
 
-/// A harness kept out of every project until the builder acts, and since when.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockedRecord {
     pub why: Blocked,
     pub since: Timestamp,
-    /// The block outlasted the daemon's tries and the builder was told
-    /// (`DaemonEvent::HarnessStillBlocked`).
     pub told: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CredentialRecord {
-    /// The reference, the name and the scope. Never the value.
     pub credential: Credential,
     pub added: Timestamp,
     pub replaced: Option<Timestamp>,
 }
 
-/// A project on the daemon's list. Its own log holds the rest, the sidebar's live state included.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectEntry {
     pub added: Timestamp,
-    /// Hidden from the sidebar's active list until unarchived.
     #[serde(default)]
     pub archived: bool,
 }
 
-/// Everything the daemon holds outside any project, folded from its log.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct DaemonState {
     seq: Option<Seq>,
     machines: BTreeMap<MachineId, Machine>,
     harnesses: BTreeMap<HarnessId, Harness>,
-    /// At most one per harness and model, ordered by it.
     cool_offs: Vec<CoolOffRecord>,
     blocked: BTreeMap<HarnessId, BlockedRecord>,
-    /// One per account a harness has reported windows for, ordered by account.
     allowances: Vec<Allowance>,
     credentials: BTreeMap<CredentialRef, CredentialRecord>,
     projects: BTreeMap<ProjectId, ProjectEntry>,
@@ -133,7 +108,6 @@ impl DaemonState {
         Ok(state)
     }
 
-    /// Applies the next event of the daemon's log and says what it changed.
     pub fn apply(&mut self, e: &Envelope<DaemonEvent>) -> Result<Changes<DaemonPart>, FoldError> {
         let expected = expected_after(self.seq);
         if e.seq != expected {
@@ -179,7 +153,6 @@ impl DaemonState {
                 m.harnesses = harnesses.clone();
                 m.passed_over = passed_over.clone();
                 ch.part(DaemonPart::Machines).record(record);
-                // The daemon looked for the programs again and found something changed.
                 self.unblock(|_, _| true, ch);
             }
             D::HarnessAdded(h) => {
@@ -197,7 +170,6 @@ impl DaemonState {
                 if !self.harnesses.contains_key(harness) {
                     return Err(unknown(record));
                 }
-                // The same reason again keeps when it began and whether the builder was told.
                 let (since, told) = match self.blocked.get(harness) {
                     Some(b) if b.why == *why => (b.since, b.told),
                     Some(b) => (b.since, false),
@@ -232,7 +204,6 @@ impl DaemonState {
                     cool_off: cool_off.clone(),
                     ends: *ends,
                 };
-                // A later failure while cooling off restarts the cool-off.
                 match self.cool_off_at(&cool_off.of) {
                     Ok(i) => self.cool_offs[i] = new,
                     Err(i) => self.cool_offs.insert(i, new),
@@ -377,16 +348,11 @@ impl DaemonState {
                 }
                 ch.part(DaemonPart::Jobs).record(record);
             }
-            // A line of the log for whoever reads it: the daemon's state is the same either side.
             D::Upgrade(_) => {}
         }
         Ok(())
     }
 
-    /// A credential added, replaced or given a new scope may be the key a harness was refused
-    /// for (the log cannot say which credential is which harness's), and a harness found again
-    /// has its program and login back: each is worth another try, which blocks it again if it
-    /// fails the same way.
     fn unblock(&mut self, which: impl Fn(HarnessId, Blocked) -> bool, ch: &mut Ch) {
         let before = self.blocked.len();
         self.blocked.retain(|h, b| !which(*h, b.why));
@@ -413,7 +379,6 @@ impl DaemonState {
         self.credentials.get_mut(&id).ok_or(unknown(record))
     }
 
-    /// The last event applied, from which a client follows the log.
     pub fn seq(&self) -> Option<Seq> {
         self.seq
     }
@@ -442,7 +407,6 @@ impl DaemonState {
             .map(|offer| offer.tier)
     }
 
-    /// The cool-offs in force.
     pub fn cool_offs(&self) -> &[CoolOffRecord] {
         &self.cool_offs
     }
@@ -451,7 +415,6 @@ impl DaemonState {
         self.cool_off_at(of).ok().map(|i| &self.cool_offs[i])
     }
 
-    /// Harnesses kept out until the builder acts, and why.
     pub fn blocked(&self) -> impl Iterator<Item = (HarnessId, &BlockedRecord)> {
         self.blocked.iter().map(|(h, b)| (*h, b))
     }
@@ -460,19 +423,16 @@ impl DaemonState {
         self.blocked.get(&harness)
     }
 
-    /// Every account's usage windows, as last reported.
     pub fn allowances(&self) -> &[Allowance] {
         &self.allowances
     }
 
-    /// The backoff of `account`'s last limit with no reset given, until a turn completed on it.
     pub fn backoff(&self, account: &Account) -> Option<Backoff> {
         self.allowance_at(account)
             .ok()
             .and_then(|i| self.allowances[i].backoff)
     }
 
-    /// The usage windows of `account`, none if its harness never reported any.
     pub fn windows(&self, account: &Account) -> &[WindowRecord] {
         self.allowance_at(account)
             .map_or(&[], |i| &self.allowances[i].windows)

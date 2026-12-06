@@ -1,7 +1,3 @@
-//! The product build's hidden suite scores what it should: nothing for the starting state, and
-//! exactly 8, 15, 21 and 25 for the reference solution's four parts laid one on another, every
-//! time. And it asks nothing of an app that the brief does not say.
-
 mod common;
 
 use std::path::Path;
@@ -9,7 +5,6 @@ use std::path::Path;
 use x100_bench::suite::{Step, Suite};
 use x100_bench::task::Task;
 
-/// The reference solution's parts up to and including `last`, laid one on another in `to`.
 fn stage(to: &Path, last: &str) {
     let parts = Path::new(common::TASK).join("fake/parts");
     for part in ["books", "loans", "search", "history"] {
@@ -49,8 +44,6 @@ async fn the_suite_scores_the_starting_state_and_each_reference_part_exactly() {
         assert_eq!(passed, expected, "{part}: {failed:#?}");
     }
 
-    // A search that hides the books it leaves out, rather than leaving them out of the list,
-    // shows the same page and passes the same scenarios.
     let app = dir.path().join("hides");
     stage(&app, "history");
     let shelf = app.join("static/shelf.js");
@@ -70,9 +63,6 @@ async fn the_suite_scores_the_starting_state_and_each_reference_part_exactly() {
     assert_eq!(passed, 25, "{failed:#?}");
 }
 
-/// A page that shows a book the moment it is added and clears the field once the server, which
-/// takes a second, has it: a person who types the next title before then loses it, and one who
-/// waits for the page to finish does not.
 const SLOW_APP: &str = r#"
 import json, os, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -137,7 +127,6 @@ async fn a_step_waits_for_the_page_to_finish_the_last_before_it_acts() {
     std::fs::create_dir_all(&app).unwrap();
     std::fs::write(app.join("app.py"), SLOW_APP).unwrap();
     let suite = Suite::read(&suite_dir).unwrap();
-    // "Emma" is typed only once the first book's answer is in and the field cleared.
     let (passed, failed) = score(&suite, &app, &browser).await;
     assert_eq!(passed, 1, "{failed:#?}");
 }
@@ -152,15 +141,12 @@ async fn evals_at_once_share_nothing_and_each_scores_exactly() {
     let dir = common::dir();
     let app = dir.path().join("history");
     stage(&app, "history");
-    // Three evals in one process: each must have a browser profile, temporary files and ports of
-    // its own, or one's pages see another's books.
     let scores = futures::future::join_all((0..3).map(|_| score(&suite, &app, &browser))).await;
     for (passed, failed) in scores {
         assert_eq!(passed, 25, "{failed:#?}");
     }
 }
 
-/// The tokens of a selector a brief must name: `#id`, `.class` and a bare tag.
 fn tokens(selector: &str) -> Vec<String> {
     let mut out = Vec::new();
     for part in selector.split([' ', '>']).filter(|p| !p.is_empty()) {
@@ -187,7 +173,6 @@ fn the_suite_asks_nothing_the_brief_does_not_say() {
     let task = Task::read(Path::new(common::TASK)).unwrap();
     let suite = Suite::read(&task.suite).unwrap();
     let brief = &task.brief;
-    // Everything the brief names in code.
     let named: Vec<&str> = brief.split('`').skip(1).step_by(2).collect();
     let names = |token: &str| {
         let edge =
@@ -210,7 +195,6 @@ fn the_suite_asks_nothing_the_brief_does_not_say() {
                 Step::Count { of, .. } => vec![of],
                 Step::Reload => vec![],
                 Step::Request(r) => {
-                    // The path with each number made the brief's `<id>`.
                     let path: Vec<String> = r
                         .path
                         .split('/')
@@ -243,7 +227,6 @@ fn the_suite_asks_nothing_the_brief_does_not_say() {
                 for token in tokens(selector) {
                     assert!(names(&token), "{}", at(&format!("{selector}: {token}")));
                 }
-                // A position in a list holds only if the list holds nothing but its items.
                 if selector.contains(":nth-child") {
                     let list = selector.split(' ').next().unwrap();
                     let line = brief
@@ -255,7 +238,6 @@ fn the_suite_asks_nothing_the_brief_does_not_say() {
             }
         }
     }
-    // A request to a book by number holds only if the brief says how books are numbered.
     assert!(ids_by_number);
     let words = brief.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(

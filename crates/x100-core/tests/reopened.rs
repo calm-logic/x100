@@ -1,9 +1,3 @@
-//! A log stored by a build between 2026-12-01 and this one, or by any build before 6ed6be40,
-//! may reopen a task whose report was discarded at review: the builder sent back a merge above
-//! it with comments on lines it wrote, which an earlier build allowed because it had ended the
-//! task Done. The same log reads today: the task is Cancelled at review, then In progress again
-//! with its assignee, and the whole log folds.
-
 use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::Shown;
@@ -66,7 +60,6 @@ fn a_task_discarded_at_review_and_later_reopened_folds_in_progress() {
         task: losing,
         event,
     };
-    // As an earlier build stored it: delegated, reported, discarded at review, reopened.
     push(
         &mut log,
         Actor::Agent(f.backend),

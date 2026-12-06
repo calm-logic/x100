@@ -1,15 +1,3 @@
-//! Integrations: Homebox and GitHub, which the builder connects once and projects then use.
-//!
-//! Every call to a service is the daemon's own. A Homebox key is in the vault and goes out only
-//! through [`x100_vault::Proxy::call`], which swaps its reference for the value in the headers,
-//! so nothing here handles a value except a freshly minted or approved one on its way into the
-//! vault. GitHub's "use local" way runs `gh`, which keeps its own token.
-//!
-//! - [`api`]: a JSON API through the proxy.
-//! - [`homebox`]: Homebox's API, its local container, and the deploy rule.
-//! - [`github`]: `gh` behind [`github::GitHubCli`], and the device flow.
-//! - [`Integrations`]: what the daemon and the CEO's tools call.
-
 pub mod api;
 pub mod github;
 pub mod gitlab;
@@ -35,7 +23,6 @@ use homebox::{Homebox, Project};
 pub use github::GitHubCli;
 pub use homebox::local::LocalHomebox;
 
-/// What an agent or the builder is told when GitHub is not connected.
 pub const NO_GITHUB: &str = "GitHub is not connected, so the project's repository stays on this \
      machine and Homebox, which deploys only from a hosted repository, cannot deploy it. The \
      builder can connect GitHub in Settings, under Integrations.";
@@ -43,13 +30,10 @@ pub const NO_GITHUB: &str = "GitHub is not connected, so the project's repositor
 pub const NO_HOMEBOX: &str = "Homebox is not connected. The builder can connect it in Settings, \
      under Integrations.";
 
-/// What an agent or the builder is told when trying to deploy or upsert a cloud target while the
-/// project's remote repository setting is off.
 pub const NO_REMOTE_REPO: &str = "remote repository is off for this project: enable \
      `remote_repo` first (via `update_project_settings` or in Project Settings), which creates a \
      private GitHub repository and enables auto-pull-and-push before cloud deployment.";
 
-/// What the OAuth way cannot do yet.
 pub(crate) const OAUTH_NO_PUSH: &str = "GitHub is connected through its OAuth app, and pushing with \
      that token is not built yet: the value would have to leave the vault for git. Connect \
      GitHub with the local gh instead.";
@@ -59,15 +43,10 @@ pub struct Integrations {
     pub local: Arc<dyn LocalHomebox>,
     pub gh: Arc<dyn GitHubCli>,
     pub timing: Timing,
-    /// The client id of an OAuth app registered for x100 on GitHub, for the device flow. None
-    /// exists yet, so by default GitHub connects only through `gh`.
     pub github_client_id: Option<String>,
-    /// The code directories of projects being deployed now, by the CEO's call or the builder's:
-    /// two at once would push and deploy twice.
     deploying: Mutex<HashSet<PathBuf>>,
 }
 
-/// Held while a project is being deployed.
 struct Deploying<'a> {
     of: &'a Mutex<HashSet<PathBuf>>,
     dir: PathBuf,
@@ -79,18 +58,14 @@ impl Drop for Deploying<'_> {
     }
 }
 
-/// Receives a project setting the moment a step makes it true, so a deploy that fails later
-/// still leaves the repository and the link on record.
 #[async_trait]
 pub trait Record: Send + Sync {
     async fn record(&self, change: SettingChange) -> Result<(), String>;
 }
 
-/// What a project is, as a deploy or a publish needs it.
 #[derive(Debug, Clone)]
 pub struct ProjectAt {
     pub code_dir: PathBuf,
-    /// A new repository's name: the code directory's, which is already a slug.
     pub repo_name: String,
     pub homebox: Option<HomeboxLink>,
     pub repository: Option<String>,
@@ -114,7 +89,6 @@ impl ProjectAt {
     }
 }
 
-/// What a local Homebox showed, without a key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundLocal {
     pub address: String,
@@ -138,27 +112,20 @@ impl Integrations {
         }
     }
 
-    /// Why enabling a remote GitHub repository cannot be done with what is connected, if it
-    /// cannot: GitHub through `gh` is required to create private repositories and sync branches.
     pub fn can_enable_remote_repo(settings: &DaemonSettings) -> Result<(), String> {
         local_gh(settings).map(drop)
     }
 
-    /// Why a deploy cannot be done with what is connected, if it cannot: Homebox to deploy to,
-    /// and GitHub through `gh` to push with.
     pub fn can_deploy(settings: &DaemonSettings) -> Result<(), String> {
         settings.homebox.as_ref().ok_or(NO_HOMEBOX)?;
         local_gh(settings).map(drop)
     }
 
-    /// The connected Homebox's API, with its key's reference. A Homebox on loopback has its port
-    /// opened for the daemon's own calls, and for nothing else.
     pub fn endpoint(&self, conn: &HomeboxConnection) -> Result<Endpoint, String> {
         let at = Endpoint::parse(&conn.address)?.with(conn.credential);
         Ok(self.endpoint_at(at))
     }
 
-    /// `at`, with its port opened on the proxy for the daemon's own calls if it is on loopback.
     pub fn endpoint_at(&self, at: Endpoint) -> Endpoint {
         if let Some(port) = at.loopback_port() {
             self.proxy.open_loopback(port);
@@ -173,8 +140,6 @@ impl Integrations {
         }
     }
 
-    /// A Homebox on this machine: the `homebox-admin` container's published port, which answers
-    /// `/api/healthz` and serves Homebox's OpenAPI document. Only reads, and sends no key.
     pub async fn find_local(&self) -> Option<FoundLocal> {
         let port = self.local.port().await?;
         let at = Endpoint::parse(&format!("http://127.0.0.1:{port}")).ok()?;
@@ -198,9 +163,6 @@ impl Integrations {
         }
     }
 
-    /// What a key's Homebox says about itself, asked once at connect: the primary domain and the
-    /// GitHub accounts its integrations cover. Neither is needed to deploy, so a failure leaves
-    /// them unknown.
     pub async fn learn(&self, at: &Endpoint) -> (Option<String>, Vec<String>) {
         let hb = self.homebox(at);
         let domain = hb.primary_domain().await.ok().flatten();
@@ -217,14 +179,11 @@ impl Integrations {
         (domain, accounts)
     }
 
-    /// Homebox's projects, for a link to be chosen from.
     pub async fn homebox_projects(&self, conn: &HomeboxConnection) -> Result<Vec<Project>, String> {
         let at = self.endpoint(conn)?;
         self.homebox(&at).projects().await.map_err(|e| e.why)
     }
 
-    /// The link a project named by the builder or the CEO makes, with every choice when the
-    /// name finds none or several.
     pub fn link_to(
         conn: &HomeboxConnection,
         projects: &[Project],
@@ -269,10 +228,6 @@ impl Integrations {
         })
     }
 
-    /// Enables the remote GitHub repository for `project`: creates a private repository under the
-    /// connected GitHub account on first enable (recording `SettingChange::Repository`), performs
-    /// a best-effort fast-forward pull if the repository already existed, and pushes the active
-    /// branch if the repository has commits. Returns the repository's full name (`owner/name`).
     pub async fn enable_remote_repo(
         &self,
         settings: &DaemonSettings,
@@ -309,7 +264,6 @@ impl Integrations {
         Ok(full)
     }
 
-    /// Fast-forward pulls the project's active branch from `full_name` on GitHub.
     pub async fn pull_remote(
         &self,
         settings: &DaemonSettings,
@@ -321,7 +275,6 @@ impl Integrations {
         self.gh.pull(code_dir, full_name, &branch).await
     }
 
-    /// Pushes the project's active branch to `full_name` on GitHub, never forcing.
     pub async fn push_remote(
         &self,
         settings: &DaemonSettings,
@@ -336,10 +289,6 @@ impl Integrations {
         self.gh.push(code_dir, full_name, &branch).await
     }
 
-    /// Upserts `project` in the connected Homebox instance: pushes the repository, syncs Homebox's
-    /// GitHub integration, adds the repository as a managed project if it is not yet managed,
-    /// links it (recording `SettingChange::Homebox`), and reads back the full Homebox project so
-    /// all remote environments and app URLs can be recorded.
     pub async fn upsert_homebox(
         &self,
         settings: &DaemonSettings,
@@ -374,8 +323,6 @@ impl Integrations {
         Ok((link, fresh))
     }
 
-    /// Puts the project's main branch in a new private repository on GitHub, or pushes it again
-    /// to the one it has. Returns the repository's full name.
     async fn publish(
         &self,
         settings: &DaemonSettings,
@@ -385,8 +332,6 @@ impl Integrations {
         self.enable_remote_repo(settings, project, record).await
     }
 
-    /// Deploys the project's main branch through Homebox, publishing it to GitHub, adding it to
-    /// Homebox and linking it first if it is not linked yet.
     pub async fn deploy(
         &self,
         settings: &DaemonSettings,
@@ -439,7 +384,6 @@ impl Integrations {
         homebox::deploy::deploy(&hb, &link, &commit, watch, &self.timing).await
     }
 
-    /// Tears down the project's remote Homebox stacks and releases it from management.
     pub async fn cleanup_homebox(
         &self,
         settings: &DaemonSettings,
@@ -460,7 +404,6 @@ impl Integrations {
             .map_err(|e| e.why)
     }
 
-    /// Permanently deletes `full_name` (`owner/name`) on GitHub via `gh`.
     pub async fn delete_github_repo(
         &self,
         settings: &DaemonSettings,
@@ -496,9 +439,6 @@ fn local_gh(settings: &DaemonSettings) -> Result<&GitHubConnection, String> {
     }
 }
 
-/// Makes a repository a managed project: Homebox looks again at what the integration covering its
-/// owner can see, and then adds it. Adding queues a first deploy in every environment, which is
-/// returned for `environment` so it is watched and not deployed a second time.
 async fn add_repository(
     hb: &Homebox<'_>,
     full: &str,
@@ -540,7 +480,6 @@ async fn add_repository(
     Ok((found, queued))
 }
 
-/// The checked-out branch of `code_dir`, falling back to `main` if detached or unreadable.
 async fn active_branch(code_dir: &Path) -> String {
     let out = tokio::process::Command::new("git")
         .arg("-C")
@@ -563,7 +502,6 @@ async fn active_branch(code_dir: &Path) -> String {
     }
 }
 
-/// Whether `refs/heads/<branch>` resolves to a commit in `code_dir`.
 async fn has_branch(code_dir: &Path, branch: &str) -> bool {
     let ref_spec = format!("refs/heads/{branch}^{{commit}}");
     let out = tokio::process::Command::new("git")
@@ -577,7 +515,6 @@ async fn has_branch(code_dir: &Path, branch: &str) -> bool {
     matches!(out, Ok(out) if out.status.success())
 }
 
-/// The commit `main` points at in the project's repository.
 async fn head(code_dir: &Path) -> Result<String, String> {
     let out = tokio::process::Command::new("git")
         .arg("-C")

@@ -1,13 +1,3 @@
-//! The tests' Homebox stand-in as a program, for the window's end-to-end script to run its dry
-//! run against: Homebox's API on one loopback port, the deployed sites on another, and stand-in
-//! `docker` and `gh` programs written beside it that find it and are logged in. Nothing it does
-//! leaves the machine: GitHub is the bare repositories under `--remotes`.
-//!
-//! Usage: homebox_standin --remotes DIR --bin DIR --key KEY
-//!
-//! Prints `api PORT site PORT` once both listen, then serves until it is stopped. A site is asked
-//! for by its public address in the Host header, `<project>.box.x100.test`, over plain HTTP.
-
 #[path = "../tests/standin/homebox.rs"]
 mod homebox;
 

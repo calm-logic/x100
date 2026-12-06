@@ -1,7 +1,3 @@
-//! A task of the benchmark: a repository at its starting state, a brief, a budget, an operator
-//! script and an official eval that returns one number. Each lives in a directory of its own
-//! under `bench/tasks/`, described by its `task.toml`.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -17,41 +13,29 @@ pub struct Task {
     pub dir: PathBuf,
     pub name: String,
     pub title: String,
-    /// The operator's first message, sent as it is.
     pub brief: String,
-    /// The repository's starting state.
     pub start: PathBuf,
-    /// The hidden acceptance suite, copied into the eval's hidden directory and nowhere else.
     pub suite: PathBuf,
-    /// The number of scenarios, the most the eval can score.
     pub max_score: f64,
     pub operator: Operator,
     pub eval_limit: Duration,
-    /// The budgets and the models of a run on the fake harness, and of one on a real provider.
     pub fake: Setup,
     pub pilot: Setup,
-    /// The fake harness's scripts and the files its scripted agents write.
     pub scripts: FakeScripts,
 }
 
-/// What a run is given: the same for every arm.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Setup {
-    /// The whole run's budget.
     pub budget: Money,
-    /// Each round's.
     pub round_budget: Money,
-    /// The harness, as the daemon names it, and the one model every agent runs on.
     pub harness: String,
     pub model: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct FakeScripts {
-    /// The script of the x100 arms: one script, so the arms differ only in their settings.
     pub team: PathBuf,
     pub solo: PathBuf,
-    /// `@@part:<name>@@` in a script becomes a write of each file under `parts/<name>`.
     pub parts: PathBuf,
 }
 
@@ -135,9 +119,6 @@ impl Task {
         })
     }
 
-    /// Plays the suite in `dir` in place of the task's own: one held privately for the pilot,
-    /// with the same scenarios by name and data of its own. One whose scenarios differ by name
-    /// is another task's, and is refused.
     pub fn use_suite(&mut self, dir: &Path) -> Result<(), String> {
         let names = |s: Suite| s.scenarios.into_iter().map(|c| c.name).collect::<Vec<_>>();
         let own = names(Suite::read(&self.suite)?);
@@ -155,8 +136,6 @@ impl Task {
         Ok(())
     }
 
-    /// The fake harness's script at `path`, with each `@@part:<name>@@` line made the writes of
-    /// that part's files, so a scripted agent's work is real files that pass real scenarios.
     pub(crate) fn fake_script(&self, path: &Path) -> Result<String, String> {
         let text = std::fs::read_to_string(path)
             .map_err(|e| format!("{} cannot be read: {e}", path.display()))?;
@@ -178,8 +157,6 @@ impl Task {
     }
 }
 
-/// A `write` step for each file under `dir`, as TOML literal strings, which take the text as it
-/// is.
 fn writes(dir: &Path) -> Result<String, String> {
     let mut files = Vec::new();
     collect(dir, dir, &mut files)?;
@@ -222,28 +199,20 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) -> Result<(
     Ok(())
 }
 
-/// The operator's script: what the builder does, the same for every arm. The runner follows it
-/// with nobody at the keyboard, and counts every message and decision it makes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Operator {
-    /// The approval level every arm runs at.
     pub ask_me_about: AskMeAbout,
-    /// What the operator does with each kind of thing that waits for the builder. A kind with no
-    /// rule blocks the run.
     #[serde(default)]
     pub on: BTreeMap<Waits, Rule>,
 }
 
-/// A kind of thing that waits for the builder, as the list of what needs the builder shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Waits {
     Question,
     Held,
     Merge,
-    /// A merge's check that could not run or ran past its limit (R7). The x100 arms set no check
-    /// command, so none arises; with no rule for it in the script, one would block the run.
     Check,
     GaveUp,
     Unanswered,
@@ -261,9 +230,7 @@ pub enum Waits {
 pub enum Rule {
     Approve,
     Deny,
-    /// Send this message to the chief, in reply to the question where there is one.
     Answer(String),
-    /// Do nothing: it is the team's to clear.
     Leave,
 }
 

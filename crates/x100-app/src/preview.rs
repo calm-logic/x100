@@ -1,11 +1,3 @@
-//! The Preview tab: the project's development build, shown in the panel by the preview helper
-//! (`x100-preview`), with Back, Reload and its address. Where the helper cannot run, the tab is a
-//! link that opens the build in the builder's own browser, and says why.
-//!
-//! The helper is started the first time the tab shows a page, hidden whenever the panel is not
-//! drawn (another tab or another project), and stopped when the address goes or the view does.
-//! With no address, a static build in the project's folder is offered instead.
-
 use std::path::{Path, PathBuf};
 
 use gpui::{
@@ -23,18 +15,14 @@ use x100_preview::{Command, Event, Helper, Page, Rect};
 use crate::session::{Session, SessionEvent};
 use crate::{theme, widgets};
 
-/// The preview helper this app starts. Set by [`crate::init`] when one is installed.
 pub struct PageHelper {
     pub program: PathBuf,
-    /// The window id to give the helper instead of the window's own: GPUI's test window has
-    /// none. `None` everywhere else.
     pub window: Option<u64>,
 }
 
 impl Global for PageHelper {}
 
 impl PageHelper {
-    /// `X100_PREVIEW_HELPER`, or `x100-preview` (`.exe` on Windows) beside the app's executable.
     pub fn here() -> Option<Self> {
         let program = match std::env::var_os("X100_PREVIEW_HELPER") {
             Some(path) => PathBuf::from(path),
@@ -55,7 +43,6 @@ const NOT_EMBEDDABLE: &str =
 const NO_HELPER: &str =
     "To show the page in this panel, install the preview helper, x100-preview, beside the app.";
 
-/// The program to start and the window to put the page in, or why the page cannot show here.
 fn embedder(window: &Window, cx: &App) -> Result<(PathBuf, u64), &'static str> {
     let helper = cx.try_global::<PageHelper>();
     let id = helper
@@ -69,7 +56,6 @@ fn embedder(window: &Window, cx: &App) -> Result<(PathBuf, u64), &'static str> {
 fn native_window(window: &Window) -> Option<u64> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Xcb(h) => Some(h.window.get().into()),
-        // Xlib's window id is a C `unsigned long`, which is 32 bits where the target is Windows.
         #[allow(clippy::useless_conversion)]
         RawWindowHandle::Xlib(h) => Some(h.window.into()),
         RawWindowHandle::Win32(h) => Some(h.hwnd.get() as usize as u64),
@@ -77,7 +63,6 @@ fn native_window(window: &Window) -> Option<u64> {
     }
 }
 
-/// Where a project built as static files keeps its page, in the order looked for.
 const STATIC_PAGES: [&str; 4] = [
     "index.html",
     "dist/index.html",
@@ -96,24 +81,17 @@ fn file_url(path: &Path) -> Option<String> {
     url::Url::from_file_path(path).ok().map(String::from)
 }
 
-/// The page in the panel.
 enum Shown {
-    /// Nothing is showing in the panel.
     Off,
     On(Live),
-    /// The helper ended without being asked to.
     Ended,
 }
 
 struct Live {
     helper: Helper,
-    /// The address the helper was last told to open.
     url: String,
-    /// What the helper last said about the page.
     page: Option<Page>,
-    /// Whether the page has keyboard focus, so a click elsewhere must hand it back.
     focused: bool,
-    /// Where the page was last placed, or `None` while it is hidden.
     placed: Option<Rect>,
     _events: Task<()>,
 }
@@ -129,22 +107,14 @@ impl Live {
 pub struct PreviewView {
     session: Entity<Session>,
     project: ProjectId,
-    /// The project's preview address.
     address: Option<String>,
-    /// Recorded command and port to start the project's preview on `main` when none is running.
     preview_command: Option<PreviewCommand>,
-    /// Whether `projects.start_preview` is currently in flight.
     starting: bool,
-    /// Avoid looping auto-start retries if the preview command fails on open.
     auto_tried: bool,
-    /// Error from the last `projects.start_preview` attempt, if it failed.
     start_error: Option<String>,
     _start: Option<Task<()>>,
-    /// A static build in the project's folder, offered when there is no address.
     static_build: Option<PathBuf>,
-    /// The builder asked to see the static build here.
     static_opened: bool,
-    /// Registered local and Homebox remote environments for this project.
     environments: Vec<Environment>,
     shown: Shown,
     _subscription: Subscription,
@@ -183,17 +153,14 @@ impl PreviewView {
         view
     }
 
-    /// The address of the development build, when the project has one.
     pub fn address(&self) -> Option<&str> {
         self.address.as_deref()
     }
 
-    /// The static build offered when there is no address.
     pub fn static_build(&self) -> Option<&Path> {
         self.static_build.as_deref()
     }
 
-    /// What the helper last said about the page in the panel.
     pub fn page(&self) -> Option<&Page> {
         match &self.shown {
             Shown::On(live) => live.page.as_ref(),
@@ -201,17 +168,14 @@ impl PreviewView {
         }
     }
 
-    /// Whether the page holds keyboard focus.
     pub fn has_focus(&self) -> bool {
         matches!(&self.shown, Shown::On(live) if live.focused)
     }
 
-    /// Whether the helper is running.
     pub fn showing(&self) -> bool {
         matches!(self.shown, Shown::On(_))
     }
 
-    /// The page the panel should show: the server's, or the static build once asked for.
     fn wanted(&self) -> Option<String> {
         self.address.clone().or_else(|| {
             self.static_opened
@@ -269,7 +233,6 @@ impl PreviewView {
         cx.notify();
     }
 
-    /// Asks the daemon to start or restart the project's preview server on `main`.
     fn start_preview(&mut self, cx: &mut Context<Self>) {
         if self.starting {
             return;
@@ -293,7 +256,6 @@ impl PreviewView {
         cx.notify();
     }
 
-    /// Starts the helper on `url` when the page can show here and is not showing yet.
     fn start(&mut self, url: String, window: &Window, cx: &mut Context<Self>) {
         let Ok((program, parent)) = embedder(window, cx) else {
             return;
@@ -344,7 +306,6 @@ impl PreviewView {
         cx.notify();
     }
 
-    /// Puts the page over the panel's page area, in the window's device pixels.
     fn place(&mut self, rect: Rect) {
         if let Shown::On(live) = &mut self.shown
             && live.placed != Some(rect)
@@ -354,7 +315,6 @@ impl PreviewView {
         }
     }
 
-    /// Hides the page: the panel is no longer drawn. It is placed again when it is.
     pub fn hide(&mut self) {
         if let Shown::On(live) = &mut self.shown
             && live.placed.take().is_some()
@@ -363,7 +323,6 @@ impl PreviewView {
         }
     }
 
-    /// Hands keyboard focus back to the app after a click outside the page.
     fn blur(&mut self) {
         if let Shown::On(live) = &mut self.shown
             && live.focused
@@ -379,7 +338,6 @@ impl PreviewView {
         }
     }
 
-    /// Opens the page the panel shows, or the address, in the builder's browser.
     pub fn open_in_browser(&self, cx: &mut Context<Self>) {
         let url = match &self.shown {
             Shown::On(live) => live.page.as_ref().map_or(&live.url, |p| &p.url).clone(),
@@ -391,7 +349,6 @@ impl PreviewView {
         cx.open_url(&url);
     }
 
-    /// Opens the static build: here when the page can show here, else in the browser.
     fn open_static(&mut self, window: &Window, cx: &mut Context<Self>) {
         let Some(url) = self.static_build.as_deref().and_then(file_url) else {
             return;
@@ -475,8 +432,6 @@ impl PreviewView {
             )
     }
 
-    /// The area the page is placed over. It is placed and given back focus from here, so it
-    /// shows only while this is drawn.
     fn page_area(cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
         let blur = this.clone();
@@ -523,7 +478,6 @@ impl PreviewView {
             )
     }
 
-    /// The link to the build, with why it is not shown here.
     fn link(
         &self,
         address: String,

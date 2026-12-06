@@ -1,20 +1,9 @@
-//! One id type per kind of record, so an id of one kind cannot be passed where another is expected.
-//!
-//! Every id wraps a ULID. Generating one needs the time and randomness, which are I/O, so this
-//! crate only builds ids from parts: the daemon supplies `Ulid::from_parts(clock.now().as_millis(),
-//! random)`.
-//!
-//! On the wire an id is its kind's prefix and the ULID, for example
-//! `agt_01JC6Q4ZB0Q1V7XK4N5W1D8M3E`. Parsing checks the prefix, so a task id sent where an agent id
-//! belongs is refused at the boundary.
-
 use std::fmt;
 use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 pub use ulid::Ulid;
 
-/// Why a string is not an id of the expected kind.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum IdError {
     #[error("expected an id starting with `{expected}_`, found `{found}`")]
@@ -43,8 +32,6 @@ macro_rules! ids {
                 self.0
             }
 
-            /// A small, readable id for tests and models, where uniqueness within one test is
-            /// enough.
             pub const fn from_u128(n: u128) -> Self {
                 Self(Ulid(n))
             }
@@ -90,52 +77,30 @@ macro_rules! ids {
 }
 
 ids! {
-    /// A project: one body of work with one CEO.
     ProjectId => "prj";
-    /// A member of a project's team: the CEO, a lead or a worker.
     AgentId => "agt";
-    /// One harness running one model at one effort level on one machine, for one agent.
     DriverId => "drv";
-    /// An agent program x100 runs as drivers.
     HarnessId => "hns";
-    /// A computer or VM that runs drivers.
     MachineId => "mch";
-    /// Raised or delegated work.
     TaskId => "tsk";
-    /// A message between agents, or between the builder and the CEO.
     MessageId => "msg";
-    /// One thing delivered to an agent's inbox.
     InboxItemId => "inb";
-    /// A scheduled job, in a project's log or the daemon's.
     JobId => "job";
-    /// One thing an agent waits for.
     WaitId => "wai";
-    /// Something an agent asked to do, which the gate classifies.
     ActionId => "act";
-    /// A file the project holds outside the code.
     FileId => "fil";
-    /// A comment on a task or a file.
     CommentId => "cmt";
-    /// A model call the daemon makes outside a driver.
     OneOffCallId => "one";
-    /// A credential, by reference. The value lives only in the vault.
     CredentialRef => "ref";
-    /// A specification document belonging to a project.
     SpecDocId => "sdc";
-    /// An individual specification item inside a specification document.
     SpecId => "spc";
-    /// A git codebase belonging to a project.
     CodebaseId => "cdb";
-    /// A per-task git branch inside a codebase.
     BranchId => "brn";
-    /// An execution or deployment environment (local or remote via Homebox).
     EnvironmentId => "env";
-    /// A first-class piece of evidence captured on an environment for a task.
     EvidenceId => "evi";
 }
 
 impl SpecDocId {
-    /// Deterministic document id used when folding legacy BRD/PRD/ADD revisions.
     pub const fn legacy(kind: crate::spec::SpecKind) -> Self {
         match kind {
             crate::spec::SpecKind::Brd => Self::from_u128(1),
@@ -146,21 +111,17 @@ impl SpecDocId {
 }
 
 impl CodebaseId {
-    /// Deterministic id for the project's primary codebase derived from `CodeDirSet`.
     pub const fn primary() -> Self {
         Self::from_u128(1)
     }
 }
 
 impl EnvironmentId {
-    /// Deterministic id for the project's default local environment.
     pub const fn local() -> Self {
         Self::from_u128(1)
     }
 
-    /// Deterministic id for a Homebox remote environment derived from project and env name.
     pub fn homebox(project_id: &str, environment: &str) -> Self {
-        // Simple FNV-1a 128-bit hash so folding is deterministic with zero extra dependencies.
         let mut h: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
         for b in project_id
             .as_bytes()
@@ -176,7 +137,6 @@ impl EnvironmentId {
 }
 
 impl EvidenceId {
-    /// Deterministic evidence id derived from a legacy recording file id.
     pub(crate) const fn from_file(file: FileId) -> Self {
         Self::new(file.ulid())
     }

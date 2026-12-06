@@ -1,8 +1,3 @@
-//! The chat with the CEO. Before the first message it is the whole window beside the sidebar: the
-//! CEO and a box to write in ([`start`] for a project not created yet). After it, the
-//! conversation: the builder's messages, the CEO's replies in Markdown, live streaming thoughts and
-//! tool calls while the chief works, its questions waiting for an answer, and its reports.
-
 pub(crate) mod attach;
 mod composer;
 pub(crate) mod icons;
@@ -24,7 +19,6 @@ use x100_core::fold::{ChatItem, ProjectState};
 use x100_core::id::ProjectId;
 use x100_core::message::Route;
 
-/// Whether the builder has sent the project's first message.
 pub fn started(p: &ProjectState) -> bool {
     p.chat().iter().any(|c| match c.item {
         ChatItem::Message(id) => p
@@ -110,8 +104,6 @@ impl Render for ChatView {
             .into_any_element()
     }
 }
-/// Before a project's first message: the box to write in, and anything that goes under it. The work
-/// starts here, so there is no mascot over it.
 fn first_run(
     composer: AnyElement,
     below: Option<AnyElement>,

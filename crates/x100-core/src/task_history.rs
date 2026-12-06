@@ -1,9 +1,3 @@
-//! Tasks over time, worked out by replaying a project's log: how many tasks stood in each status
-//! at the end of each bucket of a range, for the Tasks view's chart, the builder's MCP and the
-//! command line; and when each task was opened, started, reported and finished, for its timeline.
-//! Nothing here is stored: the log's events carry their times, and the fold says what each one
-//! did.
-
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -20,11 +14,8 @@ pub mod throughput;
 const HOUR: u64 = 3_600_000;
 const DAY: u64 = 24 * HOUR;
 
-/// The most buckets one series may hold, so a tiny bucket over a long range is refused rather
-/// than replayed.
 pub(crate) const MAX_BUCKETS: u64 = 400;
 
-/// How far back a series reaches from now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum Range {
     #[serde(rename = "24h")]
@@ -34,7 +25,6 @@ pub enum Range {
     Week,
     #[serde(rename = "30d")]
     Month,
-    /// From the project's first event.
     #[serde(rename = "all")]
     All,
 }
@@ -42,7 +32,6 @@ pub enum Range {
 impl Range {
     pub const EVERY: [Range; 4] = [Range::Day, Range::Week, Range::Month, Range::All];
 
-    /// What a control calls it: "24h", "7d", "30d", "All".
     pub fn label(self) -> &'static str {
         match self {
             Range::Day => "24h",
@@ -61,10 +50,6 @@ impl Range {
         }
     }
 
-    /// The bucket that suits a span of `span_ms`: the smallest of a minute, five, fifteen, an
-    /// hour, six hours, a day, a week or thirty days that keeps the chart to sixty bars or fewer.
-    /// So a day is in hours, a week in six hours, a month in days, and all of a young project's
-    /// life in minutes.
     fn bucket_for(span_ms: u64) -> u64 {
         const MINUTE: u64 = 60_000;
         [
@@ -83,8 +68,6 @@ impl Range {
     }
 }
 
-/// What a series asks for: the range back from `until`, the bucket size, which follows the range
-/// when left out, and the tasks counted: those the filter passes at each bucket's end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     pub range: Range,
@@ -93,15 +76,12 @@ pub struct Ask {
     pub filter: TaskFilter,
 }
 
-/// How many tasks stood in one status at a bucket's end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Count {
     pub status: TaskStatus,
     pub tasks: u32,
 }
 
-/// One bar: the time it covers, and the tasks in each status at its end, in the order of
-/// [`ALL`], statuses no task stood in left out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bucket {
     pub start: Timestamp,
@@ -122,29 +102,22 @@ impl Bucket {
     }
 }
 
-/// Tasks over time: the buckets, oldest first, the last ending at the time asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Series {
     pub range: Range,
-    /// Milliseconds each bucket covers.
     pub bucket_ms: u64,
     pub buckets: Vec<Bucket>,
 }
 
-/// When a task got where it is. A time it has not reached yet is `None`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskTimes {
     pub task: TaskId,
     pub opened: Timestamp,
-    /// When its work first started: it went In progress.
     pub started: Option<Timestamp>,
-    /// When it was last reported for review.
     pub reported: Option<Timestamp>,
-    /// When it last became Done or Discarded, while it still is.
     pub finished: Option<Timestamp>,
 }
 
-/// The series `ask` names, from the project's events in log order.
 pub fn series(
     events: impl IntoIterator<Item = Envelope<ProjectEvent>>,
     ask: Ask,
@@ -201,8 +174,6 @@ pub fn series(
     })
 }
 
-/// The tasks `filter` passes in each status, as every interface shows the status then. A filter
-/// naming a task not opened yet passes none.
 fn counts(state: &ProjectState, filter: &TaskFilter) -> Vec<Count> {
     let mut tally = [0u32; ALL.len()];
     let Ok(matcher) = Matcher::new(state, filter) else {
@@ -231,8 +202,6 @@ fn counts(state: &ProjectState, filter: &TaskFilter) -> Vec<Count> {
         .collect()
 }
 
-/// Each task's times, in opening order, from the project's events in log order. A time is taken
-/// when the task's state changes, not when something else on it does, such as a comment.
 pub fn times(
     events: impl IntoIterator<Item = Envelope<ProjectEvent>>,
 ) -> Result<Vec<TaskTimes>, String> {
@@ -263,7 +232,6 @@ pub fn times(
                 out.len() - 1
             });
             let (t, was) = &mut out[i];
-            // A review round keeps the task In review: its review state tells the rounds apart.
             let now = (std::mem::discriminant(&task.state), task.state.review());
             if *was == Some(now) {
                 continue;

@@ -1,8 +1,3 @@
-//! Running a driver: owning its processes, passing what the harness says to its protocol and the
-//! protocol's answers back, recording its terminal, and noticing failure in each of the four ways:
-//! a process exits, the stream breaks, the harness reports an error it cannot retry, or it is
-//! silent past the stall timeout.
-
 use std::collections::{HashSet, VecDeque};
 use std::future::Future;
 use std::path::PathBuf;
@@ -30,25 +25,19 @@ use crate::protocol::{Effects, Input, Protocol, Ready};
 use crate::terminal::pty::Terminal;
 use crate::wire::{Incoming, Tail, Wire, remove_dir};
 
-/// Calls one of the daemon's tools for a harness that has no MCP client of its own.
 pub(crate) type DaemonCall = Arc<
     dyn Fn(ToolCall) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send>> + Send + Sync,
 >;
 
-/// How long a stopped driver gets to exit after it is asked to, and again after SIGTERM, before
-/// its groups are killed. Real time: this is about processes, not about the agent's clock.
 const GRACE: Duration = Duration::from_secs(3);
-/// How long to keep reading after a process exits, for what it wrote just before.
 const DRAIN: Duration = Duration::from_secs(1);
 
-/// What every driver is supervised with.
 pub(crate) struct Launch {
     pub support: Support,
     pub stall: StallPolicy,
     pub permissions: Permissions,
     pub clock: Arc<dyn Clock>,
     pub daemon_call: Option<DaemonCall>,
-    /// Removed once the driver has ended: its per-driver configuration.
     pub cleanup: Option<PathBuf>,
 }
 
@@ -75,7 +64,6 @@ enum Phase {
 struct Supervisor {
     protocol: Box<dyn Protocol>,
     pgids: Vec<u32>,
-    /// Processes not yet seen to exit.
     alive: usize,
     rx: mpsc::UnboundedReceiver<Incoming>,
     tx: mpsc::UnboundedSender<Incoming>,
@@ -94,11 +82,9 @@ struct Supervisor {
     tools: HashSet<String>,
     last_activity: Timestamp,
     wake_at: Option<Instant>,
-    /// Terminal chunks emitted so far.
     chunks: u64,
 }
 
-/// Each child's exit arrives as [`Incoming::Exited`]; its group id is its pid.
 fn watch(child: Child, tx: &mpsc::UnboundedSender<Incoming>) -> u32 {
     let pid = child.id().unwrap_or_default();
     let tx = tx.clone();
@@ -200,7 +186,6 @@ impl Supervisor {
                 },
                 command = commands.recv() => match command {
                     Some(command) => self.on_command(command),
-                    // Every handle and control is gone, so nobody can read or stop the driver.
                     None => Some(End::Stopped(None)),
                 },
                 Some((id, reply)) = replies.recv() => {
@@ -226,7 +211,6 @@ impl Supervisor {
         let _ = self.output.send(DriverOutput::Terminal(Chunk { at, what }));
     }
 
-    /// Everything but the end of a stream or a process.
     fn on_message(&mut self, message: Incoming) -> Option<End> {
         let mut fx = Effects::default();
         match message {
@@ -238,7 +222,6 @@ impl Supervisor {
                 self.protocol.line(&line, &mut fx);
             }
             Incoming::Output(bytes) => {
-                // A program that draws is alive; one that has hung stops drawing.
                 self.last_activity = self.launch.clock.now();
                 self.chunk(ChunkKind::Output {
                     bytes: Bytes(bytes),
@@ -283,8 +266,6 @@ impl Supervisor {
         }
     }
 
-    /// The stream closed. If a process has exited too, that is the failure; if they are all still
-    /// running with no way to talk to them, the stream broke.
     async fn stream_ended(&mut self) -> End {
         let deadline = Instant::now() + GRACE;
         while let Ok(Some(message)) = tokio::time::timeout_at(deadline, self.rx.recv()).await {
@@ -302,7 +283,6 @@ impl Supervisor {
         End::Failed(Failure::StreamBroke)
     }
 
-    /// A process exited. What it wrote just before may still be unread, and may say why.
     async fn drain_after_exit(&mut self, code: Option<i32>) -> End {
         let deadline = Instant::now() + DRAIN;
         while let Ok(Some(message)) = tokio::time::timeout_at(deadline, self.rx.recv()).await {
@@ -385,7 +365,6 @@ impl Supervisor {
                 None
             }
             Command::Screen(reply) => {
-                // Without a terminal the reply is dropped, which the caller reads as none.
                 if let Some(terminal) = &self.terminal {
                     terminal.screen_now(reply);
                 }
@@ -434,8 +413,6 @@ impl Supervisor {
         self.apply(fx)
     }
 
-    /// Carries out what the protocol asked for, and tracks the driver's state from what it
-    /// emitted.
     fn apply(&mut self, fx: Effects) -> Option<End> {
         let mut queue = VecDeque::from([fx]);
         while let Some(fx) = queue.pop_front() {
@@ -492,8 +469,6 @@ impl Supervisor {
                     }
                     DriverOutput::PermissionRequest(request) => {
                         if self.launch.permissions == Permissions::AllowAll {
-                            // The harness asked although x100 told it not to: answer for the
-                            // daemon, which asked for nothing to be held.
                             let mut more = Effects::default();
                             let input = Input::Answer(request.id.clone(), Decision::Allow);
                             let _ = self.protocol.input(input, &mut more);
@@ -516,7 +491,6 @@ impl Supervisor {
         }
     }
 
-    /// Waits up to `limit` for every process to exit, recording the terminal meanwhile.
     async fn wait_exits(&mut self, limit: Duration) -> bool {
         let deadline = Instant::now() + limit;
         while self.alive > 0 {
@@ -532,8 +506,6 @@ impl Supervisor {
         true
     }
 
-    /// Records the terminal to its end: the program's last bytes, such as leaving the alternate
-    /// screen, come after it is told to stop.
     async fn drain_terminal(&mut self) {
         if self.terminal.take().is_none() {
             return;
@@ -552,8 +524,6 @@ impl Supervisor {
 
     async fn finish(mut self, end: End) {
         let graceful = matches!(end, End::Stopped(_));
-        // Taken before anything is signalled, while what the processes started still has them
-        // for a parent: a harness starts background commands in sessions of their own.
         let started = process::descendants(&self.pgids).await;
         let asks_exit = self.closing_lines_stops && self.lines.is_some();
         self.lines = None;
@@ -564,7 +534,6 @@ impl Supervisor {
                 self.wait_exits(GRACE).await;
             }
         }
-        // Whatever the leaders left behind in their groups goes with them.
         self.signal_all(Signal::SIGKILL);
         process::kill_left(&started).await;
         self.drain_terminal().await;

@@ -1,20 +1,3 @@
-//! An accepted task's landing on main, from the accept to the commit that lands it (R7): the
-//! squash merge of the task's merge request. Every accepted task lands its own branch on main as
-//! one commit, "T-<n>: <title>", its report's summary and "Closes T-<n>"; there is no branch in
-//! between. The squash is made ready off to the side, so the commit it would land exists before
-//! anything moves; the project's check command runs on that commit's files when it gates the
-//! landing; the gate then holds it for the builder's review or lets it through, by the project's
-//! setting of which merges wait; and it lands by
-//! moving main to exactly that commit, one landing at a time. The builder's approval is of the
-//! candidate they were shown: one made again on a target that moved lands on it only when it
-//! carries the same change, and is held for review again when it does not.
-//!
-//! Every step is read from the log and git, so [`advance`] carries a merge on from wherever it
-//! stands: after the accept, after a check, after the builder's Approve, when a project is
-//! attached after a daemon was killed, and when a paused project resumes. Each step is idempotent:
-//! a merge that landed before its record was written is found landed and recorded once, and a
-//! check whose result was not recorded runs again.
-
 use std::path::PathBuf;
 
 use x100_core::action::{Action, ActionEvent, ActionState, Decision, Request};
@@ -40,49 +23,34 @@ use crate::ids::new_id;
 use crate::settle::deliver;
 use crate::tools::{self, MergePlan};
 
-/// A check to run outside the project's lock.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CheckJob {
     pub task: TaskId,
-    /// The merge made ready, whose files it runs on.
     pub commit: CommitId,
     pub tree: String,
     pub command: CheckCommand,
 }
 
-/// What a merge waits on once [`advance`] has done what it could.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Next {
-    /// Nothing for the daemon to do now: it landed or went back, it waits for the builder, the
-    /// project is paused, or the task is not being merged.
     Rest,
-    /// Its check is to run.
     Check(CheckJob),
 }
 
-/// How the agent whose accept caused the merge hears what came of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tell {
-    /// In the reply to the tool call that accepted it, which is still being answered.
     InReply,
-    /// In its inbox, since it carried on after the accept.
     Inbox,
 }
 
-/// Where scratch worktrees for making `task`'s merge ready go: under the project's store, which no
-/// agent's sandbox shows.
 pub(crate) fn scratch(ctx: &ProjectCtx, task: TaskId) -> PathBuf {
     ctx.store.dir.join(SCRATCH).join(crate::eval::short(task))
 }
 
-/// Where in a project's store merges are made, each in a worktree of its own.
 pub(crate) const SCRATCH: &str = "merges";
 
-/// Carries `task`'s merge on as far as it goes without waiting, appending each step as it is
-/// made. Returns the events appended and what it waits on.
 pub(crate) fn advance(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> (Events, Next) {
     let mut appended = Events::new();
-    // Each pass makes one step; a target that keeps moving under it is met again next time.
     for _ in 0..6 {
         let step = step(ctx, w, task, tell);
         let (events, next) = match step {
@@ -106,13 +74,10 @@ pub(crate) fn advance(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) ->
 enum Step {
     Rest,
     Check(CheckJob),
-    /// Append these and look again.
     Append(Events),
-    /// Append these and stop.
     Last(Events),
 }
 
-/// The next step of `task`'s merge on the state as it is now.
 fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
     let clock = w.clock();
     let found = w.read(|s| {
@@ -130,7 +95,6 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
     let Some((stage, candidate, check, action, plan, paused, approved)) = found else {
         return Step::Rest;
     };
-    // A merge is not started in a pause: it is carried on when the project resumes.
     if paused {
         return Step::Rest;
     }
@@ -164,8 +128,6 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                 Ok(r) if r.carries == Carries::Same => {
                     Step::Append(vec![(Actor::Daemon, ProjectEvent::MergeRemade(r))])
                 }
-                // The approval is spent with its action; the merge is ruled anew, and held as the
-                // first candidate was.
                 Ok(r) => {
                     let why = "the target moved since the review, and the merge made again on it \
                                carries another change, so it waits for review again";
@@ -225,7 +187,6 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                     }));
                 }
             };
-            // The same files passed before, under the same command: the pass counts again.
             let earlier = w.read(|s| s.check_passed(&command, &tree).cloned());
             if let Some(earlier) = earlier {
                 let run = CheckRun {
@@ -277,8 +238,6 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
             };
             match branches::land(&git, &commit, &base) {
                 Ok(Landed::Landed | Landed::Already) => {
-                    // Its own worktree only once it holds no other task; its worktree for the
-                    // task holds nothing else.
                     let (idle, own) = w.read(|s| {
                         let own = !git.task_worktree_path(plan.from, plan.task).exists();
                         let idle = s.agent(plan.from).is_some_and(|a| {
@@ -296,7 +255,6 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                     events.extend(told(w, &action, "It landed on main.", tell));
                     Step::Last(events)
                 }
-                // Made again on the target as it is now; its check runs again on the new files.
                 Ok(Landed::Moved { .. }) => prepare(ctx, w, &git, &plan, Some(&action), tell),
                 Err(why) => Step::Last(w.read(|s| {
                     back(
@@ -314,8 +272,6 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
     }
 }
 
-/// The approved merge of `task`, made again as `commit`, against the approval: whether it carries
-/// the change the builder approved, and how far the target moved since the review.
 fn remade(
     git: &Git,
     task: TaskId,
@@ -341,10 +297,6 @@ fn remade(
     })
 }
 
-/// What the builder's approval of task `task`'s held merge is of: the candidate made ready now,
-/// which a held merge never leaves, so it is the one the builder was shown. `None` for a merge an
-/// earlier build held, which was never made ready: its approval speaks for no candidate, and the
-/// one made next is held for review again.
 pub(crate) fn approval(state: &ProjectState, task: TaskId) -> Result<Option<Approval>, String> {
     let Some(commit) = state.merge_of(task).and_then(|v| v.candidate.cloned()) else {
         return Ok(None);
@@ -363,8 +315,6 @@ pub(crate) fn approval(state: &ProjectState, task: TaskId) -> Result<Option<Appr
     }))
 }
 
-/// Whether `job` is still worth running: its merge is the one made ready now, on its target as
-/// the target is now.
 pub(crate) fn current(ctx: &ProjectCtx, job: &CheckJob) -> bool {
     let w = ctx.writer();
     let Some((true, Some(git))) = w.read(|s| {
@@ -379,7 +329,6 @@ pub(crate) fn current(ctx: &ProjectCtx, job: &CheckJob) -> bool {
     matches!(git.first_parent(&job.commit), Ok(base) if base.is_some() && base == head)
 }
 
-/// Makes the merge ready on the target as it is now.
 fn prepare(
     ctx: &ProjectCtx,
     w: &Writer,
@@ -405,9 +354,6 @@ fn prepare(
                 commit,
             },
         )]),
-        // Nothing to land: main has the work already, as for a parent whose children landed. The
-        // gate rules on it for the record, and the review setting holds nothing, as there is
-        // nothing to review.
         Ok(Prepared::UpToDate { head }) => {
             let merge = match action {
                 Some(a) => a.clone(),
@@ -450,8 +396,6 @@ fn prepare(
             }
             Step::Last(events)
         }
-        // A merge that was ready before and conflicts now was overtaken by main: it needs a
-        // rebase. One that never was conflicts with main as the branch stands.
         Ok(Prepared::Conflict { detail, .. }) => Step::Last(w.read(|s| {
             let ready_before = s.task(plan.task).is_some_and(|t| t.candidate.is_some());
             let by = if ready_before {
@@ -467,8 +411,6 @@ fn prepare(
     }
 }
 
-/// The merge failed for `why`: changes are requested of the task's assignee, for `by`, its merge
-/// action fails, and whoever it was told to hears of it.
 fn back(
     state: &ProjectState,
     clock: &dyn Clock,
@@ -496,8 +438,6 @@ fn back(
             ),
             deliver(clock, assignee, InboxItem::Task { task: plan.task }),
         ];
-        // No action stands for the merge yet, as while its check runs: the agent that accepted
-        // it is told here, since its branch now lacks the work it accepted.
         if tell == Tell::Inbox && plan.by != assignee {
             events.push(deliver(
                 clock,
@@ -520,7 +460,6 @@ fn back(
     events
 }
 
-/// The words for the agent whose accept caused the merge, when it hears in its inbox.
 fn told(w: &Writer, action: &Action, result: &str, tell: Tell) -> Option<(Actor, ProjectEvent)> {
     w.read(|s| told_on(s, w.clock(), action, result, tell))
 }
@@ -549,10 +488,6 @@ fn told_on(
     Some(deliver(clock, action.agent, item))
 }
 
-/// What a finished check run calls for, in the append that records it: a failing run sends the
-/// task back with the end of its output, and anything else is recorded alone. `None` when the
-/// merge no longer waits on this run: it went back, or was made again, meanwhile.
-/// The whole of a check's output, stored in the project's files and not yet in its log.
 pub(crate) struct WholeOutput {
     pub hash: ContentHash,
     pub size: u64,
@@ -565,7 +500,6 @@ pub(crate) fn checked(
     whole: Option<WholeOutput>,
 ) -> Option<Events> {
     let view = state.merge_of(run.task)?;
-    // The command or which merges it gates may have changed while it ran.
     if view.candidate != Some(&run.commit) || !view.check.is_some_and(|c| c.ran(&run)) {
         return None;
     }
@@ -574,8 +508,6 @@ pub(crate) fn checked(
     let why = fails.then(|| failed_words(&run));
     let action = view.action.map(|a| a.action.clone());
     let mut events = Vec::new();
-    // Credited to the agent whose work it checked, so the builder's comment on a line of it
-    // reaches that agent as a comment on its recording does.
     if let Some(whole) = whole
         && let Some(owner) = state.task_owner(run.task)
     {
@@ -611,7 +543,6 @@ pub(crate) fn checked(
     Some(events)
 }
 
-/// Why a failing check sent the work back, with the end of its output, for the assignee.
 fn failed_words(run: &CheckRun) -> String {
     let exit = match &run.outcome {
         CheckOutcome::Failed { exit: Some(code) } => format!("exit {code}"),
@@ -626,8 +557,6 @@ fn failed_words(run: &CheckRun) -> String {
     )
 }
 
-/// The commit message of a task's landing, as a squash merge of its merge request: "T-<n>:
-/// <title>", the report's summary, "Closes T-<n>", and its assignee as co-author.
 pub(crate) fn landing_message(state: &ProjectState, plan: &MergePlan) -> String {
     let Some(rec) = state.task(plan.task) else {
         return format!("x100: land {}", plan.task);
@@ -653,12 +582,6 @@ pub(crate) fn landing_message(state: &ProjectState, plan: &MergePlan) -> String 
     message
 }
 
-/// The builder's Send back of task `task`'s merge, held for review or stopped by a check that
-/// could not run, with the builder's note: the task goes back to its assignee, and each comment
-/// the builder left on a line since the work was reported reopens the task its writer did the
-/// line in, and every finished task between it and this one, so the change comes up the tree the
-/// way the work did. Whoever holds the lowest reopened task on each line is told with the
-/// comments on its lines; the leads between hear when its report reaches them.
 pub(crate) fn send_back(
     state: &ProjectState,
     clock: &dyn Clock,
@@ -668,9 +591,6 @@ pub(crate) fn send_back(
     let view = state
         .merge_of(task)
         .ok_or_else(|| format!("task {task} is not waiting to be merged"))?;
-    // A held merge is denied. One whose check could not run may have been approved already,
-    // and made again on a main that moved: that approval ends with it, so the work's next merge
-    // is ruled anew.
     let (action, approved) = match view.stage() {
         MergeStage::Held => (view.action.map(|a| a.action.clone()), None),
         MergeStage::CheckStuck => (None, view.action.map(|a| a.action.clone())),
@@ -687,7 +607,6 @@ pub(crate) fn send_back(
         .assignment()
         .map(|a| a.assignee)
         .ok_or_else(|| format!("task {task} has no assignee"))?;
-    // The comments of this review: those since the report it carries.
     let since = rec
         .thread
         .iter()
@@ -715,7 +634,6 @@ pub(crate) fn send_back(
             Some("the builder sent the merge back".into()),
         ));
     }
-    // Who gets which comments: the lowest live task on each line's way up.
     let mut reopen: Vec<TaskId> = Vec::new();
     let mut lowest: Vec<(TaskId, Vec<&x100_core::comment::Comment>)> = Vec::new();
     for c in &comments {
@@ -723,12 +641,10 @@ pub(crate) fn send_back(
             continue;
         };
         let ancestry = state.ancestry(wrote.task);
-        // A line written in this task itself, or outside it, reopens nothing below it.
         if !ancestry.contains(&task) {
             continue;
         }
         let path: Vec<TaskId> = ancestry.into_iter().take_while(|t| *t != task).collect();
-        // The lowest task whose assignee can still work; a retired writer's lead passes it on.
         let live = path.iter().copied().find(|t| {
             state
                 .task(*t)
@@ -782,7 +698,6 @@ pub(crate) fn send_back(
         why.push_str(&format!("\nThe builder's comments:\n{}", said(&comments)));
     }
     if !reopen.is_empty() {
-        // Top first: the first is the one the assignee waits on.
         let mut top_first = reopen.clone();
         top_first.sort_by_key(|t| state.ancestry(*t).len());
         let names: Vec<String> = top_first
@@ -803,8 +718,6 @@ pub(crate) fn send_back(
             names.join("; ")
         ));
     }
-    // Lowest first, so each reopened task's parent is still finished when it reopens: the task
-    // machine refuses nothing either way, but the log reads as the way back down.
     reopen.sort_by_key(|t| std::cmp::Reverse(state.ancestry(*t).len()));
     for t in &reopen {
         let lines = lowest
@@ -859,8 +772,6 @@ pub(crate) fn send_back(
         },
     ));
     events.push(deliver(clock, assignee, InboxItem::Task { task }));
-    // A merge whose check could not run has no held action whose decision tells the agent that
-    // accepted it, so it is told here.
     if action.is_none()
         && let Some(plan) = MergePlan::of(state, task)
         && plan.by != assignee
@@ -885,9 +796,6 @@ pub(crate) fn send_back(
     Ok(events)
 }
 
-/// The builder's Check again, for a check that could not run: the merge is made ready anew on
-/// what it goes into as it is now, which starts a new check, or ends the merge if it now
-/// conflicts or has nothing to merge. The caller carries it on from there.
 pub(crate) fn again(ctx: &ProjectCtx, w: &Writer, task: TaskId) -> Result<(), String> {
     let found = w.read(|s| {
         let view = s.merge_of(task)?;
@@ -906,7 +814,6 @@ pub(crate) fn again(ctx: &ProjectCtx, w: &Writer, task: TaskId) -> Result<(), St
     Ok(())
 }
 
-/// Every merge that is underway, carried on: when a project is attached and when it resumes.
 pub(crate) fn underway(state: &ProjectState) -> Vec<TaskId> {
     state
         .promoting()

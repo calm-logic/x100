@@ -1,7 +1,3 @@
-//! The vault in the daemon: the store, the authority the proxy ends TLS with, and the proxy, made
-//! once at start; the check that the daemon's log and the vault agree; and the proxy's reports,
-//! each recorded in the requester's project.
-
 use std::path::PathBuf;
 
 use tokio::sync::mpsc;
@@ -21,13 +17,10 @@ use crate::error::Error;
 pub struct Opened {
     pub vault: Vault,
     pub proxy: Proxy,
-    /// The authority's public certificate, which sandboxes trust.
     pub certificate: PathBuf,
     pub reports: mpsc::UnboundedReceiver<EgressReport>,
 }
 
-/// Opens the vault in `<data dir>/vault`, its key in the OS keychain where there is one. Blocks:
-/// it reads files and may talk to D-Bus.
 pub fn open(config: &Config) -> Result<Opened, Error> {
     let keychain: Box<dyn Keychain> = if config.no_keychain {
         Box::new(NoKeychain)
@@ -55,11 +48,6 @@ pub fn open(config: &Config) -> Result<Opened, Error> {
     })
 }
 
-/// The log is the record of what credentials exist and where they may go; the vault holds the
-/// values. A change is written to the vault first and then to the log, and undone in the vault if
-/// the log refuses it, so they disagree only after a crash between the two: a value the log never
-/// recorded is removed, a credential whose value is gone is recorded removed (and the decision
-/// model disconnected if it was its key), and a scope is set to the log's. Blocks.
 pub fn reconcile(vault: &Vault, log: &DaemonLog) -> Result<(), Error> {
     let logged: Vec<_> =
         log.with_state(|d| d.credentials().map(|r| r.credential.clone()).collect());
@@ -94,8 +82,6 @@ pub fn reconcile(vault: &Vault, log: &DaemonLog) -> Result<(), Error> {
                     credential: c.reference,
                 },
             )?;
-            // The decision model's or an integration's key is gone with it, so it is not
-            // connected.
             let kept: Vec<_> = log.with_state(|d| {
                 d.settings()
                     .decision_models
@@ -123,9 +109,6 @@ pub fn reconcile(vault: &Vault, log: &DaemonLog) -> Result<(), Error> {
     Ok(())
 }
 
-/// Records each request the proxy reports in the requester's project: how the gate's action for
-/// it ended, or the whole request when the gate was not asked, with the credential uses it made.
-/// Runs until the proxy is gone.
 pub fn drain(
     mut reports: mpsc::UnboundedReceiver<EgressReport>,
     orch: Orchestrator,

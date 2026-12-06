@@ -1,9 +1,3 @@
-//! A build reads what it writes: every fixture under `tests/stored_logs/<build>/` is put into a
-//! data directory as it was stored, opened as the daemon opens it, and must fold to the facts the
-//! build that saved it folded. Every stored row must also read into the types without losing a
-//! field. Between them the fixtures hold rows of each kind a daemon stores. See `CONTRIBUTING.md`
-//! for making one.
-
 #[path = "stored_logs/fixture.rs"]
 mod fixture;
 

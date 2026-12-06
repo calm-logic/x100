@@ -1,5 +1,3 @@
-//! The certificate authority the proxy ends TLS with, and the TLS settings on both sides.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -20,22 +18,15 @@ const CERT_FILE: &str = "authority.pem";
 const KEY_FILE: &str = "authority.key.sealed";
 const KEY_KIND: &str = "authority-key";
 
-/// Leaf certificates are short-lived and minted again before they run out, so a long-running
-/// daemon never serves an expired one.
 const LEAF_LIFE: Duration = Duration::days(30);
 const LEAF_RENEW: Duration = Duration::days(1);
 
-/// Only HTTP/1.1 is offered to clients on the intercepted side.
 const ALPN: &[u8] = b"http/1.1";
 
-/// The proxy's certificate authority. Its public certificate is a file that sandboxes, and only
-/// sandboxes, are told to trust; its private key is sealed with the vault's key.
 pub struct Authority {
     cert_path: PathBuf,
     cert: CertificateDer<'static>,
     issuer: Issuer<'static, KeyPair>,
-    /// One key for every leaf: each host still gets its own certificate, and making a key per
-    /// host would only slow the first request to it.
     leaf_key: KeyPair,
     leaves: Mutex<HashMap<String, (Arc<ServerConfig>, OffsetDateTime)>>,
 }
@@ -53,7 +44,6 @@ impl Authority {
                 let key = KeyPair::generate().map_err(cert_error)?;
                 let der = Zeroizing::new(key.serialize_der());
                 seal::write_atomic(&key_path, &sealer.seal(KEY_KIND, &der)?, 0o600)?;
-                // A new key makes any old certificate useless.
                 let _ = std::fs::remove_file(&cert_path);
                 key
             }
@@ -81,8 +71,6 @@ impl Authority {
         })
     }
 
-    /// The authority's public certificate in PEM, for `NODE_EXTRA_CA_CERTS`,
-    /// `CODEX_CA_CERTIFICATE`, `SSL_CERT_FILE` or `curl --cacert` inside a sandbox.
     pub fn certificate_path(&self) -> &Path {
         &self.cert_path
     }
@@ -91,7 +79,6 @@ impl Authority {
         &self.cert
     }
 
-    /// The server side of an intercepted connection to `host`.
     pub(crate) fn server_config(&self, host: &str) -> Result<Arc<ServerConfig>, VaultError> {
         let now = OffsetDateTime::now_utc();
         let mut leaves = self.leaves.lock().expect("leaf cache");
@@ -129,7 +116,6 @@ impl Authority {
 
 fn authority_params(key: &KeyPair) -> CertificateParams {
     let mut params = CertificateParams::default();
-    // Named after its own key, so two installs' authorities are told apart in any trust store.
     let id = seal::hex(&key.public_key_raw()[1..9]);
     params
         .distinguished_name
@@ -162,17 +148,13 @@ pub(crate) fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-/// Which authorities the proxy trusts for the real upstream. Certificate checking is always on.
 #[derive(Debug, Clone)]
 pub enum UpstreamTrust {
-    /// The operating system's trust store.
     System,
-    /// Only these, for tests against a local server with a test authority.
     Only(Vec<CertificateDer<'static>>),
 }
 
 impl UpstreamTrust {
-    /// Only the certificates in a PEM file, for a test's daemon talking to its own servers.
     pub fn from_pem_file(path: &Path) -> Result<UpstreamTrust, VaultError> {
         use rustls::pki_types::pem::PemObject;
         let certs = CertificateDer::pem_file_iter(path)

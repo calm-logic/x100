@@ -1,6 +1,3 @@
-//! Every tab against a real daemon running the Fernleaf script on the fake clock: what the screen
-//! shows is what the client library holds, and what the builder does from a tab reaches the daemon.
-
 mod common;
 
 use common::*;
@@ -26,7 +23,6 @@ struct Open {
     screen: Screen,
 }
 
-/// The Fernleaf script run to the end with two files held, and the interface open on it.
 fn script() -> Open {
     let run = Run::start();
     let project = run.fernleaf_project();
@@ -85,7 +81,6 @@ fn the_chat_shows_the_conversation_and_sending_reaches_the_ceo() {
     }
     shows(&text, "Forest greens or ocean blues?  (asks you)");
 
-    // The answer is typed in the box and goes to the CEO as a reply to its question.
     o.screen.type_text("Forest greens, please");
     o.screen.press(KeyCode::Enter);
     let question = p
@@ -126,7 +121,6 @@ fn the_team_tab_lists_every_agent_with_what_it_is_on() {
         }
         assert!(line.contains(words::effort(row.effort.max())), "{line}");
     }
-    // Depth shows as indentation: Migrations is under Backend under Tech.
     let col = |role: &str| {
         text.lines()
             .find(|l| l.contains(role))
@@ -135,7 +129,6 @@ fn the_team_tab_lists_every_agent_with_what_it_is_on() {
     };
     assert!(col("Tech") < col("Backend") && col("Backend") < col("Migrations"));
 
-    // Drivers list: every live driver with agent, model, state and cost.
     o.screen.press(KeyCode::Char('d'));
     let text = o.screen.text();
     let live: Vec<_> = p.live_drivers().collect();
@@ -167,7 +160,6 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
         o.screen.press(KeyCode::Right);
         text = o.screen.text();
     }
-    // Back on BRD: Enter opens the selected spec item's thread, and c comments on it for Chief.
     shows(&text, "SPEC ITEMS");
     o.screen.press(KeyCode::Enter);
     let thread_text = o.screen.text();
@@ -182,7 +174,6 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
 
     let text = o.tab(Tab::Tasks);
     assert_eq!(p.tasks().count(), 8);
-    // Finished work is folded away until f shows it in place.
     let finished: Vec<_> = p
         .tasks()
         .filter(|t| p.rollup(t.task.id).unwrap().phase == x100_core::task::Phase::Done)
@@ -235,15 +226,12 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
     for a in p.agents() {
         shows(&text, &a.role);
     }
-    // Capacity: the harness reports no windows, nothing is queued, and the machine's room arrives
-    // from the daemon while the tab is open.
     shows(&text, "USAGE WINDOWS");
     shows(&text, "It reports no windows");
     shows(&text, "Nothing is waiting for capacity.");
     o.wait("the machine's room is shown", |s| {
         s.contains("drivers live") && s.contains("free of") && s.contains("floor")
     });
-    // The selected lead's budget is set from the tab.
     let lead = *view
         .leads
         .keys()
@@ -276,7 +264,6 @@ fn the_log_lists_the_projects_events_newest_first() {
     let events = o
         .run
         .rt
-        // The page the tab reads, so an action's events group into its one line as they do there.
         .block_on(
             o.run
                 .client
@@ -291,8 +278,6 @@ fn the_log_lists_the_projects_events_newest_first() {
         &mut files,
     );
     assert_eq!(events[0].seq, newest);
-    // The newest event is the first line, and the rest follow in order.
-    // The screen's lines of the log, down to its footer of keys.
     let lines: Vec<&str> = text
         .lines()
         .skip(4)
@@ -336,7 +321,6 @@ fn settings_change_what_the_daemon_holds_and_a_credential_value_is_never_shown()
     let s = &p.project().unwrap().settings;
     shows(&text, words::ask_me_about(s.ask_me_about));
     shows(&text, &words::money(s.budget));
-    // Effort ranges are the chief's to manage, so Settings shows none.
     assert!(!text.to_lowercase().contains("effort range"), "{text}");
     for h in o.run.client.state().daemon.harnesses() {
         let mark = if s.allowed.contains(&h.id) {
@@ -355,7 +339,6 @@ fn settings_change_what_the_daemon_holds_and_a_credential_value_is_never_shown()
         );
     }
 
-    // Enter on the first setting moves Ask me about to the next level.
     o.screen.press(KeyCode::Enter);
     let next = words::ask_me_about(x100_core::action::AskMeAbout::MediumAndUp);
     o.wait("Ask me about changed", |s| s.contains(next));
@@ -364,7 +347,6 @@ fn settings_change_what_the_daemon_holds_and_a_credential_value_is_never_shown()
         x100_core::action::AskMeAbout::MediumAndUp
     );
 
-    // A credential: its value goes to the daemon and is on no frame at any point.
     let secret = "sk-test-0123456789-never-shown";
     let mut frames = vec![o.screen.text()];
     o.screen.press(KeyCode::Char('c'));
@@ -417,7 +399,6 @@ fn tab_keys_and_dots() {
     assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Team);
     o.screen.press(KeyCode::Char('5'));
     assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Tasks);
-    // A comment posted from elsewhere on a task puts a dot on Tasks while Team is open.
     o.screen.press(KeyCode::Char('3'));
     let client = o.run.client.clone();
     let under = o.state().roots()[0].task.id;

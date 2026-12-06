@@ -1,6 +1,3 @@
-//! Every transition of the six state machines, and the rejection of every event a state does not
-//! accept.
-
 mod common;
 
 use std::time::Duration;
@@ -78,7 +75,6 @@ fn driver_transitions() {
         (S::Starting, turn.clone(), S::Running),
         (S::Warm, turn, S::Running),
         (S::Running, E::TurnEnded, S::Warm),
-        // What arrives during a turn is given to it, and a turn stopped on request ends warm.
         (S::Running, given, S::Running),
         (S::Running, E::TurnInterrupted, S::Warm),
         (
@@ -95,7 +91,6 @@ fn driver_transitions() {
         ),
         (S::Warm, E::Retired(RetireReason::WarmTooLong), ended),
     ];
-    // Every live state reports its context, can be stopped, and can fail.
     for live in [S::Starting, S::Running, S::Warm, S::Compacting, handing_off] {
         accepted.push((live.clone(), fill.clone(), live.clone()));
         accepted.push((live.clone(), stop.clone(), stopped.clone()));
@@ -192,16 +187,13 @@ fn agent_transitions() {
 
     let mut accepted = vec![
         (S::Working, events[1].clone(), on_waits.clone()),
-        // Another wait, in the turn that waited already.
         (on_waits.clone(), events[1].clone(), on_waits.clone()),
-        // Woken from a wait, it ended a turn with its waits open and nothing else to do.
         (S::Working, E::StillWaiting, on_waits.clone()),
         (
             S::Working,
             no_driver.clone(),
             S::Waiting(Waiting::ForDriver(vec![Incompatible::NothingAllowed])),
         ),
-        // Tried again while it waits, it takes the latest reasons.
         (
             for_driver.clone(),
             no_driver,
@@ -209,19 +201,14 @@ fn agent_transitions() {
         ),
         (for_driver.clone(), E::DriverFound, S::Working),
         (S::Working, E::WentIdle, S::Idle),
-        // The wait for a driver reached its deadline and the task was reported failed.
         (for_driver.clone(), E::WentIdle, S::Idle),
         (S::Idle, E::Retired, S::Retired),
-        // A planned lead a team change removes before any work reached it.
         (S::Planned, E::Retired, S::Retired),
-        // The builder reverted the change that retired it: back, with nothing to do yet.
         (S::Retired, E::Reinstated, S::Idle),
     ];
     for s in [S::Working, on_waits.clone(), for_driver.clone()] {
         accepted.push((s.clone(), wait_ended.clone(), s));
     }
-    // Anything reaching the inbox makes a planned, waiting or idle agent work. Team changes leave
-    // the state as it is. A retired agent accepts neither.
     for s in [S::Planned, S::Working, on_waits, for_driver, S::Idle] {
         accepted.push((s.clone(), delivered.clone(), S::Working));
         for change in &team_changes {
@@ -268,7 +255,6 @@ fn job_transitions() {
                 every: Some(every),
             },
         ),
-        // Due at 10, 15 and 20 while it was not fired: it fires once, and is next due at 25.
         (
             repeating,
             fired(23),
@@ -451,11 +437,9 @@ fn task_transitions() {
     let gone = S::Cancelled(Some(a.clone()), None);
     let gone_at_review = S::Cancelled(Some(a.clone()), Some(done.clone()));
     let accepted = [
-        // Open: assigned, which makes it Pending, or cancelled.
         (S::Open, E::Delegated(a.clone()), S::Pending(a.clone())),
         (S::Open, links.clone(), S::Open),
         (S::Open, cancelled.clone(), S::Cancelled(None, None)),
-        // Pending: its assignee starts it, by `start_task` or the first work it records.
         (S::Pending(a.clone()), E::Started, S::InProgress(a.clone())),
         (
             S::Pending(a.clone()),
@@ -480,7 +464,6 @@ fn task_transitions() {
             E::EffortChanged(Effort::High),
             S::Pending(higher.clone()),
         ),
-        // In progress.
         (
             S::InProgress(a.clone()),
             progress.clone(),
@@ -512,7 +495,6 @@ fn task_transitions() {
             review(requested),
         ),
         (S::InProgress(a.clone()), cancelled.clone(), gone.clone()),
-        // In review, review requested: the reviewer's turn.
         (review(requested), links.clone(), review(requested)),
         (review(requested), E::Scheduled, review(requested)),
         (
@@ -533,7 +515,6 @@ fn task_transitions() {
             E::Closed,
             S::Done(a.clone(), done.clone()),
         ),
-        // In review, changes requested: the worker's turn, and its report asks again.
         (review(changes), links.clone(), review(changes)),
         (review(changes), E::Scheduled, review(changes)),
         (
@@ -554,7 +535,6 @@ fn task_transitions() {
             E::Reported(done.clone()),
             review(requested),
         ),
-        // Approved: x100 merges it, or changes are requested again when the merge fails.
         (review(approved), links, review(approved)),
         (review(approved), E::Scheduled, review(approved)),
         (
@@ -568,8 +548,6 @@ fn task_transitions() {
             conflict,
             review(ReviewState::ChangesRequested(ChangesBy::Conflict)),
         ),
-        // The builder's one way back, for work done and for work cancelled at review, which an
-        // earlier build ended Done.
         (
             S::Done(a.clone(), done.clone()),
             reopened.clone(),
@@ -591,7 +569,6 @@ fn task_transitions() {
     );
 }
 
-/// Work the builder gives the chief is In progress at once: there is no Pending for it.
 #[test]
 fn the_builders_work_starts_at_once_and_an_agents_is_pending() {
     use TaskEvent as E;
@@ -613,9 +590,6 @@ fn the_builders_work_starts_at_once_and_an_agents_is_pending() {
     );
 }
 
-/// A task its assignee hands on goes to the new assignee Pending, with the old assignment kept.
-/// Its merge makes it Done, reviewed once by the agent that handed it on; cancelled, it is back
-/// with that agent to do itself.
 #[test]
 fn a_task_handed_on_comes_back_to_whoever_handed_it() {
     use TaskEvent as E;
@@ -655,15 +629,12 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
         task::next(&in_progress, &E::Delegated(given.clone())),
         Ok(S::Pending(handed.clone()))
     );
-    // Handing on a task still Pending is the lead's work on it too.
     assert_eq!(
         task::next(&S::Pending(held.clone()), &E::Delegated(given.clone())),
         Ok(S::Pending(handed.clone()))
     );
-    // Only its assignee hands a task on: a delegation by anyone else is no event of this task.
     let by_other = Assignment::new(Party::Agent(chief), worker, Effort::Low);
     assert!(task::next(&in_progress, &E::Delegated(by_other)).is_err());
-    // The worker starts it, and its report goes to the lead.
     let started = task::next(&S::Pending(handed.clone()), &E::Started).unwrap();
     let reported = task::next(&started, &E::Reported(done.clone())).unwrap();
     assert_eq!(
@@ -674,7 +645,6 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
     let merged = E::Merged {
         commit: CommitId("abc".into()),
     };
-    // Merged, it is Done: the lead that handed it on reviewed it, and the chief does not.
     assert_eq!(
         task::next(&approved, &merged),
         Ok(S::Done(handed.clone(), done.clone()))
@@ -683,7 +653,6 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
         reason: "Not this way.".into(),
     });
     assert_eq!(task::next(&reported, &discard), Ok(in_progress.clone()));
-    // Cancelled while it waits Pending, it is back with the lead too.
     let cancelled = E::Cancelled {
         reason: "Doing it myself.".into(),
     };
@@ -691,8 +660,6 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
         task::next(&S::Pending(handed), &cancelled),
         Ok(in_progress.clone())
     );
-    // Back with the lead after a cancel at review, its own report goes to the chief, and its
-    // merge ends the task.
     let reported = task::next(&in_progress, &E::Reported(done.clone())).unwrap();
     let approved = task::next(&reported, &E::Reviewed(Verdict::Accept)).unwrap();
     assert_eq!(task::next(&approved, &merged), Ok(S::Done(held, done)));

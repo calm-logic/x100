@@ -1,7 +1,3 @@
-//! The tree's rules as the tools keep them: work at the top names a part of a spec, delegated
-//! work goes under the delegator's own, a worker's steps are not tasks, and the chief takes up the
-//! builder's work itself.
-
 use x100_core::comment::Target;
 use x100_core::inbox::InboxItem;
 use x100_core::party::Party;
@@ -61,7 +57,6 @@ fn opened(s: &ProjectState, title: &str) -> TaskId {
         .id
 }
 
-/// The scene with a BRD that has sections.
 fn with_sections() -> Scene {
     let mut s = scene();
     let brd = ToolCall::WriteSpec {
@@ -135,7 +130,6 @@ fn a_request_becomes_an_epic_tied_to_a_spec_with_stories_under_it() {
         .clone();
     assert_eq!((a.delegator, a.assignee), (Party::Builder, s.f.ceo));
 
-    // The chief now holds two of the builder's tasks, so it names the one a story is part of.
     let story = delegate_under(s.f.tech, "Browse plants", None);
     assert!(s.refused(s.f.ceo, &story).contains("more than one task"));
     s.state = s.folds(
@@ -204,7 +198,6 @@ fn workers_cannot_raise_tasks_and_leads_raise_under_existing_work() {
         "{why}"
     );
 
-    // A lead raises a task under an epic held by the chief: the chief gets InboxItem::Raised.
     let lead_idea = raise("Add analytics", Some(s.f.brief), None);
     let after = s.folds(s.f.tech, &lead_idea);
     let raised = opened(&after, "Add analytics");
@@ -219,7 +212,6 @@ fn workers_cannot_raise_tasks_and_leads_raise_under_existing_work() {
     assert_eq!(after.comment_route(Target::Task(raised)), Some(s.f.ceo));
 }
 
-/// Workers cannot raise tasks even under a task below their own work.
 #[test]
 fn a_workers_step_under_a_task_below_its_own_work_is_refused() {
     let mut s = scene();
@@ -256,17 +248,14 @@ fn delegated_work_goes_under_the_delegators_own() {
         size: None,
         fresh: false,
     };
-    // Non-manager workers cannot delegate (Rule 7).
     let why_worker = s.refused(s.f.backend, &call(None));
     assert!(why_worker.contains("only managers"), "{why_worker}");
-    // Tech holds `site` (and its branch), not Product's `prd` task.
     let why = s.refused(s.f.tech, &call(Some(s.f.prd)));
     assert!(why.contains("not part of a task you hold"), "{why}");
     let after = s.folds(s.f.tech, &call(None));
     let doc = opened(&after, "Document the API");
     assert_eq!(after.task(doc).unwrap().task.parent, Some(s.f.site));
 
-    // A raised task is handed out only by whoever holds the task above it.
     let after_raise = s.folds(
         s.f.tech,
         &raise("The nav overlaps the hero", Some(s.f.site), None),
@@ -291,15 +280,12 @@ fn delegated_work_goes_under_the_delegators_own() {
 #[test]
 fn the_chief_takes_up_work_at_the_top_or_under_finished_work_only() {
     let mut s = with_sections();
-    // Under the epic in progress, a planned task is the chief's to delegate, not to take up.
     s.state = s.folds(s.f.ceo, &raise("Gift cards", Some(s.f.brief), None));
     let gift = opened(&s.state, "Gift cards");
     let why = s.refused(s.f.ceo, &ToolCall::StartTask { task: gift });
     assert!(why.contains("not finished"), "{why}");
-    // A lead cannot take up the builder's work at all.
     let why = s.refused(s.f.tech, &ToolCall::StartTask { task: gift });
     assert!(why.contains("only the project lead"), "{why}");
-    // A planned epic cannot be given to a lead whole: the chief takes it up first.
     s.state = s.folds(s.f.ceo, &raise("Waitlist", None, brd(Some("Waitlist"))));
     let epic = opened(&s.state, "Waitlist");
     let to_lead = ToolCall::Delegate {
@@ -318,7 +304,6 @@ fn the_chief_takes_up_work_at_the_top_or_under_finished_work_only() {
 #[test]
 fn a_scheduled_delegation_goes_under_the_schedulers_task() {
     let s = scene();
-    // Non-manager workers cannot schedule delegated tasks (Rule 7).
     let worker_job = ToolCall::Schedule {
         when: Schedule::Once {
             at: s.clock.now() + Duration::from_secs(60),
@@ -430,7 +415,6 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
         },
     );
 
-    // Raise an epic linking to two items across BRD and PRD by code alone (section auto-filled).
     let epic_call = ToolCall::RaiseTask {
         title: "Checkout & cart".into(),
         ask: "Deliver fast checkout and offline cart.".into(),
@@ -473,8 +457,6 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
         ]
     );
 
-    // An unknown line item does not refuse the task: it is raised with the reference kept for
-    // correction, and a top-level task cannot be taken up until it is linked.
     let bad = ToolCall::RaiseTask {
         title: "Bad link".into(),
         ask: "Do it.".into(),
@@ -507,7 +489,6 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
     assert!(kept.ask.contains("\"BRD-99\""), "{}", kept.ask);
     assert!(kept.serves.is_none() && kept.spec_ids.is_empty());
 
-    // Take up the epic and delegate a story linked to PRD and ADD items.
     s.state = s.folds(s.f.ceo, &ToolCall::StartTask { task: epic });
     let story_call = ToolCall::Delegate {
         to: Delegatee::Child(s.f.tech),
@@ -541,7 +522,6 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
     let story = opened(&s.state, "Build offline cart store");
     assert_eq!(s.state.task(story).unwrap().spec_links().len(), 2);
 
-    // Update spec_links on the story via update_task.
     let relink = ToolCall::UpdateTask {
         task: story,
         progress: Progress {
@@ -580,7 +560,6 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
         ]
     );
 
-    // Clearing all spec links on a top-level epic is refused.
     let clear_epic = ToolCall::UpdateTask {
         task: epic,
         progress: Progress {
@@ -617,7 +596,6 @@ fn spec_item_comments_route_to_chief_and_evidence_shares_task_thread() {
         },
     );
 
-    // Commenting on a numbered/coded item routes to Chief and canonicalizes to its key.
     let target = Target::SpecItem {
         spec: SpecKind::Prd,
         item: "PRD-1".into(),
@@ -646,7 +624,6 @@ fn spec_item_comments_route_to_chief_and_evidence_shares_task_thread() {
         } if *agent == s.f.ceo && *on == target && *comment == id
     )));
 
-    // Lettered item is also commentable, while unknown items are refused.
     let lettered = s
         .state
         .spec(SpecKind::Prd)
@@ -692,7 +669,6 @@ fn spec_item_comments_route_to_chief_and_evidence_shares_task_thread() {
         .is_err()
     );
 
-    // Fold the spec comment, revise the spec, and verify the thread survives the revision.
     let mut seq = s.state.seq().unwrap().0;
     for (by, event) in events {
         seq += 1;
@@ -715,7 +691,6 @@ fn spec_item_comments_route_to_chief_and_evidence_shares_task_thread() {
     );
     assert_eq!(s.state.thread(target).unwrap().len(), 1);
 
-    // Commenting on an evidence file redirects into its task's shared thread.
     let ev_file = FileId::from_u128(999);
     seq = s.state.seq().unwrap().0 + 1;
     s.state
@@ -756,7 +731,6 @@ fn spec_item_comments_route_to_chief_and_evidence_shares_task_thread() {
         x100_core::event::ProjectEvent::Commented(c) if c.on == Target::Task(s.f.landing)
     )));
 
-    // Standalone non-evidence file comments are refused (Rule 1).
     let file_err = crate::comments::post(
         &s.state,
         &s.clock,
@@ -775,7 +749,6 @@ fn spec_item_comments_route_to_chief_and_evidence_shares_task_thread() {
 #[test]
 fn task_comments_alert_assignee_supervisor_and_mentions_bidirectionally() {
     let s = scene();
-    // Assignee (backend) comments on its own task (`api`, delegated by `tech`) and @mentions `Frontend`.
     let (id, _, events) = crate::comments::post(
         &s.state,
         &s.clock,
@@ -802,9 +775,6 @@ fn task_comments_alert_assignee_supervisor_and_mentions_bidirectionally() {
             _ => None,
         })
         .collect();
-    // The API is In review with changes requested, Backend's turn: its comment reaches Tech, its
-    // reviewer, with its next report, not now. The @mentioned (frontend) is alerted; the author
-    // (backend) is not.
     assert!(
         !alerted.contains(&s.f.tech),
         "the reviewer is not woken by rework comments: {alerted:?}"
@@ -822,7 +792,6 @@ fn task_comments_alert_assignee_supervisor_and_mentions_bidirectionally() {
 #[test]
 fn review_discard_closes_task_without_merge_and_update_project_settings_is_tier1() {
     let mut s = scene();
-    // Report `api` so `tech` can review it with `Verdict::Discard`.
     s.state = s.folds(
         s.f.backend,
         &ToolCall::Report {
@@ -853,7 +822,6 @@ fn review_discard_closes_task_without_merge_and_update_project_settings_is_tier1
         Some("Strategy B was faster (80ms).")
     );
 
-    // Non-manager cannot call `update_project_settings`; manager can update Tier 1 fields.
     let update = ToolCall::UpdateProjectSettings {
         name: Some("Fernleaf v2".into()),
         intent: None,
@@ -869,10 +837,6 @@ fn review_discard_closes_task_without_merge_and_update_project_settings_is_tier1
     );
 }
 
-/// A lead that holds a task with nothing under it hands the task itself to one of its workers,
-/// rather than opening a single task under it. The worker reports to the lead, and once the lead
-/// accepts, the task is back with the lead to report to the chief. A task with parts, a task the
-/// lead does not hold, and an agent that is not the lead's own are refused.
 #[test]
 fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
     let mut s = scene();
@@ -906,22 +870,17 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         fresh: false,
     };
 
-    // Tech's story has tasks under it, so it goes out part by part.
     let why = s.refused(s.f.tech, &hand(s.f.site, s.f.frontend));
     assert!(why.contains("has tasks under it"), "{why}");
-    // So does the chief's epic.
     let why = s.refused(s.f.ceo, &hand(s.f.brief, s.f.tech));
     assert!(why.contains("has tasks under it"), "{why}");
-    // Backend holds the API task, so Tech does not hand it on.
     let why = s.refused(s.f.tech, &hand(s.f.api, s.f.frontend));
     assert!(why.contains("not yours"), "{why}");
-    // Research is Product's worker, and Product is a peer, not Tech's.
     for other in [s.f.research, s.f.product] {
         let why = s.refused(s.f.tech, &hand(footer, other));
         assert!(why.contains("not one of your workers"), "{why}");
     }
 
-    // Settled, as the desk does it: x100 starts Frontend on the Pending task.
     s.state = s.settles(s.f.tech, &hand(footer, s.f.frontend));
     let handed = s.state.task(footer).unwrap();
     assert_eq!(
@@ -957,7 +916,6 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         "the worker is given the task"
     );
 
-    // The worker's report is the lead's to review, not the chief's.
     let report = ToolCall::Report {
         task: footer,
         outcome: AgentOutcome::Completed,
@@ -980,7 +938,6 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         "the worker's own branch lands on main"
     );
 
-    // The merge landing tells the lead the task is back with it.
     let mut promoting = s.state.clone();
     let seq = promoting.seq().unwrap().0 + 1;
     promoting
@@ -1001,7 +958,6 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         x100_core::id::ActionId::from_u128(0xa1),
         Ok(x100_core::git::CommitId("0".repeat(40))),
     );
-    // Its landing wakes nobody: Tech, which handed it on, reviewed it, and it is Done.
     assert!(
         !landed.iter().any(|(_, e)| matches!(
             e,
@@ -1020,7 +976,6 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         done.state
     );
     assert!(!open(&s.state, s.f.tech) && !open(&s.state, s.f.frontend));
-    // The chief, above Tech, is asked to review nothing.
     assert!(
         !s.state
             .agent(s.f.ceo)

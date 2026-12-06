@@ -1,6 +1,3 @@
-//! What needs the builder, across every project: the list, its count and mark in the title line,
-//! and the builder's controls, pause, stop and start again, from wherever they apply.
-
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -18,22 +15,17 @@ use x100_proto::{PauseProject, ResumeProject, StartWorkAgain, StopEverything, St
 use crate::app::{App, Tab, Where};
 use crate::page::{BAD, BOLD, DIM, WARN, clip};
 
-/// The list across projects as last worked out, and how much of it the builder has not seen.
 #[derive(Default)]
 pub struct Needs {
     across: Across,
     watch: Watch,
     pub items: Vec<Item>,
-    /// Items added since the builder last looked at the list: the mark beside the count.
     pub unseen: usize,
     pub sel: usize,
-    /// Stopping everything asks for the key a second time.
     pub confirm: bool,
 }
 
 impl App {
-    /// Works the list out again after a change. Called for every change, since any project's
-    /// log can add to it; a project whose log did not move costs nothing.
     pub fn refresh_needs(&mut self) {
         let items = self
             .client
@@ -48,7 +40,6 @@ impl App {
         self.needs.items = items;
     }
 
-    /// The title line's part: how many items wait, marked when some are new.
     pub fn needs_span(&self) -> Span<'static> {
         let n = self.needs.items.len();
         let mark = if self.needs.unseen > 0 { " *" } else { "" };
@@ -177,7 +168,6 @@ impl App {
         }
     }
 
-    /// Cancels a report the builder reviews.
     fn cancel_report(&mut self, item: Option<Item>) {
         let Some(Item {
             project: Some(project),
@@ -216,7 +206,6 @@ impl App {
         else {
             return;
         };
-        // A report the builder reviews is approved through its review, not a held action.
         if decision == Decision::Approved
             && let WaitingKind::Stuck {
                 why:
@@ -250,9 +239,6 @@ impl App {
         });
     }
 
-    /// Opens the project where the item is handled: the chat to answer, the Budget tab to raise
-    /// a budget, the agent it concerns, or the Held tab. A blocked harness is in no one project:
-    /// the line says what to do, and `t` tries it again.
     fn go_to(&mut self, item: &Item) {
         let Some(project) = item.project else {
             return;
@@ -313,7 +299,6 @@ impl App {
         });
     }
 
-    /// S on a task or an agent: stops it, or starts it again if a stop of its own holds it.
     pub(crate) fn stop_or_start(&mut self, project: ProjectId, target: StopTarget) {
         let stopped = self
             .client
@@ -376,8 +361,6 @@ impl App {
     }
 }
 
-/// The footer's keys: the selected item's own first, so a narrow terminal still shows them, then
-/// what holds for every item.
 pub(crate) fn hints(app: &App) -> String {
     let item = app.needs.items.get(app.needs.sel);
     let mut keys: Vec<&str> = item.map_or_else(Vec::new, |i| {
@@ -390,7 +373,6 @@ pub(crate) fn hints(app: &App) -> String {
     keys.join(" · ")
 }
 
-/// The key that does `a` from the list, as its hint reads.
 fn key_of(a: Act) -> &'static str {
     match a {
         Act::Review => "Enter review",

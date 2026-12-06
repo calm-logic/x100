@@ -151,7 +151,6 @@ fn a_bullet_of_progress_prose_warns_and_the_write_still_goes_through() {
             );
         }
     }
-    // A requirement that names the storage engine, with no progress word, does not warn.
     for call in calls("- The storage engine persists every event.") {
         let out = reply(&s, &call);
         assert!(out.get("warnings").is_none(), "{call:?}: {out}");

@@ -1,6 +1,3 @@
-//! What the log says about an agent's current task that the folded state does not keep: every
-//! daemon tool call made in it with its result.
-
 use x100_core::action::{ActionEvent, Request};
 use x100_core::event::{ProjectEvent, Seq};
 use x100_core::id::{ActionId, AgentId, TaskId};
@@ -12,17 +9,13 @@ use crate::tools::{Tool, reply};
 
 const PAGE: usize = 500;
 
-/// One daemon tool call and how it ended.
 pub(crate) struct Call {
     pub action: ActionId,
     pub call: ToolCall,
-    /// The result the driver read, or why it was refused. `None` while it is still in flight.
     pub result: Option<Result<String, String>>,
 }
 
 impl Call {
-    /// The call on a line or two, its arguments and result each cut to a few hundred characters.
-    /// A task's brief or a report's text lives in the task, so what is cut is not lost.
     pub fn line(&self, arg_max: usize, result_max: usize) -> String {
         let input = serde_json::to_string(&self.call).unwrap_or_default();
         let result = match &self.result {
@@ -38,7 +31,6 @@ impl Call {
     }
 }
 
-/// `s` cut to `max` bytes with how much was left off.
 fn clip(s: &str, max: usize) -> String {
     let kept = super::cut(s, max);
     if kept.len() == s.len() {
@@ -53,8 +45,6 @@ pub(crate) struct History {
     pub calls: Vec<Call>,
 }
 
-/// Reads the log back to where `task` began, then forward, keeping `agent`'s calls. The events of one call are appended together, so a call's effects are
-/// the events between its allowing and its end.
 pub(crate) fn history(store: &ProjectStore, agent: AgentId, task: TaskId) -> History {
     let mut events = Vec::new();
     let mut before: Option<Seq> = None;

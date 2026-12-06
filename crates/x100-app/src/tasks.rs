@@ -1,16 +1,3 @@
-//! The Tasks tab: the task tree as a living roadmap, as a table, a timeline or a chart. It opens on
-//! what is being worked on now and what is planned next, as a status filter on the Status column.
-//! A row above the view stays put while the list scrolls: search on the left, over titles,
-//! descriptions and comments, and the form factor on the right. In Table form each column header
-//! opens the filters of its fields, and a set filter shows on its header as a pill that clears it.
-//! In Timeline and Chart forms a filter icon lists every field, and the set ones show as pills.
-//! Any branch collapses and opens, and a collapsed one says what under it needs the builder.
-//! Clicking a task opens its detail view across the full panel.
-//!
-//! The rows are worked out by `x100_client::roadmap` under the shared task filter. Each is a
-//! cached view of its own, so one task changing redraws that row alone, and the list lays out only
-//! the rows in view.
-
 mod chart;
 mod timeline_view;
 
@@ -46,7 +33,6 @@ use crate::widgets::HoverTip;
 use crate::{face, notice, select, theme, widgets};
 
 pub const ROW_HEIGHT: f32 = 52.;
-/// How far each level of the tree is set in.
 const INDENT: f32 = 18.;
 const WORKERS_W: f32 = 140.;
 const STATUS_W: f32 = 130.;
@@ -66,28 +52,21 @@ pub(crate) fn status_colour(status: Status) -> Rgba {
     }
 }
 
-/// Events the Tasks tab emits to [`crate::tabs::MainPanel`].
 pub enum TasksEvent {
     OpenSpec {
         spec: SpecKind,
         section: Option<String>,
         item: Option<String>,
     },
-    /// An id a comment names was clicked.
     OpenRef(crate::markdown::Ref),
-    /// A run of a task was clicked: its thread is in the Team tab.
     OpenRun(x100_core::thread::ThreadKey),
 }
 
-/// What a row asks of the tab.
 pub enum RowEvent {
-    /// Collapse its branch, or open it.
     Toggle(TaskId),
-    /// Open its detail view.
     Open(TaskId),
 }
 
-/// The funnel: a filter, bright once one is set.
 fn filter_icon(active: bool) -> impl IntoElement {
     let colour = if active { theme::text() } else { theme::dim() };
     div().flex_none().size(px(13.)).child(
@@ -115,12 +94,10 @@ fn filter_icon(active: bool) -> impl IntoElement {
     )
 }
 
-/// One task. Redraws only when what it shows has changed.
 pub struct TaskRow {
     id: TaskId,
     renders: usize,
     model: Option<Row>,
-    /// Its detail thread is open.
     open: bool,
 }
 
@@ -148,7 +125,6 @@ impl TaskRow {
     }
 }
 
-/// The task, its assigned workers, and its status.
 fn columns(
     task: impl IntoElement,
     workers: impl IntoElement,
@@ -172,7 +148,6 @@ impl Render for TaskRow {
             return div().into_any_element();
         };
         let (id, number) = (m.id, m.number);
-        // Finished, or shown only for the tasks under it that the filter passes.
         let finished = m.branch == Phase::Done || m.context;
         let chevron = match m.below {
             Some(_) => widgets::clickable(("task-fold", number))
@@ -203,7 +178,6 @@ impl Render for TaskRow {
             1 => about.push("1 comment".into()),
             n => about.push(format!("{n} comments")),
         }
-        // The chevron sits on the title's line.
         let task = div()
             .flex()
             .items_start()
@@ -229,7 +203,6 @@ impl Render for TaskRow {
                             })
                             .when(m.depth == 0, |d| d.font_weight(FontWeight::MEDIUM))
                             .when(m.live, |d| d.child(widgets::dot(7., theme::live())))
-                            // A long title, such as a brief's first line, stops at its column.
                             .child(
                                 div()
                                     .min_w_0()
@@ -305,16 +278,11 @@ impl Render for TaskRow {
     }
 }
 
-/// A popover of the Tasks view: one open at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
-    /// A column header's filters, in Table form.
     Column(Column),
-    /// The list of every field, from the filter icon in Timeline and Chart.
     Fields,
-    /// One field's filter, chosen from that list or from its pill.
     Field(Field),
-    /// The form factor: Table, Timeline or Chart.
     Form,
 }
 
@@ -325,26 +293,17 @@ pub struct TasksView {
     rows: HashMap<TaskId, (Entity<TaskRow>, Subscription)>,
     listed: Vec<TaskId>,
     thread: Option<(Entity<ThreadView>, Subscription)>,
-    /// A merge under review, in place of the tree and the thread.
     review: Option<(Entity<ReviewView>, Subscription)>,
     scroll: UniformListScrollHandle,
-    /// Rows laid out in the last frame.
     laid: usize,
-    /// The state changed since the rows were worked out. They are worked out again once, when
-    /// the tab is next drawn, however many events came between.
     stale: bool,
     form: Form,
     menu: Option<Menu>,
     search: Entity<TextInput>,
-    /// The search field is open.
     searching: bool,
     range: Range,
-    /// The chart's series, once the daemon has answered.
     series: Option<Result<Series, String>>,
-    /// Each task's times and the daemon's time, once it has answered.
     times: Option<TaskTimesList>,
-    /// A request for the chart or the timeline is out; `again` asks for another when it is back,
-    /// because what it answers changed meanwhile.
     asking: bool,
     again: bool,
     timeline: Option<Timeline>,
@@ -416,7 +375,6 @@ impl TasksView {
         view
     }
 
-    /// The rows shown, in order.
     pub fn rows(&self) -> Vec<Entity<TaskRow>> {
         self.listed.iter().map(|t| self.rows[t].0.clone()).collect()
     }
@@ -453,7 +411,6 @@ impl TasksView {
         self.review.as_ref().map(|(r, _)| r)
     }
 
-    /// Opens the review of `task`'s merge in place of the tree.
     pub fn open_review(&mut self, task: TaskId, cx: &mut Context<Self>) {
         let (session, project) = (self.session.clone(), self.project);
         let view = cx.new(|cx| ReviewView::new(session, project, task, cx));
@@ -468,12 +425,10 @@ impl TasksView {
         cx.notify();
     }
 
-    /// Rows laid out in the last frame.
     pub fn laid_out(&self) -> usize {
         self.laid
     }
 
-    /// Shows every status, or only the work not yet finished.
     pub fn toggle_finished(&mut self, cx: &mut Context<Self>) {
         self.folding.toggle_finished();
         self.filtered(cx);
@@ -484,7 +439,6 @@ impl TasksView {
         self.refresh(cx);
     }
 
-    /// Opens a popover, or closes it when it is the one open.
     pub fn open_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
         self.menu = (self.menu != Some(menu)).then_some(menu);
         cx.notify();
@@ -496,7 +450,6 @@ impl TasksView {
         }
     }
 
-    /// Switches the form factor, keeping the filter.
     pub fn set_form(&mut self, form: Form, cx: &mut Context<Self>) {
         self.menu = None;
         if self.form != form {
@@ -515,7 +468,6 @@ impl TasksView {
         }
     }
 
-    /// Turns a value of a field's filter on or off.
     pub fn choose(&mut self, value: &Value, cx: &mut Context<Self>) {
         let now = self.now();
         task_view::toggle(&mut self.folding.filter, value, now);
@@ -532,14 +484,12 @@ impl TasksView {
         self.filtered(cx);
     }
 
-    /// Opens the search field and gives it the keyboard.
     pub fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.searching = true;
         window.focus(&self.search.focus_handle(cx), cx);
         cx.notify();
     }
 
-    /// Empties and closes the search field.
     pub fn close_search(&mut self, cx: &mut Context<Self>) {
         self.searching = false;
         self.search.update(cx, |s, cx| s.set_text("", cx));
@@ -560,8 +510,6 @@ impl TasksView {
         cx.notify();
     }
 
-    /// The daemon's time as it last said, or the machine's before it has: what a relative filter
-    /// and the timeline measure from.
     fn now(&self) -> Timestamp {
         if let Some(t) = &self.times {
             return t.now;
@@ -577,7 +525,6 @@ impl TasksView {
         Timestamp::from_millis(ms)
     }
 
-    /// The filter changed: the rows follow, and the chart asks again.
     fn filtered(&mut self, cx: &mut Context<Self>) {
         self.refresh(cx);
         if self.form == Form::Chart {
@@ -586,7 +533,6 @@ impl TasksView {
         cx.notify();
     }
 
-    /// Asks the daemon for what the chart or the timeline draws, one request at a time.
     fn ask_daemon(&mut self, cx: &mut Context<Self>) {
         if self.form == Form::Table {
             return;
@@ -633,17 +579,14 @@ impl TasksView {
         cx.notify();
     }
 
-    /// Opens a task's detail thread across the panel, or closes it when it is already open.
     pub fn open(&mut self, task: TaskId, cx: &mut Context<Self>) {
         self.open_target(Target::Task(task), cx);
     }
 
-    /// Ensures a specific task's detail thread is open (used when transitioning from a Spec).
     pub fn open_task(&mut self, task: TaskId, cx: &mut Context<Self>) {
         self.show_thread(Target::Task(task), cx);
     }
 
-    /// Ensures a task's or a file's thread is open, leaving it open if it already is.
     pub fn show_thread(&mut self, on: Target, cx: &mut Context<Self>) {
         if self.thread().is_some_and(|t| t.read(cx).on() == on) {
             return;
@@ -729,7 +672,6 @@ impl TasksView {
         }
     }
 
-    /// Reads the project, for the controls that list what it holds.
     fn with_project<T: Default>(&self, cx: &App, f: impl FnOnce(&ProjectState) -> T) -> T {
         self.session
             .read(cx)
@@ -738,7 +680,6 @@ impl TasksView {
     }
 }
 
-/// What a failed request says, beside the chart.
 fn notice_words(outcome: &notice::Outcome) -> String {
     match outcome {
         notice::Outcome::Working => String::new(),
@@ -746,7 +687,6 @@ fn notice_words(outcome: &notice::Outcome) -> String {
     }
 }
 
-/// A status's own colour, the same in the popover, the timeline and the chart.
 pub(crate) fn status_hue(status: TaskStatus) -> Rgba {
     match status {
         TaskStatus::Open => theme::dim(),
@@ -758,7 +698,6 @@ pub(crate) fn status_hue(status: TaskStatus) -> Rgba {
     }
 }
 
-/// A small icon button that holds one drawn icon.
 fn icon_button(id: impl Into<ElementId>, selector: &'static str, on: bool) -> Stateful<Div> {
     widgets::clickable_active(id, on)
         .debug_selector(move || selector.into())
@@ -786,8 +725,6 @@ fn form_icon(form: Form) -> &'static str {
     }
 }
 
-/// The floating panel a popover is drawn in, anchored under what opened it, closing on a click
-/// outside.
 fn popover(
     anchor: gpui::Anchor,
     width: f32,
@@ -827,8 +764,6 @@ fn popover(
     .with_priority(2)
 }
 
-/// A filter's pill: the funnel and an x that clears it. `words` says what it holds, in Timeline
-/// and Chart where no column header carries it.
 fn pill(
     key: &'static str,
     words: Option<String>,
@@ -881,8 +816,6 @@ fn key_id(key: &str) -> usize {
 }
 
 impl TasksView {
-    /// The row that stays above the list: search on the left, the filters in Timeline and Chart,
-    /// and the form factor on the right.
     fn bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let now = self.now();
         let search = if self.searching {
@@ -1062,7 +995,6 @@ impl TasksView {
             .child(form)
     }
 
-    /// Every field, each with what it holds: the list the filter icon opens.
     fn fields_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let now = self.now();
         let summaries: Vec<(Field, Option<String>)> = self.with_project(cx, |p| {
@@ -1113,13 +1045,10 @@ impl TasksView {
             }))
     }
 
-    /// One field's filter: its name, a clear button once set, and its choices. `back` adds the
-    /// way back to the list of fields.
     fn field_menu(&self, field: Field, back: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let now = self.now();
         let filter = &self.folding.filter;
         let choices = self.with_project(cx, |p| field.choices(p, filter, now));
-        // A role's face beside it: its first agent's.
         let looks: Vec<(String, x100_core::appearance::Appearance)> = if field == Field::Assignee {
             self.with_project(cx, |p| {
                 p.agents().map(|a| (a.role.clone(), a.appearance)).collect()
@@ -1236,7 +1165,6 @@ impl TasksView {
             })
     }
 
-    /// A column's header cell: its name, opening its filters, and its pill once one is set.
     fn header(&self, column: Column, cx: &mut Context<Self>) -> AnyElement {
         let open = self.menu == Some(Menu::Column(column));
         let set = column.is_set(&self.folding.filter);
@@ -1355,7 +1283,6 @@ impl TasksView {
     }
 }
 
-/// A field's heading inside a popover.
 fn heading(text: &'static str) -> Div {
     div()
         .px(px(4.))
@@ -1365,7 +1292,6 @@ fn heading(text: &'static str) -> Div {
         .child(text.to_uppercase())
 }
 
-/// A choice's mark: a box that takes a tick, or a round one for a field that takes one value.
 fn check(on: bool, many: bool) -> Div {
     div()
         .flex_none()

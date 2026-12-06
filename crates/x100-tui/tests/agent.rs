@@ -1,8 +1,3 @@
-//! An agent's page against a real daemon running the Fernleaf script on the fake clock: opening an
-//! agent three levels down shows its thread as it arrives, the thread of a new driver is a run of
-//! its own with the change marked, and an agent that runs agents shows its own thread one switch
-//! away.
-
 mod common;
 
 use common::*;
@@ -23,8 +18,6 @@ struct Open {
     screen: Screen,
 }
 
-/// The interface open on the Team tab of a new project, whose brief is then sent from another
-/// client so the script runs while the interface is open.
 fn started() -> Open {
     let run = Run::start();
     let project = run.fernleaf_project();
@@ -54,7 +47,6 @@ impl Open {
         self.screen.wait_for(what, done)
     }
 
-    /// Selects the row of `role` as soon as it is listed, and opens it.
     fn open(&mut self, role: &str) {
         let until = std::time::Instant::now() + WAIT;
         loop {
@@ -71,7 +63,6 @@ impl Open {
                     self.screen.press(KeyCode::Enter);
                     return;
                 }
-                // Not listed yet where this page is: start from the top and look again.
                 self.screen.press(KeyCode::Home);
             }
             assert!(std::time::Instant::now() < until, "{role} was never listed");
@@ -103,7 +94,6 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_arrives() {
     assert_eq!(ui.agent.as_ref().unwrap().id, migrations);
     assert_eq!(ui.agent.as_ref().unwrap().mode, AgentMode::Thread);
 
-    // Each different screen seen while the script runs, until Migrations' turn has ended.
     let mut seen: Vec<String> = Vec::new();
     let text = o.wait("Migrations' turn is shown", |s| {
         if seen.last().map(String::as_str) != Some(s) {
@@ -113,7 +103,6 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_arrives() {
     });
     assert!(seen.len() > 1, "the thread arrived in one piece: {seen:#?}");
     shows_trail(&text, &["Lead", "Tech", "Backend", "Migrations"]);
-    // The run it is in, what it was given, its call folded to a row, and its turn's end.
     in_order(
         &text,
         &[
@@ -125,13 +114,11 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_arrives() {
             "── Turn 1 ended ──",
         ],
     );
-    // The call is a row that opens: Enter on it shows what it did.
     assert!(!text.contains("migrations/0001.sql\n"), "{text}");
     let opened = open_work(&mut o);
     assert!(opened.contains("migrations/0001.sql"), "{opened}");
 }
 
-/// Opens the first folded row of calls on the screen, and says what the screen shows then.
 fn open_work(o: &mut Open) -> String {
     let key = work_key(o);
     assert!(o.screen.select(&Target::Fold(key)));
@@ -139,7 +126,6 @@ fn open_work(o: &mut Open) -> String {
     o.screen.text()
 }
 
-/// The key of the first folded row of calls on the screen.
 fn work_key(o: &mut Open) -> String {
     let page = o.screen.tui.app.page(200).expect("a page");
     page.targets()
@@ -166,8 +152,6 @@ fn a_new_drivers_thread_is_a_run_of_its_own_with_the_change_marked() {
         s.contains("Turn 1 ended")
     });
 
-    // An hour on, the job wakes Research on a new driver. Its thread is a run of its own, shown as
-    // the current one, with the change of driver marked in it.
     let client = o.run.client.clone();
     o.run
         .rt
@@ -181,7 +165,6 @@ fn a_new_drivers_thread_is_a_run_of_its_own_with_the_change_marked() {
     });
     assert!(after.contains("A new driver took over"), "{after}");
     assert!(!after.contains("Runs "));
-    // Its report is a call, a row that opens to what it said.
     let opened = open_work(&mut o);
     assert!(opened.contains("Two of three price per seat."), "{opened}");
     o.screen.press(KeyCode::PageUp);
@@ -199,7 +182,6 @@ fn an_agent_that_runs_agents_opens_on_its_own_thread() {
     o.open("Product");
     let tech = o.agent("Product").unwrap();
     let text = o.output();
-    // Its page lists the agents it runs.
     assert_eq!(
         o.screen
             .tui
@@ -216,13 +198,11 @@ fn an_agent_that_runs_agents_opens_on_its_own_thread() {
     let text = o.wait("Product's own thread", |s| {
         s.contains("↳ Input") && s.contains("Turn 1 ended")
     });
-    // What x100 did about its calls stands in the thread, and its calls are rows that open.
     assert!(
         text.contains("◆ x100 · tool delegate") && text.contains("◆ x100 · tool comment"),
         "{text}"
     );
     assert!(text.contains("›_ Used "), "{text}");
-    // Waits and jobs, from the same state.
     o.screen.press(KeyCode::Char('w'));
     let text = o.screen.text();
     assert!(
@@ -242,7 +222,6 @@ fn an_agent_that_runs_agents_opens_on_its_own_thread() {
         text.contains(&x100_client::words::moment(waits[0].deadline)),
         "{text}"
     );
-    // Esc comes back to where the builder was.
     o.screen.press(KeyCode::Esc);
     assert!(o.screen.tui.app.project_ui().unwrap().agent.is_none());
 }
@@ -257,9 +236,6 @@ fn a_drivers_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
     let before = drivers(&o);
     assert_eq!(before.len(), 1);
 
-    // `r` on the agent's page replaces its driver. Research is waiting on a job, so the first
-    // driver ends and the next starts when the job wakes it, as a run of its own with the change
-    // marked.
     let first = before[0];
     o.screen.press(KeyCode::Char('r'));
     let client = o.run.client.clone();
@@ -288,7 +264,6 @@ fn a_drivers_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
     assert_eq!(after.len(), 2, "{text}");
     assert!(o.state().driver(after[1]).unwrap().state.is_live());
 
-    // The drivers list shows it, and `s` stops it: its work goes to a third.
     o.screen.press(KeyCode::Esc);
     o.screen.press(KeyCode::Char('d'));
     let text = o.screen.text();
@@ -366,7 +341,6 @@ fn the_skills_and_events_panes_open_by_key_and_no_memory_pane_exists() {
             .mode,
         AgentMode::Events
     );
-    // Reflect now is a task for the CEO: the daemon refuses while the CEO holds the builder's.
     o.screen.press(KeyCode::Esc);
     o.screen.tui.app.set_tab(Tab::Settings);
     let reflect = (0..40).find_map(|_| {
@@ -407,7 +381,6 @@ fn a_tasks_thread_lists_its_runs_and_enter_opens_one_on_its_agents_page() {
         .task
         .id;
     o.screen.tui.app.set_tab(Tab::Tasks);
-    // Finished work is shown on request.
     o.screen.press(KeyCode::Char('f'));
     let tasks = o.screen.text();
     assert!(
@@ -418,7 +391,6 @@ fn a_tasks_thread_lists_its_runs_and_enter_opens_one_on_its_agents_page() {
     let text = o.wait("the task's runs are listed", |s| s.contains("RUNS"));
     assert!(text.contains("Run 1 · Migrations · "), "{text}");
 
-    // Enter on the run is that run's thread on its agent's page.
     o.screen.press(KeyCode::Home);
     let found = (0..30).any(|_| {
         o.screen.text();
@@ -440,7 +412,6 @@ fn a_tasks_thread_lists_its_runs_and_enter_opens_one_on_its_agents_page() {
     assert_eq!(ui.agent.as_ref().unwrap().mode, AgentMode::Thread);
 }
 
-/// The agent rows of the chief's page as drawn: who, how far in, and whether it is greyed.
 fn chief_rows(o: &Open) -> Vec<(AgentId, usize, bool)> {
     let page = o.screen.tui.app.page(120).expect("a page");
     page.items
@@ -476,7 +447,6 @@ fn the_chiefs_page_is_a_table_of_the_working_agents_by_hierarchy_with_one_grey_i
         drawn.iter().map(|r| r.0).collect::<Vec<_>>(),
         short.iter().map(|r| r.agent).collect::<Vec<_>>()
     );
-    // Each row is indented by its depth, and only the idle ones are grey: one of them.
     for ((_, indent, grey), row) in drawn.iter().zip(&short) {
         assert_eq!(*indent, row.depth * 2, "{row:?}");
         assert_eq!(*grey, row.idle);
@@ -486,10 +456,8 @@ fn the_chiefs_page_is_a_table_of_the_working_agents_by_hierarchy_with_one_grey_i
         drawn.iter().any(|r| r.1 > 0),
         "someone is under the chief: {drawn:?}"
     );
-    // Nothing above the table but the line of modes: no trail and no head row of the chief.
     assert_eq!(o.screen.tui.app.header(120).len(), 1);
 
-    // The ellipsis row lists every idle agent too, each by its depth.
     assert!(o.screen.select(&Target::IdleAgents));
     o.screen.press(KeyCode::Enter);
     let (all, _) = x100_client::team_view::hierarchy(&p, true);

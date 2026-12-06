@@ -1,6 +1,3 @@
-//! Playing the steps: each is done the way a person does it, typing a key at a time and marking
-//! where a click lands, with a frame of the page after it, held long enough to read.
-
 use std::time::Duration;
 
 use chromiumoxide::browser::Browser;
@@ -10,17 +7,13 @@ use chromiumoxide::layout::Point;
 use chromiumoxide::page::{Page, ScreenshotParams};
 use x100_core::evidence::Step;
 
-/// A screenshot, as PNG, and how long the GIF shows it.
 pub(crate) struct Frame {
     pub png: Vec<u8>,
     pub hold: Duration,
 }
 
-/// How long a selector may take to appear.
 const FIND: Duration = Duration::from_secs(3);
-/// After an action, for the page to answer it.
 const SETTLE: Duration = Duration::from_millis(400);
-/// A typing step shows at most this many frames, so a long text types in chunks.
 const TYPED_FRAMES: usize = 24;
 
 fn ms(n: u64) -> Duration {
@@ -138,7 +131,6 @@ async fn snap(page: &Page, frames: &mut Vec<Frame>, hold: Duration) -> Result<()
 
 const MARK: &str = "__x100_click";
 
-/// A ring where the click lands, drawn over the page for one frame.
 async fn mark(page: &Page, at: Point) {
     let js = format!(
         "(() => {{ const d = document.createElement('div'); d.id = '{MARK}'; \

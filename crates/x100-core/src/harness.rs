@@ -1,6 +1,3 @@
-//! Harnesses, the models they run, machines, cool-offs and one-off calls. These belong to the
-//! daemon, not to a project, except one-off calls, which a project pays for.
-
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -13,7 +10,6 @@ use crate::id::{
 use crate::money::Price;
 use crate::time::Timestamp;
 
-/// Which model provider / agent program a connected harness account runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HarnessProvider {
@@ -37,8 +33,6 @@ impl HarnessProvider {
         }
     }
 
-    /// The harness kind used for this provider, depending on whether it runs on a local login or
-    /// an API key.
     pub fn kind(self, login: bool) -> HarnessKind {
         match (self, login) {
             (HarnessProvider::ClaudeCode, true) => HarnessKind::ClaudeCodeTerminal,
@@ -50,7 +44,6 @@ impl HarnessProvider {
         }
     }
 
-    /// The provider host an API key for this provider is scoped to.
     pub fn api_host(self) -> &'static str {
         match self {
             HarnessProvider::ClaudeCode => "api.anthropic.com",
@@ -59,7 +52,6 @@ impl HarnessProvider {
         }
     }
 
-    /// Default login directory hint for this provider.
     pub fn default_login_hint(self) -> &'static str {
         match self {
             HarnessProvider::ClaudeCode => "~/.claude",
@@ -69,37 +61,26 @@ impl HarnessProvider {
     }
 }
 
-/// How a builder-connected harness account authenticates with its provider.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HarnessAuth {
-    /// Local subscription login directory (e.g. `~/.claude`, `~/.codex`, `~/.gemini/antigravity-cli`).
     Login(Login),
-    /// An API key stored in x100's vault and injected by the egress proxy.
     ApiKey(CredentialRef),
 }
 
-/// A provider account connected by the builder so multiple distinct accounts per provider can run
-/// with seamless handover.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct HarnessAccount {
     pub id: HarnessId,
     pub provider: HarnessProvider,
-    /// Optional display label chosen by the builder to distinguish accounts (e.g. "Work Max").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     pub auth: HarnessAuth,
 }
 
-/// A provider's model, by the name its harness passes to the provider.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ModelName(pub String);
 
-/// One model and effort a manager chose for a task it handed on, in the order it wants them
-/// tried: the router runs the task on the first entry that fits and fails over down the list
-/// when one runs out or fails. `harness` names the account when the manager chose one; without
-/// it, any allowed harness that offers the model will do.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ModelChoice {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -109,34 +90,24 @@ pub struct ModelChoice {
 }
 
 impl ModelChoice {
-    /// Whether running `model` on `harness` is this entry.
     pub fn is(&self, harness: HarnessId, model: &ModelName) -> bool {
         self.harness.is_none_or(|h| h == harness) && self.model == *model
     }
 }
 
-/// Which agent program a harness is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HarnessKind {
-    /// Claude Code run headless on stream-json, on an API key.
     ClaudeCode,
-    /// Codex run headless as its app-server, on an API key.
     Codex,
-    /// Claude Code's own terminal program in a pseudo-terminal, on the builder's local login.
     ClaudeCodeTerminal,
-    /// Codex's own terminal program attached to its app-server, on the builder's local login.
     CodexTerminal,
-    /// Antigravity run headless as `agy acp`, on a Gemini API key.
     Antigravity,
-    /// Antigravity run headless as `agy acp`, on the builder's local Google login.
     AntigravityLogin,
-    /// A harness around an LLM, built to the same interface.
     Custom { name: String },
 }
 
 impl HarnessKind {
-    /// Its name in words for the builder, the same wherever it is shown.
     pub fn name(&self) -> &str {
         match self {
             HarnessKind::ClaudeCode => "Claude Code",
@@ -149,7 +120,6 @@ impl HarnessKind {
         }
     }
 
-    /// The provider family, or `None` for a custom harness.
     pub fn provider(&self) -> Option<HarnessProvider> {
         match self {
             HarnessKind::ClaudeCode | HarnessKind::ClaudeCodeTerminal => {
@@ -164,36 +134,23 @@ impl HarnessKind {
     }
 }
 
-/// What a harness can do beyond the minimum every harness must. The daemon works without each of
-/// them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Support {
-    /// Without it, every turn gets a new driver.
     pub further_turns: bool,
-    /// Without it, a driver is retired where it would be compacted.
     pub compaction: bool,
     pub context_fill: bool,
     pub permission_hook: bool,
-    /// Can resume a prior provider session in a fresh process before its prompt cache expires.
     #[serde(default)]
     pub session_resume: bool,
-    /// Keeps one of the daemon's tool calls open for as long as a `wait` is held, so what reaches
-    /// the agent's inbox answers its `wait` inside the turn. Without it, `wait` ends the turn and
-    /// the item starts the next one.
     #[serde(default)]
     pub holds_calls: bool,
 }
 
-/// How capable a model is, in classes every provider's catalogue maps onto, so a choice made by
-/// class holds whatever the harness calls its models.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tier {
-    /// Below the mid tier: Haiku's class. Never the chief's while a higher tier is allowed.
     Small,
-    /// Sonnet's class: the least the chief runs on.
     Mid,
-    /// Opus's or Fable's class: for hard work.
     Top,
 }
 
@@ -209,21 +166,15 @@ impl Tier {
     }
 }
 
-/// One model a harness runs, at each effort level it offers, with that level's price.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ModelOffer {
     pub model: ModelName,
-    /// Its class, as the harness's adapter states it.
     pub tier: Tier,
     pub context_window: u64,
-    /// How long the provider keeps this model's prompt cache. A driver of it is kept warm this
-    /// long between turns, so a reused driver still finds its cache.
     pub cache_lifetime: Duration,
     pub levels: Vec<(Effort, Price)>,
 }
 
-/// A provider login that terminal drivers run on: the directory its harness keeps it in, as the
-/// daemon found it. x100 records where the login is and never opens it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Login(pub String);
@@ -234,20 +185,14 @@ pub struct Harness {
     pub kind: HarnessKind,
     pub support: Support,
     pub models: Vec<ModelOffer>,
-    /// The builder's login its drivers run on, for a harness run on a local subscription login.
-    /// Every harness on one login shares that login's cap. A headless API-key harness has none.
     pub login: Option<Login>,
-    /// Optional user-facing label distinguishing multiple accounts of the same provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    /// Specific vault credential for an explicitly connected API-key account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential: Option<CredentialRef>,
 }
 
 impl Harness {
-    /// Whether this harness has an authentication source configured (a local login, a vault API
-    /// key, or a custom harness that requires neither).
     pub fn is_configured(&self) -> bool {
         self.login.is_some()
             || self.credential.is_some()
@@ -260,29 +205,22 @@ pub struct Machine {
     pub id: MachineId,
     pub name: String,
     pub harnesses: Vec<HarnessId>,
-    /// The most live drivers it may run at once.
     pub cap: u32,
-    /// Harnesses the last scan found on the machine and could not register, and why, so the
-    /// builder can see what to fix.
     pub passed_over: Vec<PassedOver>,
 }
 
-/// A harness found on a machine and not registered.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PassedOver {
     pub kind: HarnessKind,
     pub why: String,
 }
 
-/// A harness and model together: the unit the builder allows, and the unit that cools off.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct HarnessModel {
     pub harness: HarnessId,
     pub model: ModelName,
 }
 
-/// A failure that looks like the provider's. Every kind but a usage limit makes a harness and
-/// model cool off for every project.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderFailure {
@@ -293,11 +231,6 @@ pub enum ProviderFailure {
         retry_after: Option<Duration>,
     },
     KeyRefused,
-    /// A subscription login used up one of its usage windows. It is neither a crash nor an
-    /// outage: the login is spent until the window resets, and every harness and model on it
-    /// waits for that, not for a cool-off. `said` is the harness's own words, from which the
-    /// reset is read when `resets_at` is not given. `backoff` is set by the daemon when nothing
-    /// gave a reset, so the hold is the account's backoff.
     UsageLimit {
         said: String,
         resets_at: Option<Timestamp>,
@@ -306,23 +239,13 @@ pub enum ProviderFailure {
     },
 }
 
-/// How long the daemon tries a refused key again by itself before the builder is told. A refused
-/// login is most often one a driver saw a moment before it was refreshed, which the next try gets
-/// past; one still refused after a quarter of an hour of tries needs signing in again.
 pub const KEY_REFUSED_LIMIT: Duration = Duration::from_secs(15 * 60);
 
-/// Why every driver of a harness fails the same way, so starting more of them is no use. It does
-/// not cool off for a set time: the daemon lets one driver at a time start on it to try it again,
-/// more and more rarely, and the first turn on it that completes unblocks it. A new credential,
-/// or the daemon finding the harness again, unblocks it too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Blocked {
-    /// The provider refused the key or the login it ran on.
     KeyRefused,
-    /// It runs on the builder's own login, and there is none to run on.
     LoginNeeded,
-    /// Its program could not be started: it is gone from where it was found.
     ProgramMissing,
 }
 
@@ -333,29 +256,18 @@ pub struct CoolOff {
     pub until: Timestamp,
 }
 
-/// Why a one-off call was made, which also says who pays for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OneOffPurpose {
-    /// The gate's classifier, for an action the rules do not cover.
     Classify { action: ActionId },
-    /// Rating the builder's first message for difficulty, which picks the chief's tier and
-    /// effort. Charged to the project.
     Rate { message: MessageId },
-    /// Rating a new task of the builder's for difficulty, as for the first message.
     RateTask { task: TaskId },
-    /// Routing a follow-up turn's effort tier before starting a driver.
     RouteTurn { agent: AgentId },
-    /// Deciding whether a worker comment requires waking its recipients or is FYI-only.
     TriageComment { agent: AgentId },
-    /// Classifying a failing merge check to detect transient flakes worth auto-retrying.
     TriageFailure { task: TaskId },
-    /// Running a batch classification requested by a worker through `classify_batch`.
     ClassifyBatch { agent: AgentId },
 }
 
-/// One request to a decision model, made by the daemon over HTTPS with the key's reference. It
-/// is not a driver and belongs to no agent; the acting agent's payer is charged for it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct OneOffCall {
     pub id: OneOffCallId,

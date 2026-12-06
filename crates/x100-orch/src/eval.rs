@@ -1,30 +1,3 @@
-//! Running the objective's command at a round's end, in a sandbox of its own that no agent's
-//! sandbox shares anything writable with.
-//!
-//! What keeps it out of the agents' reach, and the agents' code out of the builder's machine:
-//!
-//! - The command runs in a sandbox made for the one run, by the backend drivers use: the copy of
-//!   main read-write, the hidden files read-only, the programs agents have read-only, a home and a
-//!   `/tmp` of its own, no credential, no proxy, and no network unless the builder turned it on.
-//!   The project's code under test reaches nothing else of the machine. With the daemon's
-//!   `run_without_sandbox` on, it runs uncontained, as drivers then do.
-//! - It runs on a copy of the project's main branch at one commit, exported with `git archive`
-//!   into a directory under the project's store in the daemon's data directory. No sandbox shows
-//!   any of the data directory but its own home, so no agent can read or change the copy while
-//!   the command runs, and what agents do to their worktrees or branches meanwhile is not in it.
-//! - The hidden files are in the project's `objective` directory beside it, given to the command
-//!   as `X100_HIDDEN`. The command itself is in the project's log, which no sandbox shows, and
-//!   `read_log` and `search_log` never print it.
-//! - Its environment is a fixed few variables, not the daemon's, so nothing the daemon was started
-//!   with reaches the project's code under test.
-//! - The directory it starts in is resolved, links included, and must be inside the copy.
-//! - Of its output, only the score and the lines it marks public reach anyone but the builder:
-//!   [`x100_core::objective::read_output`].
-//!
-//! Its sandbox, and the process that enters it, are written down with the drivers', so a time
-//! limit, a daemon that stops, and the next daemon after one that was killed each end everything
-//! it started.
-
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -42,7 +15,6 @@ use x100_core::settings::DaemonSettings;
 use crate::processes::ProcessRegistry;
 use crate::sandbox::Sandboxes;
 
-/// What one run gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Eval {
     pub commit: Option<CommitId>,
@@ -51,33 +23,23 @@ pub(crate) struct Eval {
     pub summary: Vec<String>,
 }
 
-/// The most of the command's standard output that is read. The score is on its last line, so a
-/// command that prints more has the rest dropped from the front.
 const OUTPUT_MAX: usize = 1 << 20;
 
-/// Where one run happens, and what it needs.
 pub(crate) struct Run<'a> {
     pub project_dir: &'a Path,
-    /// Made fresh for this run and removed after it.
     pub work: PathBuf,
     pub hidden: &'a Path,
     pub objective: &'a Objective,
     pub round: RoundNo,
     pub registry: &'a Arc<ProcessRegistry>,
-    /// The name the process list knows this run by.
     pub owner: String,
     pub sandboxes: &'a Sandboxes,
     pub settings: DaemonSettings,
-    /// What the project's setup gives every sandbox of its own.
     pub setup: x100_core::sandbox::SandboxSetup,
-    /// What its setup and grants show every sandbox.
     pub mounts: Vec<x100_sandbox::Mount>,
-    /// Short and unique among the machine's sandboxes: it names the run's sandbox.
     pub id: String,
 }
 
-/// Runs the command on main as it is now. `took` is measured on `clock`, so a run on the fake clock
-/// records the same log every time.
 pub(crate) async fn run(run: Run<'_>, clock: &dyn x100_core::Clock) -> Eval {
     let started = clock.now();
     let checkout = run.work.join("main");
@@ -109,8 +71,6 @@ pub(crate) async fn run(run: Run<'_>, clock: &dyn x100_core::Clock) -> Eval {
     }
 }
 
-/// Exports the files of `rev`, as the project's checkout resolves it, into `out`, which is made
-/// fresh under `work`. Blocks.
 pub(crate) fn export(
     project: &Path,
     work: &Path,
@@ -164,8 +124,6 @@ pub(crate) fn export(
     Ok(CommitId(commit))
 }
 
-/// Kills the run's process group if it is dropped before it is disarmed: a time limit, or the
-/// daemon stopping while the run is under way.
 pub(crate) struct Group<'a> {
     pid: Option<u32>,
     registry: &'a ProcessRegistry,
@@ -223,8 +181,6 @@ async fn command(run: &Run<'_>, checkout: &Path) -> (EvalOutcome, Vec<String>) {
     ran
 }
 
-/// Where the command starts: `dir` in the copy, resolved through any link, refused unless it is a
-/// directory inside the copy. A link the agents committed must not take it elsewhere.
 pub(crate) fn inside(checkout: &Path, dir: &Path) -> Result<PathBuf, String> {
     let root = checkout
         .canonicalize()
@@ -297,42 +253,28 @@ async fn in_box(
     }
 }
 
-/// A shell command to run in a sandbox made for one run, an eval's or a check's.
 pub(crate) struct Contained<'a> {
     pub eval_box: &'a crate::sandbox::EvalBox,
-    /// For `/bin/sh -c`.
     pub command: &'a str,
     pub dir: &'a Path,
-    /// The run's `TMPDIR` when it runs uncontained; a sandbox has a `/tmp` of its own.
     pub tmp: &'a Path,
-    /// Set beside `PATH`, `USER`, `LANG`, `LC_ALL` and `HOME`, the only ones of the daemon's.
     pub env: &'a [(&'a str, &'a std::ffi::OsStr)],
     pub limit: Duration,
     pub registry: &'a Arc<ProcessRegistry>,
-    /// The name the process list knows the run by.
     pub owner: &'a str,
-    /// Where to write the whole of what it prints, up to [`LOG_BYTES`], beside the end kept in
-    /// memory. A check keeps it; an eval reads only its last lines.
     pub log: Option<&'a Path>,
 }
 
-/// How a contained run ended.
 pub(crate) enum Ran {
-    /// It exited, or was ended by a signal (`None` when its status could not be read), with the
-    /// end of its standard output.
     Exited {
         status: Option<std::process::ExitStatus>,
         output: Vec<u8>,
     },
-    /// It ran past its limit and was stopped with everything it started, with the end of what
-    /// it printed until then.
-    TimedOut { output: Vec<u8> },
+    TimedOut {
+        output: Vec<u8>,
+    },
 }
 
-/// Runs `c.command` in its box and reads its standard output, keeping the last [`OUTPUT_MAX`]
-/// bytes, and the first [`LOG_BYTES`] in `c.log` when it names a file. Standard error is
-/// discarded. Whatever it leaves running is killed with it. `Err` when
-/// it could not start.
 pub(crate) async fn in_sandbox(c: Contained<'_>) -> Result<Ran, String> {
     let line = c.eval_box.wrap.apply(x100_drivers::CommandLine {
         program: "/bin/sh".into(),
@@ -401,11 +343,8 @@ pub(crate) async fn in_sandbox(c: Contained<'_>) -> Result<Ran, String> {
         kept
     });
     let waited = tokio::time::timeout(c.limit, child.wait()).await;
-    // Whatever it left running in the background goes with it, which also closes its output.
     group.kill();
     let Ok(status) = waited else {
-        // The group is gone, so its output closes; a process that left the group could hold it
-        // open, so the reader gets a moment and no more.
         let output = match tokio::time::timeout(Duration::from_secs(5), &mut reader).await {
             Ok(kept) => kept.unwrap_or_default(),
             Err(_) => {
@@ -422,7 +361,6 @@ pub(crate) async fn in_sandbox(c: Contained<'_>) -> Result<Ran, String> {
     })
 }
 
-/// The whole of a run's output as it is written to a file, up to [`LOG_BYTES`].
 struct Log {
     file: tokio::fs::File,
     written: u64,
@@ -436,7 +374,6 @@ impl Log {
         Ok(Log { file, written: 0 })
     }
 
-    /// A write that fails loses the log's rest and not the run: the end is still kept in memory.
     async fn write(&mut self, bytes: &[u8]) {
         let room = LOG_BYTES.saturating_sub(self.written);
         if room == 0 {
@@ -457,15 +394,11 @@ impl Log {
         }
     }
 
-    /// Waits for what was written to reach the file, so it is whole when the run is over.
     async fn finish(mut self) {
         let _ = self.file.flush().await;
     }
 }
 
-/// Scores round `round` if it is waiting for its score: runs the eval, then records the score, the
-/// next round and the chief's inbox items in one append. A round already scored is left as it is,
-/// so a second run, after a restart, records nothing twice.
 pub(crate) async fn score(
     shared: Arc<crate::Shared>,
     ctx: Arc<crate::ctx::ProjectCtx>,

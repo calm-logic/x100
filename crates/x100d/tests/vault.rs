@@ -1,14 +1,3 @@
-//! M11's check through the daemon as a child process: an agent makes an authenticated request
-//! using only a reference, and succeeds. Searching the event log, the agent's transcript and the
-//! sandbox's files for the value finds nothing, including base64 and URL-encoded forms. A request
-//! to a host the credential is not allowed on goes out without it.
-//!
-//! The daemon's proxy sends two made-up hosts to a test server on loopback and refuses every
-//! other host. The server lets in only a request that carries the value, and echoes what it was
-//! sent. The fake harness's driver runs `curl` in its sandbox with the reference. No rule knows
-//! either host and no decision model is connected, so the gate lets both reads through at the
-//! lowest risk a read can have.
-
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
@@ -29,8 +18,6 @@ use x100_proto::{
     AddCredential, LogId, LogPage, Page, ReadLog, ReadTranscript, RemoveCredential, Secret,
 };
 
-/// Invented for this test; it opens nothing anywhere. Its `+`, `/` and `=` differ in every
-/// encoding searched for.
 const VALUE: &str = "x100-dummy-9f8e7d6c5b4a3928+1706/f5e4d3c2b1a0=";
 const ALLOWED: &str = "api.x100.test";
 const OTHER: &str = "other.x100.test";
@@ -58,10 +45,8 @@ repeat = true
 steps = [{ text = "nothing to do" }]
 "#;
 
-/// What the server was sent: the `Host` and `Authorization` of each request.
 type Seen = Arc<Mutex<Vec<(String, String)>>>;
 
-/// Answers 200 only to the value, and echoes the authorization it got either way.
 async fn server() -> (u16, Seen) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -106,9 +91,6 @@ async fn server() -> (u16, Seen) {
     (port, seen)
 }
 
-/// Every form of the value the search looks for, worked out here apart from the redactor's own:
-/// raw, percent-encoded with either case of hex, hex in either case, and base64 standard and
-/// URL-safe at each of the three alignments, keeping only the characters the value alone decides.
 fn forms(value: &[u8]) -> Vec<Vec<u8>> {
     let mut out = vec![value.to_vec()];
     let hex: String = value.iter().map(|b| format!("{b:02x}")).collect();
@@ -143,7 +125,6 @@ fn forms(value: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// Each file under `dir` that holds any form of the value, with the form found.
 fn holding(dir: &Path, forms: &[Vec<u8>]) -> Vec<(PathBuf, String)> {
     let mut found = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -263,7 +244,6 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
         .await
         .unwrap();
     assert_eq!(listed.credential.name, "Test API");
-    // A value too short to tell apart in output is refused.
     let short = client
         .request(AddCredential {
             name: "short".into(),
@@ -277,8 +257,6 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
     let project = create_project(&client, &env, "calls").await;
     call(&client, project, reference, port).await;
 
-    // The allowed host got the value and let the request in; the other got the reference as it
-    // was written.
     let got = seen.lock().unwrap().clone();
     let to = |host: &str| -> Vec<String> {
         got.iter()
@@ -295,7 +273,6 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
     let other = std::fs::read_to_string(work.join("other.txt")).unwrap();
     assert!(other.ends_with(" 401"), "{other}");
 
-    // Each use is in the project's log: injected where allowed, refused elsewhere.
     let used = uses(&client, project).await;
     assert!(
         used.contains(&(ALLOWED.to_owned(), UseOutcome::Injected)),
@@ -308,8 +285,6 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
         )),
         "{used:?}"
     );
-    // No rule knows the host and nothing could be asked, so the rules let each read out at low
-    // risk and record it as one event. The credential's use is an event of its own all the same.
     let log = events(&client, project).await;
     let reads: Vec<_> = log
         .iter()
@@ -325,7 +300,6 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
         assert_eq!(common::recorded(&log, read), ["routine, carried out"]);
     }
 
-    // The value the server echoed reached the transcript as the reference.
     let items: Vec<Item> = client
         .request(ReadTranscript {
             project,
@@ -345,14 +319,8 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
     });
     assert!(echoed, "{items:?}");
 
-    // No form of the value is anywhere: the logs and transcripts, the sandbox's home, its /tmp
-    // and its worktree, and the whole of the daemon's data directory, the vault's sealed files
-    // among them.
     let forms = forms(VALUE.as_bytes());
-    // Raw, hex twice, percent-encoded twice, and base64 at three alignments, where this value
-    // gives the same text in both alphabets.
     assert!(forms.len() >= 8, "{}", forms.len());
-    // The search finds a form it is looking for, here base64 off its usual alignment.
     let control = env.dir.path().join("control");
     std::fs::create_dir_all(&control).unwrap();
     let mut shifted = b"z".to_vec();
@@ -369,7 +337,6 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
         assert!(found.is_empty(), "{found:?}");
     }
 
-    // The vault's files are the builder's alone.
     for file in ["vault.sealed", "vault.key"] {
         let mode = std::fs::metadata(env.data.join("vault").join(file))
             .unwrap()
@@ -378,7 +345,6 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
         assert_eq!(mode & 0o077, 0, "{file} is {mode:o}");
     }
 
-    // After a restart the credential is still listed and still works.
     daemon.terminate();
     for dir in [env.data.clone(), PathBuf::from(env.project_dir("calls"))] {
         let found = holding(&dir, &forms);
@@ -403,7 +369,6 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
         "{got:?}"
     );
 
-    // Removed, it is gone from the list and the reference reaches the server unreplaced.
     client
         .request(RemoveCredential {
             credential: reference,

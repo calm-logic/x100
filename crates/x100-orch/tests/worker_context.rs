@@ -1,11 +1,3 @@
-//! A worker keeps its conversation from one task to the next, on the fake harness, real git and
-//! the real store. Tech gives Implementer, which runs one driver at a time, a first round of
-//! fixes; when the report comes in, Tech gives it a second round. Implementer's driver sits warm
-//! on the first round. A driver works in its task's worktree and sandbox, so the second round
-//! runs on a driver of its own, which resumes the first's provider session: the conversation and
-//! its prompt cache go on. The second round starts clean when Tech delegates it fresh or on
-//! another model.
-
 mod common;
 
 use common::*;
@@ -17,8 +9,6 @@ use x100_core::fold::{DriverRecord, ProjectState};
 use x100_core::id::{AgentId, TaskId};
 use x100_core::task::TaskState;
 
-/// `{NEXT}` is what Tech adds to its delegation of the second round; `{HEAD}` comes before the
-/// turns, for the compaction a script sets.
 const SCRIPT: &str = r#"
 [harness]
 name = "fake-context"
@@ -114,7 +104,6 @@ fn reported(s: &ProjectState, title: &str) -> bool {
     })
 }
 
-/// What Implementer said of the second round, which says which of its turns ran.
 fn second_summary(s: &ProjectState) -> String {
     let task = s.task(task_titled(s, "Fix D5-D9")).unwrap();
     task.state.report().unwrap().summary.clone()
@@ -129,7 +118,6 @@ fn drivers_of(s: &ProjectState, agent: AgentId) -> Vec<DriverRecord> {
         .collect()
 }
 
-/// Runs the script until Implementer has reported the second round, and gives its drivers.
 async fn two_rounds(script: &str) -> (World, ProjectState, Vec<DriverRecord>) {
     let w = World::new(Setup::new(script)).await;
     w.send("Fix the defects").await;
@@ -150,9 +138,6 @@ async fn two_rounds(script: &str) -> (World, ProjectState, Vec<DriverRecord>) {
     (w, s, drivers)
 }
 
-/// The seen case: the follow-up task goes on in the conversation of the first. The first driver
-/// ends saying its conversation goes on, the second resumes its session, is told it moved to a
-/// new working directory, and reads its prompt from the cache.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workers_follow_up_task_resumes_the_conversation_of_its_last() {
     let (w, s, drivers) = two_rounds(&script("")).await;
@@ -178,7 +163,6 @@ async fn a_workers_follow_up_task_resumes_the_conversation_of_its_last() {
     w.finish().await;
 }
 
-/// A follow-up delegated `fresh` starts in a new conversation, and the first driver's end says so.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_follow_up_delegated_fresh_starts_clean() {
     let (w, s, drivers) = two_rounds(&script(", fresh = true")).await;
@@ -196,8 +180,6 @@ async fn a_follow_up_delegated_fresh_starts_clean() {
     w.finish().await;
 }
 
-/// A follow-up to run on another model starts clean on it, and the first driver's end gives the
-/// router's reason.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_follow_up_on_another_model_starts_clean() {
     let (w, s, drivers) =
@@ -217,8 +199,6 @@ async fn a_follow_up_on_another_model_starts_clean() {
     w.finish().await;
 }
 
-/// A driver whose context reached `compact_at_context` on its last task compacts before its
-/// conversation goes on to the next, and then carries it on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_full_conversation_is_compacted_before_it_goes_on() {
     let script = SCRIPT

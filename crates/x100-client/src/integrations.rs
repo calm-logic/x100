@@ -1,5 +1,3 @@
-//! The typed calls of Settings' Integrations part and a project's Homebox setting.
-
 use x100_core::id::ProjectId;
 use x100_core::integration::HomeboxLink;
 use x100_proto::{
@@ -15,12 +13,10 @@ impl Client {
         self.request(ListIntegrations {}).await
     }
 
-    /// Connects the Homebox on this machine. The daemon mints its key; nothing passes here.
     pub async fn connect_local_homebox(&self) -> Result<HomeboxConnected, ClientError> {
         self.request(ConnectHomebox::Local).await
     }
 
-    /// Connects a Homebox elsewhere. The key goes to the daemon's vault and is not held here.
     pub async fn connect_homebox_at(
         &self,
         address: impl Into<String>,
@@ -74,7 +70,6 @@ impl Client {
         Ok(())
     }
 
-    /// Deploys the project's main branch, and answers when it is live or has failed.
     pub async fn deploy(
         &self,
         project: ProjectId,

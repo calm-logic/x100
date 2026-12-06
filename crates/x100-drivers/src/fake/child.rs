@@ -1,5 +1,3 @@
-//! The fake harness's child process: reads its script, then plays turns as its driver gives them.
-
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
@@ -12,8 +10,6 @@ use tokio::sync::mpsc;
 use super::script::{ChildStep, FailKind, Script, Step};
 use super::wire::{ChildSaid, FromFake, ToFake};
 
-/// The fake harness's entry point: `program <script.toml>`, speaking JSON lines on stdin and
-/// stdout. Exits 0 when its stdin closes.
 pub fn main() {
     let Some(path) = std::env::args_os().nth(1) else {
         eprintln!("usage: x100-fake-harness <script.toml>");
@@ -37,16 +33,13 @@ pub fn main() {
 fn out(message: &FromFake) {
     let mut stdout = std::io::stdout().lock();
     let line = serde_json::to_string(message).expect("serializable");
-    // A driver that stopped reading is being stopped; nothing useful can be done about it here.
     let _ = writeln!(stdout, "{line}");
     let _ = stdout.flush();
 }
 
-/// How a run of steps ended.
 enum Flow {
     Done,
     Interrupted,
-    /// The script failed or stalled on purpose: do nothing more until stopped.
     Park,
 }
 
@@ -54,22 +47,15 @@ struct Player {
     script: Script,
     used: Vec<bool>,
     vars: HashMap<String, String>,
-    /// Combined static + volatile start pack, used by `start_pack_contains` and `{{pack:...}}`.
     start_pack: String,
-    /// Static system-prompt half of the start pack only.
     system_pack: String,
-    /// Volatile initial-turn context only (empty when resumed).
     initial_context: String,
     input: String,
-    /// What a held `wait` answered with, played next in the same turn as a new input is.
     arrived: Option<String>,
     resumed: bool,
-    /// The daemon's tools' address and the token, as the driver was given them.
     tools: Option<(String, String)>,
     next_id: u64,
-    /// The source of the next output, set by a `Sourced` step.
     source: Option<String>,
-    /// The entry the turn in play was chosen from.
     chosen: Option<usize>,
     inbox: mpsc::UnboundedReceiver<ToFake>,
 }
@@ -179,8 +165,6 @@ impl Player {
 
     async fn turn(&mut self, input: String) -> Flow {
         let mut flow = self.play_input(input).await;
-        // What a held `wait` answered with is played on in the same turn, by the entry that
-        // matches it, as a model reads its tool result and carries on.
         while matches!(flow, Flow::Done)
             && let Some(arrived) = self.arrived.take()
         {
@@ -190,7 +174,6 @@ impl Player {
             out(&FromFake::TurnEnded {
                 interrupted: matches!(flow, Flow::Interrupted),
             });
-            // A subagent goes on after the turn that started it.
             let later = self
                 .chosen
                 .map(|i| self.script.turns[i].after_end.clone())
@@ -202,7 +185,6 @@ impl Player {
         flow
     }
 
-    /// Plays the first entry left whose `when` matches `input`.
     async fn play_input(&mut self, input: String) -> Flow {
         let chosen = self
             .script
@@ -316,7 +298,6 @@ impl Player {
                     input,
                     daemon: true,
                 });
-                // Gone before the reply, so the call is in flight as the driver dies.
                 if let Some(code) = crash {
                     std::process::exit(*code);
                 }
@@ -385,8 +366,6 @@ impl Player {
                 }
             }
             Step::Crash(code) => std::process::exit(*code),
-            // Silent from here on; it still exits when its stdin closes, as a hung harness's
-            // process would when killed.
             Step::Stall => return Flow::Park,
             Step::Fail { kind, detail } => match self.fill(detail) {
                 Ok(detail) => {
@@ -401,7 +380,6 @@ impl Player {
 
     async fn run(&mut self, command: String) -> Flow {
         let id = self.id("run");
-        // With a source, the call and its result each say which row they were read from.
         let source = self.source.take();
         let said = |what: FromFake, suffix: &str| match &source {
             Some(source) => FromFake::Sourced {
@@ -419,7 +397,6 @@ impl Player {
             },
             "",
         ));
-        // Left in the fake's own process group, so stopping the driver stops it too.
         let child = tokio::process::Command::new("sh")
             .arg("-c")
             .arg(&command)
@@ -500,7 +477,6 @@ impl Player {
         Flow::Done
     }
 
-    /// The next message `wanted` accepts, or `None` if the turn is interrupted or stdin closes.
     async fn reply(&mut self, wanted: impl Fn(&ToFake) -> bool) -> Option<ToFake> {
         while let Some(message) = self.inbox.recv().await {
             if matches!(message, ToFake::Interrupt) {
@@ -513,8 +489,6 @@ impl Player {
         None
     }
 
-    /// Resolves when an interrupt arrives or stdin closes; other messages mid-step are dropped,
-    /// since the driver sends nothing else while a step runs.
     async fn interrupted(&mut self) {
         while let Some(message) = self.inbox.recv().await {
             if matches!(message, ToFake::Interrupt) {
@@ -523,9 +497,6 @@ impl Player {
         }
     }
 
-    /// Fills in the placeholders the module docs of [`super::script`] describe. A lookup in the
-    /// input or the start pack that finds nothing is an error saying so; any other placeholder
-    /// that names nothing is left as written.
     fn fill(&self, text: &str) -> Result<String, String> {
         let mut result = String::new();
         let mut rest = text;
@@ -602,9 +573,6 @@ impl Player {
     }
 }
 
-/// The value of the first line of `text` that reads `<label>: <value>`, leading spaces aside: the
-/// first word after the colon.
-/// Whether a step's call is a `wait`.
 fn name_is_wait(call: &Value) -> bool {
     call.as_object().is_some_and(|o| o.contains_key("wait"))
 }
@@ -616,7 +584,6 @@ fn labelled<'a>(text: &'a str, label: &str) -> Option<&'a str> {
     })
 }
 
-/// A lookup found nothing: the script cannot go on, so the driver fails, saying why.
 fn lookup_failed(detail: String) -> Flow {
     fail(FailKind::Run, detail);
     Flow::Park

@@ -1,10 +1,3 @@
-//! The builder's Approve or Deny of a held action, and what each does, by the kind of request
-//! (`x100_gate::resume` says which): a held tool call is carried out by the daemon as the agent;
-//! a command or a request out is allowed once, for the agent's next try; a merge is carried on to
-//! its landing, or on Deny (the builder's Send back) the task goes back to its assignee. Every
-//! decision reaches the agent through its inbox, with what came of it, so it reaches whichever
-//! driver the agent has by then.
-
 use x100_core::action::{ActionEvent, ActionState, Decision, Request};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
@@ -27,7 +20,6 @@ const EGRESS_ONCE: &str = "The builder approved it. Send exactly the same reques
 const NOT_CARRIED_OUT: &str = "It was not carried out: the daemon stopped before it could be. Ask \
      again if it is still needed.";
 
-/// Records the builder's decision on held action `id` and does what it calls for. Blocks.
 pub(crate) fn decide(
     shared: &std::sync::Arc<Shared>,
     ctx: &std::sync::Arc<ProjectCtx>,
@@ -70,7 +62,6 @@ pub(crate) fn decide(
     };
     let events = match x100_gate::resume(&action.request).effect(decision) {
         Effect::RunToolCall => {
-            // The desk appends the approval with what came of the call, and tells the agent.
             if let Err(why) = shared.desk.approved(ctx, &w, &action, vec![decided]) {
                 eprintln!("x100: the approved action {id} was not carried out: {why}");
             }
@@ -83,9 +74,6 @@ pub(crate) fn decide(
             let Request::Merge { task } = action.request else {
                 unreachable!("only a merge is merged")
             };
-            // The approval first, with the change it is of, so the task is plainly being merged
-            // while git works; then the merge goes on as far as it can, and its agent hears in
-            // its inbox once it lands.
             let approval = w
                 .read(|s| crate::merging::approval(s, task))
                 .map_err(Refused::Rejected)?;
@@ -142,7 +130,6 @@ pub(crate) fn decide(
     Ok(())
 }
 
-/// The decision could not be recorded if the action is still held.
 fn still_held(w: &Writer, id: ActionId) -> Result<(), Refused> {
     match w.read(|s| s.action(id).map(|a| a.state)) {
         Some(ActionState::Held) => Err(Refused::Rejected(
@@ -152,11 +139,6 @@ fn still_held(w: &Writer, id: ActionId) -> Result<(), Refused> {
     }
 }
 
-/// Approved tool calls a stopped daemon did not finish: each fails, and the agent is told. So does
-/// a publish or deploy that was let through and was still going in the background. Run when a
-/// project is attached. Approved commands and requests need nothing: they wait, allowed once,
-/// for the agent's next try. An approved merge is carried on from where it stands instead, by
-/// `merging`, so it lands once or not at all.
 pub(crate) fn unfinished(state: &ProjectState, clock: &dyn Clock) -> Events {
     let mut out = Vec::new();
     for record in state.actions() {
@@ -194,7 +176,6 @@ pub(crate) fn unfinished(state: &ProjectState, clock: &dyn Clock) -> Events {
     out
 }
 
-/// A deployment continues after the tool returns and can be left open by a stop.
 fn background(request: &Request) -> bool {
     use x100_core::tool::ToolCall;
     matches!(

@@ -1,7 +1,3 @@
-//! One example of every method: params and result. They are round-tripped when built, they are
-//! what `PROTOCOL.md` shows, and the test that compares the document with the method table starts
-//! from them.
-
 use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::time::Duration;
@@ -53,7 +49,6 @@ pub fn at(secs: u64) -> Timestamp {
     Timestamp::from_millis(T0 + secs * 1000)
 }
 
-/// Builds the sample and proves it survives the wire: as a line, as a request, as a response.
 fn s<M>(params: M, result: M::Result) -> Sample
 where
     M: Method + Clone + PartialEq + Debug,
@@ -129,7 +124,6 @@ pub fn settings() -> Settings {
     }
 }
 
-/// A project state with only its creation, small enough to read.
 pub fn small_project() -> ProjectState {
     ProjectState::fold(&fernleaf().log[..1]).unwrap()
 }
@@ -1144,7 +1138,6 @@ pub fn samples() -> Vec<Sample> {
     ]
 }
 
-/// A merge's diff: one file changed, one line of it.
 fn merge_diff(task: TaskId) -> x100_core::review::MergeDiff {
     use x100_core::review::{
         Changed, DiffLine, FileBody, FileDiff, FileStatus, Hunk, LineKind, MergeDiff,
@@ -1190,7 +1183,6 @@ fn merge_diff(task: TaskId) -> x100_core::review::MergeDiff {
     }
 }
 
-/// A thread's header: a driver's own, or a subagent's under it.
 fn thread_info(child: bool) -> ThreadInfo {
     let (agt, drv) = (id(AgentId::new, 2), id(DriverId::new, 4));
     let key = ThreadKey::driver(agt, drv);

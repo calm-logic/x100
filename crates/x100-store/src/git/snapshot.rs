@@ -1,5 +1,3 @@
-//! Checkpoints: the working files of a worktree, frozen in a commit under `refs/x100/`.
-
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,15 +11,11 @@ use crate::error::{Error, Result, io};
 
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 
-/// A private copy of a worktree's index. Git operations that would change the real index change
-/// this one instead, and it is deleted on drop.
 struct TempIndex {
     path: PathBuf,
 }
 
 impl TempIndex {
-    /// `from_real` starts from the worktree's current index, which keeps git's record of file
-    /// timestamps so unchanged files are not read again.
     fn new(worktree: &Path, from_real: bool) -> Result<Self> {
         let gitdir = PathBuf::from(out(
             worktree,
@@ -65,20 +59,13 @@ pub struct Change {
     pub kind: ChangeKind,
 }
 
-/// What changed in a worktree since a checkpoint.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Diff {
     pub files: Vec<Change>,
-    /// A unified diff. Binary files appear as a line saying they differ.
     pub patch: String,
 }
 
 impl Git {
-    /// Commits everything in `worktree` (staged, unstaged and untracked changes, deletions, modes)
-    /// to `refs/x100/checkpoints/<name>` and returns the commit. The commit's parent is the
-    /// worktree's current commit, so the objects stay reachable and a diff against the branch is
-    /// meaningful. The branch, the real index and the working files are not touched. Ignored files
-    /// are left out, as git leaves them out, and so is what [`super::LEFT_OUT`] names.
     pub fn checkpoint(&self, worktree: &Path, name: &str) -> Result<CommitId> {
         self.synced(|_| {
             self.require_resolved_head(worktree)?;
@@ -100,10 +87,6 @@ impl Git {
         Ok(CommitId(commit))
     }
 
-    /// Makes the working files of `worktree` exactly those of `checkpoint`: files it lacks are
-    /// removed (untracked ones included), the rest are written with their modes. Ignored files are
-    /// left alone. The branch does not move; the index is reset to the branch's commit, because a
-    /// checkpoint does not record what was staged.
     pub fn restore(&self, worktree: &Path, checkpoint: &CommitId) -> Result<()> {
         self.synced(|_| self.restore_now(worktree, checkpoint))
     }
@@ -129,7 +112,6 @@ impl Git {
         Ok(())
     }
 
-    /// What `worktree` has changed since `checkpoint`.
     pub fn diff_since(&self, worktree: &Path, checkpoint: &CommitId) -> Result<Diff> {
         self.synced(|_| {
             self.take_index(worktree)?;
@@ -186,31 +168,18 @@ impl Git {
     }
 }
 
-/// A file that committing a worktree now would put back as it was before a merge into its branch:
-/// the merge changed it, nothing in the branch changed it since, and the worktree has it as it was
-/// before the merge. Such a commit undoes merged work without a word, as a worktree reset to an
-/// older commit does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Undone {
     pub path: String,
-    /// The merge whose change to the file it undoes.
     pub merge: CommitId,
-    /// The merge's subject line.
     pub subject: String,
 }
 
-/// How many of the branch's latest merges [`Git::undone_merges`] looks at.
 const MERGES_LOOKED_AT: usize = 100;
 
 impl Git {
-    /// What committing `worktree` now would undo of the merges into its branch, file by file: see
-    /// [`Undone`]. Each changed file is held to the latest merge on the branch's first-parent line
-    /// that changed it, so a file changed again since that merge is not counted. A sandbox tip the
-    /// daemon refused is an error, as the commit would be, not a comparison. Only reads.
     pub fn undone_merges(&self, worktree: &Path) -> Result<Vec<Undone>> {
         self.synced(|seen| {
-            // A sandbox tip the daemon refused to take is not the branch: the worktree would be
-            // compared with an older tip that still holds what the sandbox dropped. Say why.
             self.refused(worktree, seen)?;
             self.require_resolved_head(worktree)?;
             self.take_index(worktree)?;
@@ -220,7 +189,6 @@ impl Git {
 
     fn undone_merges_now(&self, worktree: &Path) -> Result<Vec<Undone>> {
         let tree = working_tree(worktree)?;
-        // Each changed file as the branch has it and as the worktree would commit it.
         let mut left = raw_changes(worktree, "HEAD", &tree)?;
         if left.is_empty() {
             return Ok(Vec::new());
@@ -267,8 +235,6 @@ impl Git {
     }
 }
 
-/// The tree of everything in the worktree, written without touching its index, but what
-/// [`super::LEFT_OUT`] names, as x100's commits leave it out.
 fn working_tree(worktree: &Path) -> Result<String> {
     let idx = TempIndex::new(worktree, true)?;
     let env = idx.env();
@@ -304,9 +270,6 @@ fn ref_name_ok(name: &str) -> Result<()> {
     }
 }
 
-/// The files that differ between two trees, each with its mode and blob in `from` and in `to`, an
-/// absent file as git's all-zero id. Renames are not looked for, so a moved file is a deletion and
-/// an addition.
 fn raw_changes(
     dir: &Path,
     from: &str,
@@ -320,7 +283,6 @@ fn raw_changes(
     let mut changes = std::collections::BTreeMap::new();
     let mut parts = o.stdout.split(|b| *b == 0).filter(|p| !p.is_empty());
     while let (Some(meta), Some(path)) = (parts.next(), parts.next()) {
-        // `:<mode> <mode> <blob> <blob> <status>`
         let meta = String::from_utf8_lossy(meta);
         let f: Vec<&str> = meta.trim_start_matches(':').split(' ').collect();
         if f.len() < 4 {

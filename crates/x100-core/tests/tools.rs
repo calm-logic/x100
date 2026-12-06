@@ -1,5 +1,3 @@
-//! Every tool an agent calls, and every inbox item and routine, survives the trip to JSON and back.
-
 use x100_core::action::{Action, Request};
 use x100_core::comment::Target;
 use x100_core::driver::Incompatible;
@@ -33,7 +31,6 @@ fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
 }
 
-/// Every tool an agent calls can be put in an action, and so in the log.
 #[test]
 fn every_tool_call_round_trips_inside_an_action() {
     let progress = Progress {

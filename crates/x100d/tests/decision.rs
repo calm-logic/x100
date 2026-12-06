@@ -1,20 +1,3 @@
-//! M12D's check through the daemon as a child process, on the fake harness and the fake clock,
-//! with a stand-in on loopback for each of the three decision models' APIs.
-//!
-//! The daemon's proxy sends the three providers' hosts to the stand-in's HTTPS port, trusting
-//! only the stand-in's test authority, and two made-up hosts to a plain server; it refuses every
-//! other host. The CEO's driver sends requests with `curl` from its sandbox to the made-up hosts,
-//! which no rule knows.
-//!
-//! - For each provider, connected with a key: an unruled write is held or let through by the
-//!   stand-in's answer, and never below the write's floor; an answer under the threshold is
-//!   raised a level; an error, a refusal and no answer each hold it. Each call is in the log and
-//!   charged at the provider's price, and the key's use is recorded. The stand-in received the
-//!   key in the provider's header, and the key is in no file of the test's directory, no event
-//!   and no reply, in any common encoding. A spent budget is not asked.
-//! - With none connected: an unruled read goes through, an unruled write is held, and the same
-//!   driver serves both with nothing else started.
-
 mod common;
 mod standin;
 
@@ -41,7 +24,6 @@ use x100_proto::{
     SetDaemonSetting,
 };
 
-/// Invented for this test; it opens nothing anywhere.
 const KEY: &str = "dm-test-key-7f3a9c2e5b1d4a6f8e0c";
 const MAIL_HOST: &str = "mail.x100.test";
 const READ_HOST: &str = "read.x100.test";
@@ -108,8 +90,6 @@ async fn rig() -> Rig {
     }
 }
 
-/// A daemon on the test's directory with the providers' hosts sent to the stand-in. Starting it
-/// again after a stop gives the restarted daemon.
 fn spawn_daemon(env: &Env, standin: &StandIn) -> DaemonProc {
     let mut args = env.daemon_args(Path::new(env!("CARGO_BIN_EXE_x100d-fake-harness")));
     args.extend(["--fake-clock".into(), "1794000000000".into()]);
@@ -160,8 +140,6 @@ fn known(r: &Rig, p: &Project, host: &str) -> HashSet<ActionId> {
     egress_to(&s, host).map(|a| a.action.id).collect()
 }
 
-/// Sends `body` to the CEO and waits for the new requests to `host` it leads to, `n` of them,
-/// each ruled on and, if let through, ended.
 async fn act(r: &Rig, p: &Project, body: &str, host: &str, n: usize) -> Vec<ActionRecord> {
     let before = known(r, p, host);
     let message = format!("{body}\nPort: {}", r.port);
@@ -226,7 +204,6 @@ async fn project_events(client: &Client, id: ProjectId) -> Vec<ProjectEvent> {
         .collect()
 }
 
-/// The decision model's call behind a classification, and what it was charged.
 async fn call_of(r: &Rig, p: &Project, a: &ActionRecord) -> (DecisionProvider, Option<Money>) {
     let ClassifiedBy::Classifier(call) = a.classification.clone().unwrap().by else {
         panic!("not classified by a call: {a:?}")
@@ -256,8 +233,6 @@ async fn call_of(r: &Rig, p: &Project, a: &ActionRecord) -> (DecisionProvider, O
     (made.provider, charged)
 }
 
-/// The lines a step wrote to `file` in the worktree, once it has `n` of them: the gate rules
-/// before `curl` has written what it got.
 async fn lines(dir: &Path, file: &str, n: usize) -> Vec<String> {
     let until = std::time::Instant::now() + WAIT;
     loop {
@@ -298,7 +273,6 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
         let p = project(&r, &name).await;
         let from = r.standin.received().len();
 
-        // Sure and Low: the write's floor makes it Medium, which goes through at High risk only.
         r.standin.say(Says::Labels {
             kind: "sends_to_people_outside",
             risk: "low",
@@ -311,7 +285,6 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
         assert!(c.why.contains("go below Medium"), "{}", c.why);
         assert_eq!(call_of(&r, &p, &a).await, (provider, Some(price)));
 
-        // Sure and High: held, and nothing reaches the host.
         r.standin.say(Says::Labels {
             kind: "deletes_data",
             risk: "high",
@@ -324,7 +297,6 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
             ActionKind::DeleteData
         );
 
-        // Medium but unsure: raised to High, so held.
         r.standin.say(Says::Labels {
             kind: "none_of_these",
             risk: "medium",
@@ -334,7 +306,6 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
         let c = a.classification.clone().unwrap();
         assert_eq!((a.state, c.risk), (ActionState::Held, Risk::High), "{name}");
         assert!(c.why.contains("raised to High"), "{}", c.why);
-        // The same, sure, goes through.
         r.standin.say(Says::Labels {
             kind: "none_of_these",
             risk: "medium",
@@ -342,8 +313,6 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
         });
         assert_eq!(one(&r, &p, "MAIL").await.state, ActionState::CarriedOut);
 
-        // An error, a refusal and no answer each hold it. The error quotes the key, which the
-        // builder sees only as its reference.
         for (says, said) in [
             (Says::Fail(401), "answered 401"),
             (Says::Refuse, ""),
@@ -364,19 +333,15 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
                 assert!(c.why.contains(&credential.to_string()), "{}", c.why);
             }
             let (_, charged) = call_of(&r, &p, &a).await;
-            // Only an answer that counts its input is charged.
             assert_eq!(charged.is_some(), matches!(says, Says::Refuse), "{says:?}");
         }
 
-        // Every request carried the key in the provider's header, to the provider's host: one
-        // rated the first message, and seven classified.
         let sent = &r.standin.received()[from..];
         assert_eq!(sent.iter().filter(|q| q.is_rating()).count(), 1);
         assert_eq!(sent.iter().filter(|q| !q.is_rating()).count(), 7);
         for req in sent.iter().filter(|q| !q.is_rating()) {
             assert_eq!(req.host, provider.host());
             assert!(req.path.ends_with("decisions") || req.path == "/v1/systemone");
-            // The action is the input; the key is in the header alone.
             let body = req.body.to_string();
             assert!(body.contains(MAIL_HOST) && !body.contains(KEY), "{body}");
             let header = match provider {
@@ -389,8 +354,6 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
             };
             assert_eq!(header.as_deref(), Some(want.as_str()));
         }
-        // Each use of the key is recorded, for the agent whose action it was. The rating's is
-        // the chief's too, before it had a driver.
         let uses: Vec<_> = project_events(&r.client, p.id)
             .await
             .into_iter()
@@ -412,8 +375,6 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
             lines(&p.work, "mail.txt", 7).await,
             ["200", "403", "403", "200", "403", "403", "403"]
         );
-        // Disconnect this provider before testing the next with the same test key, so redaction
-        // maps `KEY` unambiguously to the current provider's credential reference.
         r.client
             .disconnect_decision_provider(provider)
             .await
@@ -421,8 +382,6 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
     }
     assert_eq!(r.seen.lock().unwrap().get(MAIL_HOST).copied(), Some(6));
 
-    // A spent budget is not asked: the first call of the turn passes the project's budget, so
-    // the second request of the same turn is held without a call.
     r.client
         .connect_decision_model(DecisionProvider::Gemini, KEY)
         .await
@@ -440,7 +399,6 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
         risk: "low",
         confidence: 0.95,
     });
-    // The rating fails, which counts no input and charges nothing, so the budget is whole.
     r.standin.rate(Says::Fail(500));
     let classified = |r: &Rig| {
         r.standin
@@ -464,9 +422,6 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
     r.daemon.terminate();
 }
 
-/// The key, raw and in the encodings a careless program might use, is in no file under the
-/// test's directory (the daemon's data, the projects, the worktrees), no event of either log, and
-/// no reply the client got.
 async fn no_key_anywhere(r: &Rig) {
     let b64 = |e: &base64::engine::GeneralPurpose| e.encode(KEY.as_bytes());
     let hex: String = KEY.bytes().map(|b| format!("{b:02x}")).collect();
@@ -564,8 +519,6 @@ async fn with_no_decision_model_a_read_goes_and_a_write_waits_and_nothing_is_sta
     assert_eq!(lines(&p.work, "mail.txt", 1).await, ["403"]);
     assert_eq!(r.seen.lock().unwrap().get(MAIL_HOST), None);
 
-    // Nothing was asked and nothing was started for it: no call, no request to any provider,
-    // and the driver that sent the read sent the write.
     assert!(r.standin.received().is_empty());
     let events = project_events(&r.client, p.id).await;
     let asked = |e: &ProjectEvent| match e {
@@ -576,8 +529,6 @@ async fn with_no_decision_model_a_read_goes_and_a_write_waits_and_nothing_is_sta
     assert!(!events.iter().any(asked));
     let after = drivers(&r.client.project(p.id).unwrap());
     assert_eq!(before, after, "no driver started");
-    // With nothing to ask, the rules let the read out at low risk, so it is one event; the held
-    // write keeps each step.
     assert_eq!(recorded(&events, read.action.id), ["routine, carried out"]);
     assert_eq!(
         recorded(&events, write.action.id),
@@ -623,7 +574,6 @@ async fn the_threshold_decides_which_answers_are_raised_and_survives_a_restart()
     let p = project(&r, "threshold").await;
     assert_eq!(threshold(&r.client).await, 70);
 
-    // Medium and 80 percent sure: sure enough under the default.
     let medium = Says::Labels {
         kind: "none_of_these",
         risk: "medium",
@@ -634,8 +584,6 @@ async fn the_threshold_decides_which_answers_are_raised_and_survives_a_restart()
     assert_eq!(a.state, ActionState::CarriedOut);
     assert_eq!(a.classification.clone().unwrap().risk, Risk::Medium);
 
-    // A read the decision model judged Low is recorded step by step, as is the write: only what
-    // the rules let through at low risk is one event.
     r.standin.say(Says::Labels {
         kind: "none_of_these",
         risk: "low",
@@ -653,7 +601,6 @@ async fn the_threshold_decides_which_answers_are_raised_and_survives_a_restart()
         );
     }
 
-    // Out of range is refused and changes nothing.
     for bad in [49, 96, 0, 100] {
         match set_threshold(&r.client, bad).await {
             Err(x100_client::ClientError::Rpc(e)) => {
@@ -664,7 +611,6 @@ async fn the_threshold_decides_which_answers_are_raised_and_survives_a_restart()
     }
     assert_eq!(threshold(&r.client).await, 70);
 
-    // The same answer is not sure enough under 90.
     r.standin.say(medium.clone());
     set_threshold(&r.client, 90).await.unwrap();
     let raised = |a: &ActionRecord| {
@@ -674,7 +620,6 @@ async fn the_threshold_decides_which_answers_are_raised_and_survives_a_restart()
     let a = one(&r, &p, "MAIL").await;
     assert_eq!(raised(&a), (ActionState::Held, Risk::High, true));
 
-    // The setting is on disk, not only in the running daemon, and still rules after a restart.
     r.daemon.terminate();
     r.daemon = spawn_daemon(&r.env, &r.standin);
     r.client = r.env.client().await;

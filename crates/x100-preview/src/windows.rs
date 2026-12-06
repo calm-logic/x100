@@ -1,6 +1,3 @@
-//! Windows preview helper: one Edge WebView2 view in a process of its own, hosted in a child HWND
-//! inside the app's Win32 window.
-
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ffi::c_void;
@@ -66,7 +63,6 @@ struct State {
     parent: HWND,
     controller: Option<ICoreWebView2Controller>,
     webview: Option<ICoreWebView2>,
-    /// Commands received before WebView2 finishes initializing are applied once ready.
     pending_url: Option<String>,
     pending_place: Option<Rect>,
     hidden: bool,
@@ -216,7 +212,6 @@ fn user_data_dir() -> Option<String> {
 pub fn run(parent: u64) -> Result<(), String> {
     let parent_hwnd = HWND(parent as usize as *mut c_void);
     unsafe {
-        // Match GPUI's physical device-pixel coordinates on high-DPI displays.
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if !IsWindow(Some(parent_hwnd)).as_bool() {
             return Err(format!("parent window {parent} does not exist"));
@@ -284,7 +279,6 @@ fn run_com(parent: HWND) -> Result<(), String> {
         });
     });
 
-    // Read JSON-line commands from stdin and wake the Win32 message loop for each one.
     let host_raw = host.0 as usize;
     let queue_for_reader = Arc::clone(&queue);
     std::thread::spawn(move || {

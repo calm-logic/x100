@@ -1,5 +1,3 @@
-//! The daemon creates a ready project before chat and preserves its conversation on restart.
-
 mod common;
 
 use common::*;
@@ -8,9 +6,6 @@ use x100_core::fold::{ChatItem, ProjectState};
 use x100_core::message::Route;
 use x100_proto::ListProjects;
 
-/// The builder's messages and the CEO's answers, in the order they were written: the chat's. The
-/// messages by id are not in it, since ids made in the same millisecond do not sort by time, so
-/// an answer can come before what it answers.
 fn conversation(p: &ProjectState) -> Vec<(Route, String)> {
     p.chat()
         .iter()
@@ -46,7 +41,6 @@ async fn the_project_is_ready_before_chat_and_its_conversation_survives_restart(
         .send_chat(project, "hello there", vec![], None)
         .await
         .unwrap();
-    // The client was following before the project existed, and its events reached it.
     let s = until(
         &client,
         project,
@@ -78,7 +72,6 @@ async fn the_project_is_ready_before_chat_and_its_conversation_survives_restart(
         )
     );
 
-    // Its state is in the daemon's data directory under its id, and its Git repository is under the projects root.
     assert!(
         x100_store::project_dir(&env.data, project)
             .join("store.sqlite")
@@ -94,7 +87,6 @@ async fn the_project_is_ready_before_chat_and_its_conversation_survives_restart(
     assert_eq!(conversation(&s), before, "the conversation is kept");
     assert_eq!(s.project().unwrap().name(), "Project");
 
-    // And it carries on: a further message is answered.
     client
         .send_chat(project, "still there?", vec![], None)
         .await

@@ -1,14 +1,3 @@
-//! The project's objective and its rounds: what the builder's setting does, what ends a round,
-//! and what a score does once it is in. These decide from the folded state alone; the eval that
-//! makes a score runs in [`crate::eval`], outside the writer lock.
-//!
-//! A round ends in one of three ways, each in the same append as its cause: the merge into main of
-//! the chief's report on the builder's task, the charge that takes the round's spend to its
-//! budget, or the round's time job firing. An ended round stops every new turn (the router's
-//! rule 7) until its score is recorded, and the score, the next round, the chief's inbox items
-//! and the reflection the score starts, if any, are one append, so the chief's turn on the score
-//! runs in the new round.
-
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{JobId, TaskId};
@@ -27,11 +16,6 @@ use crate::eval::Eval;
 use crate::ids::new_id;
 use crate::settle::deliver;
 
-/// The builder sets the objective, changes it, or clears it with `None`. Setting one on a project
-/// with no round going opens round 1, or the next, and gives the chief a task for it if it holds
-/// none of the builder's. A change to an open round's objective holds from the next round on.
-/// Clearing drops an open round. Neither is taken while a round waits for its score, so a score is
-/// always of the objective its round ended under. Blocks.
 pub(crate) fn set(ctx: &ProjectCtx, objective: Option<Objective>) -> Result<(), Refused> {
     let hidden = ctx.store.dir.join("objective");
     if objective.is_some() {
@@ -50,8 +34,6 @@ pub(crate) fn set(ctx: &ProjectCtx, objective: Option<Objective>) -> Result<(), 
     })?
 }
 
-/// Only the builder's user may read or write the hidden files' directory. No sandbox shows the
-/// daemon's data directory, so this guards against other users of the machine, not agents.
 fn make_private(dir: &std::path::Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(dir)?;
@@ -126,7 +108,6 @@ fn clearing(s: &ProjectState) -> Result<Events, Refused> {
     Ok(events)
 }
 
-/// Round `number`, its time job, and a task of the builder's for the chief if it holds none.
 fn open(
     s: &ProjectState,
     clock: &dyn Clock,
@@ -158,7 +139,6 @@ fn open(
         && builder_task_open(s, ceo).is_none()
     {
         let title = format!("Round {number} of the objective");
-        // A round's task serves the builder's objective, which is no section of a spec.
         let (task, (_, opened)) =
             builder_task(s, clock, ceo, title, &ask(objective), Vec::new(), None);
         events.push((by, opened));
@@ -167,7 +147,6 @@ fn open(
     events
 }
 
-/// What the chief is asked in each round's task.
 fn ask(o: &Objective) -> String {
     let time = o
         .round_time
@@ -197,7 +176,6 @@ fn round_event(round: RoundNo, event: RoundEvent) -> (Actor, ProjectEvent) {
     (Actor::Daemon, ProjectEvent::Round { round, event })
 }
 
-/// The round's time job, called off, if it is still to fire.
 fn cancel_time(s: &ProjectState, round: RoundNo) -> Events {
     s.jobs()
         .filter(|j| matches!(j.state, JobState::Scheduled { .. }))
@@ -216,7 +194,6 @@ fn cancel_time(s: &ProjectState, round: RoundNo) -> Events {
         .collect()
 }
 
-/// The open round, if there is one.
 fn open_round(s: &ProjectState) -> Option<RoundNo> {
     s.latest_round()
         .filter(|r| r.state == RoundState::Open)
@@ -229,14 +206,12 @@ fn end(s: &ProjectState, round: RoundNo, why: RoundEnd) -> Events {
     events
 }
 
-/// The builder's task was reported and merged into main: the open round ends.
 pub(crate) fn ended_by_report(s: &ProjectState, task: TaskId) -> Events {
     open_round(s)
         .map(|r| end(s, r, RoundEnd::Reported { task }))
         .unwrap_or_default()
 }
 
-/// A charge of `cost` takes the open round's spend to its budget: the round ends.
 pub(crate) fn ended_by_charge(s: &ProjectState, cost: Money) -> Events {
     let Some(r) = s.latest_round().filter(|r| r.state == RoundState::Open) else {
         return Vec::new();
@@ -248,7 +223,6 @@ pub(crate) fn ended_by_charge(s: &ProjectState, cost: Money) -> Events {
     }
 }
 
-/// A round's time job fired: the round ends if it is still the open one.
 pub(crate) fn ended_by_time(s: &ProjectState, round: RoundNo) -> Events {
     match open_round(s) {
         Some(open) if open == round => end(s, round, RoundEnd::Time),
@@ -256,9 +230,6 @@ pub(crate) fn ended_by_time(s: &ProjectState, round: RoundNo) -> Events {
     }
 }
 
-/// The score of an ended round, the next round if the objective is still set, and the chief told.
-/// Nothing if the round is not waiting for its score, so a score is recorded once however many
-/// times the eval ran.
 pub(crate) fn scored(s: &ProjectState, clock: &dyn Clock, round: RoundNo, eval: &Eval) -> Events {
     let Some(r) = s
         .round(round)
@@ -301,7 +272,6 @@ pub(crate) fn scored(s: &ProjectState, clock: &dyn Clock, round: RoundNo, eval: 
     events
 }
 
-/// A round's score in words for the chief: its turn's input and its start pack.
 pub(crate) fn words(s: &ProjectState, round: RoundNo) -> String {
     let Some(r) = s.round(round) else {
         return format!("Round {round} is not in the log.");
@@ -372,7 +342,6 @@ pub(crate) fn dollars(m: Money) -> String {
     )
 }
 
-/// Where the objective stands, for the chief's start pack. `None` with no objective.
 pub(crate) fn standing(s: &ProjectState) -> Option<String> {
     let o = &s.objective()?.objective;
     let mut text = format!(

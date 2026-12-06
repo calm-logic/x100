@@ -461,7 +461,6 @@ fn a_run_finds_landed_done_work_of_other_agents_but_never_their_transcripts() {
         ),
         "only landed, done work matches"
     );
-    // Another agent's work in progress or its private transcript stays out of view.
     let mut private = Entry::new(
         f.log.last().unwrap().at,
         f.takeover_driver,

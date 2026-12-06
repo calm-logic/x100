@@ -1,7 +1,3 @@
-//! The objective and its rounds as the fold keeps them: a round is ended once and scored once,
-//! charges count in the round that was current, an ended round or one at its budget stops turns,
-//! and the curve of the best score against spend comes from the scores alone.
-
 use std::time::Duration;
 
 use x100_core::action::AskMeAbout;
@@ -140,7 +136,6 @@ fn three_rounds_fold_into_a_rising_curve_of_the_best_score_against_spend() {
             opened(1),
             charge(1),
             round(1, RoundEvent::Ended(RoundEnd::Budget)),
-            // A turn that was running when the round ended is paid for by that round.
             charge(1),
             round(1, scored(Some(3.0), Some(3.0), 2, 2)),
             opened(2),
@@ -259,7 +254,6 @@ fn clearing_the_objective_needs_the_round_dropped_or_scored_first() {
     .unwrap();
     assert!(s.objective().is_none());
     assert_eq!(s.round(RoundNo(1)).unwrap().state, RoundState::Dropped);
-    // A dropped round takes no more charges, and stops nothing.
     assert_eq!(s.round(RoundNo(1)).unwrap().spent, Money::ZERO);
     assert_eq!(s.round_stops(), None);
 }
@@ -282,8 +276,6 @@ fn a_project_with_no_objective_has_no_rounds_and_nothing_stops_for_one() {
     assert!(s.curve().is_empty());
 }
 
-/// A snapshot taken before rounds existed has no `rounds` and a project with no `objective`, and
-/// still reads.
 #[test]
 fn a_state_serialised_without_rounds_still_reads() {
     let s = fold(start()).unwrap();

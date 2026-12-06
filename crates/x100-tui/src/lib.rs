@@ -1,6 +1,3 @@
-//! `x100`: the terminal interface. A full screen on the daemon's state through `x100-client`, and
-//! single commands for scripts. It holds no state of its own beyond what is open.
-
 mod agent_edits;
 mod answers;
 pub mod app;

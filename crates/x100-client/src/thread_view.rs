@@ -1,15 +1,3 @@
-//! A thread as a builder reads it: the shared shape of the app's and the terminal's thread views.
-//!
-//! **Decided by the owner, 2026-12-03:** an agent's work is shown as a thread, in the manner of a
-//! T3 Code thread. The assistant's words are plain blocks; the work between them folds into one
-//! summary row ("Changed 1 file and ran 1 command"), collapsed until opened, with a row for each
-//! call inside; thinking is a row of its own showing its first line; a subagent is a card that
-//! opens its own thread; what x100 did about an action stands where it happened; a turn or a
-//! driver changing is a thin separator. The foot says what the thread waits on.
-//!
-//! [`items`] turns the rows' assembled [`View`] into those items, and the rest words them, so the
-//! two interfaces say the same things and only draw them differently.
-
 use std::time::Duration;
 
 use serde_json::Value;
@@ -24,8 +12,6 @@ use x100_core::transcript::{Partial, SubEnd, TurnEnd};
 
 use crate::words;
 
-/// One thing a thread shows, with a key that stays the same as the thread grows, so a reader's
-/// opened rows stay opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shown {
     pub key: String,
@@ -34,37 +20,28 @@ pub struct Shown {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
-    /// What reached the driver for a turn: a message, a wake, a task.
     Input {
         at: Timestamp,
         text: String,
     },
-    /// The assistant's words, in full width, with no bubble.
     Message {
         at: Timestamp,
         text: String,
     },
-    /// What the harness shows of its reasoning. Collapsed to its first line.
     Thinking {
         at: Timestamp,
         text: String,
     },
-    /// Calls with nothing between them, folded.
     Work(Work),
-    /// A call that starts a subagent whose own thread was not captured. The result is all there is.
     Delegated(Tool),
-    /// A subagent, whose thread opens from here.
     Subagent(Subagent),
-    /// What x100 did about an action of the driver's.
     Action(ActionBlock),
     RunBoundary {
         at: Option<Timestamp>,
         title: String,
     },
     Posted(Posted),
-    /// A turn or a driver changing.
     Separator(Stamp, Separator),
-    /// The start pack the driver began from.
     Pack(Timestamp, usize),
 }
 
@@ -96,7 +73,6 @@ pub struct Work {
     pub tools: Vec<Tool>,
 }
 
-/// What a call is, for the summary row's words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Change,
@@ -106,7 +82,6 @@ pub enum Kind {
     Other,
 }
 
-/// The tools the harnesses name for each kind of call. A name that is none of them is `Other`.
 pub fn kind(tool: &str) -> Kind {
     let tool = tool.rsplit("__").next().unwrap_or(tool);
     match tool {
@@ -148,11 +123,9 @@ impl Work {
             .count()
     }
 
-    /// "Changed 1 file and ran 1 command", "Ran 2 commands", "Read a file".
     pub fn summary(&self) -> String {
         let count = |k: Kind| self.tools.iter().filter(|t| kind(&t.name) == k).count();
         let (files, commands, reads, searches, others) = (
-            // A file changed more than once is still a file changed once.
             self.changed_files(),
             count(Kind::Command),
             count(Kind::Read),
@@ -195,7 +168,6 @@ impl Work {
     }
 }
 
-/// `(n, verb, "n things")` for each that is not zero, each verb in lower case after the first.
 fn parts_of(each: &[(usize, &str, String)]) -> Vec<String> {
     let mut out = Vec::new();
     for (n, verb, what) in each {
@@ -224,7 +196,6 @@ fn join_and(parts: &[String]) -> String {
     }
 }
 
-/// The path a file tool's input names.
 fn path_of(input: &Value) -> Option<String> {
     for key in ["file_path", "path", "filePath", "filename", "file"] {
         if let Some(p) = input.get(key).and_then(Value::as_str) {
@@ -234,8 +205,6 @@ fn path_of(input: &Value) -> Option<String> {
     None
 }
 
-/// The command a shell tool's input holds: a string, or an argument vector as Codex writes it,
-/// where `bash -lc <script>` is the script.
 fn command_of(input: &Value) -> Option<String> {
     for key in ["command", "cmd"] {
         match input.get(key) {
@@ -257,8 +226,6 @@ fn command_of(input: &Value) -> Option<String> {
     None
 }
 
-/// A call on one line: a command is itself, a file tool is its name and path, anything else its
-/// name and its first argument that says something.
 pub fn call_line(t: &Tool) -> String {
     let short = t.name.rsplit("__").next().unwrap_or(&t.name);
     if kind(&t.name) == Kind::Command
@@ -283,7 +250,6 @@ pub fn call_line(t: &Tool) -> String {
             return format!("{short} {}", one_line(v, 300));
         }
     }
-    // A daemon tool's input is a nested object, and its JSON in full would fill the line with ids.
     if let Some(v) = telling(&t.input) {
         return format!("{short} {}", one_line(v, 300));
     }
@@ -294,12 +260,10 @@ pub fn call_line(t: &Tool) -> String {
     }
 }
 
-/// The fields that say what a call is about, most telling first.
 const TELLING: [&str; 8] = [
     "command", "path", "summary", "title", "note", "body", "error", "message",
 ];
 
-/// The first telling string field anywhere in `value`.
 fn telling(value: &Value) -> Option<&str> {
     let Value::Object(map) = value else {
         return None;
@@ -310,7 +274,6 @@ fn telling(value: &Value) -> Option<&str> {
         .or_else(|| map.values().find_map(telling))
 }
 
-/// The call's input as a reader opens it: the command or the arguments as they were.
 pub fn call_input(t: &Tool) -> String {
     if kind(&t.name) == Kind::Command
         && let Some(c) = command_of(&t.input)
@@ -323,7 +286,6 @@ pub fn call_input(t: &Tool) -> String {
     }
 }
 
-/// The call's output so far, or its result, with whether the call failed.
 pub fn call_output(t: &Tool) -> Option<(&str, bool)> {
     match &t.result {
         Some((text, error)) => Some((text.as_str(), *error)),
@@ -332,7 +294,6 @@ pub fn call_output(t: &Tool) -> Option<(&str, bool)> {
     }
 }
 
-/// A line of text cut to `max` characters, its breaks gone.
 pub fn one_line(text: &str, max: usize) -> String {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     match flat.char_indices().nth(max) {
@@ -341,7 +302,6 @@ pub fn one_line(text: &str, max: usize) -> String {
     }
 }
 
-/// Text cut to `max` characters, line breaks kept, with its length said when it was cut.
 pub fn clip_chars(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((i, _)) => format!("{}\n… [{} characters]", &text[..i], text.chars().count()),
@@ -349,7 +309,6 @@ pub fn clip_chars(text: &str, max: usize) -> String {
     }
 }
 
-/// The first line of a thought that says something, as its collapsed row shows it.
 pub fn first_line(text: &str) -> String {
     text.lines()
         .map(str::trim)
@@ -386,7 +345,6 @@ impl Item {
     }
 }
 
-/// Inserts messages at the point they were posted, including messages waiting for a first turn.
 pub fn with_posts(
     items: Vec<Shown>,
     project: &ProjectState,
@@ -396,9 +354,6 @@ pub fn with_posts(
     with_posts_from(items, project, agent, chief_chat, false)
 }
 
-/// The same, for a thread whose earlier runs may not have been read yet: while some are not,
-/// the messages from before the first row held are left out, so none shows above the runs it
-/// belongs to.
 pub fn with_posts_from(
     mut items: Vec<Shown>,
     project: &ProjectState,
@@ -481,8 +436,6 @@ pub fn with_posts_from(
     let mut entries = items.drain(..).peekable();
     let mut merged = Vec::new();
     for post in posts {
-        // What the builder said comes before what it set off at the same instant; what the chief
-        // said comes after the turn that said it.
         let builder = matches!(&post.item, Item::Posted(p) if p.author == "You");
         while entries.peek().is_some_and(|row| {
             let (at, posted) = (row.item.timestamp(), post.item.timestamp());
@@ -496,8 +449,6 @@ pub fn with_posts_from(
     merged
 }
 
-/// Reads a historical run in bounded requests, keeping tool calls and their results together
-/// when they land on opposite sides of a page boundary.
 pub async fn read_run(
     client: &crate::Client,
     project: x100_core::id::ProjectId,
@@ -549,9 +500,6 @@ pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<
     rows
 }
 
-/// The thread's blocks as what is shown, in order. Calls with nothing between them fold into one
-/// [`Work`]. A call that started a subagent is not a call row: its subagent is the card, and
-/// where none was captured the call is a [`Item::Delegated`] row, so the result is not lost.
 pub fn items(view: &View) -> Vec<Shown> {
     let mut out: Vec<Shown> = Vec::new();
     let mut thoughts = 0usize;
@@ -676,13 +624,11 @@ fn separator(at: &Stamp, what: Separator, n: usize) -> Shown {
     }
 }
 
-/// How a subagent stands, for its card's dot and word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SubState {
     Working,
     Done,
     Failed,
-    /// Its spawner is over and it never ended: all that is known is that it was started.
     Unfinished,
 }
 
@@ -697,7 +643,6 @@ impl SubState {
     }
 }
 
-/// How `s` stands, given whether the thread that started it is still going.
 pub fn sub_state(s: &Subagent, parent_live: bool) -> SubState {
     match &s.ended {
         Some((_, SubEnd::Completed { .. })) => SubState::Done,
@@ -707,7 +652,6 @@ pub fn sub_state(s: &Subagent, parent_live: bool) -> SubState {
     }
 }
 
-/// A subagent card's title: its description, else its kind.
 pub fn sub_title(s: &Subagent) -> String {
     s.description
         .as_deref()
@@ -717,14 +661,12 @@ pub fn sub_title(s: &Subagent) -> String {
         .unwrap_or_else(|| "Subagent".into())
 }
 
-/// How long it worked: to its end, or for a running one to `now`.
 pub fn sub_elapsed(s: &Subagent, now: Timestamp) -> String {
     let to = s.ended.as_ref().map_or(now, |(at, _)| *at);
     let ms = to.as_millis().saturating_sub(s.at.as_millis());
     words::duration(Duration::from_millis(ms))
 }
 
-/// What a partial capture lacks, in words.
 pub fn partial_words(why: &[Partial]) -> String {
     why.iter()
         .map(|p| match p {
@@ -736,7 +678,6 @@ pub fn partial_words(why: &[Partial]) -> String {
         .join("; ")
 }
 
-/// The words for a gate step, as an inline action row says them.
 pub fn step_words(s: &Step) -> String {
     match s {
         Step::Proposed => "proposed".into(),
@@ -751,10 +692,8 @@ pub fn step_words(s: &Step) -> String {
     }
 }
 
-/// An action as one line: what it was and how it stands.
 pub fn action_line(a: &ActionBlock) -> String {
     let text = one_line(&a.brief.text, 160);
-    // A brief that already starts with its kind, such as "merge tsk_1", is not said twice.
     let what = if text.starts_with(a.brief.kind.as_str()) {
         text
     } else {
@@ -763,13 +702,10 @@ pub fn action_line(a: &ActionBlock) -> String {
     format!("x100 · {what} · {}", step_words(a.standing()))
 }
 
-/// Whether a thread is going: its driver is in a turn or between turns.
 pub fn live(info: &ThreadInfo) -> bool {
     matches!(info.state, ThreadState::Running | ThreadState::Idle)
 }
 
-/// The runs of an agent: its drivers' own threads, those going first (in the order they started)
-/// then the earlier ones, the newest first. A subagent's thread is no run.
 pub struct Runs {
     pub active: Vec<ThreadInfo>,
     pub earlier: Vec<ThreadInfo>,
@@ -791,7 +727,6 @@ pub fn runs(threads: &[ThreadInfo]) -> Runs {
 }
 
 impl Runs {
-    /// The run to show first: the newest going, else the newest there was.
     pub fn current(&self) -> Option<&ThreadInfo> {
         self.active.last().or_else(|| self.earlier.first())
     }
@@ -804,7 +739,6 @@ impl Runs {
     }
 }
 
-/// A run's label in a selector: its task's name (given by the caller) and how it stands.
 pub fn run_state(info: &ThreadInfo) -> &'static str {
     match info.state {
         ThreadState::Running => "running",
@@ -815,15 +749,11 @@ pub fn run_state(info: &ThreadInfo) -> &'static str {
     }
 }
 
-/// Whether a thread is one of the agent's work: a driver that is not work is not shown. A driver the state no
-/// longer holds is a historical run and is shown.
 pub fn is_work(p: &ProjectState, key: &ThreadKey) -> bool {
     p.driver(key.driver)
         .is_none_or(|d| d.driver.purpose == Purpose::Work)
 }
 
-/// A run's number among the agent's work drivers, from 1, in the order they started. A run whose
-/// driver the state no longer holds, a historical one, is numbered among `all`, the threads listed.
 pub fn number(p: &ProjectState, key: &ThreadKey, all: &[ThreadInfo]) -> usize {
     let held = p
         .agent(key.agent)
@@ -846,13 +776,11 @@ pub fn number(p: &ProjectState, key: &ThreadKey, all: &[ThreadInfo]) -> usize {
     })
 }
 
-/// What a run was for: its task's title, else why its driver started.
 pub(crate) fn run_title(p: &ProjectState, info: &ThreadInfo) -> String {
     if let Some(task) = info.task.and_then(|t| p.task(t)) {
         return one_line(&task.task.title, 80);
     }
     match p.driver(info.key.driver).map(|d| &d.driver.why) {
-        // A driver started for a task is that task's, even where its turns named none.
         Some(StartReason::NewTask { task }) => p
             .task(*task)
             .map_or_else(|| "A new task".into(), |t| one_line(&t.task.title, 80)),
@@ -863,16 +791,12 @@ pub(crate) fn run_title(p: &ProjectState, info: &ThreadInfo) -> String {
     }
 }
 
-/// A thread's header: what it was for, and below it where it ran and on what.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Header {
     pub title: String,
-    /// "Fernleaf · Local · x100/agt_… · Claude Code · sonnet · medium": the project, the machine
-    /// it ran on, the branch of its task, and the harness, model and effort.
     pub meta: String,
 }
 
-/// The header of the thread `info`. A subagent's is its description, under its kind.
 pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo) -> Header {
     if info.key.is_child() {
         return Header {
@@ -914,15 +838,11 @@ pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo) -> Header {
     }
 }
 
-/// What the foot of a thread says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Foot {
-    /// "Waiting on a subagent", "Working", "Ended"; `None` for a thread with nothing to say.
     pub waiting: Option<String>,
-    /// Agents going in this thread and under it, and how many there are altogether: "2/2".
     pub active: usize,
     pub total: usize,
-    /// The capture is not whole, and why.
     pub partial: Option<String>,
 }
 
@@ -970,7 +890,6 @@ pub fn foot(info: &ThreadInfo, view: &View) -> Foot {
     }
 }
 
-/// The header's second line: what the thread ran on, and for which task.
 pub(crate) fn model_line(info: &ThreadInfo, harness: Option<String>) -> String {
     let mut parts: Vec<String> = Vec::new();
     match (harness, &info.model) {
@@ -1069,7 +988,6 @@ mod tests {
                 _ => None,
             })
             .collect();
-        // Two edits of one file are one file changed.
         assert_eq!(
             summaries,
             ["Changed 1 file and ran 1 command", "Ran 2 commands"]
@@ -1192,7 +1110,6 @@ mod tests {
             let key = ThreadKey::driver(f.research, x100_core::id::DriverId::from_u128(driver));
             super::number(&p, &key, &all)
         };
-        // Not the 0 that said nothing of which it was: the order they started.
         assert_eq!([number(0x9001), number(0x9003), number(0x9002)], [1, 2, 3]);
     }
 
@@ -1224,7 +1141,6 @@ mod tests {
             runs.current().map(|t| t.key.driver),
             Some(x100_core::id::DriverId::from_u128(2))
         );
-        // With none going, the newest there was.
         let none = super::runs(&[
             info(1, ThreadState::Ended, 10),
             info(4, ThreadState::Failed, 40),
@@ -1266,8 +1182,6 @@ mod tests {
         let live = foot(&info(1, ThreadState::Running, 0), &v);
         assert_eq!(live.waiting.as_deref(), Some("Waiting on a subagent"));
         assert_eq!(live.count(), "2/3");
-        // The run is over and a subagent never ended: it is unfinished, not working, and the
-        // foot does not say the thread waits on it.
         let over = foot(&info(1, ThreadState::Ended, 0), &v);
         assert_eq!(over.waiting.as_deref(), Some("Ended"));
         assert_eq!(over.count(), "0/3");
@@ -1308,7 +1222,6 @@ mod empty_turn_tests {
 mod post_order_tests {
     use super::*;
 
-    /// The builder's first message in the Fernleaf fixture, its chief and when it was sent.
     fn first_message() -> (ProjectState, x100_core::id::AgentId, Timestamp, String) {
         let project = ProjectState::fold(&x100_core::testing::fernleaf().log).unwrap();
         let ceo = project.project().unwrap().ceo;

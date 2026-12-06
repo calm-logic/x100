@@ -1,5 +1,3 @@
-//! The Team tab: the tree of agents with what each is on, and the list of drivers.
-
 use ratatui::text::Line;
 use x100_client::{output_log, words};
 use x100_core::agent::AgentState;
@@ -8,8 +6,6 @@ use x100_core::id::AgentId;
 use super::Ctx;
 use crate::page::{ACCENT, DIM, GOOD, Page, Target, WARN, cell, clip, span, spans};
 
-/// "● ⬢ Tech  Working  Build the site  50%  Claude Code · sonnet · Medium  Medium to Max": its
-/// state, its face, and what it is on.
 pub fn agent_line(c: &Ctx, id: AgentId, depth: usize) -> Option<Line<'static>> {
     let row = c.p.row(id)?;
     let state = row.agent.state.clone();
@@ -55,7 +51,6 @@ pub fn agent_line(c: &Ctx, id: AgentId, depth: usize) -> Option<Line<'static>> {
         span(cell(&task, 24), Default::default()),
         span(cell(&progress, 5), DIM),
     ];
-    // A narrow screen keeps the first columns, which say who and what.
     if c.width >= 120 {
         line.push(span(cell(&driver, 38), DIM));
         line.push(span(range, DIM));
@@ -69,8 +64,6 @@ pub fn agent_line(c: &Ctx, id: AgentId, depth: usize) -> Option<Line<'static>> {
     Some(spans(line))
 }
 
-/// The agents under `id`, in the order they joined, then by role, so the order is the same on every
-/// run.
 fn ordered(c: &Ctx, id: AgentId) -> Vec<AgentId> {
     let mut children = c.p.children(id);
     children.sort_by_key(|a| c.p.agent(*a).map(|r| (r.joined, r.role.clone())));
@@ -86,7 +79,6 @@ fn tree(c: &Ctx, page: &mut Page, id: AgentId, depth: usize) {
     }
 }
 
-/// The CEO and everyone under it.
 pub fn page(c: &Ctx) -> Page {
     let mut page = Page::new();
     let Some(project) = c.p.project() else {
@@ -102,8 +94,6 @@ pub fn page(c: &Ctx) -> Page {
     page
 }
 
-/// Every change to the team, newest first, with the signals behind it and whether it can be
-/// reverted now.
 fn history(c: &Ctx, page: &mut Page) {
     page.blank().heading("History of the team");
     let lines = x100_client::history::lines(c.p);
@@ -135,7 +125,6 @@ fn history(c: &Ctx, page: &mut Page) {
     }
 }
 
-/// Every live and warm driver of the project.
 pub fn drivers(c: &Ctx) -> Page {
     let mut page = Page::new();
     page.styled(
@@ -179,7 +168,6 @@ pub fn drivers(c: &Ctx) -> Page {
     page
 }
 
-/// The agent's own page when it runs agents: the trail, and the agents under it.
 pub fn children(c: &Ctx, agent: AgentId, expanded: bool) -> Page {
     if c.p.project().is_some_and(|p| p.ceo == agent) {
         let mut page = Page::new();
@@ -212,7 +200,6 @@ pub fn children(c: &Ctx, agent: AgentId, expanded: bool) -> Page {
     page
 }
 
-/// The header of an agent's page: the trail back to the CEO, and the agent's line.
 pub fn header(c: &Ctx, agent: AgentId) -> Vec<Line<'static>> {
     let trail =
         c.p.trail(agent)
@@ -227,7 +214,6 @@ pub fn header(c: &Ctx, agent: AgentId) -> Vec<Line<'static>> {
     lines
 }
 
-/// Waits, inbox and jobs of one agent, from the state.
 pub fn waits(c: &Ctx, agent: AgentId) -> Page {
     let mut page = Page::new();
     let files = Default::default();

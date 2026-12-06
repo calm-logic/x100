@@ -1,5 +1,3 @@
-//! Keys. A tab's keys act on the line selected in its page.
-
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use x100_core::action::Decision;
 use x100_core::id::AgentId;
@@ -21,7 +19,6 @@ pub(crate) enum Typed {
 pub(crate) fn typing(prompt: &mut Prompt, key: KeyEvent) -> Typed {
     match key.code {
         KeyCode::Esc => Typed::Cancelled,
-        // Alt-Enter is a new line, as in the chat; a skill's text has several.
         KeyCode::Enter if !key.modifiers.contains(KeyModifiers::ALT) => {
             Typed::Done(prompt.input.take())
         }
@@ -61,8 +58,6 @@ impl App {
         if !typing && ctrl && key.code == KeyCode::Char('w') {
             return self.open_needs();
         }
-        // No box edits with Ctrl-G, so it opens the page even from the first message's box; only
-        // a question being answered keeps it.
         let asking = match &self.at {
             Where::New => false,
             _ => typing,
@@ -99,7 +94,6 @@ impl App {
         }
     }
 
-    /// The projects in the order they were made, as the list shows them.
     pub(crate) fn project_ids(&self) -> Vec<x100_core::id::ProjectId> {
         let mut ids: Vec<_> = self.client.with_state(|s| {
             s.projects
@@ -242,7 +236,6 @@ impl App {
         }
     }
 
-    /// A prompt that starts with `text` in it, to change rather than retype.
     pub fn ask_with(&mut self, title: &str, then: Then, text: &str) {
         if let Some(ui) = self.project_ui_mut() {
             let mut p = prompt(title, then);
@@ -259,7 +252,6 @@ impl App {
         }
     }
 
-    /// Moves the selection, or the view where a page has nothing to select.
     fn navigate(&mut self, key: KeyEvent) -> bool {
         let delta: isize = match key.code {
             KeyCode::Up => -1,
@@ -271,7 +263,6 @@ impl App {
         if delta < 0 {
             self.read_older_run();
         }
-        // End goes to the newest, which a run picked from a task was holding the thread off.
         if key.code == KeyCode::End
             && self.project_ui().is_some_and(|ui| {
                 ui.tab == Tab::Team
@@ -294,8 +285,6 @@ impl App {
         if count == 0 {
             self.scroll(delta);
         } else {
-            // A page that opens on its newest row keeps its selection past the end until the
-            // reader moves it.
             let at = ui.sel.entry(ui.tab).or_insert(0);
             *at = ((*at).min(count - 1) as isize + delta).clamp(0, count as isize - 1) as usize;
             ui.reveal = true;
@@ -325,7 +314,6 @@ impl App {
         }
     }
 
-    /// Scrolls the page: down is towards newer lines in a tab that follows its end.
     pub fn scroll(&mut self, delta: isize) {
         if delta < 0 {
             self.read_older_run();
@@ -338,7 +326,6 @@ impl App {
         let by = if end { -delta } else { delta };
         *off = (*off as isize + by).max(0) as usize;
         let (tab, id) = (ui.tab, ui.id);
-        // Reading past the last line of the Log asks for older events.
         if tab == Tab::Log {
             ui.wants_older = true;
             self.sync_log_for(id);
@@ -418,11 +405,6 @@ impl App {
         });
     }
 
-    /// Tab after an `@` word in the message box: completes the path as a shell does, and lists
-    /// what it could still be when that is more than one thing. Anywhere else Tab moves to the
-    /// next tab. A path a word cannot hold, such as one with a space, goes in quotes, which close
-    /// after the cursor so that Tab goes on into a folder, and the cursor passes once it is a
-    /// file: what is sent names the path chosen and no shorter one.
     fn complete_mention(&mut self) {
         let Some(typed) = self
             .project_ui()
@@ -529,7 +511,6 @@ impl App {
         ui.off.insert(Tab::Specs, 0);
     }
 
-    /// The roadmap's keys, a thread's once one is open, and a review's once one is open.
     fn key_tasks(&mut self, key: KeyEvent) {
         if self.project_ui().is_some_and(|u| u.review.is_some()) {
             self.key_review(key);
@@ -563,7 +544,6 @@ impl App {
         }
     }
 
-    /// Esc and `c` in an open thread. Whether the key was a thread's.
     fn key_thread(&mut self, key: KeyEvent) -> bool {
         let Some(on) = self.project_ui().and_then(|ui| ui.open_thread()) else {
             return false;
@@ -614,7 +594,6 @@ impl App {
         }
     }
 
-    /// Asks the daemon which runs acted for a task, for the links under its thread's title.
     pub fn list_task_runs(&mut self, task: x100_core::id::TaskId) {
         let Some(project) = self.project_ui().map(|ui| ui.id) else {
             return;
@@ -637,7 +616,6 @@ impl App {
         });
     }
 
-    /// Shows a run of an agent: the Team tab on that agent, on that run's thread.
     fn open_run(&mut self, key: x100_core::thread::ThreadKey) {
         self.set_tab(crate::app::Tab::Team);
         if let Some(ui) = self.project_ui_mut() {
@@ -713,7 +691,6 @@ impl App {
                     }
                 }
             }
-            // In a subagent's thread, Esc goes back to the thread that started it.
             (Some(a), KeyCode::Esc) if a.mode == AgentMode::Thread && !a.thread.path.is_empty() => {
                 self.thread_act(|t, p, d| {
                     t.back(p, d);
@@ -792,7 +769,6 @@ impl App {
         }
     }
 
-    /// Does something to the open agent's thread, with the state it reads.
     fn thread_act(
         &mut self,
         f: impl FnOnce(&mut ThreadUi, &x100_core::fold::ProjectState, &x100_core::fold::DaemonState),
@@ -823,7 +799,6 @@ impl App {
         });
     }
 
-    /// Opens an agent's page. Going deeper leaves the one opened before to come back to.
     pub fn open_agent(&mut self, id: AgentId) {
         let token = self.fresh_token();
         let (client, tx, handle) = (self.client.clone(), self.tx.clone(), self.handle.clone());
@@ -861,7 +836,6 @@ impl App {
         ui.agent = None;
         match ui.back.pop() {
             Some(prev) => {
-                // Opening it again pushes nothing: it was just closed.
                 self.open_agent(prev);
             }
             None => {

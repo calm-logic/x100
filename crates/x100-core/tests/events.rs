@@ -1,5 +1,3 @@
-//! Every event of both logs survives the trip to JSON and back.
-
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -254,7 +252,6 @@ fn project_events() -> Vec<ProjectEvent> {
             driver: DriverId::from_u128(3),
             event: DriverEvent::Retired(RetireReason::SandboxChanged),
         },
-        // A limit that named no reset, held for the account's backoff.
         P::Driver {
             driver: DriverId::from_u128(4),
             event: DriverEvent::Failed(Failure::Error {
@@ -1228,7 +1225,6 @@ fn daemon_events() -> Vec<DaemonEvent> {
             limit: Some("You've hit your 5-hour limit \u{b7} resets 11pm".into()),
             backoff: None,
         },
-        // A window that holds back only some of the account's models.
         D::UsageReported {
             account: Account::Login(Login("/home/b/.gemini/antigravity-cli".into())),
             windows: vec![UsageWindow {
@@ -1244,8 +1240,6 @@ fn daemon_events() -> Vec<DaemonEvent> {
             limit: Some("\u{26a0} Third-party quota reached. Resets in 126h29m45s.".into()),
             backoff: None,
         },
-        // A Gemini key's limit with no reset, held for its second backoff, and a turn that then
-        // completed on it.
         D::UsageReported {
             account: Account::Harness(HarnessId::from_u128(2)),
             windows: vec![UsageWindow {
@@ -1329,8 +1323,6 @@ fn daemon_events() -> Vec<DaemonEvent> {
     ]
 }
 
-/// Names each variant, exhaustively, so adding a variant without a sample above fails to compile
-/// here.
 fn project_variant(e: &ProjectEvent) -> &'static str {
     use ProjectEvent as P;
     match e {
@@ -1525,8 +1517,6 @@ fn every_daemon_event_round_trips() {
     round_trip(&daemon_events(), daemon_variant, 25);
 }
 
-/// A pick that does not fix subagents is written without the flag; a pick with no model fixes
-/// nothing.
 #[test]
 fn a_chat_pick_writes_the_flag_only_when_it_fixes_subagents() {
     use x100_core::message::ChatPick;

@@ -1,12 +1,3 @@
-//! The builder's MCP server: everything the builder does in the app or `x100`, as tools an outside
-//! agent calls, while the app watches the same project live. It is a client of the daemon like
-//! the other two, through `x100-client`, and holds nothing of its own: each reading tool words
-//! the state the client folds, and each acting tool is one of the daemon's methods.
-//!
-//! The daemon is reached on the first call, not at start, so the server answers its client at
-//! once however long the daemon takes to start; a call made while it cannot be reached says why,
-//! and the next call tries again.
-
 mod calls;
 mod confirm;
 pub mod tools;
@@ -34,7 +25,6 @@ const INSTRUCTIONS: &str = "x100 runs teams of coding agents as an organisation,
      act_ held action, cmt_ comment, sdc_ spec document, spc_ specification, fil_ file, evi_ \
      evidence. Credentials are never shown here.";
 
-/// The server, holding its connection to the daemon once one is made.
 #[derive(Clone)]
 pub struct Server {
     daemon: Arc<Daemon>,
@@ -57,7 +47,6 @@ impl Server {
         }
     }
 
-    /// The connection, made now if there is none. Calls made while it is being made wait for it.
     async fn client(&self) -> Result<Client, String> {
         let mut held = self.daemon.client.lock().await;
         if let Some(c) = held.as_ref() {
@@ -105,8 +94,6 @@ impl ServerHandler for Server {
         ))
     }
 
-    /// Every answer, a refusal included, is a tool result the model reads: a protocol error would
-    /// reach it as a bare failure, without the reason.
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
@@ -123,8 +110,6 @@ impl ServerHandler for Server {
             Ok(c) => c,
             Err(why) => return Ok(result(why, true)),
         };
-        // A client that lost the daemon still holds its last snapshot: nothing is answered from
-        // it, before the call or from one the connection went down under, such as a `wait`.
         let stale = || {
             client
                 .stale()
@@ -135,7 +120,6 @@ impl ServerHandler for Server {
         }
         let answer = calls::call(&client, &self.daemon.confirms, spec.tool, &args).await;
         if let Some(why) = stale() {
-            // What the call did before the connection went still happened, so it is said too.
             return Ok(result(
                 match answer {
                     Ok(text) => format!("{why}\nThe call had answered, before that: {text}"),

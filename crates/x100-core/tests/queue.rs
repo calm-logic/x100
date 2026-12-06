@@ -1,8 +1,3 @@
-//! A worker's room and its Pending work as the fold keeps them: which tasks take its one In
-//! progress and its three In review, which wait, the order x100 starts it on them, and when.
-//! Backend, a worker of Fernleaf's with one slot, has the API sent back to it when the scenario
-//! ends.
-
 use x100_core::capacity::Priority;
 use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
@@ -39,7 +34,6 @@ impl Log {
         self.push(by, ProjectEvent::Task { task, event });
     }
 
-    /// A task Tech gives Backend under the site, queued, at `priority`.
     fn queue(
         &mut self,
         id: u128,
@@ -105,8 +99,6 @@ fn the_scheduler_starts_pending_work_by_priority_then_age_within_one_in_progress
     };
     let mut log = Log { state, seq, at };
     let (tech, backend) = (f.tech, f.backend);
-    // Sent back, the API is In review with changes requested: Backend's turn, and one of its
-    // three In review, not its one In progress.
     let api = log.state.task(f.api).unwrap();
     assert_eq!(api.state.worked_by(), Some(backend));
     assert!(matches!(
@@ -134,10 +126,8 @@ fn the_scheduler_starts_pending_work_by_priority_then_age_within_one_in_progress
         "0 of 1 in progress, 1 of 3 in review, 4 pending"
     );
     assert!(log.state.holds_work(backend));
-    // Room for one: the urgent task, oldest within its priority.
     assert_eq!(log.state.promotions(), [(urgent, backend)]);
     log.task(Actor::Daemon, urgent, TaskEvent::Scheduled);
-    // Started on, still Pending until Backend starts it, it takes the room.
     assert!(log.state.promotions().is_empty());
     assert!(matches!(
         log.state.task(urgent).unwrap().state,
@@ -161,14 +151,11 @@ fn the_scheduler_starts_pending_work_by_priority_then_age_within_one_in_progress
     ));
     assert!(log.state.promotions().is_empty(), "its one In progress");
 
-    // Its report is In review, two of three: there is room for the next.
     log.task(Actor::Agent(backend), urgent, TaskEvent::Reported(report()));
     assert_eq!(log.state.promotions(), [(first, backend)]);
     log.task(Actor::Daemon, first, TaskEvent::Scheduled);
     log.task(Actor::Agent(backend), first, TaskEvent::Started);
     log.task(Actor::Agent(backend), first, TaskEvent::Reported(report()));
-    // Three In review: nothing new starts, though nothing is In progress. Asking for review is
-    // never held back.
     assert_eq!(
         log.state.slots(backend).unwrap().words(),
         "0 of 1 in progress, 3 of 3 in review, 2 pending"
@@ -177,7 +164,6 @@ fn the_scheduler_starts_pending_work_by_priority_then_age_within_one_in_progress
     log.task(Actor::Agent(backend), f.api, TaskEvent::Reported(report()));
     assert!(log.state.promotions().is_empty(), "still three In review");
 
-    // Tech approves the urgent one and it lands: two In review, and the next starts.
     log.task(
         Actor::Agent(tech),
         urgent,
@@ -196,7 +182,6 @@ fn the_scheduler_starts_pending_work_by_priority_then_age_within_one_in_progress
     );
     assert_eq!(log.state.promotions(), [(second, backend)]);
 
-    // A Pending task cancelled leaves the queue and is not started.
     log.task(
         Actor::Agent(tech),
         second,

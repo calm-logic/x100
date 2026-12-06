@@ -1,5 +1,3 @@
-//! Frames to a looping GIF. A frame the same as the one before only lengthens it.
-
 use crate::Recording;
 use crate::play::Frame;
 
@@ -35,7 +33,6 @@ pub(crate) fn gif(frames: Vec<Frame>) -> Result<Recording, String> {
                 return Err("the page changed size during the recording".into());
             }
             let mut pixels = rgba.as_raw().clone();
-            // Speed 10 is the quantizer's middle: a few tens of milliseconds a frame at this size.
             let mut frame = gif::Frame::from_rgba_speed(w, h, &mut pixels, 10);
             frame.delay = u16::try_from(hold / 10).unwrap_or(u16::MAX);
             encoder

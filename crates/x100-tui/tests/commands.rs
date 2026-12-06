@@ -1,7 +1,3 @@
-//! The single commands, run as the real binary against a real daemon on the fake clock, alone and
-//! in shell pipelines: what they print is what the daemon holds, and their exit codes say how they
-//! ended.
-
 mod common;
 
 use std::process::{Command, Output, Stdio};
@@ -24,7 +20,6 @@ fn x100(run: &Run, args: &[&str]) -> Output {
         .expect("x100 runs")
 }
 
-/// A shell pipeline with `x100` standing for the binary on this run's daemon.
 fn pipeline(run: &Run, script: &str) -> Output {
     Command::new("bash")
         .arg("-c")
@@ -56,12 +51,10 @@ fn code(o: &Output) -> i32 {
 fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
     let run = Run::start();
     run.long_waits();
-    // The project is made by a command.
     let made = x100(&run, &["new", "--name", "Fernleaf"]);
     assert_eq!(code(&made), 0, "{}", err(&made));
     let id = out(&made).trim().to_owned();
     let project: x100_core::id::ProjectId = id.parse().expect("a project id on stdout");
-    // The brief comes from stdin, and the chat is followed until the CEO asks its question.
     let o = pipeline(
         &run,
         &format!(
@@ -84,12 +77,10 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
         ("lead", "Forest greens or ocean blues?")
     );
 
-    // The daemon holds what the commands said.
     run.settle(project);
     let p = run.client.project(project).expect("the project");
     assert_eq!(p.project().unwrap().name(), "Fernleaf");
 
-    // The audit log: every event once, oldest first, four fields, the last event last.
     let all = x100(&run, &["log", "--project", &id, "--all", "--raw"]);
     assert_eq!(code(&all), 0, "{}", err(&all));
     let log = out(&all);
@@ -105,8 +96,6 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
     let want = *seqs.last().unwrap();
     assert!(want >= settled, "{want} < {settled}");
     assert_eq!(seqs, (1..=want).collect::<Vec<_>>());
-    // Product's tool call posted this comment. The actual comment is the only visible outcome,
-    // with its task reference and gate rule. The raw command still shows the action lifecycle.
     let compact = out(&x100(&run, &["log", "--project", &id, "--all"]));
     let comment = compact
         .lines()
@@ -121,7 +110,6 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
     assert!(log.contains("Product wants to comment on") && log.contains("Carried out: comment on"));
     assert!(log.contains("Which framework is the site on?"));
 
-    // `-n` takes the newest few of the audit log, still oldest first.
     let few = out(&x100(&run, &["log", "--project", &id, "-n", "3", "--raw"]));
     let few: Vec<u64> = few
         .lines()
@@ -133,11 +121,9 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
         "{few:?}"
     );
 
-    // A reader that quits early is not an error: `head` closes the pipe.
     let early = pipeline(&run, &format!("x100 log --project {id} --all | head -2"));
     assert_eq!(code(&early), 0, "{}", err(&early));
     assert_eq!(out(&early).lines().count(), 2);
-    // Following ends when the text is seen, and times out with its own code when it is not.
     let seen = x100(
         &run,
         &[
@@ -168,14 +154,12 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
     );
     assert_eq!(code(&never), 4);
 
-    // The project list.
     let list = out(&x100(&run, &["projects"]));
     let f: Vec<&str> = list.trim_end().split('\t').collect();
     assert_eq!(f[0], id);
     assert_eq!(f[1], "Fernleaf");
     assert_eq!(f[2], p.agent_count().to_string());
     assert!(f[3] == "live" || f[3] == "idle");
-    // With one project, none needs naming.
     let chat_again = x100(&run, &["chat"]);
     assert_eq!(code(&chat_again), 0);
     assert_eq!(
@@ -183,7 +167,6 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
         run.client.project(project).unwrap().chat().len()
     );
 
-    // Sending answers the CEO's question, the message id is printed, and the daemon holds it.
     let sent = pipeline(
         &run,
         &format!("printf 'Forest greens' | x100 send --project {id} -"),
@@ -203,7 +186,6 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
     assert_eq!(m.message.body, "Forest greens");
     assert!(m.message.in_reply_to.is_some(), "it answered the question");
 
-    // Following prints what happens after it started: comments posted while it runs are its lines.
     let mut follower = Command::new(X100)
         .arg("--socket")
         .arg(run.daemon.socket())
@@ -261,11 +243,9 @@ fn exit_codes_say_how_a_command_ended() {
     assert_eq!(code(&usage), 2);
     assert!(err(&usage).contains("no command frobnicate"));
     assert_eq!(code(&x100(&run, &["send"])), 2);
-    // No project yet: a refusal, not a usage error.
     let none = x100(&run, &["send", "hello"]);
     assert_eq!(code(&none), 1);
     assert!(err(&none).contains("no project"), "{}", err(&none));
-    // Nothing answers on a socket nobody listens on.
     let gone = Command::new(X100)
         .args([
             "--socket",
@@ -277,14 +257,12 @@ fn exit_codes_say_how_a_command_ended() {
         .output()
         .unwrap();
     assert_eq!(code(&gone), 3, "{}", err(&gone));
-    // Two projects: the command must be told which.
     let a = out(&x100(&run, &["new", "--name", "Fernleaf"]));
     let b = out(&x100(&run, &["new", "--name", "Fernleaf"]));
     assert_ne!(a, b);
     let which = x100(&run, &["chat"]);
     assert_eq!(code(&which), 2);
     assert!(err(&which).contains("--project"));
-    // An id for something that is not there.
     let missing = x100(
         &run,
         &[
@@ -348,7 +326,6 @@ fn held_actions_are_listed_and_decided_from_the_command_line() {
         state(rows[0][0]),
         ActionState::Approved | ActionState::CarriedOut
     ));
-    // Deciding twice is a refusal.
     assert_eq!(
         code(&x100(&run, &["deny", rows[1][0], "--project", &id])),
         1
@@ -375,7 +352,6 @@ fn new_takes_its_first_message_from_a_pipe_and_prints_the_project_id() {
     assert_eq!(listed.len(), 1);
     let p = run.caught_up(listed[0].project);
     assert!(p.messages().any(|m| m.message.body == "Hello there"));
-    // `projects` prints the same project: id, name, agents, live or idle.
     let list = out(&x100(&run, &["projects"]));
     assert_eq!(list.lines().count(), 1);
     let fields: Vec<&str> = list.trim_end().split('\t').collect();

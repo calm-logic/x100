@@ -1,6 +1,3 @@
-//! The choice as a table: ranges, allow-lists, cool-offs, full machines and logins, budgets, the
-//! warm driver, and nothing compatible with every reason why.
-
 mod common;
 
 use common::*;
@@ -21,7 +18,6 @@ use Effort::*;
 
 #[derive(Clone)]
 struct Setup {
-    /// The harnesses the builder allows.
     allowed: Vec<HarnessId>,
     range: (Effort, Effort),
     needs: Effort,
@@ -30,35 +26,21 @@ struct Setup {
     lead_spent: u64,
     project_spent: u64,
     cooling: Vec<HarnessModel>,
-    /// Models whose drivers already failed on the task.
     avoid: Vec<HarnessModel>,
     cap: u32,
     occupied: u32,
-    /// The cheap harness runs in a terminal on a login with this many drivers live.
-    /// The cheap harness on a login: its cap per login, and how many drivers it has live.
     cheap_login: Option<(u32, u32)>,
-    /// The lead's warm driver: its model, effort and context used.
     warm: Option<(HarnessModel, Effort, u64)>,
-    /// The builder narrows the range after the warm driver started.
     narrow_to: Option<(Effort, Effort)>,
-    /// A task the warm driver carried was accepted since it last compacted.
     accepted: bool,
-    /// The warm driver compacted since its last turn.
     compacted: bool,
     compaction: bool,
-    /// Override `compact_at_context` percent when `Some`.
     compact_at: Option<u8>,
-    /// Explicit model override for this turn (`None` = Auto).
     model: Option<x100_core::harness::ModelName>,
-    /// Explicit effort override for this turn (`None` = Auto).
     effort: Option<Effort>,
-    /// `model` is the chat pick's, to which subagents are fixed.
     fixed: bool,
-    /// The models and efforts the lead's task is to run on, in order.
     list: Vec<x100_core::harness::ModelChoice>,
-    /// The dear harness's model has this context window instead of the common one.
     dear_window: Option<u64>,
-    /// A model with this window refused the task's prompt as too long.
     wider_than: Option<u64>,
 }
 
@@ -97,9 +79,7 @@ enum Expect {
     Replace(HarnessModel, Effort, RetireReason),
     Reuse,
     CompactThenReuse,
-    /// Compacts first, its context being past `retire_at_context`.
     CompactOverShare,
-    /// Retired for a new driver, its context being past `retire_at_context`.
     ReplaceOverShare(HarnessModel, Effort, BringUnder),
     Waits(Vec<Incompatible>),
 }
@@ -117,7 +97,6 @@ fn run(s: &Setup) -> Expect {
         Money::from_dollars(s.total),
     );
     let warm = s.warm.clone().map(|(of, effort, used)| {
-        // The warm driver carried an earlier task; the one deciding now is new.
         p.task(Low);
         let mut warm = p.warm(of, effort, used);
         warm.accepted = s.accepted;
@@ -623,21 +602,16 @@ fn after_a_prompt_too_long_a_model_with_a_larger_window_comes_first() {
         harness: DEAR,
         model: ModelName("large".into()),
     };
-    // With no refusal the lead's task runs on its tier's cheapest, whatever the windows.
     let wide = Setup {
         dear_window: Some(1_000_000),
         ..base()
     };
     assert_eq!(run(&wide), Expect::Start(mid(), Medium));
-    // A model with a 200,000-token window refused the prompt: the one with a larger window comes
-    // before the tier and the price.
     let refused = Setup {
         wider_than: Some(200_000),
         ..wide
     };
     assert_eq!(run(&refused), Expect::Start(large(), Low));
-    // It is a preference, not a rule: with no larger window, price decides as before, and a
-    // larger one that is cooling off is passed over.
     assert_eq!(
         run(&Setup {
             wider_than: Some(200_000),
@@ -656,9 +630,7 @@ fn after_a_prompt_too_long_a_model_with_a_larger_window_comes_first() {
 
 #[test]
 fn ties_go_to_the_lower_effort_then_the_harness_then_the_model() {
-    // `mid` at Medium and High cost the same: Medium wins.
     assert_eq!(run(&base()), Expect::Start(mid(), Medium));
-    // Two harnesses with the same price at the same effort: the lower harness id wins, every time.
     let first = run(&Setup {
         cooling: vec![small()],
         needs: Medium,
@@ -696,11 +668,8 @@ fn changing_a_range_or_a_budget_changes_the_next_decision() {
 
 #[test]
 fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
-    // An assignment with no recorded parent tier targets Mid in Auto.
     assert_eq!(run(&base()), Expect::Start(mid(), Medium));
 
-    // Picking `large` explicitly starts it, using its lowest
-    // effort that meets the turn's need (`Low`).
     assert_eq!(
         run(&Setup {
             model: Some(large().model),
@@ -709,7 +678,6 @@ fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
         Expect::Start(large(), Low)
     );
 
-    // Picking `large` at `Max` effort starts `large` at `Max` directly.
     assert_eq!(
         run(&Setup {
             model: Some(large().model),
@@ -719,7 +687,6 @@ fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
         Expect::Start(large(), Max)
     );
 
-    // A warm `small` driver is retired when the builder selects `large` for the next turn.
     assert_eq!(
         run(&Setup {
             warm: Some((small(), Low, 10_000)),
@@ -730,7 +697,6 @@ fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
         Expect::Replace(large(), High, RetireReason::Unfit(Unfit::NotPicked))
     );
 
-    // A warm `large` driver at `Medium` is retired when the builder raises effort to `Max`.
     assert_eq!(
         run(&Setup {
             warm: Some((large(), Medium, 10_000)),
@@ -741,7 +707,6 @@ fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
         Expect::Replace(large(), Max, RetireReason::Unfit(Unfit::EffortChanged))
     );
 
-    // A warm `large` driver already matching the chosen model and effort is reused.
     assert_eq!(
         run(&Setup {
             warm: Some((large(), High, 10_000)),
@@ -752,7 +717,6 @@ fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
         Expect::Reuse
     );
 
-    // Picking a model on a disallowed harness does not silently fall back to another model.
     assert_eq!(
         run(&Setup {
             allowed: vec![CHEAP],
@@ -770,10 +734,7 @@ fn a_lead_fixed_to_the_chat_picks_model_runs_on_it_at_its_own_effort() {
         fixed: true,
         ..base()
     };
-    // Its tier would choose `mid`; fixed to `small`, it runs on `small` at the least effort its
-    // task needs.
     assert_eq!(run(&fixed(small())), Expect::Start(small(), Low));
-    // Its task's list names `mid`, which the fixed model overrides.
     assert_eq!(
         run(&Setup {
             list: vec![entry(mid(), High)],
@@ -781,8 +742,6 @@ fn a_lead_fixed_to_the_chat_picks_model_runs_on_it_at_its_own_effort() {
         }),
         Expect::Start(large(), Low)
     );
-    // Its range is High to Max, which `small` offers nothing in: it runs at `small`'s highest
-    // level rather than wait.
     assert_eq!(
         run(&Setup {
             range: (High, Max),
@@ -790,7 +749,6 @@ fn a_lead_fixed_to_the_chat_picks_model_runs_on_it_at_its_own_effort() {
         }),
         Expect::Start(small(), Medium)
     );
-    // Fixed to a model the project allows no harness of, it waits, naming the model.
     assert_eq!(
         run(&Setup {
             allowed: vec![CHEAP],
@@ -798,7 +756,6 @@ fn a_lead_fixed_to_the_chat_picks_model_runs_on_it_at_its_own_effort() {
         }),
         Expect::Waits(vec![Incompatible::PickNotOffered(large().model)])
     );
-    // A warm driver on another model is retired for the fixed one.
     assert_eq!(
         run(&Setup {
             warm: Some((mid(), Medium, 10_000)),
@@ -816,11 +773,8 @@ fn entry(of: HarnessModel, effort: Effort) -> x100_core::harness::ModelChoice {
     }
 }
 
-/// PRD-83: a task's list of models is followed in its order, over the cheapest, and fails over
-/// down the list when an entry cannot run it.
 #[test]
 fn a_tasks_list_is_followed_in_order_and_fails_over_down_it() {
-    // The first entry is taken over the cheaper `small`, at the entry's effort.
     assert_eq!(
         run(&Setup {
             list: vec![entry(large(), High), entry(mid(), Medium)],
@@ -828,7 +782,6 @@ fn a_tasks_list_is_followed_in_order_and_fails_over_down_it() {
         }),
         Expect::Start(large(), High)
     );
-    // Its first entry cooling off, the second runs it.
     assert_eq!(
         run(&Setup {
             list: vec![entry(large(), High), entry(mid(), Medium)],
@@ -837,7 +790,6 @@ fn a_tasks_list_is_followed_in_order_and_fails_over_down_it() {
         }),
         Expect::Start(mid(), Medium)
     );
-    // Its first entry failed on the task: the next is tried first.
     assert_eq!(
         run(&Setup {
             list: vec![entry(large(), High), entry(mid(), Medium)],
@@ -846,7 +798,6 @@ fn a_tasks_list_is_followed_in_order_and_fails_over_down_it() {
         }),
         Expect::Start(mid(), Medium)
     );
-    // Its first entry's harness disallowed, the second runs it.
     assert_eq!(
         run(&Setup {
             allowed: vec![CHEAP],
@@ -855,7 +806,6 @@ fn a_tasks_list_is_followed_in_order_and_fails_over_down_it() {
         }),
         Expect::Start(mid(), Medium)
     );
-    // No entry can run it: automatic routing targets Mid.
     assert_eq!(
         run(&Setup {
             allowed: vec![CHEAP],
@@ -864,7 +814,6 @@ fn a_tasks_list_is_followed_in_order_and_fails_over_down_it() {
         }),
         Expect::Start(mid(), Medium)
     );
-    // A warm driver yields to an earlier eligible entry.
     assert_eq!(
         run(&Setup {
             warm: Some((mid(), Medium, 10_000)),
@@ -891,11 +840,6 @@ fn a_tasks_list_is_followed_in_order_and_fails_over_down_it() {
     );
 }
 
-/// tsk_01M8J21K21AWCJDCW1KP2QWSP6: the loop keeps a warm driver in its list until it hears the
-/// driver's task end, but the driver records its end and gives its room back before that. A turn
-/// decided in between was handed that driver as warm. The router freed its room again for the
-/// driver that replaced it, so the machine ran one over its cap, or reused a driver that was gone.
-/// A warm driver whose end is in the log is no warm driver: nothing is reused or freed for it.
 #[test]
 fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
     use x100_core::driver::{DriverEvent, StopReason};
@@ -921,7 +865,6 @@ fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
         advisory_effort: None,
         wider_than: None,
     };
-    // While it is live it holds its room, one of the cap's two, and takes the next turn.
     let installed = installed();
     let task = p.state().current_task(p.lead).unwrap().task.id;
     p.deliver(p.lead, InboxItem::Nudge { task, turns: 1 });
@@ -930,8 +873,6 @@ fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
         choose(&world(&d, p.state(), &installed, &with_it, START), &need),
         Ok(Decision::Reuse { .. })
     ));
-    // The builder stopped it, which is in the log, and its room went back, which another
-    // agent's driver took: the machine is full without it.
     p.b.push(
         x100_core::party::Actor::Daemon,
         x100_core::event::ProjectEvent::Driver {
@@ -945,8 +886,6 @@ fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
         matches!(&decided, Err(why) if why.iter().any(|w| matches!(w, Incompatible::MachineFull { .. }))),
         "no room is freed for a driver that has gone: {decided:?}"
     );
-    // Nor when the turn wants it replaced, which freed its room for the replacement and ran the
-    // machine over its cap.
     let replace = Need {
         pick: x100_router::Pick {
             effort: Some(High),
@@ -964,8 +903,6 @@ fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
     );
 }
 
-/// A project that may run on the cheap harness alone, on a login capped at `cap` terminal
-/// drivers: the chief, the lead with a task, and workers under the lead, each with a task.
 struct OneLogin {
     p: Project,
     daemon: x100_core::fold::DaemonState,
@@ -981,8 +918,6 @@ impl OneLogin {
             Money::from_dollars(10),
             Money::from_dollars(50),
         );
-        // The builder's message waits for the chief and the lead's task for the lead: both have
-        // work in reach, so both keep a slot until they hold a driver.
         p.b.builder_says("Go on.", None);
         let mut tasks = std::collections::BTreeMap::new();
         tasks.insert(p.lead, p.task(Low));
@@ -1018,7 +953,6 @@ impl OneLogin {
         }
     }
 
-    /// `agent`'s next turn, counting the live drivers and managers of every project in `all`.
     fn ask(
         &self,
         agent: x100_core::id::AgentId,
@@ -1042,7 +976,6 @@ impl OneLogin {
         )
     }
 
-    /// Asks for `agent` within its own project alone, and starts what is chosen.
     fn start(&mut self, agent: x100_core::id::AgentId) -> Result<(), Vec<Incompatible>> {
         let decision = self.ask(agent, &[self.p.state()])?;
         self.started(agent, decision);
@@ -1063,8 +996,6 @@ impl OneLogin {
             .start_driver(agent, on, choice.effort, StartReason::Wake);
     }
 
-    /// Why a driver is refused: the dear harness is not allowed, and the cheap one's login
-    /// keeps its slots for managers.
     fn kept() -> Vec<Incompatible> {
         vec![
             Incompatible::NothingAllowed,
@@ -1074,7 +1005,6 @@ impl OneLogin {
         ]
     }
 
-    /// The same, with the login at its cap.
     fn full() -> Vec<Incompatible> {
         vec![
             Incompatible::NothingAllowed,
@@ -1085,9 +1015,6 @@ impl OneLogin {
     }
 }
 
-/// Workers that start first stop where only a slot for each chief and lead without a driver is
-/// left, so the lead still gets a driver to review and merge with, and so does the chief.
-/// Without the slots, the workers took every slot and the lead waited with the login full.
 #[test]
 fn workers_leave_a_slot_on_the_login_for_each_chief_and_lead_without_a_driver() {
     let mut t = OneLogin::new(4, 4, 10);
@@ -1100,22 +1027,16 @@ fn workers_leave_a_slot_on_the_login_for_each_chief_and_lead_without_a_driver() 
     assert_eq!(refused, vec![OneLogin::kept(), OneLogin::kept()]);
     t.start(t.p.lead)
         .expect("the lead gets one of the kept slots");
-    // The lead has its driver now: the last slot is the chief's, still kept from the workers.
     assert_eq!(t.start(t.workers[2]), Err(OneLogin::kept()));
     t.start(t.p.ceo).expect("the chief gets the last slot");
     assert_eq!(t.start(t.workers[2]), Err(OneLogin::full()));
 }
 
-/// The slots kept are only a worker's limit. Whatever the cap and however many workers are
-/// live under it, the chief and the lead start a driver while the login has any slot free, and
-/// a worker is refused for the kept slots exactly when the rest are taken. At most all but one
-/// slot is kept, so worker work goes on even where the managers are as many as the cap.
 #[test]
 fn a_chief_or_lead_is_never_refused_for_the_slots_kept_for_managers() {
     for cap in 1..=5u32 {
         for live in 0..=cap {
             let mut t = OneLogin::new(cap, u128::from(live) + 1, 10);
-            // The live workers started before the slots were kept, or under a higher cap.
             for &w in &t.workers.clone()[..live as usize] {
                 let on = small();
                 t.p.b.start_driver(w, on, Low, StartReason::Wake);
@@ -1150,9 +1071,6 @@ fn a_chief_or_lead_is_never_refused_for_the_slots_kept_for_managers() {
     }
 }
 
-/// A chief or lead with nothing in reach keeps no slot: an idle project on a shared login would
-/// otherwise hold back every other project's workers. Here theirs is idle, with its chief and lead
-/// given nothing, so our workers leave room for our own chief and lead alone.
 #[test]
 fn an_idle_projects_chief_and_lead_keep_no_slots() {
     let idle = Project::new(
@@ -1181,13 +1099,10 @@ fn an_idle_projects_chief_and_lead_keep_no_slots() {
     );
 }
 
-/// A login's cap counts every project's drivers, so the slots it keeps are for the managers of
-/// every project that may run on it: another project's workers leave them too.
 #[test]
 fn another_projects_workers_leave_the_slots_kept_for_managers() {
     let ours = OneLogin::new(6, 0, 10);
     let mut theirs = OneLogin::new(6, 3, 20);
-    // Their chief and lead hold drivers; ours have none, and keep two slots.
     theirs.start(theirs.p.ceo).unwrap();
     theirs.start(theirs.p.lead).unwrap();
     for w in theirs.workers.clone() {

@@ -1,9 +1,3 @@
-//! A daemon as a child process on the fake clock, with a seed, and the fake harness posing as two
-//! providers: `fake-anthropic`, the cheaper, which every first driver runs on, and `fake-openai`.
-//! Both play the same turns, so a driver that takes over finds its turn whichever it is.
-//!
-//! The chief opens the scenario task and asks when to begin. The builder's answer identifies
-//! the task. A driver taking over can replay that input and read the last driver's progress.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
@@ -23,10 +17,8 @@ use x100_proto::{
     SetDaemonSetting,
 };
 
-/// Where the fake clock starts.
 pub const START: Timestamp = Timestamp::from_millis(1_794_000_000_000);
 
-/// The cheaper provider, whose drivers start first, and the dearer one.
 pub const CHEAP: &str = "fake-anthropic";
 pub const DEAR: &str = "fake-openai";
 
@@ -52,7 +44,6 @@ steps = [{{ text = "noted" }}]
     )
 }
 
-/// Opens the task before the test asks the chief to begin work.
 pub fn set_up(word: &str) -> String {
     format!(
         r#"
@@ -86,8 +77,6 @@ pub fn args(env: &Env) -> Vec<std::ffi::OsString> {
     args
 }
 
-/// Writes what `provider`'s drivers play from their next start on: a driver reads its script
-/// when it starts.
 pub fn write_turns(env: &Env, provider: &str, turns: &str) {
     let (file, model, input, output) = match provider {
         CHEAP => ("anthropic.toml", "fake-a", 1.0, 5.0),
@@ -102,13 +91,10 @@ pub fn write_turns(env: &Env, provider: &str, turns: &str) {
 }
 
 impl Rig {
-    /// A project on a folder of its own, whose drivers play `turns` on either provider.
     pub async fn start(name: &str, turns: &str) -> Rig {
         Rig::start_on(name, turns, turns, args).await
     }
 
-    /// A project whose drivers play `cheap` on the cheaper provider and `dear` on the other, with
-    /// the daemon started with the arguments `args` gives.
     pub async fn start_on(
         name: &str,
         cheap: &str,
@@ -121,7 +107,6 @@ impl Rig {
         write_turns(&env, DEAR, dear);
         let daemon = DaemonProc::spawn(args(&env));
         let client = env.client().await;
-        // Room for turns that end mid-task, which a planned handoff follows.
         client
             .request(SetDaemonSetting {
                 setting: DaemonSetting::TurnsWithoutProgress(5),
@@ -154,7 +139,6 @@ impl Rig {
         }
     }
 
-    /// The builder's message that starts `word`, and the CEO's task it opens.
     pub async fn brief(&self, word: &str) -> TaskId {
         self.client
             .send_chat(self.project, &format!("SCENARIO {word}"), vec![], None)
@@ -207,7 +191,6 @@ impl Rig {
         }
     }
 
-    /// The agent's drivers, oldest first.
     pub fn drivers_of(&self, agent: AgentId) -> Vec<DriverRecord> {
         let s = self.state();
         s.agent(agent)
@@ -220,7 +203,6 @@ impl Rig {
             .unwrap_or_default()
     }
 
-    /// The name of the provider a driver runs on.
     pub fn provider(&self, driver: DriverId) -> String {
         let harness = self.state().driver(driver).unwrap().driver.harness;
         self.client
@@ -232,7 +214,6 @@ impl Rig {
             .expect("the harness is registered")
     }
 
-    /// Waits until the agent's `n`th driver (from 1) is in a state `f` accepts.
     pub async fn nth_driver(
         &self,
         agent: AgentId,
@@ -246,7 +227,6 @@ impl Rig {
         .await
     }
 
-    /// Waits until a driver of `agent` begins a tool call named `name`, and returns that driver.
     pub async fn begins(&self, agent: AgentId, name: &str) -> DriverId {
         self.recorded(
             agent,
@@ -256,7 +236,6 @@ impl Rig {
         .await
     }
 
-    /// Waits until a driver of `agent` writes `item` in its transcript, and returns that driver.
     pub async fn wrote(&self, agent: AgentId, item: &Item) -> DriverId {
         self.recorded(agent, &format!("{agent} writes {item:?}"), |e| {
             e.item == *item
@@ -275,8 +254,6 @@ impl Rig {
         }
     }
 
-    /// The agent's drivers from `first` on, oldest first: those its task had, after the driver
-    /// that set the project up.
     pub fn drivers_since(&self, agent: AgentId, first: DriverId) -> Vec<DriverRecord> {
         let all = self.drivers_of(agent);
         let at = all
@@ -286,7 +263,6 @@ impl Rig {
         all[at..].to_vec()
     }
 
-    /// SIGKILL to every process of the driver's, as an outside cause would kill it.
     pub fn kill(&self, driver: DriverId) {
         let pids: Vec<u32> = self
             .env
@@ -362,8 +338,6 @@ impl Rig {
         self.client.request(SetClock { at }).await.unwrap();
     }
 
-    /// Where the agent's last driver worked: its worktree for the task the driver was started
-    /// for, or its own worktree.
     pub fn worktree(&self, agent: AgentId) -> PathBuf {
         let git = x100_store::Git::new(&self.dir);
         match self.drivers_of(agent).last().and_then(|d| d.driver.task) {
@@ -372,7 +346,6 @@ impl Rig {
         }
     }
 
-    /// SIGKILL to the daemon, then the daemon again on the same data directory.
     pub async fn kill_and_restart_daemon(&mut self) {
         self.daemon.kill9();
         self.daemon = DaemonProc::spawn(args(&self.env));
@@ -384,7 +357,6 @@ impl Rig {
             .expect("the project is back");
     }
 
-    /// Stops the daemon, and checks no driver's process outlived it.
     pub async fn finish(mut self) {
         let pids: Vec<u32> = self
             .env

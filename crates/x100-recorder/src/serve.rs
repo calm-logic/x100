@@ -1,7 +1,3 @@
-//! The two servers a recording runs beside the browser: one that serves an agent's page from its
-//! working directory, read-only and only from inside it, and the proxy that refuses everything
-//! else the page asks for.
-
 use std::convert::Infallible;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -16,9 +12,7 @@ use hyper_util::rt::TokioIo;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
-/// Where the page comes from. A server of the recorder's own stops when this is dropped.
 pub(crate) enum Served {
-    /// An address something else serves.
     External(String),
     Dir {
         origin: String,
@@ -27,7 +21,6 @@ pub(crate) enum Served {
 }
 
 impl Served {
-    /// Serves the files under `root`, once `page` is found to be one of them.
     pub async fn dir(root: &Path, page: &str) -> Result<Served, String> {
         let root = root
             .canonicalize()
@@ -104,8 +97,6 @@ fn status(code: StatusCode) -> http::Result<Response<Full<Bytes>>> {
         .body(Full::new(Bytes::new()))
 }
 
-/// The file a request path names under `root`: a directory's `index.html`, and nothing a `..` or
-/// a link leads outside `root` to.
 fn resolve(root: &Path, path: &str) -> Option<PathBuf> {
     let rel = Path::new(path.trim_start_matches('/'));
     if rel
@@ -145,8 +136,6 @@ fn media_type(path: &Path) -> &'static str {
     }
 }
 
-/// A proxy that takes each connection and closes it, so whatever the browser sends through it
-/// fails at once instead of waiting out a timeout.
 pub(crate) struct Refusing {
     address: String,
     task: JoinHandle<()>,

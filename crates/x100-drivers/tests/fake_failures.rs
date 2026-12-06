@@ -1,6 +1,3 @@
-//! The scripted fake harness failing on cue: crashing, stalling on the fake clock, provider
-//! errors, and being stopped.
-
 mod common;
 
 use std::time::Duration;
@@ -80,7 +77,6 @@ steps = [{ run = "sleep 600" }]"#,
     let control = handle.control();
     handle.turn("one").await.unwrap();
     until_end(&mut handle).await;
-    // A warm driver owes nothing, however long it waits.
     s.clock.advance(Duration::from_secs(24 * 3600));
     assert!(!control.check_stall().await);
 
@@ -213,7 +209,6 @@ async fn a_program_gone_from_where_it_was_found_is_told_apart_though_the_line_is
     )
     .unwrap();
     std::fs::remove_file(&gone).unwrap();
-    // As a sandbox does: the program runs inside another, which would start and fail by itself.
     let mut spec = spec_in(&s.work);
     spec.wrap = x100_drivers::CommandWrapper::new(|line| x100_drivers::CommandLine {
         program: "/bin/sh".into(),

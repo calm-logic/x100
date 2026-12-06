@@ -1,9 +1,3 @@
-//! The Budget tab: spend against the project's budget, the objective's rounds where the project has
-//! one, then capacity, then each lead's spend against its own, spend per agent, tokens used, and which lines are stopped at their budget. Capacity is each login's usage
-//! windows, the work queued for capacity with why and when it is expected to start, and the
-//! machine's free memory and disk against the daemon's floors, which the tab asks the daemon for
-//! every few seconds while it is open.
-
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -30,15 +24,12 @@ use x100_core::appearance::Appearance;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BudgetModel {
     pub view: BudgetView,
-    /// Every agent by name and look, the CEO first and then in the order they joined.
     pub agents: Vec<(AgentId, String, Appearance)>,
     pub ceo: AgentId,
     pub capacity: CapacityView,
-    /// The objective's rounds, if the project has an objective.
     pub rounds: Option<Rounds>,
 }
 
-/// How often the open tab asks for the machine's room.
 const ROOM_EVERY: Duration = Duration::from_secs(5);
 
 impl BudgetModel {
@@ -69,7 +60,6 @@ pub struct BudgetTab {
     project: ProjectId,
     model: Option<BudgetModel>,
     room: Option<MachineRoom>,
-    /// The rows opened for their details, by key.
     open: BTreeSet<String>,
     _subscription: Subscription,
     _poll: Task<()>,
@@ -163,8 +153,6 @@ fn section(title: &'static str) -> impl IntoElement {
         .child(select::text(title.to_uppercase()))
 }
 
-/// A name, a meter, and what the line has spent, with a note when it is stopped.
-/// A line's face is its agent's, and a round, which is no agent, has none.
 fn line(
     name: String,
     look: Option<Appearance>,
@@ -210,16 +198,12 @@ const CLOCK: &str = r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"
 const OPEN: &str = r#"<path d="M6 9l6 6 6-6"/>"#;
 const SHUT: &str = r#"<path d="M9 6l6 6-6 6"/>"#;
 
-/// A row of the tab: a name, a meter, a short value on the right, and details shown under it
-/// once the row is clicked open, so the long words never crowd the meter.
 struct Row {
     key: String,
     name: String,
     meter: u8,
     value: String,
-    /// When it clears, beside a clock: shown on the row only when it holds work back.
     when: Option<String>,
-    /// In the error colour: it holds work back.
     warn: bool,
     details: Vec<String>,
 }
@@ -325,14 +309,12 @@ impl Row {
     }
 }
 
-/// A moment without its seconds: "2 Dec 19:05".
 fn short_moment(at: x100_core::time::Timestamp) -> String {
     let full = words::moment(at);
     full.rsplit_once(':')
         .map_or(full.clone(), |(rest, _)| rest.to_owned())
 }
 
-/// A login's name without how it signs in or where: "Claude Code".
 fn short_login(name: &str) -> &str {
     name.split([',', '(']).next().unwrap_or(name).trim()
 }
@@ -344,7 +326,6 @@ fn note(text: String) -> impl IntoElement {
         .child(select::text(text))
 }
 
-/// Prompt cache hit rate, session reuse and per-role breakdown.
 fn prompt_cache(
     c: &CacheSummary,
     open: &BTreeSet<String>,
@@ -398,7 +379,6 @@ fn prompt_cache(
     out
 }
 
-/// Usage windows by login, the queue, and the machine's room.
 fn capacity(
     c: &CapacityView,
     open: &BTreeSet<String>,
@@ -513,8 +493,6 @@ fn capacity(
 
 const AT_BUDGET: &str = "stopped";
 
-/// The objective's section: the best score so far, the round under way against its budget, the
-/// curve of the best score against spend, and the rounds, newest first.
 pub fn rounds(r: &Rounds) -> AnyElement {
     let dim = |text: String| {
         div()
@@ -565,11 +543,8 @@ pub fn rounds(r: &Rounds) -> AnyElement {
 }
 
 const CURVE_HEIGHT: f32 = 170.;
-/// Room inside the plot's box, so a line at the top or bottom is not drawn on its rim.
 const INSET: f32 = 10.;
 
-/// The best score so far as a step line against what was spent, with each round's own score as a
-/// dot. The arithmetic is the client's, the same as the terminal's.
 fn curve(r: &Rounds) -> AnyElement {
     let Some(plot) = r.plot(1.0, 1.0) else {
         return div()
@@ -679,7 +654,6 @@ fn curve(r: &Rounds) -> AnyElement {
         .into_any_element()
 }
 
-/// Column widths of the rounds' table; the summary takes what is left.
 const COLUMNS: [(&str, f32); 7] = [
     ("Round", 56.),
     ("Ended", 160.),

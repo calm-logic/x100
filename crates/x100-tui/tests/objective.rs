@@ -1,7 +1,3 @@
-//! The objective in the terminal interface, against a real daemon on the fake harness: set from
-//! Settings, a refusal shown where the builder acted, three rounds climbing in the Budget tab's
-//! section with the curve and the table, and the section gone once the objective is cleared.
-
 mod common;
 
 use common::*;
@@ -19,7 +15,6 @@ use x100_tui::remember::Remember;
 
 const CLIMB: &str = include_str!("../../x100-app/screenshots/climb.toml");
 
-/// A project on the climb's harness, set up by its chief.
 fn climb(run: &Run) -> ProjectId {
     run.long_waits();
     let client = &run.client;
@@ -88,7 +83,6 @@ fn shows(screen: &str, what: &str) {
     assert!(screen.contains(what), "{what:?} is not on\n{screen}");
 }
 
-/// Answers the prompt on screen: what it holds is cleared first when `text` replaces it.
 fn answer(screen: &mut Screen, text: Option<&str>) {
     if let Some(text) = text {
         screen.ctrl('u');
@@ -118,7 +112,6 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
     shows(&text, "X100_HIDDEN");
     assert!(screen.select(&Target::Setting(Setting::Objective)));
 
-    // A round's budget above the project's is the daemon's to refuse, and its words show.
     screen.press(KeyCode::Enter);
     let command = "echo summary: three tests ran; cat score.txt";
     for text in [Some(command), None, None, None, Some("500"), None, None] {
@@ -129,8 +122,6 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
     });
     assert!(run.client.project(project).unwrap().objective().is_none());
 
-    // Again, within the project's budget, and with the network, which starts off. Nothing is in
-    // force, so each field starts empty again.
     screen.press(KeyCode::Enter);
     for text in [
         Some(command),
@@ -158,8 +149,6 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
     );
     answer(&mut screen, Some("yes"));
     screen.wait_for("the command is listed", |s| s.contains(command));
-    // Each round is a turn, a sandbox for its eval and the chief's report: about 40 s of this
-    // machine's time each, so three of them outlast the usual wait.
     run.rt
         .block_on(run.client.wait_for(WAIT * 5, |s| {
             let p = s.projects.get(&project)?;
@@ -220,7 +209,6 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
         "{text}"
     );
     assert_eq!(text.matches("three tests ran").count(), 3, "{text}");
-    // The curve: Braille dots between the axis labels, the best at the top.
     assert!(
         text.lines()
             .any(|l| l.trim_start().starts_with("30 │") && l.chars().any(braille)),
@@ -228,7 +216,6 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
     );
     assert!(text.lines().any(|l| l.trim_start().starts_with("10 │")));
 
-    // Cleared from Settings: the open round is dropped and the section goes.
     screen.tui.app.set_tab(Tab::Settings);
     assert!(screen.select(&Target::Setting(Setting::ClearObjective)));
     screen.press(KeyCode::Enter);

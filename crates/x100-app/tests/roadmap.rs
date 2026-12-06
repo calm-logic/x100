@@ -1,10 +1,3 @@
-//! The Tasks tab as a living roadmap, against a real daemon on the fake harness, without a display:
-//! a scripted project leaves a task in each status the run can hold, and the tab shows those in
-//! progress and planned and none finished until the finished ones are opened; a branch collapses
-//! and opens; a task opens to its thread, and a comment left there reaches its owner, whose answer
-//! joins the thread. A thousand tasks and a thread of five hundred entries open with only what is
-//! in view laid out.
-
 mod common;
 
 use std::time::{Duration, Instant};
@@ -48,7 +41,6 @@ fn task(s: &ProjectState, title: &str) -> TaskId {
         .id
 }
 
-/// The scripted Fernleaf shop, settled, with Deploy stopped by the builder, and the window open.
 fn shop() -> Open {
     let mut run = Run::scripted(SCRIPT);
     let client = run.client();
@@ -174,8 +166,6 @@ fn owned(rows: &[(usize, &str, Status)]) -> Vec<(usize, String, Status)> {
         .collect()
 }
 
-/// What the tab shows while finished work is folded away: every task that is not finished, and a
-/// finished one with a follow-up open under it.
 const FOLDED: [(usize, &str, Status); 7] = [
     (0, "Launch the Fernleaf shop", Status::InProgress),
     (1, "Landing page", Status::Done),
@@ -500,8 +490,6 @@ fn a_task_opens_to_its_thread_and_a_comment_left_there_reaches_its_owner() {
     );
 }
 
-/// A thousand tasks five levels deep (raised by the chief) and a thread of five hundred comments.
-/// The tab and the thread each lay out only what is in view.
 #[test]
 fn a_thousand_tasks_and_a_thread_of_five_hundred_lay_out_only_what_is_in_view() {
     const TASKS: usize = 1_000;
@@ -643,7 +631,6 @@ steps = [{ text = "Noted." }]
     assert!(map.rows.len() > TASKS, "{} rows", map.rows.len());
     assert_eq!(map.rows.iter().map(|r| r.depth).max(), Some(5));
 
-    // The window takes in the events it was sent while the test made them, before it is timed.
     let caught_up = Instant::now();
     pump(&mut o.vcx);
     eprintln!(
@@ -690,15 +677,9 @@ steps = [{ text = "Noted." }]
         map.rows.len(),
         COMMENTS + 1,
     );
-    // A debug build on a loaded machine: generous, to catch a tree laid out whole.
     assert!(roadmap_took < Duration::from_secs(2), "{roadmap_took:?}");
 }
 
-/// A recording's card in Files draws its first frame, decoded alone, under the GIF, so it shows
-/// while GPUI decodes every frame (`first_frame.rs` measures the two). GPUI's test executor
-/// finishes that decoding before it parks, so the order itself is not observable here. One of the
-/// README's recordings stands in for one the browser made, attached as comment evidence in a task
-/// thread so its first frame renders inline.
 #[test]
 fn a_recordings_card_draws_its_first_frame() {
     let mut o = shop();
@@ -771,8 +752,6 @@ fn task_rows_have_no_stop_button_show_their_workers_and_open_over_the_whole_pane
         titles(&rows(vcx, &tasks)) == owned(&FOLDED)
     });
 
-    // No Stop buttons on task rows, no top "X finished, folded away" row, no filter button (the
-    // column headers filter), and Workers column displays worker icons.
     let shown_rows = rows(&o.vcx, &tasks);
     assert!(bounds(&mut o.vcx, "finished-count").is_none());
     assert!(bounds(&mut o.vcx, "finished").is_none());
@@ -794,8 +773,6 @@ fn task_rows_have_no_stop_button_show_their_workers_and_open_over_the_whole_pane
     );
     assert!(bounds(&mut o.vcx, leak(format!("task-workers-{}", epic.number))).is_some());
 
-    // Clicking a task opens its detail covering the full panel (hiding the task list behind it),
-    // with no "A comment reaches..." line.
     o.click(format!("task-row-{}", epic.number));
     pump_until(&mut o.vcx, "full-panel task detail opens", |vcx| {
         bounds(vcx, "thread-title").is_some()
@@ -809,7 +786,6 @@ fn task_rows_have_no_stop_button_show_their_workers_and_open_over_the_whole_pane
         "thread-reaches caption was removed"
     );
 
-    // Close the current task detail and verify back-to-list works.
     o.click("thread-close".into());
     pump_until(&mut o.vcx, "back to task list", |vcx| {
         bounds(vcx, leak(format!("task-row-{}", epic.number))).is_some()
@@ -820,8 +796,6 @@ fn filter_of(vcx: &VisualTestContext, tasks: &Entity<TasksView>) -> TaskFilter {
     vcx.read(|cx| tasks.read(cx).filter().clone())
 }
 
-/// A column header opens its filters; a choice applies at once and shows as a pill on the column,
-/// whose x clears it. Two columns filter at once.
 fn a_column_header_filters_and_its_pill_clears_the_filter(o: &mut Open) {
     let tasks = o.open::<TasksView>(Tab::Tasks);
     pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
@@ -882,8 +856,6 @@ fn a_column_header_filters_and_its_pill_clears_the_filter(o: &mut Open) {
     assert!(bounds(&mut o.vcx, "tasks-pill-workers").is_none());
 }
 
-/// The search button opens a field that filters as it is typed in, over titles, descriptions and
-/// comments, keeping the tasks above a match as context; Escape clears it.
 fn search_filters_the_rows_as_it_is_typed_and_escape_clears_it(o: &mut Open) {
     let tasks = o.open::<TasksView>(Tab::Tasks);
     pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
@@ -919,8 +891,6 @@ fn search_filters_the_rows_as_it_is_typed_and_escape_clears_it(o: &mut Open) {
     assert_eq!(filter_of(&o.vcx, &tasks).query, None);
 }
 
-/// Timeline and Chart leave out the table's header; a filter icon in the row above lists every
-/// field and opens one's filter, and the filters set show there as pills.
 fn timeline_and_chart_hide_the_header_and_filter_from_the_icon(o: &mut Open) {
     let tasks = o.open::<TasksView>(Tab::Tasks);
     pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {

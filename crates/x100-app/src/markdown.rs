@@ -1,7 +1,3 @@
-//! Markdown on plain GPUI elements, for the CEO's replies and, later, the specs. Zed's own
-//! `markdown` crate is GPL, so this parses with pulldown-cmark. It draws headings, paragraphs,
-//! nested lists, code, tables, quotes, rules, links, emphasis and strikethrough.
-
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -21,7 +17,6 @@ pub struct Inline {
     links: Vec<(Range<usize>, Link)>,
 }
 
-/// Something of the project's own that a message or a comment names by its id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ref {
     Task(TaskId),
@@ -34,7 +29,6 @@ pub enum Ref {
 }
 
 impl Ref {
-    /// The ref `token` is, when it is a whole id of a kind a [`Ref`] can be.
     pub fn of(token: &str) -> Option<Ref> {
         let prefix = token.get(..3)?;
         Some(if prefix == TaskId::PREFIX {
@@ -67,14 +61,12 @@ impl Ref {
     ];
 }
 
-/// How a [`Ref`] is drawn in place of its id: by name, in its own colour.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Named {
     pub name: String,
     pub color: Hsla,
 }
 
-/// What clicking a [`Ref`] does.
 pub type OnRef = Rc<dyn Fn(Ref, &mut Window, &mut App)>;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,13 +93,11 @@ pub enum Block {
     Rule,
 }
 
-/// A parsed document, drawn on every render without parsing again.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Markdown {
     blocks: Vec<Block>,
 }
 
-/// Where an inline style started, by kind, so nested styles close in the right order.
 enum Open {
     Strong(usize),
     Emphasis(usize),
@@ -116,17 +106,13 @@ enum Open {
 }
 
 struct Builder<'a> {
-    /// Names the ids a message mentions; `None` leaves every id as written.
     name: Option<&'a dyn Fn(Ref) -> Option<Named>>,
     blocks: Vec<Block>,
     cur: Inline,
     open: Vec<Open>,
-    /// The next number of each open list, `None` for bullets.
     lists: Vec<Option<u64>>,
-    /// The marker of the item whose text is being gathered.
     item: Option<String>,
     code: Option<String>,
-    /// Head, rows, and whether the head is still being read.
     table: Option<(Vec<Inline>, Vec<Vec<Inline>>, bool)>,
     quote: usize,
 }
@@ -185,14 +171,12 @@ impl Builder<'_> {
         self.cur.highlights.push((style.0..end, style.1));
     }
 
-    /// The ref an id names and how to draw it, when `token` is a whole id the project knows.
     fn named(&self, token: &str) -> Option<(Ref, Named)> {
         let name = self.name?;
         let found = Ref::of(token)?;
         Some((found, name(found)?))
     }
 
-    /// Adds text outside any link, putting each id the project knows by its name.
     fn text(&mut self, text: &str) {
         if self.name.is_none() || self.open.iter().any(|o| matches!(o, Open::Link(..))) {
             self.cur.text.push_str(text);
@@ -240,7 +224,6 @@ impl Builder<'_> {
                 self.code.get_or_insert_default().push_str(&t);
             }
             Event::Start(Tag::List(start)) => {
-                // A nested list starts inside an item: that item's own text comes first.
                 self.flush_item();
                 self.lists.push(start);
             }
@@ -297,7 +280,6 @@ impl Builder<'_> {
             }
             Event::End(TagEnd::Paragraph) => {
                 if self.item.is_some() {
-                    // A loose list item: its paragraphs stay together.
                     self.cur.text.push('\n');
                 } else {
                     let body = std::mem::take(&mut self.cur);
@@ -340,8 +322,6 @@ impl Builder<'_> {
     }
 }
 
-/// The first id in `text` with a prefix a [`Ref`] can have, as the text before it, the id and the
-/// text after it. An id is the prefix, `_` and a 26-letter ULID, standing as a word of its own.
 fn next_id(text: &str) -> Option<(&str, &str, &str)> {
     const ULID: usize = 26;
     let bytes = text.as_bytes();
@@ -372,8 +352,6 @@ impl Markdown {
         Self::build(source, None)
     }
 
-    /// Parses `source`, drawing each task and agent id it mentions by the name `name` gives it,
-    /// as a link. An id `name` does not know stays as written.
     pub fn parse_naming(source: &str, name: &dyn Fn(Ref) -> Option<Named>) -> Self {
         Self::build(source, Some(name))
     }
@@ -394,7 +372,6 @@ impl Markdown {
         for event in Parser::new_ext(source, options) {
             b.event(event);
         }
-        // Loose items end their text with the paragraph break they were given.
         for block in &mut b.blocks {
             if let Block::Item { body, .. } = block {
                 let trimmed = body.text.trim_end_matches('\n').len();
@@ -408,18 +385,14 @@ impl Markdown {
         &self.blocks
     }
 
-    /// Draws the document. `id` must be unique in the window: links need ids of their own.
     pub fn render(&self, id: &SharedString) -> AnyElement {
         self.draw(id, None, list_item)
     }
 
-    /// Draws the document, with `on_ref` called when a named id is clicked.
     pub fn render_with_refs(&self, id: &SharedString, on_ref: OnRef) -> AnyElement {
         self.draw(id, Some(on_ref), list_item)
     }
 
-    /// Draws the document, letting the caller wrap or decorate each Markdown list item
-    /// (for example, to make spec items clickable inline with unread indicators).
     pub fn render_with_items(
         &self,
         id: &SharedString,
@@ -544,8 +517,6 @@ fn bold() -> HighlightStyle {
     }
 }
 
-/// `StyledText` takes highlights that do not overlap, so nested styles are cut at every boundary
-/// and merged.
 fn flatten(highlights: &[(Range<usize>, HighlightStyle)]) -> Vec<(Range<usize>, HighlightStyle)> {
     let mut cuts: Vec<usize> = highlights
         .iter()

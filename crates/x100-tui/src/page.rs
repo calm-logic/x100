@@ -1,6 +1,3 @@
-//! What a tab shows: lines, some of which can be selected. A tab builds its page from the state
-//! the client holds each time it is drawn, so what is on screen is that state and nothing older.
-
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use x100_core::id::{ActionId, AgentId, CredentialRef, DriverId, TaskId};
@@ -12,7 +9,6 @@ pub const GOOD: Style = Style::new().fg(Color::Green);
 pub const WARN: Style = Style::new().fg(Color::Yellow);
 pub const BAD: Style = Style::new().fg(Color::Red);
 
-/// What a selectable line stands for, and so what a key acts on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     IdleAgents,
@@ -26,28 +22,19 @@ pub enum Target {
     Action(ActionId),
     Lead(AgentId),
     Setting(Setting),
-    /// One of the daemon's own settings, on the page for every project.
     DaemonSetting(x100_client::daemon_settings::Field),
     Credential(CredentialRef),
-    /// A path given to the project's agents, by the path it shows.
     Grant(std::path::PathBuf),
     Skill(x100_core::skill::SkillScope, x100_core::skill::SkillName),
-    /// A row of a thread that opens and folds, by its key.
     Fold(String),
-    /// A run of a task: Enter opens its thread on the agent's page.
     Run(x100_core::thread::ThreadKey),
-    /// A subagent in a thread, by the call that started it: Enter opens its thread.
     Subagent(String),
-    /// A change in the history of the team, by the event that made it.
     TeamChange(x100_core::event::Seq),
-    /// A line of a merge's diff, by its file and its number in the merge, or for a line the
-    /// merge removes, its number before it.
     Line {
         file: String,
         line: u32,
         removed: bool,
     },
-    /// The row under a line of a merge's diff too long to show at once: Enter shows it all.
     WholeLine {
         file: String,
         line: u32,
@@ -55,16 +42,12 @@ pub enum Target {
     },
 }
 
-/// A control in Settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Setting {
     AskMeAbout,
     Budget,
-    /// Remote GitHub repository sync (auto-pull and push; creates private repo on first enable).
     RemoteRepo,
-    /// Whether the chief applies its reflections' team changes itself.
     ReshapeTeam,
-    /// One of the triggers on which the chief reflects by itself.
     Reflect(x100_core::signal::AutoTrigger),
     ReflectEvery,
     Allow(x100_core::id::HarnessId),
@@ -75,20 +58,15 @@ pub enum Setting {
     GitHub(x100_proto::GitHubMethod),
     GitLab,
     Disconnect(x100_proto::Integration),
-    /// Link the project to the Homebox project of this repository, `owner/name`.
     LinkHomebox(String),
     UnlinkHomebox,
     Deploy,
-    /// Set the objective, or change the one in force.
     Objective,
     ClearObjective,
-    /// Which merges wait for the builder's review.
     MergeReview,
-    /// Set the check command, or change the one in force.
     Check,
     ClearCheck,
     EnvironmentHttp(x100_core::id::EnvironmentId),
-    /// What the project's sandboxes show read-only, then their variables, then the build room.
     Sandbox,
 }
 
@@ -101,8 +79,6 @@ pub struct Item {
 #[derive(Debug, Clone, Default)]
 pub struct Page {
     pub items: Vec<Item>,
-    /// What the page is of, for a page that follows its end: a reader paged up in one page keeps
-    /// the place when more lines come, and each page keeps its own place.
     pub anchor: Option<String>,
 }
 
@@ -143,7 +119,6 @@ impl Page {
         self
     }
 
-    /// Words wrapped to `width`, each line indented by `indent`.
     pub fn paragraph(&mut self, text: &str, indent: &str, width: usize) -> &mut Self {
         for l in wrap(text, width.saturating_sub(indent.chars().count()).max(8)) {
             self.text(format!("{indent}{l}"));
@@ -159,7 +134,6 @@ impl Page {
             .collect()
     }
 
-    /// The plain text of every line, for a test or a script.
     pub fn plain(&self) -> String {
         self.items
             .iter()
@@ -175,7 +149,6 @@ impl Page {
     }
 }
 
-/// A line of spans.
 pub fn spans(parts: Vec<Span<'static>>) -> Line<'static> {
     Line::from(parts)
 }
@@ -184,7 +157,6 @@ pub fn span(text: impl Into<String>, style: Style) -> Span<'static> {
     Span::styled(text.into(), style)
 }
 
-/// Words wrapped to `width` columns; a line break in the text stays one.
 pub fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut out = Vec::new();
     for raw in text.replace('\r', "").split('\n') {
@@ -219,7 +191,6 @@ pub fn wrap(text: &str, width: usize) -> Vec<String> {
     out
 }
 
-/// Cuts `s` to `width` columns, ending in an ellipsis if it was longer.
 pub fn clip(s: &str, width: usize) -> String {
     if s.chars().count() <= width {
         s.to_owned()
@@ -230,7 +201,6 @@ pub fn clip(s: &str, width: usize) -> String {
     }
 }
 
-/// `s` padded or cut to exactly `width` columns.
 pub fn cell(s: &str, width: usize) -> String {
     let c = clip(s, width);
     let pad = width.saturating_sub(c.chars().count());

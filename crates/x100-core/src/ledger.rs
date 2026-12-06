@@ -1,9 +1,3 @@
-//! The ledger: who pays for what, and the rule that stops work at a budget.
-//!
-//! The project has a total. Each lead has a budget inside it. A
-//! lead's workers spend from that lead's budget. The CEO, and any worker the CEO runs with no lead
-//! above it, spend from the project directly.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -13,7 +7,6 @@ use crate::money::{Money, Usage};
 use crate::project::Settings;
 use crate::team::Team;
 
-/// The budget line a charge is made against. Every line also counts against the project's total.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Payer {
@@ -21,7 +14,6 @@ pub enum Payer {
     Lead(AgentId),
 }
 
-/// One entry in the ledger.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Charge {
     pub payer: Payer,
@@ -31,13 +23,10 @@ pub struct Charge {
     pub basis: CostBasis,
 }
 
-/// Where a charge's cost came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CostBasis {
-    /// The harness reported it.
     Reported,
-    /// The tokens it reported, at the model's listed price.
     Listed,
 }
 
@@ -48,7 +37,6 @@ pub enum ChargeSource {
     OneOff { call: OneOffCallId },
 }
 
-/// Which budget stopped a turn from starting.
 #[derive(
     Debug,
     Clone,
@@ -70,14 +58,12 @@ pub enum BudgetReached {
     Lead(AgentId),
 }
 
-/// The limits in force: the project's total and each lead's budget.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Budgets {
     pub project: Money,
     pub leads: BTreeMap<AgentId, Money>,
 }
 
-/// What has been spent, on the same lines as [`Budgets`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Spend {
     pub project: Money,
@@ -101,7 +87,6 @@ impl Spend {
     }
 }
 
-/// The leads' budgets together would be more than the project's total.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
 #[error("the leads' budgets add up to {leads:?}, more than the project's total of {total:?}")]
 pub struct LeadsOverTotal {
@@ -110,7 +95,6 @@ pub struct LeadsOverTotal {
 }
 
 impl Budgets {
-    /// The limits a project's settings and team set. A retired lead's budget is no longer in force.
     pub fn in_force(settings: &Settings, team: &Team) -> Budgets {
         Budgets {
             project: settings.budget,
@@ -118,9 +102,6 @@ impl Budgets {
         }
     }
 
-    /// The leads' budgets together never exceed the project's total. A `form_team`, a `set_budget`
-    /// or a builder's change to a lead's budget or to the total is checked by building the budgets
-    /// it would leave in force and asking this; one that fails is refused.
     pub fn check_leads(&self) -> Result<(), LeadsOverTotal> {
         let leads = self.leads.values().fold(Money::ZERO, |sum, b| sum + *b);
         if leads > self.project {
@@ -140,10 +121,6 @@ impl Budgets {
         }
     }
 
-    /// Whether a turn paid by `payer` may start. A budget is reached once spend meets it, and a
-    /// reached budget stops the next turn, a further turn on a warm driver included. Cost is only
-    /// known after a turn, so spend can pass a budget by the turns already running when it was
-    /// reached, and by no more.
     pub fn admits(&self, spent: &Spend, payer: Payer) -> Result<(), BudgetReached> {
         if spent.project >= self.project {
             return Err(BudgetReached::Project);

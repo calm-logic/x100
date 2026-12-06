@@ -1,4 +1,3 @@
-//! Issue fields edited directly by the builder.
 use crate::capacity::Priority;
 use crate::id::{SpecId, TaskId};
 use crate::size::Size;
@@ -116,7 +115,6 @@ pub struct ChangeSpecification {
     pub status: Option<crate::spec::SpecStatus>,
 }
 
-/// A present null clears the field. Serde supplies the outer None for an omitted field.
 fn nullable<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<Option<Option<T>>, D::Error> {

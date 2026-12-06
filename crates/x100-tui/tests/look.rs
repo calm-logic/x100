@@ -1,7 +1,3 @@
-//! An agent's look against a real daemon running the Fernleaf script on the fake clock: the Team
-//! tree draws every agent's outline as its glyph in its colour, as the daemon recorded them, and
-//! `l` on an agent's page changes both through the daemon, after which the tree shows the new look.
-
 mod common;
 
 use common::*;
@@ -15,7 +11,6 @@ use x100_tui::look::{self, Colours};
 use x100_tui::page::Target;
 use x100_tui::remember::Remember;
 
-/// The glyph drawn before `role` in the tree, "● ⬢ Product", and its colour.
 fn face_of(buffer: &Buffer, role: &str) -> Option<(String, Option<Color>)> {
     let width = buffer.area.width as usize;
     buffer.content().chunks(width).find_map(|row| {
@@ -64,7 +59,6 @@ fn the_tree_draws_each_agents_look_and_l_changes_it_through_the_daemon() {
         );
     }
 
-    // Product's page: l, then an outline and a colour by number.
     let product = state()
         .agents()
         .find(|a| a.role == "Product")
@@ -109,7 +103,6 @@ fn the_tree_draws_each_agents_look_and_l_changes_it_through_the_daemon() {
         face_of(&buffer, "Product"),
         Some(("⬢".to_owned(), Colours::True.of(Some(Hue::Teal))))
     );
-    // Enter on both keeps the look as it is.
     assert!(screen.select(&Target::Agent(product)));
     screen.press(KeyCode::Enter);
     screen.press(KeyCode::Char('l'));

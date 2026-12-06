@@ -1,6 +1,3 @@
-//! Settings, Credentials: add one with a value, limit the hosts it may reach and the commands that
-//! may receive it, choose which projects may use it, replace its value, remove it.
-
 use std::collections::BTreeSet;
 
 use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
@@ -15,7 +12,6 @@ use crate::session::{Session, SessionEvent};
 use crate::settings::ui;
 use crate::{theme, words};
 
-/// A credential as the list shows it. Never the value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CredentialModel {
     pub reference: CredentialRef,
@@ -24,7 +20,6 @@ pub struct CredentialModel {
     pub scope: CredentialScope,
 }
 
-/// The hosts, commands and projects being chosen, for a new credential or a changed scope.
 struct ScopeEditor {
     hosts: Entity<TextInput>,
     commands: Entity<TextInput>,

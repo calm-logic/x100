@@ -1,7 +1,3 @@
-//! Fold handlers and queries for first-class entities: specification documents and
-//! specifications, codebases, per-task branches and commits, environments (local and Homebox),
-//! and first-class evidence items.
-
 use std::path::Path;
 
 use super::{Ch, ProjectPart, ProjectState, Stamp};
@@ -18,8 +14,6 @@ use crate::integration::HomeboxLink;
 use crate::spec::{SpecDocument, SpecKind, SpecRevision, Specification};
 
 impl ProjectState {
-    // --- SpecDocument & Specification ---
-
     pub(super) fn spec_document_written(
         &mut self,
         s: Stamp,
@@ -138,8 +132,6 @@ impl ProjectState {
         Ok(())
     }
 
-    /// Markdown owns generated bodies, order and headings. An individual spec write owns its
-    /// full body, so a document's short summary cannot erase curated acceptance criteria.
     pub(super) fn sync_legacy_spec(&mut self, s: Stamp, rev: &SpecRevision) {
         let doc_id = SpecDocId::legacy(rev.kind);
         let (title, description) = match rev.kind {
@@ -201,7 +193,6 @@ impl ProjectState {
             if let Some(rec) = self.spec_items.get_mut(&id) {
                 if !rec.body_curated {
                     rec.spec.body = item.text.to_owned();
-                    // A generated title follows the Markdown it came from; a curated one stays.
                     let generated = crate::spec::title_of(item.text);
                     rec.spec.title = if generated.is_empty() {
                         item.code.unwrap_or(item.text).to_owned()
@@ -219,8 +210,6 @@ impl ProjectState {
                 continue;
             }
             let category = item.section.unwrap_or("General").to_owned();
-            // A generated item is titled by its own words; only a line that is nothing but a code
-            // is titled by the code.
             let titled = crate::spec::title_of(item.text);
             let title = if titled.is_empty() {
                 item.code.unwrap_or(item.text).to_owned()
@@ -249,9 +238,6 @@ impl ProjectState {
                 },
             );
         }
-        // A generated item the revision leaves out is stale: the document no longer says it. An
-        // item someone wrote individually, that has a thread, or that a task links to stays, so no
-        // one's words, ids or links are lost; the chief removes such an item with `delete_spec`.
         let stale: Vec<SpecId> = self
             .spec_items
             .values()
@@ -261,8 +247,6 @@ impl ProjectState {
                     && rec.thread.is_empty()
                     && !kept.contains(&rec.spec.id)
                     && !self.tasks().any(|t| t.spec_ids().contains(&rec.spec.id))
-                    // A task's line-item link names the record it resolves to, as an id does; a
-                    // whole-document or section link names no line, so it keeps nothing.
                     && !self.tasks().any(|t| {
                         t.spec_links().iter().any(|part| {
                             part.item.as_deref().is_some_and(|line| {
@@ -277,8 +261,6 @@ impl ProjectState {
             self.spec_items.remove(&id);
         }
     }
-
-    // --- Codebases, Branches, Commits ---
 
     pub(super) fn codebase_added(&mut self, c: &Codebase, ch: &mut Ch) -> Result<(), Fail> {
         if self.codebases.contains_key(&c.id) {
@@ -358,8 +340,6 @@ impl ProjectState {
         ch.part(ProjectPart::Tasks);
         Ok(())
     }
-
-    // --- Environments ---
 
     pub(super) fn environment_added(
         &mut self,
@@ -588,8 +568,6 @@ impl ProjectState {
         }
     }
 
-    // --- First-class Evidence ---
-
     pub(super) fn evidence_item_recorded(
         &mut self,
         s: Stamp,
@@ -683,8 +661,6 @@ impl ProjectState {
         }
     }
 
-    // --- Public Read Queries ---
-
     pub fn spec_docs(&self) -> impl Iterator<Item = &SpecDocRecord> {
         self.spec_docs.values()
     }
@@ -697,8 +673,6 @@ impl ProjectState {
         self.spec_items.values()
     }
 
-    /// The first-class item a legacy item's thread key names: its code, or the key the legacy
-    /// document gives an item without one. The same resolution the Markdown write uses.
     pub fn spec_item_of(&self, kind: SpecKind, key: &str) -> Option<SpecId> {
         let doc = SpecDocId::legacy(kind);
         self.spec_items
@@ -715,7 +689,6 @@ impl ProjectState {
         self.spec_items.get(&id)
     }
 
-    /// Specifications belonging to `doc`, sorted by `(order, category, subcategory, id)`.
     pub fn specs_in_doc(&self, doc: SpecDocId) -> Vec<&SpecItemRecord> {
         let mut items: Vec<_> = self
             .spec_items

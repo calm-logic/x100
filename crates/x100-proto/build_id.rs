@@ -1,15 +1,7 @@
-//! The build id: a hash of the sources that decide what crosses the wire, which are x100-proto's
-//! types and x100-core's records, events and folds. `build.rs` bakes it in as `X100_BUILD`, and a
-//! test checks that it still matches the sources.
-//!
-//! Line endings are hashed as `\n`, so a Windows checkout of the same commit, whose files git may
-//! have given `\r\n`, has the same id as the WSL checkout its daemon was built from.
-
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-/// Every file the id covers, under `manifest_dir`, the x100-proto crate's directory.
 pub fn sources(manifest_dir: &Path) -> Vec<PathBuf> {
     let core = manifest_dir.join("../x100-core");
     let mut files = vec![manifest_dir.join("Cargo.toml"), core.join("Cargo.toml")];
@@ -33,7 +25,6 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The id of the sources under `manifest_dir`: 12 hex digits.
 pub fn build_id(manifest_dir: &Path) -> String {
     let mut hash = Sha256::new();
     for file in sources(manifest_dir) {

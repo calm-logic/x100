@@ -9,10 +9,8 @@ use x100_core::id::{AgentId, ProjectId, TaskId};
 use x100_core::task::TaskState;
 use x100_proto::{LogId, LogPage, Page, ReadLog};
 
-/// Reflection waits on several turns.
 pub const LONG: Duration = Duration::from_secs(180);
 
-/// What the CEO does before reflecting. `reflection` is the steps of the CEO's reflection turn.
 pub fn script(reflection: &str) -> String {
     format!(
         r##"
@@ -90,13 +88,10 @@ steps = [{{ text = "noted" }}]
     )
 }
 
-/// A skill as reflection proposes it, with its front matter.
 pub fn skill_body(name: &str, line: &str) -> String {
     format!("---\\nname: {name}\\ndescription: How to {name}.\\n---\\n\\n{line}\\n")
 }
 
-/// The daemon's arguments: the fake clock, so a run's time is the same in each arm, and a seed,
-/// so each run of the test makes the same choices.
 fn args(env: &Env) -> Vec<std::ffi::OsString> {
     let mut args = env.daemon_args(Path::new(env!("CARGO_BIN_EXE_x100d-fake-harness")));
     args.extend(["--fake-clock".into(), "1794000000000".into()]);
@@ -113,7 +108,6 @@ pub struct Rig {
 }
 
 impl Rig {
-    /// A project whose CEO has done the brief. `extra` is put in the daemon's environment.
     pub async fn start(name: &str, script: &str, extra: &[(&str, String)]) -> Rig {
         let env = Env::new();
         std::fs::write(env.scripts.join("fake.toml"), script).unwrap();
@@ -145,7 +139,6 @@ impl Rig {
         rig
     }
 
-    /// Waits until the CEO has nothing waiting.
     pub async fn idle(&self) {
         self.client
             .wait_for(LONG, |s| {

@@ -1,6 +1,3 @@
-//! The benchmark of `docs/BENCHMARK.md`: one arm of one task run to its budget, the curve of the
-//! best score against dollars, and a report a person reads.
-
 pub mod arm;
 pub mod curve;
 pub mod daemon;

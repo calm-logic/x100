@@ -1,16 +1,9 @@
-//! The integration tools' rows: listing and linking change nothing outside, and a deploy changes
-//! what is live at a public address, after creating a repository and pushing to it if needed.
-
 mod common;
 
 use common::*;
 use x100_core::action::{ActionKind, AskMeAbout, Risk};
 use x100_core::tool::ToolCall;
 
-/// A deploy is High whether or not it creates a repository and pushes to it first, since both
-/// change what is live at a public address and send the code off the machine: at "High risk only"
-/// and up it is held, at "Nothing" it is not. Listing and linking change nothing outside and are
-/// Low.
 #[test]
 fn integrations_deploy_at_high_and_list_and_link_at_low() {
     let (mut state, f) = fern(AskMeAbout::HighRiskOnly);

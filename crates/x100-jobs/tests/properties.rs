@@ -1,6 +1,3 @@
-//! Random schedules, cancels, clock moves and restarts against a real store, checked after every
-//! step against a plain model of what each job should have done.
-
 mod common;
 
 use std::collections::BTreeMap;
@@ -16,16 +13,10 @@ use x100_jobs::Error;
 
 #[derive(Debug, Clone)]
 enum Step {
-    Once {
-        offset: i64,
-    },
-    Every {
-        offset: i64,
-        every: u64,
-    },
+    Once { offset: i64 },
+    Every { offset: i64, every: u64 },
     Cancel(usize),
     Advance(u64),
-    /// Exactly to the earliest due time, where "due" is easiest to get wrong by one.
     AdvanceToNext,
     Run,
     Restart,
@@ -36,7 +27,6 @@ fn step() -> impl Strategy<Value = Step> {
         2 => prop_oneof![Just(0i64), -500i64..5_000].prop_map(|offset| Step::Once { offset }),
         2 => (-500i64..5_000, 1u64..3_000).prop_map(|(offset, every)| Step::Every { offset, every }),
         2 => any::<usize>().prop_map(Step::Cancel),
-        // Small moves, and jumps across many intervals.
         3 => prop_oneof![0u64..2_000, 0u64..200_000].prop_map(Step::Advance),
         2 => Just(Step::AdvanceToNext),
         3 => Just(Step::Run),
@@ -44,7 +34,6 @@ fn step() -> impl Strategy<Value = Step> {
     ]
 }
 
-/// What the test expects of one job, worked out without the crate.
 struct Expect {
     id: JobId,
     every: Option<u64>,
@@ -69,7 +58,6 @@ fn check_all(
     cancelled: &[JobId],
     now: u64,
 ) -> Result<(), TestCaseError> {
-    // The log still folds, to the state the scheduler works from.
     let events = log.read_after(None, usize::MAX >> 1).unwrap();
     prop_assert_eq!(ProjectState::fold(&events).unwrap(), log.state());
 
@@ -136,7 +124,6 @@ fn run(steps: Vec<Step>) -> Result<(), TestCaseError> {
                     job.alive = false;
                     cancelled.push(job.id);
                 } else {
-                    // Ended jobs, cancelled or done, cannot be cancelled.
                     prop_assert!(matches!(
                         &result,
                         Err(Error::Store(e)) if matches!(*e, x100_store::Error::Rejected(_))
@@ -152,8 +139,6 @@ fn run(steps: Vec<Step>) -> Result<(), TestCaseError> {
             }
             Step::Run => {
                 let got = fired(&sched);
-                // Everything due fires exactly once, at the time of the run, in due order, and
-                // nothing else does.
                 let mut want: Vec<_> = jobs
                     .iter_mut()
                     .filter(|j| j.alive && j.due <= now)
@@ -188,7 +173,6 @@ fn run(steps: Vec<Step>) -> Result<(), TestCaseError> {
         }
         check_all(&log, &jobs, &cancelled, fake.now().as_millis())?;
     }
-    // Whatever is left fires on a final run, however far behind.
     fake.advance(ms(1_000_000));
     let _ = fired(&sched);
     for j in jobs.iter_mut().filter(|j| j.alive) {
@@ -210,7 +194,6 @@ proptest! {
 
 #[test]
 fn the_model_agrees_with_core_on_the_series() {
-    // A guard on the test's own arithmetic: due 100, every 50, fired at 275 is next due at 300.
     let mut e = Expect {
         id: JobId::from_u128(1),
         every: Some(50),

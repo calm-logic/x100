@@ -1,16 +1,11 @@
-//! A JSON API the daemon calls through the vault's proxy, with a credential's reference in the
-//! `Authorization` header that the proxy swaps for the value. Nothing here handles a value.
-
 use std::time::Duration;
 
 use serde_json::Value;
 use x100_core::id::CredentialRef;
 use x100_vault::{CallMethod, DaemonCall, Proxy, Scheme};
 
-/// How long one call may take. Every call here is small; a deploy is polled, not waited on.
 const WITHIN: Duration = Duration::from_secs(20);
 
-/// Where an API is, and the credential its calls carry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
     pub scheme: Scheme,
@@ -20,9 +15,6 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    /// Reads `scheme://host[:port]`, with any path or trailing slash dropped. Plain HTTP is taken
-    /// only for this machine's loopback: a key sent elsewhere would cross the network in the
-    /// clear.
     pub fn parse(address: &str) -> Result<Endpoint, String> {
         let address = address.trim();
         let (scheme, rest) = if let Some(rest) = address.strip_prefix("https://") {
@@ -49,8 +41,6 @@ impl Endpoint {
             port,
             credential: None,
         };
-        // An address on this machine given without a scheme is a local Homebox, which serves
-        // plain HTTP.
         let bare = !address.contains("://");
         if bare && endpoint.is_loopback() {
             endpoint.scheme = Scheme::Http;
@@ -69,7 +59,6 @@ impl Endpoint {
         self
     }
 
-    /// `scheme://host[:port]`, as a connection records it.
     pub fn address(&self) -> String {
         let scheme = match self.scheme {
             Scheme::Https => "https",
@@ -78,8 +67,6 @@ impl Endpoint {
         format!("{scheme}://{}", self.authority())
     }
 
-    /// The host, with the port when it is not the scheme's own: what the key's credential is
-    /// scoped to.
     pub fn authority(&self) -> String {
         self.call(CallMethod::Get, "/").authority()
     }
@@ -92,7 +79,6 @@ impl Endpoint {
                 .is_ok_and(|ip| ip.is_loopback())
     }
 
-    /// The port a plain call to loopback goes to, which the daemon opens on the proxy.
     pub(crate) fn loopback_port(&self) -> Option<u16> {
         (self.scheme == Scheme::Http && self.is_loopback()).then(|| self.port.unwrap_or(80))
     }
@@ -117,10 +103,8 @@ impl Endpoint {
     }
 }
 
-/// Why a call came to nothing: no answer, or an answer that was not a success.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiError {
-    /// The status, when there was an answer.
     pub status: Option<u16>,
     pub why: String,
 }
@@ -150,7 +134,6 @@ pub async fn post(
     send(proxy, call).await
 }
 
-/// A POST to a form endpoint, such as GitHub's device flow, which answers JSON when asked to.
 pub(crate) async fn post_form(
     proxy: &Proxy,
     at: &Endpoint,
@@ -203,7 +186,6 @@ async fn send(proxy: &Proxy, call: DaemonCall) -> Result<Value, ApiError> {
     })
 }
 
-/// A service's own words, on one line and cut, for the builder or an agent to read.
 pub fn short(text: &str) -> String {
     text.split_whitespace()
         .collect::<Vec<_>>()

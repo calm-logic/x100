@@ -1,6 +1,3 @@
-//! A small MCP client over real HTTP, speaking as a harness's client does: JSON-RPC posted to a
-//! driver's own address with its bearer token, accepting JSON or an event stream.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bytes::Bytes;
@@ -18,7 +15,6 @@ pub struct Client {
     next: AtomicU64,
 }
 
-/// What a `tools/call` answered: the text the model would read, and whether it is an error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
     pub text: String,
@@ -38,7 +34,6 @@ impl Client {
         }
     }
 
-    /// The JSON-RPC response to a request, with its HTTP status.
     pub async fn request(&self, method: &str, params: Value) -> (http::StatusCode, Value) {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
@@ -52,7 +47,6 @@ impl Client {
             .0
     }
 
-    /// The handshake a harness makes first. Returns the server's answer.
     pub async fn initialize(&self) -> Value {
         let (status, answer) = self
             .request(
@@ -72,7 +66,6 @@ impl Client {
         answer["result"].clone()
     }
 
-    /// The tools listed, each as the server described it, or the error it answered with.
     pub async fn tools(&self) -> Result<Vec<Value>, Value> {
         let (_, answer) = self.request("tools/list", json!({})).await;
         match answer["result"]["tools"].as_array() {
@@ -144,7 +137,6 @@ impl Client {
     }
 }
 
-/// The one JSON-RPC message in a body that is JSON, or the last in an event stream.
 fn message(bytes: &[u8]) -> Value {
     let text = String::from_utf8_lossy(bytes);
     if let Ok(v) = serde_json::from_str(&text) {

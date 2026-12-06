@@ -1,9 +1,3 @@
-//! The real `codex` app-server and `codex --remote` terminal, driven end to end against the fake
-//! provider on localhost. The login is a dummy `auth.json` written here into a throwaway directory
-//! that stands in for the builder's `~/.codex`; OpenAI's base URL is the fake provider; the
-//! environment is built from nothing; and the proxy is the fake provider, which refuses and
-//! records any attempt to reach another host.
-
 mod common;
 
 use std::path::PathBuf;
@@ -74,9 +68,6 @@ impl Setup {
 
     async fn start(&self, spec: DriverSpec) -> Watched {
         let handle = self.harness.start(spec).await.unwrap();
-        // Codex is updated on this machine from time to time, so the installed version is whatever
-        // it has. A version other than the tested one is allowed its one warning, and the tests
-        // that follow say whether the newer program still behaves.
         let other: Vec<_> = handle
             .info()
             .warnings
@@ -87,8 +78,6 @@ impl Setup {
         Watched::new(handle)
     }
 
-    /// Codex's terminal fetches an announcement tip from GitHub at every start, with no setting
-    /// to stop it. The fake provider, as the proxy, refuses it. Nothing else is tried.
     fn assert_nothing_left_the_machine(&self) {
         let attempts = self.provider.proxy_attempts();
         assert!(
@@ -107,7 +96,6 @@ fn patch(name: &str, line: &str) -> Reply {
     }
 }
 
-/// Codex on gpt-6-luna reaches MCP tools through its `exec` tool, which runs JavaScript.
 fn ping() -> Reply {
     Reply::Freeform {
         name: "exec".into(),
@@ -209,7 +197,6 @@ async fn codex_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
             "the second turn's request lacks {earlier}"
         );
     }
-    // The terminal attached to the daemon's thread draws the daemon's turns, at every size.
     w.handle
         .control()
         .resize(x100_drivers::terminal::Size { cols: 90, rows: 30 })
@@ -251,8 +238,6 @@ async fn codex_in_a_terminal_holds_a_command_for_the_daemon() {
         unreachable!()
     };
     assert_eq!(request.tool, "command");
-    // The turn cannot end while the command is held, so what the terminal shows now arrived
-    // while the turn was running.
     w.until_screen_shows("Touch a file.").await;
     w.handle
         .control()
@@ -279,7 +264,6 @@ async fn codex_in_a_terminal_holds_a_command_for_the_daemon() {
 async fn codex_in_a_terminal_compacts_on_request() {
     let Some(s) = setup().await else { return };
     s.provider.reply(Reply::Text("Hello.".into()));
-    // On an OpenAI login Codex compacts through OpenAI, which answers with an opaque item.
     s.provider
         .reply(Reply::Compaction("SUMMARY-OF-HELLO".into()));
     s.provider.reply(Reply::Text("Still here.".into()));
@@ -293,7 +277,6 @@ async fn codex_in_a_terminal_compacts_on_request() {
         Some(&DriverOutput::Compacted),
         "{compacted:#?}"
     );
-    // The next turn starts from the compacted context.
     w.handle.turn("Are you there?").await.unwrap();
     w.until_end().await;
     let next = s.provider.requests().last().unwrap().body.to_string();
@@ -457,8 +440,6 @@ async fn codex_in_a_terminal_loads_nothing_of_the_builders_setup_and_writes_noth
     s.assert_nothing_left_the_machine();
 }
 
-/// A held `wait` must not outlast Codex's limit on one of the daemon's tool calls, so the
-/// terminal's Codex is given x100's, as the headless driver's is.
 #[tokio::test]
 async fn codex_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one() {
     let Some(s) = setup().await else { return };

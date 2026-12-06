@@ -1,6 +1,3 @@
-//! Following a terminal driver: its outputs, with the terminal chunks kept aside as the daemon
-//! would record them.
-
 use std::path::{Path, PathBuf};
 
 use x100_core::terminal::{Chunk, ChunkKind};
@@ -22,7 +19,6 @@ impl Watched {
         }
     }
 
-    /// The next output that is not a terminal chunk.
     pub async fn next(&mut self) -> Option<DriverOutput> {
         loop {
             match next(&mut self.handle).await? {
@@ -61,7 +57,6 @@ impl Watched {
         }
     }
 
-    /// Reads chunks until the recorded screen shows `text`. Fails on any other output.
     pub async fn until_screen_shows(&mut self, text: &str) {
         let deadline = tokio::time::Instant::now() + PATIENCE;
         while !self.replay().contains(text) {
@@ -76,7 +71,6 @@ impl Watched {
         }
     }
 
-    /// Takes in every chunk already emitted.
     pub fn drain(&mut self) -> Vec<DriverOutput> {
         let mut other = Vec::new();
         while let Some(out) = self.handle.try_next() {
@@ -88,14 +82,12 @@ impl Watched {
         other
     }
 
-    /// The screen the recording so far replays to.
     pub fn replay(&self) -> String {
         Emulator::replay(&self.chunks)
             .expect("a recording starts with its size")
             .text()
     }
 
-    /// Asserts the live screen is the one the recording replays to.
     pub async fn assert_replay_matches(&mut self) {
         let (at, live) = self
             .handle
@@ -116,7 +108,6 @@ impl Watched {
     }
 }
 
-/// Every file under `dir`, relative to it, for checking what a driver wrote into a login.
 pub fn files_under(dir: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut stack = vec![dir.to_owned()];

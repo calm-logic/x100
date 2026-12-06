@@ -1,5 +1,3 @@
-//! The daemon's flows for delegated work, messages and jobs, as the builder writes them.
-
 use std::time::Duration;
 
 use crate::action::{ActionEvent, ActionKind, ClassifiedBy, Request, Risk};
@@ -20,7 +18,6 @@ use crate::testing::{LogBuilder, commit};
 use crate::tool::{Delegated, Delegatee, Recipient, ToolCall};
 
 impl LogBuilder {
-    /// `update_task`.
     pub fn update(&mut self, driver: DriverId, task: TaskId, note: &str, done: u8) {
         let agent = self.agent_of(driver);
         let progress = Progress {
@@ -43,8 +40,6 @@ impl LogBuilder {
         });
     }
 
-    /// `message` from an agent to another agent or the builder. A reply ends the wait on it and,
-    /// for an agent, reaches its inbox.
     pub fn message(
         &mut self,
         driver: DriverId,
@@ -82,7 +77,6 @@ impl LogBuilder {
         id
     }
 
-    /// The builder's message to the CEO, which reaches the CEO's inbox.
     pub fn builder_says(&mut self, body: &str, in_reply_to: Option<MessageId>) -> MessageId {
         let id = self.id(MessageId::new);
         let m = Message {
@@ -99,7 +93,6 @@ impl LogBuilder {
         id
     }
 
-    /// `delegate` to an existing child, whose branch is refreshed from the delegator's first.
     pub fn delegate(
         &mut self,
         driver: DriverId,
@@ -125,7 +118,6 @@ impl LogBuilder {
         task.expect("opened")
     }
 
-    /// `delegate` to a new worker, which starts it under the delegator.
     pub fn delegate_new(
         &mut self,
         driver: DriverId,
@@ -165,7 +157,6 @@ impl LogBuilder {
         (task.expect("opened"), worker)
     }
 
-    /// Opens a task delegated by `from` and puts it in the assignee's inbox.
     pub fn open_delegated(
         &mut self,
         from: Party,
@@ -174,7 +165,6 @@ impl LogBuilder {
         ask: &str,
         effort: Effort,
     ) -> TaskId {
-        // Delegated work is part of the task the delegator holds, as the daemon places it.
         let parent = match from {
             Party::Agent(a) => self.state.current_task(a).map(|t| t.task.id),
             Party::Builder => None,
@@ -182,7 +172,6 @@ impl LogBuilder {
         self.open_under(from, to, title, ask, effort, parent, Vec::new())
     }
 
-    /// The same, to run on `models` in that order.
     pub fn open_delegated_on(
         &mut self,
         from: Party,
@@ -232,8 +221,6 @@ impl LogBuilder {
             fresh: false,
         });
         self.push(from.into(), ProjectEvent::TaskOpened { task, opening });
-        // Work the builder gives starts at once; anything else is Pending until x100 starts its
-        // worker on it and the worker starts it.
         let pending = from != Party::Builder;
         if pending {
             self.task_event(Actor::Daemon, id, TaskEvent::Scheduled);
@@ -245,7 +232,6 @@ impl LogBuilder {
         id
     }
 
-    /// `report` on a task completed. The delegator's wait on it ends and the report reaches it.
     pub fn report(&mut self, driver: DriverId, task: TaskId, summary: &str) {
         let agent = self.agent_of(driver);
         let call = ToolCall::Report {
@@ -282,8 +268,6 @@ impl LogBuilder {
         t.state.assignment().expect("assigned").assignee
     }
 
-    /// `review` accepting a report. The merge is left to [`LogBuilder::merge`], so a task can be
-    /// left approved and merging.
     pub fn accept(&mut self, driver: DriverId, task: TaskId) -> ActionId {
         let agent = self.agent_of(driver);
         let call = ToolCall::Review {
@@ -309,7 +293,6 @@ impl LogBuilder {
         merge
     }
 
-    /// The accepted task's branch merges, or conflicts and goes back to its assignee.
     pub fn merge(&mut self, merge: ActionId, task: TaskId, conflict: Option<&str>) {
         match conflict {
             None => {
@@ -333,7 +316,6 @@ impl LogBuilder {
         }
     }
 
-    /// `review` sending a task back, asking for more effort where `effort` is set.
     pub fn send_back(
         &mut self,
         driver: DriverId,
@@ -360,7 +342,6 @@ impl LogBuilder {
         self.deliver(assignee, InboxItem::Task { task });
     }
 
-    /// A job firing. It wakes the agent it names, or delegates its task.
     pub fn fire(&mut self, job: JobId) -> Option<TaskId> {
         let at = self.now() + Duration::from_secs(1);
         self.push(
@@ -392,7 +373,6 @@ impl LogBuilder {
         }
     }
 
-    /// A warm driver's warm period runs out and it retires.
     pub(crate) fn warm_period_ends(&mut self, driver: DriverId, after: Duration) {
         let job = self.schedule_routine(
             Schedule::Once {

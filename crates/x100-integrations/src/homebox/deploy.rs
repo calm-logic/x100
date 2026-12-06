@@ -1,11 +1,3 @@
-//! Deploying a commit that is already pushed, by Homebox's rule.
-//!
-//! With `auto_deploy` on, the push itself deploys by webhook, so calling deploy as well would
-//! run it twice: x100 waits for the deployment of the pushed commit. With it off, x100 calls
-//! deploy, which takes the branch head, and checks the commit it deployed. A deployment that is
-//! running may still be a container that keeps crashing, so the environment's instances must
-//! answer too. A failure says why, with Homebox's error and the end of its log.
-
 use std::time::Duration;
 
 use x100_core::integration::HomeboxLink;
@@ -13,17 +5,12 @@ use x100_core::integration::HomeboxLink;
 use super::{Deployment, Environment, Homebox, Project};
 use crate::api::{ApiError, short};
 
-/// How often Homebox is asked, and how long anything may take.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
-    /// The first wait between two polls, doubled up to `most`.
     pub first: Duration,
     pub most: Duration,
-    /// How long the webhook may take to start a deployment of a pushed commit.
     pub appear_within: Duration,
-    /// How long a deployment may take, from queued to running.
     pub finish_within: Duration,
-    /// How many polls a running deployment's instances get to answer.
     pub settle_polls: u32,
 }
 
@@ -39,25 +26,18 @@ impl Default for Timing {
     }
 }
 
-/// A deploy that is live.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Deployed {
-    /// The public address, when the project has a public service.
     pub address: Option<String>,
     pub commit: String,
     pub deployment: String,
-    /// The Homebox link that was deployed to.
     pub link: HomeboxLink,
-    /// All environments and service instance URLs reported by Homebox after the deploy.
     pub environments: Vec<Environment>,
 }
 
-/// How the deployment to watch is found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Watch {
-    /// Homebox already queued it, as adding a project does.
     Queued(String),
-    /// Follow the project's `auto_deploy` rule for `commit`, just pushed.
     Rule,
 }
 
@@ -84,8 +64,6 @@ fn says(e: ApiError) -> String {
     e.why
 }
 
-/// The linked project as it is now: found by its id, or by its repository if the id changed. A
-/// project that is gone or no longer managed refuses deploys until the builder links again.
 pub async fn current(hb: &Homebox<'_>, link: &HomeboxLink) -> Result<Project, String> {
     let project = match hb.project(&link.project_id).await {
         Ok(p) if p.repo_full_name.eq_ignore_ascii_case(&link.repo_full_name) => Some(p),
@@ -140,8 +118,6 @@ fn environment<'p>(project: &'p Project, name: &str) -> Result<&'p Environment, 
         })
 }
 
-/// Deploys `commit`, already pushed to the linked repository, and waits until it is live or has
-/// failed.
 pub async fn deploy(
     hb: &Homebox<'_>,
     link: &HomeboxLink,
@@ -154,7 +130,6 @@ pub async fn deploy(
     let id = match watch {
         Watch::Queued(id) => id,
         Watch::Rule if project.auto_deploy => match &env.deployment {
-            // Nothing new was pushed, so no webhook fires: what is live is already this commit.
             Some(d) if d.status == "running" && d.commit_sha.as_deref() == Some(commit) => {
                 d.id.clone()
             }
@@ -179,8 +154,6 @@ pub async fn deploy(
     })
 }
 
-/// The deployment the webhook started for `commit`. Its commit is known only once Homebox has
-/// cloned it, so the list is asked until one names it.
 async fn pushed(
     hb: &Homebox<'_>,
     project: &Project,
@@ -210,8 +183,6 @@ async fn pushed(
     }
 }
 
-/// Polls the deployment until it is no longer on its way. Running is success; anything else
-/// says why.
 async fn finished(
     hb: &Homebox<'_>,
     project: &Project,
@@ -254,7 +225,6 @@ fn failure(d: &Deployment, status: &str) -> String {
     why
 }
 
-/// The last `n` characters of a log, on one line.
 fn tail(text: &str, n: usize) -> String {
     let line = short_all(text);
     let count = line.chars().count();
@@ -265,10 +235,6 @@ fn short_all(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Waits for the public instances of deployment `id` to answer, and returns the address. Homebox
-/// probes only an instance with an address, so one without (a database, a worker) is not waited
-/// on. A running deployment whose container does not answer is a failure: it may be crashing over
-/// and over.
 async fn answering(
     hb: &Homebox<'_>,
     project: &Project,
@@ -289,7 +255,6 @@ async fn answering(
         }
         let public: Vec<_> = e.instances.iter().filter(|i| i.url.is_some()).collect();
         if public.is_empty() {
-            // Nothing Homebox would probe: live as far as anyone can tell.
             return Ok((None, now));
         }
         if public.iter().all(|i| i.status == "running") {

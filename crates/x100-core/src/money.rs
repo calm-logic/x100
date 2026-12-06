@@ -1,10 +1,7 @@
-//! Money, tokens and prices, and a bounded percentage.
-
 use std::ops::{Add, AddAssign};
 
 use serde::{Deserialize, Serialize};
 
-/// An amount in millionths of a US dollar. Integers, so sums are exact and the type can be hashed.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
 )]
@@ -41,23 +38,16 @@ impl AddAssign for Money {
     }
 }
 
-/// Tokens a turn or a one-off call used, as its harness or provider reports them, in the classes
-/// providers charge for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Usage {
-    /// Input read fresh, neither from nor into the cache.
     pub input: u64,
     pub output: u64,
-    /// Input read from the cache.
     pub cache_read: u64,
-    /// Input written to the cache with the short lifetime.
     pub cache_write_short: u64,
-    /// Input written to the cache with the long lifetime.
     pub cache_write_long: u64,
 }
 
 impl Usage {
-    /// Every input token of the turn, cached or not. A long-context tier is decided on this.
     pub fn all_input(&self) -> u64 {
         self.input
             .saturating_add(self.cache_read)
@@ -78,7 +68,6 @@ impl AddAssign for Usage {
     }
 }
 
-/// What a provider charges per million tokens of each class.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Rates {
     pub input: Money,
@@ -89,7 +78,6 @@ pub struct Rates {
 }
 
 impl Rates {
-    /// In millionths of a micro-dollar, so the sum is rounded once.
     fn cost(&self, usage: &Usage) -> u128 {
         let part = |tokens: u64, per_million: Money| u128::from(tokens) * u128::from(per_million.0);
         part(usage.input, self.input)
@@ -100,15 +88,12 @@ impl Rates {
     }
 }
 
-/// A second set of rates for a turn whose input passes a threshold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LongContext {
-    /// A turn with more input tokens than this, cached ones included, is charged at `rates`.
     pub above: u64,
     pub rates: Rates,
 }
 
-/// A model's listed price at one effort level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Price {
     pub rates: Rates,
@@ -116,8 +101,6 @@ pub struct Price {
 }
 
 impl Price {
-    /// The rates a turn with `usage` is charged at. Past the long-context threshold the second
-    /// rates apply to the whole turn, not only to the tokens above it.
     pub(crate) fn rates_for(&self, usage: &Usage) -> &Rates {
         match &self.long_context {
             Some(long) if usage.all_input() > long.above => &long.rates,
@@ -125,15 +108,12 @@ impl Price {
         }
     }
 
-    /// What `usage` costs at this price, for a harness that reports tokens but no cost. Rounded up,
-    /// so a budget is never undercounted.
     pub fn cost(&self, usage: &Usage) -> Money {
         let total = self.rates_for(usage).cost(usage);
         Money(u64::try_from(total.div_ceil(1_000_000)).unwrap_or(u64::MAX))
     }
 }
 
-/// A whole percentage from 0 to 100.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "u8", into = "u8")]
 pub struct Percent(u8);
@@ -146,8 +126,6 @@ impl Percent {
     pub const ZERO: Percent = Percent(0);
     pub const ALL: Percent = Percent(100);
 
-    /// A share reported as a fraction of a hundred, rounded to the nearest whole and held to 0 to
-    /// 100, as a harness's usage report gives it.
     pub fn clamped(value: f64) -> Self {
         Self(value.round().clamp(0.0, 100.0) as u8)
     }
@@ -164,7 +142,6 @@ impl Percent {
         self.0
     }
 
-    /// This share of `amount`, rounded down.
     pub fn of(self, amount: Money) -> Money {
         Money(u64::try_from(u128::from(amount.0) * u128::from(self.0) / 100).unwrap_or(u64::MAX))
     }
@@ -211,7 +188,6 @@ mod tests {
             cache_write_short: 1_000,
             cache_write_long: 1_000,
         };
-        // 1000 * 3 + 2000 * 15 + 10000 * 0.3 + 1000 * 3.75 + 1000 * 6 dollars per million.
         assert_eq!(price.cost(&usage), Money::from_micros(45_750));
         let one_token = Usage {
             input: 1,
@@ -238,13 +214,11 @@ mod tests {
             output: 1_000,
             ..Usage::default()
         };
-        // 100000 * 3 + 100000 * 0.3 + 1000 * 15 dollars per million.
         assert_eq!(price.cost(&at_threshold), Money::from_micros(345_000));
         let past = Usage {
             input: 100_001,
             ..at_threshold
         };
-        // 100001 * 6 + 100000 * 0.3 + 1000 * 22, rounded up.
         assert_eq!(price.cost(&past), Money::from_micros(652_006));
     }
 

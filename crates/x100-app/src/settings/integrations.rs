@@ -1,6 +1,3 @@
-//! Settings, Integrations: Homebox, where projects are deployed, and GitHub, where their code is
-//! hosted so Homebox can deploy it.
-
 use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_core::fold::DaemonState;
@@ -17,7 +14,6 @@ use crate::theme;
 pub struct IntegrationsModel {
     pub homebox: Option<HomeboxConnection>,
     pub github: Option<GitHubConnection>,
-    /// `None` until the daemon has said.
     pub found: Option<IntegrationList>,
 }
 
@@ -94,7 +90,6 @@ impl IntegrationsPart {
         &self.model
     }
 
-    /// The Homebox way the part offers now: the builder's pick, or the daemon's default.
     pub fn homebox_way(&self) -> HomeboxWay {
         self.homebox_way
             .or(self.model.found.as_ref().map(|f| f.homebox.default_way))
@@ -122,7 +117,6 @@ impl IntegrationsPart {
         self.github_code.as_ref()
     }
 
-    /// What the key field holds now; empty once the daemon has taken a key.
     pub fn key_text(&self, cx: &gpui::App) -> String {
         self.key.read(cx).text().to_owned()
     }

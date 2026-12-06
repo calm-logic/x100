@@ -1,26 +1,16 @@
-//! The rule table: every row the gate can match, as data.
-//!
-//! A row says what an action is, what kind it is, how risky, and the sentence the builder reads
-//! when it is held. The code that picks a row lives in `tools`, `command`, `egress` and `merge`;
-//! it only chooses among these rows, so reading this file top to bottom is reading the policy.
-
 use std::fmt;
 
 use x100_core::action::{ActionKind, Risk};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rule {
-    /// Stable name, shown to the builder and used by tests.
     pub id: &'static str,
-    /// What the row applies to, in plain words.
     pub when: &'static str,
     pub kind: ActionKind,
     pub risk: Risk,
-    /// Why it is flagged, in a sentence.
     pub why: &'static str,
 }
 
-/// A row that matched, with what in the action made it match.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Matched {
     pub rule: &'static Rule,
@@ -75,22 +65,15 @@ const fn row(
 use ActionKind::*;
 use Risk::*;
 
-/// Declares each row as a constant and lists every row in [`ALL`], in the order written, so a
-/// row is added in one place.
 macro_rules! table {
     ($($name:ident = $row:expr;)*) => {
         $(pub const $name: Rule = $row;)*
 
-        /// Every row, in the order a person reads them. A test checks that no id repeats and that
-        /// every ruling the gate gives names a row from here.
         pub const ALL: &[Rule] = &[$($name),*];
     };
 }
 
 table! {
-    // Daemon tools. A new tool, such as a deploy through an integration, gets its row here, with
-    // its kind and risk, and an arm in `tools::rule` naming that row. That match has no wildcard,
-    // so the tool does not compile until it has one.
 
     ROUTINE = row(
         "tool.routine",
@@ -249,7 +232,6 @@ table! {
          the project.",
     );
 
-    // Integrations. Each call is the daemon's own, with a key no agent holds.
 
     LIST_INTEGRATIONS = row(
         "tool.list_integrations",
@@ -294,7 +276,6 @@ table! {
         "Creates a repository, pushes the code off this machine and makes it live at a public address.",
     );
 
-    // Merges.
 
     MERGE_MAIN = row(
         "merge.main",
@@ -311,8 +292,6 @@ table! {
         "Lands one accepted task's work on main as one commit.",
     );
 
-    // Egress. Rows are tried top to bottom and the first that matches wins; see `egress`. Git
-    // over HTTPS is told apart first, on any host.
 
     EGRESS_GIT_PUSH = row(
         "egress.git.push",
@@ -444,7 +423,6 @@ table! {
         "Sends data to a host the project already uses.",
     );
 
-    // Egress the gate does not judge, because x100 itself decided it. Recorded all the same.
     EGRESS_PROVIDER = row(
         "egress.own_provider",
         "a request from a driver's harness to the model provider x100 started it on",
@@ -466,7 +444,6 @@ table! {
         Low,
         "Nothing went out: the harness's own telemetry, which x100 drops and never holds for the builder.",
     );
-    // Commands a harness's permission hook stopped. See `command` for how a command is read.
 
     CMD_ORDINARY = row(
         "command.ordinary",
@@ -595,7 +572,6 @@ table! {
         "Starts paid infrastructure.",
     );
 
-    // What the rules do not cover.
 
     UNCLASSIFIED_NOTHING = row(
         "classifier.skipped",

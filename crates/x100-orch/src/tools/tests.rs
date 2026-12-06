@@ -1,6 +1,3 @@
-//! Who may call what, decided from the folded state alone. The state is core's Fernleaf scenario:
-//! a CEO, three leads, workers under two of them and a worker under a worker.
-
 use std::time::Duration;
 
 use x100_core::appearance::Appearance;
@@ -29,13 +26,9 @@ struct Scene {
     clock: FakeClock,
     dice: SeededDice,
     settings: DaemonSettings,
-    /// What the desk found the caller changed itself.
-    /// The page files a report's work changed, as the desk would have read them.
     pages: Vec<String>,
 }
 
-/// A signal of the scene's log, for a chief's team change to cite: the fold takes the chief's own
-/// change only with one.
 fn signal() -> Seq {
     scene().state.signals()[0].seq
 }
@@ -85,20 +78,15 @@ impl Scene {
         }
     }
 
-    /// The action a call is carried out as: a new one for each state the scene reaches.
     fn action(&self) -> x100_core::id::ActionId {
         let at = self.state.seq().map_or(0, |s| s.0);
         x100_core::id::ActionId::from_u128(0xac00_0000 + u128::from(at))
     }
 
-    /// Applies an allowed call's events to the state, as the store would, after the action that
-    /// carries them, as the desk records it.
     fn folds(&self, agent: AgentId, call: &ToolCall) -> ProjectState {
         self.folds_as(agent, call, false)
     }
 
-    /// As [`Scene::folds`], with the waits the events end closed in the same append, as the desk's
-    /// writer closes them.
     fn settles(&self, agent: AgentId, call: &ToolCall) -> ProjectState {
         self.folds_as(agent, call, true)
     }
@@ -136,7 +124,6 @@ impl Scene {
                 ruled(x100_core::action::ActionEvent::Allowed),
             ),
         ];
-        // An accept's merge lands in the same call when nothing holds it, as the desk does it.
         let landed = plan.merge.map(|m| {
             (
                 x100_core::party::Actor::Daemon,
@@ -150,8 +137,6 @@ impl Scene {
         });
         let batch: Vec<_> = head.into_iter().chain(plan.events).chain(landed).collect();
         self.append(&mut state, &mut seq, batch, settle);
-        // A slot the call freed takes the next queued task, in an append of its own, as the
-        // desk's writer does it.
         if settle {
             let promoted = crate::tools::promoted(&state, &self.clock);
             self.append(&mut state, &mut seq, promoted, true);
@@ -183,8 +168,6 @@ impl Scene {
     }
 }
 
-/// A `wait` while the agent waits already resumes the wait it has, and opens no second one: a
-/// held `wait` that answered "nothing yet" is called again so.
 #[test]
 fn a_wait_while_waiting_resumes_the_wait_it_has() {
     let s = scene();
@@ -205,8 +188,6 @@ fn a_wait_while_waiting_resumes_the_wait_it_has() {
     assert_eq!(s.settles(ceo, &call).agent(ceo).unwrap().waits.len(), 1);
 }
 
-/// What waits in the inbox already is what a wait would wake on, so `wait` then opens none and
-/// says so; the turn has waited, and what is there comes at once.
 #[test]
 fn a_wait_with_something_in_the_inbox_opens_none_and_is_over_at_once() {
     use x100_core::agent::AgentEvent;
@@ -254,8 +235,6 @@ fn a_wait_with_something_in_the_inbox_opens_none_and_is_over_at_once() {
     );
 }
 
-/// `wait` takes no target: an argument naming one is refused with what to do instead, so a model
-/// that learned the old form is told, and the schema offers none.
 #[test]
 fn wait_refuses_a_target_and_its_schema_has_none() {
     use crate::tools::Tool;
@@ -287,7 +266,6 @@ fn new_task(title: &str) -> Delegated {
     }
 }
 
-/// A new task under `parent`.
 fn under(parent: TaskId, title: &str) -> Delegated {
     match new_task(title) {
         Delegated::New {
@@ -352,8 +330,6 @@ fn only_the_ceo_forms_the_team_and_only_the_first_time() {
     assert!(s.refused(s.f.ceo, &call).contains("formed already"));
 }
 
-/// Leads formed together, and a worker started beside others, each get the creator's colour and
-/// an outline that is neither the creator's nor a sibling's while one is left.
 #[test]
 fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
     let mut s = scene();
@@ -400,7 +376,6 @@ fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
             .all(|l| l.hue == ceo.hue && l.outline != ceo.outline)
     );
 
-    // Under Tech, which runs Backend and Frontend, in Tech's colour.
     let s = scene();
     let tech = s.state.agent(s.f.tech).unwrap().appearance;
     let siblings: Vec<_> = s
@@ -499,17 +474,13 @@ fn a_message_is_refused_to_another_branch_a_grandparent_or_oneself_and_a_reply_n
         in_reply_to: reply,
         question: None,
     };
-    // Product leads another branch than Backend's: neither way is allowed.
     for (from, to) in [
         (s.f.product, s.f.backend),
         (s.f.backend, s.f.product),
         (s.f.research, s.f.backend),
-        // Backend's manager's manager is not its manager.
         (s.f.backend, s.f.ceo),
-        // Peers.
         (s.f.backend, s.f.frontend),
         (s.f.tech, s.f.product),
-        // Oneself.
         (s.f.tech, s.f.tech),
     ] {
         assert!(
@@ -518,10 +489,8 @@ fn a_message_is_refused_to_another_branch_a_grandparent_or_oneself_and_a_reply_n
             "{from:?} to {to:?}"
         );
     }
-    // Down the tree, a manager reaches a worker below its lead, and the worker reaches its lead.
     s.folds(s.f.ceo, &message(s.f.backend, None));
     s.folds(s.f.backend, &message(s.f.tech, None));
-    // The question Product asked Tech: a party to it may reply, no one else may.
     let reply = Some(s.f.lead_question);
     assert!(
         s.refused(s.f.backend, &message(s.f.tech, reply))
@@ -547,7 +516,6 @@ fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
         s.refused(s.f.tech, &delegate(Delegatee::Child(s.f.tech), Effort::Low))
             .contains("itself")
     );
-    // Non-manager workers are refused `delegate` (Rule 7).
     assert!(
         s.refused(
             s.f.backend,
@@ -555,7 +523,6 @@ fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
         )
         .contains("only managers")
     );
-    // Down the tree from a manager, the task's effort is clamped into the assignee's range.
     let after = s.folds(
         s.f.tech,
         &delegate(Delegatee::Child(s.f.backend), Effort::Max),
@@ -566,7 +533,6 @@ fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
         .expect("opened");
     let range = after.project().unwrap().team.effort(s.f.backend).unwrap();
     assert_eq!(opened.state.assignment().unwrap().effort, range.max());
-    // A new leaf defaults to Low through High.
     let worker = |effort| Delegatee::NewWorker {
         role: "QA".into(),
         charter: "Test it.".into(),
@@ -613,12 +579,9 @@ fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
     );
 }
 
-/// The chief can create both manager and non-manager workers directly (Rule 3) and delegate to
-/// its direct children, without being blocked by `form_team` or `through_a_lead`.
 #[test]
 fn the_chief_can_create_and_delegate_to_managers_and_non_managers() {
     let s = scene();
-    // Chief can still delegate to an existing lead.
     let after = s.folds(s.f.ceo, &delegate(Delegatee::Child(s.f.tech), Effort::Low));
     let opened = after
         .tasks()
@@ -626,14 +589,12 @@ fn the_chief_can_create_and_delegate_to_managers_and_non_managers() {
         .expect("opened");
     assert_eq!(opened.state.assignment().unwrap().assignee, s.f.tech);
 
-    // Chief cannot delegate directly to another manager's child (`backend` reports to `tech`).
     let not_child = s.refused(
         s.f.ceo,
         &delegate(Delegatee::Child(s.f.backend), Effort::Low),
     );
     assert!(not_child.contains("not one of your workers"), "{not_child}");
 
-    // Chief can directly create and delegate to a new non-manager or manager worker.
     let direct = Delegatee::NewWorker {
         role: "Optimizer".into(),
         charter: "Runs parallel strategies.".into(),
@@ -650,7 +611,6 @@ fn the_chief_can_create_and_delegate_to_managers_and_non_managers() {
     assert_eq!(after.project().unwrap().team.parent(opt.id), Some(s.f.ceo));
     assert!(!after.project().unwrap().team.is_manager(opt.id));
 
-    // Chief can also create a manager worker via `create_worker` even before `form_team`.
     let after = s.folds(
         s.f.ceo,
         &ToolCall::CreateWorker {
@@ -787,8 +747,6 @@ fn only_the_delegator_reviews_and_only_a_reported_task() {
         s.refused(s.f.tech, &review(in_review.task.id))
             .contains("that you may see")
     );
-    // A task that is not reported is explained, not refused, to a caller that may see it, and
-    // nothing is recorded; one it may not see is refused.
     let early = s.call(s.f.tech, &review(s.f.api)).unwrap();
     assert!(early.events.is_empty() && early.merge.is_none());
     assert!(early.reply.unwrap().contains("changes requested"));
@@ -811,7 +769,6 @@ fn only_the_delegator_reviews_and_only_a_reported_task() {
         )),
         "sent back, it stays In review"
     );
-    // Accepting names the merge of the assignee's branch into the delegator's.
     let accept = s.call(delegator, &review(in_review.task.id)).unwrap();
     assert!(accept.merge.is_some_and(|m| m.by == delegator));
 }
@@ -952,7 +909,6 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
         port: Some(0),
     };
     assert!(s.refused(s.f.frontend, &no_port).contains("1 to 65535"));
-    // Stopping what is not running is done already: it succeeds, says so, and stops nothing.
     let nothing = s.call(s.f.frontend, &stop).unwrap();
     assert!(nothing.process.is_none() && nothing.events.is_empty());
     assert!(nothing.reply.unwrap().contains("nothing to stop"));
@@ -1002,9 +958,6 @@ mod spec_curation;
 mod spec_refs;
 mod tree;
 
-/// Pause, resume, stop and start again are the builder's own controls: the daemon serves them to
-/// the builder's clients only, and no tool an agent is given reaches them. A stop is then fenced
-/// at the desk, which refuses every call of an agent it holds.
 #[test]
 fn no_agent_tool_pauses_resumes_stops_or_starts_work_again() {
     let controls = [
@@ -1024,7 +977,6 @@ fn no_agent_tool_pauses_resumes_stops_or_starts_work_again() {
     }
     for tool in super::Tool::ALL {
         let name = tool.name();
-        // Stopping a process an agent started in its own sandbox is its own business.
         let control = name.contains("pause")
             || name.contains("resume")
             || name.contains("again")
@@ -1036,8 +988,6 @@ fn no_agent_tool_pauses_resumes_stops_or_starts_work_again() {
     }
 }
 
-/// Brings in every task delegated under `task` that is still out, as its delegator would: one in
-/// progress is reported and discarded, one reported is discarded, one merging lands.
 fn all_in_below(s: &mut Scene, task: TaskId) {
     use x100_core::event::ProjectEvent;
     use x100_core::evidence::Shown;
@@ -1124,10 +1074,6 @@ fn all_in_below(s: &mut Scene, task: TaskId) {
     }
 }
 
-/// What keeps a completed report back: the tasks delegated under it that are in progress, or
-/// reported and not yet reviewed, each named with its number, its assignee and what to do. A task
-/// only planned holds no work, and a discarded one is done with, so neither does; and a failed
-/// report goes whatever is out, so an agent can always give up.
 #[test]
 fn a_completed_report_waits_for_the_work_delegated_under_it() {
     let mut s = scene();
@@ -1166,7 +1112,6 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
     };
     s.call(ceo, &report(failed)).expect("a failed report goes");
 
-    // Discarded, and planned under it, the report goes.
     all_in_below(&mut s, epic);
     s.state = s.folds(
         ceo,
@@ -1204,7 +1149,6 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
     let epic = s.f.brief;
     let ceo = s.f.ceo;
 
-    // Put the chief's top-level builder task into InReview(Failed), as a daemon failure does.
     let seq = s.state.seq().unwrap().0 + 1;
     s.state
         .apply(&Envelope {
@@ -1236,7 +1180,6 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         .filter(|sig| sig.kind == SignalKind::SentBack)
         .count();
 
-    // Tools that strictly need InProgress point the chief at start_task or report.
     let refusal = s.refused(
         ceo,
         &ToolCall::UpdateTask {
@@ -1254,8 +1197,6 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         "{refusal}"
     );
 
-    // Path 1: start_task resumes the failed builder task, the chief's turn again with changes
-    // requested, without a spurious SentBack signal.
     let resumed = s.folds(ceo, &ToolCall::StartTask { task: epic });
     assert_eq!(resumed.task(epic).unwrap().state.worked_by(), Some(ceo));
     assert!(resumed.agent(ceo).unwrap().open_tasks.contains(&epic));
@@ -1266,9 +1207,6 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         .count();
     assert_eq!(sent_back_after_resume, sent_back_before);
 
-    // Path 2: report submits a completed report directly from InReview(Failed) and plans a
-    // merge to main without emitting a SentBack signal. Not while the team's work under it is
-    // still out: once all of it is in, it goes.
     let report = ToolCall::Report {
         task: epic,
         outcome: AgentOutcome::Completed,
@@ -1300,8 +1238,6 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
     assert_eq!(sent_back_after_report, sent_back_before);
     s.state = out;
 
-    // A non-builder task in InReview (delegated by an agent) is still refused by start_task
-    // and by report from its assignee.
     let child_in_review = s
         .state
         .tasks()
@@ -1335,8 +1271,6 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
     );
 }
 
-/// PRD-83: a manager hands a task on with the models to run it on, in order. The list is checked
-/// against what the allowed harnesses offer, at the efforts they offer, and kept with the task.
 #[test]
 fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
     use x100_core::harness::{ModelChoice, ModelName};
@@ -1385,7 +1319,6 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
     };
     let list = vec![on(opus(), Effort::High), on(gpt(), Effort::Medium)];
     let plan = call_with_daemon(s.f.tech, &with(list.clone())).expect("an allowed list");
-    // Backend has the API in progress, so the task waits in its queue, with its models.
     let opened = plan.events.iter().find_map(|(_, e)| match e {
         x100_core::event::ProjectEvent::TaskOpened {
             opening: x100_core::task::Opening::Delegated(a),
@@ -1395,7 +1328,6 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
     });
     assert_eq!(opened, Some(list.clone()));
 
-    // A model no allowed harness offers is refused, with what is allowed.
     let unknown = ModelChoice {
         harness: None,
         model: ModelName("nonexistent-model".into()),
@@ -1404,7 +1336,6 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
     let refused = call_with_daemon(s.f.tech, &with(vec![unknown])).unwrap_err();
     assert!(refused.contains("no allowed harness offers"), "{refused}");
     assert!(refused.contains("gpt-codex"), "{refused}");
-    // So is an effort the model does not offer, and the same entry twice.
     let refused = call_with_daemon(s.f.tech, &with(vec![on(opus(), Effort::Low)]));
     assert!(refused.is_err(), "{refused:?}");
     let twice = vec![on(gpt(), Effort::Medium), on(gpt(), Effort::Medium)];
@@ -1425,7 +1356,6 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
     let project_a = ProjectId::from_u128(0xAA);
     let project_b = ProjectId::from_u128(0xBB);
 
-    // 1. Chief-only SpecDocument & Specification writes, ordering, and non-chief refusal.
     let write_doc = ToolCall::WriteSpecDoc {
         id: None,
         title: "Architecture".into(),
@@ -1474,7 +1404,6 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
     assert_eq!(specs.len(), 2);
     let (spec_a, spec_b) = (specs[0].spec.id, specs[1].spec.id);
 
-    // Reorder specs (Chief only).
     let reorder = ToolCall::ReorderSpecs {
         doc: doc_id,
         order: vec![spec_b, spec_a],
@@ -1492,7 +1421,6 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         .collect();
     assert_eq!(reordered, vec![spec_b, spec_a]);
 
-    // All workers can read spec docs.
     let list_plan = s
         .call(s.f.backend, &ToolCall::ListSpecDocs {})
         .expect("worker can list spec docs");
@@ -1506,7 +1434,6 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         serde_json::from_str(read_plan.reply.as_deref().unwrap()).unwrap();
     assert_eq!(read_val["specs"].as_array().unwrap().len(), 2);
 
-    // Comment on Target::Spec routes to Chief + @mentioned worker.
     let comment_plan = s
         .call(
             s.f.backend,
@@ -1542,7 +1469,6 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         "@Tech alerted on spec comment"
     );
 
-    // 2. Manager-only add_codebase and upsert_environment; non-managers refused.
     let add_cb = ToolCall::AddCodebase {
         name: "mobile-app".into(),
         path: "/tmp/mobile-app".into(),
@@ -1575,7 +1501,6 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         .expect("env recorded")
         .id;
 
-    // 3. First-class EvidenceItem across all 5 EvidenceKind variants linked to EnvironmentId.
     let kinds = [
         EvidenceKind::BrowserRecording {
             of: "http://127.0.0.1:3000".into(),
@@ -1614,7 +1539,6 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
             .all(|e| e.item.captured_on == env_id)
     );
 
-    // 4. Global Vault vs Project Vault visibility in list_secrets.
     let mut daemon = DaemonState::default();
     let now = s.clock.now();
     for (seq, cred) in [
@@ -1692,7 +1616,6 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
     assert_eq!(secrets[0]["vault"], "global");
     assert_eq!(secrets[1]["vault"], "project");
 
-    // 5. DeleteSpec and DeleteSpecDoc (Chief only).
     let del_spec = ToolCall::DeleteSpec { spec: spec_a };
     assert!(
         s.refused(s.f.tech, &del_spec)
@@ -1722,7 +1645,6 @@ fn only_the_assignees_supervisor_stops_its_turn() {
         no_evidence: None,
         stop: true,
     };
-    // Backend holds the API task, and Tech is its supervisor.
     let plan = s
         .call(s.f.tech, &stop(s.f.api))
         .expect("Tech stops Backend's turn");
@@ -1731,12 +1653,10 @@ fn only_the_assignees_supervisor_stops_its_turn() {
         matches!(e, x100_core::event::ProjectEvent::Commented(c) if c.stop && c.body == "Stop now.")
     });
     assert!(stopping, "the comment records that it stopped the turn");
-    // Another lead, the assignee itself and the chief above its supervisor are refused.
     for who in [s.f.product, s.f.backend, s.f.ceo] {
         let refused = s.refused(who, &stop(s.f.api));
         assert!(refused.contains("only the supervisor"), "{who}: {refused}");
     }
-    // A plain comment from any of them stops nothing.
     let mut plain = stop(s.f.api);
     if let ToolCall::Comment { stop, .. } = &mut plain {
         *stop = false;
@@ -1744,15 +1664,9 @@ fn only_the_assignees_supervisor_stops_its_turn() {
     assert_eq!(s.call(s.f.product, &plain).unwrap().interrupt, None);
 }
 
-/// A task handed on whole keeps the waits of everyone above it: the chief gives Tech a story and
-/// Tech hands it on whole to a new manager worker, Platform, which hands it on to a worker of its
-/// own, Migrations. Each delegator is woken by the report that comes to its inbox, and not by a
-/// report made further down or by a send-back, neither of which reaches it. Once Backend, which
-/// handed it on, approves Migrations' work and it lands, it is Done, and nobody above reviews it.
 #[test]
 fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
     let mut s = scene();
-    // The scenario's merges still being made land first, so Tech's own report can go up.
     let merging: Vec<TaskId> = s
         .state
         .tasks()
@@ -1849,8 +1763,6 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
             effort: None,
         })
     };
-    // No turns run here, so what reaches an agent stays in its inbox: the reports on the story
-    // each has had are what woke it.
     let told = |state: &ProjectState, agent| {
         state
             .agent(agent)
@@ -1870,11 +1782,9 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
             .assignee
     };
 
-    // Tech hands the story on whole, and then the chief waits on it in the task above.
     s.state = s.settles(tech, &hand_on(hire("Story platform", true)));
     let backend = named(&s.state, "Story platform");
     s.state = s.settles(ceo, &wait(epic, "Waiting on Tech's story."));
-    // Two levels down: Platform hands it on again. Tech and Platform wait in the story itself.
     s.state = s.settles(backend, &hand_on(hire("Story migrations", false)));
     let migrations = named(&s.state, "Story migrations");
     s.state = s.settles(tech, &wait(story, "Tech: waiting on Backend."));
@@ -1888,7 +1798,6 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         (0, 0, 0)
     );
 
-    // Each delegator's note is its own; the task's note is the agent's doing the work.
     s.state = s.settles(
         migrations,
         &ToolCall::UpdateTask {
@@ -1911,17 +1820,13 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         "Backend: waiting on Migrations."
     );
 
-    // Migrations' report is Backend's: it ends Backend's wait and no one else's.
     s.state = s.settles(migrations, &report);
     assert_eq!(told(&s.state, backend), 1, "the report came to Backend");
     assert_eq!((told(&s.state, tech), told(&s.state, ceo)), (0, 0));
-    // A send-back is not a report.
     s.state = s.settles(backend, &send_back());
     assert_eq!((told(&s.state, tech), told(&s.state, ceo)), (0, 0));
     s.state = s.settles(migrations, &report);
     s.state = s.settles(backend, &review(Verdict::Accept));
-    // Approved by Backend, which handed it on, it lands (in the same call here) and is Done:
-    // nobody above Backend reviews it again, or is told.
     assert!(matches!(
         s.state.task(story).unwrap().state,
         TaskState::Done(..)
@@ -1930,8 +1835,6 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
     assert_eq!((told(&s.state, tech), told(&s.state, ceo)), (0, 0));
 }
 
-/// A task delegated is Pending: nothing is delivered with the assignment, and its delegator is
-/// told its place, counting what is Pending at its priority or above.
 #[test]
 fn a_task_delegated_is_pending_and_its_delegator_told_its_place() {
     use x100_core::agent::AgentEvent;
@@ -1986,7 +1889,6 @@ fn a_task_delegated_is_pending_and_its_delegator_told_its_place() {
         reply["pending"], 2,
         "after Paginate, before Rate limit: {reply}"
     );
-    // Nothing of the queued tasks reaches Tech's inbox yet, so its wait waits.
     let site = s.f.site;
     s.state = s.settles(
         tech,
@@ -2003,10 +1905,6 @@ fn a_task_delegated_is_pending_and_its_delegator_told_its_place() {
     );
 }
 
-/// The owner's screenshot of 2026-12-01: a chief needed three tries to hand a task on, because
-/// naming the size the task already had was refused as a change. Naming the same size changes
-/// nothing, so it is accepted and nothing is recorded; a different size is still refused, since
-/// only the delegator or the builder changes it.
 #[test]
 fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused() {
     use x100_core::event::ProjectEvent;

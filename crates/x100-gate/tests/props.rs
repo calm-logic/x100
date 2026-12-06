@@ -1,6 +1,3 @@
-//! Properties: the decision is monotone in the level and never both held and allowed, and the
-//! "allowed once" record is used at most once, for an exact match, by the same agent.
-
 mod common;
 
 use common::*;
@@ -120,7 +117,6 @@ proptest! {
         prop_assert_eq!(holds(level, &c), must_hold);
         match r {
             Ruling::Hold(_) => prop_assert!(must_hold),
-            // An allowed action is one the level lets through and no rule insists on holding.
             Ruling::Allow(_) => prop_assert!(!must_hold),
         }
     }
@@ -207,7 +203,6 @@ proptest! {
         let cmd = |n: u8| ["npm publish", "git push -f", "npm publish "][usize::from(n)];
 
         let mut once = AllowedOnce::new();
-        // The model: what was granted and not yet used, forgotten or ended.
         let mut model: Vec<(ActionId, u8, u8, Option<u8>)> = Vec::new();
         let mut granted: Vec<(ActionId, u8, u8)> = Vec::new();
         let mut used: Vec<ActionId> = Vec::new();

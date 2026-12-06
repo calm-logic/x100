@@ -1,5 +1,3 @@
-//! The fake harness set up with a script, a fake clock and a recording [`DaemonTools`].
-
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -40,8 +38,6 @@ impl DaemonTools for Recorder {
     ) -> Pending {
         let reply = match &call {
             ToolCall::SetPreview { .. } => Ok("previewing".to_owned()),
-            // Written out, not built with `json!`: its key order depends on a serde_json feature another
-            // crate in the same build may turn on.
             ToolCall::LoadSkill { .. } => Ok(r#"{"n":7,"skill":"loaded"}"#.to_string()),
             _ => Err("not in this test".to_owned()),
         };

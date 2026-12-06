@@ -1,9 +1,3 @@
-//! A worker that writes down each step of its own work as a task, as models were seen to do, which
-//! filled the task list with minutiae. Before the task tree each `raise_task` here opened a task.
-//! Now each is refused with words that send the step to `update_task`, the worker notes its steps
-//! as progress, and the list holds only the work: the builder's epic, the lead's story and the
-//! worker's task.
-
 mod common;
 
 use common::*;

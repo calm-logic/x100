@@ -1,10 +1,3 @@
-//! Realistic, valid logs for tests, here and in later crates. Behind the `testing` feature.
-//!
-//! [`LogBuilder`] writes a project's log the way the daemon would, one tool call or routine at a
-//! time, and folds each event as it goes, so a scenario that breaks a rule fails at the event that
-//! breaks it. [`fernleaf`] is a whole project built with it, and [`daemon_log`] the daemon's log
-//! that goes with it.
-
 mod daemon;
 mod fernleaf;
 mod flows;
@@ -37,10 +30,8 @@ use crate::time::Timestamp;
 use crate::tool::ToolCall;
 use crate::wait::{Wait, WaitEnd};
 
-/// How long the daemon gives a wait with no deadline of its own, in these logs.
 const WAIT_DEADLINE: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// Writes a valid project log, folding each event as it is added.
 pub struct LogBuilder {
     state: ProjectState,
     log: Vec<Envelope<ProjectEvent>>,
@@ -58,7 +49,6 @@ impl LogBuilder {
         }
     }
 
-    /// Carries on writing after `log`, a second after its last event.
     pub fn after(log: Vec<Envelope<ProjectEvent>>) -> Self {
         let state = ProjectState::fold(&log).expect("a valid log");
         let now = log.last().map_or(Timestamp::from_millis(0), |e| e.at);
@@ -86,7 +76,6 @@ impl LogBuilder {
         self.now = self.now + by;
     }
 
-    /// The look the daemon would give `agent` as `creator` adds it now, rolled from its id.
     pub fn child_look(&self, creator: AgentId, agent: AgentId) -> Appearance {
         let s = &self.state;
         let siblings: Vec<_> = s
@@ -98,17 +87,11 @@ impl LogBuilder {
         Appearance::child(look, &siblings, agent.ulid().0 as u64)
     }
 
-    /// A fresh id of any kind, ordered by time like the daemon's.
     pub fn id<T>(&mut self, make: fn(Ulid) -> T) -> T {
         self.serial += 1;
         make(Ulid::from_parts(self.now.as_millis(), self.serial))
     }
 
-    /// Appends one event a second after the last, and folds it.
-    ///
-    /// # Panics
-    ///
-    /// If the fold refuses it: the scenario broke a rule.
     pub fn push(&mut self, by: Actor, event: ProjectEvent) {
         self.advance(Duration::from_secs(1));
         let envelope = Envelope {
@@ -147,8 +130,6 @@ impl LogBuilder {
             .agent
     }
 
-    /// Puts `what` in `agent`'s inbox, which ends its wait as the daemon's settle does: the wait
-    /// ends and its deadline is cancelled, after the delivery.
     pub fn deliver(&mut self, agent: AgentId, what: InboxItem) -> InboxItemId {
         let item = self.id(InboxItemId::new);
         self.agent_event(agent, AgentEvent::Delivered { item, what });
@@ -187,7 +168,6 @@ impl LogBuilder {
         );
     }
 
-    /// The router's choice of a driver for `agent`.
     pub fn start_driver(
         &mut self,
         agent: AgentId,
@@ -224,8 +204,6 @@ impl LogBuilder {
         id
     }
 
-    /// One turn on `driver`: it is given every item waiting in its agent's inbox, does `work`,
-    /// and is charged `cost` micro-dollars when the turn ends.
     pub fn turn(&mut self, driver: DriverId, cost: u64, work: impl FnOnce(&mut Self)) {
         let record = self.state.driver(driver).expect("a known driver");
         let agent = record.driver.agent;
@@ -271,8 +249,6 @@ impl LogBuilder {
         self.driver_event(driver, DriverEvent::TurnEnded);
     }
 
-    /// A daemon tool call the gate lets through: proposed, classified by the rules as low risk,
-    /// allowed, carried out with `effects`, and marked done.
     pub fn tool(
         &mut self,
         driver: DriverId,
@@ -324,7 +300,6 @@ impl LogBuilder {
         self.action_event(Actor::Daemon, id, ActionEvent::Classified(c));
     }
 
-    /// An action the gate holds for the builder.
     pub fn held(
         &mut self,
         agent: AgentId,
@@ -339,7 +314,6 @@ impl LogBuilder {
         id
     }
 
-    /// The builder's Approve or Deny, which reaches the agent's inbox.
     pub fn decide(&mut self, action: ActionId, decision: Decision) {
         let event = match decision {
             Decision::Approved => ActionEvent::Approved,
@@ -362,7 +336,6 @@ impl LogBuilder {
         );
     }
 
-    /// `wait`, with the progress note it requires and the deadline job the daemon schedules.
     pub fn wait(&mut self, driver: DriverId, task: TaskId, note: &str, done: u8) {
         let agent = self.agent_of(driver);
         let progress = Progress {
@@ -416,7 +389,6 @@ fn record_harness(b: &LogBuilder, driver: DriverId) -> crate::id::HarnessId {
         .harness
 }
 
-/// A made-up commit hash, readable in a test's output.
 pub fn commit(what: &str) -> CommitId {
     CommitId(format!("{what:0>40}"))
 }

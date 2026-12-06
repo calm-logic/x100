@@ -1,7 +1,3 @@
-//! The history of a project's team as the builder reads it, newest first, the same in the app and
-//! the terminal interface: each change, when, by whom, in which round, what it did and the signals
-//! behind it in words, and whether it can be reverted now or why not.
-
 use x100_core::event::Seq;
 use x100_core::fold::{ChangedBy, ProjectState};
 use x100_core::id::AgentId;
@@ -11,22 +7,16 @@ use crate::words;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryLine {
-    /// The event that made the change, by which it is reverted.
     pub seq: Seq,
     pub when: String,
     pub by: &'static str,
     pub round: Option<RoundNo>,
-    /// What it did, step by step.
     pub what: String,
-    /// What prompted it, in the chief's words. Empty for the first team and a revert.
     pub why: String,
-    /// The signals it cites, each as a line.
     pub signals: Vec<String>,
-    /// `Ok` when Revert would apply now, or why it would not.
     pub revert: Result<(), String>,
 }
 
-/// Who made a change, as the history says it.
 pub fn by(by: ChangedBy) -> &'static str {
     match by {
         ChangedBy::Formed => "The project lead formed the team",
@@ -87,7 +77,6 @@ pub fn lines(state: &ProjectState) -> Vec<HistoryLine> {
         .collect()
 }
 
-/// A reason as a sentence: capitalised, ending in a full stop.
 fn sentence(why: &str) -> String {
     let mut chars = why.chars();
     let first: String = chars

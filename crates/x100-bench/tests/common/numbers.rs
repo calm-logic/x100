@@ -1,9 +1,5 @@
-//! Reads the numbers out of a report as a person reads them and holds each to the results the
-//! report was made from: a report that shows a number its runs do not have fails here.
-
 use x100_bench::record::{RoundEnding, RunResult, dollars};
 
-/// The text of every cell or span marked `key` in `html`, in order, unescaped.
 fn marked(html: &str, key: &str) -> Vec<String> {
     let mark = format!("data-k=\"{key}\">");
     html.match_indices(&mark)
@@ -25,7 +21,6 @@ fn one(html: &str, key: &str) -> String {
     all[0].clone()
 }
 
-/// The part of `html` under the heading that reads `heading`, to the next heading.
 fn section<'a>(html: &'a str, heading: &str) -> &'a str {
     let open = format!("<h2>{heading}</h2>");
     let at = html
@@ -39,7 +34,6 @@ fn rows(table: &str) -> Vec<&str> {
     table.split("<tr>").skip(1).collect()
 }
 
-/// A number as shown, to the precision it is shown at.
 fn shown(text: &str, value: f64, digits: i32, what: &str) {
     let n: f64 = text
         .trim()
@@ -52,7 +46,6 @@ fn shown(text: &str, value: f64, digits: i32, what: &str) {
     );
 }
 
-/// A median with its range as the report shows several runs: `m`, or `m (low to high, n runs)`.
 fn spread(text: &str, values: &[f64], digits: i32, what: &str) {
     let text = text.trim_end_matches('%');
     let mut v = values.to_vec();
@@ -93,13 +86,11 @@ fn by_budget(r: &RunResult) -> String {
     format!("{budget} of {}", ended.len())
 }
 
-/// Holds every number of `html` to `runs`, the results it was made from.
 pub fn check(html: &str, runs: &[RunResult]) {
     let mut arms: Vec<_> = runs.iter().map(|r| r.arm).collect();
     arms.sort();
     arms.dedup();
 
-    // The table of numbers, a row per arm, found by the arm's name as it reads.
     let table = section(html, "The numbers");
     let table_rows = rows(table);
     assert_eq!(
@@ -161,7 +152,6 @@ pub fn check(html: &str, runs: &[RunResult]) {
         );
     }
 
-    // Each run's own section, found by its heading as it reads.
     for r in runs {
         let s = section(html, &format!("{}, run {}", r.arm, r.run));
         let what = |k: &str| format!("{} run {}'s {k}", r.arm, r.run);
@@ -188,7 +178,6 @@ pub fn check(html: &str, runs: &[RunResult]) {
             what("rounds by budget")
         );
 
-        // The rounds: the team at each, its spend, score, best and ending.
         let rounds = s
             .split("<h3>Rounds</h3>")
             .nth(1)
@@ -235,7 +224,6 @@ pub fn check(html: &str, runs: &[RunResult]) {
             assert_eq!(one(row, "r-ended"), round.ended.words(), "round {n}");
         }
 
-        // Each change to the team, with its signals.
         let changes: Vec<&str> = s
             .split("<h3>The team's changes</h3>")
             .nth(1)
@@ -267,7 +255,6 @@ pub fn check(html: &str, runs: &[RunResult]) {
             );
         }
 
-        // What the operator did.
         let acts: Vec<&str> = s
             .split("<h3>What the operator did</h3>")
             .nth(1)

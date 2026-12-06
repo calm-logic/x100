@@ -1,7 +1,3 @@
-//! `search_tasks` and `read_task` as an agent calls them: the replies the fold's own tasks give,
-//! read by any agent, with the same numbers the roadmap shows, and the refusals a bad filter or
-//! an unknown task get.
-
 use serde_json::Value;
 use x100_core::task::TaskState;
 use x100_core::task_search::{self, TaskFilter, TaskStatus};
@@ -179,14 +175,9 @@ fn a_planned_task_is_found_under_new_idea_with_the_id_a_discard_needs() {
     assert!(ids.contains(&planned.to_string().as_str()));
 }
 
-/// `search_tasks` filters by the status every interface shows: a task just assigned is
-/// `pending`, one sent back is `in_review` with its review state, and one In progress is
-/// `in_progress` whether or not anyone is on it now.
 #[test]
 fn search_tasks_shows_each_status_with_its_review_state() {
     let mut s = scene();
-    // Tech gives a new worker a task: it reaches the worker, and no driver of its has started for
-    // it yet.
     let polish = ToolCall::Delegate {
         to: Delegatee::NewWorker {
             role: "Polish".into(),
@@ -240,10 +231,8 @@ fn search_tasks_shows_each_status_with_its_review_state() {
             })
             .collect()
     };
-    // Just assigned, the footer is Pending until its worker starts it.
     let pending = ids(&search(TaskStatus::Pending), "pending");
     assert!(pending.contains(&footer), "{pending:?}");
-    // Sent back, the API is In review with changes requested, whoever is on it.
     let found = search(TaskStatus::InReview);
     assert!(ids(&found, "in_review").contains(&s.f.api));
     let api = found["matches"]
@@ -253,7 +242,6 @@ fn search_tasks_shows_each_status_with_its_review_state() {
         .find(|m| m["task"] == serde_json::json!(s.f.api))
         .unwrap();
     assert_eq!(api["review"], "changes requested", "{api}");
-    // Every task In progress in the log is In progress, whether or not anyone is on it now.
     let in_progress = ids(&search(TaskStatus::InProgress), "in_progress");
     let mut held: Vec<TaskId> = s
         .state
@@ -268,8 +256,6 @@ fn search_tasks_shows_each_status_with_its_review_state() {
     assert_eq!(listed, held);
 }
 
-/// An agent's call as the model writes it: the Tasks view's fields, one value given alone where
-/// a list is taken, and free text over the description. The reply is the shared matcher's.
 #[test]
 fn search_tasks_takes_the_view_s_fields_and_free_text_as_the_model_writes_them() {
     let s = scene();

@@ -1,6 +1,3 @@
-//! Replaying a log: a snapshot plus the later events gives the state the whole log gives, folding is
-//! deterministic, and an event the fold cannot apply is an error that names it.
-
 use proptest::prelude::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -49,7 +46,6 @@ fn through_json<S: Fold>(state: &S) -> S {
     serde_json::from_str(&serde_json::to_string(state).unwrap()).unwrap()
 }
 
-/// Folds the log, sending a snapshot through JSON at each of `splits`, and returns the state.
 fn with_snapshots<S: Fold>(log: &[Envelope<S::Event>], splits: &[usize]) -> S {
     let mut state = S::default();
     let mut at = 0;
@@ -89,7 +85,6 @@ fn a_daemon_snapshot_at_any_point_plus_the_rest_gives_the_whole_logs_state() {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 
-    /// Several snapshots in one replay, as a client that reconnects more than once sees.
     #[test]
     fn any_number_of_snapshots_gives_the_same_state(
         splits in prop::collection::btree_set(0usize..=680, 0..6)
@@ -100,7 +95,6 @@ proptest! {
         prop_assert_eq!(with_snapshots::<ProjectState>(&log, &splits), whole);
     }
 
-    /// Folding the same prefix twice gives the same state and the same bytes.
     #[test]
     fn folding_is_deterministic(len in 0usize..=680) {
         let log = fernleaf().log;
@@ -117,7 +111,6 @@ fn the_scenario_is_the_same_log_every_time() {
     assert_eq!(fernleaf().log, fernleaf().log);
 }
 
-/// The scenario's log with `event` appended as the next one.
 fn appended(
     f: &Fernleaf,
     by: Actor,
@@ -169,7 +162,6 @@ fn an_event_a_machine_rejects_is_an_error_naming_the_record() {
 fn a_rejected_event_in_the_middle_of_a_log_stops_the_fold_there() {
     let f = fernleaf();
     let mut log = f.log.clone();
-    // The first driver event in the log, replaced by one its driver cannot accept yet.
     let i = log
         .iter()
         .position(|e| matches!(e.event, ProjectEvent::Driver { .. }))
@@ -232,7 +224,6 @@ fn a_second_driver_acting_for_an_agent_is_an_error() {
     let err = state.apply(&e).unwrap_err();
     assert_eq!(err.cause, Corrupt::SecondDriver(f.backend_driver));
 
-    // A driver outside its agent's range is refused.
     let low = Driver {
         agent: f.research,
         effort: Effort::Max,
@@ -266,7 +257,6 @@ fn a_direct_skill_change_folds_and_updates_version() {
 #[test]
 fn a_change_that_puts_the_leads_over_the_total_is_an_error() {
     let f = fernleaf();
-    // Leads hold 18 + 8 + 5 of 50. Raising Product to 28 would make 51.
     let event = ProjectEvent::Agent {
         agent: f.product,
         event: AgentEvent::BudgetSet(Money::from_dollars(28)),
@@ -282,7 +272,6 @@ fn a_change_that_puts_the_leads_over_the_total_is_an_error() {
         })
     );
 
-    // A new lead past the total, as a team change or `form_team` would add it.
     let lead = x100_core::agent::Agent {
         id: AgentId::from_u128(77),
         role: "Ops".into(),
@@ -300,7 +289,6 @@ fn a_change_that_puts_the_leads_over_the_total_is_an_error() {
         Corrupt::Budgets(_)
     ));
 
-    // The builder lowering the total below what the leads hold.
     let event = ProjectEvent::SettingChanged(x100_core::project::SettingChange::Budget(
         Money::from_dollars(30),
     ));

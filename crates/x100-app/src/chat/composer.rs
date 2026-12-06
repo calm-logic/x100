@@ -1,6 +1,3 @@
-//! The box the builder writes in, for every message to the CEO. It carries attachments, and
-//! answers the CEO's open question unless the builder selects another reply.
-
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -24,22 +21,16 @@ use crate::select;
 use crate::session::Session;
 use crate::theme;
 
-/// Which question a message answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reply {
-    /// The chief's oldest open question, if there is one.
     Latest,
-    /// None: the builder dismissed the question for this message.
     Nothing,
     To(MessageId),
 }
 
-/// Where "+" is in adding files.
 enum Adding {
     Idle,
-    /// The desktop's file dialog is open.
     Choosing,
-    /// No file dialog could be opened, so a field for a file's path is.
     ByPath {
         field: Entity<TextInput>,
         _submit: Subscription,
@@ -57,31 +48,18 @@ pub struct Composer {
     sending: bool,
     error: Option<String>,
     adding: Adding,
-    /// The `@` picker, while it is open.
     picking: Option<(Entity<Picker>, Subscription)>,
-    /// The model and effort picked for the chief (`Auto` when both are `None`), sent with each
-    /// message. It starts as the project's pick, which the daemon keeps.
     model: ModelSelection,
-    /// The project's pick as this composer last read it, so a change the daemon reports (a send
-    /// from this window or any other client) shows in the picker, and a pick made here and not
-    /// sent yet is not overwritten until it does.
     daemon_pick: Option<Option<x100_core::message::ChatPick>>,
-    /// The three-pane model and effort picker popover, while it is open.
     model_picker: Option<(Entity<ModelPicker>, Subscription)>,
-    /// How long the text was when it was last looked at, so an `@` just typed opens the picker.
     seen: usize,
-    /// Whether the input had non-whitespace text on the last render, so Send shows and hides live.
     has_text: bool,
-    /// The text area's height once the builder has sized it, `None` while it fits its text.
     height: Option<f32>,
-    /// While the top edge is dragged: where the pointer started and the height then.
     resizing: Rc<Cell<Option<(Pixels, f32)>>>,
-    /// The text area as last drawn, which a drag starts from.
     input_bounds: Rc<Cell<Bounds<Pixels>>>,
     _subscriptions: [Subscription; 2],
 }
 
-/// The height the maximize button gives the text area, and the range a drag keeps it in.
 const MAXIMIZED: f32 = 420.;
 const SHORTEST: f32 = 36.;
 const TALLEST: f32 = 720.;
@@ -94,8 +72,6 @@ impl Composer {
                 this.send(cx);
             }
         });
-        // An `@` typed at the end of the box, as a word of its own, opens the picker; toggling
-        // between empty and non-empty text updates whether the Send button is shown.
         let typed = cx.observe(&input, |this, input, cx| {
             let text = input.read(cx).text().to_owned();
             let grew = text.len() > this.seen;
@@ -136,12 +112,10 @@ impl Composer {
         }
     }
 
-    /// The text area's height once the builder has sized it.
     pub fn height(&self) -> Option<f32> {
         self.height
     }
 
-    /// Maximizes the text area, or brings a sized one back to the size of its text.
     pub fn toggle_maximized(&mut self, cx: &mut Context<Self>) {
         self.height = match self.height {
             Some(_) => None,
@@ -154,7 +128,6 @@ impl Composer {
         let Some((from, start)) = self.resizing.get() else {
             return;
         };
-        // Dragging the top edge up makes the box taller.
         let height = (start + f32::from(from - y)).clamp(SHORTEST, TALLEST);
         if self.height != Some(height) {
             self.height = Some(height);
@@ -173,7 +146,6 @@ impl Composer {
         cx.notify();
     }
 
-    /// Why the last message was not sent, while that is said.
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
@@ -182,13 +154,10 @@ impl Composer {
         &self.attachments
     }
 
-    /// Whether the field for a file's path is open.
     pub fn typing_path(&self) -> bool {
         matches!(self.adding, Adding::ByPath { .. })
     }
 
-    /// "+": the desktop's file dialog. Where none can be opened, a field for a file's path
-    /// instead, which "+" closes again.
     pub fn add_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.adding {
             Adding::Choosing => return,
@@ -225,8 +194,6 @@ impl Composer {
         &self.model
     }
 
-    /// Takes the project's pick into the picker whenever the daemon reports it changed: on
-    /// opening the project, after a restart, and when any client sends with another pick.
     fn follow_pick(&mut self, cx: &mut Context<Self>) {
         let project = self.project;
         let pick = self
@@ -282,7 +249,6 @@ impl Composer {
         let picker = cx.new(|cx| Picker::new(session, project, cx));
         let events = cx.subscribe(&picker, |this, _, event, cx| {
             if let PickEvent::Chosen(path) = event {
-                // The picker browses this machine; the mention names the path the daemon grants.
                 this.name(&crate::platform::daemon_path(path.clone()), cx);
             }
             this.picking = None;
@@ -293,8 +259,6 @@ impl Composer {
         picker
     }
 
-    /// Puts `path` into the box as a mention that names it and no other, in place of the `@`
-    /// that opened the picker.
     pub fn name(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
         let Some(mention) = x100_core::access::mention(path) else {
             self.error = Some(format!("{} cannot be named with @", path.display()));
@@ -336,13 +300,11 @@ impl Composer {
         window.focus(&self.input.focus_handle(cx), cx);
     }
 
-    /// Answer this question with the next message.
     pub fn answer(&mut self, question: MessageId, cx: &mut Context<Self>) {
         self.reply = Reply::To(question);
         cx.notify();
     }
 
-    /// The question the next message answers, with its text.
     fn answering(&self, cx: &Context<Self>) -> Option<(MessageId, String)> {
         let reply = self.reply;
         self.session
@@ -429,8 +391,6 @@ impl Composer {
         Some(panel.into_any_element())
     }
 
-    /// Uploads each file and attaches it once the daemon has it, one after another, so they are
-    /// attached in the order they were chosen however long each takes.
     pub fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let project = self.project;
         self.uploading += paths.len();
@@ -464,7 +424,6 @@ impl Composer {
         cx.notify();
     }
 
-    /// Answer a particular visible option. The id remains explicit even if another client closes it.
     pub fn choose(&mut self, question: MessageId, number: usize, cx: &mut Context<Self>) {
         self.reply = Reply::To(question);
         self.send_answer(Some(number), cx);
@@ -586,9 +545,6 @@ impl Composer {
     }
 }
 
-/// GPUI ignores hover while the last input was a key, and counts a drag from the desktop as
-/// neither keys nor pointer, so files dragged in straight after typing would never land. A pointer
-/// move where the drag already is, sent once the drag moves, ends that.
 fn pointing_while_dragging() -> impl IntoElement {
     canvas(
         |_, _, _| {},
@@ -614,7 +570,6 @@ fn pointing_while_dragging() -> impl IntoElement {
     .size_0()
 }
 
-/// A crisp plus icon for attaching files, drawn with strokes on a 16px square.
 fn plus_icon() -> impl IntoElement {
     div().size(px(16.)).child(
         canvas(
@@ -645,7 +600,6 @@ fn plus_icon() -> impl IntoElement {
     )
 }
 
-/// A crisp upward arrow icon for the send button, drawn with strokes on a 14px square.
 fn send_arrow_icon(sending: bool) -> impl IntoElement {
     let colour = if sending {
         theme::muted()
@@ -682,7 +636,6 @@ fn send_arrow_icon(sending: bool) -> impl IntoElement {
 }
 
 impl Composer {
-    /// The strip along the top edge that sizes the text area when dragged.
     fn resize_edge(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let resizing = self.resizing.clone();
         let bounds = self.input_bounds.clone();
@@ -751,7 +704,6 @@ impl Composer {
 
 impl Render for Composer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Before a project's first message the box draws the eye.
         let first = !self
             .session
             .read(cx)
@@ -791,10 +743,8 @@ impl Render for Composer {
             .px(px(12.))
             .py(px(10.))
             .rounded(px(12.))
-            // Opaque, so the first message's glow stays outside it.
             .bg(gpui::rgb(0x18181a))
             .when(first, |d| {
-                // As on the mock.
                 d.shadow(vec![BoxShadow {
                     color: hsla(0., 0., 1., 0.25),
                     offset: point(px(0.), px(0.)),
@@ -808,8 +758,6 @@ impl Render for Composer {
                 this.attach(paths.paths().to_vec(), cx)
             }))
             .when_some(self.picker().cloned(), |d, picker| {
-                // Floating menu anchored above the composer so opening it never displaces the
-                // input box.
                 d.child(
                     div()
                         .absolute()
@@ -901,7 +849,6 @@ impl Render for Composer {
                     .when(first && self.height.is_none(), |d| d.min_h(px(72.)))
                     .when_some(self.height, |d, h| d.h(px(h)).overflow_y_scroll())
                     .cursor_text()
-                    // The box is taller than its first line: a click anywhere in it writes there.
                     .on_click(cx.listener(|this, _, window, cx| this.focus(window, cx)))
                     .child(self.input.clone())
                     .child(
@@ -933,7 +880,6 @@ impl Render for Composer {
                     }),
             )
             .child(attachments)
-            // The app starts no drags of its own, so any drag is files from the desktop.
             .when(cx.has_active_drag(), |d| {
                 d.child(
                     div()
@@ -971,7 +917,6 @@ impl Render for Composer {
                             .on_click(cx.listener(|this, _, window, cx| this.add_files(window, cx)))
                             .child(plus_icon()),
                     )
-                    // What attaching is doing shows beside it.
                     .child(div().flex_1().min_w_0().map(|d| {
                         match &self.adding {
                             Adding::Idle => d,
@@ -991,7 +936,6 @@ impl Render for Composer {
                             ),
                         }
                     }))
-                    // Model and effort picker directly to the left of Send.
                     .child(
                         crate::widgets::clickable_active("model-picker", model_open)
                             .debug_selector(|| "model-picker".into())

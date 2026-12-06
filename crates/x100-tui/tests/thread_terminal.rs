@@ -1,12 +1,3 @@
-//! A prompt only a terminal shows, in the terminal interface, against a scripted daemon on a
-//! socket. The state is core's Fernleaf with Research's first driver made a terminal driver, whose
-//! recording is a real `claude` terminal: it ends by leaving its full-screen mode and saying how to
-//! resume, which no row of the session holds. The thread cannot show it, and the raw terminal
-//! (`R`) does.
-//!
-//! **Decided by the owner, 2026-12-03:** an agent's work is read as a thread, and the raw terminal
-//! stays reachable for what a thread leaves out.
-
 mod common;
 
 use std::collections::BTreeMap;
@@ -248,7 +239,6 @@ fn a_prompt_only_the_terminal_shows_is_reached_with_r() {
         AgentMode::Thread
     );
 
-    // The thread: what its rows hold, and not what the program drew last.
     let prompt = "Resume this session with:";
     let thread = screen.wait_for("the thread is shown", |s| {
         s.contains("Shown in the thread, not on the screen.")
@@ -257,7 +247,6 @@ fn a_prompt_only_the_terminal_shows_is_reached_with_r() {
     assert!(!thread.contains(prompt), "{thread}");
     assert!(thread.contains("R shows the raw terminal"), "{thread}");
 
-    // R is the raw terminal, replayed from the daemon's record, and the way back is R again.
     screen.press(KeyCode::Char('R'));
     let raw = screen.wait_for("the screen shows the prompt", |s| s.contains(prompt));
     capture("thread-raw-terminal", &raw);

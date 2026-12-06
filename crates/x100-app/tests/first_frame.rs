@@ -1,13 +1,9 @@
-//! A recording's card shows its first frame at once: the app decodes that one frame of the GIF
-//! itself, from the file it reads, while GPUI decodes every frame before it shows any.
-
 use std::time::Instant;
 
 use image::codecs::gif::{GifDecoder, GifEncoder};
 use image::{AnimationDecoder, Frame, Rgba, RgbaImage};
 use x100_app::session::first_frame;
 
-/// A GIF of `colours.len()` frames, each one colour.
 fn gif(width: u32, height: u32, colours: &[[u8; 4]]) -> Vec<u8> {
     let mut bytes = Vec::new();
     {
@@ -36,7 +32,6 @@ fn the_still_is_the_first_frame_as_gpui_draws_it() {
     assert!(first_frame(b"not a gif").is_none());
 }
 
-/// One of the README's recordings, 960 by 617, stands in for a recording the browser made.
 #[test]
 fn the_first_frame_of_a_recording_takes_a_fraction_of_decoding_it_whole() {
     let bytes = std::fs::read(concat!(

@@ -1,11 +1,3 @@
-//! A prompt longer than the model's context window is the run's problem, not the provider's or
-//! the login's: it holds no usage window and cools nothing off. The next driver prefers a model
-//! with a larger window. With none, it is given a shorter prompt, so the same model never gets the
-//! same prompt again, and after three refusals in a row the agent is held, its task still with it.
-//!
-//! The same bound holds for a usage limit whose hold does not keep its pair out, and a turn's
-//! inbox items are held to a share of the window, the rest waiting for the next turn.
-
 mod common;
 
 use common::*;
@@ -26,7 +18,6 @@ use x100_core::transcript::Item;
 const LOGIN: &str = "/home/builder/.claude";
 const REFUSED: &str = "Prompt is too long";
 
-/// A subscription harness whose only model, "narrow", refuses Dev's every prompt as too long.
 fn narrow() -> String {
     format!(
         r#"
@@ -48,8 +39,6 @@ steps = [{{ fail = "prompt_too_long", detail = "{REFUSED}" }}]
     )
 }
 
-/// Another harness with a model of the same window, cheaper than one with a window four times
-/// as large. Either finishes Dev's work.
 const OTHERS: &str = r#"
 [harness]
 name = "fake-others"
@@ -114,7 +103,6 @@ fn devs(s: &ProjectState) -> Vec<&DriverRecord> {
     dev.drivers.iter().filter_map(|d| s.driver(*d)).collect()
 }
 
-/// Dev, once the daemon holds it, with the task it is on: its retry is in the log.
 fn held_dev(s: &ProjectState) -> Option<(AgentId, TaskId)> {
     let dev = s.agents().find(|a| a.role == "Dev")?.id;
     s.jobs().find(|j| {
@@ -126,7 +114,6 @@ fn held_dev(s: &ProjectState) -> Option<(AgentId, TaskId)> {
     Some((dev, s.current_task(dev)?.task.id))
 }
 
-/// Dev is listed as held with `failures` failures and `last`, and its task stays in progress.
 fn listed_held(w: &World, failures: u32, last: Failure) {
     let s = w.state();
     let (dev, task) = held_dev(&s).expect("Dev is held");
@@ -135,7 +122,6 @@ fn listed_held(w: &World, failures: u32, last: Failure) {
             x100_core::event::ProjectEvent::Task { task: t, event: TaskEvent::Reported(_) } if *t == task)),
         "a driver failing reports nothing"
     );
-    // Its driver never got through a turn: the task stays with Dev, started or not.
     assert!(matches!(&s.task(task).unwrap().state,
         TaskState::Pending(a) | TaskState::InProgress(a) if a.assignee == dev));
     let listed: Vec<_> = s
@@ -169,7 +155,6 @@ fn refused(d: &DriverRecord) -> bool {
     matches!(&d.state, DriverState::Failed(Failure::PromptTooLong { detail }) if detail == REFUSED)
 }
 
-/// Nothing about the provider or the login failed, so nothing of either is held.
 fn nothing_held(w: &World) {
     w.daemon.with_state(|d| {
         assert!(
@@ -198,7 +183,6 @@ async fn a_prompt_too_long_holds_nothing_and_the_next_driver_has_a_wider_window(
     assert_eq!(ds.len(), 2, "one driver refused, one took over");
     assert_eq!(ds[0].driver.model.0, "narrow");
     assert!(refused(ds[0]), "{:?}", ds[0].state);
-    // The cheaper model has the same window as the one that refused, so the wider one is taken.
     assert_eq!(ds[1].driver.harness, w.harnesses[1]);
     assert_eq!(ds[1].driver.model.0, "wide");
     nothing_held(&w);
@@ -210,7 +194,6 @@ async fn with_no_wider_model_each_driver_gets_less_and_the_third_refusal_holds_t
     let w = world(false).await;
     w.send("Start: too-big").await;
     w.until("Dev is held", |s| held_dev(s).is_some()).await;
-    // Asked once the hold is in the log, the loop answers after it acted on the third refusal.
     w.orch.drivers_running(w.project).await;
     let s = w.state();
     let ds = devs(&s);
@@ -221,10 +204,8 @@ async fn with_no_wider_model_each_driver_gets_less_and_the_third_refusal_holds_t
         panic!("{:?}", ds[2].state);
     };
     assert!(last.is_prompt_too_long(), "{last:?}");
-    // Its task stays with it, and the builder's list shows it held with the last refusal.
     listed_held(&w, 3, last);
 
-    // The same model is never given the same prompt: each start pack is shorter than the last.
     let dev = s.agents().find(|a| a.role == "Dev").unwrap().id;
     let packs: Vec<usize> = w
         .store
@@ -246,7 +227,6 @@ async fn with_no_wider_model_each_driver_gets_less_and_the_third_refusal_holds_t
     w.finish().await;
 }
 
-/// A subscription harness whose only model stops Dev's every turn on a usage limit.
 fn limited() -> String {
     format!(
         r#"
@@ -277,8 +257,6 @@ async fn a_limit_whose_hold_did_not_keep_its_pair_out_counts_and_holds_the_agent
     setup.allowed = Some(&only);
     let w = World::new(setup).await;
     w.send("Start: held").await;
-    // Each time the limit holds the login, a report of the account's real usage replaces it, as
-    // another driver's status line did on 2026-11-30, and the same pair is let back in.
     for n in 1..=4 {
         w.until("Dev's next driver stopped on the limit", |s| {
             s.agents()
@@ -313,8 +291,6 @@ async fn a_limit_whose_hold_did_not_keep_its_pair_out_counts_and_holds_the_agent
     w.until("Dev is held", |s| held_dev(s).is_some()).await;
     w.orch.drivers_running(w.project).await;
     let s = w.state();
-    // The first limit held as a limit should; the three after it came while its hold was
-    // supposed to last, so they counted, and the third of them held Dev.
     let ds = devs(&s);
     assert_eq!(ds.len(), 4, "no fifth driver");
     let limits: Vec<Failure> = ds
@@ -334,15 +310,10 @@ async fn a_limit_whose_hold_did_not_keep_its_pair_out_counts_and_holds_the_agent
         )),
         "{limits:?}"
     );
-    // Held, it is listed with all four and the last limit, and its task stays with it.
     listed_held(&w, 4, limits[3].clone());
     w.finish().await;
 }
 
-/// A model with a window so small that Dev's task, or the chief's comment on it, fills a turn's
-/// share of it. The chief stops at the gate once Dev is on the team, so the test can hold Dev's
-/// first turn until both have reached it: the task and the comment go to its one driver for the
-/// task.
 const SMALL: &str = r#"
 [harness]
 name = "fake-small"
@@ -390,8 +361,6 @@ steps = [{ text = "Noted." }]
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_item_that_does_not_fit_in_a_turn_waits_for_the_next_and_is_not_lost() {
-    // The task's ask alone, and the comment on it alone, is longer than a quarter of the
-    // 2,000-token window.
     let gates = tempfile::tempdir().unwrap();
     let gate = gates.path().join("gate");
     let script = SMALL
@@ -403,7 +372,6 @@ async fn an_item_that_does_not_fit_in_a_turn_waits_for_the_next_and_is_not_lost(
         s.agents().any(|a| a.role == "Dev")
     })
     .await;
-    // Paused, Dev starts no turn while the chief's running turn hands it the task and comments.
     w.orch.pause(w.project).await.expect("paused");
     std::fs::write(&gate, "").unwrap();
     w.until("the task and the comment wait for Dev", |s| {
@@ -413,7 +381,6 @@ async fn an_item_that_does_not_fit_in_a_turn_waits_for_the_next_and_is_not_lost(
     })
     .await;
     w.orch.resume(w.project).await.expect("resumed");
-    // Given the state the wait holds, which it must not take again.
     let dev_said = |s: &ProjectState, what: &str| {
         let Some(dev) = s.agents().find(|a| a.role == "Dev").map(|a| a.id) else {
             return false;

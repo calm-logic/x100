@@ -1,9 +1,3 @@
-//! A merge's review in the window, against a real daemon on the fake harness, without a display:
-//! a line of the diff longer than the pane wraps under itself inside the pane, with its end drawn,
-//! and a click on its last row comments on that line; a line of 3,500 characters with no space
-//! shows twelve rows and a row that shows the rest, which shows it all once clicked. Under each
-//! check, the file with the whole of its output is named.
-
 mod common;
 
 use std::time::Duration;
@@ -25,8 +19,6 @@ use x100_proto::CreateProject;
 
 const SCRIPT: &str = include_str!("../screenshots/review.toml");
 
-/// The worker's landing on main, held for review, with a check before every merge,
-/// as the terminal interface's review test sets it.
 fn held() -> (Run, Client, ProjectId, TaskId) {
     let run = Run::scripted(SCRIPT);
     let client = run.client();
@@ -103,7 +95,6 @@ fn leak(s: String) -> &'static str {
     Box::leak(s.into_boxed_str())
 }
 
-/// The review of `task`, opened in place of the Tasks tab, with its diff read.
 fn review(
     window: WindowHandle<Shell>,
     vcx: &mut VisualTestContext,
@@ -135,7 +126,6 @@ fn review(
     view
 }
 
-/// The text of line `n` of `path` in the page's rows.
 fn line(view: &Entity<ReviewView>, vcx: &VisualTestContext, path: &str, n: u32) -> String {
     vcx.read(|cx| {
         view.read(cx)
@@ -151,8 +141,6 @@ fn line(view: &Entity<ReviewView>, vcx: &VisualTestContext, path: &str, n: u32) 
     })
 }
 
-/// Turns the diff's pane under the pointer, as the wheel would, until `selector`'s centre is in
-/// the window.
 fn into_view(vcx: &mut VisualTestContext, selector: &'static str) {
     for _ in 0..40 {
         let pane = bounds(vcx, "review-diff-pane").expect("the diff's pane");
@@ -179,7 +167,6 @@ fn a_long_line_wraps_inside_the_pane_and_a_line_of_thousands_shows_all_on_reques
     let view = review(window, &mut vcx, project, task);
     let pane = bounds(&mut vcx, "review-diff-pane").expect("the diff's pane");
 
-    // Line 10 of the page is longer than the pane: it is drawn whole, on rows inside the pane.
     let text = line(&view, &vcx, "site.html", 10);
     assert!(text.ends_with("by the river.</p>"), "{text}");
     let key = ("site.html".to_owned(), 10, false);
@@ -191,13 +178,10 @@ fn a_long_line_wraps_inside_the_pane_and_a_line_of_thousands_shows_all_on_reques
             .unwrap_or_else(|| panic!("row {k} of line 10 is drawn"));
         assert!(row.right() <= pane.right(), "row {k} {row:?} in {pane:?}");
     }
-    // A click on its last row comments on line 10.
     let last = leak(format!("review-line-site.html-10-row-{}", rows.len() - 1));
     click(&mut vcx, last);
     assert_eq!(vcx.read(|cx| view.read(cx).picked().cloned()), Some(key));
 
-    // vendor.js is one line of 3,500 characters with no space: twelve rows, and the rest on
-    // request.
     let bundle = line(&view, &vcx, "vendor.js", 1);
     assert!(bundle.len() > 3_000 && bundle.ends_with("899,900];"));
     let key = ("vendor.js".to_owned(), 1, false);
@@ -222,7 +206,6 @@ fn a_long_line_wraps_inside_the_pane_and_a_line_of_thousands_shows_all_on_reques
     assert!(row.right() <= pane.right(), "{row:?} in {pane:?}");
 }
 
-/// Under each check that kept the whole of its output, the review names the file it is in.
 #[test]
 fn each_check_names_the_file_with_the_whole_of_its_output() {
     let (mut run, client, project, task) = held();

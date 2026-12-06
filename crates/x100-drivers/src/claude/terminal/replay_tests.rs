@@ -1,8 +1,3 @@
-//! The terminal protocol against what the real program wrote and sent when it started two
-//! subagents with one description (`tests/fixtures/claude-2.1.333-subagents`), replayed in orders
-//! the real run did not happen to have: a subagent's file late, its meta file late, its hooks
-//! never heard, and two ids that disagree. No program runs, so these need nothing installed.
-
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -19,7 +14,6 @@ const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/fixtures/claude-2.1.333-subagents"
 );
-/// Where the recording's program saw its login, which the driver reads under the temp directory.
 const LINK: &str = "/home/x100/.claude";
 
 const A: &str = "a246ed270c6b17e2b";
@@ -28,7 +22,6 @@ const CALL_A: &str = "toolu_1_3";
 const CALL_B: &str = "toolu_1_4";
 
 struct Replay {
-    /// The time subagents are read by, in milliseconds, which only a test moves.
     clock: std::sync::Arc<std::sync::atomic::AtomicU64>,
     claude: ClaudeTerminal,
     login: tempfile::TempDir,
@@ -83,7 +76,6 @@ impl Replay {
         self.login.path().join("projects/-work")
     }
 
-    /// Copies a recorded file in, as Claude Code writes it, unless `edit` changes its text.
     fn put(&self, rel: &str, edit: impl FnOnce(String) -> String) {
         let from = Path::new(FIXTURE)
             .join("home/.claude/projects/-work")
@@ -105,7 +97,6 @@ impl Replay {
         format!("{}/subagents/agent-{id}.{ext}", self.session())
     }
 
-    /// Delivers the first recorded hook that is `event` of `who`, a tool call id or an agent id.
     fn hook(&mut self, event: &str, who: &str) {
         let at = self
             .hooks
@@ -125,7 +116,6 @@ impl Replay {
         self.out.extend(fx.emit);
     }
 
-    /// The program's own `Stop` of the turn.
     fn stop(&mut self) {
         let at = self.hooks.iter().position(|(e, _)| e == "Stop").unwrap();
         let (event, body) = self.hooks.remove(at);
@@ -141,13 +131,11 @@ impl Replay {
         self.out.extend(fx.emit);
     }
 
-    /// Time passes, with nothing read.
     fn pass(&self, ms: u64) {
         self.clock
             .fetch_add(ms, std::sync::atomic::Ordering::SeqCst);
     }
 
-    /// Time passes: the subagents' files are read this many times.
     fn polls(&mut self, n: u32) {
         for _ in 0..n {
             let mut fx = Effects::default();
@@ -156,7 +144,6 @@ impl Replay {
         }
     }
 
-    /// What was said under one spawning call, whatever its parent key.
     fn under(&self, key: &str) -> Vec<&DriverOutput> {
         self.out
             .iter()
@@ -213,8 +200,6 @@ impl Replay {
     }
 }
 
-/// The rows of the driver's own file up to the message its turn ends with, and the rest, which
-/// Claude Code wrote later, when each subagent reported back.
 fn parent_rows() -> (String, String) {
     let text = std::fs::read_to_string(format!(
         "{FIXTURE}/home/.claude/projects/-work/596d9f87-99f9-48ce-9795-183830d75f3f.jsonl"
@@ -232,8 +217,6 @@ fn parent_rows() -> (String, String) {
     )
 }
 
-/// The spawn: both calls are made, and the driver's own file holds what it had written by the end
-/// of the turn.
 fn spawn(r: &mut Replay) {
     let dir = r.session_dir();
     std::fs::create_dir_all(&dir).unwrap();
@@ -242,7 +225,6 @@ fn spawn(r: &mut Replay) {
     r.hook("PreToolUse", CALL_B);
 }
 
-/// What Claude Code wrote to the driver's file after the turn ended.
 fn after_the_turn(r: &Replay) {
     use std::io::Write;
     let path = r.session_dir().join(format!("{}.jsonl", r.session()));
@@ -258,7 +240,6 @@ fn after_the_turn(r: &Replay) {
 fn two_subagents_with_one_description_are_joined_each_to_its_own_call_even_when_one_file_is_late() {
     let mut r = Replay::new();
     spawn(&mut r);
-    // The first subagent's files are there as the hooks come; the second's are not.
     r.put_whole(&r.child_file(A, "jsonl"));
     r.put_whole(&r.child_file(A, "meta.json"));
     r.hook("SubagentStart", A);
@@ -266,12 +247,9 @@ fn two_subagents_with_one_description_are_joined_each_to_its_own_call_even_when_
     r.hook("SubagentStart", B);
     r.hook("PostToolUse", CALL_B);
     r.polls(2);
-    // The second is named by its call's hook alone, which waits a moment for its meta file.
     r.pass(2_500);
     r.polls(1);
 
-    // The first is attributed and complete; the second is known by its call alone, with nothing
-    // yet to show, and is neither guessed to be the first nor given its words.
     assert_eq!(r.texts(CALL_A), ["child A says ANSWER-A"], "{:#?}", r.out);
     assert!(r.under(CALL_B).is_empty());
     let started = r.lifecycle(CALL_A);
@@ -287,13 +265,10 @@ fn two_subagents_with_one_description_are_joined_each_to_its_own_call_even_when_
     ));
     assert_eq!(r.lifecycle(CALL_B).len(), 1, "it has not ended");
 
-    // The parent's turn ends while the second is still unwritten, and nothing of a subagent
-    // ended it or failed it.
     r.stop();
     assert_eq!((r.turn_ends(), r.failures()), (1, 0), "{:#?}", r.out);
     after_the_turn(&r);
 
-    // Its file arrives late, after the turn: its words go under its own call.
     r.put_whole(&r.child_file(B, "jsonl"));
     r.put_whole(&r.child_file(B, "meta.json"));
     r.polls(2);
@@ -310,7 +285,6 @@ fn two_subagents_with_one_description_are_joined_each_to_its_own_call_even_when_
         }) if s == "child B says ANSWER-B"
     ));
     assert_eq!((r.turn_ends(), r.failures()), (1, 0));
-    // Nothing is said of a subagent as if it were the driver's own.
     assert!(
         !r.out
             .iter()
@@ -326,7 +300,6 @@ fn two_subagents_with_one_description_are_joined_each_to_its_own_call_even_when_
 
 #[test]
 fn a_subagent_whose_meta_file_comes_late_is_held_and_then_placed_by_the_file() {
-    // No hook names it: only its files, the meta last.
     let mut r = Replay::new();
     spawn(&mut r);
     r.put_whole(&r.child_file(A, "jsonl"));
@@ -340,7 +313,6 @@ fn a_subagent_whose_meta_file_comes_late_is_held_and_then_placed_by_the_file() {
     );
     r.put_whole(&r.child_file(A, "meta.json"));
     r.polls(1);
-    // Its meta file names a call, and no hook has said so: it waits a moment for one.
     assert!(r.texts(CALL_A).is_empty());
     r.pass(2_500);
     r.polls(1);
@@ -356,8 +328,6 @@ fn a_subagent_whose_meta_file_comes_late_is_held_and_then_placed_by_the_file() {
 fn a_subagent_nothing_names_is_kept_apart_as_unattributed_and_never_guessed_at() {
     let mut r = Replay::new();
     spawn(&mut r);
-    // Its file, with no meta file and no hook that names it, though two calls were made with the
-    // same description and could each be the one.
     r.put_whole(&r.child_file(A, "jsonl"));
     r.polls(3);
     assert!(
@@ -379,8 +349,6 @@ fn a_subagent_nothing_names_is_kept_apart_as_unattributed_and_never_guessed_at()
 fn two_ids_that_disagree_are_a_gap_and_the_subagent_is_kept_apart() {
     let mut r = Replay::new();
     spawn(&mut r);
-    // The meta file says this subagent was started by the first call; the hook of the second
-    // call says it started it.
     r.put_whole(&r.child_file(A, "jsonl"));
     r.put_whole(&r.child_file(A, "meta.json"));
     r.hooks
@@ -410,14 +378,12 @@ fn a_subagents_own_hooks_and_failure_never_touch_the_drivers_turn() {
     let mut r = Replay::new();
     spawn(&mut r);
     r.put_whole(&r.child_file(A, "jsonl"));
-    // Its meta file, as it is while the subagent is running.
     r.put(&r.child_file(A, "meta.json"), |t| {
         assert!(t.contains(",\"finished\":true"));
         t.replace(",\"finished\":true", "")
     });
     r.hook("PostToolUse", CALL_A);
     r.polls(1);
-    // The subagent's own tool call, as its hook says it, and a failure of its request.
     r.hook("PreToolUse", "toolu_2_1");
     let mut fx = Effects::default();
     r.claude.hook(
@@ -441,12 +407,10 @@ fn a_subagents_own_hooks_and_failure_never_touch_the_drivers_turn() {
         "its failure is its own, in its thread: {:#?}",
         r.out
     );
-    // The driver's own turn goes on to end by its own Stop.
     r.stop();
     assert_eq!((r.turn_ends(), r.failures()), (1, 0));
 }
 
-/// The ids of everything the replay made, in order.
 fn sources(r: &Replay) -> Vec<String> {
     r.out
         .iter()
@@ -484,7 +448,6 @@ fn every_block_has_an_id_of_its_own_and_a_second_driver_reading_the_session_make
         ids.len(),
         "two blocks share an id: {ids:#?}"
     );
-    // The driver's rows, each subagent's rows, and its start and end.
     for want in [
         "claude:596d9f87-99f9-48ce-9795-183830d75f3f:",
         &format!("claude:596d9f87-99f9-48ce-9795-183830d75f3f:{A}:"),
@@ -493,8 +456,6 @@ fn every_block_has_an_id_of_its_own_and_a_second_driver_reading_the_session_make
     ] {
         assert!(ids.iter().any(|i| i.starts_with(want)), "{want}: {ids:#?}");
     }
-    // A driver that resumes the session, or the same file read again, makes the ids it made, so
-    // what is stored once is not stored again.
     let again = whole_run();
     let mut a = ids;
     let mut b = sources(&again);
@@ -510,7 +471,6 @@ fn a_subagents_file_is_read_as_it_is_written_row_by_row_even_when_a_row_is_half_
     r.hook("PostToolUse", CALL_A);
     let file = r.session_dir().join(r.child_file(A, "jsonl"));
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    // The meta file says `finished` only once every row is written, so it is not yet.
     r.put(&r.child_file(A, "meta.json"), |t| {
         t.replace(",\"finished\":true", "")
     });
@@ -519,7 +479,6 @@ fn a_subagents_file_is_read_as_it_is_written_row_by_row_even_when_a_row_is_half_
         r.child_file(A, "jsonl")
     ))
     .unwrap();
-    // The first rows, and half of the last: the half row waits for the rest of it.
     let cut = all.rfind("child A says").unwrap();
     std::fs::write(&file, &all[..cut]).unwrap();
     r.polls(2);
@@ -558,7 +517,6 @@ fn a_subagent_that_is_sent_another_message_and_goes_on_ends_again_with_an_end_of
         r.lifecycle(CALL_A).last(),
         Some(SubEvent::Ended { .. })
     ));
-    // It starts again, its meta file says it is not finished, it writes a row, and finishes.
     r.put(&r.child_file(A, "meta.json"), |t| {
         t.replace(",\"finished\":true", "")
     });
@@ -601,7 +559,6 @@ fn a_subagents_file_that_is_a_link_is_never_followed_and_nor_is_a_directory_that
         ),
     )
     .unwrap();
-    // A link in place of the file.
     let mut r = Replay::new();
     spawn(&mut r);
     r.hook("PostToolUse", CALL_A);
@@ -614,7 +571,6 @@ fn a_subagents_file_that_is_a_link_is_never_followed_and_nor_is_a_directory_that
     .unwrap();
     r.polls(3);
     assert!(!format!("{:?}", r.out).contains("OUTSIDE-THE-LOGIN"));
-    // A link in place of the directory.
     let mut r = Replay::new();
     spawn(&mut r);
     r.hook("PostToolUse", CALL_A);
@@ -633,7 +589,6 @@ fn a_subagents_file_that_is_a_link_is_never_followed_and_nor_is_a_directory_that
     assert!(!format!("{:?}", r.out).contains("OUTSIDE-THE-LOGIN"));
 }
 
-/// The charges a replay made, by the id of the request each is for.
 fn charges(r: &Replay) -> Vec<(String, u64)> {
     r.out
         .iter()
@@ -653,19 +608,15 @@ fn charges(r: &Replay) -> Vec<(String, u64)> {
 
 #[test]
 fn a_driver_that_resumes_a_session_reads_its_old_requests_under_the_ids_they_were_charged_by() {
-    // The first driver ends its turn, and has charged the requests the file held then.
     let mut first = Replay::new();
     spawn(&mut first);
     first.stop();
     let before = charges(&first);
     assert!(!before.is_empty(), "{:#?}", first.out);
     assert!(before.iter().all(|(id, _)| id.contains(":usage:")));
-    // Another driver resumes the session after the program wrote more, and is read from the top:
-    // it tells of the first's requests again, under the same ids, and of the new one under its own.
     let mut second = Replay::new();
     spawn(&mut second);
     after_the_turn(&second);
-    // Its turn ends on the last message the file now holds.
     second
         .hooks
         .iter_mut()
@@ -686,7 +637,6 @@ fn a_driver_that_resumes_a_session_reads_its_old_requests_under_the_ids_they_wer
     assert_eq!(ids.len(), now.len(), "one charge for each request");
 }
 
-/// Delivers a hook that is not one of the recorded ones, or one of them again.
 fn deliver(r: &mut Replay, event: &str, body: Value) {
     let mut fx = Effects::default();
     r.claude.hook(
@@ -700,7 +650,6 @@ fn deliver(r: &mut Replay, event: &str, body: Value) {
     r.out.extend(fx.emit);
 }
 
-/// Makes the recorded `PostToolUse` of `CALL_B` name `A` as the subagent it started.
 fn the_hook_of_b_names_a(r: &mut Replay) {
     r.hooks
         .iter_mut()
@@ -732,7 +681,6 @@ fn is_apart(r: &Replay) {
 
 #[test]
 fn a_meta_file_that_names_one_call_and_a_hook_that_names_another_are_a_gap_whichever_came_first() {
-    // The meta file first, and a read between: it is not trusted alone at once.
     let mut r = Replay::new();
     spawn(&mut r);
     r.put_whole(&r.child_file(A, "jsonl"));
@@ -744,7 +692,6 @@ fn a_meta_file_that_names_one_call_and_a_hook_that_names_another_are_a_gap_which
     r.polls(1);
     is_apart(&r);
 
-    // The hook first, and a read between.
     let mut r = Replay::new();
     spawn(&mut r);
     the_hook_of_b_names_a(&mut r);
@@ -768,7 +715,6 @@ fn a_disagreement_heard_after_the_confirming_wait_is_said_though_the_rows_are_re
     r.pass(2_500);
     r.polls(1);
     assert_eq!(r.texts(CALL_A), ["child A says ANSWER-A"]);
-    // The spawning call of the other then says it started this one.
     the_hook_of_b_names_a(&mut r);
     r.hook("PostToolUse", CALL_B);
     r.polls(1);
@@ -788,8 +734,6 @@ fn a_disagreement_heard_after_the_confirming_wait_is_said_though_the_rows_are_re
     assert_eq!(said(&r), 1, "said once");
 }
 
-/// A subagent named by its meta file and its call's hook, started and not finished, as it is while
-/// it runs.
 fn running(r: &mut Replay) {
     r.put(&r.child_file(A, "meta.json"), |t| {
         t.replace(",\"finished\":true", "")
@@ -827,7 +771,6 @@ fn a_stop_heard_before_the_subagents_file_is_visible_waits_for_it_and_ends_whole
     r.hook("SubagentStop", A);
     r.polls(2);
     assert_eq!(ended(&r), 0, "nothing is read yet, so nothing has ended");
-    // The file appears on the next tick.
     r.put_whole(&r.child_file(A, "jsonl"));
     r.polls(1);
     r.polls(1);
@@ -884,11 +827,8 @@ fn a_burst_of_a_siblings_hooks_does_not_use_up_a_new_subagents_time_to_be_named(
     r.put_whole(&r.child_file(A, "jsonl"));
     r.put_whole(&r.child_file(A, "meta.json"));
     r.hook("PostToolUse", CALL_A);
-    // A new subagent is found by its file, with nothing yet to name its call.
     r.put_whole(&r.child_file(B, "jsonl"));
     r.polls(1);
-    // The first one's tool calls come by the dozen, each reading every subagent's files, in one
-    // moment.
     let burst = r
         .hooks
         .iter()
@@ -905,12 +845,10 @@ fn a_burst_of_a_siblings_hooks_does_not_use_up_a_new_subagents_time_to_be_named(
         "it is still waiting to be named: {:#?}",
         r.out
     );
-    // Its meta file comes, and the time it was given has not run out.
     r.put_whole(&r.child_file(B, "meta.json"));
     r.hook("PostToolUse", CALL_B);
     r.polls(1);
     assert_eq!(r.texts(CALL_B), ["child B says ANSWER-B"], "{:#?}", r.out);
-    // Without a name, time does what the reads did not.
     let mut r = Replay::new();
     spawn(&mut r);
     r.put_whole(&r.child_file(B, "jsonl"));

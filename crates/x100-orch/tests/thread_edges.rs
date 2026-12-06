@@ -1,10 +1,3 @@
-//! Comments and requests at the edges of the tree, on the fake harness. A comment on a task whose
-//! owner has retired goes up the team to the agent above it, which answers. A comment on a file
-//! the builder uploaded, which no task holds, goes to the chief. And a chief that hands a
-//! builder's request to a lead without taking it up with `start_task` has its `delegate` refused;
-//! when it ends its turn so, it is woken again because the builder's message has no answer, and
-//! takes the request up.
-
 mod common;
 
 use common::*;
@@ -116,7 +109,6 @@ steps = [
 ]
 "##;
 
-/// The agents each comment was delivered to.
 fn comment_reached(log: &[Envelope<ProjectEvent>], comment: CommentId) -> Vec<AgentId> {
     log.iter()
         .filter_map(|e| match &e.event {
@@ -159,7 +151,6 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
         .id;
 
     let ui_drivers = w.state().agent(ui).unwrap().drivers.len();
-    // Retired as reflection retires an idle agent.
     w.store
         .log
         .append(
@@ -199,8 +190,6 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
         "the retired worker was not woken"
     );
 
-    // Standalone file comments are refused under Rule 1, while specification comments reach the
-    // chief and are answered in the spec's thread.
     let logo = FileId::from_u128(92);
     w.store
         .log
@@ -288,7 +277,6 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
     w.finish().await;
 }
 
-/// What the builder sees in the chat, oldest first.
 fn chat(s: &ProjectState) -> Vec<String> {
     s.chat()
         .iter()
@@ -306,7 +294,6 @@ fn chat(s: &ProjectState) -> Vec<String> {
         .collect()
 }
 
-/// A builder's request the chief leaves unanswered and unopened brings the chief back.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chief_that_ends_its_turn_without_taking_up_a_request_is_woken_and_takes_it_up() {
     let w = built().await;

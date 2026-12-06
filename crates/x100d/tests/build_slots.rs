@@ -1,7 +1,3 @@
-//! The build slots' folder, through the daemon as a child process: every sandbox shows its slot
-//! files read-only, so `daemon.set_setting` refuses one that would show more than a folder of its
-//! own, each in the daemon's own words, and takes a folder of the builder's own.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -31,7 +27,6 @@ async fn set(client: &Client, dir: &Path) -> Result<(), String> {
 async fn a_slots_folder_that_would_show_more_than_its_own_is_refused() {
     let env = Env::new();
     let root = env.dir.path().canonicalize().unwrap();
-    // A stand-in for the builder's home, with a credential location in it.
     let home = root.join("builder");
     std::fs::create_dir_all(home.join(".ssh")).unwrap();
     std::fs::create_dir_all(home.join(".cache/cargo-slots")).unwrap();
@@ -83,7 +78,6 @@ async fn a_slots_folder_that_would_show_more_than_its_own_is_refused() {
     let ssh = set(&client, &home.join(".ssh")).await.unwrap_err();
     assert!(ssh.contains(".ssh"), "{ssh}");
 
-    // A folder of the builder's own, in the home, is taken, and nothing refused was.
     set(&client, &home.join(".cache/cargo-slots"))
         .await
         .unwrap();

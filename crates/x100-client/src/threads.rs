@@ -1,10 +1,3 @@
-//! Threads as text: the list of them, and the rows of one, in the words the builder's MCP server
-//! and the terminal share.
-//!
-//! **Decided by the owner, 2026-12-03:** a run is read as a thread, like a session of Claude Code
-//! or T3 Code: what it was given, what it thought and said, each call with its result, the
-//! subagents it started, and what x100 did about its actions, in the order they happened.
-
 use std::fmt::Write as _;
 
 use x100_core::id::AgentId;
@@ -15,8 +8,6 @@ use x100_core::transcript::{Partial, SubEnd, TurnEnd};
 
 use crate::words;
 
-/// How much of a call, a result or a thought a line shows. A page of rows is meant to be read
-/// whole, so what is long is cut and its length said; `full` shows more.
 #[derive(Debug, Clone, Copy)]
 pub struct Show {
     pub call: usize,
@@ -32,8 +23,6 @@ impl Show {
     };
 }
 
-/// A cursor as the text a reader passes back: the transcript position and the log's event number,
-/// either of which may be empty.
 pub fn cursor_text(c: Cursor) -> String {
     let n = |v: Option<u64>| v.map_or(String::new(), |n| n.to_string());
     format!(
@@ -75,7 +64,6 @@ fn partial_words(why: &[Partial]) -> String {
         .join("; ")
 }
 
-/// One line for a thread, as a list shows it. `role` names an agent.
 pub(crate) fn info_line(t: &ThreadInfo, role: &dyn Fn(AgentId) -> String) -> String {
     let mut out = format!("{}", t.key);
     if t.key.is_child() {
@@ -117,7 +105,6 @@ pub(crate) fn info_line(t: &ThreadInfo, role: &dyn Fn(AgentId) -> String) -> Str
     out
 }
 
-/// The list of threads, oldest first, each on a line.
 pub fn list(threads: &[ThreadInfo], role: &dyn Fn(AgentId) -> String) -> String {
     if threads.is_empty() {
         return "No threads.\n".into();
@@ -129,7 +116,6 @@ pub fn list(threads: &[ThreadInfo], role: &dyn Fn(AgentId) -> String) -> String 
     out
 }
 
-/// A page of a thread: its header, then its rows as one assembled view, and how to read on.
 pub fn page(
     info: &ThreadInfo,
     rows: Vec<Row>,
@@ -247,8 +233,6 @@ fn tool(out: &mut String, t: &Tool, view: &View, parent: &ThreadKey, show: Show)
         None => line.push_str("\n    no result yet"),
     }
     let _ = writeln!(out, "{line}");
-    // A call that starts a subagent but has no subagent block in this page says how far its
-    // capture goes, so a reader is not left to think the work was lost.
     if t.spawns() && view.subagent_of(&t.call).is_none() {
         let _ = writeln!(
             out,

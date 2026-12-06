@@ -1,8 +1,3 @@
-//! How big a start pack and a turn get on a million-token window. Six of nine agents' first
-//! prompts were over 200,000 characters, and models with a 200,000-token window refused them as
-//! too long: a diff from where the task began counted everything the branch had merged since, the
-//! transcript tail took whatever the budget left, and each other open task carried its whole note.
-
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
@@ -17,7 +12,6 @@ use x100_core::transcript::Entry;
 
 use super::*;
 
-/// The fernleaf project in a store of its own, which the caller keeps alive with the directory.
 fn store_of(f: &Fernleaf) -> (tempfile::TempDir, ProjectStore) {
     let dir = tempfile::tempdir().unwrap();
     let fake = FakeClock::new(f.log[0].at);
@@ -30,7 +24,6 @@ fn store_of(f: &Fernleaf) -> (tempfile::TempDir, ProjectStore) {
     (dir, store)
 }
 
-/// A pack on a million-token window at half of it, the daemon's default share.
 fn million(_f: &Fernleaf, task: Option<TaskId>) -> Pack {
     Pack {
         why: StartReason::Wake,
@@ -82,9 +75,6 @@ fn commit_file(dir: &Path, path: &str, text: &str) {
     git(dir, &["commit", "-q", "-m", path]);
 }
 
-/// The backend worker's branch for its task has merged a 300,000-character change from main since
-/// the task began. The pack names main, where its work lands, and the git commands that show that
-/// work, and carries none of the change; the command it names lists the worker's file alone.
 #[test]
 fn a_pack_carries_no_diff_of_a_merged_change_and_names_main_where_its_work_lands() {
     let f = fernleaf();
@@ -110,7 +100,6 @@ fn a_pack_carries_no_diff_of_a_merged_change_and_names_main_where_its_work_lands
     commit_file(&worktree, "src/api.rs", "pub fn api() {}\n");
     let unrelated = "// a line of somebody else's change\n".repeat(8_000);
     commit_file(project, "src/unrelated.rs", &unrelated);
-    // The task's branch takes main in, as a refresh gives it.
     git(&worktree, &["merge", "-q", "--no-edit", "main"]);
     store
         .log
@@ -140,7 +129,6 @@ fn a_pack_carries_no_diff_of_a_merged_change_and_names_main_where_its_work_lands
     assert!(!named.contains("unrelated"), "{named}");
 }
 
-/// A task the builder gave merges into the project's checkout, which the chief works in: no line.
 #[test]
 fn a_task_that_merges_into_main_names_no_branch() {
     let f = fernleaf();
@@ -159,9 +147,6 @@ fn a_task_that_merges_into_main_names_no_branch() {
     assert!(!split.initial.contains("lands on `"), "{}", split.initial);
 }
 
-/// Two thousand entries of 500 characters each are a million characters, which the budget of a
-/// million-token window would take whole. The tail keeps its cap, ends with the newest entry and
-/// says how to read on back.
 #[test]
 fn the_transcript_tail_stays_within_its_cap_on_a_million_token_window() {
     let f = fernleaf();
@@ -183,7 +168,6 @@ fn the_transcript_tail_stays_within_its_cap_on_a_million_token_window() {
         .and_then(|l| l.strip_prefix("tail entry "))
         .and_then(|l| l[..4].parse::<u64>().ok())
         .expect("the tail starts with an entry");
-    // Entry `i` is at position `i + 1`.
     assert_eq!(
         last,
         format!(
@@ -194,8 +178,6 @@ fn the_transcript_tail_stays_within_its_cap_on_a_million_token_window() {
     assert!(tail.contains("tail entry 1999 "));
 }
 
-/// Half of a million-token window is two million characters. Whatever the task's note and the
-/// transcript hold, the whole pack takes at most its cap, and a head over it is cut with a note.
 #[test]
 fn a_million_token_models_pack_is_at_most_its_cap() {
     let f = fernleaf();
@@ -231,8 +213,6 @@ fn a_million_token_models_pack_is_at_most_its_cap() {
     assert!(!split.initial.contains("NOTE-END"));
 }
 
-/// A new driver's transcript holds the start pack it was given, which the tail never shows: no
-/// section and no pointer to entries that are not there.
 #[test]
 fn a_transcript_of_a_start_pack_alone_has_no_tail() {
     let f = fernleaf();
@@ -252,8 +232,6 @@ fn a_transcript_of_a_start_pack_alone_has_no_tail() {
     );
 }
 
-/// Each other open task is one line, its note cut to 160 characters, and the section says which
-/// tool reads one in full.
 #[test]
 fn other_open_tasks_are_a_line_each_with_the_note_cut() {
     let f = fernleaf();
@@ -265,7 +243,6 @@ fn other_open_tasks_are_a_line_each_with_the_note_cut() {
             .apply(&x100_core::event::Envelope { seq, at, by, event })
             .unwrap();
     };
-    // The backend worker holds the API task, and a second task reaches it after.
     let note = format!("first line\n{} NOTE-END", "x".repeat(3_000));
     push(
         Actor::Agent(f.backend),
@@ -297,7 +274,6 @@ fn other_open_tasks_are_a_line_each_with_the_note_cut() {
             )),
         },
     );
-    // Backend starts it, so both are its open work.
     push(
         Actor::Agent(f.backend),
         ProjectEvent::Task {
@@ -334,8 +310,6 @@ fn other_open_tasks_are_a_line_each_with_the_note_cut() {
     assert!(line.len() < 300, "{}", line.len());
 }
 
-/// A quarter of a million-token window is a million characters; a turn gets no more than its cap
-/// on any window, and less when a model refused a prompt as too long.
 #[test]
 fn a_turns_input_has_an_absolute_cap() {
     assert_eq!(turn_budget(1_000_000, None), 60_000);

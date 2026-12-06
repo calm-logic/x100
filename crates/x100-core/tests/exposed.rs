@@ -1,7 +1,3 @@
-//! A process's port opened on the builder's machine: the fold keeps where it is while the process
-//! runs, and the process's end, whatever ended it, takes the project's preview with it when the
-//! preview is that address.
-
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, ProjectPart, ProjectState};
 use x100_core::id::AgentId;
@@ -107,7 +103,6 @@ fn a_preview_elsewhere_stays_when_an_exposed_process_ends() {
     log.expose("api", 41000);
     log.start("web");
     let web = log.expose("web", 41001);
-    // A page under the address counts as the address; another port does not.
     log.preview(&format!("{}/app/", web.url()));
     let changed = log.stop("api", ProcessEnd::Stopped);
     assert_eq!(log.shown(), Some("http://127.0.0.1:41001/app/"));

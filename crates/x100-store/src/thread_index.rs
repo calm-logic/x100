@@ -1,6 +1,3 @@
-//! SQLite maintains the search projection in the same transaction as its source row.
-//! The daemon supplies the vault redactor before it opens a project to callers.
-
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -66,7 +63,6 @@ fn json_error(e: serde_json::Error) -> rusqlite::Error {
 }
 
 pub(crate) fn install(conn: &Connection, clean: Clean, transcript: bool) -> Result<()> {
-    // Each writer owns its temporary trigger and function. A fold-only reader never writes an index.
     conn.create_scalar_function("thread_words", 2, FunctionFlags::SQLITE_UTF8, move |cx| {
         let source = cx.get::<String>(0)?;
         let body = if transcript {
@@ -156,7 +152,6 @@ pub(crate) fn matches(conn: &Connection, words: &str, authorized: &Locations) ->
 }
 
 impl ProjectStore {
-    /// Rebuilds from the stored source rows and enables indexing at admission on both writers.
     pub fn index_threads(
         &self,
         clean: impl Fn(&str) -> String + Send + Sync + 'static,

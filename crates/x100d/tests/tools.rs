@@ -1,6 +1,3 @@
-//! The daemon serves its tools over MCP on a loopback port of its own while it runs, refuses a
-//! caller it gave no token, and closes the port when it stops.
-
 mod common;
 
 use common::*;
@@ -9,7 +6,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use x100_core::id::DriverId;
 
-/// One JSON-RPC request over a fresh HTTP/1.1 connection, and the body of the answer.
 async fn post(url: &str, path: &str, token: &str, body: Value) -> std::io::Result<String> {
     let authority = url.strip_prefix("http://").expect("an http address");
     let mut stream = TcpStream::connect(authority).await?;

@@ -1,7 +1,3 @@
-//! An agent's build output (ADD-29): the daemon's measure after a turn is a fact in the agent's
-//! record, a removal takes the directory out of it, and past the daemon's cap the figure says
-//! what to clean.
-
 use x100_core::capacity::ByteCount;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, ProjectPart, ProjectState};
@@ -75,7 +71,6 @@ fn a_measure_is_a_fact_in_the_agents_record_and_the_team_view_shows_it() {
     assert!(parts.contains(&ProjectPart::Team), "{parts:?}");
     let out = log.output().unwrap();
     assert_eq!(out.total(), ByteCount::gib(15));
-    // The next measure replaces it.
     log.measured(&[("/work/target", 1)]);
     assert_eq!(log.output().unwrap().total(), ByteCount::gib(1));
 }

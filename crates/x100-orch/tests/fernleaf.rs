@@ -1,6 +1,3 @@
-//! The plan's M6 check, run for real: fake-harness processes playing a script modelled on the
-//! Fernleaf demo, a real store and git, the orchestrator in this process on the fake clock.
-
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,22 +21,17 @@ use x100_core::wait::WaitEnd;
 const SCRIPT: &str = include_str!("scripts/fernleaf.toml");
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
-/// The whole run, from the builder's first message to a new project to the second morning's
-/// smoke tests.
 async fn run() -> World {
-    // The router puts every agent on the cheaper model, whose warm period an hour outlasts.
     let w = World::new(Setup::new(SCRIPT)).await;
     w.say("Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.")
         .await;
     w.settle().await;
 
-    // Marketing has no work yet, so it has no driver.
     let s = w.state();
     let marketing = agent(&s, "Marketing");
     assert_eq!(s.agent(marketing).unwrap().state, AgentState::Planned);
     assert!(s.agent(marketing).unwrap().drivers.is_empty());
 
-    // The CEO kept working while its question was open: it accepted the site meanwhile.
     let question = s
         .open_questions()
         .next()
@@ -54,10 +46,8 @@ async fn run() -> World {
         .expect("the answer is sent");
     w.settle().await;
 
-    // An hour on: Research's warm period is long over, and its job wakes it.
     w.clock_to(START + HOUR).await;
     w.settle().await;
-    // The first morning's smoke tests, and the next day's.
     w.clock_to(START + 2 * HOUR).await;
     w.settle().await;
     w.clock_to(START + 2 * HOUR + DAY).await;
@@ -87,13 +77,11 @@ async fn fernleaf_runs_as_an_organisation() {
     let role = |r: &str| agent(&s, r);
     let (tech, product, marketing) = (role("Tech"), role("Product"), role("Marketing"));
 
-    // A BRD written by the CEO, revised once the builder answered.
     let brd = s.spec(SpecKind::Brd).expect("a BRD");
     assert_eq!((brd.spec.author, brd.spec.revision), (ceo, 2));
     assert_eq!(brd.spec.status, SpecStatus::Approved);
     assert!(s.spec(SpecKind::Prd).is_some() && s.spec(SpecKind::Add).is_some());
 
-    // Three leads, workers under two of them, and a worker with a worker of its own.
     let team = &s.project().unwrap().team;
     let leads: BTreeSet<_> = team
         .members()
@@ -118,7 +106,6 @@ async fn fernleaf_runs_as_an_organisation() {
     );
     assert_eq!(under(marketing), ["Copywriter"].map(String::from).into());
 
-    // No lead is started before work reaches it.
     for lead in [tech, product, marketing] {
         let first_item = first_seq(
             &log,
@@ -145,8 +132,6 @@ async fn fernleaf_runs_as_an_organisation() {
         "Marketing's first work came with the builder's answer"
     );
 
-    // A lead asks another lead via a task comment with an @mention, and the answer comes back as
-    // a reply in that same task thread (direct worker-to-worker DMs are disallowed under Rule 6).
     let prd_task = task(&s, "Write the PRD");
     let thread = s
         .thread(x100_core::comment::Target::Task(prd_task))
@@ -162,7 +147,6 @@ async fn fernleaf_runs_as_an_organisation() {
         .find(|c| c.by == Party::Agent(tech) && c.body.contains("Astro with Tailwind"))
         .expect("Tech answers Product in the task thread");
     assert_eq!(told.in_reply_to, Some(asked.id));
-    // Delegating to another lead was refused, and the refusal is in the log.
     assert!(s.actions().any(|a| {
         a.action.agent == product
             && a.error
@@ -170,7 +154,6 @@ async fn fernleaf_runs_as_an_organisation() {
                 .is_some_and(|e| e.contains("via comments"))
     }));
 
-    // A question to the builder, answered.
     let question = s
         .messages()
         .find(|m| m.message.route == Route::CeoToBuilder && m.message.is_builder_question())
@@ -178,8 +161,6 @@ async fn fernleaf_runs_as_an_organisation() {
     let answer = s.message(question.reply.expect("answered")).unwrap();
     assert_eq!(answer.message.route, Route::BuilderToCeo);
 
-    // The CEO's start pack holds the executive-summary skill, in a section of its own, and a
-    // lead's lists the skills it can load but holds none.
     let first_pack = |a: AgentId| {
         let driver = s.agent(a).unwrap().drivers[0];
         w.orch.start_pack(w.project, driver).expect("a start pack")
@@ -206,8 +187,6 @@ async fn fernleaf_runs_as_an_organisation() {
     assert!(!lead_pack.contains("\nSKILL "), "{lead_pack}");
     assert!(!lead_pack.contains("executive-summary"), "{lead_pack}");
 
-    // Tasks move through their statuses: a raised idea delegated, each delegated task reported,
-    // accepted, merged and done, and the brief ending in the CEO's report, merged into main.
     let statuses: Vec<_> = log
         .iter()
         .filter_map(|e| match &e.event {
@@ -249,7 +228,6 @@ async fn fernleaf_runs_as_an_organisation() {
         x100_core::fold::ChatItem::Report { task, .. } if *task == brief
     )));
 
-    // The work is real: what the workers wrote is on the project's main branch.
     for file in [
         "site/index.html",
         "site/mobile.css",
@@ -259,8 +237,6 @@ async fn fernleaf_runs_as_an_organisation() {
     ] {
         assert!(w.project_dir().join(file).exists(), "{file} is not on main");
     }
-    // Only workers wrote it: the chief and every lead started agents of their own and wrote
-    // nothing into the project themselves.
     for a in [ceo, tech, product, marketing] {
         assert!(!s.children(a).is_empty(), "{a} started nobody");
         assert_eq!(
@@ -271,9 +247,6 @@ async fn fernleaf_runs_as_an_organisation() {
         );
     }
 
-    // A worker waits on a job it scheduled and is woken when it fires, on a new driver, since
-    // its first retired during the wait. The new one started from its start pack, with its
-    // progress note.
     let research = role("Research");
     let recheck = s
         .jobs()
@@ -309,7 +282,6 @@ async fn fernleaf_runs_as_an_organisation() {
         )
     );
 
-    // A lead waits on its inbox and resumes when its worker's report arrives.
     let landing = task(&s, "Build the landing page");
     let woken = woken_by(
         &log,
@@ -336,7 +308,6 @@ async fn fernleaf_runs_as_an_organisation() {
         "Tech took the report up in a turn that completed"
     );
 
-    // A repeating job delegates a fresh task to a lead at each firing.
     let smoke = s
         .jobs()
         .find(|j| matches!(j.job.does, ProjectJob::Delegate { .. }))
@@ -352,9 +323,6 @@ async fn fernleaf_runs_as_an_organisation() {
         assert_eq!((asg.delegator, asg.assignee), (Party::Agent(ceo), tech));
     }
 
-    // The tasks form one tree: the chief's launch task at the top, serving the Launch section, and every
-    // other task under it. The bug Frontend found sits under the story it belongs to, and reached
-    // Tech, which holds that story, to hand out.
     let roots = s.roots();
     assert_eq!(roots.len(), 1, "one epic");
     let epic = roots[0].task.id;
@@ -388,9 +356,7 @@ async fn fernleaf_runs_as_an_organisation() {
     w.finish().await;
 }
 
-/// The check's invariants, over any finished run.
 fn assert_invariants(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
-    // The orchestrator closes waits and cancels their deadline jobs.
     assert!(
         s.agents().all(|a| a.waits.is_empty()),
         "a wait was left open"
@@ -437,7 +403,6 @@ fn assert_invariants(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
         }
     }
 
-    // Nothing delivered to an agent is lost: every item was handled by a turn that completed.
     assert!(
         s.agents().all(|a| a.inbox.is_empty()),
         "an item was left unhandled"
@@ -455,7 +420,6 @@ fn assert_invariants(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
         }
     }
 
-    // Every delegated task ends in a report to its delegator.
     for t in s.tasks() {
         let Some(asg) = t.state.assignment() else {
             continue;
@@ -478,7 +442,6 @@ fn assert_invariants(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
     }
 }
 
-/// The same events, and with the dice seeded the same, every agent the same look.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_run_is_the_same_every_time() {
     type Run = (Vec<String>, Vec<(String, Appearance)>);
@@ -514,8 +477,6 @@ fn first_seq(log: &[Envelope<ProjectEvent>], f: impl Fn(&ProjectEvent) -> bool) 
         .unwrap_or(u64::MAX)
 }
 
-/// How the wait `agent` had open ended when the first item `is` matches reached it: the wait ends
-/// in the same append as the delivery, right after it.
 fn woken_by(
     log: &[Envelope<ProjectEvent>],
     agent: AgentId,
@@ -559,7 +520,6 @@ fn item_of(log: &[Envelope<ProjectEvent>], item: InboxItemId) -> InboxItem {
         .expect("a delivered item")
 }
 
-/// Whether `item` was given to a turn that then completed on the same driver.
 fn handled(log: &[Envelope<ProjectEvent>], item: InboxItemId) -> bool {
     let mut holder = None;
     for e in log {
@@ -586,7 +546,6 @@ fn handled(log: &[Envelope<ProjectEvent>], item: InboxItemId) -> bool {
     false
 }
 
-/// What the run produced, for the report: events by kind, and the team tree.
 fn print_summary(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for k in kinds(log) {

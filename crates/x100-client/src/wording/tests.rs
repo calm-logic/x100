@@ -36,8 +36,6 @@ fn every_event_of_the_fernleaf_run_reads_as_a_sentence() {
             "no line says {needle:?}"
         );
     };
-    // The things the Log tab is for: driver choices and handoffs, jobs, workers, files,
-    // settings, held actions.
     has("Chose ");
     has("taking over from");
     has("Scheduled ");
@@ -50,7 +48,6 @@ fn every_event_of_the_fernleaf_run_reads_as_a_sentence() {
     has("Created project \u{201c}Fernleaf\u{201d}");
     has("Renamed the project \u{201c}Fernleaf\u{201d}: A waitlist page");
     has("Keeps the project's code in /home/builder/x100/fernleaf");
-    // A wait names nothing it waits for: the Log, the MCP server and the terminal say so.
     has(": Waiting on inbox until ");
     has("'s wait on its inbox ended: something reached it");
     assert!(
@@ -103,8 +100,6 @@ fn a_removed_file_is_named_from_the_events_that_added_it() {
     assert_eq!(text(&unknown, &names), "Removed a file to save space");
 }
 
-/// An automatic reflection reads in the Log with what started it, how many signals it covered,
-/// and at its end what it proposed, each with the signals it cites.
 #[test]
 fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
     use x100_core::event::{Envelope, Seq};
@@ -245,9 +240,6 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
     );
 }
 
-/// The rating's own line, and the line of the chief's first driver after it, which puts the tier
-/// and why first: for a rating, without one, and when the builder allows nothing on the rated
-/// tier. The chief's later drivers say nothing of it.
 #[test]
 fn the_project_leads_first_driver_after_its_rating_says_its_tier_and_why() {
     use x100_core::effort::{Effort, EffortRange};
@@ -417,7 +409,6 @@ fn held_team_change_names_what_it_changes_and_its_details() {
     );
 }
 
-/// PRD-84: a driver that stopped on a spent account says which account, why and until when.
 #[test]
 fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
     use x100_core::driver::{DriverEvent, Failure};
@@ -493,7 +484,6 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
         "{}",
         text(None, None)
     );
-    // A limit with no reset given: the account's cool-off and its count, and nothing of the key.
     let held = START + std::time::Duration::from_secs(8 * 60);
     let backoff = x100_core::capacity::Backoff {
         count: 3,
@@ -509,8 +499,6 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
     );
 }
 
-/// PRD-83 and T-005: the Log says when the builder's pick changes, and for each driver what chose
-/// its model: the builder's pick, which entry of its task's list, or the router past the list.
 #[test]
 fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
     use x100_core::driver::Chosen;
@@ -674,8 +662,6 @@ fn each_step_of_an_upgrade_names_the_builds_and_what_waits() {
     );
 }
 
-/// "Another agent needed its driver slot" is said for another agent alone. A driver given up as
-/// its own agent moves on to another of its tasks says so, and what became of its conversation.
 #[test]
 fn a_driver_given_up_for_its_own_agents_next_task_says_so() {
     use x100_core::driver::{NextTask, RetireReason};

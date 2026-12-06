@@ -27,19 +27,10 @@ use items::party;
 use crate::branches;
 use crate::tools::who;
 
-/// Roughly how many characters a token is, for keeping the pack inside its share of the window.
 const CHARS_PER_TOKEN: u64 = 4;
-/// The most of a model's context window one turn's inbox items take. The start pack has its own
-/// share, and what is left is for the model's work.
 const TURN_SHARE_PERCENT: u64 = 25;
-/// The most characters one turn's input takes whatever the window, about 15,000 tokens. A quarter
-/// of a million-token window is a million characters, far more than any turn needs, and every one
-/// of them stays in the driver's context, which the owner keeps under half the window.
 const TURN_CHARS: usize = 60_000;
 
-/// How many characters one turn's input may take on a model with `window_tokens`, at most
-/// [`TURN_CHARS`], and no more than `cap` if a model refused a prompt as too long
-/// ([`crate::driver::TooLong`]).
 pub(crate) fn turn_budget(window_tokens: u64, cap: Option<usize>) -> usize {
     let budget = window_tokens.saturating_mul(TURN_SHARE_PERCENT) / 100 * CHARS_PER_TOKEN;
     usize::try_from(budget)
@@ -47,59 +38,34 @@ pub(crate) fn turn_budget(window_tokens: u64, cap: Option<usize>) -> usize {
         .min(TURN_CHARS)
         .min(cap.unwrap_or(usize::MAX))
 }
-/// The most characters a whole start pack takes whatever the window, about 25,000 tokens; the
-/// share of the window still applies when it is smaller. The owner keeps a driver's context under
-/// half its window, and a pack of 100,000 tokens on a million-token model was already pushing it
-/// before the work began. What an agent needs beyond this it reads with its tools.
 const PACK_CHARS: usize = 100_000;
-/// The most characters the transcript tail takes, a fifth of [`PACK_CHARS`]. The progress note
-/// and the thread say where the work stands; the tail is only its latest steps, and the agent
-/// pages back with `thread` for more.
 const TAIL_CHARS: usize = 20_000;
-/// The most of the budget the daemon tool calls take, 10,000 characters of [`PACK_CHARS`]: they
-/// only stop the agent repeating a call, which a short line each does as well as the full
-/// arguments.
 const CALLS_SHARE_PERCENT: usize = 10;
-/// How many of the latest tool calls are shown one by one; earlier ones are counted by tool.
 const RECENT_CALLS: usize = 20;
 const CALL_ARG_CHARS: usize = 300;
 const CALL_RESULT_CHARS: usize = 300;
 const TRANSCRIPT_ENTRIES: u64 = 400;
 const RESULT_CHARS: usize = 400;
-/// The most of one text entry the tail and `thread` show, so one long message cannot
-/// take the whole tail.
 const TEXT_CHARS: usize = 4_000;
-/// How many of its finished tasks an agent's pack recalls, with their reports and last notes. A
-/// retired driver's context is gone; this and the agent's notes are what the next one has of it.
 const RECENT_TASKS: usize = 5;
-/// How many of the latest chat messages a CEO's pack recalls, and how much of each.
 const CHAT_MESSAGES: usize = 20;
 const CHAT_CHARS: usize = 2_000;
-/// How many of the latest epics a chief's pack lists.
 const EPICS: usize = 10;
-/// How many of its task's latest thread entries an agent's pack carries.
 const THREAD: usize = 10;
-/// How much of each other open task's progress note the pack carries, in characters: enough to
-/// say what it is about, since `read_task` gives the rest.
 const OTHER_NOTE_CHARS: usize = 160;
 
-/// What a start pack is built for, besides the agent's records.
 pub(crate) struct Pack {
     pub why: StartReason,
-    /// What the driver may do in its working directory, which depends on its harness.
     pub workspace: String,
     pub window_tokens: u64,
     pub share_percent: u8,
-    /// The model on this driver and its tier as offered when it started.
     pub driver_model: Option<(ModelName, Option<Tier>)>,
-    /// Allowed harnesses and models that a manager can use in a task's list.
     pub allowed_drivers: String,
     pub cap: Option<usize>,
     pub task: Option<TaskId>,
 }
 
 impl Pack {
-    /// The task this pack is about.
     fn task<'s>(&self, state: &'s ProjectState, agent: AgentId) -> Option<&'s TaskRecord> {
         match self.task {
             Some(t) => state.task(t),
@@ -108,12 +74,6 @@ impl Pack {
     }
 }
 
-/// A driver's start pack split for prompt caching:
-/// - `system` goes in the harness's system/developer prompt, ordered from project-wide static
-///   sections to agent-static sections so workers share a cached prefix and restarts hit cache.
-/// - `initial` holds volatile runtime state (memory index, current task, open business, inbox,
-///   handoff reason, running processes, tool calls, transcript tail) and is prepended to
-///   the driver's first user turn only, never frozen in the system prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Split {
     pub system: String,
@@ -121,7 +81,6 @@ pub(crate) struct Split {
 }
 
 impl Split {
-    /// Both halves joined, for the transcript record (`Item::StartPack`) shown to the builder.
     pub(crate) fn full(&self) -> String {
         if self.initial.is_empty() {
             self.system.clone()
@@ -131,8 +90,6 @@ impl Split {
     }
 }
 
-/// Builds an agent's start pack split into its static system prompt and volatile initial-turn
-/// context. Blocks on the store and git.
 pub(crate) fn build_split(
     store: &ProjectStore,
     data_dir: Option<&Path>,
@@ -187,11 +144,6 @@ pub(crate) fn build_split(
     })
 }
 
-/// Joins the sections after the head and holds the whole pack to `budget`. The calls take at most
-/// their share, the transcript tail what is left up to [`TAIL_CHARS`], and the volatile part is
-/// cut to what the system prompt leaves, so no section can push the pack past it. The system
-/// prompt is never cut: it is the guide, the role and the charter, without which a driver does not
-/// know what it is, and each of its sections is bounded.
 fn assemble(
     system: String,
     mut initial: String,
@@ -225,7 +177,6 @@ fn assemble(
     Split { system, initial }
 }
 
-/// The latest calls one by one and the earlier ones counted by tool, within `max` bytes.
 fn calls_section(calls: &[history::Call], max: usize) -> String {
     let mut shown = calls.len().min(RECENT_CALLS);
     loop {
@@ -293,14 +244,8 @@ fn skills_section(
     })
 }
 
-/// The most of a repository's `AGENTS.md` a pack carries.
 const RULES_MAX: usize = 16 * 1024;
 
-/// The rules the project's own repository gives anyone working on it, in its `AGENTS.md` as
-/// committed on main (R12). The harnesses read no instruction file of their own, so that nothing
-/// of the builder's own setup reaches an agent; this is the one the repository says is for every
-/// agent, and the same for every harness. What an agent changes in its worktree counts only once
-/// it is merged.
 fn repository_rules(git: &Git) -> Option<String> {
     let text = git.committed_text("HEAD", RULES_FILE).ok()??;
     if text.trim().is_empty() {
@@ -329,12 +274,8 @@ fn repository_rules(git: &Git) -> Option<String> {
     Some(out)
 }
 
-/// The repository's file of rules for agents, which a pack carries.
 const RULES_FILE: &str = "AGENTS.md";
 
-/// Everything but the calls and the transcript, split into `(system, initial)`:
-/// `system` puts project-wide static sections ahead of agent-static sections so workers on the
-/// same project share a cached prefix; `initial` holds volatile runtime state for turn 1 only.
 fn head_split(
     state: &ProjectState,
     agent: AgentId,
@@ -350,7 +291,6 @@ fn head_split(
     let mut sys = String::new();
     let mut init = String::new();
     if let Some(project) = state.project() {
-        // 1. Project-wide static sections first: identical across workers of the same role class.
         {
             let identity = &project.identity;
             let _ = writeln!(sys, "PROJECT: {}\n{}", identity.name, identity.intent);
@@ -437,7 +377,6 @@ fn head_split(
             let _ = write!(sys, "\n{skills}");
         }
 
-        // 2. Agent-static sections next: stable across turns and restarts of this agent.
         let _ = writeln!(sys, "\nROLE: {}", a.role);
         let _ = writeln!(sys, "Your id: {agent}");
         let _ = write!(sys, "\nYOU:\n{place}\n");
@@ -481,7 +420,6 @@ fn head_split(
         let _ = writeln!(sys, "Your id: {agent}");
     }
 
-    // 3. Volatile runtime sections: sent once at the top of the driver's first user turn.
     if let Some(project) = state.project()
         && matches!(project.team.position(agent), Some(Position::Ceo { .. }))
     {
@@ -605,9 +543,6 @@ fn head_split(
                 items::thread_lines(state, &t.thread, THREAD)
             );
         }
-        // The pack carries no diff: one taken from where the task began counts everything the
-        // branch has merged since, which reached half a million characters. The merge base with
-        // the target is the agent's own work alone.
         if let Some(into) = git.and_then(|g| branches::merge_target(g, state, agent, t.task.id)) {
             let _ = writeln!(
                 init,
@@ -714,8 +649,6 @@ fn head(
     format!("{sys}\n{init}")
 }
 
-/// Where a task sits in the tree, as labelled lines: the tasks above it, and the spec sections or
-/// line items its branch serves. Nothing for a task at the top that names no spec.
 fn place(state: &ProjectState, task: TaskId) -> String {
     let ancestry = state.ancestry(task);
     let mut out = String::new();
@@ -754,8 +687,6 @@ fn place(state: &ProjectState, task: TaskId) -> String {
     out
 }
 
-/// Compact index of the project's living specs (status, revision, headings and linkable line
-/// items), bounded in size so it fits comfortably in the volatile initial context.
 fn specs_summary(state: &ProjectState) -> String {
     use x100_core::spec::{SpecKind, SpecStatus};
     const MAX_CHARS: usize = 3_500;
@@ -812,8 +743,6 @@ fn specs_summary(state: &ProjectState) -> String {
     out
 }
 
-/// A task's marks after its title in a list: ` [urgent, S3]`, its priority when it is not normal
-/// and its size, or nothing for a normal task nobody sized.
 fn marked(t: &x100_core::fold::TaskRecord) -> String {
     match t.marks() {
         m if m.is_empty() => String::new(),
@@ -821,7 +750,6 @@ fn marked(t: &x100_core::fold::TaskRecord) -> String {
     }
 }
 
-/// The tasks `agent` reported most recently, each with its report and the last progress note.
 fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
     let mut done: Vec<_> = state
         .tasks()
@@ -873,8 +801,6 @@ fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
     out
 }
 
-/// The latest tasks at the top of the tree, with how each branch stands and what it serves, so
-/// the chief can tell whether the builder's message belongs to work it already has.
 fn epics(state: &ProjectState) -> String {
     let roots: Vec<_> = state
         .roots()
@@ -914,8 +840,6 @@ fn epics(state: &ProjectState) -> String {
     out
 }
 
-/// The last of the messages between the builder and the CEO, so a new driver of the CEO knows the
-/// conversation, its own earlier answers included, even when its transcript has been cut.
 fn chat(state: &ProjectState) -> String {
     let lines: Vec<String> = state
         .messages()
@@ -929,8 +853,6 @@ fn chat(state: &ProjectState) -> String {
             if body.len() < m.message.body.len() {
                 body.push('…');
             }
-            // By id, so the chief can still pass on a file from a message its inbox no longer
-            // holds.
             let files = match &m.message.attachments[..] {
                 [] => String::new(),
                 some => {
@@ -946,7 +868,6 @@ fn chat(state: &ProjectState) -> String {
     lines[skip..].concat()
 }
 
-/// A member of the team as a labelled line: `Team lead Tech: agt_...` or `Worker Backend: agt_...`.
 fn member(state: &ProjectState, agent: AgentId) -> String {
     let role = state.agent(agent).map_or("", |a| a.role.as_str());
     match state.project().and_then(|p| p.team.position(agent)) {
@@ -956,14 +877,10 @@ fn member(state: &ProjectState, agent: AgentId) -> String {
     }
 }
 
-/// A child worker in volatile context: its labelled id line followed by its status, how full its
-/// slots are when work past them waits in its queue, and a short charter summary so its lead can
-/// tell which existing worker to reuse and which has room.
 fn member_detail(state: &ProjectState, agent: AgentId) -> String {
     let mut out = member(state, agent);
     if let Some(a) = state.agent(agent) {
         let mut line = format!("  status: {:?}", a.state);
-        // Only a worker that manages no one keeps to its room; a manager is started on all of it.
         if !state.manages(agent)
             && let Some(slots) = state.slots(agent)
         {
@@ -978,8 +895,6 @@ fn member_detail(state: &ProjectState, agent: AgentId) -> String {
     out
 }
 
-/// Waits, jobs it scheduled, tasks it delegated and has not accepted, messages awaiting a reply,
-/// and its actions held for the builder.
 fn open_business(state: &ProjectState, agent: AgentId) -> String {
     let Some(a) = state.agent(agent) else {
         return String::new();
@@ -1019,8 +934,6 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
         if !asg.delegated_by(me) || t.state.is_finished() {
             continue;
         }
-        // Handed on below the agent it went to: say so, since its report comes only once the task
-        // is back with that agent.
         let given = asg.chain().find(|a| a.delegator == me).unwrap_or(asg);
         let below = if given.assignee == asg.assignee {
             String::new()
@@ -1042,7 +955,6 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
         if let Some(note) = t.handed_notes.get(&agent) {
             let _ = writeln!(b, "  Your note on it: {}", note.note);
         }
-        // A failed report waits for its delegator as any report does, and says so each time.
         if let TaskState::InReview(a, r, x100_core::task::ReviewState::Requested) = &t.state
             && a.delegator == me
             && let x100_core::task::Outcome::Failed(f) = &r.outcome
@@ -1055,7 +967,6 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
             );
         }
     }
-    // The chief's questions to the builder are the only messages whose reply is still to come.
     let chief = state.project().is_some_and(|p| p.ceo == agent);
     for m in state.open_questions().filter(|_| chief) {
         let _ = writeln!(
@@ -1075,7 +986,6 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
     b
 }
 
-/// The start pack `driver` was given: the first entry it wrote in its agent's transcript.
 pub(crate) fn recorded(store: &ProjectStore, driver: DriverId) -> Option<String> {
     let agent = store
         .log
@@ -1098,7 +1008,6 @@ pub(crate) fn recorded(store: &ProjectStore, driver: DriverId) -> Option<String>
     }
 }
 
-/// The latest transcript lines that fit, oldest first.
 fn transcript_tail(store: &ProjectStore, agent: AgentId, room: usize) -> String {
     let Ok(Some(last)) = store.transcripts.last(agent) else {
         return String::new();
@@ -1123,10 +1032,8 @@ fn transcript_tail(store: &ProjectStore, agent: AgentId, room: usize) -> String 
     out
 }
 
-/// How the tail and a `thread` page end when entries come before them.
 const EARLIER: &str = "[earlier entries: read them with `thread`, before = ";
 
-/// Keeps the newest lines within the tail budget and the position to continue from.
 fn lines_back(
     entries: &[(x100_core::transcript::Pos, Entry)],
     room: usize,
@@ -1149,7 +1056,6 @@ fn lines_back(
     (lines.join("\n"), stopped)
 }
 
-/// `s` on one line, its whitespace collapsed, cut to `max` characters with an ellipsis.
 fn one_line(s: &str, max: usize) -> String {
     let line = s.split_whitespace().collect::<Vec<_>>().join(" ");
     match line.char_indices().nth(max) {
@@ -1158,7 +1064,6 @@ fn one_line(s: &str, max: usize) -> String {
     }
 }
 
-/// Cuts `s` to at most `max` bytes at a character boundary.
 pub(super) fn cut(s: &str, max: usize) -> &str {
     let mut end = max.min(s.len());
     while !s.is_char_boundary(end) {
@@ -1168,7 +1073,6 @@ pub(super) fn cut(s: &str, max: usize) -> &str {
 }
 
 fn entry_line(entry: &Entry) -> Option<String> {
-    // A subagent's own work is not what the agent said or did.
     if entry.parent.is_some() {
         return None;
     }
@@ -1194,8 +1098,6 @@ fn entry_line(entry: &Entry) -> Option<String> {
         }
         Item::TurnEnded { how } => format!("[turn ended: {how:?}]"),
         Item::DriverChanged { .. } => format!("[driver {}]", entry.driver),
-        // A pack the agent was given before is already in what this one says, and a turn's input
-        // is in the inbox the new pack is built from. What the model thought is its own.
         Item::StartPack { .. }
         | Item::ToolOutput { .. }
         | Item::Usage { .. }

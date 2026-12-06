@@ -1,7 +1,3 @@
-//! What waits for the builder in one project, derived from its folded state: nothing here is
-//! stored, so a log an earlier build wrote shows what waits in it too. Each kind leaves the list
-//! by the rule on its variant, which is a fact of the log, never a mark the builder sets.
-
 use serde::{Deserialize, Serialize};
 
 use super::{Ch, ProjectPart, ProjectState};
@@ -29,58 +25,49 @@ use crate::stuck::StuckWork;
 use crate::task::{Outcome, TaskFailure, TaskState};
 use crate::time::Timestamp;
 
-/// One thing that waits for the builder, and since when.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Waiting {
     pub kind: WaitingKind,
     pub since: Timestamp,
 }
 
-/// What waits, who or what it concerns, and by which rule it leaves.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WaitingKind {
-    /// An action the gate holds for the builder. Leaves when it is approved or denied.
-    Held { action: ActionId, agent: AgentId },
-    /// A merge waiting for the builder's review, as the project's setting of which merges wait
-    /// says (R7): an accepted task's work on its way into a branch, the project's main branch
-    /// above all. Leaves when it is approved or sent back.
+    Held {
+        action: ActionId,
+        agent: AgentId,
+    },
     Merge {
         action: ActionId,
         task: TaskId,
         agent: AgentId,
     },
-    /// A merge into main whose check command could not run or ran past its limit, so nothing is
-    /// known of the work and the builder decides. Leaves when the check runs again, the task is
-    /// sent back, or the merge is made again on a main that moved on.
     Check {
         task: TaskId,
         agent: AgentId,
         outcome: CheckOutcome,
     },
-    /// A question the chief asked the builder, waited on or asked in words
-    /// ([`ProjectState::open_questions`]). Leaves when the builder answers it.
-    Question { message: MessageId },
-    /// A budget that stops new turns. Leaves when it is raised past what was spent: by the
-    /// builder, or a lead's by the chief within the project's total.
+    Question {
+        message: MessageId,
+    },
     Budget {
         budget: BudgetReached,
         spent: Money,
         limit: Money,
     },
-    /// An agent whose work cannot go on without a decision.
-    Stuck { agent: AgentId, why: Stuck },
-    /// Work the builder stopped. Leaves when the builder starts it again.
-    Stopped { target: StopTarget },
-    /// The project is paused. Leaves when the builder resumes it.
+    Stuck {
+        agent: AgentId,
+        why: Stuck,
+    },
+    Stopped {
+        target: StopTarget,
+    },
     Paused,
-    /// A harness a project allows is blocked in a way that needs the builder: its program or login
-    /// is gone, or its key was refused for longer than the daemon's tries last. The daemon goes
-    /// on trying it. Leaves when a try works, the builder gives a new credential, or no project
-    /// allows it any more. The daemon's, not one project's: [`DaemonState::waiting`].
-    Harness { harness: HarnessId, why: Blocked },
-    /// The project's after-merge command did not pass on `commit`. Leaves when a run passes, or
-    /// the builder clears the command.
+    Harness {
+        harness: HarnessId,
+        why: Blocked,
+    },
     AfterMerge {
         commit: CommitId,
         outcome: AfterMergeOutcome,
@@ -90,49 +77,26 @@ pub enum WaitingKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stuck {
-    /// It waits for a driver and only a setting can clear the wait ([`DriverWait::Setting`]):
-    /// nothing it may run on is allowed, or nothing runs inside its effort range. Leaves when a
-    /// driver is found, or when the wait would clear by itself or is another item's: a usage
-    /// window, the machine's room, a cap, a cool-off or the round's end is queued work, and a
-    /// budget or a blocked harness is listed as itself.
     NoDriver(Vec<Incompatible>),
-    /// It has waited for a driver past the deadline the daemon set for the wait, or long enough
-    /// that the watchdog told its manager. Nothing is given up: its tasks stay in progress with
-    /// it, and it starts by itself once a driver can be found. Not listed while it is listed as
-    /// [`Stuck::NoDriver`]. Leaves when a driver is found.
-    WaitedTooLong { why: Vec<Incompatible> },
-    /// Its drivers failed three times running, so the daemon holds it, and what reached it is
-    /// still unread, and nothing new has reached it since, which would have it try again. Its
-    /// task, if it has one, stays with it: a driver failing is no fault of the work. `last` is
-    /// the last failure, with the daemon's own words cleared of credential values, and `retry_at`
-    /// when the daemon tries it again by itself. Not listed while a driver of its tries again.
-    /// Leaves when a turn of its ends, or anything new reaches it.
+    WaitedTooLong {
+        why: Vec<Incompatible>,
+    },
     DriversFailed {
         failures: u32,
         task: Option<TaskId>,
         last: Failure,
         retry_at: Option<Timestamp>,
     },
-    /// Its task was reported failed: by itself, or by the daemon when it took the set number of
-    /// turns without reporting or waiting. Leaves when the
-    /// delegator reviews the report, or for the builder's own task, when the builder writes to
-    /// the chief after it.
     GaveUp {
         task: TaskId,
         failure: TaskFailure,
-        /// The builder reviews it, as the chief's report on the builder's own task: the builder
-        /// approves or cancels it from here.
         builders: bool,
     },
-    /// The chief has nothing to do, or only a reflection, idle or waiting in it, which takes up
-    /// nothing the builder asked for, and messages of the builder's it was reminded of are still
-    /// neither answered nor taken up as work: it ran out of reminders. Leaves when it answers
-    /// them or takes work up, or anything new reaches it. A log from before the reminders holds
-    /// none, so its old messages are never brought up.
-    Unanswered { messages: Vec<MessageId> },
+    Unanswered {
+        messages: Vec<MessageId>,
+    },
 }
 
-/// What tells two items apart across changes, so an item still waiting is the same item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Key {
@@ -151,29 +115,20 @@ pub enum Key {
     AfterMerge,
 }
 
-/// What the builder can do about an item, from the list itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Act {
-    /// Open the merge's diff, with its checks and evidence.
     Review,
     Approve,
     Deny,
-    /// Send a merge back to its assignee, with what the builder said.
     SendBack,
-    /// Run a check that could not run once more.
     CheckAgain,
-    /// Write to the chief, in reply to the question where there is one.
     Answer,
-    /// Open the Budget tab, where budgets are set.
     RaiseBudget,
-    /// Open the agent it concerns.
     LookAtAgent,
     StartAgain,
     Resume,
-    /// Run the after-merge command again, on main as it is.
     RunAfterMerge,
-    /// Cancel a report the builder reviews.
     Cancel,
 }
 
@@ -218,14 +173,11 @@ impl Waiting {
             WaitingKind::Stuck { .. } => &[Act::LookAtAgent],
             WaitingKind::Stopped { .. } => &[Act::StartAgain],
             WaitingKind::Paused => &[Act::Resume],
-            // The daemon tries it again by itself, and the first try that works clears it: what
-            // the builder does is outside x100, such as signing in again.
             WaitingKind::Harness { .. } => &[],
             WaitingKind::AfterMerge { .. } => &[Act::RunAfterMerge],
         }
     }
 
-    /// The agent it concerns, if it concerns one.
     pub fn agent(&self) -> Option<AgentId> {
         match &self.kind {
             WaitingKind::Held { agent, .. }
@@ -241,7 +193,6 @@ impl Waiting {
 }
 
 impl ProjectState {
-    /// Everything in this project that waits for the builder, oldest first.
     pub fn waiting(&self) -> Vec<Waiting> {
         let mut out = Vec::new();
         if let Some(since) = self.paused_since() {
@@ -318,8 +269,6 @@ impl ProjectState {
         }
     }
 
-    /// The seq of the builder's last message in the chat, after which anything the chief asked
-    /// before it counts as answered.
     fn builder_last_wrote(&self) -> Option<crate::event::Seq> {
         self.chat.iter().rev().find_map(|e| match e.item {
             ChatItem::Message(id) => self
@@ -390,8 +339,6 @@ impl ProjectState {
             let Outcome::Failed(failure) = &report.outcome else {
                 continue;
             };
-            // A reflection's failed report closes it in the same append: there is nothing to
-            // review, and listing it would notify of an item gone a moment later.
             if self.reflection_of(t.task.id).is_some() {
                 continue;
             }
@@ -418,8 +365,6 @@ impl ProjectState {
                 since: reported.map_or(t.opened, |r| r.at),
             });
         }
-        // A reflection is the chief's own, so an agent holding only one is on no task, as the
-        // reminders of an unanswered message take it.
         let on_task = |a: &crate::fold::AgentRecord| {
             a.open_tasks
                 .iter()
@@ -447,7 +392,6 @@ impl ProjectState {
         }
         if let Some(ceo) = ceo.and_then(|c| self.agents.get(&c))
             && !on_task(ceo)
-            // Idle, or waiting inside a reflection: a wait there is no work of the builder's.
             && matches!(
                 ceo.state,
                 AgentState::Idle | AgentState::Waiting(AgentWaiting::OnWaits)
@@ -477,10 +421,6 @@ impl ProjectState {
         }
     }
 
-    /// The failures that hold `a`, and when its retry job tries it again: three counted
-    /// failures hold an agent, and so does a usage limit that came back before the reset its
-    /// hold named, which only the orchestrator can tell: its retry job says it holds the agent.
-    /// None while a driver of its tries again, or once something new has reached it.
     fn held_run(&self, a: &crate::fold::AgentRecord) -> Option<(&FailureRun, Option<Timestamp>)> {
         let run = self.failures_in_row.get(&a.id)?;
         let live = a.drivers.iter().any(|d| {
@@ -501,8 +441,6 @@ impl ProjectState {
             .then_some((run, retry_at))
     }
 
-    /// Since when `agent` has been held after its drivers kept failing, with what reached it
-    /// still unread, as the list shows it under "drivers failed".
     pub fn held_since(&self, agent: AgentId) -> Option<Timestamp> {
         let a = self.agents.get(&agent)?;
         let unread = a.inbox.has_waking_item();
@@ -512,18 +450,14 @@ impl ProjectState {
         self.held_run(a).map(|(run, _)| run.since)
     }
 
-    /// Since when `agent` has waited for a driver, while it does.
     pub fn driver_wait_since(&self, agent: AgentId) -> Option<Timestamp> {
         self.driver_wait_since.get(&agent).copied()
     }
 
-    /// The last nudge about stuck work `manager` was given.
     pub fn stuck_told(&self, manager: AgentId) -> Option<&crate::stuck::StuckTold> {
         self.stuck_told.get(&manager)
     }
 
-    /// Keeps since when each budget has stopped turns and each agent has waited for a driver, so
-    /// the list can say. Run after every event that could change either.
     pub(super) fn note_waiting(&mut self, at: Timestamp, ch: &mut Ch) {
         let Some(project) = &self.project else {
             return;
@@ -543,7 +477,6 @@ impl ProjectState {
                 self.budgets_reached.remove(&line);
             }
         }
-        // A retired lead's line keeps its spend, and stops nothing the builder needs to change.
         let leads: Vec<_> = project.team.members().map(|(id, _)| id).collect();
         self.budgets_reached.retain(|b, _| match b {
             BudgetReached::Lead(l) => leads.contains(l) && !project.team.is_retired(*l),
@@ -563,27 +496,19 @@ impl ProjectState {
     }
 }
 
-/// An agent's driver failures since a turn of its last ended, as the waiting list counts them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FailureRun {
     pub count: u32,
-    /// Those that are not a usage limit, three of which hold the agent.
     pub counted: u32,
-    /// When the last failed.
     pub since: Timestamp,
-    /// Something new reached it after the last, which has it try again.
     pub tried_since: bool,
     pub last: Failure,
-    /// The task the last failed driver was on, if any.
     pub task: Option<TaskId>,
 }
 
 impl ProjectState {
-    /// Keeps which agents waited for a driver past its deadline and how many times running each
-    /// one's drivers failed, from an event just applied.
     pub(super) fn waiting_after(&mut self, at: Timestamp, event: &ProjectEvent) {
         match event {
-            // The deadline's firing is the mark: the wait goes on, and ends the mark when it ends.
             ProjectEvent::Job {
                 job,
                 event: JobEvent::Fired { .. },
@@ -599,20 +524,15 @@ impl ProjectState {
                 }
             }
             ProjectEvent::Agent { agent, event } => {
-                // Anything new is a reason to try again, as the orchestrator takes it. Word that a
-                // turn of its own failed is not new.
                 if let (AgentEvent::Delivered { what, .. }, Some(run)) =
                     (event, self.failures_in_row.get_mut(agent))
                     && !what.is_failure_notice()
                 {
                     run.tried_since = true;
                 }
-                // A retired agent's failures end with it: one a revert brings back starts afresh.
                 if matches!(event, AgentEvent::Retired) {
                     self.failures_in_row.remove(agent);
                 }
-                // The watchdog's nudge is what the manager was last told, and an agent it names
-                // as waiting for a driver has waited too long.
                 if let AgentEvent::Delivered {
                     what: InboxItem::Stuck { work, .. },
                     ..
@@ -646,9 +566,6 @@ impl ProjectState {
                         .and_then(|a| a.open_tasks.last().copied())
                 });
                 match event {
-                    // As the orchestrator counts: a blocked harness is not the driver failing, nor
-                    // is a restart, and a spent login holds the agent only when its hold did not
-                    // keep the pair out.
                     DriverEvent::Failed(f)
                         if f.counts_against_harness() && f.blocks().is_none() =>
                     {
@@ -680,8 +597,6 @@ impl ProjectState {
 }
 
 impl ProjectState {
-    /// `agent` has waited too long for a driver, if it still waits for one: listed until the
-    /// wait ends.
     fn overdue(&mut self, agent: AgentId, at: Timestamp) {
         if matches!(
             self.agents.get(&agent).map(|a| &a.state),
@@ -693,9 +608,6 @@ impl ProjectState {
 }
 
 impl DaemonState {
-    /// What waits for the builder outside any one project: each blocked harness that a project
-    /// in `projects` allows, since it was blocked. A refused key is listed only once it outlasted
-    /// the daemon's tries, since until then the next try most often gets past it.
     pub fn waiting<'a>(
         &self,
         projects: impl IntoIterator<Item = &'a ProjectState>,

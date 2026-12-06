@@ -1,9 +1,3 @@
-//! Threads in the terminal interface, against a real daemon running a script on which one worker
-//! serves two tasks at once, each in a driver of its own: the runs it is in, a subagent's thread
-//! opened from its card, and messages to the worker and its current task.
-//!
-//! **Decided by the owner, 2026-12-03:** an agent's work is read as a thread, not as a terminal.
-
 mod common;
 
 use common::*;
@@ -72,11 +66,9 @@ struct Open {
     optimizer: AgentId,
 }
 
-/// The interface on the Optimizer's page once both its drivers are live and have said their piece.
 fn started() -> Open {
     let run = Run::scripted(SCRIPT, &[]);
     run.long_waits();
-    // A project on a folder of its own, so it is set up and its chief works at once.
     let dir = run.daemon.dir.path().join("projects").join("strategies");
     std::fs::create_dir_all(&dir).expect("the project's folder");
     let project = run
@@ -144,7 +136,6 @@ fn started() -> Open {
 }
 
 impl Open {
-    /// Opens the agent whose row is selected from the top of the team page, going down the tree.
     fn open_down_to(&mut self, roles: &[&str]) {
         for role in roles {
             let until = std::time::Instant::now() + WAIT;
@@ -177,8 +168,6 @@ impl Open {
             .map_or(0, |a| a.thread.path.len())
     }
 
-    /// The thread knows the run that started each of these calls. The first run to arrive makes
-    /// `load_history` stop, so the others are waited for here.
     fn wait_for_runs_of(&mut self, calls: &[&str]) {
         let until = std::time::Instant::now() + WAIT;
         loop {
@@ -283,7 +272,6 @@ fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
     assert_eq!(o.path(), 1);
     o.screen.press(KeyCode::Esc);
     assert_eq!(o.path(), 0);
-    // Back on the run nothing holds the view there: a later run is not hidden behind it.
     assert!(
         o.screen
             .tui

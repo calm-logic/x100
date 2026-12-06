@@ -1,6 +1,3 @@
-//! The chief's `form_team`, `set_effort` and `set_budget`, and the tools that write the project's
-//! records: `write_spec`, `add_file` and `set_preview`.
-
 use std::collections::BTreeSet;
 
 use x100_core::agent::{Agent, AgentEvent, Position};
@@ -130,9 +127,6 @@ pub(super) fn set_budget(at: &At, lead: AgentId, budget: Money) -> Result<Plan, 
     Ok(one(at, event))
 }
 
-/// Checks a task's list of models: each entry a model an allowed harness offers at its effort,
-/// the one it names if it names one, inside `range`, and none twice. Without the daemon's
-/// harnesses nothing says what a harness offers, so only its being allowed is checked.
 pub(super) fn validate_models(
     at: &At,
     models: &[ModelChoice],
@@ -211,8 +205,6 @@ pub(super) fn validate_models(
     Ok(models.to_vec())
 }
 
-/// Reads the latest revision of one of the project's living specs, with its parsed headings and
-/// linkable line items so agents can update it cleanly or link tasks to specific items.
 pub(super) fn read_spec(at: &At, kind: SpecKind) -> Result<Plan, Refusal> {
     let reply = match at.state.spec(kind) {
         None => serde_json::json!({
@@ -267,9 +259,6 @@ fn spec_label(kind: SpecKind) -> &'static str {
     }
 }
 
-/// Only the chief updates the project's living specs (BRD, PRD and ADD), keeping the entire
-/// roadmap coherent; leads propose specs or spec updates per their function via `message` or
-/// `report`.
 pub(super) fn write_spec(
     at: &At,
     kind: SpecKind,
@@ -330,20 +319,14 @@ pub(super) fn add_file(
     Ok(one(at, ProjectEvent::FileAdded(file)))
 }
 
-/// The largest text file `read_file` gives back: about 64,000 tokens, a share of any model's
-/// window that leaves room for the work.
 pub(crate) const READ_TEXT_MAX: u64 = 256 * 1024;
-/// The largest image `read_file` gives back: the model providers' own limit on one image.
 pub(crate) const READ_IMAGE_MAX: u64 = 5 * 1024 * 1024;
-/// The images `read_file` gives back as images: those every model provider x100 drives accepts.
 const READ_IMAGES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
-/// Whether `read_file` gives `file` back as an image.
 pub(crate) fn read_as_image(file: &FileRef) -> bool {
     READ_IMAGES.contains(&file.media_type.as_str())
 }
 
-/// Why `read_file` will not read `file`, before its bytes are read: too large for its kind.
 pub(crate) fn unreadable(file: &FileRef) -> Option<String> {
     let (max, what) = if read_as_image(file) {
         (READ_IMAGE_MAX, "an image")
@@ -358,9 +341,6 @@ pub(crate) fn unreadable(file: &FileRef) -> Option<String> {
     })
 }
 
-/// One of the project's files, for the agent to read: a text file as its text, an image as the
-/// image, which the tools server adds after this reply (`mcp.rs`). Only the project's own files:
-/// the record is looked up in this project's state and the bytes in its own store.
 pub(super) fn read_file(at: &At, file: FileId) -> Result<Plan, Refusal> {
     let rec = at
         .state
@@ -408,12 +388,10 @@ pub(super) fn set_preview(at: &At, url: &str) -> Result<Plan, Refusal> {
     ))
 }
 
-/// Manager workers inherit their parent's range unless given a range of their own.
 pub(super) fn worker_effort(effort: Option<EffortRange>, manager: bool) -> Option<EffortRange> {
     effort.or((!manager).then_some(EffortRange::LEAF_DEFAULT))
 }
 
-/// Chief or any manager. Create a new worker (manager or non-manager) under the caller.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn create_worker(
     at: &At,
@@ -473,7 +451,6 @@ pub(super) fn create_worker(
     Ok(one(at, ProjectEvent::AgentAdded(agent)))
 }
 
-/// Lists placeholder secret references accessible to this project (never raw secret values).
 pub(super) fn list_secrets(at: &At) -> Result<Plan, Refusal> {
     let mut secrets: Vec<serde_json::Value> = Vec::new();
     if let Some(daemon) = at.ctx.daemon {
@@ -505,8 +482,6 @@ pub(super) fn list_secrets(at: &At) -> Result<Plan, Refusal> {
     })
 }
 
-/// Operational (Tier 1) project settings updatable by chief or managers: name, intent, preview,
-/// and remote_repo. Guardrail settings remain builder-only.
 pub(super) fn update_project_settings(
     at: &At,
     name: Option<&str>,

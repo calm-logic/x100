@@ -1,14 +1,5 @@
-// On Linux: the linker asks for `libxkbcommon-x11.so`, which only the `-dev` package provides.
-// Where just the runtime library is installed (this project's WSL machine), point the linker at a
-// symlink of our own instead of changing the system. Wherever the `-dev` package is installed, and
-// for any target but Linux, this does nothing.
-//
-// On Windows: embed `assets/x100.ico` as icon resource 1 in `x100-app.exe` so Windows Explorer,
-// the Start Menu, the taskbar and GPUI's `load_icon()` all use the x100 icon.
-
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    // A build script runs on the host, so the target is read from Cargo, not from `cfg`.
     #[cfg(unix)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         link_xkbcommon_x11();
@@ -62,7 +53,6 @@ fn embed_windows_icon() {
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
     let rc_file = out.join("x100.rc");
     let res_file = out.join("x100.res");
-    // GPUI loads icon resource 1 via `LoadImageW(..., PCWSTR(1), IMAGE_ICON, ...)`.
     std::fs::write(&rc_file, "1 ICON \"x100.ico\"\n").expect("write x100.rc");
 
     let status = Command::new(&rc)

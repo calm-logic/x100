@@ -1,7 +1,3 @@
-//! Cold driver startup with a branch name visible only to the agent's Git view. Tech's driver
-//! on its task stops mid-turn; the test points the task's worktree at a topic branch the daemon
-//! cannot resolve and leaves work uncommitted in it, then restarts the daemon. The driver that
-//! takes the task over starts cold in that worktree and is told how to repair it.
 mod common;
 
 use common::*;

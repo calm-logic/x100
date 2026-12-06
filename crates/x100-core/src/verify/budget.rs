@@ -1,5 +1,3 @@
-//! A turn starts only when its driver and the budget that pays for it permit it.
-
 use std::collections::BTreeMap;
 
 use stateright::{Model, Property};
@@ -22,8 +20,6 @@ const MAX_COST: u64 = 3;
 const TURNS_EACH: u8 = 4;
 
 fn budgets() -> Budgets {
-    // The lead's budget is larger than the project's, so only the project's total can stop its
-    // workers.
     Budgets {
         project: Money::from_micros(6),
         leads: BTreeMap::from([(AgentId::from_u128(1), Money::from_micros(8))]),
@@ -108,8 +104,6 @@ impl Model for Spending {
             Property::always(
                 "spend passes the project's total by at most the turns already running",
                 |_, s: &State| {
-                    // Below the total before the last turn started, plus every turn that can run at
-                    // once.
                     s.spent.project.micros()
                         < budgets().project.micros() + MAX_COST * PAYERS.len() as u64
                 },
@@ -121,7 +115,6 @@ impl Model for Spending {
     }
 }
 
-/// Bug: a lead's workers are checked against the lead's budget only, not the project's total.
 fn checks_lead_only(b: &Budgets, spent: &Spend, payer: Payer) -> Result<(), BudgetReached> {
     match payer {
         Payer::Lead(lead) if spent.of(payer) >= b.of(payer) => Err(BudgetReached::Lead(lead)),

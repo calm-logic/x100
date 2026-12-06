@@ -1,9 +1,3 @@
-//! The `@` picker (R16): chooses a file or a whole folder anywhere on the machine for the builder
-//! to name in a message, which grants it to the project's agents as the message arrives. It
-//! shows the paths the project has granted already, the folder being looked at with what it
-//! holds, and the desktop's own dialog where there is one. A choice is told to the composer,
-//! which puts the mention into the box.
-
 use std::path::{Path, PathBuf};
 
 use gpui::{
@@ -16,10 +10,8 @@ use crate::input::{InputEvent, TextInput};
 use crate::session::Session;
 use crate::{theme, widgets};
 
-/// How many of a folder's entries are drawn.
 const SHOWN: usize = 14;
 
-/// Where the picker opens: the builder's home, unless a test names a folder of its own.
 #[derive(Debug, Clone)]
 pub struct PickFrom(pub PathBuf);
 
@@ -33,7 +25,6 @@ pub enum PickEvent {
 pub struct Picker {
     session: Entity<Session>,
     project: Option<ProjectId>,
-    /// The folder being looked at, which a path typed and Enter opens.
     field: Entity<TextInput>,
     dir: PathBuf,
     entries: Result<Vec<Entry>, String>,
@@ -79,12 +70,10 @@ impl Picker {
         &self.dir
     }
 
-    /// The folder's entries, as drawn.
     pub fn entries(&self) -> &[Entry] {
         self.entries.as_deref().unwrap_or_default()
     }
 
-    /// A folder opens; anything else is chosen.
     pub fn go(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if path.is_dir() {
             self.open(path, cx);
@@ -101,12 +90,10 @@ impl Picker {
         cx.notify();
     }
 
-    /// The folder being looked at, chosen whole.
     pub fn choose_folder(&mut self, cx: &mut Context<Self>) {
         cx.emit(PickEvent::Chosen(self.dir.clone()));
     }
 
-    /// The desktop's own dialog, for a file or a folder.
     fn dialog(&mut self, directories: bool, window: &mut Window, cx: &mut Context<Self>) {
         let chosen = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: !directories,
@@ -124,7 +111,6 @@ impl Picker {
         .detach();
     }
 
-    /// The paths the project has granted, newest first.
     fn granted(&self, cx: &Context<Self>) -> Vec<PathBuf> {
         let Some(project) = self.project else {
             return Vec::new();

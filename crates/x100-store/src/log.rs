@@ -1,10 +1,3 @@
-//! An event log in SQLite with its folded state kept in memory.
-//!
-//! The state is the only judge of what may be appended: an event is applied to it first, and
-//! written only if the fold accepts it, so a stored log always folds. The state and the table
-//! change together under one lock, and a subscriber is registered under the same lock, so a
-//! snapshot and the stream after it have no gap and no repeat.
-
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -28,7 +21,6 @@ CREATE TABLE IF NOT EXISTS events (
     event TEXT NOT NULL
 ) STRICT;";
 
-/// A state that an event log folds into.
 pub trait Folded: Default + Clone + Send + 'static {
     type Event: Clone + Serialize + DeserializeOwned + Send + 'static;
 
@@ -63,11 +55,8 @@ impl Folded for DaemonState {
 pub type ProjectLog = EventLog<ProjectState>;
 pub type DaemonLog = EventLog<DaemonState>;
 
-/// What a follower receives: every event after the point it asked for, in order, once.
 pub type Follow<E> = UnboundedReceiver<Envelope<E>>;
 
-/// One log. Cloning shares it. All methods block on SQLite, so an async caller runs them on a
-/// blocking thread (`spawn_blocking`), never on an executor thread.
 pub struct EventLog<S: Folded> {
     inner: Arc<Inner<S>>,
 }
@@ -93,8 +82,6 @@ struct Shared<S: Folded> {
 }
 
 impl<S: Folded> EventLog<S> {
-    /// Opens (creating if needed) the database at `path` and folds its log. An event the fold
-    /// rejects is [`Error::Corrupt`], naming its sequence number.
     pub fn open(path: &Path, clock: Arc<dyn Clock>) -> Result<Self> {
         let lock = Lock::take(path.with_extension("lock"))?;
         let conn = db::connect(path, Durability::Full)?;
@@ -114,24 +101,14 @@ impl<S: Folded> EventLog<S> {
     }
 
     fn shared(&self) -> MutexGuard<'_, Shared<S>> {
-        // A panic while holding the lock leaves state we cannot vouch for; nothing to recover.
         self.inner.shared.lock().expect("event log lock poisoned")
     }
 
-    /// Appends one event and returns it with its sequence number and time.
-    ///
-    /// The event is refused with [`Error::Rejected`] if the fold does not accept it.
     pub fn append(&self, by: Actor, event: S::Event) -> Result<Envelope<S::Event>> {
         let mut done = self.append_all(vec![(by, event)])?;
         Ok(done.pop().expect("one event in, one out"))
     }
 
-    /// Appends events as one unit and returns them with their sequence numbers and times.
-    ///
-    /// They are folded in order and written in one transaction, so after a crash all are in the
-    /// log or none is, and a follower sees them in order with no other event between. If the fold
-    /// refuses any of them the result is [`Error::Rejected`], nothing is written and the state is
-    /// as it was.
     pub fn append_all(&self, events: Vec<(Actor, S::Event)>) -> Result<Vec<Envelope<S::Event>>> {
         let mut sh = self.shared();
         let first = sh.state.last().map_or(1, |s| s.0 + 1);
@@ -145,10 +122,6 @@ impl<S: Folded> EventLog<S> {
                 event,
             })
             .collect();
-        // The fold may leave the state part-way through an event when it refuses, and earlier
-        // events of the batch are already applied. Either way the state is rebuilt from the table,
-        // which holds none of this batch. Failures are rare, and cloning the state for every
-        // append is not.
         for envelope in &envelopes {
             let state = &mut sh.state;
             if let Err(e) = state.apply(envelope) {
@@ -160,35 +133,28 @@ impl<S: Folded> EventLog<S> {
             sh.state = fold_stored(&sh.conn)?;
             return Err(e);
         }
-        // Still under the lock, so no other append's events can fall between these.
         for envelope in &envelopes {
             sh.followers.retain(|f| f.send(envelope.clone()).is_ok());
         }
         Ok(envelopes)
     }
 
-    /// The last sequence number, or `None` for an empty log.
     pub fn last(&self) -> Option<Seq> {
         self.shared().state.last()
     }
 
-    /// A copy of the folded state.
     pub fn state(&self) -> S {
         self.shared().state.clone()
     }
 
-    /// Reads the state without copying it.
     pub fn with_state<R>(&self, f: impl FnOnce(&S) -> R) -> R {
         f(&self.shared().state)
     }
 
-    /// Up to `limit` events after `after` (from the start for `None`), oldest first.
     pub fn read_after(&self, after: Option<Seq>, limit: usize) -> Result<Vec<Envelope<S::Event>>> {
         read::<S::Event>(&self.shared().conn, Dir::After(after), limit)
     }
 
-    /// Up to `limit` events before `before` (from the end for `None`), newest first, for a
-    /// view that opens at the latest and reads back.
     pub fn read_before(
         &self,
         before: Option<Seq>,
@@ -197,11 +163,6 @@ impl<S: Folded> EventLog<S> {
         read::<S::Event>(&self.shared().conn, Dir::Before(before), limit)
     }
 
-    /// Up to `limit` events before `before` (from the end for `None`), newest first, whose stored
-    /// text holds every one of `terms`, ignoring ASCII case. The text is the event as JSON, so a
-    /// term matches inside any string the event carries and a quote or newline in it is looked for
-    /// in its escaped form. This is the plain scan the log search starts from; the caller drops
-    /// the kinds of event it does not want and asks again from the last `seq` it saw.
     pub fn matching(
         &self,
         terms: &[&str],
@@ -211,7 +172,6 @@ impl<S: Folded> EventLog<S> {
         let mut sql = String::from("SELECT seq, at, by, event FROM events WHERE seq < ?1");
         let mut args: Vec<String> = Vec::new();
         for (i, term) in terms.iter().enumerate() {
-            // Escaped for JSON first, then for LIKE, whose wildcards would otherwise match text.
             let json = serde_json::to_string(term).expect("a string serialises");
             let json = &json[1..json.len() - 1];
             let like = json
@@ -255,7 +215,6 @@ impl<S: Folded> EventLog<S> {
         Ok(out)
     }
 
-    /// The state now, and a receiver of every event appended after it.
     pub fn snapshot_and_follow(&self) -> (S, Follow<S::Event>) {
         let mut sh = self.shared();
         let (tx, rx) = unbounded_channel();
@@ -263,8 +222,6 @@ impl<S: Folded> EventLog<S> {
         (sh.state.clone(), rx)
     }
 
-    /// A receiver of every event after `after` (all of them for `None`): the stored ones first,
-    /// then new ones as they are appended. For a client that remembers where it got to.
     pub fn follow_after(&self, after: Option<Seq>) -> Result<Follow<S::Event>> {
         let mut sh = self.shared();
         let (tx, rx) = unbounded_channel();
@@ -276,7 +233,6 @@ impl<S: Folded> EventLog<S> {
             };
             from = Some(last);
             for e in page {
-                // The receiver is in our hands, so this cannot fail.
                 let _ = tx.send(e);
             }
         }

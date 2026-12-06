@@ -1,6 +1,3 @@
-//! The redactor never lets a value through, in any form it knows and at any chunk split, and is
-//! fast enough to sit on every byte a driver emits.
-
 mod common;
 
 use std::time::{Duration, Instant};
@@ -11,12 +8,9 @@ use proptest::prelude::*;
 use x100_core::id::CredentialRef;
 use x100_vault::{Redactor, SecretValue};
 
-/// How a value is written into the output.
 #[derive(Debug, Clone, Copy)]
 enum Written {
-    /// One of the test's own forms, by index into `common::forms`.
     Form(usize),
-    /// Inside other bytes, then the whole thing base64-encoded.
     Base64 {
         url: bool,
         before: usize,
@@ -45,11 +39,9 @@ fn written() -> impl Strategy<Value = Written> {
     ]
 }
 
-/// The output with the value written in, and the stretch of it that must not survive.
 fn write(value: &[u8], how: Written, filler: &[u8]) -> (Vec<u8>, Vec<u8>) {
     match how {
         Written::Form(i) => {
-            // Whole forms only: fragments at an alignment are the other branch's job.
             let forms: Vec<_> = common::forms(value)
                 .into_iter()
                 .filter(|(name, _)| !name.contains("after"))
@@ -66,7 +58,6 @@ fn write(value: &[u8], how: Written, filler: &[u8]) -> (Vec<u8>, Vec<u8>) {
             data.extend(filler.iter().cycle().take(after));
             let engine = if url { &URL_SAFE } else { &STANDARD };
             let encoded = engine.encode(&data).into_bytes();
-            // Characters two away from the value's edges depend on the value alone.
             let first = (8 * before).div_ceil(6) + 2;
             let last = (8 * (before + value.len())) / 6 - 2;
             let core = encoded[first..last].to_vec();
@@ -125,9 +116,7 @@ proptest! {
         let redactor = Redactor::for_values(&pairs);
         let (input, must_go) = write(&value, how, &filler);
         let out = stream(&redactor, &input, &splits);
-        // Streamed and whole agree.
         prop_assert_eq!(&out, &redactor.redact(&input));
-        // The references put in are not the value, whatever digits they share with it.
         let mut text = out;
         for (reference, _) in &pairs {
             text = replace(&text, reference.to_string().as_bytes(), b"<REF>");
@@ -137,8 +126,6 @@ proptest! {
     }
 }
 
-/// Fifty credentials shaped like API keys, a mebibyte of log-like output with twenty of them
-/// written in, raw or encoded. Run with `--release -- --nocapture` for the figures.
 #[test]
 fn one_mebibyte_with_fifty_credentials() {
     let mut seed = 0x9e37_79b9_7f4a_7c15u64;

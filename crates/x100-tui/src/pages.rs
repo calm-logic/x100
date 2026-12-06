@@ -1,16 +1,12 @@
-//! The page the open tab shows, built from the state the client holds.
-
 use ratatui::text::Line;
 
 use crate::app::{AgentMode, App, ProjectUi, Tab};
 use crate::page::{DIM, Page};
 use crate::views::{self, Ctx};
 
-/// Whether a tab shows its newest lines at the bottom and is read upwards.
 pub fn follows_end(ui: &ProjectUi) -> bool {
     match ui.tab {
         Tab::Chat => true,
-        // A thread is read from its newest entry, as the chat is.
         Tab::Tasks if ui.review.is_some() => false,
         Tab::Tasks | Tab::Specs => ui.open_thread().is_some(),
         Tab::Team => matches!(&ui.agent, Some(a) if a.mode == AgentMode::Thread),
@@ -19,7 +15,6 @@ pub fn follows_end(ui: &ProjectUi) -> bool {
 }
 
 impl App {
-    /// The lines above the page: the trail of an open agent.
     pub fn header(&self, width: usize) -> Vec<Line<'static>> {
         let Some(ui) = self.project_ui() else {
             return Vec::new();
@@ -75,7 +70,6 @@ impl App {
         })
     }
 
-    /// The open tab's page; `None` when no project is open.
     pub fn page(&self, width: usize) -> Option<Page> {
         let ui = self.project_ui()?;
         Some(self.client.with_state(|s| {

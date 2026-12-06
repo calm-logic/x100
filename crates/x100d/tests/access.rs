@@ -1,17 +1,3 @@
-//! R16's check through the daemon as a child process, on the fake harness, with the real
-//! sandbox: the builder's files and folders outside the project reach its agents only when the
-//! builder gives them.
-//!
-//! - A file and a folder named with `@` in a message are readable and writable in the chief's
-//!   sandbox in the turn on that message, and in a lead's; an agent of another project sees
-//!   neither.
-//! - A path written plainly is the chief's to ask for: unseen before the builder approves, read
-//!   and written after; a denied one stays unseen and is not asked for again. An agent asks for a
-//!   path of its own accord the same way.
-//! - Grants are listed and survive a restart; one taken back is gone from every sandbox.
-//! - `@~/.ssh`, `@~`, a link to `~/.aws` and a request for `~/.cargo` are refused naming the
-//!   credential; `~/.cargo/bin` is granted.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -179,7 +165,6 @@ struct Run {
     home: PathBuf,
 }
 
-/// A daemon whose home holds credentials where cargo, ssh and aws keep them.
 async fn start(env: Env, script: &str) -> Run {
     std::fs::write(env.scripts.join("fake.toml"), script).unwrap();
     let home = env.dir.path().join("home");
@@ -207,7 +192,6 @@ fn spawn(env: &Env, home: &Path) -> DaemonProc {
     )
 }
 
-/// `files` under a new folder `name` in `outside`, a folder of no project's.
 fn folder(outside: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
     let dir = outside.join(name);
     std::fs::create_dir_all(&dir).unwrap();
@@ -245,7 +229,6 @@ impl Run {
             .join("\n")
     }
 
-    /// What `agent` printed up to `mark`, once it has, from where `after` left off.
     async fn until(&self, project: ProjectId, agent: AgentId, mark: &str) -> String {
         let until = std::time::Instant::now() + WAIT;
         loop {
@@ -269,7 +252,6 @@ impl Run {
             .unwrap_or_else(|e| panic!("{body:?} was refused: {e}"));
     }
 
-    /// The request for `path` the gate holds for the builder, once it does.
     async fn held(&self, project: ProjectId, path: &Path) -> ActionId {
         let path = path.to_owned();
         self.client
@@ -294,7 +276,6 @@ impl Run {
             .unwrap();
     }
 
-    /// `body` sent as the builder, with the daemon's answer.
     async fn send(&self, project: ProjectId, body: &str) -> Result<ChatSent, String> {
         self.client
             .request(SendChat {
@@ -308,7 +289,6 @@ impl Run {
             .map_err(|e| e.to_string())
     }
 
-    /// What x100 said in the chat, once it has said `what`.
     async fn noticed(&self, project: ProjectId, what: &str) -> String {
         self.client
             .wait_for(WAIT, |s| {
@@ -331,7 +311,6 @@ impl Run {
     }
 }
 
-/// The script with each `%NAME%` replaced by its path.
 fn script(pairs: &[(&str, &Path)]) -> String {
     pairs.iter().fold(SCRIPT.to_owned(), |s, (k, v)| {
         s.replace(&format!("%{k}%"), &v.display().to_string())
@@ -343,7 +322,6 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
     if common::available::skip_without_sandbox() {
         return;
     }
-    // Inside the test's own folder, whose paths a saved log replaces with neutral ones.
     let env = Env::new();
     let outside = env.dir.path().join("outside");
     let album = folder(&outside, "album", &[("inside.txt", "in the album\n")]);
@@ -382,7 +360,6 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
         "{granted:?}"
     );
 
-    // A lead of the same project, in a sandbox of its own, sees both too.
     let lead = run
         .client
         .wait_for(WAIT, |s| {
@@ -400,7 +377,6 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
         "both agents wrote the builder's file"
     );
 
-    // Another project's chief sees neither.
     let b = create_project(&run.client, &run.env, "b").await;
     let other = run.ceo(b).await;
     run.say(b, "OTHER-TEST").await;
@@ -412,9 +388,6 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
         "{said}"
     );
 
-    // Taken back, the folder is gone at once: the sandbox a process of the chief's still ran in
-    // goes with it, before the revoke is answered. Then it is gone from the chief's next sandbox
-    // and the lead's; the file stays.
     let watching = |s: &x100_proto::Snapshot| {
         s.projects
             .get(&a)
@@ -477,7 +450,6 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
         "what is not granted cannot be taken back"
     );
 
-    // A restart keeps the grant that is left.
     run.daemon.terminate();
     run.daemon = spawn(&run.env, &run.home);
     run.client = run.env.client().await;
@@ -539,7 +511,6 @@ async fn a_path_written_plainly_or_wanted_by_an_agent_is_seen_only_once_the_buil
         "chief\n"
     );
 
-    // Of its own accord, read-only.
     run.say(a, "OWN-TEST").await;
     let said = run.until(a, chief, "MARK-own-before").await;
     assert!(said.contains("No such file or directory"), "{said}");
@@ -549,7 +520,6 @@ async fn a_path_written_plainly_or_wanted_by_an_agent_is_seen_only_once_the_buil
     assert!(said.contains("a,b") && said.contains("read-only"), "{said}");
     assert!(!own.join("written.txt").exists());
 
-    // Denied, it stays unseen, and asking again is refused at once.
     run.say(a, "DENY-TEST").await;
     let held = run.held(a, &denied).await;
     run.decide(a, held, Decision::Denied).await;
@@ -659,8 +629,6 @@ async fn a_mention_with_a_space_grants_the_path_meant_or_is_refused_and_says_wha
     let run = start(env, SCRIPT).await;
     let a = create_project(&run.client, &run.env, "a").await;
 
-    // Without quotes a mention ends at the space, so this one could be the folder `my`, which
-    // exists, or the file in `my dir`: x100 does not guess.
     let refused = run
         .send(a, &format!("copy @{}/my dir/x.txt here", outside.display()))
         .await
@@ -679,8 +647,6 @@ async fn a_mention_with_a_space_grants_the_path_meant_or_is_refused_and_says_wha
         "and nothing is sent"
     );
 
-    // Written as both clients write it, it names that file and no shorter path, and the answer
-    // and the chat say so.
     let written = mention(&file).unwrap();
     assert_eq!(written, format!("@\"{}\"", file.display()));
     let sent = run.send(a, &format!("copy {written} here")).await.unwrap();
@@ -704,7 +670,6 @@ async fn a_mention_with_a_space_grants_the_path_meant_or_is_refused_and_says_wha
         )
     );
 
-    // Without quotes and with no longer path there, the mention is taken as it reads.
     let sent = run
         .send(
             a,
@@ -719,7 +684,6 @@ async fn a_mention_with_a_space_grants_the_path_meant_or_is_refused_and_says_wha
         "{said}"
     );
 
-    // Through a link, the answer names where it leads.
     std::os::unix::fs::symlink(&spaced, outside.join("link")).unwrap();
     let sent = run
         .send(a, &format!("and @{}/link", outside.display()))
@@ -774,7 +738,6 @@ async fn x100s_own_data_and_the_projects_own_folder_are_never_granted() {
         ),
     ];
 
-    // Every way through is tried before anything is asserted, so a failure lists them all.
     let mut through = Vec::new();
     for (path, says) in &cases {
         let named = mention(path).unwrap();
@@ -783,7 +746,6 @@ async fn x100s_own_data_and_the_projects_own_folder_are_never_granted() {
             other => through.push(format!("by @, {named}: {other:?}")),
         }
     }
-    // By request, each is refused at once, and none waits for the builder.
     run.say(a, "PRIVATE-TEST").await;
     let said = run.until(a, chief, "MARK-private").await;
     for (path, says) in &cases {
@@ -858,9 +820,6 @@ async fn a_link_changed_between_a_request_and_approve_is_not_granted_and_says_wh
     }
 }
 
-/// A worker's change, checked before every merge: a check that fails sends it back, and the
-/// worker changes it again when the builder comments on its task. Round 1 of an objective is
-/// reported at once, round 2 once `%GRANTED%` is gone from the chief's sandbox.
 const CHECKED: &str = r#"
 [harness]
 name = "fake-anthropic"
@@ -949,8 +908,6 @@ repeat = true
 steps = [{ text = "noted" }]
 "#;
 
-/// A folder granted with `@`, and one the project's setup shows, each holding a file the check
-/// or the eval reads.
 fn granted_and_shown(env: &Env) -> (PathBuf, PathBuf) {
     let outside = env.dir.path().join("outside");
     let granted = folder(&outside, "granted", &[("g.txt", "the granted file")]);
@@ -971,7 +928,6 @@ impl Run {
     }
 }
 
-/// The check's runs on the worker's task so far.
 fn check_runs(s: &x100_proto::Snapshot, project: ProjectId) -> Option<Vec<CheckRun>> {
     let p = s.projects.get(&project)?;
     let t = p.tasks().find(|t| t.task.title == "Write the site")?;

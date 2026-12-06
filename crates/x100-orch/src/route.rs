@@ -1,16 +1,3 @@
-//! Where the orchestrator asks the router, and what it records of the answers: the wait for a
-//! driver, its deadline and who is told, the charge for a turn and the notices it causes,
-//! cool-offs, and what harnesses report of their logins' usage windows. The rules themselves are
-//! all in `x100-router`.
-//!
-//! What a refusal comes to is [`DriverWait::of`], which the list of what needs the builder asks
-//! too. Queued work (a usage window, the machine's room, a cap, a cool-off) waits with the time it
-//! is expected to start, and the daemon starts it when capacity frees, in the order of
-//! [`x100_router::Rank`]. Its parent is not woken to hear of it, since a lead's turn to say
-//! "noted" would spend the very window the queue waits for. The round's end tells nobody either.
-//! Every other refusal (a budget, a blocked harness, nothing allowed, no effort in range) needs
-//! someone to decide something, so the parent is told.
-
 use std::collections::BTreeSet;
 
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
@@ -35,7 +22,6 @@ use crate::ids::new_id;
 use crate::settle::deliver;
 use crate::tools::who;
 
-/// The router's decision, with the new driver's id and its room already taken.
 pub(crate) enum Planned {
     Reuse {
         compact: Option<x100_router::Compact>,
@@ -47,13 +33,6 @@ pub(crate) enum Planned {
     },
 }
 
-/// What the agent's next turn runs on, and the task it will be on, judged at `now`. The caller
-/// gives every agent it puts to the router in one pass the same `now`: a window's reset or a
-/// cool-off's end that the clock passes meanwhile counts from the next pass for all of them, not
-/// for the ones judged after it. Otherwise one ranked low is started before one ranked above it
-/// that was judged a moment earlier. `failed_on` is the task the
-/// agent's drivers last failed on, or none if it had none, and their harnesses and models, which
-/// a new driver for the same task, or for none, avoids. Blocks.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decide(
     shared: &Shared,
@@ -137,14 +116,12 @@ pub(crate) fn decide(
     })
 }
 
-/// What becomes of a warm driver now. Blocks.
 pub(crate) fn upkeep(shared: &Shared, ctx: &ProjectCtx, warm: &Warm) -> Upkeep {
     ctx.store
         .log
         .with_state(|p| upkeep_in(shared, p, warm, shared.clock.now()))
 }
 
-/// The same, over a state the caller holds, as a turn's end does inside its append.
 pub(crate) fn upkeep_in(
     shared: &Shared,
     project: &ProjectState,
@@ -166,8 +143,6 @@ pub(crate) fn upkeep_in(
     })
 }
 
-/// Why `driver`, whose agent carries on with its task, should hand the task to another driver,
-/// over a state the caller holds.
 pub(crate) fn hand_off_in(
     shared: &Shared,
     project: &ProjectState,
@@ -189,12 +164,6 @@ pub(crate) fn hand_off_in(
     })
 }
 
-/// The agent waits for a driver: why, who is told, and a deadline. An agent that was working
-/// begins a wait; one already waiting takes the reasons of this try if they differ, and nobody is
-/// told again. The deadline is at least the daemon's default wait from now, and that long past
-/// the time the work is expected to start, so a queue for a weekly window is not listed as
-/// waiting too long after a day; the deadline fails nothing ([`deadline_passed`]). A wait on the round's end alone has no deadline and tells nobody, so the first
-/// other reason after it is told as a new wait.
 pub(crate) fn no_driver(
     state: &ProjectState,
     daemon: &DaemonState,
@@ -222,9 +191,6 @@ pub(crate) fn no_driver(
         },
     )];
     let set = deadlines(state, agent);
-    // The round's end is the daemon's own and its score comes within the eval's time limit, after
-    // which the next round lets the agent go on: nobody needs telling, and no deadline is set. One
-    // left by an earlier reason of this wait goes too.
     if wait == DriverWait::RoundEnd {
         out.extend(cancelled(&set));
         return out;
@@ -266,7 +232,6 @@ pub(crate) fn no_driver(
                 out.push(deliver(clock, parent, item));
             }
         }
-        // The CEO answers to the builder, and could not be paid to say so itself.
         None if queued => out.push(notice(
             clock,
             format!(
@@ -286,7 +251,6 @@ pub(crate) fn no_driver(
     out
 }
 
-/// The agent has a driver again: its wait for one ends and its deadline is called off.
 pub(crate) fn found(state: &ProjectState, agent: AgentId) -> Events {
     let mut out = Vec::new();
     if matches!(
@@ -305,9 +269,6 @@ pub(crate) fn found(state: &ProjectState, agent: AgentId) -> Events {
     out
 }
 
-/// The start of `driver`, and with it the end of its agent's wait for a driver, in one append: a
-/// start the log refuses then refuses the end of the wait too, so the agent goes on waiting, with
-/// its deadline, as the builder sees it.
 pub(crate) fn started(state: &ProjectState, driver: x100_core::driver::Driver) -> Events {
     let mut out = found(state, driver.agent);
     out.push((Actor::Daemon, ProjectEvent::DriverStarted(driver)));
@@ -328,7 +289,6 @@ fn cancelled(jobs: &[(JobId, x100_core::time::Timestamp)]) -> Events {
         .collect()
 }
 
-/// The deadline jobs of `agent`'s wait for a driver that can still fire, with when each is due.
 fn deadlines(state: &ProjectState, agent: AgentId) -> Vec<(JobId, x100_core::time::Timestamp)> {
     state
         .jobs()
@@ -342,11 +302,6 @@ fn deadlines(state: &ProjectState, agent: AgentId) -> Vec<(JobId, x100_core::tim
         .collect()
 }
 
-/// The wait for a driver reached its deadline. Infrastructure never fails a task: the agent goes
-/// on waiting with its tasks in progress, and is tried again whenever capacity changes, as any
-/// waiting agent is. The job's firing marks it in the list of what needs the builder until a
-/// driver is found, and the chief's wait is the builder's own, who is told so in the chat. A
-/// delegator was told of the wait when it began, and the watchdog tells it again while it lasts.
 pub(crate) fn deadline_passed(
     state: &ProjectState,
     daemon: &DaemonState,
@@ -373,9 +328,6 @@ pub(crate) fn deadline_passed(
     )]
 }
 
-/// The charge for a turn, and for each budget it takes to its limit, the record and the notice:
-/// to the CEO's inbox for a lead, in the chat for the project, since a CEO turn to say so could
-/// not be paid for.
 pub(crate) fn charged(
     state: &ProjectState,
     clock: &dyn Clock,
@@ -413,8 +365,6 @@ pub(crate) fn charged(
     out
 }
 
-/// What a harness reported of its account's usage windows: recorded in the daemon's log if it
-/// says something new, with a reset job for each window that holds work back. Blocks.
 pub(crate) fn usage_heard(
     shared: &Shared,
     harness: HarnessId,
@@ -440,10 +390,6 @@ pub(crate) fn usage_heard(
     }
 }
 
-/// A turn stopped on a usage limit: the window it names is spent until the time it says, or
-/// until what the router falls back on. Nothing cools off and nothing retries: the router keeps
-/// every harness and model on the account out of new turns until the reset job fires. Returns
-/// when the account is spent until, for the failure's record. Blocks.
 pub(crate) fn limit_reached(
     shared: &Shared,
     of: HarnessModel,
@@ -460,8 +406,6 @@ pub(crate) fn limit_reached(
         let account = d.harness(harness).map(Account::of)?;
         let (mut window, backoff) =
             x100_router::spent(d, &account, read.window, resets_at.or(read.resets_at), now);
-        // A limit that leaves some models out, as Antigravity's third-party quota leaves its
-        // Gemini ones, holds back the account's other models and the one that stopped on it.
         if !read.spares.is_empty() {
             let mut models: std::collections::BTreeSet<_> = d
                 .harnesses()
@@ -480,9 +424,6 @@ pub(crate) fn limit_reached(
     until.map(|at| (at, backoff))
 }
 
-/// A turn completed on `harness`: its account's backoff, if it has one, starts again from the
-/// shortest hold, since the account answered, and a block of it is cleared, since it works.
-/// Blocks.
 pub(crate) fn turn_completed(shared: &Shared, harness: HarnessId) {
     let event = shared.daemon.with_state(|d| {
         let account = d.harness(harness).map(Account::of)?;
@@ -496,8 +437,6 @@ pub(crate) fn turn_completed(shared: &Shared, harness: HarnessId) {
     unblock(shared, harness);
 }
 
-/// The harness works again: its block is cleared and every project's loop looks again, so the
-/// agents waiting for it start. Blocks.
 fn unblock(shared: &Shared, harness: HarnessId) {
     let _held = shared.blocks.lock().expect("blocks lock");
     let Some(why) = shared
@@ -520,8 +459,6 @@ fn unblock(shared: &Shared, harness: HarnessId) {
     }
 }
 
-/// The daemon's tries of blocked harnesses, at the clock's time: the builder is told of a refused
-/// key that outlasted [`KEY_REFUSED_LIMIT`], and each try that fell due is let start. Blocks.
 pub(crate) fn retry_blocked(shared: &Shared) {
     let now = shared.clock.now();
     let blocked: Vec<(HarnessId, BlockedRecord)> = shared
@@ -569,8 +506,6 @@ fn tell_still_blocked(shared: &Shared, harness: HarnessId) {
     }
 }
 
-/// A harness and model failed in a way that looks like the provider's: they cool off for every
-/// project, and the daemon's job clock is told of the job that ends it. Blocks.
 pub(crate) fn cool_off(shared: &Shared, of: HarnessModel, why: ProviderFailure) {
     let ends = new_id(&*shared.clock, JobId::new);
     let now = shared.clock.now();
@@ -583,11 +518,6 @@ pub(crate) fn cool_off(shared: &Shared, of: HarnessModel, why: ProviderFailure) 
     }
 }
 
-/// `driver` of `harness` failed in a way every driver of it would: the harness is kept out of
-/// every project but the daemon's tries ([`crate::retry`]), and if the driver was a try, the next
-/// waits longer, counted from now rather than from when its room is given back. Recorded only
-/// when the harness was not blocked already for the same reason, so a try that fails the same way
-/// adds nothing to the log. Blocks.
 pub(crate) fn block(shared: &Shared, harness: HarnessId, why: Blocked, driver: DriverId) {
     shared.fleet.try_ended(driver);
     let _held = shared.blocks.lock().expect("blocks lock");
@@ -622,7 +552,6 @@ pub(crate) fn notice(clock: &dyn Clock, body: String) -> (Actor, ProjectEvent) {
     )
 }
 
-/// Why no driver fits, in words for the builder, each harness by its name as the list names it.
 fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> String {
     let harness = |h: HarnessId| {
         daemon
@@ -722,7 +651,6 @@ mod tests {
 
     use super::*;
 
-    /// An agent of Fernleaf's that is working and has a parent to tell.
     fn working() -> (ProjectState, AgentId) {
         let f = fernleaf();
         let state = ProjectState::fold(&f.log).unwrap();
@@ -756,7 +684,6 @@ mod tests {
         (told, deadline)
     }
 
-    /// `events` as the store appends them: all, or none if the fold refuses one.
     fn appended(state: &ProjectState, events: &Events) -> Result<ProjectState, ()> {
         let mut next = state.clone();
         for (by, event) in events {
@@ -771,10 +698,6 @@ mod tests {
         Ok(next)
     }
 
-    /// tsk_01M8JRAKEYP74HZM6WKJ7KB25K: the end of a wait for a driver was written before the
-    /// driver's start, which the log then refused, so the agent read as working with no driver,
-    /// its deadline called off, and nothing brought it a turn. Written with the start, a refused
-    /// start leaves the agent waiting with its deadline; one that goes in ends the wait.
     #[test]
     fn a_refused_start_leaves_the_agent_waiting_for_a_driver_with_its_deadline() {
         let (state, agent) = working();
@@ -782,7 +705,6 @@ mod tests {
         let full = vec![Incompatible::LoginFull {
             login: x100_core::harness::Login("/home/builder/.claude".into()),
         }];
-        // Its driver failed, so the next turn needs a new one.
         let failed: Events = state
             .acting_drivers(agent)
             .into_iter()
@@ -848,7 +770,6 @@ mod tests {
             )),
             (false, false)
         );
-        // Anything else, no reason at all included, is told to the parent with a deadline.
         for why in [vec![], vec![Incompatible::NothingAllowed]] {
             assert_eq!(
                 told_or_deadline(&no_driver(
@@ -865,7 +786,6 @@ mod tests {
         }
     }
 
-    /// Applies `events` after what `state` holds, as the daemon's, at the clock's time.
     fn then(state: &mut ProjectState, clock: &FakeClock, events: Events) {
         for (by, event) in events {
             let seq = Seq(state.seq().map_or(1, |s| s.0 + 1));
@@ -900,8 +820,6 @@ mod tests {
         let clock = FakeClock::new(Timestamp::from_millis(1_000_000));
         let wait = std::time::Duration::from_secs(60);
         let reset = clock.now() + std::time::Duration::from_secs(3_600);
-        // A spent window, with the round over too for drivers past it: queued, with the window's
-        // deadline, and the parent not woken.
         let queued = vec![
             window_spent_until(reset),
             Incompatible::RoundOver(RoundNo(1)),
@@ -910,7 +828,6 @@ mod tests {
         assert_eq!(told_or_deadline(&events), (false, true));
         then(&mut state, &clock, events);
         assert_eq!(deadlines_due(&state, agent), [reset + wait]);
-        // The window resets before the round's score is in: only the round holds the agent now.
         clock.advance(std::time::Duration::from_secs(3_700));
         let round = vec![Incompatible::RoundOver(RoundNo(1))];
         let events = no_driver(
@@ -930,9 +847,6 @@ mod tests {
         );
     }
 
-    /// Work paid from a lead's spent budget, on a harness that is cooling off too, waits on the
-    /// budget, which only the project lead or the builder raises: the agent's parent is told, as for the
-    /// budget alone. The cool-off alone is queued work that clears by itself, and nobody is told.
     #[test]
     fn work_out_of_its_leads_budget_whose_harness_is_also_cooling_off_is_told_to_its_parent() {
         let (state, agent) = working();
@@ -992,15 +906,12 @@ mod tests {
             wait,
         );
         then(&mut state, &clock, events);
-        // The next round opens, and the project's budget now refuses the agent: its parent hears
-        // of it, and the wait has a deadline, as for any first refusal of that kind.
         clock.advance(std::time::Duration::from_secs(10));
         let budget = vec![Incompatible::Budget(BudgetReached::Project)];
         let events = no_driver(&state, &DaemonState::default(), &clock, agent, budget, wait);
         assert_eq!(told_or_deadline(&events), (true, true));
         then(&mut state, &clock, events);
         assert_eq!(deadlines_due(&state, agent), [clock.now() + wait]);
-        // A window spent after the round's wait queues the agent as a first refusal does.
         let (mut state, agent) = working();
         let events = no_driver(
             &state,

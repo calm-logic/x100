@@ -1,27 +1,19 @@
-//! A real `x100d` as a child process on the fake clock, with the Fernleaf script or a test's own,
-//! and the app's window on GPUI's test platform: no display, simulated clicks and keys, every frame
-//! drawn.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-// One rule for every package that starts a daemon: see the file.
 #[path = "../../../x100-sandbox/tests/common/available.rs"]
 pub mod available;
 
-// Stand-in programs are written so that running one cannot fail as "Text file busy": see the file.
 #[path = "../../../x100-sandbox/tests/common/program.rs"]
 pub mod program;
 
-// What a project is in when a test times out: see the file.
 #[path = "../../../x100d/tests/common/dump.rs"]
 mod dump;
-// Not every test binary prints one.
 #[allow(unused_imports)]
 pub use dump::dump;
-// Waiting on what a project does, not on a fixed time: the daemon's tests' own.
 #[path = "../../../x100d/tests/common/until.rs"]
 mod until;
 #[allow(unused_imports)]
@@ -43,11 +35,9 @@ use x100_proto::{CreateProject, GetProject, SetDaemonSetting};
 
 pub const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
 pub const SEED: u64 = 7;
-/// Bounds a hang; a whole run takes seconds.
 pub const WAIT: Duration = Duration::from_secs(60);
 const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../x100-orch/tests/scripts");
 
-// A workspace binary beside the test executable, with a build-id check for x100d: see the file.
 #[path = "../../../x100d/tests/common/binary.rs"]
 mod binary_helper;
 pub use binary_helper::binary;
@@ -60,30 +50,23 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// A daemon that runs the Fernleaf script's harness, on a clock that moves only when told.
     pub fn fernleaf() -> Daemon {
         Daemon::fernleaf_with(&[])
     }
 
-    /// The same, with `env` on top. Without it the daemon is pointed at `docker` and `gh`
-    /// programs that do not exist, so it finds none of the builder's.
     pub fn fernleaf_with(env: &[(&str, String)]) -> Daemon {
         Daemon::start(None, env)
     }
 
-    /// A daemon that runs `script`, a fake harness's script of the test's own, and otherwise as
-    /// the Fernleaf one.
     pub fn scripted(script: &str) -> Daemon {
         Daemon::scripted_with(script, &[])
     }
 
-    /// The same, with `env` on top.
     pub fn scripted_with(script: &str, env: &[(&str, String)]) -> Daemon {
         Daemon::start(Some(script), env)
     }
 
     fn start(script: Option<&str>, env: &[(&str, String)]) -> Daemon {
-        // Under the build's own directory, not `/tmp`, which a sandbox replaces with its own.
         let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a temporary directory");
         let scripts = match script {
             Some(script) => {
@@ -105,14 +88,11 @@ impl Daemon {
         }
     }
 
-    /// Stops the daemon and starts it again on the same data, its fake clock at `at`, as after
-    /// the builder's machine restarted.
     pub fn restart(&mut self, at: Timestamp) {
         self.stop();
         self.child = Some(spawn(self.dir.path(), &self.scripts, at, &self.env));
     }
 
-    /// SIGKILL leaves driver processes behind; SIGTERM lets the daemon stop them.
     pub fn stop(&mut self) {
         if let Some(mut child) = self.child.take() {
             let _ = Command::new("kill")
@@ -134,7 +114,6 @@ impl Daemon {
         self.dir.path().join("data/x100d.sock")
     }
 
-    /// Where the daemon makes a project's code directory when its CEO sets it up.
     pub fn projects_root(&self) -> PathBuf {
         self.dir.path().join("projects")
     }
@@ -150,7 +129,6 @@ fn spawn(dir: &Path, scripts: &Path, at: Timestamp, env: &[(String, String)]) ->
     Command::new(binary("x100d"))
         .arg("--data-dir")
         .arg(dir.join("data"))
-        // Code directories go under the test's own directory, never the builder's `~/x100`.
         .arg("--projects-root")
         .arg(dir.join("projects"))
         .arg("--scripts-dir")
@@ -159,10 +137,8 @@ fn spawn(dir: &Path, scripts: &Path, at: Timestamp, env: &[(String, String)]) ->
         .arg(binary("x100d-fake-harness"))
         .arg("--fake-clock")
         .arg(at.as_millis().to_string())
-        // The same looks for the same team on every run.
         .arg("--seed")
         .arg(SEED.to_string())
-        // The vault's key is a file in the test's data directory, never in a keychain.
         .env("X100_NO_KEYCHAIN", "1")
         .env("X100_DOCKER", "/nonexistent/x100-test/docker")
         .env("X100_GH", "/nonexistent/x100-test/gh")
@@ -173,7 +149,6 @@ fn spawn(dir: &Path, scripts: &Path, at: Timestamp, env: &[(String, String)]) ->
         .expect("x100d starts")
 }
 
-/// The daemon, a Tokio runtime for clients, and the app's GPUI test context.
 pub struct Run {
     pub rt: tokio::runtime::Runtime,
     pub daemon: Daemon,
@@ -185,17 +160,14 @@ impl Run {
         Run::start_with(&[])
     }
 
-    /// A run whose daemon has `env` on top of the usual.
     pub fn start_with(env: &[(&str, String)]) -> Run {
         Run::with_daemon(Daemon::fernleaf_with(env))
     }
 
-    /// A run whose daemon runs the test's own `script`.
     pub fn scripted(script: &str) -> Run {
         Run::with_daemon(Daemon::scripted(script))
     }
 
-    /// The same, with `env` on top for its daemon.
     pub fn scripted_with(script: &str, env: &[(&str, String)]) -> Run {
         Run::with_daemon(Daemon::scripted_with(script, env))
     }
@@ -207,7 +179,6 @@ impl Run {
         Run { rt, daemon, cx }
     }
 
-    /// Settings only needs a project with a name so the shell shows its tabs.
     pub fn settings_project() -> (Run, Client, ProjectId) {
         let run = Run::scripted(
             r#"
@@ -247,8 +218,6 @@ steps = [{ text = "Noted." }]
         (run, client, project)
     }
 
-    /// Adds a scale fixture with the daemon stopped, then starts it against the saved events.
-    /// The UI still reads from the daemon while the fixture avoids an RPC and sync per row.
     pub fn seed_events(
         &mut self,
         project: ProjectId,
@@ -275,7 +244,6 @@ steps = [{ text = "Noted." }]
             .rt
             .block_on(Client::connect(options))
             .expect("the daemon answers");
-        // Where no sandbox can be made, drivers run without one so these tests can run at all.
         if !available::sandbox_works() {
             self.rt
                 .block_on(client.request(SetDaemonSetting {
@@ -286,7 +254,6 @@ steps = [{ text = "Noted." }]
         client
     }
 
-    /// Waits long enough not to expire when the clock moves, as the daemon's Fernleaf test does.
     pub fn long_waits(&self, client: &Client) {
         self.rt
             .block_on(client.request(SetDaemonSetting {
@@ -295,8 +262,6 @@ steps = [{ text = "Noted." }]
             .expect("the setting is taken");
     }
 
-    /// A new project for the Fernleaf script, made as the daemon's own Fernleaf test makes it:
-    /// every agent on the script's short-lived model. Its first message is the test's to send.
     pub fn fernleaf_project(&self, client: &Client) -> ProjectId {
         self.long_waits(client);
         self.rt.block_on(async {
@@ -342,9 +307,6 @@ steps = [{ text = "Noted." }]
         })
     }
 
-    /// Waits until the client holds everything the daemon has written and nothing more happens
-    /// without the builder or the clock, as the daemon's Fernleaf test does: for as long as a
-    /// turn runs or an inbox holds something, however slow the machine.
     pub fn settle(&self, client: &Client, project: ProjectId) {
         self.rt.block_on(async {
             let after = client
@@ -363,7 +325,6 @@ steps = [{ text = "Noted." }]
         });
     }
 
-    /// Opens the window with notifications that go nowhere: a test never reaches the desktop.
     pub fn open(&mut self, client: Client) -> (WindowHandle<Shell>, VisualTestContext) {
         self.open_noting(client, std::sync::Arc::new(|_, _| {}))
     }
@@ -382,7 +343,6 @@ steps = [{ text = "Noted." }]
     }
 }
 
-/// No turn running or starting, and nothing in any inbox waiting for one.
 pub fn quiet(s: &ProjectState) -> bool {
     let busy = s.drivers().any(|d| {
         matches!(
@@ -393,8 +353,6 @@ pub fn quiet(s: &ProjectState) -> bool {
     !busy && s.agents().all(|a| a.inbox.waiting().next().is_none())
 }
 
-/// Lets the app take in what the client has received: its tasks run on GPUI's test scheduler,
-/// woken from the client's Tokio threads, so this runs them and gives those threads time.
 pub fn pump(vcx: &mut VisualTestContext) {
     for _ in 0..10 {
         vcx.run_until_parked();
@@ -403,7 +361,6 @@ pub fn pump(vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
 }
 
-/// Pumps until `done` holds.
 pub fn pump_until(
     vcx: &mut VisualTestContext,
     what: &str,
@@ -419,8 +376,6 @@ pub fn pump_until(
     }
 }
 
-/// Pumps until the client's state gives a value: for what the app sends in several steps, each of
-/// which runs only while the window's tasks are pumped.
 pub fn pump_for<T>(
     vcx: &mut VisualTestContext,
     client: &Client,
@@ -441,9 +396,6 @@ pub fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bou
     vcx.debug_bounds(selector)
 }
 
-/// Clicks what is drawn as `selector`, first scrolling the page under the pointer, as the wheel
-/// would, until its centre is inside the window: a part added above it must not leave it under
-/// the fold.
 pub fn new_from_picker(vcx: &mut VisualTestContext, name: &str) {
     pump_until(vcx, "project sources appear", |vcx| {
         bounds(vcx, "project-source-New project").is_some()
@@ -499,13 +451,10 @@ pub fn click(vcx: &mut VisualTestContext, selector: &'static str) {
     pump(vcx);
 }
 
-/// The app's window is 1400 by 900 pixels.
 const WINDOW_HEIGHT: Pixels = gpui::px(900.);
 
-/// The made-up host the fake provider is reached at through a daemon's proxy.
 pub const FAKE_RESOLVE: &str = "provider.x100.test=127.0.0.1";
 
-/// The fake provider's base URL by that host.
 #[allow(dead_code)]
 pub fn fake_base(provider: &x100_drivers::testing::FakeProvider) -> String {
     let port = provider

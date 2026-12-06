@@ -1,11 +1,3 @@
-//! An agent's thread in text: the desktop app's thread pane, drawn as lines.
-//!
-//! **Decided by the owner, 2026-12-03:** the assistant's words as plain paragraphs; the work
-//! between them as one summary row that opens to a row for each call, each of which opens to its
-//! input and output; thinking as a row of its own; a subagent as a card that opens its thread;
-//! what x100 did about an action where it happened; a turn or a driver changing as a thin rule;
-//! and a foot that says what the thread waits on.
-
 use ratatui::text::Line;
 use x100_client::thread_view::{
     self as tv, Item, Separator, Shown, SubState, call_input, call_line, call_output, first_line,
@@ -17,8 +9,6 @@ use super::Ctx;
 use crate::page::{ACCENT, BAD, DIM, GOOD, Page, Target, WARN, clip, span, spans};
 use crate::thread::{ScreenState, ThreadUi};
 
-/// The lines above the page for a thread: the runs the agent is in, and the way back from a
-/// subagent's thread.
 pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
     let root = t.root(c.p);
     let mut out = Vec::new();
@@ -74,14 +64,12 @@ fn now() -> Timestamp {
     Timestamp::from_millis(ms)
 }
 
-/// The page of the thread shown, or of its run's raw terminal.
 pub fn page(c: &Ctx, t: &ThreadUi) -> Page {
     timeline(c, t, false)
 }
 
 pub(super) fn timeline(c: &Ctx, t: &ThreadUi, chief_chat: bool) -> Page {
     let mut page = Page::new();
-    // A paged-up view is held to the thread it was paging, the raw terminal being another page.
     page.anchor = t
         .shown_key(c.p)
         .map(|k| format!("{k}{}", if t.raw_on { " raw" } else { "" }));
@@ -155,7 +143,6 @@ fn raw(page: &mut Page, t: &ThreadUi) {
     }
 }
 
-/// A row of a thread that opens and folds.
 struct OpenRow<'a> {
     key: &'a str,
     open: bool,

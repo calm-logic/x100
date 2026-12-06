@@ -1,5 +1,3 @@
-//! States for the router's tests, built with core's testing helpers: a daemon with two providers
-//! at different prices on one machine, and a project with a CEO, one lead and a task for it.
 #![allow(dead_code)]
 
 use std::collections::BTreeSet;
@@ -48,7 +46,6 @@ pub fn on(harness: HarnessId, model: &str) -> HarnessModel {
     }
 }
 
-/// Dollars per million tokens.
 fn price(input: u64, output: u64) -> Price {
     Price {
         rates: Rates {
@@ -72,8 +69,6 @@ fn offer(model: &str, tier: Tier, levels: &[Effort], input: u64, output: u64) ->
     }
 }
 
-/// Two providers. The cheap one runs `small` at Low and Medium and `mid` at Medium and High; the
-/// dear one runs `large` at every level, at five times `small`'s price.
 pub fn harnesses(compaction: bool) -> Vec<Harness> {
     use Effort::*;
     let support = Support {
@@ -121,7 +116,6 @@ pub fn daemon_with(cap: u32, cooling: &[HarnessModel], compaction: bool) -> Daem
     daemon_on_login(cap, cooling, compaction, None)
 }
 
-/// The cheap harness on a login, with the daemon's cap on terminal drivers per login.
 pub fn daemon_on_login(
     cap: u32,
     cooling: &[HarnessModel],
@@ -191,7 +185,6 @@ pub fn occupied(n: u32, login: Option<&str>) -> Occupancy {
     o
 }
 
-/// A project: the CEO, one lead with `range` and `budget`, and a project total of `total`.
 pub struct Project {
     pub b: LogBuilder,
     pub ceo: AgentId,
@@ -242,13 +235,11 @@ impl Project {
         Project { b, ceo, lead }
     }
 
-    /// A task for the lead from the CEO, needing `effort`.
     pub fn task(&mut self, effort: Effort) -> TaskId {
         self.b
             .open_delegated(Party::Agent(self.ceo), self.lead, "t", "a", effort)
     }
 
-    /// A task for the lead to run on `models`, in that order.
     pub fn task_on(
         &mut self,
         effort: Effort,
@@ -272,7 +263,6 @@ impl Project {
         );
     }
 
-    /// The lead's driver on `of` at `effort`, after one turn on its current task, warm now.
     pub fn warm(&mut self, of: HarnessModel, effort: Effort, context_used: u64) -> Warm {
         let task = self.b.state().current_task(self.lead).map(|t| t.task.id);
         let driver = self

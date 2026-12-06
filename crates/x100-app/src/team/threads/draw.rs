@@ -1,6 +1,3 @@
-//! How the thread pane is drawn: its bar, the way back, the items of the thread, its foot and the
-//! raw terminal. What it holds and what it does is in the module above.
-
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{
@@ -16,8 +13,6 @@ use super::{OPEN_CHARS, RawState, ThreadPane};
 use crate::{select, theme, widgets};
 
 impl ThreadPane {
-    // ---- drawing
-
     fn now() -> Timestamp {
         let ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -25,7 +20,6 @@ impl ThreadPane {
         Timestamp::from_millis(ms)
     }
 
-    /// The thread's title, and under it the project, the machine, the branch and what it ran on.
     fn title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let key = self.shown_key(cx)?;
         let info = self.info(&key)?;
@@ -36,7 +30,6 @@ impl ThreadPane {
                 .map(|t| t.task.title.clone());
             (tv::header(p, d, info), current)
         })?;
-        // The page of a worker already names its current task in a link above the thread.
         let title = (self.chat.is_some() || current.as_ref() != Some(&header.title))
             .then_some(header.title);
         Some(
@@ -239,7 +232,6 @@ impl ThreadPane {
         )
     }
 
-    /// One item of the list.
     fn item(&mut self, i: usize, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if i == 0 {
             self.read_older(cx);
@@ -326,8 +318,6 @@ impl ThreadPane {
                         post.question.zip(self.chat.as_ref()),
                         |d, (id, (composer, _))| {
                             let composer = composer.clone();
-                            // One button to each question: its id is the message's, and it keeps
-                            // its own width rather than the bubble's.
                             let button: SharedString = format!("answer-{key}").into();
                             d.child(
                                 div().self_start().child(
@@ -629,7 +619,6 @@ impl ThreadPane {
             .w_full()
             .flex()
             .flex_col()
-            // A thread that cannot be followed says so, and is opened again.
             .children(notice.map(|why| {
                 div()
                     .debug_selector(|| "thread-retry".into())
@@ -654,7 +643,6 @@ impl ThreadPane {
                         cx.processor(Self::item),
                     )),
             )
-            // Scrolled up, the way back to the newest.
             .when(behind, |d| {
                 d.child(
                     div().absolute().bottom(px(12.)).right(px(16.)).child(
@@ -720,7 +708,6 @@ impl ThreadPane {
     }
 }
 
-/// A thin line with words in the middle: a turn, a driver, a start pack.
 fn separator(text: String, colour: gpui::Rgba) -> AnyElement {
     div()
         .w_full()
@@ -737,7 +724,6 @@ fn separator(text: String, colour: gpui::Rgba) -> AnyElement {
         .into_any_element()
 }
 
-/// A call's input or output, or a thought, as a block of its own.
 fn text_block(text: &str, colour: gpui::Rgba) -> AnyElement {
     div()
         .w_full()

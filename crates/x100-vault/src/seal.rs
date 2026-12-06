@@ -1,9 +1,3 @@
-//! The vault's key, and sealing files with it.
-//!
-//! A sealed file is one line of JSON header and then the ciphertext. The header says which key
-//! sealed the file (the keychain's or the key file) and carries the nonce, and it is the
-//! cipher's associated data, so changing it breaks the seal.
-
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -22,20 +16,16 @@ const KEY_LEN: usize = 32;
 const NONCE_LEN: usize = 24;
 const FORMAT: u32 = 1;
 
-/// Where the key that sealed a vault lives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KeySource {
-    /// The OS keychain, under the vault directory's path.
     Keychain,
-    /// `vault.key` in the vault's directory, readable by the builder's user only.
     File,
 }
 
 #[derive(Serialize, Deserialize)]
 struct Header {
     x100_vault: u32,
-    /// What the file holds, so one sealed file cannot stand in for another.
     kind: String,
     key: KeySource,
     nonce: String,
@@ -51,8 +41,6 @@ impl Sealer {
         self.source
     }
 
-    /// Finds the key for the vault in `dir`. A vault already sealed with one source must find
-    /// its key there: a missing key is an error, never a fresh empty vault.
     pub(crate) fn unlock(
         dir: &Path,
         sealed: &Path,
@@ -202,7 +190,6 @@ fn key_file_sealer(path: &Path) -> Result<Sealer, VaultError> {
     })
 }
 
-/// The key file's bytes, refusing a file anyone but its owner can read, as ssh does.
 fn read_key_file(path: &Path) -> Result<Option<Zeroizing<Vec<u8>>>, VaultError> {
     let meta = match fs::metadata(path) {
         Ok(meta) => meta,
@@ -228,7 +215,6 @@ pub(crate) fn random(buf: &mut [u8]) -> Result<(), VaultError> {
     getrandom::fill(buf).map_err(|e| VaultError::Corrupt(format!("no randomness: {e}")))
 }
 
-/// Creates the vault's directory for the builder's user only, if it does not exist.
 pub(crate) fn ensure_dir(dir: &Path) -> Result<(), VaultError> {
     fs::DirBuilder::new()
         .recursive(true)
@@ -237,7 +223,6 @@ pub(crate) fn ensure_dir(dir: &Path) -> Result<(), VaultError> {
         .map_err(|e| VaultError::Io(dir.to_owned(), e))
 }
 
-/// Replaces `path` whole, so a crash leaves the old file or the new one, never half of each.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<(), VaultError> {
     let tmp: PathBuf = path.with_extension("tmp");
     let io = |e| VaultError::Io(path.to_owned(), e);

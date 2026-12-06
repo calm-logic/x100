@@ -1,5 +1,3 @@
-//! The keys of a merge under review, and its diff read a page at a time.
-
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use x100_core::action::Decision;
 use x100_core::comment::LineRef;
@@ -11,7 +9,6 @@ use crate::msg::Msg;
 use crate::page::Target;
 
 impl App {
-    /// Opens the review of `task`'s merge in place of the Tasks tab, and reads its first page.
     pub(crate) fn open_review(&mut self, task: TaskId) {
         let Some(ui) = self.project_ui_mut() else {
             return;
@@ -58,8 +55,6 @@ impl App {
         }
     }
 
-    /// Reads the diff again when the merge made ready is not the one shown: made again after a
-    /// send back or on a main that moved.
     pub(crate) fn review_stale(&mut self) {
         let Some(ui) = self.project_ui() else { return };
         let Some(r) = &ui.review else { return };
@@ -80,7 +75,6 @@ impl App {
         }
     }
 
-    /// The review's keys, while a review is open.
     pub(crate) fn key_review(&mut self, key: KeyEvent) {
         let Some(ui) = self.project_ui() else {
             return;

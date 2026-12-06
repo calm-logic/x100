@@ -1,15 +1,3 @@
-//! The Preview tab against a real daemon on the fake clock, with a shell script standing in for
-//! the WebKitGTK helper, since GPUI's test window has no X11 window to put a page in:
-//!
-//! - Opening the tab on a project with an address starts the helper on the window, opens the
-//!   address and places the page exactly over the panel's page area, in device pixels.
-//! - What the helper says about the page is the address bar and Back; Back and Reload reach it.
-//! - A click in the app after the page took focus hands focus back first.
-//! - Another tab, or another project, hides the page; coming back places it again.
-//! - Closing the window stops the helper.
-//! - With no address, a static build in the project's folder is offered, and opening it shows it
-//!   in the panel.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -54,9 +42,6 @@ steps = [{{ text = "noted" }}]
     )
 }
 
-/// A helper that logs its arguments and each command to `heard.log`. A load is answered with the
-/// page at `/about` that can go back, Back with the first page, and the first placing with the
-/// builder clicking into the page.
 fn fake_helper(dir: &Path) -> (PathBuf, PathBuf) {
     let log = dir.join("heard.log");
     let program = dir.join("helper.sh");
@@ -82,7 +67,6 @@ echo eof >> '{log}'
     (program, log)
 }
 
-/// What the helper has heard: its arguments, then each command.
 fn heard(log: &Path) -> (String, Vec<Command>) {
     let text = std::fs::read_to_string(log).unwrap_or_default();
     let mut lines = text.lines();
@@ -108,8 +92,6 @@ struct Open {
 }
 
 impl Open {
-    /// A project on a folder of its own (`prepare` fills it first) whose chief was sent `first`,
-    /// the fake helper installed, and the window open on it.
     fn start(
         first: &str,
         prepare: impl FnOnce(&Path),
@@ -188,7 +170,6 @@ impl Open {
             .unwrap()
     }
 
-    /// The page area's place in device pixels, as the helper should be told it.
     fn page_rect(&mut self) -> Rect {
         let b = bounds(&mut self.vcx, "preview-page").expect("the page area is drawn");
         let scale = self.vcx.update(|window, _| window.scale_factor());
@@ -248,7 +229,6 @@ fn the_page_shows_in_the_panel_follows_it_and_stops_with_the_window() {
         "the address bar shows where the page is now"
     );
 
-    // The fake took focus when first placed, so the first click in the app hands it back.
     pump_until(&mut o.vcx, "the page has focus", |vcx| {
         vcx.read(|cx| preview.read(cx).has_focus())
     });
@@ -272,7 +252,6 @@ fn the_page_shows_in_the_panel_follows_it_and_stops_with_the_window() {
     want.push(Command::Place(o.page_rect()));
     o.wait_for_commands("coming back places it again", &want);
 
-    // Another project's panel: the start of a new one.
     let session = o
         .window
         .read_with(&o.vcx, |shell, _| shell.session().clone())
@@ -285,7 +264,6 @@ fn the_page_shows_in_the_panel_follows_it_and_stops_with_the_window() {
     let main = o.main();
     assert_eq!(o.vcx.read(|cx| main.read(cx).open_tab()), Tab::Preview);
 
-    // The test's own handles would keep the view, and so the helper, alive.
     drop((preview, main, session));
     o.vcx.update(|window, _| window.remove_window());
     let log = o.log.clone();

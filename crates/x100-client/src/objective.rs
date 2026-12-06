@@ -1,7 +1,3 @@
-//! The objective as the builder sees it, the same in the app and the terminal: the rounds section
-//! of the Budget tab, the curve of the best score against spend scaled into a box, and the form
-//! Settings sets the objective with.
-
 use std::path::PathBuf;
 
 use x100_core::fold::{CurvePoint, ProjectState};
@@ -10,21 +6,16 @@ use x100_core::objective::{Direction, Objective, RoundNo, RoundState, Score};
 
 use crate::words;
 
-/// What the Budget tab shows of the objective. A project without one has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rounds {
     pub direction: Direction,
     pub best: Option<Best>,
-    /// The round under way or being scored, if one is.
     pub current: Option<Current>,
     pub curve: Vec<CurvePoint>,
-    /// What the project has spent in all now, where the curve's last step ends.
     pub spent: Money,
-    /// Every round, newest first.
     pub rows: Vec<Row>,
 }
 
-/// The best score so far, and the round and spend that first reached it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Best {
     pub score: Score,
@@ -35,30 +26,21 @@ pub struct Best {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Current {
     pub round: RoundNo,
-    /// It has ended and waits for its score.
     pub scoring: bool,
     pub spent: Money,
     pub budget: Money,
-    /// No new turn starts until it is scored, or, while it is open, because its budget is spent.
     pub stopped: bool,
 }
 
-/// One round in the table, in words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub round: RoundNo,
-    /// How it ended, or that it is open, being scored, or was dropped.
     pub ended: String,
-    /// Its score, or why it has none; empty until it is scored.
     pub score: String,
     pub best: String,
-    /// What this round spent.
     pub spent: String,
-    /// What the project had spent in all when it was scored.
     pub total: String,
-    /// How long its eval took.
     pub took: String,
-    /// The command's public lines.
     pub summary: Vec<String>,
 }
 
@@ -123,7 +105,6 @@ impl Rounds {
         })
     }
 
-    /// The best score's line: `Best 30, after $1.20 spent, in round 3`.
     pub fn best_line(&self) -> String {
         match self.best {
             Some(b) => format!("Best {}, {}", words::score(b.score), b.detail()),
@@ -131,15 +112,12 @@ impl Rounds {
         }
     }
 
-    /// The axes and the line of the curve in a box `width` by `height`, or `None` before any
-    /// round has a score.
     pub fn plot(&self, width: f64, height: f64) -> Option<Plot> {
         plot(&self.curve, self.spent, width, height)
     }
 }
 
 impl Best {
-    /// Where it was reached: `after $1.20 spent, in round 3`.
     pub fn detail(&self) -> String {
         format!(
             "after {} spent, in round {}",
@@ -150,7 +128,6 @@ impl Best {
 }
 
 impl Current {
-    /// `Round 4: $0.40 of its $5.00`, or that it is being scored.
     pub fn line(&self) -> String {
         if self.scoring {
             format!("Round {} has ended and is being scored", self.round)
@@ -164,7 +141,6 @@ impl Current {
         }
     }
 
-    /// Why no new turn starts, when none does.
     pub fn stopped_note(&self) -> Option<&'static str> {
         match (self.stopped, self.scoring) {
             (false, _) => None,
@@ -173,7 +149,6 @@ impl Current {
         }
     }
 
-    /// Its spend as a share of its budget, out of 100.
     pub fn percent(&self) -> u8 {
         if self.budget == Money::ZERO {
             return 100;
@@ -182,7 +157,6 @@ impl Current {
     }
 }
 
-/// An amount as plain dollars, exactly, for a field to hold: `5`, `2.5`, `0.000001`.
 fn dollars(m: Money) -> String {
     let (whole, micros) = (m.micros() / 1_000_000, m.micros() % 1_000_000);
     if micros == 0 {
@@ -201,24 +175,15 @@ fn capital(s: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The curve in a box: x is money from nothing at the left to the most spent at the right, y is the
-/// score from the lowest at the bottom to the highest at the top. Coordinates have their origin at
-/// the box's top left and grow right and down, as both a window and a terminal draw.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plot {
-    /// The corners of the step line of the best score so far: level while money is spent, then up
-    /// or down to the new best where a round scored one, and level again to what is spent now.
     pub steps: Vec<(f64, f64)>,
-    /// Each round's own score, where it has one.
     pub marks: Vec<(RoundNo, f64, f64)>,
-    /// The scores at the bottom and the top of the box.
     pub low: f64,
     pub high: f64,
-    /// The spend at the right of the box.
     pub right: Money,
 }
 
-/// A score at the end of an axis, written as a score is.
 pub fn axis(v: f64) -> String {
     Score::new(v).map_or_else(|| v.to_string(), words::score)
 }
@@ -234,7 +199,6 @@ pub fn plot(curve: &[CurvePoint], spent: Money, width: f64, height: f64) -> Opti
     let (mut low, mut high) = values.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
         (lo.min(v), hi.max(v))
     });
-    // A flat curve sits in the middle of the box rather than on its edge.
     if high <= low {
         let pad = (high.abs() * 0.1).max(1.0);
         (low, high) = (low - pad, high + pad);
@@ -269,18 +233,14 @@ pub fn plot(curve: &[CurvePoint], spent: Money, width: f64, height: f64) -> Opti
     })
 }
 
-/// The objective as the builder types it in Settings, each field as text until it is read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Form {
     pub command: String,
-    /// Relative to the project's root; empty for the root.
     pub dir: String,
     pub direction: Direction,
     pub eval_limit: String,
     pub round_budget: String,
-    /// Empty for no limit.
     pub round_time: String,
-    /// Whether the eval's sandbox has the network.
     pub network: bool,
 }
 
@@ -299,7 +259,6 @@ impl Default for Form {
 }
 
 impl Form {
-    /// The objective in force, to change rather than retype.
     pub fn of(o: &Objective) -> Form {
         Form {
             command: o.command.clone(),
@@ -312,8 +271,6 @@ impl Form {
         }
     }
 
-    /// The objective the fields describe, or what is wrong with how one is written. Whether the
-    /// objective can be used is the daemon's to say.
     pub fn read(&self) -> Result<Objective, String> {
         let eval_limit = words::parse_duration(&self.eval_limit)
             .ok_or("Give the eval's time limit as a length of time, such as 10m or 90s.")?;
@@ -337,7 +294,6 @@ impl Form {
     }
 }
 
-/// What the objective's command can rely on, and who sees what, said once for both interfaces.
 pub const ABOUT: &str = "The command runs at the end of each round in a sandbox of its own, which \
     no agent can reach, on a clean copy of main, with a home of its own, the programs agents have, \
     and no network unless you turn it on. Turned on, it shares this machine's network: it can \
@@ -346,7 +302,6 @@ pub const ABOUT: &str = "The command runs at the end of each round in a sandbox 
     X100_CHECKOUT, the root of that copy, and X100_ROUND, the round's number. Its score is the last \
     line it prints. Agents see only the score and the lines it prints that start with \"summary: \".";
 
-/// The hidden directory's line: where it is, or that it is made when the objective is set.
 pub fn hidden_line(hidden: Option<&PathBuf>) -> String {
     match hidden {
         Some(h) => format!("Hidden directory: {}", h.display()),
@@ -354,13 +309,10 @@ pub fn hidden_line(hidden: Option<&PathBuf>) -> String {
     }
 }
 
-/// The network setting's label, and what turning it on means, said once for both interfaces.
 pub const NETWORK: &str = "Network for the eval";
-/// Kept to one line: a Settings row does not wrap.
 pub const NETWORK_DETAIL: &str =
     "Shares this machine's network: the internet, and servers running here";
 
-/// Whether the eval's sandbox has the network, as the objective in force says.
 pub(crate) fn network_line(on: bool) -> &'static str {
     if on {
         "the eval's sandbox has the machine's network"
@@ -369,7 +321,6 @@ pub(crate) fn network_line(on: bool) -> &'static str {
     }
 }
 
-/// The eval's limit, the round's and the network, in a line.
 pub fn limits(o: &Objective) -> String {
     format!(
         "{}; the eval may take {}; a round may spend {}{}; {}",

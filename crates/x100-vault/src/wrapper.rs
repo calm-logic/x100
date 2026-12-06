@@ -1,8 +1,3 @@
-//! Running one named command with a credential in its environment.
-//!
-//! This narrows the routes to a credential; it is not a second sandbox. See the crate's
-//! documentation for what it does not stop.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -18,9 +13,6 @@ use crate::redact::Redactor;
 use crate::scope::Requester;
 use crate::store::{Denied, Vault};
 
-/// Programs that run files an agent can edit, refused whatever a credential's list says:
-/// shells, programs that run other programs, build tools, package script runners, interpreters,
-/// and tools whose own config or hooks live in the worktree (git).
 const GENERAL_RUNNERS: &[&str] = &[
     "sh",
     "bash",
@@ -121,12 +113,8 @@ const GENERAL_RUNNERS: &[&str] = &[
     "cdk",
 ];
 
-/// Interpreters that come with a version in their name, such as `python3.12`.
 const RUNNER_PREFIXES: &[&str] = &["python", "pypy", "ruby", "perl", "php", "lua", "node"];
 
-/// Deploy tools that run a build step from the project's own config, and that config's file
-/// names. A name with a leading `*` matches by suffix. Files are matched by name anywhere in the
-/// worktree, since each tool can be pointed at a config in a subdirectory.
 const BUILT_IN_CONFIG: &[(&str, &[&str])] = &[
     (
         "wrangler",
@@ -155,40 +143,28 @@ const BUILT_IN_CONFIG: &[(&str, &[&str])] = &[
     ("tofu", &["*.tf", "*.tf.json", "*.tfvars", ".tofurc"]),
 ];
 
-/// One run of one named command.
 pub struct WrapRequest {
     pub requester: Requester,
     pub credential: CredentialRef,
-    /// The variable the value is put in, such as `CLOUDFLARE_API_TOKEN`.
     pub env_var: String,
-    /// A bare program name, looked up on `search_path`, never a path.
     pub command: String,
     pub args: Vec<String>,
-    /// Where it runs: the agent's worktree.
     pub dir: PathBuf,
-    /// The child's whole environment apart from the value. The daemon builds it; nothing of the
-    /// agent's own environment goes in.
     pub env: Vec<(String, String)>,
-    /// Where to look for the program. None of these may be writable by the agent.
     pub search_path: Vec<PathBuf>,
-    /// Directories the agent can write to. A program found inside one is refused.
     pub writable: Vec<PathBuf>,
-    /// Every file the agent's changes touch, relative to `dir`, untracked files included.
     pub changed: Vec<PathBuf>,
 }
 
 pub struct WrapOutput {
     pub status: Option<i32>,
-    /// Redacted: every known value, in every form the redactor knows, is its reference.
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
-    /// The event to record.
     pub used: CredentialUse,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum WrapError {
-    /// Refused; the use is still an event.
     #[error("refused: {:?}", .0.outcome)]
     Refused(CredentialUse),
     #[error("no credential {0}")]
@@ -223,7 +199,6 @@ impl Wrapper {
         }
     }
 
-    /// Adds config files for a tool, beyond the built-in table.
     pub fn with_config_files(
         mut self,
         tool: &str,
@@ -308,8 +283,6 @@ impl Wrapper {
         })
     }
 
-    /// Reads a pipe to its end through a stream redactor, so a value split across reads is
-    /// still caught.
     async fn drain(&self, mut pipe: impl AsyncRead + Unpin) -> Vec<u8> {
         let mut stream = self.redactor.stream();
         let mut out = Vec::new();
@@ -355,7 +328,6 @@ fn find(command: &str, search_path: &[PathBuf]) -> Option<PathBuf> {
         .and_then(|p| std::fs::canonicalize(p).ok())
 }
 
-/// Compared after resolving links, so a link out of the worktree to a program in it is caught.
 fn inside(program: &Path, dir: &Path) -> bool {
     let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_owned());
     program.starts_with(dir)

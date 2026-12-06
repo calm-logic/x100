@@ -1,5 +1,3 @@
-//! The chief’s team table and each worker’s thread, with a separate pane for agent details.
-
 mod look;
 mod raw;
 mod row;
@@ -25,7 +23,6 @@ use crate::{face, theme, widgets};
 pub struct TeamView {
     session: Entity<Session>,
     project: ProjectId,
-    /// The agent the view is focused on; `None` is the chief.
     focus: Option<AgentId>,
     header: Option<Entity<AgentHeader>>,
     threads: Option<Entity<ThreadPane>>,
@@ -35,12 +32,9 @@ pub struct TeamView {
     sending: Option<crate::notice::Outcome>,
     task_target: Option<x100_core::id::TaskId>,
     idle_expanded: bool,
-    /// The popover that changes the focused agent's look, while it is open.
     picker: Option<(Entity<LookPicker>, Subscription)>,
-    /// Pending request from clicking the focused agent's face to open the look picker on next render.
     want_picker: bool,
     _subscriptions: Vec<Subscription>,
-    /// The header's: one at a time, replaced with the header when another agent is opened.
     _header_subscription: Option<Subscription>,
 }
 
@@ -78,33 +72,27 @@ impl TeamView {
         view
     }
 
-    /// The agent the view is focused on, or `None` for the chief.
     pub fn focus(&self) -> Option<AgentId> {
         self.focus
     }
 
-    /// The agent the view is focused on, as its header shows it.
     pub fn header(&self) -> Option<Entity<AgentHeader>> {
         self.header.clone()
     }
 
-    /// What is typed in the composer and not yet sent.
     pub fn draft(&self, cx: &gpui::App) -> String {
         self.input.read(cx).text().to_owned()
     }
 
-    /// The task the composer is pointed at, `None` while it writes to the agent.
     pub fn task_target(&self) -> Option<x100_core::id::TaskId> {
         self.task_target
     }
 
-    /// Points the composer at a task, or back at the agent.
     pub fn aim_at_task(&mut self, task: Option<x100_core::id::TaskId>, cx: &mut Context<Self>) {
         self.task_target = task;
         cx.notify();
     }
 
-    /// Whether the view is focused on an agent below the chief (so parent breadcrumbs are shown).
     pub fn drilled(&self) -> bool {
         self.focus.is_some()
     }
@@ -121,8 +109,6 @@ impl TeamView {
         self.picker.as_ref().map(|(p, _)| p.clone())
     }
 
-    /// Opens the popover that changes the focused agent's look, anchored to its face, and gives it
-    /// the keyboard so Escape closes it. A retired agent's look no longer changes.
     pub fn pick_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(header) = &self.header else { return };
         let (agent, retired) = {
@@ -142,16 +128,12 @@ impl TeamView {
         cx.notify();
     }
 
-    /// Opens an agent, or the chief for `None`.
     pub fn open(&mut self, agent: Option<AgentId>, cx: &mut Context<Self>) {
         let ceo = self.state(cx, |s| s.project().map(|p| p.ceo)).flatten();
-        // Normalise focusing the chief back to `None` so breadcrumbs never show above the chief.
         let normalized = agent.filter(|a| Some(*a) != ceo);
         self.focus_on(normalized, cx);
     }
 
-    /// Opens an agent on its thread, the chief too: the page a link to one of the chief's runs
-    /// lands on. The chief's table is one crumb away.
     pub fn open_thread(&mut self, agent: AgentId, cx: &mut Context<Self>) {
         self.focus_on(Some(agent), cx);
     }
@@ -215,7 +197,6 @@ impl TeamView {
             Change::Project { project, changes } => {
                 *project == self.project && changes.parts.contains(&ProjectPart::Team)
             }
-            // Harness and machine names, or everything after a new snapshot.
             Change::Reset | Change::Daemon(_) => true,
             Change::Connection { .. } => false,
         };
@@ -237,8 +218,6 @@ impl TeamView {
         cx.notify();
     }
 
-    /// Breadcrumb bar at the top when focused on any sub-worker: parent agents from chief down
-    /// to the focused agent's direct parent, each clickable to transition focus.
     fn breadcrumbs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let focus = self.focus?;
         let above = self
@@ -290,7 +269,6 @@ impl TeamView {
             if i > 0 {
                 bar = bar.child("\u{203a}");
             }
-            // Chief is index 0, so clicking it opens the root (`None`).
             let target = (i > 0).then_some(agent);
             bar = bar.child(
                 widgets::clickable(("crumb", i))
@@ -390,8 +368,6 @@ impl TeamView {
         }
         let project = self.project;
         let client = self.session.read(cx).client().clone();
-        // A task the box was pointed at that the agent has moved off is no longer where the
-        // message goes: the box shows "To agent" then, and the message is steering.
         let current = self
             .state(cx, |p| p.row(agent)?.task.map(|r| r.task.id))
             .flatten();

@@ -19,7 +19,6 @@ use x100_store::ProjectStore;
 use super::{blocking, project, refused, store_error};
 use crate::hub::Hub;
 
-/// The most a page holds, whatever the client asks for.
 pub const MAX_PAGE: u32 = 1000;
 
 pub async fn read_log(hub: &Hub, p: ReadLog) -> Result<LogPage, RpcError> {
@@ -59,8 +58,6 @@ pub async fn read_log(hub: &Hub, p: ReadLog) -> Result<LogPage, RpcError> {
     })
 }
 
-/// `tasks.throughput`: the project's task throughput, by replaying its log on a blocking thread
-/// as `tasks.series` does.
 pub async fn task_throughput(
     hub: &Hub,
     p: TaskThroughput,
@@ -84,7 +81,6 @@ pub async fn task_throughput(
     .await
 }
 
-/// `tasks.series`: tasks over time, by replaying the project's log on a blocking thread.
 pub async fn task_series(hub: &Hub, p: ReadTaskSeries) -> Result<Series, RpcError> {
     let log = project(hub, p.project)?.log;
     let ask = x100_core::task_history::Ask {
@@ -103,7 +99,6 @@ pub async fn task_series(hub: &Hub, p: ReadTaskSeries) -> Result<Series, RpcErro
     .await
 }
 
-/// `tasks.times`: each task's times, by replaying the project's log on a blocking thread.
 pub async fn task_times(hub: &Hub, p: ReadTaskTimes) -> Result<TaskTimesList, RpcError> {
     let log = project(hub, p.project)?.log;
     let now = hub.clock.now();
@@ -117,8 +112,6 @@ pub async fn task_times(hub: &Hub, p: ReadTaskTimes) -> Result<TaskTimesList, Rp
     .await
 }
 
-/// A project's whole log in order, read a page at a time so a long log is never held at once.
-/// A read that fails ends it, and [`Events::done`] says so.
 struct Events {
     log: x100_store::ProjectLog,
     page: std::vec::IntoIter<Envelope<ProjectEvent>>,
@@ -191,7 +184,6 @@ pub async fn search_threads(
 pub async fn read_thread(hub: &Hub, p: ReadThread) -> Result<ThreadPage, RpcError> {
     let store = project(hub, p.project)?;
     blocking(move || {
-        // The header first: a thread that is not there is not found, however it is asked for.
         let info = crate::threads::info(&store, &p.thread)?;
         let slice = crate::threads::read(&store, &p.thread, p.after, p.limit)?;
         Ok(ThreadPage { info, slice })
@@ -219,8 +211,6 @@ pub async fn read_transcript(hub: &Hub, p: ReadTranscript) -> Result<TranscriptP
     })
 }
 
-/// The store of a driver that has a terminal of its own. Any other driver is `not_found`, as the
-/// protocol says of a headless one.
 pub(crate) fn terminal_of(
     hub: &Hub,
     project_id: ProjectId,
@@ -298,20 +288,13 @@ pub async fn set_setting(hub: &Hub, p: SetDaemonSetting) -> Result<Done, RpcErro
     blocking(move || log.append(Actor::Builder, DaemonEvent::SettingChanged(p.setting)))
         .await
         .map_err(|e| store_error(&e))?;
-    // Whether drivers may run without a sandbox decides which harnesses can be used here.
     if sandbox {
         rediscover(hub).await?;
     }
-    // A higher cap per login lets agents waiting for a driver try again.
     hub.orch.reconsider();
     Ok(Done {})
 }
 
-/// Why the build slots' folder may not be `dir`. Its slot files are shown read-only to every
-/// sandbox, so it must be a real folder of its own, reached by no link; no broad tree such as
-/// `/`, a folder at the top of it, the home or one holding it; nothing in a `.git`; not one that
-/// holds or is inside a credential location of the builder's, x100's data (but its own
-/// `sb/builds`) or a project's folder, its worktrees among it.
 fn slots_shown_wrongly(dir: &Path, data: &Path, projects: &[PathBuf]) -> Option<String> {
     let named = dir.display();
     match std::fs::symlink_metadata(dir) {
@@ -375,7 +358,6 @@ fn slots_shown_wrongly(dir: &Path, data: &Path, projects: &[PathBuf]) -> Option<
     None
 }
 
-/// A threshold of zero would stop a driver the moment it started or keep one forever.
 fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
     let zero = |d: &Duration| d.is_zero();
     match setting {
@@ -405,13 +387,9 @@ fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
         DaemonSetting::BuildSlotsDir(Some(dir)) if !dir.is_absolute() => {
             Some("the build slots' folder must be an absolute path")
         }
-        // Under half, the model's answer is more likely wrong than right, so the threshold would
-        // not mean "sure". Above 95, nearly every answer is raised, which for a write is the same
-        // as having no decision model.
         DaemonSetting::DecisionThreshold(p) if !(50..=95).contains(&p.value()) => {
             Some("the confidence threshold must be from 50 to 95 percent")
         }
-        // Its key goes into the vault with it, scoped to its host, so it has methods of its own.
         DaemonSetting::DecisionModels(_) => Some(
             "configure a decision model with decision_model.connect, .disconnect or .set_enabled",
         ),
@@ -426,8 +404,6 @@ fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
     }
 }
 
-/// Moves the fake clock, then fires what fell due and waits for the orchestrator to act on each,
-/// as the job clocks do on the real clock, so the caller sees the reaction once this answers.
 pub async fn set_clock(hub: &Hub, p: SetClock) -> Result<Done, RpcError> {
     let fake = hub.config.fake_clock.as_ref().ok_or_else(|| {
         RpcError::new(
@@ -449,7 +425,6 @@ pub async fn set_clock(hub: &Hub, p: SetClock) -> Result<Done, RpcError> {
             hub.orch.job_fired(id, f.job, f.at).await.map_err(refused)?;
         }
     }
-    // The daemon's own jobs: cool-offs ending, which agents waiting for a driver may be waiting on.
     let jobs = hub.daemon_jobs();
     let fired = blocking(move || {
         let mut fired = Vec::new();
@@ -460,14 +435,10 @@ pub async fn set_clock(hub: &Hub, p: SetClock) -> Result<Done, RpcError> {
     for f in fired {
         hub.orch.daemon_job_fired(f.job).await;
     }
-    // Blocked harnesses whose tries fell due, as the daemon's own tick finds them on the real
-    // clock.
     hub.orch.retry_blocked().await;
     Ok(Done {})
 }
 
-/// A machine's cap on live drivers. Lowering it stops no driver; raising it lets agents waiting
-/// for room try again.
 pub async fn set_cap(hub: &Hub, p: SetMachineCap) -> Result<Done, RpcError> {
     if hub
         .log
@@ -499,7 +470,6 @@ pub fn room(hub: &Hub, _: GetRoom) -> MachineRoom {
     }
 }
 
-/// Looks for harnesses again, records what changed, and lets the router use what was found.
 pub async fn rescan(hub: &Hub, _: RescanHarnesses) -> Result<Rescanned, RpcError> {
     let harnesses = rediscover(hub).await?;
     if harnesses.is_empty() {
@@ -515,8 +485,6 @@ pub async fn rescan(hub: &Hub, _: RescanHarnesses) -> Result<Rescanned, RpcError
     Ok(Rescanned { harnesses })
 }
 
-/// The builder ends a usage window's hold that x100 set wrongly. The release is the builder's
-/// in the daemon's log, and the reply says what the window held, its limit's words included.
 pub async fn release_window(hub: &Hub, p: ReleaseWindow) -> Result<WindowReleased, RpcError> {
     let now = hub.clock.now();
     let released = hub

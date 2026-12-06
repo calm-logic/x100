@@ -1,5 +1,3 @@
-//! Every kind of transcript item survives the trip to JSON and back.
-
 use std::collections::BTreeSet;
 
 use x100_core::id::{DriverId, InboxItemId, TaskId};
@@ -111,8 +109,6 @@ fn items() -> Vec<Item> {
     ]
 }
 
-/// Names each variant, exhaustively, so adding a variant without a sample above fails to compile
-/// here.
 fn variant(item: &Item) -> &'static str {
     match item {
         Item::StartPack { .. } => "StartPack",
@@ -168,10 +164,6 @@ fn a_start_pack_is_written_as_its_text() {
     );
 }
 
-/// An entry written before threads were kept has none of the fields they add, and reads as an
-/// entry of the driver's own thread with no task, turn or source. Its text is what
-/// `crates/x100-store/tests/stored_logs` held before the change, so this fails if a field loses
-/// its default.
 #[test]
 fn an_entry_from_before_threads_still_reads() {
     let old =

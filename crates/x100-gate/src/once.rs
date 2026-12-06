@@ -1,27 +1,11 @@
-//! "Allowed once": what an Approve of a command or an egress request leaves behind.
-//!
-//! A command stopped by a permission hook, or an egress request refused at once, was answered
-//! while it was held. On Approve nothing is run for it: the agent tries again, and this record
-//! lets exactly that attempt through, one time.
-//!
-//! A grant matches the agent, task and exact request. A match uses it up. A grant is forgotten
-//! when its agent's task ends or the agent leaves the team.
-//!
-//! The record is not stored on its own. An approved command or egress action that has not been
-//! carried out is a grant, so [`AllowedOnce::for_request`] reads it from the folded log, which a
-//! restart rebuilds, and using a grant is the action's `CarriedOut` event, which the caller
-//! appends.
-
 use x100_core::action::{Action, Permit, Request};
 use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, AgentId, TaskId};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grant {
-    /// The approved action. Using the grant carries it out.
     pub action: ActionId,
     pub agent: AgentId,
-    /// The task the agent was on when the builder approved, if it had one.
     pub task: Option<TaskId>,
     pub permit: Permit,
 }
@@ -36,8 +20,6 @@ impl AllowedOnce {
         Self::default()
     }
 
-    /// Records an approval for a command, egress request or environment HTTP operation.
-    /// Approving the same action twice grants once.
     pub fn grant(&mut self, action: &Action, task: Option<TaskId>) -> bool {
         let task = match &action.request {
             Request::EnvironmentHttp(operation) => Some(operation.task),
@@ -58,8 +40,6 @@ impl AllowedOnce {
         true
     }
 
-    /// Lets `request` through if `agent` holds a grant for exactly it, and uses the grant up.
-    /// Returns the approved action, which the caller marks carried out.
     pub fn take(
         &mut self,
         agent: AgentId,
@@ -74,7 +54,6 @@ impl AllowedOnce {
         Some(self.grants.remove(at).action)
     }
 
-    /// The agent's task ended: its grants are forgotten, and so are those it got with no task.
     pub fn task_ended(&mut self, agent: AgentId, task: TaskId) {
         self.grants
             .retain(|g| g.agent != agent || g.task.is_some_and(|t| t != task));
@@ -88,11 +67,6 @@ impl AllowedOnce {
         &self.grants
     }
 
-    /// The grants `agent` holds for exactly `request`: its approved actions for it that were not
-    /// carried out, if the agent still has a task, or has never had one, such as a CEO before its
-    /// project is set up, since then no task of its has ended and nothing has forgotten its grants.
-    /// The grant's task is the agent's current one, which is the nearest the log comes to the one
-    /// it had when the builder approved.
     pub fn for_request(state: &ProjectState, agent: AgentId, request: &Request) -> Self {
         let mut once = Self::new();
         let (Some(permit), Some(record)) = (Permit::of(request), state.agent(agent)) else {

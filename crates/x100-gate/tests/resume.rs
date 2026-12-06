@@ -1,5 +1,3 @@
-//! Resuming a held action, the "allowed once" record, and what the builder is shown.
-
 mod common;
 
 use common::*;
@@ -86,7 +84,6 @@ fn an_approved_command_is_allowed_once_for_that_agent_only() {
     assert!(once.grant(&held, None));
     assert!(!once.grant(&held, None), "approving twice grants once");
 
-    // Not another agent, not a similar command, not an egress request.
     assert_eq!(once.take(other, None, &held.request), None);
     for near in [
         "wrangler deploy --env production ",
@@ -105,7 +102,6 @@ fn an_approved_command_is_allowed_once_for_that_agent_only() {
         None
     );
 
-    // The exact command passes once, from whichever driver it now arrives at.
     let from_new_driver = Request::Command {
         driver: DriverId::from_u128(4_000),
         command: "wrangler deploy --env production".into(),
@@ -237,7 +233,6 @@ fn the_record_is_rebuilt_from_the_log() {
         Some(approved.id)
     );
 
-    // Using a grant is the action's CarriedOut event, so after it a rebuild finds nothing.
     push(
         &mut state,
         x100_core::party::Actor::Daemon,
@@ -363,8 +358,6 @@ fn a_homebox_deploy_says_what_it_will_do_from_where_the_project_stands() {
     );
 }
 
-// The same cases as the plan's end-to-end check, as far as a pure crate can take them: the
-// rulings and the instructions. The orchestrator's test runs them with the fake harness.
 #[test]
 fn production_deploy_and_file_edit_at_each_level() {
     for (level, deploy_held, edit_held) in [
@@ -398,7 +391,6 @@ fn approve_lets_the_retry_through_once_and_deny_does_not() {
     let plan = resume(&first.request);
     assert_eq!(plan.at_once, AtOnce::HookDenialSaysHeld);
 
-    // Approve: the instruction is to allow it once; the retry arrives from a replaced driver.
     decide(&mut state, &first, Decision::Approved);
     assert_eq!(plan.effect(Decision::Approved), Effect::AllowCommandOnce);
     let mut once = AllowedOnce::new();
@@ -414,7 +406,6 @@ fn approve_lets_the_retry_through_once_and_deny_does_not() {
         "the next attempt is held again"
     );
 
-    // Deny: nothing is granted, and the agent is told through its inbox.
     let second = command(f.backend, "wrangler deploy --env production");
     assert_eq!(plan.effect(Decision::Denied), Effect::Drop);
     assert_eq!(

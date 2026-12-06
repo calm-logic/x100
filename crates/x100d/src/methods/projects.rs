@@ -26,7 +26,6 @@ pub fn list(hub: &Hub) -> ProjectList {
         .with_state(|d| d.projects().map(|(id, p)| (id, p.archived)).collect());
     let projects = entries
         .into_iter()
-        // A project whose creation was cut short has no open log.
         .filter_map(|(id, archived)| {
             let store = hub.project(id)?;
             Some(store.log.with_state(|p| {
@@ -51,8 +50,6 @@ pub fn get(hub: &Hub, p: GetProject) -> Result<ProjectState, RpcError> {
     Ok(project(hub, p.project)?.log.state())
 }
 
-/// A new project: its store in the daemon's data directory under its id, and its CEO. On an
-/// existing folder, that folder is its code directory from the start.
 pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcError> {
     let _creation = hub.creating_project.lock().await;
     if hub
@@ -118,7 +115,6 @@ pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcEr
     Ok(ProjectCreated { project: id })
 }
 
-/// The folder a project starts on: absolute, there, and no other project's.
 fn existing_folder(hub: &Hub, dir: &Path) -> Result<PathBuf, String> {
     if !dir.is_absolute() {
         return Err("the folder must be an absolute path".into());
@@ -146,8 +142,6 @@ fn open_store(
 ) -> Result<(ProjectStore, Opened), String> {
     let cannot = |e: x100_store::Error| format!("{} cannot be a project: {e}", code.display());
     let git = Git::new(code);
-    // Asked before `prepare`, so a refused folder is left as it was. A folder with no
-    // repository yet gets one with a branch.
     if code.join(".git").exists()
         && let Err(e) = git.current_branch(code)
     {
@@ -163,9 +157,6 @@ fn open_store(
     Ok((store, opened))
 }
 
-/// Whether the builder's setup for the project's sandboxes can be used on this machine: what
-/// `SandboxSetup::check` says, and each path there, and none of the daemon's data or the
-/// project's own folder, whose uncommitted work and other agents' worktrees no sandbox sees.
 fn sandbox_setup_ok(
     setup: &x100_core::sandbox::SandboxSetup,
     data: &Path,
@@ -175,8 +166,6 @@ fn sandbox_setup_ok(
         .map(PathBuf::from)
         .unwrap_or_default();
     setup.check(&home)?;
-    // Where each path leads is compared with where the home leads, which differ when the home
-    // is itself reached by a link.
     let real_home = home.canonicalize().unwrap_or_else(|_| home.clone());
     for p in &setup.show {
         if !p.exists() {
@@ -243,7 +232,6 @@ pub async fn delete(hub: &Hub, p: DeleteProject) -> Result<Done, RpcError> {
     });
     let daemon_settings = hub.log.with_state(|d| d.settings().clone());
 
-    // Clean up remote infrastructure first if explicitly requested.
     if p.delete_remote_infra
         && let Some(link) = homebox.as_ref()
     {
@@ -253,7 +241,6 @@ pub async fn delete(hub: &Hub, p: DeleteProject) -> Result<Done, RpcError> {
             .map_err(|why| RpcError::new(ErrorCode::Rejected, why))?;
     }
 
-    // Delete remote GitHub repository second if explicitly requested.
     if p.delete_remote_repo
         && let Some(full_name) = repository
             .as_deref()
@@ -265,7 +252,6 @@ pub async fn delete(hub: &Hub, p: DeleteProject) -> Result<Done, RpcError> {
             .map_err(|why| RpcError::new(ErrorCode::Rejected, why))?;
     }
 
-    // Stop runtime activity and release store handles before removing files from disk.
     hub.orch.detach_project(p.project).await;
     hub.remove_project(p.project);
     drop(store);
@@ -282,8 +268,6 @@ pub async fn delete(hub: &Hub, p: DeleteProject) -> Result<Done, RpcError> {
     .await
     .map_err(|why| RpcError::new(ErrorCode::Internal, why))?;
 
-    // Clean up credentials exclusively scoped to this project, or strip this project from shared
-    // multi-project scopes.
     let creds: Vec<_> = hub
         .log
         .with_state(|d| d.credentials().map(|c| c.credential.clone()).collect());
@@ -357,7 +341,6 @@ pub async fn set_objective(hub: &Hub, p: x100_proto::SetObjective) -> Result<Don
 
 pub async fn change_setting(hub: &Hub, p: ChangeProjectSetting) -> Result<Done, RpcError> {
     let store = project(hub, p.project)?;
-    // A link is checked with Homebox, and a repository is recorded only by x100's own deploy.
     match &p.change {
         SettingChange::Homebox(_) => {
             return Err(RpcError::new(

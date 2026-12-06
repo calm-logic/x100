@@ -1,10 +1,3 @@
-//! `decision_model.*`: connecting the decision model that classifies, and disconnecting it.
-//!
-//! Connecting puts the key in the vault as a credential scoped to the provider's host and to no
-//! project, so the proxy gives it to no driver and only the daemon's own call can use it; then
-//! the daemon's setting names it. A model connected before is replaced, and its key removed.
-//! Each step is undone if the log refuses the next, as `credentials.*` does.
-
 use std::collections::BTreeSet;
 
 use x100_core::credential::{Credential, CredentialScope, Projects};
@@ -67,8 +60,6 @@ pub async fn connect(
         };
         log.append(Actor::Builder, DaemonEvent::CredentialAdded(credential))
             .map_err(undo)?;
-        // Put the newly connected or updated provider first so it becomes active immediately while
-        // keeping other configured providers available to toggle or fall back to.
         list.retain(|m| m.provider != p.provider);
         list.insert(0, entry);
         let set = DaemonEvent::SettingChanged(DaemonSetting::DecisionModels(list));
@@ -87,8 +78,6 @@ pub async fn connect(
     })
 }
 
-/// Disconnects one configured decision model provider, or all configured providers when `provider`
-/// is `None`. With none matching, this changes nothing.
 pub async fn disconnect(hub: &Hub, p: DisconnectDecisionModel) -> Result<Done, RpcError> {
     let (vault, log) = (hub.vault.clone(), hub.log.clone());
     blocking(move || {
@@ -112,7 +101,6 @@ pub async fn disconnect(hub: &Hub, p: DisconnectDecisionModel) -> Result<Done, R
     Ok(Done {})
 }
 
-/// Toggles a configured decision model provider on or off without removing its key.
 pub async fn set_enabled(hub: &Hub, p: SetDecisionModelEnabled) -> Result<Done, RpcError> {
     let log = hub.log.clone();
     blocking(move || {
@@ -133,8 +121,6 @@ pub async fn set_enabled(hub: &Hub, p: SetDecisionModelEnabled) -> Result<Done, 
     Ok(Done {})
 }
 
-/// Removes a key that is no longer the decision model's. Best effort: a value the log still
-/// names is reconciled away at the next start, and one it no longer names is removed then too.
 fn forget(vault: &Vault, log: &DaemonLog, credential: CredentialRef) {
     if let Err(e) = vault.remove(credential) {
         eprintln!("x100d: the old decision model key {credential} could not be removed: {e}");
@@ -148,8 +134,6 @@ fn forget(vault: &Vault, log: &DaemonLog, credential: CredentialRef) {
     }
 }
 
-/// When the builder removes the decision model's key from Credentials, the model is
-/// disconnected with it, so the setting never names a key that is gone.
 pub(super) fn removed(log: &DaemonLog, credential: CredentialRef) -> Result<(), RpcError> {
     let current = log.with_state(|d| d.settings().decision_models.clone());
     let kept: Vec<_> = current

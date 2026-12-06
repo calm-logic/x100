@@ -1,6 +1,3 @@
-//! The small pieces the mock repeats: the effort pips, a progress meter, a pill, a
-//! segmented switch, buttons, disclosure headers and a hover tip.
-
 use gpui::{
     BoxShadow, Context, Div, ElementId, Rgba, SharedString, Stateful, Window, div, point,
     prelude::*, px, relative,
@@ -9,7 +6,6 @@ use x100_core::effort::{Effort, EffortRange};
 
 use crate::{select, theme};
 
-/// The four effort levels: lit inside `range`, bright at `now`.
 pub fn pips(range: EffortRange, now: Option<Effort>) -> Div {
     div().flex().gap(px(3.)).children(Effort::ALL.map(|e| {
         let colour = if Some(e) == now {
@@ -23,7 +19,6 @@ pub fn pips(range: EffortRange, now: Option<Effort>) -> Div {
     }))
 }
 
-/// A thin progress bar, `done` out of 100.
 pub fn meter(done: u8) -> Div {
     div()
         .w_full()
@@ -39,7 +34,6 @@ pub fn meter(done: u8) -> Div {
         )
 }
 
-/// A borderless rounded label, such as the driver an agent is on.
 pub fn pill(text: impl Into<SharedString>) -> Div {
     div()
         .flex_none()
@@ -53,21 +47,16 @@ pub fn pill(text: impl Into<SharedString>) -> Div {
         .child(select::text(text.into()))
 }
 
-/// A small dot: live, unseen or idle.
 pub fn dot(size: f32, colour: Rgba) -> Div {
     div().flex_none().size(px(size)).rounded_full().bg(colour)
 }
 
 pub use crate::glass::segments;
 
-/// A borderless clickable control that rests slightly translucent and brightens to full white on
-/// hover. Used for icon buttons, clickable labels, nav items and secondary actions; primary
-/// actions use [`crate::glass::primary`] instead.
 pub fn clickable(id: impl Into<ElementId>) -> Stateful<Div> {
     clickable_active(id, false)
 }
 
-/// Like [`clickable`], staying at full brightness while `active` (selected or open).
 pub fn clickable_active(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -81,7 +70,6 @@ pub fn clickable_active(id: impl Into<ElementId>, active: bool) -> Stateful<Div>
         .hover(|s| s.opacity(1.0))
 }
 
-/// An option in [`segments`]. The chosen one is bright, and sits on the toggle's glass.
 pub fn segment(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -96,7 +84,6 @@ pub fn segment(
         .child(label.into())
 }
 
-/// A borderless secondary button. A primary action is [`crate::glass::primary`].
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     clickable(id)
         .flex_none()
@@ -107,7 +94,6 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> State
         .child(label.into())
 }
 
-/// A borderless round icon button holding one symbol, such as "+".
 pub fn round_button(id: impl Into<ElementId>, symbol: &'static str) -> Stateful<Div> {
     clickable(id)
         .flex_none()
@@ -121,8 +107,6 @@ pub fn round_button(id: impl Into<ElementId>, symbol: &'static str) -> Stateful<
         .child(symbol)
 }
 
-/// A section's header row: a chevron, the title and how many it holds. Clicking it is the
-/// caller's to wire, to open or fold what is under it.
 pub fn disclosure(
     id: impl Into<ElementId>,
     title: impl Into<SharedString>,
@@ -150,7 +134,6 @@ pub fn disclosure(
         .child(div().text_color(theme::body()).child(count.to_string()))
 }
 
-/// A short line of words shown while the pointer rests on an element.
 pub struct HoverTip(pub SharedString);
 
 impl Render for HoverTip {

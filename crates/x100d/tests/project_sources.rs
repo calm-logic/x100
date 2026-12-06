@@ -1,5 +1,3 @@
-//! Project creation through the daemon, with both provider CLIs confined to a local bare repository.
-
 mod common;
 
 use std::os::unix::fs::PermissionsExt;

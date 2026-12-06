@@ -1,13 +1,3 @@
-//! Posting a comment, the one rule the builder's comments and the workers' `comment` tool share:
-//! comments live on task or specification threads (evidence files redirect to their task's thread,
-//! and standalone file comments are refused). Posting alerts:
-//! - the task assignee (or line writer) when someone else comments,
-//! - the task supervisor/delegator when the assignee comments on their own task,
-//! - the chief on specification comments, and
-//! - any `@mentioned` workers (by `@agt_...` or `@Role`, or explicit `mentions`).
-//!
-//! The author is never alerted for their own comment.
-
 use x100_core::agent::AgentState;
 use x100_core::comment::{Comment, Line, LineRef, Target, Wrote};
 use x100_core::event::ProjectEvent;
@@ -24,8 +14,6 @@ use crate::ctx::Events;
 use crate::ids::new_id;
 use crate::settle::deliver;
 
-/// Resolves explicit `mentions` and `@Role` / `@agt_...` tokens in `body` to deduplicated live
-/// team members.
 fn resolve_mentions(state: &ProjectState, body: &str, explicit: &[AgentId]) -> Vec<AgentId> {
     let mut out: Vec<AgentId> = Vec::new();
     let mut add = |id: AgentId| {
@@ -89,7 +77,6 @@ fn resolve_mentions(state: &ProjectState, body: &str, explicit: &[AgentId]) -> V
     out
 }
 
-/// Walks up to the nearest live agent if `id` is retired.
 fn live_or_ancestor(state: &ProjectState, mut id: AgentId) -> Option<AgentId> {
     let project = state.project()?;
     let live = |a: AgentId| {
@@ -103,8 +90,6 @@ fn live_or_ancestor(state: &ProjectState, mut id: AgentId) -> Option<AgentId> {
     live(id).then_some(id)
 }
 
-/// The events that post `body` on `on` as `by`, with optional atomically attached `evidence`, or
-/// why it cannot be posted.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn post(
     state: &ProjectState,
@@ -132,10 +117,6 @@ pub(crate) fn post(
     )
 }
 
-/// Like [`post`], with `suppress_wake` allowing a decision model to record a worker's FYI-only
-/// comment without waking its recipients (builder comments, attached evidence, and explicit
-/// `@mentions` always wake), and `exclude_notify` omitting an agent that will receive a single
-/// combined `InboxItem::Report` notification in the same atomic call.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn post_with_options(
     state: &ProjectState,
@@ -154,8 +135,6 @@ pub(crate) fn post_with_options(
     if body.is_empty() {
         return Err("a comment needs some text".into());
     }
-    // Rule 1: comments live on tasks or specifications. Evidence files redirect to their task's
-    // thread; standalone file comments are refused.
     let on = match on {
         Target::File(f) => match state.file(f) {
             Some(rec) => match &rec.file.evidence {
@@ -180,8 +159,6 @@ pub(crate) fn post_with_options(
             } else if let Ok(found) = rec.spec.resolve_item(None, &item) {
                 found.key()
             } else if state.spec_item_of(spec, &item).is_some() {
-                // Keep replies working on an existing thread even if a later revision removed
-                // the item from the spec body.
                 item
             } else {
                 return Err(format!(
@@ -266,8 +243,6 @@ pub(crate) fn post_with_options(
         evidence: evidence_ids.clone(),
         stop: false,
     };
-    // Alert assignee (or line writer), supervisor when assignee comments on their own task, chief
-    // on spec comments, and all @mentioned workers, excluding the author and deduplicating.
     let mut recipients: Vec<AgentId> = Vec::new();
     let mut notify = |target: AgentId| {
         if let Some(live) = live_or_ancestor(state, target)
@@ -292,10 +267,7 @@ pub(crate) fn post_with_options(
                         .and_then(|r| r.state.review())
                         .is_some_and(|r| r.workers_turn())
                     {
-                        // The worker reworks after changes were requested: its comments reach
-                        // the reviewer with its next request for review, which alone wakes it.
                     } else {
-                        // Assignee commented on their own task: alert the task's supervisor/delegator.
                         if let Some(Party::Agent(delegator)) = state
                             .task(*t)
                             .and_then(|r| r.state.assignment())
@@ -321,14 +293,10 @@ pub(crate) fn post_with_options(
         notify(*m);
     }
     let mut events = Vec::with_capacity(evidence_items.len() + 1 + recipients.len());
-    // Emit evidence records before the comment so any reader observing Commented already sees
-    // every linked EvidenceItem in state.
     for item in evidence_items {
         events.push((by.into(), ProjectEvent::EvidenceRecorded(item)));
     }
     events.push((by.into(), ProjectEvent::Commented(comment)));
-    // Builder comments, comments with attached evidence, and comments with explicit @mentions
-    // always wake recipients.
     let deliver_wakes =
         !suppress_wake || by == Party::Builder || !mentions.is_empty() || !evidence_ids.is_empty();
     if deliver_wakes {
@@ -346,12 +314,8 @@ pub(crate) fn post_with_options(
     Ok((id, evidence_ids, events))
 }
 
-/// How many lines either side of a commented line its writer is shown.
 const AROUND: usize = 3;
 
-/// The anchor of a comment on line `at` of task `task`'s merge: the line as the merge made ready
-/// has it, or for a removed line as the target had it, the lines around it, and who wrote it or
-/// removed it. The line must be in the merge made ready now, which is the diff the builder reads.
 pub(crate) fn anchor(
     state: &ProjectState,
     git: &Git,
@@ -370,7 +334,6 @@ pub(crate) fn anchor(
     let base = git
         .first_parent(&at.commit)
         .map_err(|e| format!("could not read the merge: {e}"))?;
-    // A removed line is read where it still was: in what the merge goes into.
     let read_at = match (at.removed, &base) {
         (false, _) => &at.commit,
         (true, Some(base)) => base,
@@ -411,7 +374,6 @@ pub(crate) fn anchor(
                 .blame_line(&at.commit, &at.file, at.line)
                 .map_err(|e| format!("could not tell who wrote that line: {e}"))?;
             let writer = match &base {
-                // A line the target had before the work is nobody's in it.
                 Some(base) if git.is_ancestor(&brought, base).unwrap_or(false) => None,
                 Some(base) => changed_by(state, git, task, &brought, base),
                 None => None,
@@ -430,14 +392,6 @@ pub(crate) fn anchor(
     })
 }
 
-/// Who made `change`, a commit under task `task`'s merge made ready on `base`, by the branches'
-/// history: the walk goes down from `task`, and at each level takes the task under it one of
-/// whose merges brought the commit: a merge commit that has it and whose first parent, the
-/// branch before that merge, does not. Every merge of a task counts, so a task sent back and
-/// merged again is found through the merge that brought the commit, the first or a later one.
-/// Where no task under it did, the change was made in the task reached, by its assignee. Every
-/// merge since R7 is a merge commit; one an earlier build fast-forwarded stops the walk there, and
-/// that task's assignee passes the comment on.
 fn changed_by(
     state: &ProjectState,
     git: &Git,
@@ -455,7 +409,6 @@ fn changed_by(
             && before.is_some_and(|b| !git.is_ancestor(change, &b).unwrap_or(true))
     };
     let mut at_task = task;
-    // A parent is opened before its children, so the walk always ends.
     while let Some(lower) = state
         .subtasks(at_task)
         .find(|t| t.merges.iter().any(brought_by))

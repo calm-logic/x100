@@ -1,7 +1,3 @@
-//! Shared field components for both Project Settings and the System Settings modal:
-//! compact single-line rows with `(?)` tooltip icons, right-floating values, plain flat buttons
-//! (no glass style), sleek toggle switches, compact text inputs, and dropdown menus.
-
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -13,10 +9,8 @@ use gpui::{
 use crate::input::TextInput;
 use crate::{select, theme, widgets};
 
-/// How long to wait after the last keystroke before auto-saving a text setting.
 pub const AUTOSAVE_DEBOUNCE: Duration = Duration::from_millis(600);
 
-/// Floating tooltip shown when hovering a setting's `(?)` icon.
 struct HelpTooltip(SharedString);
 
 impl Render for HelpTooltip {
@@ -41,7 +35,6 @@ impl Render for HelpTooltip {
     }
 }
 
-/// A small borderless `?` icon that opens a tooltip with details about a setting or section.
 pub fn help_icon(id: impl Into<ElementId>, tip: impl Into<SharedString>) -> Stateful<Div> {
     let tip: SharedString = tip.into();
     widgets::clickable(id)
@@ -58,8 +51,6 @@ pub fn help_icon(id: impl Into<ElementId>, tip: impl Into<SharedString>) -> Stat
         .child("?")
 }
 
-/// A compact section heading with an optional `(?)` tooltip and an optional right-side control
-/// (such as `+` to connect a provider).
 pub fn section_heading(
     id: &'static str,
     title: impl Into<SharedString>,
@@ -92,7 +83,6 @@ pub fn section_heading(
         .children(action)
 }
 
-/// A subtle borderless rounded card wrapping a group of setting rows.
 pub fn card(rows: Vec<AnyElement>) -> Div {
     div()
         .flex()
@@ -103,8 +93,6 @@ pub fn card(rows: Vec<AnyElement>) -> Div {
         .children(rows)
 }
 
-/// A compact single-line setting row: label + optional `(?)` tooltip on the left, control/value
-/// floating on the right. No subtext.
 pub fn row(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -114,7 +102,6 @@ pub fn row(
     row_colored(id, label, theme::text(), help, control)
 }
 
-/// Like [`row`], with an explicit label colour (e.g. `theme::error()` for an unsafe setting).
 pub fn row_colored(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -157,7 +144,6 @@ pub fn row_colored(
         )
 }
 
-/// Right-aligned read-only value text for a setting row.
 pub fn value_text(text: impl Into<SharedString>, color: Rgba) -> Div {
     div()
         .flex_1()
@@ -168,7 +154,6 @@ pub fn value_text(text: impl Into<SharedString>, color: Rgba) -> Div {
         .child(select::text(text.into()))
 }
 
-/// A plain borderless compact secondary button (no glass style).
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     widgets::clickable(id)
         .flex_none()
@@ -180,7 +165,6 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> State
         .child(label.into())
 }
 
-/// A plain compact primary button (no glass style).
 pub fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id)
@@ -198,7 +182,6 @@ pub fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>) 
         .child(label.into())
 }
 
-/// A plain borderless destructive/warning action (no glass style).
 pub fn danger_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     widgets::clickable(id)
         .flex_none()
@@ -211,7 +194,6 @@ pub fn danger_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -
         .child(label.into())
 }
 
-/// A compact borderless square icon button (e.g. `+` or `×`).
 pub fn icon_button(id: impl Into<ElementId>, glyph: &'static str) -> Stateful<Div> {
     widgets::clickable(id)
         .flex_none()
@@ -225,7 +207,6 @@ pub fn icon_button(id: impl Into<ElementId>, glyph: &'static str) -> Stateful<Di
         .child(glyph)
 }
 
-/// A plain borderless toggle chip for multi-select lists (such as credential project scopes).
 pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Stateful<Div> {
     widgets::clickable_active(id, on)
         .flex_none()
@@ -238,7 +219,6 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) 
         .child(label.into())
 }
 
-/// A sleek compact boolean toggle switch (monochrome white when active, red for danger).
 pub fn toggle(id: impl Into<ElementId>, on: bool, danger: bool) -> Stateful<Div> {
     let track = if on {
         if danger {
@@ -270,7 +250,6 @@ pub fn toggle(id: impl Into<ElementId>, on: bool, danger: bool) -> Stateful<Div>
         .child(div().size(px(14.)).rounded_full().bg(knob))
 }
 
-/// A compact monochrome checkbox for opt-in confirmation scopes.
 pub fn checkbox(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -298,7 +277,6 @@ pub fn checkbox(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
         .when(checked, |d| d.child("\u{2713}"))
 }
 
-/// A crisp vector settings cog icon (used beside row toggles on hover).
 pub fn cog_icon(size: f32) -> impl IntoElement {
     div().flex_none().size(px(size)).child(
         gpui::canvas(
@@ -352,7 +330,6 @@ pub fn cog_icon(size: f32) -> impl IntoElement {
     )
 }
 
-/// A compact borderless text field box.
 pub fn input_box(selector: String, width: Option<f32>, input: Entity<TextInput>) -> Div {
     let base = div()
         .debug_selector(move || selector.clone())
@@ -367,14 +344,11 @@ pub fn input_box(selector: String, width: Option<f32>, input: Entity<TextInput>)
     }
 }
 
-/// Optional clear button for [`folder_picker`]: its debug selector and click handler.
 pub type ClearAction = (
     String,
     Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
 );
 
-/// A compact folder picker field: clickable button showing the selected path (or placeholder)
-/// instead of a naked text box, with an optional clear `×` button.
 #[allow(clippy::too_many_arguments)]
 pub fn folder_picker(
     id: impl Into<ElementId>,
@@ -436,7 +410,6 @@ pub fn folder_picker(
         })
 }
 
-/// A multi-path picker: removable path chips plus `+ Folder` and `+ File` picker buttons.
 #[allow(clippy::too_many_arguments)]
 pub fn path_list_picker(
     prefix: &'static str,
@@ -507,7 +480,6 @@ pub fn path_list_picker(
         )
 }
 
-/// One option inside a [`dropdown`] menu.
 pub fn dropdown_option(
     id: impl Into<ElementId>,
     selector: String,
@@ -538,10 +510,6 @@ pub fn dropdown_option(
         .into_any_element()
 }
 
-/// A compact borderless dropdown select trigger and its deferred anchored popup menu.
-///
-/// Opens on mouse-down when closed; while open, clicking outside (including on the trigger itself)
-/// triggers `on_close` cleanly without double-toggling.
 #[allow(clippy::too_many_arguments)]
 pub fn dropdown(
     id: impl Into<ElementId>,

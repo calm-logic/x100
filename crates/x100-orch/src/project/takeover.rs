@@ -1,8 +1,3 @@
-//! What the loop keeps between a driver that ended mid-task and its agent's next: the handoff the
-//! next starts in, the harnesses and models that failed on the task, and the count of failures in
-//! a row that holds the agent for a while. A driver failing never gives the task up: nothing
-//! about the work failed, and the agent keeps it.
-
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,29 +23,20 @@ use crate::ids::new_id;
 use crate::settle::deliver;
 use crate::store::blocking;
 
-/// The longest an agent whose drivers keep failing waits before it is tried again by itself.
 const LONGEST_HOLD: Duration = Duration::from_secs(60 * 60);
 
-/// An agent whose drivers failed three times running: no driver starts for it until its retry
-/// job fires or something new reaches it.
 pub(super) struct Hold {
     pub job: JobId,
 }
 
-/// An agent's driver failures since a turn of its last completed.
 #[derive(Default)]
 pub(super) struct Failing {
     failures: Vec<Failure>,
-    /// Its delegator was told a driver of its could not start.
     told: bool,
-    /// How long its next hold lasts: the daemon's cool-off at first, twice the last after that.
     next_hold: Option<Duration>,
 }
 
 impl Loop {
-    /// A driver ended. If its agent is mid-task, its next driver takes the task over: the cause,
-    /// and what was in flight, go in that driver's record. A failure is held against its harness
-    /// and model for the task, and counts toward giving the task up.
     pub(super) async fn exited(
         &mut self,
         agent: AgentId,
@@ -98,9 +84,6 @@ impl Loop {
             })
         })
         .await;
-        // An agent with no task, such as the chief between the builder's requests, has no
-        // handoff to make, but its failures still count, so a driver that fails at once is not
-        // started again without end, and its next driver avoids what failed as a task's would.
         if task.is_some() {
             self.handoffs.insert(
                 slot,
@@ -118,8 +101,6 @@ impl Loop {
             ..
         } = exit
         {
-            // A prompt longer than the model's window holds nothing and cools nothing off. The
-            // next driver prefers a model with a larger window, or is given at most half as much.
             if failure.is_prompt_too_long()
                 && let Some(window) = of.as_ref().and_then(|of| {
                     self.shared.daemon.with_state(|d| {
@@ -138,16 +119,9 @@ impl Loop {
                 };
                 self.too_long.insert(agent, (task, refused));
             }
-            // A spent login or a blocked harness is not the driver's failing: the router keeps it
-            // out until it resets or the builder acts, and the attempts on a task are for
-            // failures the work itself might cause. A blocked harness always stays out.
             if failure.blocks().is_some() {
                 return;
             }
-            // A usage limit is not counted while its hold keeps the pair out. If the pair is let
-            // back in before the reset its last limit named, the hold did not take (a report of
-            // the account's real usage replaced it), and the same limit again is counted and
-            // avoided like any failure, so it cannot repeat without end.
             if let Failure::Error {
                 provider: Some(ProviderFailure::UsageLimit { resets_at, .. }),
                 ..
@@ -181,11 +155,6 @@ impl Loop {
         }
     }
 
-    /// After a restart: every task an agent was working on when the daemon stopped is taken over
-    /// on a new driver, which is told its last one was ended by the restart, or by the builder's
-    /// stop if that came first. Each slot's last driver counts: the chief's, and a lead's or a
-    /// worker's on each task it holds, so an agent that runs a task at a time takes each up again
-    /// in turn. The worktree is checkpointed as the driver left it.
     pub(super) async fn after_restart(&mut self) {
         let ctx = Arc::clone(&self.ctx);
         let restarted: Vec<(Slot, Handoff)> = blocking(move || {
@@ -200,8 +169,6 @@ impl Loop {
                         if d.driver.purpose != x100_core::driver::Purpose::Work {
                             continue;
                         }
-                        // A driver an earlier build started for no task worked on the task its
-                        // agent held, which now has a slot of its own.
                         let task = match d.driver.task {
                             None if !hands_out => current,
                             t => t,
@@ -254,13 +221,6 @@ impl Loop {
         }
     }
 
-    /// A driver of `agent` failed, which counts toward holding it. One that never started is told
-    /// to the delegator of its task at once, the first time since a turn of its completed: the
-    /// agent cannot mend what kept it from starting, and the delegator may hand the task to
-    /// another, say more, or wait. Three in a row with no turn completed between hold the agent:
-    /// no driver starts for it until something new reaches it or a backoff passes, the daemon's
-    /// cool-off at first, doubled each time up to an hour, so a fault that mends by itself, or
-    /// that someone mends, does not leave the work stopped. Its task stays with it.
     async fn failed(
         &mut self,
         agent: AgentId,
@@ -281,8 +241,6 @@ impl Loop {
         if count < FAILURES_BEFORE_HOLDING {
             return;
         }
-        // Something that reached it after this failure is a reason to try again, as it would
-        // have been had the failure come in first.
         let newer = failed_at
             .zip(self.delivered.get(&agent))
             .is_some_and(|(failed, delivered)| *delivered > failed);
@@ -293,7 +251,6 @@ impl Loop {
         let run = self.failing.entry(agent).or_default();
         let wait = run.next_hold.unwrap_or(first);
         run.next_hold = Some((wait * 2).min(LONGEST_HOLD));
-        // What failed before is no guide to what the retry may meet.
         self.failed_on.remove(&agent);
         let clock = Arc::clone(&self.ctx.clock);
         let job = new_id(&*clock, JobId::new);
@@ -311,7 +268,6 @@ impl Loop {
         self.held.insert(agent, Hold { job });
     }
 
-    /// Lets a held agent go before its retry job fires, which is called off.
     pub(super) async fn release(&mut self, agent: AgentId) {
         let Some(hold) = self.held.remove(&agent) else {
             return;
@@ -335,8 +291,6 @@ impl Loop {
     }
 }
 
-/// The word to the delegator of `agent`'s task that a driver for it could not start. Nothing for
-/// an agent on no task, or one the builder gave it, whose list says so instead.
 fn could_not_start(
     s: &ProjectState,
     clock: &dyn Clock,

@@ -1,16 +1,3 @@
-//! The daemon. It owns the data directory, opens the logs, runs each project's turn loop and job
-//! clock, and serves the client protocol on a Unix socket, which `x100d relay` carries to a
-//! client that cannot reach the socket itself. It is a library so that a test can
-//! start one in its own process; the `x100d` program is a few lines around it.
-//!
-//! Clients come and go without stopping anything: a closed connection ends only its own
-//! subscriptions. The daemon starts again from the store: drivers do not outlive it, so what the
-//! log shows as live is settled first, and a process a killed daemon left behind is stopped.
-//!
-//! Every driver runs in its agent's sandbox, and reaches the outside only through the vault's
-//! proxy. Where no sandbox can be made, no driver starts unless the builder turns on the daemon's
-//! `run_without_sandbox` setting, and every harness says why it is passed over.
-
 mod config;
 mod conn;
 mod contain;
@@ -50,7 +37,6 @@ use hub::Hub;
 
 pub struct Daemon {
     hub: Arc<Hub>,
-    /// The daemon's tools over MCP, for the real harnesses' drivers.
     tools: ToolServer,
     listener: UnixListener,
     socket: PathBuf,
@@ -58,19 +44,14 @@ pub struct Daemon {
     stop: watch::Sender<bool>,
 }
 
-/// How [`Daemon::run`] ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ended {
-    /// Asked to stop.
     Stopped,
-    /// Stopped to start again on the program installed over its own, at this path.
     Upgrade(PathBuf),
 }
 
-/// How long the daemon a replaced one starts waits for that one to let go of the data directory.
 const HANDOVER: Duration = Duration::from_secs(30);
 
-/// Asks a running daemon to stop, from anywhere.
 #[derive(Clone)]
 pub struct Stop(watch::Sender<bool>);
 
@@ -88,12 +69,10 @@ impl Handle {
         self.0.project(id).map(|s| s.log)
     }
 
-    /// The project's stores: its log, its transcripts and its terminals.
     pub fn project_store(&self, id: x100_core::id::ProjectId) -> Option<x100_store::ProjectStore> {
         self.0.project(id)
     }
 
-    /// The scheduler whose clock fires the project's jobs.
     pub fn scheduler(
         &self,
         id: x100_core::id::ProjectId,
@@ -103,12 +82,9 @@ impl Handle {
 }
 
 impl Daemon {
-    /// Opens the data directory and gets ready to serve. Fails if another daemon holds it.
     pub async fn start(config: Config) -> Result<Daemon, Error> {
         std::fs::create_dir_all(&config.data_dir)?;
         let clock = Arc::clone(&config.clock);
-        // The daemon this one replaces lets go of the data directory as its process ends, which
-        // may be a moment after it started this one.
         let handover = config
             .upgraded_from
             .as_ref()
@@ -128,7 +104,6 @@ impl Daemon {
             }
         };
 
-        // Before anything starts: what a daemon that was killed left running must not act.
         let (processes, reaped) =
             ProcessRegistry::open_and_reap(config.data_dir.join("drivers.json"))?;
         for r in reaped {
@@ -140,8 +115,6 @@ impl Daemon {
 
         let settings_log = log.clone();
         let root = config.projects_root.clone();
-        // The orchestrator reads the projects root from the settings, so the daemon's default
-        // fills a setting the builder has not made.
         let settings: x100_orch::Settings = Arc::new(move || {
             let mut s = settings_log.with_state(|s| s.settings().clone());
             s.projects_root.get_or_insert_with(|| root.clone());
@@ -162,8 +135,6 @@ impl Daemon {
             eprintln!("x100d: no sandbox can be made on this machine: {why}");
         }
 
-        // The harnesses reach the tools through the desk, so it exists before them, and so does
-        // the address every driver is given.
         let desk = Desk::new(Arc::clone(&settings), opened.vault.redactor());
         let integrations = Arc::new(x100_integrations::Integrations::new(
             opened.proxy.clone(),
@@ -181,12 +152,8 @@ impl Daemon {
         desk.attach_recorder(Arc::new(x100_recorder::Chromium::default()));
         let tools = ToolServer::start(Arc::clone(&desk)).await?;
         let found = discover::discover(&config, &log, desk.clone(), no_sandbox.as_deref())?;
-        // A rescan makes harnesses again, which reach the tools through the same desk.
         let rescan_tools = Arc::clone(&desk);
-        // The daemon log's job clock: the orchestrator tells it of each cool-off it starts.
         let daemon_jobs = x100_jobs::Scheduler::new(log.clone(), Arc::clone(&clock));
-        // Made before the first sandbox, so a build the builder's own wrapper starts finds x100's
-        // own slots there from the start.
         let builds = contain::build_shim(&config, settings().build_slots);
         let (toolchain, unprepared) = contain::shared_toolchain();
         let orch = Orchestrator::new(x100_orch::Config {
@@ -211,7 +178,6 @@ impl Daemon {
                 data_dir: config.data_dir.clone(),
             },
             redactor: opened.vault.redactor(),
-            // Turns run side by side, except where a fake clock asks for a repeatable run.
             serial: config.fake_clock.is_some(),
             room: x100_orch::measure_room(vec![
                 config.data_dir.clone(),
@@ -221,10 +187,7 @@ impl Daemon {
             wait_hold: config.wait_hold,
             data_dir: config.data_dir.clone(),
         });
-        // Before any driver starts: until then the proxy lets nothing out.
         opened.proxy.admit_with(orch.admission());
-        // A daemon on the fake harness fetches nothing; one on real harnesses installs its
-        // Playwright once, and sandboxes made after are given it.
         if let Some((node, dir, browsers)) = unprepared.filter(|_| config.scripts_dir.is_none()) {
             let orch = orch.clone();
             tokio::task::spawn_blocking(move || {
@@ -263,7 +226,6 @@ impl Daemon {
                 &x100_store::project_dir(&config.data_dir, id),
                 Arc::clone(&clock),
             )?;
-            // A project whose creation was cut short has nothing to settle or serve yet.
             if store.log.last().is_none() {
                 continue;
             }
@@ -276,7 +238,6 @@ impl Daemon {
         hub.start_daemon_jobs();
         hub.keep(tokio::spawn(upgrade::watch(Arc::clone(&hub))));
 
-        // The log's lock says no other daemon is alive, so a socket file is a dead one's.
         let socket = config.socket_path();
         let _ = std::fs::remove_file(&socket);
         let listener = UnixListener::bind(&socket)?;
@@ -299,7 +260,6 @@ impl Daemon {
         &self.socket
     }
 
-    /// Where the daemon serves its tools over MCP, on loopback: `http://127.0.0.1:<port>`.
     pub fn tools_url(&self) -> &str {
         self.tools.url()
     }
@@ -308,8 +268,6 @@ impl Daemon {
         Stop(self.stop.clone())
     }
 
-    /// A way into the running daemon's projects, for a test that must put something in a log
-    /// that the protocol cannot yet.
     pub fn handle(&self) -> Handle {
         Handle(Arc::clone(&self.hub))
     }
@@ -318,8 +276,6 @@ impl Daemon {
         Arc::clone(&self.hub.clock)
     }
 
-    /// Serves until [`Stop::now`], or until it stops to move onto a new build, then stops every
-    /// driver and leaves the data directory tidy.
     pub async fn run(self) -> Ended {
         let mut conns = JoinSet::new();
         let mut stop = self.stop.subscribe();
@@ -336,8 +292,6 @@ impl Daemon {
                 Some(_) = conns.join_next(), if !conns.is_empty() => {}
             }
         }
-        // Stop accepting new clients immediately so a replacement client retries until the new
-        // daemon binds instead of racing into this dying process.
         drop(self.listener);
         let _ = tokio::time::timeout(Duration::from_secs(3), async {
             while conns.join_next().await.is_some() {}
@@ -345,7 +299,6 @@ impl Daemon {
         .await;
         conns.abort_all();
         self.hub.orch.shutdown().await;
-        // No driver is left to call it.
         self.tools.stop().await;
         self.hub.stop_tasks();
         let _ = std::fs::remove_file(&self.socket);

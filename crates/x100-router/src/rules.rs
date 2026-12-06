@@ -1,26 +1,3 @@
-//! The seven rules of "Finding a driver", as one table, and the order that makes "cheapest" mean
-//! one thing.
-//!
-//! A driver is compatible with an agent's work when every rule passes it:
-//!
-//! | # | Rule | Excluded as |
-//! |---|---|---|
-//! | 1 | Its effort is inside the agent's range and at least what the task needs, clamped into it | `NoEffortInRange` |
-//! | 2 | The builder allows its harness in the project | `NothingAllowed` |
-//! | 3 | Its harness is not blocked, or the daemon lets it start as the harness's due try | `HarnessBlocked` |
-//! | 4 | Its harness and model are not cooling off | `CoolingOff` |
-//! | 5 | Every usage window of the account it runs on that covers its model is below where this work stops, by its [`crate::Rank`] | `Allowance` |
-//! | 6 | Its machine is under its cap on live drivers and above its floors of free memory and disk, with the project's build room for it and each of the project's live drivers, and a terminal driver's login under its cap, with a worker's leaving a slot for each chief and lead without a driver | `MachineFull`, `MemoryLow`, `DiskLow`, `BuildRoom`, `LoginFull`, `LoginKeptForManagers` |
-//! | 7 | The budget that pays for it, the project's total and the objective's round admit another turn | `Budget`, `RoundOver` |
-//!
-//! The chief's tier floor ([`crate::floor`]) is not one of them: it chooses which models are
-//! candidates for the chief's new drivers before the rules are asked, and gives no reason.
-//!
-//! Cheapest compares a blended list price: what a reference turn of three input tokens to every
-//! output token costs at the model's base rates for that effort level. Ties go to the lower effort,
-//! then the harness id, then the newest model of that harness (see [`model_version`]), the model
-//! name and the machine id, so the same state always gives the same driver.
-
 use std::cmp::Reverse;
 
 use x100_core::capacity::Account;
@@ -35,7 +12,6 @@ use x100_core::sandbox::disk_needed;
 
 use crate::world::{Occupancy, World};
 
-/// A driver that could run the agent's work: a new one, or its warm one.
 #[derive(Debug, Clone)]
 pub(crate) struct Candidate<'a> {
     pub harness: HarnessId,
@@ -45,9 +21,7 @@ pub(crate) struct Candidate<'a> {
     pub price: Option<&'a Price>,
     pub machine: MachineId,
     pub login: Option<&'a Login>,
-    /// Whose usage windows it draws on. `None` for a harness the daemon's log no longer has.
     pub account: Option<Account>,
-    /// A warm driver already holds its room on the machine.
     pub holds_slot: bool,
 }
 
@@ -59,10 +33,6 @@ impl Candidate<'_> {
         }
     }
 
-    /// The order "cheapest" sorts by. A real price comes first, so newness only breaks a tie in
-    /// it: discovery gives every model of a tier the same inferred price, and the name alone would
-    /// send each worker to the oldest one. Newness comes after the harness because version
-    /// numbers compare only within one provider's ids: gpt-6 is not newer than claude-sonnet-5-5.
     pub(crate) fn cost_key(
         &self,
     ) -> (
@@ -85,10 +55,6 @@ impl Candidate<'_> {
     }
 }
 
-/// The numeric groups of a model id, in order, which compare as a version: `claude-sonnet-5-5` is
-/// `[5, 5]`, which is above `claude-sonnet-5` (`[5]`) and `claude-sonnet-4-6` (`[4, 6]`), and
-/// `gpt-6.2-sol` is `[6, 2]`. No provider's ids need a table: every one puts its release number in
-/// the id and counts upward. An id with no number is `[]`, below every numbered one.
 pub(crate) fn model_version(id: &str) -> Vec<u64> {
     id.split(|c: char| !c.is_ascii_digit())
         .filter(|group| !group.is_empty())
@@ -96,34 +62,23 @@ pub(crate) fn model_version(id: &str) -> Vec<u64> {
         .collect()
 }
 
-/// The blended list price of a level, in micro-dollars per four million tokens: three million
-/// input and one million output at its base rates.
 pub(crate) fn blended(price: &Price) -> u128 {
     3 * u128::from(price.rates.input.micros()) + u128::from(price.rates.output.micros())
 }
 
-/// What the builder's chat pick holds an agent's turn to: the model and the effort, each `None`
-/// where the router chooses.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pick {
     pub model: Option<ModelName>,
     pub effort: Option<Effort>,
-    /// The model is the chat pick's, which every agent runs on while subagents are fixed to it.
-    /// The agent keeps its own effort, and its task's list of models and tier no longer apply.
     pub fixed: bool,
 }
 
 impl Pick {
-    /// Whether the builder chose anything for this turn, so the task's list and tier stand aside.
     pub fn any(&self) -> bool {
         self.model.is_some() || self.effort.is_some()
     }
 }
 
-/// What the builder's chat pick, which the project keeps until the builder picks something else
-/// or Auto, holds `agent`'s work to. The chief runs on the whole pick. While subagents are fixed
-/// to it, every other agent, runs on its model alone: each keeps its own
-/// effort, since the range and the task's effort are what its delegator set for the work.
 pub fn pick_for(project: &ProjectState, agent: AgentId, purpose: Purpose) -> Pick {
     let Some(p) = project.project() else {
         return Pick::default();
@@ -148,7 +103,6 @@ pub fn pick_for(project: &ProjectState, agent: AgentId, purpose: Purpose) -> Pic
     }
 }
 
-/// The levels the project's allowed harnesses offer `model` at, lowest first.
 fn levels_of(world: &World, model: &ModelName) -> Vec<Effort> {
     let allowed = world.project.project().map(|p| &p.settings.allowed);
     let mut levels: Vec<Effort> = world
@@ -163,16 +117,10 @@ fn levels_of(world: &World, model: &ModelName) -> Vec<Effort> {
     levels
 }
 
-/// Whether an allowed harness offers `model` at `effort`.
 pub(crate) fn offers(world: &World, model: &ModelName, effort: Effort) -> bool {
     levels_of(world, model).contains(&effort)
 }
 
-/// The effort a turn held to a picked model runs at when the pick names no effort and the model
-/// offers no level the agent's range admits for its task: the least level that meets the task,
-/// or the model's highest. `None` when the agent's own effort rules can be met. A model is often
-/// offered at one level only, as Claude Code's Haiku is, and a run held to it must not wait on
-/// a range set for other models.
 pub(crate) fn picked_model_effort(
     world: &World,
     model: &ModelName,
@@ -191,8 +139,6 @@ pub(crate) fn picked_model_effort(
         .or_else(|| levels.last().copied())
 }
 
-/// The effort `agent`'s next turn needs: its current task's, which the delegator set and the
-/// daemon clamped into its range, or the bottom of its range when it has no task.
 pub fn needs(project: &ProjectState, agent: AgentId, range: EffortRange) -> Effort {
     project
         .current_task(agent)
@@ -200,7 +146,6 @@ pub fn needs(project: &ProjectState, agent: AgentId, range: EffortRange) -> Effo
         .map_or(range.min(), |a| range.clamp(a.effort))
 }
 
-/// The question every rule answers: may this agent's next turn run on this candidate?
 pub(crate) struct Ask<'a> {
     pub world: World<'a>,
     pub project: &'a Project,
@@ -210,17 +155,11 @@ pub(crate) struct Ask<'a> {
     pub budgets: Budgets,
     pub spend: Spend,
     pub occupancy: Occupancy,
-    /// Where a usage window stops this work from starting.
     pub stops_at: Percent,
-    /// The least tier a new driver may run on: the chief's, from its rating ([`crate::floor`]).
     pub floor: Option<Tier>,
-    /// Optional explicit model requested by the builder for this turn (`None` = Auto).
     pub model: Option<ModelName>,
-    /// Optional explicit effort requested by the builder for this turn (`None` = Auto).
     pub effort: Option<Effort>,
-    /// Prefer models whose context window is larger than this ([`crate::Need::wider_than`]).
     pub wider_than: Option<u64>,
-    /// The chief's or a lead's own work, which may take the slots a login keeps for managers.
     pub manager: bool,
 }
 
@@ -256,8 +195,6 @@ impl<'a> Ask<'a> {
         }
     }
 
-    /// Rule 7 alone, which does not depend on the driver. A round of the objective that has
-    /// ended, or spent its budget, stops every turn until the next round opens, whoever pays.
     pub fn budget(&self) -> Result<(), Incompatible> {
         self.budgets
             .admits(&self.spend, self.payer)
@@ -269,7 +206,6 @@ impl<'a> Ask<'a> {
     }
 }
 
-/// The context window of the candidate's model, as its harness offers it.
 pub(crate) fn context_window(ask: &Ask, c: &Candidate) -> Option<u64> {
     ask.world
         .daemon
@@ -282,8 +218,6 @@ pub(crate) fn context_window(ask: &Ask, c: &Candidate) -> Option<u64> {
 
 pub(crate) type Rule = fn(&Ask, &Candidate) -> Result<(), Incompatible>;
 
-/// The rules in the order the documents list them. A candidate's first failure is why it was
-/// excluded.
 pub(crate) const RULES: [Rule; 7] = [
     effort, allowed, blocked, cool_off, allowance, machine, budget,
 ];
@@ -310,9 +244,6 @@ pub(crate) fn allowed(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     }
 }
 
-/// A blocked harness is kept out, except for the one driver the daemon lets start on it when its
-/// next try is due: every driver of it would fail the same way until something changes, which
-/// only a try shows.
 pub(crate) fn blocked(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     match ask.world.daemon.is_blocked(c.harness) {
         Some(_) if !ask.world.occupancy.on_trial(c.harness) => {
@@ -330,8 +261,6 @@ pub(crate) fn cool_off(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     }
 }
 
-/// The window that holds this work back, if any: of those that cover its model and are at or
-/// past where it stops, the one that resets last, since the work waits for all of them.
 pub(crate) fn allowance(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     let Some(account) = &c.account else {
         return Ok(());
@@ -384,8 +313,6 @@ pub(crate) fn machine(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
                 floor: settings.disk_floor,
             });
         }
-        // Each live driver of the project may be building, and its build has not yet written all
-        // it will: the floor alone would let N builds start on room for one.
         if let Some(room_each) = ask.project.settings.sandbox.build_room {
             let live = ask.world.project.live_drivers().count() as u32;
             let needed = disk_needed(settings.disk_floor, Some(room_each), live);
@@ -408,8 +335,6 @@ pub(crate) fn machine(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
             login: login.clone(),
         });
     }
-    // At most all but one slot is kept, so a team with as many managers as the cap still gets
-    // worker work done; past that, a manager waits for a warm driver to be retired.
     let kept = ask.occupancy.kept_on(login).min(cap.saturating_sub(1));
     if !ask.manager && live + kept >= cap {
         return Err(Incompatible::LoginKeptForManagers {
@@ -423,11 +348,6 @@ pub(crate) fn budget(ask: &Ask, _: &Candidate) -> Result<(), Incompatible> {
     ask.budget()
 }
 
-/// Every new driver this daemon could start: each level of each model of each harness it can
-/// start, on its machine, of a model at or above the tier floor. A model none of whose levels
-/// passes rule 1 is left out and named by rule 1's reason, the `bool`. One below the floor is
-/// left out unnamed: the floor holds only while a model at or above it is allowed, and that
-/// model's reasons say why the agent waits.
 pub(crate) fn candidates<'a>(ask: &Ask<'a>) -> (Vec<Candidate<'a>>, bool) {
     let world = ask.world;
     let installed = world.installed;
@@ -510,7 +430,6 @@ mod tests {
         }
         assert!(model_version("gpt-6.2-sol") > model_version("gpt-6-sol"));
         assert!(model_version("gpt-6-sol") > model_version("gpt-5.9-sol"));
-        // A number too long for u64 saturates, not wraps.
         assert_eq!(model_version("m-99999999999999999999999"), [u64::MAX]);
     }
 }

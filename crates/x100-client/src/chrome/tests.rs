@@ -1,7 +1,3 @@
-//! The rule against real screens: `tests/data/screens` holds the screens of the real `claude`
-//! (2.1.325) and `codex` (0.167.1) programs, run by the daemon as terminal drivers on the fake
-//! provider, at the moments and sizes their names say. Each starts with its size, then its rows.
-
 use super::*;
 
 const SCREENS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/screens");
@@ -27,12 +23,9 @@ const MOMENTS: [&str; 8] = [
     "ended-70x20",
 ];
 
-/// What shows on each program's screens once the box is left out: the rows from the last line of
-/// output down, and what is hidden.
 struct Expected {
     chrome: Chrome,
     name: &'static str,
-    /// Text in the box or its hints, which no shown row holds.
     hidden: &'static [&'static str],
 }
 
@@ -56,8 +49,6 @@ fn each_programs_box_and_hints_are_found_at_every_moment_and_size() {
             let name = format!("{}-{moment}", p.name);
             let rows = screen(&name);
             let hidden = p.chrome.rows(&rows);
-            // Both programs draw a box of three rows and two rows of hints under it; Claude
-            // Code adds its effort hint above the box while it works, at times.
             let effort = rows.iter().any(|r| r.ends_with("/effort"));
             assert_eq!(hidden, if effort { 6 } else { 5 }, "{name}");
             let (shown, box_rows) = rows.split_at(rows.len() - hidden);
@@ -75,7 +66,6 @@ fn each_programs_box_and_hints_are_found_at_every_moment_and_size() {
                 .filter(|r| r.starts_with('❯') || r.starts_with('›'))
                 .count();
             assert_eq!(prompt, 1, "{name}: the prompt is hidden");
-            // The last line of output, and a "working" line above the box, stay.
             let last = shown.iter().rev().find(|r| !r.trim().is_empty()).unwrap();
             if moment.contains("working") {
                 assert!(
@@ -105,7 +95,6 @@ fn a_screen_without_the_box_hides_nothing() {
         assert_eq!(p.chrome.rows::<&str>(&[]), 0);
         assert_eq!(p.chrome.rows(&["", "", ""]), 0);
     }
-    // Each program's box is not the other's.
     assert_eq!(Chrome::Codex.rows(&screen("claude-idle-100x40")), 0);
     assert_eq!(Chrome::ClaudeCode.rows(&screen("codex-idle-100x40")), 0);
 }
@@ -114,7 +103,6 @@ fn a_screen_without_the_box_hides_nothing() {
 fn output_with_rules_dashes_or_a_prompt_mark_hides_nothing() {
     let rule = "─".repeat(60);
     let screens: Vec<Vec<String>> = vec![
-        // A box's shape in the output, with more output under it.
         vec![
             "Here is the diff:".into(),
             rule.clone(),
@@ -127,7 +115,6 @@ fn output_with_rules_dashes_or_a_prompt_mark_hides_nothing() {
             "  And more.".into(),
             "  The last line.".into(),
         ],
-        // Rules and a quote at the very bottom, but no prompt between the rules.
         vec![
             "● A table:".into(),
             rule.clone(),
@@ -136,7 +123,6 @@ fn output_with_rules_dashes_or_a_prompt_mark_hides_nothing() {
             "".into(),
             "  that was it".into(),
         ],
-        // Dashes and a `>` drawn in ASCII.
         vec![
             "-".repeat(60),
             "> quoted".into(),
@@ -144,7 +130,6 @@ fn output_with_rules_dashes_or_a_prompt_mark_hides_nothing() {
             "".into(),
             "  ⏵⏵ bypass permissions on (shift+tab to cycle)".into(),
         ],
-        // Codex's prompt mark on an echoed message, with output under it.
         vec![
             "".into(),
             "› A message from the builder.".into(),

@@ -1,20 +1,3 @@
-//! A stored-log fixture: the rows a daemon stored, as JSON lines, and the facts the build that
-//! stored them folded from them. `stored_logs.rs` reads every fixture back with the same build, and
-//! `examples/save_stored_log.rs` makes one from a daemon's data directory.
-//!
-//! A fixture directory mirrors a daemon's data directory:
-//!
-//! ```text
-//! daemon.jsonl                     the daemon's log: {"seq","at","by","event"} per row
-//! projects/<id>/events.jsonl       a project's log, the same columns
-//! projects/<id>/transcript.jsonl   {"agent","pos","entry"} per row
-//! projects/<id>/terminal.jsonl     {"driver","pos","chunk"} per row, when there are any
-//! facts.json                       what the writing build folded from the rows above
-//! ```
-//!
-//! `by`, `event`, `entry` and `chunk` are the stored text itself, unparsed, so a fixture replays
-//! exactly what was stored.
-
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
@@ -37,8 +20,6 @@ use x100_store::{ProjectStore, Terminals, Transcripts, open_daemon_log, project_
 
 pub const FACTS: &str = "facts.json";
 
-/// One stored row of any of the three tables. `key` is the agent or driver for the transcript and
-/// terminal tables, `body` the stored JSON.
 struct Row {
     key: Option<String>,
     pos: i64,
@@ -73,7 +54,6 @@ struct TerminalLine<'a> {
     chunk: &'a RawValue,
 }
 
-/// A table of a store, how its rows are read and written, and the fixture file that holds them.
 #[derive(Clone, Copy)]
 enum Table {
     Events,
@@ -175,8 +155,6 @@ impl Table {
 
 const PROJECT_TABLES: [Table; 3] = [Table::Events, Table::Transcript, Table::Terminal];
 
-/// Writes the fixture for the daemon data directory `data` to `to`, with every path in `rename`
-/// replaced, longest first, by its neutral stand-in.
 pub fn dump(data: &Path, to: &Path, rename: &[(String, String)]) {
     let scrub = |line: String| {
         rename
@@ -210,7 +188,6 @@ pub fn dump(data: &Path, to: &Path, rename: &[(String, String)]) {
     }
 }
 
-/// The project ids under `dir/projects`, sorted.
 fn projects(dir: &Path) -> Vec<String> {
     let mut ids: Vec<String> = std::fs::read_dir(dir.join("projects"))
         .into_iter()
@@ -221,14 +198,10 @@ fn projects(dir: &Path) -> Vec<String> {
     ids
 }
 
-/// Puts the fixture at `fixture` into a new daemon data directory at `data`: each database is
-/// made by the store itself, the rows are inserted as they were stored, and nothing is folded.
 pub fn restore(fixture: &Path, data: &Path) {
     let lines = |file: PathBuf| std::fs::read_to_string(file).unwrap_or_default();
     drop(open_daemon_log(data, clock()).expect("a new daemon log"));
     let mut conn = Connection::open(data.join("daemon.sqlite")).unwrap();
-    // Replay reads the completed database. Flush once per fixture database so tests on slow
-    // disks still exercise every stored row.
     let rows = conn.transaction().unwrap();
     for line in lines(fixture.join("daemon.jsonl")).lines() {
         Table::Events.insert(&rows, line);
@@ -253,7 +226,6 @@ fn clock() -> Arc<FakeClock> {
     Arc::new(FakeClock::new(Timestamp::from_millis(0)))
 }
 
-/// Opens a fixture as the daemon would. All checks read the same set of stores.
 pub struct Replay {
     daemon: DaemonState,
     projects: Vec<(ProjectId, ProjectStore)>,
@@ -295,14 +267,11 @@ impl Replay {
     }
 }
 
-/// What a data directory holds, for the fixture writer.
 pub fn facts(data: &Path) -> Result<Value, String> {
     Replay::open(data)?.facts()
 }
 
 fn name<T: Serialize>(v: &T) -> Value {
-    // An enum's variant name, whatever it carries: the facts compare what a record is, and its
-    // payload is compared field by field where it matters.
     match serde_json::to_value(v).expect("serialises") {
         Value::Object(m) => m.keys().next().cloned().map_or(Value::Null, Value::String),
         other => other,
@@ -357,7 +326,6 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
         "homebox": p.homebox.is_some(),
         "repository": p.repository,
         "agents": keyed(s.agents().map(|a| (a.id.to_string(), json!({
-            // The chief's role is the fold's label for it, not something stored.
             "role": (a.id != p.ceo).then_some(&a.role),
             "position": p.team.position(a.id).map(name),
             "parent": p.team.parent(a.id).map(|p| p.to_string()),
@@ -408,8 +376,6 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "reply": m.reply.map(|r| r.to_string()),
         })))),
         "chat": s.chat().iter().map(|c| name(&c.item)).collect::<Vec<_>>(),
-        // Since R16. A fixture from before stores none, and every later build reads its log as
-        // granting nothing.
         "grants": s.grants().map(|g| json!({
             "path": g.grant.path,
             "access": serde_json::to_value(g.grant.access).unwrap(),
@@ -436,16 +402,12 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "size": f.file.size,
         })))),
         "skills": s.skills().iter().map(|k| serde_json::to_value(&k.skill).unwrap()).collect::<Vec<_>>(),
-        // Derived by the fold, never stored: a fixture from a build that had them pins what later
-        // builds make of the same log.
         "signals": signal_counts(s),
         "reflections": s.reflections().iter().map(|r| json!({
             "trigger": name(&r.reflection.trigger),
             "signals": r.signals,
             "proposals": r.proposals.len(),
         })).collect::<Vec<_>>(),
-        // Derived by the fold: whether the chief's next turn would rate the first message, and
-        // the rating once there is one.
         "rating_due": s.rating_due().is_some(),
         "chief_rating": s.chief_rating().map(|r| serde_json::to_value(r).unwrap()),
     });
@@ -455,7 +417,6 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
     }
 }
 
-/// How many signals of each kind the fold makes of the log.
 pub fn signal_counts(s: &ProjectState) -> Value {
     let mut counts = Map::new();
     for g in s.signals() {
@@ -467,7 +428,6 @@ pub fn signal_counts(s: &ProjectState) -> Value {
     Value::Object(counts)
 }
 
-/// Every agent's transcript, read whole: how many entries, and of what kinds.
 fn transcript_facts(t: &Transcripts, s: &ProjectState) -> x100_store::Result<Value> {
     let agents: Vec<AgentId> = s.agents().map(|a| a.id).collect();
     let mut out = Map::new();
@@ -488,7 +448,6 @@ fn transcript_facts(t: &Transcripts, s: &ProjectState) -> x100_store::Result<Val
     Ok(Value::Object(out))
 }
 
-/// Every driver's terminal, read whole: how many chunks.
 fn terminal_facts(t: &Terminals, s: &ProjectState) -> x100_store::Result<Value> {
     let drivers: Vec<DriverId> = s.drivers().map(|d| d.driver.id).collect();
     let mut out = Map::new();
@@ -501,10 +460,6 @@ fn terminal_facts(t: &Terminals, s: &ProjectState) -> x100_store::Result<Value> 
     Ok(Value::Object(out))
 }
 
-/// Where `found` differs from `stored`, the facts the writing build saved. Every record `stored`
-/// names must be in `found` with the same values; `found` may say more, for a fact this extractor
-/// learned after the fixture was saved. A record `found` has and `stored` lacks is a difference
-/// too: today's build read something into the log that its writer did not.
 pub fn differences(stored: &Value, found: &Value, at: &str, out: &mut Vec<String>) {
     match (stored, found) {
         (Value::Object(s), Value::Object(f)) => {
@@ -526,7 +481,6 @@ pub fn differences(stored: &Value, found: &Value, at: &str, out: &mut Vec<String
     }
 }
 
-/// The maps keyed by record id, which must name the same records on both sides.
 fn is_record_map(at: &str) -> bool {
     let last = at.rsplit('/').next().unwrap_or("");
     matches!(
@@ -575,13 +529,8 @@ pub fn rows(fixture: &Path) -> Rows {
     out
 }
 
-/// Reads one stored column as its type and writes it again.
 type Reader = fn(&str) -> Result<Value, String>;
 
-/// Every stored value in the fixture that today's types do not carry through: each row is read as
-/// its type and written again, and what the row stored must all be in what comes out. A field the
-/// types no longer have, or read as something else, is named with its row. A field they added is
-/// fine, since its default stands for what its absence meant.
 pub fn dropped(fixture: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let mut check = |file: PathBuf, columns: &[(&str, Reader)]| {
@@ -626,7 +575,6 @@ fn again<T: Serialize + DeserializeOwned>(text: &str) -> Result<Value, String> {
     Ok(serde_json::to_value(v).expect("serialises"))
 }
 
-/// Where `now` lacks or changes something `stored` has.
 fn kept(stored: &Value, now: &Value, at: &str, out: &mut Vec<String>) {
     match (stored, now) {
         (Value::Object(s), Value::Object(n)) => {

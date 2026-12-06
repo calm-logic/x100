@@ -1,12 +1,3 @@
-//! Codex, run as `codex app-server` on stdio: JSON-RPC 2.0 as JSON lines.
-//!
-//! Each driver gets a clean environment and its own `CODEX_HOME` holding a `config.toml` x100
-//! writes: the provider as a custom one (base URL and key variable), Codex's own sandbox off,
-//! approvals as the spec asks, update checks, automatic compaction, AGENTS.md loading and the
-//! features that reach other services off, retries set low, and the daemon's tools as an MCP
-//! server whose bearer token is read from the environment. Codex reports tokens only, so the cost
-//! is computed here from the model's listed price.
-
 mod rpc;
 mod terminal;
 
@@ -32,25 +23,18 @@ use crate::version::VersionPolicy;
 
 pub(crate) const VERSIONS: VersionPolicy = VersionPolicy {
     harness: "Codex",
-    // The app-server v2 methods x100 uses (thread/start, turn/start, thread/compact/start,
-    // turn/interrupt) are those of 0.167; nothing older was tried.
     minimum: "0.167.0",
     tested: "0.167.1",
 };
 
-/// The variable the daemon's tools token is passed in, named in the MCP configuration.
 pub(crate) const TOKEN_VAR: &str = "X100_TOOLS_TOKEN";
 
 #[derive(Debug, Clone)]
 pub struct CodexConfig {
-    /// The `codex` executable.
     pub program: PathBuf,
-    /// The Responses API base URL.
     pub base_url: String,
-    /// The environment variable holding the key, set through [`DriverSpec::env`].
     pub key_env: String,
     pub inherit_env: Vec<String>,
-    /// Codex's own retries of a failing request and of a broken stream, kept low.
     pub max_retries: u32,
     pub models: Vec<ModelOffer>,
 }
@@ -77,8 +61,6 @@ impl CodexConfig {
     }
 }
 
-/// Cached input at a tenth of input, cache writes at the input price, and twice everything for a
-/// turn whose input passes 272K tokens.
 fn price(input: u64, output: u64) -> Price {
     let rates = |input: u64, output: u64| Rates {
         input: Money::from_micros(input),
@@ -96,10 +78,6 @@ fn price(input: u64, output: u64) -> Price {
     }
 }
 
-/// The listed prices of the current Codex models, 2026-11, and each one's tier, read from its
-/// price against Claude's: astra at the top, 6.1-sol in the middle at Sonnet's price, 6.1-terra
-/// and luna below. The window is what gpt-6-luna reported as `modelContextWindow`; the others were
-/// not seen and are assumed to match.
 pub fn models() -> Vec<ModelOffer> {
     let offer = |model: &str, tier: Tier, price: Price| ModelOffer {
         model: ModelName(model.to_owned()),
@@ -125,13 +103,10 @@ pub(crate) fn effort_name(effort: Effort) -> &'static str {
     }
 }
 
-/// A TOML basic string. JSON's string escapes are all valid in TOML.
 fn toml_str(s: &str) -> String {
     serde_json::to_string(s).expect("a string serializes")
 }
 
-/// Features that reach services other than the provider, or that make Codex start agents and
-/// tools of its own.
 const FEATURES_OFF: &[&str] = &[
     "apps",
     "plugins",
@@ -150,31 +125,19 @@ const FEATURES_OFF: &[&str] = &[
     "goals",
 ];
 
-/// Which provider a driver's Codex talks to.
 pub(crate) enum Provider<'a> {
-    /// A provider of x100's own, with the key in an environment variable. Headless drivers.
     Keyed {
         base_url: &'a str,
         key_env: &'a str,
         retries: u32,
     },
-    /// OpenAI, on the login in `auth.json`: what a terminal driver runs on. It is a provider of
-    /// x100's own that uses the login, since OpenAI's built-in one cannot have its retries set
-    /// (Codex refuses to override it). With no base URL Codex picks OpenAI's address by the kind
-    /// of login, as for its own provider; a base URL moves it, for tests.
     Login {
         base_url: Option<&'a str>,
         retries: u32,
     },
 }
 
-/// The approval policy is set on `thread/start`, not here: 0.167.1 refuses `untrusted` in the file
-/// but takes it on the thread.
 pub(crate) fn config_toml(provider: &Provider, spec: &DriverSpec) -> String {
-    // Keys at the top level come before the first table. `model_auto_compact_token_limit` is left
-    // at Codex's own default for the model: x100 compacts between turns, and Codex's limit is the
-    // backstop for a single turn that grows past the window.
-    // Codex's own sandbox is off: its commands run in x100's, which is where the driver runs.
     let mut toml = format!(
         "model = {model}\n\
          sandbox_mode = \"danger-full-access\"\n\
@@ -193,11 +156,7 @@ pub(crate) fn config_toml(provider: &Provider, spec: &DriverSpec) -> String {
     for feature in FEATURES_OFF {
         toml.push_str(&format!("{feature} = false\n"));
     }
-    // Codex's own sub-agents. Since 0.171 the `multi_agent` feature is deprecated and no longer
-    // takes their tools away; this does.
     toml.push_str("\n[agents]\nenabled = false\n");
-    // What Codex sends besides the work: its analytics, its feedback uploads and its
-    // OpenTelemetry export, all off (0.171 takes `none` for each exporter).
     toml.push_str("\n[analytics]\nenabled = false\n");
     toml.push_str("\n[feedback]\nenabled = false\n");
     toml.push_str(
@@ -235,19 +194,16 @@ pub(crate) fn config_toml(provider: &Provider, spec: &DriverSpec) -> String {
             "request_max_retries = {retries}\nstream_max_retries = {retries}\n"
         ));
     }
-    // Trusted ahead, so neither Codex nor its terminal asks, and neither writes the answer down.
     toml.push_str(&format!(
         "\n[projects.{dir}]\ntrust_level = \"trusted\"\n",
         dir = toml_str(&spec.dir.display().to_string()),
     ));
-    // The daemon gates its own tools, so Codex never asks about them.
     if let Some(tools) = &spec.tools {
         toml.push_str(&format!(
             "\n[mcp_servers.x100]\nurl = {url}\nbearer_token_env_var = \"{TOKEN_VAR}\"\n\
              default_tools_approval_mode = \"approve\"\n\
              tool_timeout_sec = {secs}\n",
             url = toml_str(&tools.url),
-            // Longer than a held `wait`, so Codex never ends the call before the daemon answers.
             secs = crate::MCP_TOOL_TIMEOUT_MS / 1000,
         ));
     }
@@ -282,7 +238,6 @@ impl Harness for Codex {
             context_fill: true,
             permission_hook: true,
             session_resume: true,
-            // Measured: with the timeout x100 sets, a call stays open past the hold.
             holds_calls: true,
         }
     }
@@ -363,8 +318,6 @@ impl Harness for Codex {
 
 #[cfg(test)]
 mod quiet_tests {
-    /// Every Codex driver, on a login or a key, writes a configuration with Codex's analytics,
-    /// feedback uploads and OpenTelemetry export off and its update check skipped.
     #[test]
     fn every_codex_driver_starts_with_its_telemetry_off() {
         let spec = crate::harness::test_spec();

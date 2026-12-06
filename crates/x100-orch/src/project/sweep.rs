@@ -1,7 +1,3 @@
-//! The disk a done task took: its worktree, with its build output, and the sandbox over it go once
-//! the task's branch is merged or discarded and no driver works in it. The branch stays, for the
-//! merges above it.
-
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -16,8 +12,6 @@ use crate::sandbox::slot_suffix;
 use crate::store::blocking;
 
 impl Loop {
-    /// Moves what each lead and worker kept on one branch for all its tasks, under an earlier
-    /// build, onto a branch per task, as [`branches::adopt`] says. Before any driver starts.
     pub(super) async fn adopt(&mut self) {
         self.commit(|s, clock| {
             let Some(git) = crate::ctx::git_of(s) else {

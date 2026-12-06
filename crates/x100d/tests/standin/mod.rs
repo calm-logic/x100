@@ -1,13 +1,3 @@
-//! A stand-in for the three decision models' APIs, on one HTTPS port on loopback with a
-//! certificate for all three hosts from a test authority, and a plain HTTP server that stands in
-//! for the hosts agents send to.
-//!
-//! The stand-in checks that each request is the one its provider documents (the path, the pinned
-//! model, the input, and the choice questions: the classifier's two or the rating's one) and
-//! answers in that provider's shape with what the test told it to say, for the classifier and for
-//! the rating each. An error it gives quotes the key it was sent, as some providers do, so a test
-//! can see that the daemon redacts it.
-
 #![allow(dead_code)]
 
 pub mod homebox;
@@ -24,10 +14,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
 use x100_core::decision::DecisionProvider;
 
-/// What every answer says the input came to.
 pub const INPUT_TOKENS: u64 = 2_000;
 
-/// What the stand-in answers next.
 #[derive(Debug, Clone)]
 pub enum Says {
     Labels {
@@ -35,47 +23,38 @@ pub enum Says {
         risk: &'static str,
         confidence: f64,
     },
-    /// An error, in the provider's own shape, quoting the key.
     Fail(u16),
-    /// The provider declines: OpenAI's refusal of a question, Gemini's blocked input. Jev
-    /// documents none, so it answers only one of the two questions.
     Refuse,
-    /// Closes the connection without a word.
     HangUp,
-    /// The rating's answer: how hard the builder's first message is.
     Rating {
         difficulty: &'static str,
         confidence: f64,
     },
-    /// Says nothing for this long, then hangs up.
     Slow(Duration),
-    /// The rating's answer, after this long.
     RatingAfter {
         wait: Duration,
         difficulty: &'static str,
         confidence: f64,
     },
-    /// Per-turn effort & intent triage answer.
     TurnRoute {
         effort: &'static str,
         intent: &'static str,
         confidence: f64,
     },
-    /// Worker comment wake-suppression answer.
-    CommentWake { wake: &'static str, confidence: f64 },
-    /// Merge-check failure flake-triage answer.
+    CommentWake {
+        wake: &'static str,
+        confidence: f64,
+    },
     FailureCause {
         cause: &'static str,
         confidence: f64,
     },
-    /// Dynamic `classify_batch` answer (matches option by substring rule or default).
     BatchChoice {
         choice: &'static str,
         confidence: f64,
     },
 }
 
-/// One request the stand-in was sent.
 #[derive(Debug, Clone)]
 pub struct Received {
     pub host: String,
@@ -85,7 +64,6 @@ pub struct Received {
 }
 
 impl Received {
-    /// It asks the rating's one question, not the classifier's two.
     pub fn is_rating(&self) -> bool {
         is_rating(&self.body)
     }
@@ -120,7 +98,6 @@ fn is_batch_classify(body: &Value) -> bool {
 
 pub struct StandIn {
     pub port: u16,
-    /// The test authority's certificate, which the daemon is told to trust upstream.
     pub ca: PathBuf,
     says: Arc<Mutex<Says>>,
     rates: Arc<Mutex<Says>>,
@@ -139,8 +116,6 @@ pub fn provider_of(host: &str) -> Option<DecisionProvider> {
     DecisionProvider::ALL.into_iter().find(|p| p.host() == host)
 }
 
-/// A TLS acceptor with one certificate for `hosts`, signed by a new test authority whose
-/// certificate is written to `ca` for the daemon to trust upstream.
 pub fn tls(ca: &Path, hosts: Vec<String>) -> tokio_rustls::TlsAcceptor {
     let ca_key = KeyPair::generate().unwrap();
     let mut params = CertificateParams::default();
@@ -220,19 +195,14 @@ impl StandIn {
         }
     }
 
-    /// What the classifier is answered next.
     pub fn say(&self, says: Says) {
         *self.says.lock().unwrap() = says;
     }
 
-    /// What the rating is answered next. A rating is answered `medium` until a test says
-    /// otherwise.
     pub fn rate(&self, says: Says) {
         *self.rates.lock().unwrap() = says;
     }
 
-    /// What daemon triage (`route_turn`, `comment_wake`, `failure_triage`, `classify_batch`) is
-    /// answered next.
     pub fn set_triage(&self, says: Says) {
         *self.triage.lock().unwrap() = Some(says);
     }
@@ -356,8 +326,6 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     }
 }
 
-/// The path, the pinned model, the input, and the questions, the classifier's two, the rating's
-/// one, or any daemon triage / batch classification question, each in its provider's shape.
 fn documented(provider: DecisionProvider, path: &str, body: &Value) -> Result<(), String> {
     let (want_path, model, input) = match provider {
         DecisionProvider::Gemini => ("/v1beta/decisions", "gemini-decision-1", "input"),
@@ -432,7 +400,6 @@ fn answer(provider: DecisionProvider, kind: &str, risk: &str, confidence: f64) -
     }
 }
 
-/// Answers keyed by question in the provider's shape, with the input counted.
 fn shaped(provider: DecisionProvider, answers: Vec<(&str, Value)>) -> Value {
     let keyed = |answers: Vec<(&str, Value)>| -> serde_json::Map<String, Value> {
         answers
@@ -464,8 +431,6 @@ fn shaped(provider: DecisionProvider, answers: Vec<(&str, Value)>) -> Value {
     }
 }
 
-/// The rating declined: OpenAI refuses its one question, Gemini blocks the input, and Jev, which
-/// documents no refusal, leaves it unanswered.
 fn refused_rating(provider: DecisionProvider) -> Value {
     match provider {
         DecisionProvider::Gemini => refusal(provider),
@@ -518,7 +483,6 @@ async fn reply<S: AsyncWrite + Unpin>(s: &mut S, status: u16, body: &Value) {
     let _ = s.shutdown().await;
 }
 
-/// The path, headers with lower-case names, and body of one request.
 async fn read_request<S: AsyncRead + Unpin>(
     s: &mut S,
 ) -> Option<(String, HashMap<String, String>, Vec<u8>)> {
@@ -558,7 +522,6 @@ async fn read_request<S: AsyncRead + Unpin>(
     Some((path, headers, body))
 }
 
-/// Counts the requests each host was sent over plain HTTP, and answers every one with 200.
 pub type Seen = Arc<Mutex<HashMap<String, usize>>>;
 
 pub async fn plain_server() -> (u16, Seen) {

@@ -1,6 +1,3 @@
-//! Settings, Sandbox: whether drivers run contained, and the daemon's one setting that runs them
-//! without a sandbox, which asks before it turns on and is shown as unsafe whenever it is on.
-
 use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_client::daemon_settings::Field;
@@ -13,12 +10,9 @@ use crate::session::{Session, SessionEvent};
 use crate::settings::ui;
 use crate::theme;
 
-/// What the part shows, read from the daemon's state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SandboxModel {
-    /// The daemon's `run_without_sandbox` setting.
     pub uncontained: bool,
-    /// Why no sandbox can be made on the daemon's machine, if none can.
     pub missing: Option<String>,
 }
 
@@ -40,7 +34,6 @@ pub struct SandboxPart {
     session: Entity<Session>,
     model: SandboxModel,
     outcome: Option<Outcome>,
-    /// Turning it on waits for the builder to say so.
     asking: bool,
     _subscription: Subscription,
 }
@@ -76,7 +69,6 @@ impl SandboxPart {
         self.outcome.as_ref()
     }
 
-    /// Whether turning it on waits for the builder to say so.
     pub fn asking(&self) -> bool {
         self.asking
     }
@@ -93,7 +85,6 @@ impl SandboxPart {
         }
     }
 
-    /// Turns the daemon's `run_without_sandbox` setting off, or asks before it turns it on.
     pub fn set_uncontained(&mut self, on: bool, cx: &mut Context<Self>) {
         if on && !self.asking {
             self.asking = true;

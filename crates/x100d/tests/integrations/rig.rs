@@ -1,5 +1,3 @@
-//! The rig for `integrations.rs`: the daemon with its stand-ins, and what the tests ask of it.
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -20,7 +18,6 @@ use crate::common::{DaemonProc, Env, WAIT, create_project, program};
 use crate::standin;
 use crate::standin::homebox::{self, ACCOUNT, HomeboxStandIn};
 
-/// Invented for these tests; none opens anything anywhere.
 pub const LOCAL_KEY: &str = "hbk_minted_by_the_standin_8c2f4a9d1e7b";
 pub const EDIT_KEY: &str = "hbk_pasted_edit_key_3e9a7c1d5b20f4";
 pub const READ_KEY: &str = "hbk_pasted_read_key_6f1b2d8e4a93c7";
@@ -151,17 +148,13 @@ steps = [{ text = "noted: {{input}}" }]
 
 #[derive(Clone, Copy)]
 pub struct Has {
-    /// A `homebox-admin` container is running here.
     pub local: bool,
-    /// `gh` is installed and logged in.
     pub gh: bool,
-    /// The daemon is given an OAuth app's client id.
     pub client_id: bool,
 }
 
 pub struct Rig {
     pub env: Env,
-    /// The stand-in programs, outside the test's directory, since `docker` prints the key.
     pub _bin: tempfile::TempDir,
     pub bin: PathBuf,
     pub remotes: PathBuf,
@@ -246,7 +239,6 @@ impl Rig {
         self.client = self.env.client().await;
     }
 
-    /// What the stand-in programs were asked to do, a line each.
     pub fn ran(&self, program: &str) -> Vec<String> {
         std::fs::read_to_string(self.bin.join(format!("{program}.log")))
             .unwrap_or_default()
@@ -290,7 +282,6 @@ pub async fn project(r: &Rig, name: &str) -> Project {
     }
 }
 
-/// Commits a page on the project's main branch, as a merged task would, and returns the commit.
 pub fn commit(p: &Project, text: &str) -> String {
     std::fs::write(p.dir.join("index.html"), text).unwrap();
     let git = |args: &[&str]| {
@@ -313,8 +304,6 @@ pub fn state(r: &Rig, p: &Project) -> ProjectState {
     r.client.project(p.id).unwrap()
 }
 
-/// Waits for a deploy action the CEO asked for, other than those `before`, to reach `want`, and
-/// returns it. Ids made at one moment of the fake clock do not sort by when they were made.
 pub async fn deploy_action(
     r: &Rig,
     p: &Project,
@@ -353,7 +342,6 @@ pub async fn approve(r: &Rig, p: &Project, action: ActionId) {
         .expect("approved");
 }
 
-/// The CEO's transcript, once some text or tool result in it contains `needle`.
 pub async fn ceo_saw(r: &Rig, p: &Project, needle: &str) -> String {
     let until = Instant::now() + WAIT;
     loop {
@@ -407,9 +395,6 @@ pub fn code(e: ClientError) -> (ErrorCode, String) {
     }
 }
 
-/// The values, raw and in the encodings a careless program might use, are in no file under the
-/// test's directory (the daemon's data, the projects, the remotes), no event of either log, the
-/// state, and no transcript.
 pub async fn no_key_anywhere(r: &Rig, values: &[&str]) {
     let forms: Vec<String> = values
         .iter()

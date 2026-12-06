@@ -1,25 +1,18 @@
-//! The daemon a run of an x100 arm drives: one of its own on the run's data directory, started
-//! and stopped by the runner, or one the operator started and connected, which it attaches to.
-
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use x100_client::{Client, Options};
 
-/// Where the daemon's programs are: beside the runner's own, as a build puts them.
 #[derive(Debug, Clone)]
 pub struct Programs {
     pub x100d: PathBuf,
     pub fake_harness: PathBuf,
-    /// The sandbox's helper, for the solo arm's sandboxes.
     pub sandbox_helper: PathBuf,
-    /// This runner, which is also the eval's command, `x100-bench score`.
     pub bench: PathBuf,
 }
 
 impl Programs {
-    /// The programs in `dir`, as `cargo build` leaves them.
     pub fn in_dir(dir: &Path, bench: PathBuf) -> Programs {
         Programs {
             x100d: dir.join("x100d"),
@@ -29,7 +22,6 @@ impl Programs {
         }
     }
 
-    /// The programs beside the running one.
     pub fn beside_me() -> Result<Programs, String> {
         let me = std::env::current_exe().map_err(|e| format!("where am I: {e}"))?;
         let dir = me.parent().ok_or("the runner has no directory")?;
@@ -51,22 +43,18 @@ impl Programs {
     }
 }
 
-/// The fake harness and the fake clock, for a run whose numbers come from scripts.
 #[derive(Debug, Clone)]
 pub struct Fake {
     pub scripts: PathBuf,
-    /// Where the fake clock starts, in milliseconds since 1970.
     pub clock: u64,
     pub seed: u64,
 }
 
-/// A daemon the runner started, stopped when dropped.
 pub struct Daemon {
     child: Option<Child>,
     pub socket: PathBuf,
 }
 
-/// The longest Unix socket path, less a margin.
 const SOCKET_MAX: usize = 100;
 
 impl Daemon {
@@ -102,8 +90,6 @@ impl Daemon {
         let log = std::fs::File::create(data.join("x100d.log"))
             .map_err(|e| format!("the daemon's log: {e}"))?;
         let child = c
-            // The vault's key is a file in the run's data directory, never in the builder's
-            // keychain, and the daemon finds none of the builder's Homebox or GitHub.
             .env("X100_NO_KEYCHAIN", "1")
             .env("X100_DOCKER", "/nonexistent/x100-bench/docker")
             .env("X100_GH", "/nonexistent/x100-bench/gh")
@@ -122,7 +108,6 @@ impl Daemon {
         self.child.as_ref().map(Child::id)
     }
 
-    /// SIGTERM, so the daemon stops its drivers and sandboxes, and a wait for it to go.
     pub fn stop(&mut self) {
         let Some(mut child) = self.child.take() else {
             return;

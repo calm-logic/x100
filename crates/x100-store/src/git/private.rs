@@ -1,17 +1,3 @@
-//! What an agent's sandbox writes of the project's repository, kept apart until the daemon takes
-//! it.
-//!
-//! A sandbox cannot be given the repository's own `objects` or ref directory to write: an agent
-//! could then delete or rewrite any object, or move any branch beside its own. Nor can it be shown
-//! the repository's git directory with private directories bound over parts of it: the builder's
-//! own git removes and renames what is there (`pack-refs` prunes an empty `refs/heads/x100`, `git
-//! config` renames over `config`), and a mount point removed on the host is detached in every
-//! sandbox. So each worktree's branch has a private store under `.x100/git/`, holding a git
-//! directory of its own, `common`, which its sandbox's git takes for the repository's common
-//! directory. Local refs, configuration, hooks and caches belong to the agent. Shared objects
-//! are a read-only alternate. The daemon reads only the assigned tip from the private refs,
-//! imports validated objects, and publishes host branch moves back to that private ref.
-
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Write as _;
@@ -22,39 +8,25 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use super::{Git, command, out, run, run_raw};
 
-/// The refusals already written to the daemon's error output, each once.
 static TOLD: std::sync::Mutex<std::collections::BTreeSet<(PathBuf, String)>> =
     std::sync::Mutex::new(std::collections::BTreeSet::new());
 use crate::error::{Error, Result, io};
 
-/// A worktree's private store, as its sandbox is to show it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Private {
-    /// The branch the worktree has checked out, such as `x100/agt_...`.
     pub branch: String,
-    /// The git directory a sandboxed git takes for the repository's common one, writable inside.
-    /// Its initial configuration contains no remote addresses.
     pub common: PathBuf,
-    /// New objects, shown read-write.
     pub objects: PathBuf,
-    /// The private objects' `info`, shown read-only, whose `alternates` names [`Private::shared`].
     pub info: PathBuf,
-    /// Where the repository's own objects are shown inside, read-only.
     pub shared: PathBuf,
-    /// The private refs, the branch's own among them, shown read-write.
     pub refs: PathBuf,
-    /// Their logs, likewise.
     pub logs: PathBuf,
-    /// A file naming [`Private::common`], shown in place of the worktree's own `commondir`.
     pub commondir: PathBuf,
 }
 
-/// Each private store and the value its ref had once [`Git::sync_in`] was done with it.
 #[derive(Debug, Default)]
 pub struct Synced(Vec<(PathBuf, String, String)>, Vec<(PathBuf, String)>);
 
-/// The keys of the repository's configuration a sandboxed git is shown: what opening the
-/// repository and reading its files need, and nothing that names a remote or a command.
 const CONFIG_KEYS: &[&str] = &[
     "core.repositoryformatversion",
     "core.bare",
@@ -82,7 +54,6 @@ struct UpstreamRefresh {
     dirs: [(u64, u64); 2],
 }
 
-// Git handles are short-lived. Keep the last successful refresh by backing store.
 static UPSTREAM_REFRESHES: LazyLock<Mutex<HashMap<PathBuf, UpstreamRefresh>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -105,8 +76,6 @@ fn objects_of(dir: &Path) -> PathBuf {
     dir.join("common").join("objects")
 }
 
-/// Makes `rel` under `base` a directory, each part of it a directory of its own: what is there
-/// instead, a link above all, is removed first, so nothing made under it lands elsewhere.
 pub(crate) fn real_dir(base: &Path, rel: &Path) -> Result<PathBuf> {
     let mut at = base.to_path_buf();
     for part in rel.components() {
@@ -125,8 +94,6 @@ pub(crate) fn real_dir(base: &Path, rel: &Path) -> Result<PathBuf> {
     Ok(at)
 }
 
-/// Writes `text` to `path` by a new file renamed over it, which replaces a link there rather than
-/// writing through it.
 pub(crate) fn write_new(path: &Path, text: &str) -> Result<()> {
     static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let tmp = path.with_file_name(format!(
@@ -161,7 +128,6 @@ impl Git {
         self.privates().join(branch.replace('/', "-"))
     }
 
-    /// The repository's configuration as a sandboxed git is shown it, written now.
     pub(crate) fn sanitized_config(&self) -> Result<PathBuf> {
         let o = run_raw(
             &self.project,
@@ -191,8 +157,6 @@ impl Git {
         Ok(path)
     }
 
-    /// Remote-tracking refs have a separate, daemon-owned backing directory. A private
-    /// pack never replaces the loose upstream view or determines a daemon revision.
     fn refresh_upstream(dir: &Path, tips: &Arc<UpstreamTips>) -> Result<()> {
         let mut refreshed = UPSTREAM_REFRESHES.lock().unwrap_or_else(|e| e.into_inner());
         let names = dir.join("upstream-names");
@@ -204,10 +168,7 @@ impl Git {
         {
             return Ok(());
         }
-        // A partial refresh must be retried even if the tips return to their old values.
         refreshed.remove(dir);
-        // Git packs direct refs and skips symbolic refs. Keep the advertised names
-        // symbolic so pack-refs does not try to prune a read-only upstream branch.
         real_dir(dir, Path::new("upstream-names"))?;
         real_dir(dir, Path::new("upstream"))?;
         Self::write_upstream(&values, tips, false)?;
@@ -225,8 +186,6 @@ impl Git {
     }
 
     fn write_upstream(upstream: &Path, wanted: &UpstreamTips, symbolic: bool) -> Result<()> {
-        // Remove old files before adding new ones. Git permits replacing a branch foo
-        // by foo/bar and vice versa between refreshes.
         let mut dirs = vec![upstream.to_owned()];
         let mut visited = Vec::new();
         while let Some(dir) = dirs.pop() {
@@ -262,9 +221,6 @@ impl Git {
         Ok(())
     }
 
-    /// Makes the private store of `worktree`, which has `branch` checked out, or brings an
-    /// existing one up to date: what an earlier sandbox of the worktree left is taken first, then
-    /// the private ref is set to the branch.
     pub fn private_for(&self, worktree: &Path, branch: &str) -> Result<Private> {
         static PREPARE: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = PREPARE.lock().unwrap_or_else(|e| e.into_inner());
@@ -280,8 +236,6 @@ impl Git {
         let common = real_dir(&dir, Path::new("common"))?;
         let initialized = dir.join("initialized");
         let fresh = !initialized.exists();
-        // These directories are bind mounts for the lifetime of a sandbox. Only the
-        // initial preparation creates them. Reopening never repairs a path through git metadata.
         for path in [
             "objects",
             "objects/info",
@@ -316,8 +270,6 @@ impl Git {
                 .remove(&dir);
             let config = self.sanitized_config()?;
             let config = fs::read_to_string(&config).map_err(io(&config))?;
-            // A sandbox shows none of the builder's own git config, so without a name of its own a
-            // worker's `git commit` fails. The branch names the agent, or the task of a swarm.
             let who = branch.rsplit('/').next().unwrap_or(&branch);
             let config =
                 format!("{config}[user]\n\tname = x100 {who}\n\temail = {who}@x100.localhost\n");
@@ -336,7 +288,6 @@ impl Git {
                 &p.info.join("alternates"),
                 &format!("{}\n", p.shared.display()),
             )?;
-            // An older daemon owned this file and filled it with the builder's local heads.
             let packed = common.join("packed-refs");
             if packed.exists() {
                 fs::remove_file(&packed).map_err(io(&packed))?;
@@ -351,7 +302,6 @@ impl Git {
         ] {
             write_new(&dir.join(name), &text)?;
         }
-        // A repair turn must see the private refs exactly as its previous driver left them.
         let repairing = self.unresolved_head(worktree, &branch)?.is_some();
         let previous = super::private_ref::tip(&common, &branch);
         if !repairing {
@@ -383,7 +333,6 @@ impl Git {
         Ok(p)
     }
 
-    /// Removes the private store of the worktree at `worktree`, once what it holds is taken.
     pub fn forget_private(&self, worktree: &Path) {
         self.sync_in();
         let Ok(entries) = fs::read_dir(self.privates()) else {
@@ -399,13 +348,11 @@ impl Git {
         }
     }
 
-    /// The branch `worktree` must have checked out, if a sandbox writes it.
     fn own_branch(&self, worktree: &Path) -> Option<String> {
         self.store_of(worktree)
             .and_then(|d| read_trim(&d.join("branch")))
     }
 
-    /// The private store of the worktree at `worktree`, if a sandbox writes it.
     fn store_of(&self, worktree: &Path) -> Option<PathBuf> {
         fs::read_dir(self.privates())
             .ok()?
@@ -414,9 +361,6 @@ impl Git {
             .find(|d| read_trim(&d.join("worktree")).is_some_and(|w| Path::new(&w) == worktree))
     }
 
-    /// Takes the objects `worktree`'s index names that only its private store has: what an agent
-    /// staged and did not commit, which the daemon's own commit of the worktree would otherwise
-    /// name without having.
     pub(super) fn take_index(&self, worktree: &Path) -> Result<()> {
         let Some(dir) = self.store_of(worktree) else {
             return Ok(());
@@ -463,8 +407,6 @@ impl Git {
         .map(drop)
     }
 
-    /// A private topic can resolve inside the sandbox even when the daemon only sees its name.
-    /// Leave both views and the working files intact so the agent can repair its checkout.
     pub fn unresolved_head(&self, worktree: &Path, expected: &str) -> Result<Option<String>> {
         let result = run_raw(
             worktree,
@@ -493,8 +435,6 @@ impl Git {
     }
 
     pub(super) fn require_resolved_head(&self, worktree: &Path) -> Result<()> {
-        // A worktree's name is too short to say its branch, so one no sandbox wrote yet is
-        // checked against the x100 branch it was made on, unnamed.
         let expected = self.own_branch(worktree).or_else(|| {
             (worktree.parent() == Some(self.worktrees_dir().as_path()))
                 .then(|| "the x100 branch it was made on".to_owned())
@@ -510,11 +450,6 @@ impl Git {
         Ok(())
     }
 
-    /// Refuses to commit, merge or land in an agent's worktree whose `HEAD` an agent pointed at
-    /// another branch, which would move that branch, main among them, or whose administrative
-    /// directory holds a per-worktree configuration, which git reads when the repository enables
-    /// `extensions.worktreeConfig` and x100 never writes. Every git x100 runs also has
-    /// `core.fsmonitor` and `core.hooksPath` off whatever the configuration says.
     pub(super) fn head_is_own(&self, worktree: &Path) -> Result<()> {
         let Some(branch) = self.own_branch(worktree) else {
             return Ok(());
@@ -529,8 +464,6 @@ impl Git {
             &[],
         )?;
         let admin = Path::new(&admin);
-        // What says which repository the worktree is in, and its own configuration, must each be
-        // a file of its own: a link there would have x100's git read what it names.
         for file in [
             worktree.join(".git"),
             admin.join("commondir"),
@@ -564,7 +497,6 @@ impl Git {
         )))
     }
 
-    /// Every branch's tip, by ref name, in one call.
     fn tips(&self) -> Result<HashMap<String, String>> {
         run(
             &self.project,
@@ -584,17 +516,11 @@ impl Git {
         })
     }
 
-    /// Brings what every sandbox committed into the repository: each private store's new objects,
-    /// by a pack whose objects' names are computed again as it is indexed, then the branch, once
-    /// everything its new tip names is in the repository itself. A store whose tip fails any of
-    /// that is left as it is, the branch unmoved, and the failure is written to the daemon's
-    /// error output. Returns what each private ref was after.
     pub fn sync_in(&self) -> Synced {
         let mut synced = Synced::default();
         let Ok(entries) = fs::read_dir(self.privates()) else {
             return synced;
         };
-        // Every branch's tip in one call, so a store whose ref has not moved costs no more.
         let Ok(tips) = self.tips() else {
             return synced;
         };
@@ -635,7 +561,6 @@ impl Git {
             said: why,
         };
         if !hex(tip) {
-            // Never what it holds: whatever it holds came from the sandbox.
             return Err(refuse("its ref does not hold a commit's name".into()));
         }
         let name = format!("refs/heads/{branch}");
@@ -665,8 +590,6 @@ impl Git {
                 &pack,
             )?;
         }
-        // Everything the tip names must now be in the repository itself, under its true name.
-        // What the existing refs reach is in it already, so only the rest is walked.
         run(
             &self.project,
             ["rev-list", "--objects", "--quiet", tip, "--not", "--all"],
@@ -681,8 +604,6 @@ impl Git {
             tip,
         ];
         if !real.is_empty() {
-            // Only forward: a rewound or rewritten history is refused, and said so at the next
-            // commit of the worktree (`Git::refused`), never followed or dropped unsaid.
             let ancestor = |a: &str, b: &str| {
                 run_raw(&self.project, ["merge-base", "--is-ancestor", a, b], &[])
                     .map(|o| o.status.success())
@@ -698,13 +619,10 @@ impl Git {
                 )));
             }
         }
-        // An empty old value asks git to create the assigned ref only if it is still absent.
         args.push(&real);
         run(&self.project, args, &[]).map(drop)
     }
 
-    /// Writes each branch the daemon moved since `seen` back to its private store, unless its
-    /// sandbox moved the private ref meanwhile.
     pub fn sync_out(&self, seen: &Synced) {
         if seen.0.is_empty() {
             return;
@@ -725,8 +643,6 @@ impl Git {
         }
     }
 
-    /// Fails when what `worktree`'s sandbox committed was refused by `seen`'s taking, in words the
-    /// agent gets back from the report or review that asked for the commit.
     pub(super) fn refused(&self, worktree: &Path, seen: &Synced) -> Result<()> {
         let Some(dir) = self.store_of(worktree) else {
             return Ok(());
@@ -751,7 +667,6 @@ impl Git {
         })
     }
 
-    /// Runs `f` with every sandbox's work taken first and every branch it moves written back.
     pub(super) fn synced<T>(&self, f: impl FnOnce(&Synced) -> Result<T>) -> Result<T> {
         let seen = self.sync_in();
         let r = f(&seen);
@@ -760,7 +675,6 @@ impl Git {
     }
 }
 
-/// Runs git with `input` on its standard input, returning its standard output.
 fn piped(
     dir: &Path,
     args: &[&str],

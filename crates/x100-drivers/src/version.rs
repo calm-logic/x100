@@ -1,16 +1,10 @@
-//! Checking a harness's reported version against what x100 was built and tested with.
-
-/// What x100 knows about one harness's versions.
 pub(crate) struct VersionPolicy {
     pub harness: &'static str,
-    /// Older than this lacks something x100 needs, so the driver is refused.
     pub minimum: &'static str,
-    /// The version the drivers were tested against. Any other version works with a warning.
     pub tested: &'static str,
 }
 
 impl VersionPolicy {
-    /// `Err` with the reason when the version is too old or cannot be read, otherwise any warning.
     pub fn check(&self, reported: &str) -> Result<Option<String>, String> {
         let Some(version) = parse(reported) else {
             return Err(format!(
@@ -34,7 +28,6 @@ impl VersionPolicy {
     }
 }
 
-/// The leading `major.minor.patch` numbers, ignoring any suffix such as ` (Claude Code)`.
 fn parse(version: &str) -> Option<Vec<u64>> {
     let core = version.split_whitespace().next()?;
     let core = core.split(['-', '+']).next()?;

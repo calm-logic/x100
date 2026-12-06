@@ -1,19 +1,11 @@
-//! A task's hidden acceptance suite: user flows, each played in a headless browser against a
-//! fresh copy of the app the agents built.
-//!
-//! The suite is read from disk when it runs, never compiled into a program: the scorer's binary
-//! sits where agents can see it, and must hold nothing of the suite.
-
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::Value;
 
-/// `suite.toml` and the scenarios under `scenarios/`, in file-name order.
 #[derive(Debug, Clone)]
 pub struct Suite {
     pub dir: PathBuf,
-    /// The command that starts the app, run in the app's root with `PORT` set.
     pub start: String,
     pub scenarios: Vec<Scenario>,
 }
@@ -27,33 +19,29 @@ struct SuiteFile {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scenario {
-    /// What an agent is told when it fails: its name, never its steps.
     pub name: String,
     pub steps: Vec<Step>,
 }
 
-/// One thing a person does or checks. Every check waits up to [`crate::score::PATIENCE`] for the
-/// page to come round, since the page answers its API asynchronously.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Step {
-    /// Types into the first element matching the selector, a key at a time.
-    Type { into: String, text: String },
-    /// Clicks the first element matching the selector.
+    Type {
+        into: String,
+        text: String,
+    },
     Click(String),
-    /// Some element matching `in`, drawn on the page, has text containing `text`.
     See {
         #[serde(rename = "in")]
         within: String,
         text: String,
     },
-    /// The first element matching the selector is drawn and has text.
     Filled(String),
-    /// Exactly `is` elements matching `of` are drawn on the page.
-    Count { of: String, is: usize },
-    /// Loads the page again.
+    Count {
+        of: String,
+        is: usize,
+    },
     Reload,
-    /// A request from the page to the app's API.
     Request(Box<Request>),
 }
 
@@ -65,13 +53,10 @@ pub struct Request {
     #[serde(default)]
     pub body: Option<Value>,
     pub status: u16,
-    /// Some object in the answer, at any depth, has each of these fields with these values.
     #[serde(default)]
     pub json_has: Option<serde_json::Map<String, Value>>,
-    /// The answer is an object with each of these fields.
     #[serde(default)]
     pub json_keys: Vec<String>,
-    /// The answer is exactly this.
     #[serde(default)]
     pub json_is: Option<Value>,
 }
@@ -108,7 +93,6 @@ pub(crate) fn read_toml<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T
 }
 
 impl Request {
-    /// Whether an answer with `status` and `body` is the one expected, or why not.
     pub fn check(&self, status: u16, body: &str) -> Result<(), String> {
         if status != self.status {
             return Err(format!(
@@ -145,7 +129,6 @@ impl Request {
     }
 }
 
-/// Whether `value`, or anything in it, is an object holding every field of `fields`.
 fn has(value: &Value, fields: &serde_json::Map<String, Value>) -> bool {
     match value {
         Value::Object(o) => {

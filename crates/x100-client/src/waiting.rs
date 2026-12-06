@@ -1,9 +1,3 @@
-//! What waits for the builder across every project: one list both interfaces show, made from the
-//! states the client already holds. The events subscription carries every project's log for the
-//! sidebar, so the list needs no request of its own and no project opened, and a project's part
-//! of it is worked out again only when that project's log moves. A blocked harness belongs to the
-//! daemon, not to one project, and is listed once.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use x100_core::control::StopTarget;
@@ -17,11 +11,6 @@ use x100_core::task::TaskFailure;
 use crate::wording::{self, Names};
 use crate::words;
 
-/// The open question a message from the builder answers, the same in the app's composer, the
-/// terminal and the builder's MCP server (proposed, chief, 2026-11-28): sent as a reply, the
-/// question it replies to while that is still open; sent with none, the chief's oldest open
-/// question, the one on screen as the builder types. Only the chief asks the builder, so every
-/// open question is the chief's.
 pub fn question_answered(
     p: &ProjectState,
     replying_to: Option<x100_core::id::MessageId>,
@@ -29,14 +18,10 @@ pub fn question_answered(
     let mut open = p.open_questions();
     match replying_to {
         Some(id) => open.find(|m| m.message.id == id),
-        // The fold's list is in the order the chat has them, which a shared moment cannot
-        // tie: the first entry is the oldest card.
         None => open.next(),
     }
 }
 
-/// One item of the list, and the project it is in: `None` for the daemon's own, a blocked
-/// harness.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     pub project: Option<ProjectId>,
@@ -49,15 +34,12 @@ impl Item {
     }
 }
 
-/// The list across projects, oldest first, kept per project by the sequence number it was worked
-/// out at, so an idle project costs nothing when another one moves.
 #[derive(Debug, Default)]
 pub struct Across {
     per_project: BTreeMap<ProjectId, (Option<Seq>, Vec<Waiting>)>,
 }
 
 impl Across {
-    /// Brings the list up to date with `projects` and the daemon's state, and returns it.
     pub fn update(
         &mut self,
         projects: &BTreeMap<ProjectId, ProjectState>,
@@ -92,16 +74,12 @@ impl Across {
     }
 }
 
-/// Which items are new since it last looked, for the desktop's notification and the terminal's
-/// mark. Items already waiting when it first looks are not new.
 #[derive(Debug, Default)]
 pub struct Watch {
     seen: Option<BTreeSet<(Option<ProjectId>, Key)>>,
 }
 
 impl Watch {
-    /// The items in `items` that were not there the last time, none on the first look. An item
-    /// that left and comes back is new again.
     pub fn added<'a>(&mut self, items: &'a [Item]) -> Vec<&'a Item> {
         let now: BTreeSet<_> = items.iter().map(Item::key).collect();
         let added = match &self.seen {
@@ -113,7 +91,6 @@ impl Watch {
     }
 }
 
-/// What kind of item it is, as a short label.
 pub fn label(w: &Waiting) -> &'static str {
     match &w.kind {
         WaitingKind::Held { .. } => "Held action",
@@ -129,7 +106,6 @@ pub fn label(w: &Waiting) -> &'static str {
     }
 }
 
-/// What waits, in one line. `project` is the item's, `None` for the daemon's own.
 pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) -> String {
     let files = HashMap::new();
     let none = ProjectState::default();
@@ -142,8 +118,6 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
     match &w.kind {
         WaitingKind::Held { action, agent } => {
             let what = format!("{} wants to {}", n.agent(*agent), n.action(*action));
-            // A change to the team waits for a reason of its own, such as a bound it passed or a
-            // pause, which the builder needs to decide it.
             match project
                 .action(*action)
                 .and_then(|a| a.classification.as_ref())
@@ -299,8 +273,6 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
     }
 }
 
-/// A driver failure with the daemon's own words whole, on one line: the list is where the builder
-/// reads why work stopped.
 fn exact(f: &x100_core::driver::Failure) -> String {
     use x100_core::driver::Failure;
     match f {
@@ -323,17 +295,12 @@ fn gave_up(failure: &TaskFailure) -> String {
     }
 }
 
-/// Where the merge of `task` goes, in words: "into main", whoever accepted it.
 fn into(_project: &ProjectState, _n: &Names, _task: x100_core::id::TaskId) -> String {
     "into main".to_owned()
 }
 
-/// How many lines of a stuck check's output its item shows.
 const DETAIL_LINES: usize = 6;
 
-/// What an item shows under its title, if anything: for a held action, what the action changes;
-/// for a check that ran past its limit or could not run, the end of what it printed, which is
-/// where a long suite stalled.
 pub fn detail(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) -> Option<String> {
     match &w.kind {
         WaitingKind::Held { action, .. } => {
@@ -358,7 +325,6 @@ pub fn detail(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting)
     }
 }
 
-/// What the builder can do, as the words on its button or key.
 pub fn act(a: Act) -> &'static str {
     match a {
         Act::Review => "Review",
@@ -376,7 +342,6 @@ pub fn act(a: Act) -> &'static str {
     }
 }
 
-/// Where an item is: its project's name, or for the daemon's own, "Every project".
 pub fn place(project: Option<&ProjectState>) -> String {
     match project {
         Some(p) => words::project_name(Some(p)),
@@ -384,7 +349,6 @@ pub fn place(project: Option<&ProjectState>) -> String {
     }
 }
 
-/// The line a desktop notification shows for a new item.
 pub fn notification(
     project: Option<&ProjectState>,
     daemon: &DaemonState,

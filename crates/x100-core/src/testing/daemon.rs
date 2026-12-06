@@ -1,5 +1,3 @@
-//! The daemon's log for the scenario: one machine, two harnesses, credentials and cool-offs.
-
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -138,11 +136,8 @@ fn codex(cache_lifetime: Duration) -> Harness {
     }
 }
 
-/// The scenario project's id on the daemon's list.
 pub const FERNLEAF: ProjectId = ProjectId::from_u128(10);
 
-/// The daemon's log: the machine and harnesses found, the project added, two credentials, a
-/// changed setting, and two cool-offs, one ended by its job and one still in force.
 pub fn daemon_log(start: Timestamp) -> Vec<Envelope<DaemonEvent>> {
     use DaemonEvent as D;
     let stripe = CredentialRef::from_u128(20);

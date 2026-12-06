@@ -1,7 +1,3 @@
-//! `follow_terminal` against a scripted daemon on a socket: the client's side of
-//! `terminal.subscribe` and `terminal.chunk`, with a dropped connection the real daemon cannot be
-//! made to drop on cue. The daemon's own tests follow real terminals through it.
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,13 +13,11 @@ use x100_proto::{
 };
 
 const PROJECT: ProjectId = ProjectId::from_u128(1);
-/// Streams two chunks, repeats one, and drops the connection; then streams the third.
 const FOLLOWED: DriverId = DriverId::from_u128(2);
 const UNSERVED: DriverId = DriverId::from_u128(3);
 const HEADLESS: DriverId = DriverId::from_u128(4);
 const WAIT: Duration = Duration::from_secs(10);
 
-/// Each `terminal.subscribe` the daemon was sent: which driver, and after which chunk.
 type Asked = Arc<Mutex<Vec<(DriverId, Option<TermPos>)>>>;
 
 fn chunk(position: u64) -> (TermPos, Chunk) {
@@ -43,8 +37,6 @@ fn chunk(position: u64) -> (TermPos, Chunk) {
     )
 }
 
-/// The daemon's side: answers the handshake, and for each `terminal.subscribe` records the
-/// position asked for and does what the driver stands for.
 async fn serve(listener: UnixListener, asked: Asked) {
     let mut connection = 0;
     loop {
@@ -77,13 +69,11 @@ async fn serve(listener: UnixListener, asked: Asked) {
                     asked.lock().unwrap().push((s.driver, s.after));
                     out.push(ok(id, serde_json::json!({"subscription": 7})));
                     if connection == 1 {
-                        // The second chunk twice, as after a resubscribe that overlaps.
                         for p in [1, 2, 2] {
                             out.push(notice(7, chunk(p)));
                         }
                         hang_up = true;
                     } else {
-                        // Starts over from the first chunk: the client must skip what it has.
                         for p in 1..=3 {
                             out.push(notice(7, chunk(p)));
                         }
@@ -161,7 +151,6 @@ async fn a_terminal_is_followed_across_a_reconnect_each_chunk_once() {
         got.push(next.expect("a chunk in time").expect("the stream is open"));
     }
     assert_eq!(got, (1..=3).map(chunk).collect::<Vec<_>>());
-    // The resubscribe after the hang-up continued from the last chunk handed on.
     assert_eq!(
         *asked.lock().unwrap(),
         vec![(FOLLOWED, None), (FOLLOWED, Some(TermPos(2)))]
@@ -185,7 +174,6 @@ async fn a_daemon_that_cannot_serve_terminals_yet_says_so() {
         "{:?}",
         missing.err()
     );
-    // Neither refusal is followed again: a reconnect resubscribes nothing.
     let mut changes = client.changes();
     client.reconnect();
     let back =

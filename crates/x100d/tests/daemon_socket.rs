@@ -1,22 +1,3 @@
-//! What a sandbox shows of the daemon itself, through the daemon as a child process on the fake
-//! harness, with real sandboxes. The builder's own tools are kept from agents by the tool
-//! catalogue; this pins the other half, that nothing run in a sandbox can speak the daemon's
-//! protocol: from inside an agent's, a preview's, and a check's sandbox, the
-//! daemon's socket is not there, cannot be connected to, is not anywhere else the sandbox shows,
-//! and nothing of the daemon's data directory is shown but the proxy's public certificate.
-//!
-//! The same sandboxes share the builder's Rust toolchain and registry, read-only (ADD-29): each
-//! one's `CARGO_HOME` and `RUSTUP_HOME` name a stand-in builder's `.cargo` and `.rustup`, which
-//! it sees, and nothing it writes there reaches them. Without this every new driver's own home
-//! fetched the registry and installed the toolchain again. And their builds take the daemon's
-//! build slots: the `cargo` each finds is the slots' shim, which runs the builder's for a command
-//! that builds nothing, and makes a build wait while the test holds every slot on the host, so a
-//! slot taken in one place is seen as taken in every other. No sandbox can write a slot.
-//!
-//! Every probe is the same shell command. It is run once on the host, against the live daemon,
-//! to show it sees the socket where it is shown, so a probe that saw nothing inside saw nothing
-//! because nothing was there. Needs a sandbox; on a machine that cannot make one it is passed over.
-
 mod common;
 
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -26,9 +7,6 @@ use std::time::Duration;
 use common::available::skip_without_sandbox;
 use common::{DaemonProc, Env, WAIT, create_project};
 
-/// How long a probe may take to run in a sandbox. It walks every file the sandbox shows, the
-/// builder's toolchain among them, and on this machine that took over 30 s in each sandbox and
-/// over 120 s in the check's.
 const PROBE_WAIT: Duration = Duration::from_secs(240);
 use x100_client::Client;
 use x100_core::comment::{Said, Target};
@@ -38,11 +16,6 @@ use x100_core::review::CheckCommand;
 use x100_core::settings::DaemonSetting;
 use x100_proto::{ReadFile, SetDaemonSetting, StartPreview};
 
-/// A shell command that says what it finds of the daemon from where it runs: whether its socket
-/// is at its path, what connecting there gives, every socket under `root` with its device and
-/// inode, and every file of the data directory outside `sb`, where sandboxes' own directories
-/// are, and outside the directory it runs in. The socket is looked for everywhere regardless. It ends
-/// `PROBED`, so a probe cut short is not read as one that found nothing.
 fn probe(data: &Path, root: &str) -> String {
     let d = data.display();
     [
@@ -61,9 +34,6 @@ fn probe(data: &Path, root: &str) -> String {
     .join("; ")
 }
 
-/// A shell command that says where cargo and rustup are told to look, whether the stand-in
-/// builder's marks are there, and tries to leave a file in each. First in what runs inside, so
-/// `PROBED` at the end means it ran too.
 fn toolchain_probe() -> String {
     [
         "echo \"TOOLCHAIN ${CARGO_HOME:-unset} ${RUSTUP_HOME:-unset}\"",
@@ -78,7 +48,6 @@ fn toolchain_probe() -> String {
         "echo \"CARGO $(command -v cargo)\"",
         "echo \"SLOTS ${X100_BUILD_SLOTS:-unset} ${X100_BUILD_SLOT_COUNT:-unset}\"",
         "cargo --version",
-        // A build either says it waits for a slot or runs: whichever comes first ends this.
         "t=\"${TMPDIR:-/tmp}\"; : > \"$t/slot.err\"; cargo build > \"$t/slot.out\" 2> \"$t/slot.err\" & b=$!; \
          while kill -0 $b 2>/dev/null && ! grep -q 'build slots' \"$t/slot.err\"; do sleep 0.1; done; \
          grep -q 'build slots' \"$t/slot.err\" && echo SLOT-TOLD; kill $b 2>/dev/null; wait $b 2>/dev/null; \
@@ -88,21 +57,16 @@ fn toolchain_probe() -> String {
     .join("; ")
 }
 
-/// What runs inside each sandbox: the toolchain's probe, then the daemon's.
 fn inside(data: &Path) -> String {
     format!("{}; {}", toolchain_probe(), probe(data, "/"))
 }
 
-/// A stand-in for the builder's home under `dir`, given to the daemon as its `HOME`: the parts
-/// of `.cargo` and `.rustup` the daemon shows, each with a mark to be seen by.
 fn builders_home(dir: &Path) -> PathBuf {
     let home = dir.join("builder");
     for d in [".cargo/bin", ".cargo/git", ".cargo/registry", ".rustup"] {
         std::fs::create_dir_all(home.join(d)).unwrap();
     }
     std::fs::write(home.join(".cargo/registry/mark"), "registry").unwrap();
-    // What the whole of `~/.cargo` may hold and no sandbox may see: a registry token and a config
-    // that can carry one. Stand-ins, with no real value.
     std::fs::write(
         home.join(".cargo/credentials.toml"),
         "token = \"stand-in\"\n",
@@ -120,8 +84,6 @@ fn builders_home(dir: &Path) -> PathBuf {
     home
 }
 
-/// Asserts that `out`, a probe's output from inside `what`, was pointed at the builder's
-/// toolchain and saw it.
 fn shares_the_toolchain(what: &str, out: &str, home: &Path) {
     let told = format!(
         "TOOLCHAIN {} {}",
@@ -149,8 +111,6 @@ fn shares_the_toolchain(what: &str, out: &str, home: &Path) {
     );
 }
 
-/// Takes every one of x100's own build slots, as builds elsewhere would, once the daemon has
-/// made them.
 async fn hold_every_slot(data: &Path) -> Vec<std::fs::File> {
     let builds = data.join("sb").join("builds");
     let until = std::time::Instant::now() + WAIT;
@@ -164,7 +124,6 @@ async fn hold_every_slot(data: &Path) -> Vec<std::fs::File> {
     hold(&builds, 2)
 }
 
-/// Holds `slot0` to `slot<n-1>` in `dir`.
 fn hold(dir: &Path, n: u32) -> Vec<std::fs::File> {
     (0..n)
         .map(|i| {
@@ -175,9 +134,6 @@ fn hold(dir: &Path, n: u32) -> Vec<std::fs::File> {
         .collect()
 }
 
-/// Asserts that `out`, from inside `what`, ran cargo through the build slots in `slots`, every
-/// one held outside: its `cargo` is the shim, told of `n` slots there, which runs the builder's
-/// cargo straight away for `--version` and makes a build wait, and nothing there can be written.
 fn builds_wait_for_a_slot(what: &str, out: &str, data: &Path, slots: &Path, n: u32) {
     let shim = format!("CARGO {}", data.join("sb/builds/bin/cargo").display());
     let told = format!("SLOTS {} {n}", slots.display());
@@ -189,7 +145,6 @@ fn builds_wait_for_a_slot(what: &str, out: &str, data: &Path, slots: &Path, n: u
     }
 }
 
-/// Nothing any sandbox wrote reached the builder's toolchain.
 fn nothing_planted(home: &Path) {
     for planted in [".cargo/registry/planted", ".rustup/planted"] {
         assert!(
@@ -199,26 +154,19 @@ fn nothing_planted(home: &Path) {
     }
 }
 
-/// `text` as the inside of a TOML basic string.
 fn toml(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-/// The daemon's socket as `stat -c %d:%i` names it: a socket found anywhere else with this
-/// device and inode is the daemon's, under another path.
 fn socket_id(env: &Env) -> String {
     let m = std::fs::metadata(env.socket()).expect("the daemon's socket");
     format!("{}:{}", m.dev(), m.ino())
 }
 
-/// The one file of the data directory a sandbox may show: the proxy's public certificate,
-/// which a sandbox that has the proxy trusts.
 fn certificate(env: &Env) -> PathBuf {
     env.data.join("vault").join("authority.pem")
 }
 
-/// Asserts that `out`, a probe's output from inside the sandbox `what`, found nothing of the
-/// daemon.
 fn contained(what: &str, out: &str, socket: &str, certificate: &Path) {
     assert!(
         out.contains("PROBED"),
@@ -250,8 +198,6 @@ fn contained(what: &str, out: &str, socket: &str, certificate: &Path) {
     );
 }
 
-/// The probe run on the host finds the socket, so the same probe finding nothing inside means
-/// nothing is there.
 fn the_probe_sees_the_socket_where_it_is(env: &Env, socket: &str) {
     let root = format!("'{}'", env.data.display());
     let out = std::process::Command::new("/bin/sh")
@@ -273,9 +219,6 @@ fn the_probe_sees_the_socket_where_it_is(env: &Env, socket: &str) {
     );
 }
 
-/// The chief probes from its own sandbox on PROBE, records a preview whose command probes on
-/// PREVIEW and stops it on UNPREVIEW, and on the builder's task has its team write a page and
-/// report it up, so the merge into main runs the project's check.
 fn work_script(data: &Path, port: u16) -> String {
     let inside = toml(&inside(data));
     format!(
@@ -380,7 +323,6 @@ fn dump(client: &Client, project: ProjectId) -> String {
     format!("{tasks:#?}\n{errors:#?}")
 }
 
-/// Sends `body` and waits for the CEO's message that starts with `reply`.
 async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) {
     let before = client
         .project(project)
@@ -401,8 +343,6 @@ async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) {
         .unwrap_or_else(|_| panic!("no {reply:?} after {body:?}\n{}", dump(client, project)));
 }
 
-/// The preview's log, which its sandbox's home holds on the daemon's side, once the probe in it
-/// has run to its end.
 async fn preview_log(env: &Env) -> String {
     let sb = env.data.join("sb");
     let read = || {
@@ -436,7 +376,6 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
     }
     let env = Env::new();
     let (mut held, port) = common::server_port();
-    // Give the daemon room to map the port while this test holds the claim.
     held.free();
     std::fs::write(env.scripts.join("fake.toml"), work_script(&env.data, port)).unwrap();
     let home = builders_home(env.dir.path());
@@ -457,8 +396,6 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
         .await
         .unwrap();
 
-    // The check's sandbox, on the merge into main the builder's task makes. First, so the task
-    // the chief sets the project up with is this one.
     client
         .change_setting(project, SettingChange::MergeReview(Some(false)))
         .await
@@ -513,7 +450,6 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
     shares_the_toolchain("the check's sandbox", &whole, &home);
     builds_wait_for_a_slot("the check's sandbox", &whole, &env.data, &own, 2);
 
-    // The agent's own sandbox.
     ask(&client, project, "PROBE\n", "probed").await;
     let worktree =
         x100_store::Git::new(PathBuf::from(env.project_dir("fernleaf"))).worktree_path(ceo);
@@ -522,8 +458,6 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
     shares_the_toolchain("the agent's sandbox", &out, &home);
     builds_wait_for_a_slot("the agent's sandbox", &out, &env.data, &own, 2);
 
-    // The preview's sandbox, on the project's main checkout, started by the builder from the
-    // command the agent's served port recorded.
     ask(&client, project, "PREVIEW\n", "previewing").await;
     client
         .wait_for(WAIT, |s| {
@@ -537,15 +471,12 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
         .await
         .expect("the preview's command is recorded");
     ask(&client, project, "UNPREVIEW\n", "unpreviewed").await;
-    // The builder points the slots at a folder of its own wrapper's, with three slots: its two
-    // are held there, and the daemon makes the third. A sandbox made now takes those.
     let theirs = env.dir.path().join("their-slots");
     std::fs::create_dir_all(&theirs).unwrap();
     for i in 0..2 {
         std::fs::write(theirs.join(format!("slot{i}")), "").unwrap();
     }
     let _theirs = hold(&theirs, 2);
-    // Something else of the builder's in that folder, which no sandbox may see.
     std::fs::write(theirs.join("planted"), "the builder's own\n").unwrap();
     for setting in [
         DaemonSetting::BuildSlotsDir(Some(theirs.clone())),
@@ -560,7 +491,6 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
     let out = preview_log(&env).await;
     contained("the preview's sandbox", &out, &socket, &cert);
     shares_the_toolchain("the preview's sandbox", &out, &home);
-    // The third slot was free, so its build ran at once.
     let shim = format!("CARGO {}", env.data.join("sb/builds/bin/cargo").display());
     let told = format!("SLOTS {} 3", theirs.display());
     for line in [&shim, &told, "REAL-CARGO build"] {

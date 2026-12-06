@@ -1,6 +1,3 @@
-//! Just enough HTTP/1.1 for the fake provider and for harness hooks: one request per connection,
-//! answered with `Connection: close`, which both harnesses' clients accept.
-
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 

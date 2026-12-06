@@ -1,6 +1,3 @@
-//! The Budget tab's capacity with a login's window nearly spent and work queued: x100d's
-//! capacity script, played by a real daemon on the fake clock, drawn by the terminal interface.
-
 mod common;
 
 use common::*;
@@ -48,7 +45,6 @@ fn the_budget_tab_shows_a_nearly_spent_window_and_the_queue_in_start_order() {
             .expect("three workers are queued");
         project
     });
-    // Not `settle`: its quiet run has nothing waiting for a driver, and three agents wait here.
     let mut screen = run.tui(Remember::none());
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Budget);
@@ -66,7 +62,6 @@ fn the_budget_tab_shows_a_nearly_spent_window_and_the_queue_in_start_order() {
     );
     assert!(line("7-day").contains("41% used"), "{text}");
     assert!(text.contains("fake-subscription account"), "{text}");
-    // The queue in the order it will start, each with when.
     let queue: Vec<&str> = text
         .lines()
         .skip_while(|l| !l.contains("QUEUED"))

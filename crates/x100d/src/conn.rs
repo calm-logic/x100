@@ -1,11 +1,3 @@
-//! One client connection: read a line, answer it, and keep any subscriptions it opened flowing.
-//!
-//! Requests are answered one at a time in the order they arrive, so a client that sends two
-//! without waiting sees their effects in that order. Everything a connection writes goes through
-//! one bounded queue. A response waits for room. A notification does not: if the client reads so
-//! slowly that the queue is full, its subscription is cut off with `lagged`, and the client
-//! subscribes again from its cursor. Memory per connection is therefore bounded.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,14 +18,10 @@ use x100_proto::{
 use crate::hub::{Hub, NewProject, Registered};
 use crate::methods::{self, blocking, store_error};
 
-/// Room kept in the queue for responses and the notice that a subscription lagged, which a full
-/// queue of notifications must not crowd out.
 const RESERVE: usize = 16;
 
 type Active = Arc<Mutex<HashSet<SubscriptionId>>>;
 
-/// A message in a connection's queue. A notification holds a permit, returned when it has been
-/// written, so a client that reads nothing runs the permits out.
 struct Queued {
     message: Message,
     _permit: Option<OwnedSemaphorePermit>,
@@ -58,8 +46,6 @@ impl Outbox {
             .await;
     }
 
-    /// Queues a notification, waiting for room for at most `lag_after`. False if there was none:
-    /// the client is not keeping up.
     async fn notify(&self, notice: Notice) -> Result<(), ()> {
         let permit =
             tokio::time::timeout(self.lag_after, Arc::clone(&self.permits).acquire_owned())
@@ -76,7 +62,6 @@ impl Outbox {
             .map_err(drop)
     }
 
-    /// For a notice that must get through a full queue: it uses the room kept for it.
     fn urgent(&self, notice: Notice) {
         let message = Message::Notice(notice);
         let _ = self.queue.try_send(Queued {
@@ -91,15 +76,10 @@ struct Conn {
     out: Outbox,
     active: Active,
     subs: HashMap<SubscriptionId, JoinHandle<()>>,
-    /// Open gates of subscriptions registered by the request being answered. Opened once its
-    /// response is queued, so a notification never comes before the result that names it.
     gates: Vec<watch::Sender<bool>>,
     next_sub: u64,
     said_hello: bool,
-    /// The client is another build (or this daemon is shutting down to be replaced): the
-    /// connection ends after the response is queued.
     other_build: bool,
-    /// Stop the daemon once the response has flushed, so the caller can start a newer build.
     replace_shutdown: bool,
     events: Option<SubscriptionId>,
 }
@@ -149,7 +129,6 @@ pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, mut shutdown: watch
                 }
             }
             Ok(Read::TooLong) => {
-                // The next line cannot be found, so the connection ends after the refusal.
                 let error = RpcError::new(
                     ErrorCode::TooLarge,
                     format!("a line is at most {max_line} bytes"),
@@ -166,15 +145,11 @@ pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, mut shutdown: watch
     }
     let replace_shutdown = conn.replace_shutdown;
     drop(conn);
-    // Let the writer finish what is queued; a client that never reads must not hold us.
     let _ = tokio::time::timeout(Duration::from_secs(2), writer).await;
     if replace_shutdown {
-        // Trigger shutdown only after the replacing response has flushed to the client.
         hub_stop.request_stop();
     }
     if refused {
-        // Closing with the rest of the long line unread would reset the connection and could
-        // discard the refusal before the client reads it.
         let _ = tokio::time::timeout(
             Duration::from_secs(1),
             tokio::io::copy(&mut reader, &mut tokio::io::sink()),
@@ -189,7 +164,6 @@ enum Read {
     TooLong,
 }
 
-/// One line into `buf`, without its newline. A line over `max` is refused before it is all read.
 async fn read_line<R: AsyncBufRead + Unpin>(
     r: &mut R,
     buf: &mut Vec<u8>,
@@ -224,8 +198,6 @@ async fn write_loop(mut write: OwnedWriteHalf, mut queue: mpsc::Receiver<Queued>
         ) = &message
             && !active.lock().expect("active lock").contains(subscription)
         {
-            // Queued before the subscription ended or lagged: it must not follow the notice that
-            // said so.
             continue;
         }
         let mut line = message.to_line();
@@ -268,7 +240,6 @@ impl Conn {
             ),
         };
         self.respond(response).await;
-        // The result is queued ahead of anything the new subscription sends.
         for gate in self.gates.drain(..) {
             let _ = gate.send(true);
         }
@@ -298,9 +269,6 @@ impl Conn {
         }
     }
 
-    /// A hello from another build, refused before it is read as this build's, which it may not
-    /// fit. When `replace_if_idle` is set and nothing else is using this daemon, it marks itself
-    /// for graceful shutdown so the client can start the new daemon automatically.
     fn refuse_other_build(&mut self, line: &str) -> Option<BadLine> {
         if self.said_hello {
             return None;
@@ -356,7 +324,6 @@ impl Conn {
                     "this connection follows the logs already; unsubscribe first",
                 ));
             }
-            // Cut off for lagging: its task is finished with, and this replaces it.
             if let Some(task) = self.subs.remove(&old) {
                 task.abort();
             }
@@ -438,11 +405,6 @@ impl Conn {
         )
     }
 
-    /// Follows a thread from a cursor. Both of its sources wake the reader: the agent's transcript
-    /// when it gains an entry, and the project's log when it gains any event, since a ruling or a
-    /// landing may be the only thing that follows the thread's last transcript entry. The reader
-    /// registers with both before it reads, reads from its cursor until it is caught up, then
-    /// waits to be woken: a wake that comes while it reads is not lost, since it is read after.
     async fn subscribe_thread(&mut self, p: SubscribeThread) -> Result<Value, RpcError> {
         let store = methods::project(&self.hub, p.project)?;
         let (key, after) = (p.thread.clone(), p.after);
@@ -451,7 +413,6 @@ impl Conn {
             let agent = key.agent;
             blocking(move || {
                 let t = store.transcripts.watch(agent);
-                // The log is followed from its end: what it holds now is read, not announced.
                 let l = store.log.follow_after(store.log.last());
                 (t, l)
             })
@@ -470,7 +431,6 @@ impl Conn {
             tokio::spawn(async move {
                 let mut cursor = after;
                 loop {
-                    // Read to the end from the cursor, a page at a time.
                     loop {
                         let (s, k) = (store.clone(), key.clone());
                         let from = cursor;
@@ -492,7 +452,6 @@ impl Conn {
                         woke = wake_transcript.recv() => if woke.is_none() { return },
                         woke = wake_log.recv() => if woke.is_none() { return },
                     }
-                    // Whatever else came meanwhile is read in the same pass.
                     while wake_transcript.try_recv().is_ok() {}
                     while wake_log.try_recv().is_ok() {}
                 }
@@ -514,8 +473,6 @@ impl Conn {
         .expect("results serialise"))
     }
 
-    /// Follows a terminal driver's terminal as `subscribe_transcript` follows a transcript: the
-    /// store replays and then follows under one lock, so no chunk is missed or repeated.
     async fn subscribe_terminal(&mut self, p: SubscribeTerminal) -> Result<Value, RpcError> {
         let store = methods::terminal_of(&self.hub, p.project, p.driver)?;
         let (driver, after) = (p.driver, p.after);
@@ -545,7 +502,6 @@ impl Conn {
         )
     }
 
-    /// The daemon is stopping: tell every subscription, so its client does not wait for more.
     fn close_all(&mut self, because: ClosedBecause) {
         let ids: Vec<_> = self.active.lock().expect("active lock").drain().collect();
         for subscription in ids {
@@ -558,8 +514,6 @@ impl Conn {
     }
 }
 
-/// Follows the daemon's log and every project's, including projects opened later, for one
-/// subscription. Each log has a task of its own, all stopped when this one is.
 async fn follow_logs(
     registered: Registered,
     sub: SubscriptionId,
@@ -593,7 +547,6 @@ async fn follow_logs(
         }));
     }
     while let Some(NewProject { id: project, store }) = new_projects.recv().await {
-        // From the first event, whatever has been appended since the project was opened.
         let Ok(rx) = blocking(move || store.log.follow_after(None)).await else {
             continue;
         };
@@ -608,9 +561,6 @@ async fn follow_logs(
     }
 }
 
-/// Moves what a store follower yields into the connection's queue, once the subscription's result
-/// has been queued. If the client leaves the queue full for `lag_after`, the subscription ends as
-/// lagged. A client replaying a long backlog is reading, so it is never cut off for the size of it.
 async fn forward<T>(
     mut rx: mpsc::UnboundedReceiver<T>,
     mut gate: watch::Receiver<bool>,
@@ -627,7 +577,6 @@ async fn forward<T>(
             return;
         }
         if out.notify(make(item)).await.is_err() {
-            // Whichever log notices first says so, once.
             if active.lock().expect("active lock").remove(&sub) {
                 out.urgent(Notice::Closed(SubscriptionClosed {
                     subscription: sub,

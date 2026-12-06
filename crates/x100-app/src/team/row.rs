@@ -1,5 +1,3 @@
-//! The focused worker’s header and appearance.
-
 use gpui::{Context, Entity, EventEmitter, FontWeight, Window, div, prelude::*, px};
 use x100_core::agent::Position;
 use x100_core::effort::{Effort, EffortRange};
@@ -13,7 +11,6 @@ use x100_core::appearance::Appearance;
 
 pub const HEADER_HEIGHT: f32 = 196.;
 
-/// What a row shows, read from the folded state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentModel {
     pub name: String,
@@ -21,21 +18,14 @@ pub struct AgentModel {
     pub manager: bool,
     pub max_concurrency: u32,
     pub look: Appearance,
-    /// True while the agent is actively working (drives the perimeter wave animation).
     pub working: bool,
-    /// Retired: its look can no longer change.
     pub retired: bool,
-    /// Its current task's title, or what it is doing without one.
     pub doing: String,
     pub progress: Option<u8>,
-    /// The driver its task is running on: harness, model and effort.
     pub driver: Option<String>,
     pub driver_effort: Option<Effort>,
-    /// Its effort range: its own, or for a worker without one its parent's.
     pub range: EffortRange,
-    /// How many agents it runs.
     pub agents: usize,
-    /// What its builds take on the disk, once measured.
     pub builds: Option<String>,
 }
 
@@ -85,7 +75,6 @@ fn agent_seed(id: AgentId) -> u64 {
     (raw as u64) ^ ((raw >> 64) as u64)
 }
 
-/// Reads what `agent` shows now, and asks for a redraw if that differs from `model`.
 fn refresh<V: 'static>(
     session: &Entity<Session>,
     project: ProjectId,
@@ -137,7 +126,6 @@ impl AgentHeader {
         self.agent
     }
 
-    /// What it shows.
     pub fn shown(&self) -> Option<&AgentModel> {
         self.model.as_ref()
     }

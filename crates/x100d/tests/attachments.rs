@@ -1,17 +1,3 @@
-//! The builder's attachments reach agents with their file ids, so an agent can pass a file on
-//! (tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP). Before, the chief read "Attached: hover-row.patch" and had no
-//! id to give `delegate`.
-//!
-//! The builder sends a brief with `plan.txt` attached. The chief's message item and its start
-//! pack's chat name the file's id; the builder's task in its next start pack does too. The chief
-//! delegates with that id as an attachment, and Tech, reading the id from its own task item,
-//! reads the file's bytes with `read_file` and reports them, with the file as evidence. Last, the builder comments on the finished task with a
-//! screenshot, and the chief, alerted, reads the screenshot's id in its item, and again in the
-//! thread a second comment's item shows.
-//!
-//! Each model echoes what it was given (`{{input}}`) where the test reads it, so what is checked is
-//! what the agent was given, not the test's own wording of it.
-
 mod common;
 
 use common::{DaemonProc, Env, create_project, until};
@@ -91,7 +77,6 @@ async fn upload(client: &x100_client::Client, project: ProjectId, name: &str) ->
         .id
 }
 
-/// The chief's messages to the builder that hold `words`.
 fn to_builder(p: &ProjectState, words: &str) -> Option<String> {
     p.messages()
         .filter(|m| m.message.route == Route::CeoToBuilder)
@@ -137,7 +122,6 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
         .await
         .unwrap();
 
-    // The chief's message item.
     let echoed = until(
         &client,
         project,
@@ -150,7 +134,6 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
         "the chief's message item names the file by its id: {echoed}"
     );
 
-    // The chief delegates with that id, and Tech, given it in its item, reports with the file.
     let p = until(&client, project, "Tech reports on the plan", |p| {
         let t = p.tasks().find(|t| t.task.title == "Read the plan")?;
         matches!(t.state, TaskState::InReview(..) | TaskState::Done(..)).then(|| p.clone())
@@ -193,7 +176,6 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
         "Tech read the file's bytes with `read_file`: {reported:?}"
     );
 
-    // The chief's start packs: the chat with the builder, and its current task.
     let chief = p.project().unwrap().ceo;
     let packs = start_packs(&client, project, chief).await;
     assert!(
@@ -203,7 +185,6 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
         "a start pack's chat names the file by its id: {packs:#?}"
     );
 
-    // The builder's comment with a screenshot on the finished task alerts the chief.
     let brief = until(&client, project, "the builder's task is done", |p| {
         p.tasks()
             .find(|t| t.task.title == "SHIP" && matches!(t.state, TaskState::Done(..)))
@@ -239,7 +220,6 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
         "the chief's comment item names the screenshot by its id: {echoed}"
     );
 
-    // A second comment's item shows the first in its thread, with the screenshot's id too.
     client
         .request(PostComment {
             project,
@@ -268,8 +248,6 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
         "the thread in the item names the first comment's screenshot by its id: {earlier}"
     );
 
-    // The chief raised the builder's task itself, with the file, so no start pack held it while it
-    // worked. The driver the builder's comment starts is about that task.
     let packs = start_packs(&client, project, chief).await;
     assert!(
         packs.iter().any(|s| s.contains("CURRENT TASK:")

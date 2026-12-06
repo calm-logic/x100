@@ -1,7 +1,3 @@
-//! The endpoint Claude Code's `http` hooks post to. Each driver listens on a port of its own on
-//! localhost and accepts only calls that carry its secret, so another process cannot pose as its
-//! harness.
-
 use serde_json::Value;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot};
@@ -11,13 +7,10 @@ use crate::http;
 use crate::protocol::HookCall;
 use crate::wire::Incoming;
 
-/// The header that carries the driver's hook secret.
 pub(super) const SECRET_HEADER: &str = "X-X100-Hook";
 
-/// Hooks whose answer Claude Code waits on. Every other hook is answered at once with nothing.
 const ANSWERED: &[&str] = &["PermissionRequest"];
 
-/// Listens on a free port on localhost; returns the port and the task serving it.
 pub(super) async fn serve(
     secret: String,
     incoming: mpsc::UnboundedSender<Incoming>,
@@ -55,7 +48,6 @@ async fn answer(mut stream: TcpStream, secret: String, incoming: mpsc::Unbounded
     } else {
         (None, None)
     };
-    // Sent before the answer, so the harness cannot call its next hook before this one is heard.
     let _ = incoming.send(Incoming::Hook(HookCall { event, body, reply }));
     let answer = match answered {
         Some(rx) => rx

@@ -1,5 +1,3 @@
-//! The Specs tab: BRD, PRD and ADD, each with its author, revision, status and commentable items.
-
 use x100_client::roadmap;
 use x100_client::words;
 use x100_core::comment::Target as CommentTarget;

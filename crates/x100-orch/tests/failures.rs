@@ -1,8 +1,3 @@
-//! Every delegated task ends in a report to its delegator: when the assignee's driver crashes and
-//! the next one finishes, and when it never reports or waits. A driver failing never reports a
-//! task failed: an assignee whose drivers keep failing, or cannot start, is held and tried again,
-//! and the failure reaches whoever can act on it with the daemon's own words.
-
 mod common;
 
 use common::*;
@@ -118,7 +113,6 @@ repeat = true
 steps = [{ text = "Still thinking." }]
 "#;
 
-/// The brief names the trouble in one word; the CEO passes it on as the worker's task title.
 async fn delegate(trouble: &str) -> (World, TaskId) {
     let w = World::new(Setup::new(SCRIPT)).await;
     let brief = w.send(&format!("Trouble: {trouble}")).await;
@@ -143,12 +137,10 @@ fn report(s: &ProjectState, task: TaskId) -> Report {
     }
 }
 
-/// The worker, if it has been made yet.
 fn worker(s: &ProjectState) -> Option<AgentId> {
     s.agents().find(|a| a.role == "Worker").map(|a| a.id)
 }
 
-/// The daemon's retry of `agent` that is still to come, and when.
 fn retry(s: &ProjectState, agent: AgentId) -> Option<(JobId, Timestamp)> {
     s.jobs().find_map(|j| match (&j.job.does, j.state) {
         (
@@ -159,7 +151,6 @@ fn retry(s: &ProjectState, agent: AgentId) -> Option<(JobId, Timestamp)> {
     })
 }
 
-/// Every item delivered to `agent`, in the order it arrived.
 fn delivered(w: &World, agent: AgentId) -> Vec<(InboxItemId, InboxItem)> {
     w.log()
         .into_iter()
@@ -179,7 +170,6 @@ fn reported(w: &World, task: TaskId) -> bool {
     })
 }
 
-/// How each of `agent`'s drivers ended.
 fn ends(s: &ProjectState, agent: AgentId) -> Vec<DriverState> {
     s.agent(agent)
         .unwrap()
@@ -225,8 +215,6 @@ async fn a_task_whose_driver_crashes_is_finished_by_the_next_and_reported() {
     assert!(reached_delegator(&w, task));
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
 
-    // The crash woke the worker in the same append as the driver's end, with how it failed and
-    // the task item that turn held, which it redoes.
     let items = delivered(&w, worker);
     let task_item = items
         .iter()
@@ -261,7 +249,6 @@ async fn a_task_whose_driver_crashes_is_finished_by_the_next_and_reported() {
             if *agent == worker && *item == told[0].0),
         "the word follows the failure in the same append"
     );
-    // The next turn's input says so, and names what it redoes.
     let shown: Vec<String> = w
         .store
         .transcripts
@@ -289,9 +276,6 @@ async fn a_task_whose_driver_crashes_is_finished_by_the_next_and_reported() {
     w.finish().await;
 }
 
-/// Three crashes in a row hold the worker: its task is not reported failed and stays with it, it
-/// is told of each turn that failed, the builder's list shows it stuck with the last failure and
-/// when it is tried again, and a comment that reaches it is a reason to try at once.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_again_on_news() {
     let setup = Setup::new(SCRIPT);
@@ -302,7 +286,6 @@ async fn a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_ag
         worker(s).is_some_and(|a| retry(s, a).is_some())
     })
     .await;
-    // The chief's and Ops's warm drivers run, and no fourth of the worker's.
     assert_eq!(settled_running(&w, 2).await, Some(2));
     let s = w.state();
     let (worker, task) = worker_task(&s);
@@ -338,7 +321,6 @@ async fn a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_ag
             },
         }]
     );
-    // Each failed turn was told to the worker; none reached its delegator.
     let told: Vec<Failure> = delivered(&w, worker)
         .into_iter()
         .filter_map(|(_, what)| match what {
@@ -358,7 +340,6 @@ async fn a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_ag
         "its delegator hears nothing of drivers that started"
     );
 
-    // The builder's comment reaches it: it is tried at once and finishes.
     w.orch
         .comment(
             w.project,
@@ -393,10 +374,6 @@ async fn a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_ag
     w.finish().await;
 }
 
-/// A worker whose drivers cannot start, since its worktree is a file: its delegator is told on
-/// the first, with the daemon's words; its task is not reported failed and stays with it; after
-/// three it is held and listed as stuck with the error; and once the fault is mended, the backoff
-/// passing tries it again, and it starts and finishes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_once_mended() {
     let setup = Setup::new(SCRIPT);
@@ -407,7 +384,6 @@ async fn a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_onc
         worker(s).is_some_and(|a| retry(s, a).is_some())
     })
     .await;
-    // The chief's and Ops's warm drivers run, and none of the worker's.
     assert_eq!(settled_running(&w, 2).await, Some(2));
     let s = w.state();
     let (worker, task) = worker_task(&s);
@@ -433,7 +409,6 @@ async fn a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_onc
             TaskState::Pending(a) | TaskState::InProgress(a) if a.assignee == worker),
         "the task stays with its worker, started or not"
     );
-    // Its delegator was told once, on the first; the worker was told nothing, having never run.
     let ops = agent(&s, "Ops");
     let to_ops: Vec<InboxItem> = delivered(&w, ops)
         .into_iter()
@@ -472,7 +447,6 @@ async fn a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_onc
         s.waiting()
     );
 
-    // Mended, and the backoff passes: it starts, and the work goes on to the end.
     std::fs::remove_file(&planted).expect("the fault is mended");
     w.clock_to(due).await;
     w.until("the CEO has the report and finishes", |s| {
@@ -534,11 +508,6 @@ async fn a_task_never_reported_nor_waited_on_is_nudged_then_reported_failed() {
     w.finish().await;
 }
 
-/// How many drivers the loop runs, read until it is `expected` or two seconds pass. The loop counts
-/// a driver's task until it is joined, which may come a moment after its failure is handled and
-/// the hold written, so one read just after the hold can still count the last failed driver. A
-/// driver started for a held agent would keep the count above `expected`, and the log's driver
-/// records say whether one did.
 async fn settled_running(w: &World, expected: usize) -> Option<usize> {
     let mut running = None;
     for _ in 0..200 {

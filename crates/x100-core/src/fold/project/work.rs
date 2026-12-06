@@ -1,5 +1,3 @@
-//! Events about the work: tasks, messages, jobs, actions, specs, files, memories and skills.
-
 use std::collections::BTreeMap;
 
 use super::{Ch, ProjectPart, ProjectState, Stamp};
@@ -215,8 +213,6 @@ impl ProjectState {
         if self.tasks.contains_key(&task.id) {
             return Err((Some(record), Corrupt::Duplicate));
         }
-        // Only work the chief opens answers the builder: a round's task the daemon opens for the
-        // builder's objective says nothing to a message.
         if Some(task.raised_by) == self.project.as_ref().map(|p| Party::Agent(p.ceo)) {
             self.builder_answered(ch);
         }
@@ -257,7 +253,6 @@ impl ProjectState {
                 }),
                 scheduled: None,
                 reassigned_from: None,
-                // Tasks are never removed, so this counts every task opened before it.
                 seq: self.tasks.len(),
                 progress: None,
                 handed_notes: BTreeMap::new(),
@@ -327,7 +322,6 @@ impl ProjectState {
             ));
         }
         let next = task::next(&rec.state, event).map_err(on(record))?;
-        // A new delegation to the same worker reuses its task worktree.
         if matches!(rec.state, TaskState::Open)
             && let TaskEvent::Delegated(a) = event
         {
@@ -341,12 +335,10 @@ impl ProjectState {
             }
         }
 
-        // A note from an agent the task was handed on from is that agent's, not the task's.
         let noted_above = match (s.by, rec.state.assignment()) {
             (Actor::Agent(by), Some(a)) if a.assignee != by && a.handed_on_by(by) => Some(by),
             _ => None,
         };
-        // Handed on, the note it had is its hander's; back with an agent, that agent's is its own.
         let (handed_by, back_with) = match (rec.state.assignment(), next.assignment()) {
             (Some(was), Some(now)) if now.handed_on_by(was.assignee) => (Some(was.assignee), None),
             (Some(was), Some(now)) if was.assignee != now.assignee => (None, Some(now.assignee)),
@@ -360,9 +352,7 @@ impl ProjectState {
             TaskEvent::BuilderReopened => None,
             TaskEvent::Scheduled => next.assignment().map(|a| a.assignee),
             TaskEvent::Delegated(_) if matches!(next, TaskState::Pending(_)) => None,
-            // Its new assignee has not been started on it: the scheduler tells it.
             TaskEvent::Reassigned { .. } => rec.state.assignment().map(|a| a.assignee),
-            // Back with the agent that handed it on, which is told by what ended the hand-over.
             _ if next.assignment().map(|a| a.assignee)
                 != rec.state.assignment().map(|a| a.assignee) =>
             {
@@ -382,7 +372,6 @@ impl ProjectState {
                 ch.part(ProjectPart::Team).record(Record::Agent(now));
             }
         }
-        // A task handed on, or back, moves from one agent's open tasks to another's.
         if before != after {
             if let Some(was) = before {
                 self.agent_mut(was)?.open_tasks.retain(|t| *t != id);
@@ -396,7 +385,6 @@ impl ProjectState {
         let reflection = self
             .reflection_of(id)
             .map(|r| r.reflection.trigger.automatic());
-        // A reflection's report is about the team, not an answer to anything the builder said.
         let to_builder = reflection.is_none()
             && next
                 .assignment()
@@ -460,7 +448,6 @@ impl ProjectState {
                         },
                     });
                 }
-                // A reflection that started by itself shows in the Log, not in the chat.
                 if !automatic
                     && next
                         .assignment()
@@ -482,7 +469,6 @@ impl ProjectState {
                 rec.returns += 1;
                 rec.send_backs += 1;
             }
-            // A handed task's cancel closes only the hand-over: the task goes on.
             TaskEvent::Reviewed(Verdict::Discard { reason }) | TaskEvent::Cancelled { reason }
                 if matches!(next, TaskState::Cancelled(..)) =>
             {
@@ -626,8 +612,6 @@ impl ProjectState {
         Ok(())
     }
 
-    /// One event for the whole of a routine request out, folded as its proposal and steps would
-    /// be, so it makes the same record and the action machine checks it the same way.
     pub(super) fn routine_egress(
         &mut self,
         s: Stamp,
@@ -641,8 +625,6 @@ impl ProjectState {
         Ok(())
     }
 
-    /// The chief answered the builder, or opened or took up work: every message of the builder's
-    /// it had read by then is handled.
     fn builder_answered(&mut self, ch: &mut Ch) {
         for (id, m) in &mut self.messages {
             if m.answer == Answer::Read {
@@ -652,8 +634,6 @@ impl ProjectState {
         }
     }
 
-    /// A turn of the chief's was given these items: the builder's messages among them are read,
-    /// and one that says it needs no reply is handled by being read.
     pub(super) fn builder_read(&mut self, messages: &[MessageId], ch: &mut Ch) {
         for id in messages {
             if let Some(m) = self.messages.get_mut(id)
@@ -671,7 +651,6 @@ impl ProjectState {
     }
 }
 
-/// The effort a task was delegated at when it opened delegated.
 fn state_effort(opening: &Opening) -> Option<crate::effort::Effort> {
     match opening {
         Opening::Raised => None,
@@ -679,8 +658,6 @@ fn state_effort(opening: &Opening) -> Option<crate::effort::Effort> {
     }
 }
 
-/// The agent a task is open work of: its worker while the turn is its (In progress, or In review
-/// with changes requested), and while x100 has started it on the task still Pending.
 fn held_by(state: &TaskState, scheduled: Option<AgentId>) -> Option<AgentId> {
     match state {
         TaskState::Pending(a) if scheduled == Some(a.assignee) => Some(a.assignee),
@@ -688,7 +665,6 @@ fn held_by(state: &TaskState, scheduled: Option<AgentId>) -> Option<AgentId> {
     }
 }
 
-/// The assignee of a Pending task.
 fn queued_with(state: &TaskState) -> Option<AgentId> {
     match state {
         TaskState::Pending(a) => Some(a.assignee),
@@ -696,7 +672,6 @@ fn queued_with(state: &TaskState) -> Option<AgentId> {
     }
 }
 
-/// An agent's jobs show in its view. The daemon's routines show only in the Log.
 fn job_changed(does: &ProjectJob, id: JobId, ch: &mut Ch) {
     ch.record(Record::Job(id));
     match does {

@@ -6,19 +6,11 @@ use x100_core::dice::{Dice, SeededDice};
 use x100_core::time::{Clock, FakeClock, Timestamp};
 use x100_jobs::SystemClock;
 
-/// The most a client may send on one line. A file travels as base64 in one request, so this is
-/// also the largest upload: about 12 MiB of file. The protocol allows 64 MiB; a screenshot or a PDF
-/// fits well under this, and a connection can hold at most this much of a half-read line.
 pub const MAX_LINE: usize = 16 * 1024 * 1024;
 
-/// How many messages a connection may have waiting to be written before a subscription on it is
-/// cut off as lagging. The kernel's socket buffer takes the first part of a slow reader's backlog.
 pub const QUEUE_CAPACITY: usize = 4096;
 
-/// How long a client may leave a full queue unread before it is cut off. A client that is reading
-/// frees room constantly, so only one that has stopped waits this long.
 pub const LAG_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
-/// How often the daemon looks whether its program was replaced: a `stat` of one file.
 pub const UPGRADE_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub const DATA_DIR_ENV: &str = "X100_DATA_DIR";
@@ -28,38 +20,21 @@ pub const FAKE_PROGRAM_ENV: &str = "X100_FAKE_HARNESS";
 pub const CLAUDE_LOGIN_ENV: &str = "X100_CLAUDE_LOGIN";
 pub const CODEX_LOGIN_ENV: &str = "X100_CODEX_LOGIN";
 pub const ANTIGRAVITY_LOGIN_ENV: &str = "X100_ANTIGRAVITY_LOGIN";
-/// Where each provider is reached, if not at its own address: the variables the programs
-/// themselves read, passed on to the drivers.
 pub const CLAUDE_BASE_URL_ENV: &str = "ANTHROPIC_BASE_URL";
 pub const CODEX_BASE_URL_ENV: &str = "OPENAI_BASE_URL";
 pub const ANTIGRAVITY_BASE_URL_ENV: &str = "GOOGLE_GEMINI_BASE_URL";
 pub const SANDBOX_ENV: &str = "X100_SANDBOX";
 pub const SANDBOX_HELPER_ENV: &str = "X100_SANDBOX_HELPER";
 pub const ORCHESTRATE_HELPER_ENV: &str = "X100_ORCHESTRATE_HELPER";
-/// Any value: the vault keeps its key in a file and never asks the OS keychain. For tests.
 pub const NO_KEYCHAIN_ENV: &str = "X100_NO_KEYCHAIN";
-/// `host=address,...`: the proxy sends each host to the address given and refuses every other
-/// host. For tests, so nothing a driver tries leaves the machine. An address may name a port,
-/// `host=127.0.0.1:8443`, which is used instead of the one asked for: the daemon's own calls to a
-/// decision model ask for 443.
 pub const PROXY_RESOLVE_ENV: &str = "X100_PROXY_RESOLVE";
-/// A PEM file of the only authorities the proxy trusts upstream, instead of the system's. Taken
-/// only with `X100_PROXY_RESOLVE`, so it can only point the proxy at a test's own servers.
 pub const PROXY_UPSTREAM_CA_ENV: &str = "X100_PROXY_UPSTREAM_CA";
-/// The `docker` program a Homebox on this machine is found with, and given a key with on "use
-/// local": `docker` on the path unless named.
 pub const DOCKER_ENV: &str = "X100_DOCKER";
-/// The `gh` program GitHub's "use local" runs: `gh` on the path unless named.
 pub const GLAB_ENV: &str = "X100_GLAB";
 pub const GH_ENV: &str = "X100_GH";
-/// Where a project's repository is pushed, as `<base>/<owner>/<name>.git`: GitHub unless named.
-/// For tests, a `file://` directory of bare repositories.
 pub const GIT_BASE_ENV: &str = "X100_GITHUB_GIT_BASE";
-/// The client id of an OAuth app registered for x100 on GitHub, for GitHub's device flow. None
-/// exists yet, so without it GitHub connects only through `gh`.
 pub const GITHUB_CLIENT_ID_ENV: &str = "X100_GITHUB_CLIENT_ID";
 
-/// What makes the sandboxes drivers run in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SandboxKind {
     Bubblewrap,
@@ -68,7 +43,6 @@ pub enum SandboxKind {
 }
 
 impl SandboxKind {
-    /// Bubblewrap where it exists, which is Linux; containers elsewhere.
     pub fn default_here() -> Self {
         if cfg!(target_os = "linux") {
             SandboxKind::Bubblewrap
@@ -89,59 +63,30 @@ impl SandboxKind {
 
 #[derive(Clone)]
 pub struct Config {
-    /// Holds the daemon's log, the socket, the list of driver processes, and each project's own
-    /// store under `projects/<id>`.
     pub data_dir: PathBuf,
-    /// Where a project's code directory is made when it is set up, unless the daemon's setting
-    /// names another: `~/x100` unless named.
     pub projects_root: PathBuf,
-    /// A directory of fake-harness scripts (`*.toml`). When given, those are the only harnesses:
-    /// the daemon looks for no real one.
     pub scripts_dir: Option<PathBuf>,
-    /// The program that plays a script. Defaults to `x100d-fake-harness` beside this executable.
     pub fake_program: Option<PathBuf>,
     pub max_line: usize,
     pub queue_capacity: usize,
-    /// How long a connection's queue may stay full before its subscription is cut off.
     pub lag_after: std::time::Duration,
     pub clock: Arc<dyn Clock>,
-    /// Set by `--fake-clock`: `clock` is this one, which moves only by `daemon.set_clock`, and
-    /// each project runs one turn at a time, so a run of fake-harness scripts is the same every
-    /// time. For tests and scripted runs.
     pub fake_clock: Option<FakeClock>,
-    /// How long a `wait` is held open in the turn before it answers that nothing came yet. Set by
-    /// `--wait-hold-secs` for tests of the bound, on fake harnesses only, since the real ones'
-    /// limits were measured against the default.
     pub wait_hold: std::time::Duration,
-    /// How often the daemon looks whether its program was replaced on disk, to move onto the new
-    /// build. Set by `--upgrade-check-ms` for tests, on fake harnesses only.
     pub upgrade_check: std::time::Duration,
-    /// Set by `--upgraded-from BUILD` on the daemon that the daemon of that build started on its
-    /// new program: it waits for that one to let go of the data directory, and says so in its log.
     pub upgraded_from: Option<String>,
-    /// What the daemon's random choices are rolled with, such as a new agent's look: the system's
-    /// randomness, or with `--seed` the same numbers every run, for tests and scripted runs.
     pub dice: Arc<dyn Dice>,
-    /// The builder's Claude Code login directory, which terminal drivers of Claude Code run on:
-    /// `~/.claude` unless named. The daemon checks that it exists and never opens what is in it.
     pub claude_login: Option<PathBuf>,
-    /// The builder's Codex login directory, `~/.codex` unless named.
     pub codex_login: Option<PathBuf>,
-    /// The builder's Antigravity login directory, `~/.gemini/antigravity-cli` unless named.
     pub antigravity_login: Option<PathBuf>,
     pub claude_base_url: Option<String>,
     pub codex_base_url: Option<String>,
     pub antigravity_base_url: Option<String>,
     pub sandbox: SandboxKind,
-    /// The sandbox's helper program. Defaults to `x100d-sandbox` beside this executable.
     pub sandbox_helper: Option<PathBuf>,
     pub orchestrate_helper: Option<PathBuf>,
-    /// The vault's key is a file in the data directory, never in the OS keychain.
     pub no_keychain: bool,
-    /// Hosts the proxy sends to a fixed address, refusing every other. Empty: the proxy looks
-    /// hosts up and refuses none but the host's loopback.
     pub proxy_resolve: std::collections::HashMap<String, x100_vault::Resolved>,
-    /// The authorities the proxy trusts upstream instead of the system's, with `proxy_resolve`.
     pub proxy_upstream_ca: Option<PathBuf>,
     pub docker: PathBuf,
     pub gh: PathBuf,
@@ -191,12 +136,6 @@ impl Config {
         self.data_dir.join("x100d.sock")
     }
 
-    /// From `--data-dir`, `--projects-root`, `--scripts-dir`, `--fake-harness`, `--claude-login`,
-    /// `--codex-login`, `--sandbox` (`bubblewrap`, `docker` or `podman`) and `--sandbox-helper`
-    /// arguments, each of which falls back to its environment variable, and `--fake-clock` and
-    /// `--seed`. The data directory then falls back to the user's data directory, the
-    /// projects root to `~/x100`, and each login to the program's own directory in the user's
-    /// home.
     pub fn from_args(
         args: impl IntoIterator<Item = OsString>,
         env: impl Fn(&str) -> Option<OsString>,
@@ -338,7 +277,6 @@ impl Config {
             })
             .transpose()?;
         if let Some(start) = clock {
-            // A real harness bills real time, so only scripted ones run on a fake clock.
             if config.scripts_dir.is_none() {
                 return Err(
                     "--fake-clock needs --scripts-dir: only fake harnesses run on it".into(),
@@ -356,7 +294,6 @@ impl Config {
     }
 }
 
-/// `host=address,host=address:port`.
 fn resolve(pairs: &str) -> Result<std::collections::HashMap<String, x100_vault::Resolved>, String> {
     pairs
         .split(',')
@@ -381,18 +318,14 @@ fn resolve(pairs: &str) -> Result<std::collections::HashMap<String, x100_vault::
         .collect()
 }
 
-/// `~/x100`, where new projects' code goes by default. Without a home, the current directory's
-/// `x100`.
 fn projects_root(home: Option<PathBuf>) -> PathBuf {
     home.unwrap_or_default().join("x100")
 }
 
-/// `name` in the user's home, where each program keeps its login by default.
 fn home_dir(name: &str, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     env("HOME").map(|h| PathBuf::from(h).join(name))
 }
 
-/// `$XDG_DATA_HOME/x100`, or `~/.local/share/x100`. The client library derives the same path.
 pub fn default_data_dir() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
@@ -520,7 +453,6 @@ mod tests {
         assert_eq!(c.proxy_resolve.len(), 2);
         assert!(c.proxy_resolve.contains_key("a.test"));
         assert_eq!(c.proxy_resolve["b.test"].port, None);
-        // A port, for a daemon's own call to a server a test runs; and the test's authority with it.
         let env = |k: &str| match k {
             PROXY_RESOLVE_ENV => Some(OsString::from("a.test=127.0.0.1:8443,b.test=[::1]:9")),
             PROXY_UPSTREAM_CA_ENV => Some(OsString::from("/t/ca.pem")),
@@ -530,7 +462,6 @@ mod tests {
         assert_eq!(c.proxy_resolve["a.test"].port, Some(8443));
         assert_eq!(c.proxy_resolve["b.test"].port, Some(9));
         assert_eq!(c.proxy_upstream_ca, Some(PathBuf::from("/t/ca.pem")));
-        // Never alone: it could otherwise make the daemon trust anything for the real hosts.
         let alone = |k: &str| (k == PROXY_UPSTREAM_CA_ENV).then(|| OsString::from("/t/ca.pem"));
         assert!(Config::from_args(["--data-dir".into(), "/d".into()], alone).is_err());
         let args = ["--data-dir", "/d", "--sandbox", "chroot"];

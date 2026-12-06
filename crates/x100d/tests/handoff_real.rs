@@ -1,20 +1,3 @@
-//! M9's kill test on real harnesses and real models: Claude Code and Codex, each run in a terminal
-//! on the builder's own login, as the two providers, in both directions. The first driver of the
-//! CEO's task is killed mid-task, and a driver of the other program takes the task over and
-//! finishes it.
-//!
-//! It spends the builder's subscriptions, so it is ignored by default and runs only when asked:
-//!
-//! ```sh
-//! X100_REAL_LOGINS=1 cargo test -p x100d --test handoff_real -- --ignored --nocapture
-//! ```
-//!
-//! The daemon runs on the real clock, in the builder's own environment less anything that would
-//! point it elsewhere, with a data directory and code directories of its own that are removed
-//! afterwards. The project allows only the first program's cheapest model until that driver is
-//! working on the task, then the other's too, so the first driver is the first program's and the
-//! takeover, which avoids the harness that failed, goes to the other.
-
 mod common;
 
 use std::collections::BTreeSet;
@@ -35,14 +18,12 @@ use x100_core::task::{Outcome, TaskState};
 use x100_core::transcript::Item;
 use x100_proto::{CreateProject, ReadTranscript};
 
-/// Real model turns take minutes; this bounds a hang.
 const PATIENCE: Duration = Duration::from_secs(30 * 60);
 
 const BRIEF: &str = "Set this project up as \"Handoff\", for checking that work survives a crash. \
                      The work: write notes/plan.md with three short steps, then write hello.txt \
                      containing the word hello, then report the task done.";
 
-/// Variables that would point the daemon at fakes or at other logins than the builder's own.
 const NOT_PASSED: [&str; 7] = [
     "X100_DATA_DIR",
     "X100_FAKE_SCRIPTS",
@@ -67,7 +48,6 @@ async fn codex_killed_mid_task_is_taken_over_by_claude_code() {
 
 async fn kill_test(first: Program, second: Program) {
     common::available::opted_in("X100_REAL_LOGINS", "runs on the builder's own logins");
-    // Not under /tmp, where Codex will not set up its sandbox's helpers.
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let data = dir.path().join("data");
     let args = vec![
@@ -131,7 +111,6 @@ async fn kill_test(first: Program, second: Program) {
         .await
         .unwrap();
 
-    // The first program's driver working on the task, once it has done something.
     let task_driver = client
         .wait_for(PATIENCE, |s| working_on_the_task(s.projects.get(&project)?))
         .await
@@ -192,7 +171,6 @@ async fn kill_test(first: Program, second: Program) {
     daemon.terminate();
 }
 
-/// The CEO's driver running the turn its task's item was given to.
 fn working_on_the_task(p: &ProjectState) -> Option<DriverId> {
     let ceo = p.project()?.ceo;
     let task = p.tasks().next()?.task.id;
@@ -201,13 +179,11 @@ fn working_on_the_task(p: &ProjectState) -> Option<DriverId> {
         .items
         .iter()
         .find(|(_, i)| **i == InboxItem::Task { task })?;
-    // Given to the turn that is running: not waiting, not yet handled.
     let given = a.inbox.unhandled().any(|u| u == *item) && !a.inbox.waiting().any(|w| w == *item);
     let d = p.acting_driver(ceo)?;
     (given && p.driver(d)?.state == DriverState::Running).then_some(d)
 }
 
-/// Waits until `driver` has made a tool call, so it is killed with work behind it.
 async fn acted(client: &Client, project: ProjectId, driver: DriverId) {
     let ceo = client
         .project(project)
@@ -236,7 +212,6 @@ async fn acted(client: &Client, project: ProjectId, driver: DriverId) {
     }
 }
 
-/// SIGKILL to every process group of the driver's that the daemon wrote down.
 fn kill(data: &std::path::Path, driver: DriverId) {
     let text = std::fs::read_to_string(data.join("drivers.json")).expect("the drivers on record");
     let map: serde_json::Value = serde_json::from_str(&text).unwrap();

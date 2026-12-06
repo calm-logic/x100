@@ -1,12 +1,8 @@
-//! Finding references (`ref_` and a ULID) in what a driver sends, and swapping them for values.
-
 use x100_core::id::CredentialRef;
 
 const PREFIX: &[u8] = b"ref_";
-/// `ref_` and the 26 characters of a ULID.
 pub(crate) const LEN: usize = 30;
 
-/// What becomes of one reference: its value goes in, or it stays as it is.
 pub(crate) trait Decide {
     fn decide(&mut self, reference: CredentialRef, out: &mut Vec<u8>) -> bool;
 }
@@ -15,17 +11,13 @@ fn ulid_char(b: u8) -> bool {
     b.is_ascii_alphanumeric()
 }
 
-/// A reference stands alone: the bytes on either side are not letters or digits.
 fn boundary(b: u8) -> bool {
     !b.is_ascii_alphanumeric()
 }
 
-/// Swaps references in a stream of bytes, chunk by chunk. A reference split across chunks is
-/// still found: only a tail that could be the start of one is held back.
 #[derive(Default)]
 pub(crate) struct Swapper {
     pending: Vec<u8>,
-    /// The byte before `pending`, for the boundary check.
     before: Option<u8>,
 }
 
@@ -49,7 +41,6 @@ impl Swapper {
     }
 }
 
-/// Swaps every reference in a whole piece of text, such as a header value or a buffered body.
 pub(crate) fn swap_all(bytes: &[u8], decide: &mut impl Decide) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len());
     run(bytes, None, true, &mut out, decide);
@@ -81,7 +72,6 @@ fn run(
             if last {
                 continue;
             }
-            // Could still become a reference: keep it for the next chunk.
             out.extend_from_slice(&buf[pos..i]);
             return i;
         }
@@ -105,7 +95,6 @@ fn run(
         out.extend_from_slice(&buf[pos..]);
         return buf.len();
     }
-    // A tail such as `re` might be the start of `ref_`.
     let keep = (1..PREFIX.len())
         .rev()
         .find(|&k| buf.len() >= pos + k && buf.ends_with(&PREFIX[..k]))

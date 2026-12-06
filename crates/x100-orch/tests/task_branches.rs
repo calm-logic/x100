@@ -1,9 +1,3 @@
-//! A task handed on whole between two agents that each run several tasks at once, on the fake
-//! harness, real git and the real store. Platform, a manager worker under Tech with
-//! `max_concurrency = 2`, starts Feature A and Feature B on branches of their own and hands each
-//! on whole to its worker Coder, which also runs two at once. Each agent's work on a task stays on
-//! a branch of its own, and each landing on main is one commit carrying only its own task's files.
-
 mod common;
 
 use std::collections::BTreeSet;
@@ -159,7 +153,6 @@ async fn a_task_handed_on_between_agents_running_several_tasks_keeps_each_agents
     let (a, b) = (task_titled(&s, "Feature A"), task_titled(&s, "Feature B"));
     let dir = w.project_dir();
 
-    // Each agent's work on each task is on a branch of its own.
     for task in [a, b] {
         let holders: BTreeSet<AgentId> = s.task_branches(task).map(|br| br.worker).collect();
         assert_eq!(
@@ -191,7 +184,6 @@ async fn a_task_handed_on_between_agents_running_several_tasks_keeps_each_agents
         );
     }
 
-    // Each landing is one commit on main and carries its own task's files only.
     let merges: Vec<(TaskId, CommitId)> = w
         .log()
         .into_iter()

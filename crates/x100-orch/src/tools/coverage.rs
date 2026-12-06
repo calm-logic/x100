@@ -1,15 +1,9 @@
-//! The coverage a completed report carries: each requirement of the ask, met or not, how it was
-//! checked and what shows it. A report that leaves out a spec item its task links is refused, as
-//! one on page work with no recording is ([`super::evidence`]): a reviewer once accepted work
-//! that missed half the ask because nothing listed the ask's parts.
-
 use x100_core::fold::ProjectState;
 use x100_core::id::TaskId;
 use x100_core::task::Covered;
 
 use super::Refusal;
 
-/// A spec item a task links, by the names a coverage entry may give it.
 struct Required {
     shown: String,
     names: Vec<String>,
@@ -22,10 +16,6 @@ fn normal(s: &str) -> String {
         .to_lowercase()
 }
 
-/// The spec items task `task` links itself, as it links them now, each with the names that match
-/// it. A link to a whole
-/// document names no requirement to check: the chief's first task links the BRD it starts by
-/// writing.
 fn required(state: &ProjectState, task: TaskId) -> Vec<Required> {
     let Some(t) = state.task(task) else {
         return Vec::new();
@@ -60,8 +50,6 @@ fn required(state: &ProjectState, task: TaskId) -> Vec<Required> {
     out
 }
 
-/// Refuses a completed report whose `coverage` leaves out a spec item the task links, or names
-/// evidence the project does not have.
 pub(super) fn check(
     state: &ProjectState,
     task: TaskId,

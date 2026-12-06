@@ -4,15 +4,10 @@ use x100_core::id::JobId;
 use x100_core::job::{DaemonJob, Job, JobEvent, ProjectJob};
 use x100_store::Folded;
 
-/// A folded state that holds jobs: a project's, or the daemon's. It says how to read the jobs out
-/// of the state and how to wrap a job's events, so one scheduler serves both logs.
 pub trait JobHost: Folded {
-    /// What a job in this log does.
     type Does: Clone + Send + 'static;
 
-    /// Every job in the log, whatever its state.
     fn records(&self) -> impl Iterator<Item = &JobRecord<Self::Does>>;
-    /// The jobs the clock may fire now.
     fn runnable(&self) -> impl Iterator<Item = &JobRecord<Self::Does>> {
         self.records()
     }
@@ -27,7 +22,6 @@ impl JobHost for ProjectState {
         self.jobs()
     }
 
-    /// While the project is paused, only the jobs that start no turn.
     fn runnable(&self) -> impl Iterator<Item = &JobRecord<ProjectJob>> {
         self.runnable_jobs()
     }

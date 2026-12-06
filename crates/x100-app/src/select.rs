@@ -1,10 +1,3 @@
-//! Free text selection across output text and labels, and shared text layout geometry used by
-//! both selectable text and [`crate::input::TextInput`].
-//!
-//! A window wrapped in [`scope`] tracks every painted [`SelectableText`] region in paint order.
-//! Dragging across one or more regions highlights the covered characters and joins them on copy,
-//! while a plain click passes through untouched to links, rows and buttons underneath.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -21,11 +14,8 @@ use gpui::{
 
 use crate::theme;
 
-/// How far the pointer must move with the left button held before a click becomes a drag
-/// selection, in pixels.
 const DRAG_THRESHOLD: Pixels = px(3.);
 
-/// Byte range of a single word (or whitespace / punctuation run) around `offset`.
 pub(crate) fn word_range_at(text: &str, offset: usize) -> Range<usize> {
     if text.is_empty() {
         return 0..0;
@@ -56,7 +46,6 @@ pub(crate) fn word_range_at(text: &str, offset: usize) -> Range<usize> {
     start..end
 }
 
-/// Byte range of the line containing `offset`, excluding line breaks.
 pub(crate) fn line_range_at(text: &str, offset: usize) -> Range<usize> {
     let at = clamp_char_boundary(text, offset);
     let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
@@ -64,7 +53,6 @@ pub(crate) fn line_range_at(text: &str, offset: usize) -> Range<usize> {
     start..end
 }
 
-/// Previous word boundary to the left of `offset`, for Ctrl/Alt+Left.
 pub(crate) fn prev_word_boundary(text: &str, offset: usize) -> usize {
     let mut at = clamp_char_boundary(text, offset);
     while at > 0 {
@@ -89,7 +77,6 @@ pub(crate) fn prev_word_boundary(text: &str, offset: usize) -> usize {
     at
 }
 
-/// Next word boundary to the right of `offset`, for Ctrl/Alt+Right.
 pub(crate) fn next_word_boundary(text: &str, offset: usize) -> usize {
     let mut at = clamp_char_boundary(text, offset);
     let len = text.len();
@@ -148,7 +135,6 @@ fn align_offset(align: TextAlign, bounds_width: Pixels, line_width: Pixels) -> P
     }
 }
 
-/// Visual sub-line slice inside a [`WrappedLineLayout`].
 struct VisualLine {
     start_ix: usize,
     end_ix: usize,
@@ -185,8 +171,6 @@ fn visual_lines(line: &WrappedLineLayout, hard_y: Pixels, line_height: Pixels) -
     out
 }
 
-/// Byte index closest to `pos` in `layout`, snapping to the nearest character boundary across
-/// hard lines and soft wraps.
 pub(crate) fn closest_index_for_position(
     layout: &TextLayout,
     pos: Point<Pixels>,
@@ -231,7 +215,6 @@ pub(crate) fn closest_index_for_position(
     total_len
 }
 
-/// Pixel position (top-left of the caret) for `index` in `layout`.
 pub(crate) fn position_for_index(
     layout: &TextLayout,
     index: usize,
@@ -265,7 +248,6 @@ pub(crate) fn position_for_index(
                 return Some(point(bounds.origin.x + shift + x, sub.y));
             }
         }
-        // Index sits on a wrap boundary: place at the start of the wrapped continuation.
         if let Some(sub) = subs.iter().find(|s| s.start_ix == local) {
             let shift = align_offset(text_align, bounds.size.width, sub.end_x - sub.start_x);
             return Some(point(bounds.origin.x + shift, sub.y));
@@ -276,7 +258,6 @@ pub(crate) fn position_for_index(
     Some(bounds.origin)
 }
 
-/// Visual highlight rectangles for `range` inside `layout`, one per covered visual line.
 pub(crate) fn selection_rects(
     layout: &TextLayout,
     range: Range<usize>,
@@ -344,7 +325,6 @@ pub(crate) fn selection_rects(
     rects
 }
 
-/// Identifies a painted [`SelectableText`] stably across repaints and scrolling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct RegionKey {
     view: EntityId,
@@ -358,7 +338,6 @@ fn hash_text(text: &str) -> u64 {
     h.finish()
 }
 
-/// One visible selectable text region collected during a mouse event's Capture phase.
 #[derive(Clone)]
 struct RegionHit {
     key: RegionKey,
@@ -387,22 +366,13 @@ struct DragState {
 
 #[derive(Default)]
 struct WindowSelection {
-    /// Focus handle owned by this window's [`SelectionScope`] so Ctrl/Cmd+C and Escape are
-    /// dispatched even when no text input is focused.
     focus: Option<FocusHandle>,
-    /// Per-view paint ordinal reset at the start of each frame by [`scope`].
     ordinals: HashMap<EntityId, usize>,
-    /// Regions collected in paint order during the current mouse event's Capture phase.
     frame_regions: Vec<RegionHit>,
-    /// Active drag state while the left mouse button is pressed.
     drag: Option<DragState>,
-    /// True when the next MouseUp should be swallowed (after a Shift+click extend or drag).
     suppress_mouse_up: bool,
-    /// Anchor of the current selection, kept so Shift+click can extend it.
     anchor: Option<(RegionKey, usize)>,
-    /// Active selected byte ranges, keyed by region.
     ranges: HashMap<RegionKey, Range<usize>>,
-    /// Joined plain text ready for copy.
     selected_text: String,
 }
 
@@ -433,7 +403,6 @@ impl WindowSelection {
     }
 }
 
-/// Global per-window text selection state.
 #[derive(Default)]
 pub struct TextSelection {
     windows: HashMap<WindowId, WindowSelection>,
@@ -451,7 +420,6 @@ impl TextSelection {
     }
 }
 
-/// Clears any active output/label selection in `window` and requests a redraw if one existed.
 pub fn clear(window: &mut Window, cx: &mut App) {
     let wid = window.window_handle().window_id();
     let had = cx
@@ -463,14 +431,12 @@ pub fn clear(window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Currently selected output/label text in `window`, if any.
 pub fn selected_text(window: &Window, cx: &App) -> Option<String> {
     let wid = window.window_handle().window_id();
     let s = cx.try_global::<TextSelection>()?.window(wid)?;
     (!s.selected_text.is_empty()).then(|| s.selected_text.clone())
 }
 
-/// Copies the active output/label selection to the clipboard. Returns `true` if text was copied.
 pub fn copy(window: &Window, cx: &mut App) -> bool {
     if let Some(text) = selected_text(window, cx) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -480,7 +446,6 @@ pub fn copy(window: &Window, cx: &mut App) -> bool {
     }
 }
 
-/// Finds the region index and byte offset corresponding to `pos` among `regions` (in paint order).
 fn resolve_point(
     regions: &[RegionHit],
     pos: Point<Pixels>,
@@ -490,13 +455,11 @@ fn resolve_point(
         return None;
     }
 
-    // 1. Prefer a directly hovered region (respects z-order, modals, and scroll clipping).
     if let Some((i, r)) = regions.iter().enumerate().rev().find(|(_, r)| r.hovered) {
         let byte = closest_index_for_position(&r.layout, pos, r.text_align);
         return Some((i, clamp_char_boundary(&r.text, byte)));
     }
 
-    // 2. Direct bounds hit (useful if pointer is over a region's padding or during fast drag).
     if let Some((i, r)) = regions
         .iter()
         .enumerate()
@@ -507,7 +470,6 @@ fn resolve_point(
         return Some((i, clamp_char_boundary(&r.text, byte)));
     }
 
-    // 3. Same visual row: pick horizontally closest region.
     let same_row: Vec<(usize, &RegionHit)> = regions
         .iter()
         .enumerate()
@@ -532,8 +494,6 @@ fn resolve_point(
         return Some((i, clamp_char_boundary(&r.text, byte)));
     }
 
-    // 4. Vertically between blocks: prefer regions in the same horizontal column as the pointer
-    // (or the anchor) so dragging in the chat panel stays in the chat panel.
     let anchor_x = anchor_idx
         .and_then(|i| regions.get(i))
         .map(|r| (r.bounds.left(), r.bounds.right()));
@@ -555,7 +515,6 @@ fn resolve_point(
         column
     };
 
-    // Find the last region completely above `pos.y` and first completely below `pos.y`.
     let above = pool
         .iter()
         .filter(|(_, r)| r.bounds.bottom() <= pos.y)
@@ -593,8 +552,6 @@ fn horizontal_distance(bounds: Bounds<Pixels>, x: Pixels) -> f32 {
     }
 }
 
-/// Computes selected byte ranges and joined clipboard string between `(start_i, start_byte)` and
-/// `(end_i, end_byte)` across `regions` in paint order.
 fn apply_selection(
     state: &mut WindowSelection,
     regions: &[RegionHit],
@@ -645,8 +602,6 @@ fn apply_selection(
     }
 }
 
-/// Wraps a window's root element so every [`SelectableText`] inside it supports free drag
-/// selection and Ctrl/Cmd+C copy.
 pub fn scope(child: impl IntoElement) -> SelectionScope {
     SelectionScope {
         child: child.into_any_element(),
@@ -724,7 +679,6 @@ impl Element for SelectionScope {
             .ordinals
             .clear();
 
-        // Registered BEFORE painting children so it runs FIRST in Capture and LAST in Bubble.
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
             if event.button != MouseButton::Left {
                 return;
@@ -961,8 +915,6 @@ impl Element for SelectionScope {
             }
         });
 
-        // Window-level Copy / Escape fallback when no focused TextInput or TerminalView consumed
-        // the keystroke.
         window.on_key_event(move |event: &KeyDownEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble {
                 return;
@@ -990,8 +942,6 @@ impl Element for SelectionScope {
 
 type LinkClick = Box<dyn Fn(usize, &mut Window, &mut App)>;
 
-/// A selectable text element: behaves like plain text / [`StyledText`], participates in
-/// window-wide free text selection, and optionally supports clickable link ranges.
 pub struct SelectableText {
     element_id: Option<ElementId>,
     raw_text: SharedString,
@@ -1001,7 +951,6 @@ pub struct SelectableText {
     click_listener: Option<LinkClick>,
 }
 
-/// Selectable output or label text, with an I-beam cursor.
 pub fn text(text: impl Into<SharedString>) -> SelectableText {
     let raw: SharedString = text.into();
     SelectableText {
@@ -1014,13 +963,10 @@ pub fn text(text: impl Into<SharedString>) -> SelectableText {
     }
 }
 
-/// Selectable text inside a clickable row or control: inherits its parent's pointer cursor, while
-/// still allowing click-and-drag text selection.
 pub fn label(text: impl Into<SharedString>) -> SelectableText {
     self::text(text).inherit_cursor()
 }
 
-/// Selectable styled text with highlights.
 pub fn styled(
     text: impl Into<SharedString>,
     highlights: impl IntoIterator<Item = (Range<usize>, HighlightStyle)>,
@@ -1037,13 +983,11 @@ pub fn styled(
 }
 
 impl SelectableText {
-    /// Inherit the parent element's cursor style instead of forcing an I-beam cursor.
     pub fn inherit_cursor(mut self) -> Self {
         self.inherit_cursor = true;
         self
     }
 
-    /// Fires `listener` with the clicked range index on a clean click (not a drag selection).
     pub fn on_click(
         mut self,
         id: impl Into<ElementId>,
@@ -1120,7 +1064,6 @@ impl Element for SelectableText {
             (key, range)
         };
 
-        // Paint run backgrounds, then selection quads, then crisp foreground glyphs.
         let _ = text_layout.paint_background(window, cx);
         if let Some(range) = selected_range {
             let bg = theme::selection();
@@ -1130,7 +1073,6 @@ impl Element for SelectableText {
         }
         let _ = text_layout.paint_foreground(window, cx);
 
-        // Cursor: pointing hand over clickable link ranges, otherwise I-beam unless inheriting.
         let over_link = !self.clickable_ranges.is_empty()
             && text_layout
                 .index_for_position(window.mouse_position())
@@ -1142,7 +1084,6 @@ impl Element for SelectableText {
             window.set_cursor_style(CursorStyle::IBeam, hitbox);
         }
 
-        // Register this region for Capture-phase collection on MouseDown and active drags.
         let hit_template = RegionHit {
             key,
             text: self.raw_text.clone(),
@@ -1185,7 +1126,6 @@ impl Element for SelectableText {
             });
         }
 
-        // Clickable links: fire on a clean click (drag selections stop MouseUp in Capture).
         if let (Some(global_id), Some(click_listener)) = (global_id, self.click_listener.take()) {
             let ranges = std::mem::take(&mut self.clickable_ranges);
             let click_listener = Rc::new(RefCell::new(Some(click_listener)));

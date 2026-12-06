@@ -1,26 +1,3 @@
-//! Where drivers' tool calls arrive. [`Desk::call`] is the one way in, whatever carries the call:
-//! MCP over HTTP for the real harnesses ([`crate::mcp`]), an in-process callback for the fake
-//! harness. Both present the driver's id and its token.
-//!
-//! The desk checks, in one place, that the token is the one it gave that driver and that the log
-//! shows the driver as its agent's current one, live. The driver's id only finds its project: the
-//! log alone says whether it may act, so a driver that ended, failed or was replaced is refused
-//! however slow it is to die, and the check cannot disagree with the record. A refused caller
-//! changes nothing in the project's log; the refusal is kept where [`Desk::refusals`] shows it.
-//!
-//! A call is admitted the moment it arrives, before anything else of the driver is heard, and is
-//! counted in flight until it is answered. A driver that is ending is first closed here
-//! ([`Desk::close`]): from then on its calls are refused, and the close waits for those in flight,
-//! which are carried out to the end. So a call a driver made just before it died takes effect
-//! exactly once, and is in the log before its agent's next driver is built a start pack.
-//!
-//! A call that passes is recorded as an action and put to the gate. One the gate allows is planned,
-//! carried out with the git and sandbox work the plan names, and its events appended, all under
-//! the project's writer lock. One it holds is answered at once, and carried out the same way, as
-//! the agent, if the builder approves it ([`Desk::approved`]).
-//! Every credential value in a call is replaced by its reference first, so no message, report,
-//! spec, note or file name a driver sends holds one.
-
 mod carry;
 pub(crate) mod environment;
 pub(crate) mod hold;
@@ -49,55 +26,38 @@ use crate::{Settings, Shared};
 
 use carry::{Done, Outcome, Using, carry_out, execute, plan};
 
-/// How many refusals [`Desk::refusals`] keeps, newest last.
 const REFUSALS_KEPT: usize = 256;
 
-/// What the desk gave one driver: its token, and the project it works in. Kept for the daemon's
-/// life, so a late call from a dead driver is told why it is refused.
 struct Pass {
     token: String,
     ctx: Arc<ProjectCtx>,
-    /// The driver is ending: its calls are refused.
     closed: bool,
-    /// Calls admitted and not yet answered.
     in_flight: u32,
-    /// The last call it made that reached the log, and its tool.
     last: Option<(ActionId, Tool)>,
-    /// How long its held `wait`s have gone with nothing since something last arrived.
     idle: std::time::Duration,
 }
 
-/// A call or listing the desk refused because of who made it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
     pub driver: DriverId,
-    /// The tool called, or `None` for a listing.
     pub tool: Option<String>,
     pub why: String,
 }
 
 pub struct Desk {
     passes: Mutex<HashMap<DriverId, Pass>>,
-    /// Told whenever a call in flight is answered, for [`Desk::close`].
     answered: Notify,
     refusals: Mutex<VecDeque<Refusal>>,
-    /// Where the MCP server listens, once it does. Drivers started before have no address, which
-    /// only the fake harness, calling in-process, can do without.
     address: OnceLock<String>,
     settings: Settings,
     redactor: Redactor,
-    /// Where `start_process` runs, set once the orchestrator is made.
     sandboxes: OnceLock<Arc<Sandboxes>>,
-    /// What the integration tools call, set once by the daemon. Without it they are refused.
     integrations: OnceLock<Arc<Integrations>>,
-    /// The orchestrator owns the desk, so the reverse link is weak.
     shared: OnceLock<Weak<Shared>>,
-    /// What `record_evidence` records with, set once by the daemon. Without it the tool fails.
     recorder: OnceLock<Arc<dyn x100_recorder::Record>>,
     environment_calls: Mutex<environment::PendingCalls>,
 }
 
-/// An admitted call, counted in flight while it lives.
 struct Ticket {
     desk: Arc<Desk>,
     driver: DriverId,
@@ -136,23 +96,18 @@ impl Desk {
         })
     }
 
-    /// Gives the integration tools their way to Homebox and GitHub. Set once.
     pub fn attach_integrations(&self, integrations: Arc<Integrations>) {
         let _ = self.integrations.set(integrations);
     }
 
-    /// The daemon's integrations handle, once attached.
     pub(crate) fn integrations(&self) -> Option<Arc<Integrations>> {
         self.integrations.get().cloned()
     }
 
-    /// Gives `record_evidence` its browser. Set once.
     pub fn attach_recorder(&self, recorder: Arc<dyn x100_recorder::Record>) {
         let _ = self.recorder.set(recorder);
     }
 
-    /// What carrying out `call` may use, read now: the settings, and what Homebox says if the
-    /// call reads it.
     async fn using(&self, call: &ToolCall) -> Using {
         let settings = (self.settings)();
         let integrations = self.integrations.get().cloned();
@@ -186,7 +141,6 @@ impl Desk {
         let _ = self.shared.set(shared);
     }
 
-    /// The tool server's address on loopback, which every sandbox maps in.
     pub(crate) fn tools_addr(&self) -> Option<SocketAddr> {
         self.address
             .get()
@@ -194,8 +148,6 @@ impl Desk {
             .and_then(|a| a.parse().ok())
     }
 
-    /// The address and token `driver` reaches the tools with, made as it starts. The token is
-    /// worth something only while the log shows the driver as its agent's current one.
     pub(crate) fn issue(&self, driver: DriverId, ctx: Arc<ProjectCtx>) -> ToolEndpoint {
         let token = new_token();
         let url = self
@@ -217,7 +169,6 @@ impl Desk {
         ToolEndpoint { url, token }
     }
 
-    /// The most recent refusals of callers, oldest first.
     pub fn refusals(&self) -> Vec<Refusal> {
         self.refusals
             .lock()
@@ -227,8 +178,6 @@ impl Desk {
             .collect()
     }
 
-    /// The tools offered to `driver`: those that do something yet, and the CEO's own only to the
-    /// CEO's drivers.
     pub(crate) async fn listing(&self, driver: DriverId, token: &str) -> Result<Vec<Tool>, String> {
         let ctx = self.project_of(driver, token)?;
         let fenced = blocking(move || {
@@ -247,10 +196,6 @@ impl Desk {
         fenced.map_err(|why| self.refuse(driver, None, why))
     }
 
-    /// Takes one call from `driver`, admitting it at once, and carries it out on a task of its own,
-    /// so a caller that goes away does not cut it short. `Ok` is the result the driver reads;
-    /// `Err` says why the call was refused or failed. A call from a driver that may act is an
-    /// action in the log either way; one from any other caller changes nothing there.
     pub fn call(self: &Arc<Self>, driver: DriverId, token: &str, call: ToolCall) -> Pending {
         let tool = Tool::of(&call);
         let admitted = self.admit(driver, token, tool);
@@ -332,8 +277,6 @@ impl Desk {
                 .await;
             }
         }
-        // Every accept lands its task on main, so main takes the remote's first, and the push
-        // after the landing goes on from it.
         if matches!(
             call,
             ToolCall::Review {
@@ -365,14 +308,11 @@ impl Desk {
         match done {
             Err(Outcome::Fenced(why)) => Err(self.refuse(driver, Some(tool), why)),
             Err(Outcome::Refused(why)) => Err(why),
-            // What waits in the inbox already is given at once by the hold, in this turn.
             Ok(Done::Reply(reply)) if is_wait && holds && !hold::answers_now(&reply) => {
                 Ok(self.hold(ticket, reply).await)
             }
-            // Steers go to the same harnesses, whose turns go on past a `wait`.
             Ok(Done::Reply(reply)) if !is_wait && holds => Ok(self.steer(ticket, reply).await),
             Ok(Done::Reply(reply)) => Ok(reply),
-            // The ticket is held until it is done, so a driver that ends meanwhile waits for it.
             Ok(Done::Recording(pending)) => {
                 crate::evidence::finish(Arc::clone(&ticket.ctx), recorder, pending).await
             }
@@ -400,8 +340,6 @@ impl Desk {
         }
     }
 
-    /// Lets in a call from `driver` if the token is the one it was given and it is not ending, and
-    /// counts it in flight until the ticket is dropped.
     fn admit(
         self: &Arc<Self>,
         driver: DriverId,
@@ -427,10 +365,6 @@ impl Desk {
         })
     }
 
-    /// The image a `read_file` of `driver`'s gave it, to show its model as an image: the file's
-    /// media type and bytes, from the driver's own project. `None` for a file `read_file` does not
-    /// give back as an image. Called only after that call was answered, so it is not an action of
-    /// its own.
     pub(crate) async fn image(
         &self,
         driver: DriverId,
@@ -466,9 +400,6 @@ impl Desk {
         })
     }
 
-    /// Refuses `driver`'s calls from now on, and returns once every call it made before is
-    /// answered, with the last that reached the log. Called before a driver's end is recorded,
-    /// so the calls it made while alive pass the log's fencing and take effect.
     pub(crate) async fn close(&self, driver: DriverId) -> Option<(ActionId, Tool)> {
         loop {
             let answered = self.answered.notified();
@@ -495,10 +426,6 @@ impl Desk {
         }
     }
 
-    /// Carries out a held tool call the builder approved, as its agent, under the lock `w` holds,
-    /// whichever driver the agent has now. `head` (the approval) is appended with what happened,
-    /// and so is the decision for the agent's inbox, with the call's reply or why it failed.
-    /// Blocks.
     pub(crate) fn approved(
         &self,
         ctx: &Arc<ProjectCtx>,
@@ -509,7 +436,6 @@ impl Desk {
         let Request::Tool { call, .. } = &action.request else {
             unreachable!("only a tool call is approved here")
         };
-        // Homebox is asked only for a read held at "Every decision", which takes seconds at most.
         let using = tokio::runtime::Handle::current().block_on(self.using(call));
         let recorder = using.recorder.clone();
         let integrations = using.integrations.clone();
@@ -518,7 +444,6 @@ impl Desk {
         let planned = plan(ctx, w, &using, action);
         match execute(ctx, w, &using, action, head, planned, true) {
             Ok(Done::Reply(reply)) => Ok(reply),
-            // Made after the lock `w` holds is let go; the agent is told through its inbox.
             Ok(Done::Recording(pending)) => {
                 tokio::spawn(crate::evidence::finish(Arc::clone(ctx), recorder, pending));
                 Ok(crate::evidence::UNDER_WAY.into())
@@ -581,8 +506,6 @@ impl DaemonTools for Desk {
     }
 }
 
-/// The call with what the daemon finds at a requested path, over anything the agent sent, so the
-/// builder decides on what is there and not on what the agent said.
 async fn filled(ctx: &Arc<ProjectCtx>, using: &Using, call: ToolCall) -> ToolCall {
     let ToolCall::RequestAccess {
         path,
@@ -609,8 +532,6 @@ async fn filled(ctx: &Arc<ProjectCtx>, using: &Using, call: ToolCall) -> ToolCal
     }
 }
 
-/// The agent `driver` acts for, if the log shows it as that agent's current driver and live.
-/// This is the fencing every call passes.
 fn fence(state: &ProjectState, driver: DriverId) -> Result<AgentId, String> {
     let record = state
         .driver(driver)
@@ -622,7 +543,6 @@ fn fence(state: &ProjectState, driver: DriverId) -> Result<AgentId, String> {
             record.state
         ));
     }
-    // The stop is in the log before the driver's end is, so a call in between takes no effect.
     if state.stop_holding(agent).is_some() {
         return Err(format!(
             "the builder stopped {agent}'s work, so {driver}'s calls are refused"
@@ -640,14 +560,12 @@ fn fence(state: &ProjectState, driver: DriverId) -> Result<AgentId, String> {
     }
 }
 
-/// A fresh token: 256 bits from the operating system's generator, as hex.
 fn new_token() -> String {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).expect("the system's random number generator");
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Compares in time that does not depend on where the strings differ.
 fn same(a: &str, b: &str) -> bool {
     a.len() == b.len()
         && a.bytes()

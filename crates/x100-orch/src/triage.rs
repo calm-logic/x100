@@ -1,17 +1,3 @@
-//! Fast daemon-side triage backed by the connected decision model (Jev, Gemini Decision 1, or
-//! OpenAI Decisions):
-//!
-//! 1. Per-turn effort routing (`route_turn`) for follow-up turns when no warm driver is open and
-//!    no explicit builder override or pinned model applies.
-//! 2. Worker comment wake suppression (`should_suppress_comment_wake`) so pure FYI comments are
-//!    recorded in the thread without waking an expensive harness turn.
-//! 3. Merge-check failure flake triage (`should_retry_check_failure`) so high-confidence transient
-//!    infra flakes are retried once automatically inside `check.rs`.
-//! 4. Parallel batch classification (`finish_classify_batch`) backing the `classify_batch` tool.
-//!
-//! Every daemon hook is a zero-cost no-op when no decision model is connected, and fails open on
-//! timeouts or errors so agent work is never blocked.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,26 +20,18 @@ use crate::settle::deliver;
 use crate::store::blocking;
 use crate::tools::ClassifyBatchJob;
 
-/// Fast upper bound for background daemon triage calls. If the decision model is slower than this,
-/// we fall back to normal routing/waking rather than adding latency.
 const TRIAGE_WITHIN: Duration = Duration::from_secs(3);
 
-/// Upper bound for each item call inside an explicit `classify_batch` tool invocation.
 const BATCH_ITEM_WITHIN: Duration = Duration::from_secs(15);
 
-/// Maximum concurrent decision-model requests per `classify_batch` call.
 const BATCH_CONCURRENCY: usize = 8;
 
-/// A pending `classify_batch` tool call executed outside the project's writer lock.
 pub(crate) struct PendingClassifyBatch {
     pub action: Action,
     pub job: ClassifyBatchJob,
     pub tell: bool,
 }
 
-/// Asks the connected decision model for an advisory effort level for `agent`'s next cold turn.
-/// Returns `None` when no decision model is connected, when the agent's range has only one effort,
-/// when the builder supplied an explicit turn override, or on any timeout/error.
 pub(crate) async fn route_turn(
     shared: &Arc<Shared>,
     ctx: &Arc<ProjectCtx>,
@@ -70,7 +48,6 @@ pub(crate) async fn route_turn(
         read_ctx.store.log.with_state(|s| {
             let project = s.project()?;
             let record = s.agent(agent)?;
-            // A task with its own list of models says the effort of each: nothing to choose.
             let current = s.current_task(agent).map(|t| t.task.id);
             let task = x100_core::driver::acts_for(record.max_concurrency, slot_task, current);
             if task
@@ -81,13 +58,9 @@ pub(crate) async fn route_turn(
                 return None;
             }
             let range = project.team.effort(agent)?;
-            // Nothing to choose when the range allows only one effort (including right after R5
-            // rated the chief's first message).
             if range.min() == range.max() {
                 return None;
             }
-            // Do not override the builder's own pick for the chief, kept from an earlier
-            // message. An agent fixed only to the pick's model still has its effort to choose.
             let pick = x100_router::pick_for(s, agent, x100_core::driver::Purpose::Work);
             if pick.any() && !pick.fixed {
                 return None;
@@ -120,9 +93,6 @@ pub(crate) async fn route_turn(
     }
 }
 
-/// Decides whether a worker's comment (with no explicit `@mentions`) is purely FYI/acknowledgment
-/// and should skip waking its recipients. Returns `false` (wake normally) whenever no decision
-/// model is connected, when unsure, or on any error.
 pub(crate) async fn should_suppress_comment_wake(
     shared: &Arc<Shared>,
     ctx: &Arc<ProjectCtx>,
@@ -173,8 +143,6 @@ pub(crate) async fn should_suppress_comment_wake(
     }
 }
 
-/// Asks the connected decision model whether a failing merge check looks like a high-confidence
-/// transient flake worth retrying once automatically.
 pub(crate) async fn should_retry_check_failure(
     shared: &Arc<Shared>,
     ctx: &Arc<ProjectCtx>,
@@ -215,8 +183,6 @@ pub(crate) async fn should_retry_check_failure(
     }
 }
 
-/// Runs a `classify_batch` tool call in parallel outside the project's writer lock, records every
-/// one-off call and charge, finishes the action, and returns the ordered JSON results.
 pub(crate) async fn finish_classify_batch(
     ctx: Arc<ProjectCtx>,
     shared: Option<Arc<Shared>>,

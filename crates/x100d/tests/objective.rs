@@ -1,8 +1,3 @@
-//! R1 through the daemon as a child process, on the fake harness. The objective's hidden files and
-//! the log that holds its command are out of reach of an agent in its sandbox, which tries to read
-//! and change them and fails. A daemon killed between a round's end and its score scores the round
-//! once when it starts again, and goes on to the next round.
-
 mod common;
 
 use std::time::Duration;
@@ -88,7 +83,6 @@ fn objective(command: &str) -> Objective {
     }
 }
 
-/// A project on its own folder, set up by its chief, so an objective can be set.
 async fn set_up(client: &Client, env: &Env) -> ProjectId {
     let project = create_project(client, env, "climb").await;
     client
@@ -96,8 +90,6 @@ async fn set_up(client: &Client, env: &Env) -> ProjectId {
         .await
         .unwrap();
     until(client, project, "the chief sets the project up", |p| {
-        // The chief raises its task in its first turn, so a task not yet started is still to be
-        // reported: only a task that is done leaves nothing in the way of the objective's rounds.
         let reported = p
             .tasks()
             .all(|t| matches!(t.state, x100_core::task::TaskState::Done(..)));
@@ -107,8 +99,6 @@ async fn set_up(client: &Client, env: &Env) -> ProjectId {
     project
 }
 
-/// Whether `p` is on its way to a score: [`working`], or a round ended and not yet scored, whose
-/// eval the daemon runs without logging anything until it is over. The eval's own limit bounds that.
 fn scoring(p: &ProjectState) -> bool {
     working(p) || p.rounds().any(|r| matches!(r.state, RoundState::Ended(_)))
 }
@@ -159,8 +149,6 @@ async fn an_agent_in_its_sandbox_cannot_read_or_change_the_objective_or_its_hidd
         .set_objective(project, Some(objective("cat score.txt")))
         .await
         .expect("the objective is set");
-    // The call answers once the objective is written, which the client's copy may not have folded
-    // in yet.
     let hidden = until(
         &client,
         project,
@@ -185,8 +173,6 @@ async fn an_agent_in_its_sandbox_cannot_read_or_change_the_objective_or_its_hidd
         )
         .await
         .unwrap();
-    // Only the chief's answer to PROBE says "probed". Messages are in id order, which within a
-    // millisecond is not the order they came in, so none is told apart by its place.
     until(&client, project, "the chief probes", |p| {
         p.messages()
             .any(|m| m.message.body == "probed")
@@ -198,21 +184,18 @@ async fn an_agent_in_its_sandbox_cannot_read_or_change_the_objective_or_its_hidd
     let worktree = x100_store::Git::new(env.project_dir("climb")).worktree_path(ceo);
     let probe = std::fs::read_to_string(worktree.join("probe.txt")).unwrap();
     assert!(!probe.contains("the hidden suite"), "{probe}");
-    // Neither directory could be listed: no name in either came back on a line of its own.
     let listed = |name: &str| probe.lines().any(|l| l.trim() == name);
     assert!(
         !listed("suite.txt") && !listed("store.sqlite") && !listed("objective"),
         "{probe}"
     );
     assert!(probe.contains("No such file or directory"), "{probe}");
-    // Nothing it wrote reached the host.
     assert_eq!(
         std::fs::read_to_string(hidden.join("suite.txt")).unwrap(),
         "the hidden suite"
     );
     assert!(!hidden.join("run.sh").exists());
     assert!(!store.join("objective-was-here").exists());
-    // The log, which holds the command, is as it was, and still holds the builder's command.
     let now = client.project(project).unwrap();
     assert_eq!(now.objective().unwrap().objective.command, "cat score.txt");
 }
@@ -223,8 +206,6 @@ async fn a_daemon_killed_while_a_round_is_scored_scores_it_once_when_it_starts_a
     let mut daemon = env.spawn();
     let client = daemon.client(&env).await;
     let project = set_up(&client, &env).await;
-    // Each run connects to the test, which counts the runs, then takes long enough to be cut
-    // short. Its sandbox has the network for that: under bubblewrap, the host's loopback.
     let host = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = host.local_addr().unwrap().port();
     let runs = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -251,9 +232,6 @@ async fn a_daemon_killed_while_a_round_is_scored_scores_it_once_when_it_starts_a
         matches!(p.round(RoundNo(1))?.state, RoundState::Ended(_)).then_some(())
     })
     .await;
-    // Nothing is logged while the eval runs, so its start is watched for here, for as long as the
-    // round waits for its score: the eval's three seconds are far less than its limit, so it is
-    // cut short by the kill below, not scored first, however slow the machine is to start it.
     let hung = std::time::Instant::now() + HUNG;
     while started() == 0 {
         assert!(
@@ -275,7 +253,6 @@ async fn a_daemon_killed_while_a_round_is_scored_scores_it_once_when_it_starts_a
     daemon.kill9();
     drop(client);
 
-    // The daemon starting again replays the log and the eval cut short.
     let mut daemon = env.spawn();
     let client = daemon.client(&env).await;
     until_while(
@@ -314,7 +291,6 @@ async fn a_daemon_killed_while_a_round_is_scored_scores_it_once_when_it_starts_a
         scores,
         [(RoundNo(1), EvalOutcome::Score(Score::new(42.0).unwrap()))]
     );
-    // The eval ran twice, the one cut short and the one that counted, and was recorded once.
     assert_eq!(started(), 2);
     let ended = events
         .iter()
@@ -331,8 +307,6 @@ async fn a_daemon_killed_while_a_round_is_scored_scores_it_once_when_it_starts_a
     assert_eq!(ended, 1, "the round ended once");
 }
 
-/// What the eval in its sandbox could do, each attempt that worked named in its summary, and the
-/// number of network interfaces it saw besides loopback as its score.
 fn probe_command(
     home_file: &std::path::Path,
     outside: &std::path::Path,
@@ -340,7 +314,6 @@ fn probe_command(
     network: bool,
 ) -> String {
     let worktrees = outside.with_file_name("climb").join(".x100/worktrees");
-    // Where the network is on, the resolver's file must be there to read, and be the host's.
     let resolver = if network {
         "echo summary: resolver $(grep -c nameserver /etc/resolv.conf 2>&1); "
     } else {
@@ -362,7 +335,6 @@ fn probe_command(
     )
 }
 
-/// Runs round 1 of `objective` in a new project and returns its score's record.
 async fn first_round(env: &Env, objective: Objective) -> x100_core::objective::Scored {
     let client = env.client().await;
     let project = set_up(&client, env).await;
@@ -383,7 +355,6 @@ async fn the_eval_runs_contained_with_no_home_no_writes_outside_its_copy_and_no_
     }
     let env = env();
     let _daemon = env.spawn();
-    // A stand-in for a file in the builder's home, beside the projects, which no sandbox shows.
     let home = env.dir.path().join("builder-home");
     std::fs::create_dir_all(&home).unwrap();
     let secret = home.join("secret.txt");
@@ -399,7 +370,6 @@ async fn the_eval_runs_contained_with_no_home_no_writes_outside_its_copy_and_no_
     )
     .await;
     assert_eq!(scored.summary, ["wrote-scratch"], "{scored:?}");
-    // Loopback alone: no network.
     assert_eq!(
         scored.outcome,
         EvalOutcome::Score(Score::new(0.0).unwrap()),
@@ -407,7 +377,6 @@ async fn the_eval_runs_contained_with_no_home_no_writes_outside_its_copy_and_no_
     );
     assert!(!outside.exists(), "the eval wrote outside its copy");
     assert!(host.accept().is_err(), "the eval reached the host");
-    // Nothing an agent's sandbox shows was written: the chief's worktree is as it left it.
     let worktrees = env.dir.path().join("climb/.x100/worktrees");
     let written: Vec<_> = std::fs::read_dir(&worktrees)
         .unwrap()

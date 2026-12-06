@@ -1,12 +1,3 @@
-//! The daemon's tools for agents, as pure functions from the folded state and a call to the events
-//! that carry it out, or a refusal that says which rule it broke.
-//!
-//! [`plan`] is the whole decision. It reads nothing but the state and does no I/O, so every rule
-//! is tested without a process. What a call needs from git (committing a worktree, merging a
-//! branch) is named in the [`Plan`] and done by the desk, which also records the call as an action
-//! and appends the events. [`reply`] turns the events into what the driver reads, so the start
-//! pack can rebuild a call's result from the log.
-
 mod access;
 mod catalogue;
 mod coverage;
@@ -49,80 +40,45 @@ pub(crate) use skills::{QUERY_WORDS, RecallPlan};
 pub(crate) use team::{read_as_image, unreadable};
 pub(crate) use work::{merged, promoted, report_failed};
 
-/// Who is calling, and what the call may assume about the world outside the log.
 pub(crate) struct Ctx<'a> {
     pub project_id: Option<x100_core::id::ProjectId>,
     pub agent: AgentId,
-    /// The driver making this call.
     pub driver: Option<x100_core::id::DriverId>,
-    /// The action the call is carried out as, which a team change names.
     pub action: ActionId,
     pub now: Timestamp,
     pub settings: &'a DaemonSettings,
     pub clock: &'a dyn Clock,
-    /// What a new agent's look is rolled with.
     pub dice: &'a dyn Dice,
-    /// For `add_file`: whether the bytes it names are in the project's file store.
     pub file_stored: bool,
-    /// For `list_integrations` and `link_project`: the connected Homebox's projects, asked
-    /// before the call is decided, or why they could not be.
     pub homebox: Option<&'a Result<Vec<HomeboxProject>, String>>,
-    /// For `deploy`: the caller's worktree holds work the project's main branch does not have yet.
     pub unmerged: bool,
-    /// For `report`: the page files the caller's work changed against main.
     pub pages: &'a [String],
-    /// For `request_access`: what the daemon finds at the path now, or why it cannot be granted.
     pub found: Option<&'a Result<x100_core::access::Found, String>>,
-    /// For `read_file`: the file's bytes, read from the file store when the file is one the tool
-    /// reads, or why they could not be.
     pub file_read: Option<&'a Result<Vec<u8>, String>>,
-    /// For `read_merge_request`: what the daemon read of the merge request from the repository,
-    /// or why it could not.
     pub merge_request: Option<&'a Result<merge_request::Read, String>>,
-    /// The daemon's state when available, used to validate requested harnesses and models.
     pub daemon: Option<&'a DaemonState>,
-    /// For `comment`: whether the decision model judged this worker comment as FYI-only so its
-    /// recipients do not need to be woken.
     pub suppress_comment_wake: bool,
 }
 
 pub(crate) use x100_integrations::homebox::Project as HomeboxProject;
 
-/// What carrying out a call takes.
 #[derive(Debug, Default)]
 pub(crate) struct Plan {
-    /// Worktrees to commit to their branches first, so their work travels with the call.
     pub commit: Vec<AgentId>,
     pub events: Events,
-    /// A merge that follows the events, whose outcome decides what is appended after it.
     pub merge: Option<MergePlan>,
-    /// A process to start or stop in the agent's sandbox before the events are appended.
     pub process: Option<ProcessPlan>,
     pub recall: Option<RecallPlan>,
     pub thread: Option<Box<x100_core::thread_search::Query>>,
-    /// What the driver reads, when it is not made from the events.
     pub reply: Option<String>,
-    /// A deploy, which the daemon does after the call returns, since it takes minutes; its result
-    /// reaches the agent's inbox.
     pub deploy: Option<DeployJob>,
-    /// Enabling the remote GitHub repository (private repo creation + initial push), run outside
-    /// the project's writer lock.
     pub remote_repo: Option<RemoteRepoJob>,
-    /// Upserting the project in Homebox and reading its remote environments and URLs, run outside
-    /// the project's writer lock.
     pub upsert_homebox: Option<UpsertHomeboxJob>,
-    /// A recording to make outside the project's lock, whose file is appended when it is done.
     pub record: Option<RecordJob>,
-    /// A batch classification to run in parallel against the connected decision model outside the
-    /// project's writer lock.
     pub classify_batch: Option<ClassifyBatchJob>,
-    /// An agent whose running turn stops once the events are appended, at its supervisor's
-    /// `comment` with `stop`.
     pub interrupt: Option<AgentId>,
 }
 
-/// The assignee of the task `on` names, whose turn the caller may stop: the caller is its
-/// supervisor.
 fn stop_target(at: &At, on: &x100_core::comment::Target) -> Result<AgentId, Refusal> {
     let x100_core::comment::Target::Task(task) = on else {
         return Err(
@@ -153,37 +109,28 @@ pub(crate) struct ClassifyBatchJob {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DeployJob {
-    /// `None` for the linked one.
     pub environment: Option<String>,
 }
 
 #[derive(Debug)]
 pub(crate) struct RemoteRepoJob {
-    /// Any additional operational setting events (`Renamed`, `PreviewSet`) from the same call.
     pub extra_events: Events,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UpsertHomeboxJob {
-    /// `None` for production (or the linked environment).
     pub environment: Option<String>,
 }
 
-/// An accepted task's landing on main: its merge request's squash merge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MergePlan {
     pub task: TaskId,
-    /// The agent whose acceptance causes it: the delegator, or the CEO for the builder's task.
     pub by: AgentId,
     pub from: AgentId,
-    /// The builder's own task, which the chief's report closes: its round ends and its accept is
-    /// reflected on.
     pub builders: bool,
 }
 
 impl MergePlan {
-    /// The merge an accepted task waits for, read back from the log, as for a held merge the
-    /// builder has just decided.
     pub(crate) fn of(state: &ProjectState, task: TaskId) -> Option<MergePlan> {
         let a = state.task(task)?.state.assignment()?;
         Some(match a.delegator {
@@ -203,10 +150,8 @@ impl MergePlan {
     }
 }
 
-/// A rule the call broke, in words the agent can act on.
 pub(crate) type Refusal = String;
 
-/// Decides a call. The caller's driver is assumed to be the agent's current one; the desk checks.
 pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<Plan, Refusal> {
     let tool = Tool::of(call);
     let project = state.project().ok_or("the project is not created yet")?;
@@ -324,8 +269,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             no_evidence,
             stop,
         } => {
-            // A stop ends the assignee's turn, so it is its supervisor's alone to ask for, and it
-            // always wakes the assignee: the comment is what its next turn starts with.
             let stops = if *stop {
                 if *request_review {
                     return Err("`stop` and `request_review` do not go together".into());
@@ -545,7 +488,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
     }
 }
 
-/// Everything a handler reads.
 pub(crate) struct At<'a> {
     pub state: &'a ProjectState,
     pub project: &'a Project,
@@ -567,8 +509,6 @@ impl At<'_> {
         self.project.team.ceo() == self.me.id
     }
 
-    /// The task the calling driver was started for, whose worktree it works in: none for the
-    /// chief's.
     pub(crate) fn driver_task(&self) -> Option<TaskId> {
         self.state.driver(self.ctx.driver?)?.driver.task
     }
@@ -634,7 +574,6 @@ impl At<'_> {
         self.project.team.is_manager(self.me.id)
     }
 
-    /// The agent, if it is on the team and not retired.
     pub(crate) fn live_agent(&self, agent: AgentId) -> Result<&AgentRecord, Refusal> {
         match self.state.agent(agent) {
             Some(a) if a.state != AgentState::Retired => Ok(a),
@@ -643,7 +582,6 @@ impl At<'_> {
         }
     }
 
-    /// The look of an agent the caller adds now, given the outlines of those it adds with it.
     pub fn child_look(&self, also_added: &[Outline]) -> Appearance {
         let mut siblings: Vec<Outline> = self
             .state
@@ -666,14 +604,11 @@ impl At<'_> {
         }
     }
 
-    /// A task the caller holds: assigned to it, and Pending, In progress, or In review with
-    /// changes requested.
     pub fn held_task(&self, task: TaskId) -> Result<x100_core::task::Assignment, Refusal> {
         let rec = self
             .state
             .task(task)
             .ok_or_else(|| format!("there is no task {task}"))?;
-        // A Pending task is its assignee's to start: work it records on the task starts it.
         let mine = match &rec.state {
             TaskState::Pending(a) => Some(a),
             s if s.worked_by().is_some() => s.assignment(),
@@ -698,8 +633,6 @@ impl At<'_> {
     }
 }
 
-/// What a carried-out call tells the driver: the records it made, as JSON so a script can pick a
-/// field out. `events` are the call's own events, and the merge's when it had one.
 pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
     let task = || {
         events.iter().find_map(|e| match e {
@@ -979,7 +912,6 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
     out.to_string()
 }
 
-/// Who a party is, for text an agent reads.
 pub(crate) fn who(state: &ProjectState, party: Party) -> String {
     match party {
         Party::Builder => "the builder".into(),

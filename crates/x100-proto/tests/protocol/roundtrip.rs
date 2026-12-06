@@ -1,6 +1,3 @@
-//! Every request, response and notification survives its wire form, and bad lines fail with typed
-//! errors.
-
 use serde_json::{Value, json};
 use x100_core::event::Envelope;
 use x100_core::fold::{DaemonState, ProjectState};
@@ -96,7 +93,6 @@ fn every_error_code_has_its_own_number_and_name_and_comes_back_from_the_wire() {
         ));
         assert_eq!(Message::parse(&reply.to_line()), Ok(reply));
     }
-    // JSON-RPC's own five keep their reserved numbers.
     assert_eq!(ErrorCode::MethodNotFound.number(), -32601);
 }
 
@@ -253,7 +249,6 @@ fn every_notification_round_trips() {
     for n in notices {
         assert_eq!(through_a_line(n.clone()), n);
     }
-    // The table and the type agree on the names.
     let names: Vec<&str> = NOTICES.iter().map(|n| n.0).collect();
     assert_eq!(
         names,
@@ -318,8 +313,6 @@ fn a_cursor_names_where_each_log_got_to() {
     assert_eq!(back, cursor);
 }
 
-/// What a client does with the protocol: take the snapshot, apply the notified events. Wherever
-/// the snapshot was taken, it ends in the state the whole log gives.
 #[test]
 fn a_snapshot_plus_the_notified_events_is_the_state_of_the_whole_log() {
     let log = fernleaf().log;
@@ -386,7 +379,6 @@ fn a_bad_line_gets_a_typed_error_and_keeps_the_request_id_when_it_has_one() {
         code(r#"{"jsonrpc":"2.0","id":2,"method":"hello","params":{"client":1}}"#),
         (ErrorCode::InvalidParams, Some(Id::Number(2)))
     );
-    // A request with neither method nor result.
     assert_eq!(
         code(r#"{"jsonrpc":"2.0","id":3}"#),
         (ErrorCode::InvalidRequest, Some(Id::Number(3)))
@@ -417,7 +409,6 @@ fn bytes_travel_as_base64_and_a_bad_encoding_is_an_invalid_param() {
         ErrorCode::InvalidParams
     );
 
-    // A large file is still one line.
     let big = UploadFile {
         data: Bytes(vec![7; 3_000_000]),
         ..u
@@ -447,11 +438,9 @@ fn a_credential_value_is_redacted_everywhere_but_the_one_wire_field() {
     });
     assert!(!format!("{call:?}").contains("hunter2"));
     assert_eq!(call.params()["value"], "sk_live_hunter2");
-    // No result of any method contains it: the types that carry results cannot hold a Secret.
     for s in samples() {
         assert!(!s.result.to_string().contains("hunter2"));
     }
-    // The same for a decision model's key.
     let call = Call::from(ConnectDecisionModel {
         provider: x100_core::decision::DecisionProvider::Gemini,
         key: Secret::new("AIza_hunter3"),

@@ -1,7 +1,3 @@
-//! A file attached in the terminal's chat (Ctrl-A) reaches the chief by its id, so the chief can
-//! pass it on (tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP). The chief's model sends back what its turn was
-//! given, whole, so what is checked is what the chief read.
-
 mod common;
 
 use common::*;

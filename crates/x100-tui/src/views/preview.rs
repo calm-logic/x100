@@ -1,5 +1,3 @@
-//! The Preview tab: a link to the development build, and registered Local / Homebox environments.
-
 use x100_core::environment::EnvironmentKind;
 
 use super::Ctx;

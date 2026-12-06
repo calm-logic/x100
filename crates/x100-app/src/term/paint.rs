@@ -1,9 +1,3 @@
-//! Drawing the grid. Each screen line is turned into what it paints once, when it changes:
-//! background runs, then glyphs placed cell by cell at fixed positions, then underlines and
-//! strikes. A frame paints those lines as they are, so a wakeup that changed one line builds one
-//! line, and a wide character, an emoji or a box-drawing glyph from a fallback font cannot push
-//! the rest of its line out of its columns.
-
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -21,10 +15,8 @@ use gpui::{
 
 use super::palette::{self, resolve};
 
-/// A cell's font: bit 0 bold, bit 1 italic.
 type Variant = u8;
 
-/// The four faces of the terminal's font.
 pub struct Fonts([Font; 4]);
 
 impl Fonts {
@@ -46,7 +38,6 @@ impl Fonts {
     }
 }
 
-/// The size of a cell and where in it the baseline sits, at one font size.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Metrics {
     pub font_size: Pixels,
@@ -70,7 +61,6 @@ impl Metrics {
         };
         let ascent = text.ascent(id, font_size).abs();
         let descent = text.descent(id, font_size).abs();
-        // The font's own height, so box-drawing lines meet from one row to the next.
         let natural = (ascent + descent).ceil();
         let line_height = if natural > px(0.) {
             natural
@@ -107,7 +97,6 @@ enum Key {
     Cluster(String, Variant),
 }
 
-/// Each character shaped once per font size, fallback fonts included.
 #[derive(Default)]
 pub struct Shapes(HashMap<Key, Shaped>);
 
@@ -163,7 +152,6 @@ enum Stroke {
     Strike,
 }
 
-/// A run of cells on one line: its first column and how many.
 #[derive(Clone, Copy)]
 struct Span {
     col: u16,
@@ -172,13 +160,11 @@ struct Span {
 
 struct PlacedGlyph {
     col: u16,
-    /// From the cell's left edge, to centre a glyph narrower than its cells.
     dx: Pixels,
     glyph: Glyph,
     color: Hsla,
 }
 
-/// One screen line, ready to paint.
 #[derive(Default)]
 pub struct RowPaint {
     backgrounds: Vec<(Span, Hsla)>,
@@ -186,7 +172,6 @@ pub struct RowPaint {
     strokes: Vec<(Span, Hsla, Stroke)>,
 }
 
-/// Builds grid line `line`, negative in the scrollback, as the grid holds it now.
 pub fn build_row<T>(
     term: &Term<T>,
     line: Line,
@@ -277,19 +262,14 @@ pub fn build_row<T>(
     out
 }
 
-/// Everything a frame paints, worked out before painting.
 pub struct Frame {
     pub origin: gpui::Point<Pixels>,
-    /// The whole pane, filled with the background.
     pub clip: Bounds<Pixels>,
-    /// The part of it inside the padding, which cells are drawn in.
     pub content: Bounds<Pixels>,
     pub metrics: Metrics,
-    /// The lines on view, each with its place counted from the top of the scrollback.
     pub rows: Vec<(usize, Rc<RowPaint>)>,
     pub background: Hsla,
     pub cursor: Option<Cursor>,
-    /// Per line on view, the selected columns.
     pub selected: Vec<(usize, Cols)>,
 }
 
@@ -308,7 +288,6 @@ pub struct Cursor {
     pub color: Hsla,
 }
 
-/// The cursor, unless the program hid it, with its line counted from the top of the scrollback.
 pub fn cursor<T: EventListener>(term: &Term<T>) -> Option<Cursor> {
     let content = term.renderable_content();
     let c = content.cursor;
@@ -328,7 +307,6 @@ pub fn cursor<T: EventListener>(term: &Term<T>) -> Option<Cursor> {
     })
 }
 
-/// The selected columns of each of `rows`, counted from the top of the scrollback.
 pub fn selection<T>(
     term: &Term<T>,
     range: Option<SelectionRange>,
@@ -383,7 +361,6 @@ pub fn paint(frame: &Frame, window: &mut Window) {
     window.with_content_mask(Some(gpui::ContentMask { bounds: frame.clip }), |window| {
         window.paint_quad(fill(frame.clip, frame.background));
     });
-    // A grid moved within a pane smaller than it shows only inside the padding.
     window.with_content_mask(
         Some(gpui::ContentMask {
             bounds: frame.content,
@@ -419,7 +396,6 @@ pub fn paint(frame: &Frame, window: &mut Window) {
                 let top = frame.origin.y + m.line_height * i as f32;
                 for g in &row.glyphs {
                     let col = usize::from(g.col);
-                    // A glyph under the block cursor is drawn in the background's colour.
                     let color = if block == Some((i, col)) {
                         frame.background
                     } else {

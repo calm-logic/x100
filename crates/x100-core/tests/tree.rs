@@ -1,6 +1,3 @@
-//! The tree of work and its threads, as the fold keeps them: where each task sits, how a branch
-//! stands, who owns what, and what a thread holds.
-
 use std::collections::BTreeSet;
 
 use x100_core::action::AskMeAbout;
@@ -39,7 +36,6 @@ struct Log {
 }
 
 impl Log {
-    /// A project with a chief, a Tech lead and a worker under it.
     fn new() -> Log {
         let mut log = Log {
             state: ProjectState::default(),
@@ -124,7 +120,6 @@ impl Log {
             task: task(id, parent, serves),
             opening,
         });
-        // An agent's assignee starts what it is given.
         if started {
             self.task(id, TaskEvent::Started);
         }
@@ -134,7 +129,6 @@ impl Log {
         self.push(ProjectEvent::Task { task, event });
     }
 
-    /// Reported, accepted and merged.
     fn finish(&mut self, task: TaskId) {
         self.task(task, TaskEvent::Reported(report("Done.")));
         self.task(task, TaskEvent::Reviewed(Verdict::Accept));
@@ -203,7 +197,6 @@ fn comment(id: u128, on: Target, by: Party, reply: Option<u128>) -> ProjectEvent
     })
 }
 
-/// The chief's epic for the builder, Tech's story under it, and a worker's task under that.
 fn branch() -> Log {
     let mut log = Log::new();
     log.open(EPIC, None, given(Party::Builder, CHIEF));
@@ -362,8 +355,6 @@ fn a_failed_report_sent_back_stays_in_the_thread_and_the_branch_counts_the_task_
     assert_eq!((story.phase, story.finished_below), (Phase::Active, 1));
 }
 
-/// A failed report its delegator accepts closes the task: its branch can finish, and the roll-up
-/// counts it as failed, not as work done.
 #[test]
 fn a_failed_report_accepted_finishes_the_task_and_the_branch_counts_it_as_failed() {
     let mut log = branch();
@@ -411,9 +402,6 @@ fn a_failed_report_accepted_finishes_the_task_and_the_branch_counts_it_as_failed
     );
 }
 
-/// R2's signals meet the tree: a signal stays on the task that earned it and its assignee, never
-/// its story or epic, and the failed report a send-back returns is the one report in the thread
-/// that the failure's signal cites.
 #[test]
 fn a_failed_report_sent_back_is_one_thread_entry_and_its_signals_stay_on_its_task() {
     let mut log = branch();
@@ -689,7 +677,6 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
     });
     assert_eq!(answer(&log), Answer::Read);
 
-    // A round's task, opened for the builder by the daemon: not the chief's doing.
     let mut round = task(EPIC, None, None);
     round.raised_by = Party::Builder;
     log.push(ProjectEvent::TaskOpened {
@@ -702,8 +689,6 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
     assert_eq!(answer(&log), Answer::Handled, "the chief opened work");
 }
 
-/// R2's reflection meets R6a's unanswered rule: a reflection is the chief's own work on the team,
-/// so its report answers nothing the builder said, while a report on the builder's work does.
 #[test]
 fn a_reflections_report_is_no_answer_to_the_builder() {
     use x100_core::driver::{Driver, DriverEvent, Purpose, StartReason, View};
@@ -753,8 +738,6 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
     let answer = |log: &Log| log.state.message(message).unwrap().answer;
     assert_eq!(answer(&log), Answer::Read);
 
-    // A reflection the builder's settings started, at the top naming no spec, as the daemon
-    // opens it.
     let mut reflection = task(EPIC, None, None);
     reflection.raised_by = Party::Builder;
     log.push(ProjectEvent::TaskOpened {

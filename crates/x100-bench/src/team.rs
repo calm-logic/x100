@@ -1,6 +1,3 @@
-//! An x100 arm: a project on a daemon, driven by the operator's script, watched until its run
-//! ends, and read back into a result.
-
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -24,7 +21,6 @@ use crate::record::{
 use crate::run::Ctx;
 use crate::task::{Rule, Waits};
 
-/// What a run of an x100 arm leaves before it is read into a result.
 pub struct Ran {
     pub ending: Ending,
     pub project: ProjectId,
@@ -32,7 +28,6 @@ pub struct Ran {
     pub operator: Vec<OperatorAct>,
 }
 
-/// Runs the arm on the daemon `client` reaches, until it ends.
 pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
     let setup = ctx.setup;
     let harness = client
@@ -50,8 +45,6 @@ pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
                 ctx.dir.join("data/x100d.log").display()
             )
         })?;
-    // The eval runs this program and the browser; agents see them too, as they see every
-    // program the daemon lists, and neither holds anything of the suite.
     client
         .request(SetDaemonSetting {
             setting: x100_core::settings::DaemonSetting::SandboxPrograms(ctx.shown.clone()),
@@ -119,9 +112,6 @@ pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
     })
 }
 
-/// Once the chief takes the brief, sets the objective and puts the suite in its hidden
-/// directory. The project is paused meanwhile, so no round can end before the suite is there and
-/// every arm's first round starts from the same place: the chief holding the brief's task.
 async fn objective(
     ctx: &Ctx<'_>,
     client: &Client,
@@ -193,8 +183,6 @@ async fn objective(
     Ok(())
 }
 
-/// The objective's command: this program, as copied for the run, playing the suite against the
-/// copy of main with the browser.
 pub(crate) fn objective_command(scorer: &Path, browser: &Path) -> String {
     format!(
         "{} score --suite \"$X100_HIDDEN\" --app \"$X100_CHECKOUT\" --browser {}",
@@ -207,8 +195,6 @@ fn quote(p: &Path) -> String {
     format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
 }
 
-/// Watches the project, answering what waits for the builder by the operator's script, until
-/// the run ends.
 async fn watch(
     ctx: &Ctx<'_>,
     client: &Client,
@@ -259,13 +245,11 @@ async fn watch(
     }
 }
 
-/// A round has ended and waits for its score.
 fn scoring(p: &ProjectState) -> bool {
     p.latest_round()
         .is_some_and(|r| matches!(r.state, RoundState::Ended(_)))
 }
 
-/// The operator: what it answers by its script, and what it did.
 struct Operator<'a> {
     ctx: &'a Ctx<'a>,
     handled: BTreeSet<Key>,
@@ -344,8 +328,6 @@ impl<'a> Operator<'a> {
     }
 }
 
-/// The script's rule for `item`: none for what is not answered, or the run ends blocked naming an
-/// item whose kind the script has no rule for.
 fn ruling<'s>(
     script: &'s crate::task::Operator,
     p: &ProjectState,
@@ -360,8 +342,6 @@ fn ruling<'s>(
     }
 }
 
-/// The kind of an item, as the operator's script names it; `None` for the project's budget,
-/// which is the end of the run, not something to answer.
 fn waits(kind: &WaitingKind) -> Option<Waits> {
     Some(match kind {
         WaitingKind::Held { .. } => Waits::Held,
@@ -382,12 +362,10 @@ fn waits(kind: &WaitingKind) -> Option<Waits> {
         WaitingKind::Stopped { .. } => Waits::Stopped,
         WaitingKind::Paused => Waits::Paused,
         WaitingKind::Harness { .. } => Waits::Harness,
-        // A benchmark's project sets no after-merge command.
         WaitingKind::AfterMerge { .. } => return None,
     })
 }
 
-/// An item in words: its kind and what it is about.
 fn words(p: &ProjectState, item: &Waiting) -> String {
     let role = |a| p.agent(a).map_or("an agent".to_owned(), |r| r.role.clone());
     match &item.kind {
@@ -433,7 +411,6 @@ fn open_round(p: &ProjectState) -> Option<u32> {
         .map(|r| r.round.number.0)
 }
 
-/// Reads a finished run of an x100 arm into its result.
 pub async fn result(
     ctx: &Ctx<'_>,
     client: &Client,
@@ -452,8 +429,6 @@ pub async fn result(
             },
         )
         .await;
-    // A run that failed because its daemon went away is recorded from what the client last
-    // held, without the log's history.
     let events = match (read, &ran.ending) {
         (Ok(events), _) => events,
         (Err(_), Ending::Failed { .. }) => Vec::new(),
@@ -597,7 +572,6 @@ fn round_ending(end: &RoundEnd) -> RoundEnding {
     }
 }
 
-/// The team at each round's opening: the log folded to it.
 fn teams_at_openings(events: &[Envelope<ProjectEvent>]) -> Result<Vec<(u32, Vec<String>)>, String> {
     let mut s = ProjectState::default();
     let mut out = Vec::new();
@@ -611,7 +585,6 @@ fn teams_at_openings(events: &[Envelope<ProjectEvent>]) -> Result<Vec<(u32, Vec<
     Ok(out)
 }
 
-/// The live team, a line per lead with the workers under it, by the leads' roles.
 pub(crate) fn team_lines(p: &ProjectState) -> Vec<String> {
     let Some(project) = p.project() else {
         return Vec::new();
@@ -658,7 +631,6 @@ fn step_words(p: &ProjectState, step: &TeamStep) -> String {
     }
 }
 
-/// Each reflection, with the round that was open when it started.
 fn reflection_rows(events: &[Envelope<ProjectEvent>], p: &ProjectState) -> Vec<ReflectionRow> {
     let mut round = None;
     let mut started = Vec::new();
@@ -689,7 +661,6 @@ fn reflection_rows(events: &[Envelope<ProjectEvent>], p: &ProjectState) -> Vec<R
         .collect()
 }
 
-/// Copies the directory `from` into `to`, made if missing.
 pub fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
     let entries = std::fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))?;

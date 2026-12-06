@@ -1,14 +1,9 @@
-//! A first-class specification is named by its id or its code, alike, in every tool that takes
-//! one; a task links to it at the top of the tree; and a manager relinks a task it handed on
-//! whole. The reads the agents use (`search_tasks`, `read_task`) show the link.
-
 use x100_core::id::SpecId;
 use x100_core::spec::SpecStatus;
 use x100_core::tool::SpecRef;
 
 use super::*;
 
-/// A chief's spec document and one first-class item with `code`, written in this turn's log.
 fn with_spec(s: &mut Scene, code: &str) -> SpecId {
     let doc = ToolCall::WriteSpecDoc {
         id: None,
@@ -59,7 +54,6 @@ fn raise_root(named: &str) -> ToolCall {
     }
 }
 
-/// The id of the task with `title`.
 fn opened(s: &ProjectState, title: &str) -> TaskId {
     s.tasks()
         .find(|t| t.task.title == title)
@@ -68,7 +62,6 @@ fn opened(s: &ProjectState, title: &str) -> TaskId {
         .id
 }
 
-/// The task the chief raised last, by its title, and its linked specs.
 fn linked_ids(s: &ProjectState, title: &str) -> Vec<SpecId> {
     s.tasks()
         .find(|t| t.task.title == title)
@@ -82,11 +75,9 @@ fn a_root_task_names_its_spec_by_code_or_by_id_and_the_same_spec_comes_back() {
     let mut s = scene();
     let spec = with_spec(&mut s, "ARCH-7");
 
-    // By code, in any case, as the chief wrote the spec a moment ago.
     s.state = s.folds(s.f.ceo, &raise_root("arch-7"));
     assert_eq!(linked_ids(&s.state, "Log the events"), vec![spec]);
 
-    // By id, for the same spec.
     let mut by_id = raise_root(&spec.to_string());
     if let ToolCall::RaiseTask { title, .. } = &mut by_id {
         *title = "Log the events again".into();
@@ -94,7 +85,6 @@ fn a_root_task_names_its_spec_by_code_or_by_id_and_the_same_spec_comes_back() {
     s.state = s.folds(s.f.ceo, &by_id);
     assert_eq!(linked_ids(&s.state, "Log the events again"), vec![spec]);
 
-    // The agents' lookup shows the link from the spec's side, by its code.
     let found = s
         .call(
             s.f.backend,
@@ -145,7 +135,6 @@ fn delegate_and_update_take_a_spec_by_its_code() {
     let task = opened(&s.state, "Log in Tech");
     assert_eq!(s.state.task(task).unwrap().spec_ids(), &[spec]);
 
-    // Tech holds the task and may name a different spec by code when it updates the task.
     let other = with_spec_code(&mut s, "ARCH-8");
     let update = ToolCall::UpdateTask {
         task,
@@ -158,7 +147,6 @@ fn delegate_and_update_take_a_spec_by_its_code() {
     assert_eq!(s.state.task(task).unwrap().spec_ids(), &[other]);
 }
 
-/// A second first-class item in the same document, by its code, for the update step.
 fn with_spec_code(s: &mut Scene, code: &str) -> SpecId {
     let doc = s
         .state
@@ -193,7 +181,6 @@ fn a_manager_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progress
     let spec = with_spec(&mut s, "ARCH-7");
     let other = with_spec_code(&mut s, "ARCH-8");
 
-    // Tech holds a task from the chief, and hands it on whole to its own worker.
     s.state = s.folds(
         s.f.ceo,
         &ToolCall::Delegate {
@@ -219,7 +206,6 @@ fn a_manager_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progress
             fresh: false,
         },
     );
-    // The holder notes its progress.
     let note = Progress {
         note: "Frontend's own note.".into(),
         done: None,
@@ -235,7 +221,6 @@ fn a_manager_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progress
         },
     );
 
-    // Tech, which handed it on, relinks it by code, with a progress note that must not stick.
     let relink = ToolCall::UpdateTask {
         task,
         progress: Progress {
@@ -256,7 +241,6 @@ fn a_manager_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progress
         "the holder's note stands"
     );
 
-    // A worker that does not hold the task cannot relink it, and neither can a peer lead.
     let why = s.refused(s.f.backend, &relink);
     assert!(why.contains("not yours"), "{why}");
     let why = s.refused(s.f.product, &relink);
@@ -269,7 +253,6 @@ fn a_manager_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progress
 #[test]
 fn a_code_that_two_specs_share_is_refused_and_the_id_still_names_one() {
     let mut s = scene();
-    // A legacy BRD whose item is coded ARCH-7, and a first-class item with the same code.
     let brd = ToolCall::WriteSpec {
         spec: SpecKind::Brd,
         status: SpecStatus::Draft,

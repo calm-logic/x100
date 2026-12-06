@@ -1,16 +1,3 @@
-//! The benchmark's runner.
-//!
-//! - `x100-bench run --task DIR --arm solo|fixed|evolving --out DIR [--run N] [--suite DIR]
-//!   [--pilot [--attach SOCKET]] [--wall-limit SECS]`: runs one arm of one task once, to its
-//!   budget, into `DIR/<arm>-<N>`. `--suite` plays a suite of the same scenarios held elsewhere;
-//!   with `--pilot` it must be held outside every git checkout.
-//! - `x100-bench report --task DIR --out DIR`: writes `DIR/report.html` from the runs in `DIR`.
-//! - `x100-bench pilot --task DIR [--out DIR]`: what the pilot would run and the most it could
-//!   cost, and with the pilot's runs so far, whether its rounds end by their budget. It starts
-//!   nothing.
-//! - `x100-bench score --suite DIR --app DIR --browser PATH`: plays a hidden suite against an
-//!   app and prints the score last, as an objective's command must. The eval runs this.
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -73,7 +60,6 @@ async fn run(args: &[String]) -> Result<(), String> {
     if pilot {
         x100_bench::pilot::private_suite(&task.suite)?;
     }
-    // The solo agent's key is read here and handed to the run's vault, never to the agent.
     let key = if pilot && arm == Arm::Solo {
         let at = x100_bench::solo::pilot_key_at();
         let value = std::env::var(&at.env).map_err(|_| {

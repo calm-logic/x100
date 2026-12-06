@@ -7,12 +7,6 @@ use x100_core::time::Clock;
 use x100_core::transcript::{Entry, Item, TurnEnd};
 use x100_store::ProjectStore;
 
-/// Drivers do not outlive the daemon. For a log read after a restart: a driver that was Starting,
-/// Running, Compacting or Handing off is Failed with `DaemonRestarted`, a Warm one is Ended with
-/// it, and none is left live. A process `start_process` started went with its sandbox, and a
-/// check's copy of the files and a merge's worktree with the daemon. Taking the agent's work over
-/// on a new driver is not done here: an agent with unhandled inbox items gets one by the ordinary
-/// rule.
 pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<Vec<DriverId>> {
     let live: Vec<_> = store.log.with_state(|s| {
         s.live_drivers()
@@ -28,7 +22,6 @@ pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<Ve
         let event = match state {
             DriverState::Warm => DriverEvent::Stopped(StopReason::DaemonRestarted),
             DriverState::Running => {
-                // A turn was open in the transcript; close it so a reader sees how it ended.
                 store.transcripts.append(
                     agent,
                     Entry::new(
@@ -50,7 +43,6 @@ pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<Ve
             .append(Actor::Daemon, ProjectEvent::Driver { driver, event })?;
         recovered.push(driver);
     }
-    // Sandboxes do not outlive the daemon either, nor what runs in them.
     let running: Vec<_> = store.log.with_state(|s| {
         s.agents()
             .flat_map(|a| a.processes.keys().map(move |name| (a.id, name.clone())))
@@ -63,8 +55,6 @@ pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<Ve
             ProjectEvent::ProcessStopped { agent, name, end },
         )?;
     }
-    // Nor do the copies checks run on and the worktrees merges are made in: each is made afresh
-    // when its merge is carried on, and one whose merge never is would stay for ever.
     let _ = std::fs::remove_dir_all(store.dir.join(crate::check::WORK));
     let scratch = store.dir.join(crate::merging::SCRATCH);
     let code = store

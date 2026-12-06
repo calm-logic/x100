@@ -1,10 +1,3 @@
-//! The scripted fake harness.
-//!
-//! A real child process (the `x100-fake-harness` binary, or any binary whose `main` calls
-//! [`child_main`]) plays a [`script::Script`], so starting, streaming, crashing, stalling and
-//! stopping are real process behaviour. Calls to the daemon's tools go to a [`DaemonTools`] the
-//! test or the daemon supplies, and their results go back into the script.
-
 mod child;
 pub mod script;
 mod wire;
@@ -37,15 +30,9 @@ use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spe
 use crate::protocol::{Effects, Input, Protocol, Ready};
 use crate::supervisor::{DaemonCall, Launch};
 
-/// A daemon tool call's result to come: `Ok` is what the driver sees, `Err` an error it sees.
 pub type Pending = Pin<Box<dyn Future<Output = Result<String, String>> + Send>>;
 
-/// The daemon's tools as the fake harness reaches them. The real harnesses reach the same tools
-/// over MCP at [`DriverSpec::tools`].
 pub trait DaemonTools: Send + Sync {
-    /// Takes one call from `driver`, which reached the tools at `endpoint`, the moment the driver
-    /// makes it. Not async, so whatever the tools must note of the call at once, such as that it
-    /// is in flight, is noted before the driver's next move, its death included.
     fn call(
         self: Arc<Self>,
         driver: DriverId,
@@ -63,8 +50,6 @@ pub struct FakeHarness {
 }
 
 impl FakeHarness {
-    /// `program` is the fake harness binary; `script` is read now, so a broken script is refused
-    /// here rather than in every driver.
     pub fn new(
         program: impl Into<PathBuf>,
         script: impl Into<PathBuf>,
@@ -164,7 +149,6 @@ struct FakeProtocol {
     start: ToFake,
     window: u64,
     price: Price,
-    /// What a script's reset times count from.
     clock: Arc<dyn Clock>,
 }
 
@@ -195,8 +179,6 @@ impl Protocol for FakeProtocol {
                 }));
                 return;
             }
-            // With a source of its own, the output says so, as a harness that reads its words from
-            // a file does; without one it is the live word it always was.
             FromFake::Sourced { .. } => unreachable!("taken off above"),
             FromFake::Text { text, source } => match source {
                 Some(source) => DriverOutput::Text(text).placed(None, Some(source)),
@@ -348,9 +330,6 @@ impl Protocol for FakeProtocol {
         Ok(())
     }
 
-    /// Only passed on: the child reports the result once it has read it, as a real harness does.
-    /// A child that dies first never saw it, so the call stays open and the next driver is told
-    /// it was in flight.
     fn daemon_reply(&mut self, id: String, reply: Result<String, String>, fx: &mut Effects) {
         let (ok, text) = match reply {
             Ok(text) => (true, text),

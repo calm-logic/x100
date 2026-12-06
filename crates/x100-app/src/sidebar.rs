@@ -1,6 +1,3 @@
-//! The sidebar lists projects with their live indicators and agent counts. New project opens
-//! the source picker. The control at the foot opens daemon settings.
-
 use std::time::Duration;
 
 use gpui::{
@@ -15,7 +12,6 @@ use crate::select;
 use crate::session::{Aside, Session, SessionEvent};
 use crate::{theme, widgets, words};
 
-/// Floating tooltip shown when hovering the sidebar's settings icon.
 struct IconTooltip(SharedString);
 
 impl Render for IconTooltip {
@@ -38,8 +34,6 @@ impl Render for IconTooltip {
     }
 }
 
-/// A crisp 12px agent face icon beside the agent count in the sidebar. Drawn without the `face`
-/// debug selector so agent-appearance tests only match actual agent faces.
 fn agent_icon() -> impl IntoElement {
     div().flex_none().size(px(12.)).child(
         canvas(
@@ -50,7 +44,6 @@ fn agent_icon() -> impl IntoElement {
                 let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
                 let colour = theme::body();
 
-                // Soft rounded square head outline matching x100's agent face style.
                 let corners = [
                     (0.12, 0.24),
                     (0.24, 0.12),
@@ -68,7 +61,6 @@ fn agent_icon() -> impl IntoElement {
                     window.paint_path(path, colour);
                 }
 
-                // Two small eyes inside the head.
                 let (ew, eh) = (s * 0.15, s * 0.21);
                 for cx in [0.36, 0.64] {
                     let b = Bounds::new(
@@ -83,7 +75,6 @@ fn agent_icon() -> impl IntoElement {
     )
 }
 
-/// A crisp 16px gear icon for Settings for every project at the foot of the sidebar.
 fn settings_icon() -> impl IntoElement {
     div().flex_none().size(px(16.)).child(
         canvas(
@@ -95,7 +86,6 @@ fn settings_icon() -> impl IntoElement {
                 let colour = theme::text();
                 let stroke = px(1.35);
 
-                // Inner axle ring.
                 let r_inner = s * 0.15;
                 let inner_pts: Vec<_> = (0..16)
                     .map(|i| {
@@ -109,7 +99,6 @@ fn settings_icon() -> impl IntoElement {
                     window.paint_path(path, colour);
                 }
 
-                // Outer body ring.
                 let r_body = s * 0.31;
                 let body_pts: Vec<_> = (0..24)
                     .map(|i| {
@@ -123,7 +112,6 @@ fn settings_icon() -> impl IntoElement {
                     window.paint_path(path, colour);
                 }
 
-                // Eight evenly spaced gear teeth.
                 let r_tip = s * 0.44;
                 for i in 0..8 {
                     let a = i as f32 * std::f32::consts::FRAC_PI_4;
@@ -140,7 +128,6 @@ fn settings_icon() -> impl IntoElement {
     )
 }
 
-/// The sidebar's line for one project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectLine {
     pub id: ProjectId,
@@ -179,7 +166,6 @@ impl Sidebar {
         }
     }
 
-    /// What the sidebar lists, in the daemon's order (active and archived).
     pub fn lines(&self, cx: &gpui::App) -> Vec<ProjectLine> {
         self.session.read(cx).client().with_state(|s| {
             s.daemon
@@ -212,7 +198,6 @@ impl Sidebar {
         .detach();
     }
 
-    /// Opens the start of a new project.
     pub fn start_new(&mut self, cx: &mut Context<Self>) {
         self.session.update(cx, |s, cx| s.start_new(cx));
         cx.notify();
@@ -403,7 +388,6 @@ impl Render for Sidebar {
             )
             .children(rows)
             .child(
-                // Starting a new project is a place of its own, shown as selected.
                 widgets::clickable_active("new-project", new_active)
                     .debug_selector(|| "new-project".into())
                     .mt(px(6.))

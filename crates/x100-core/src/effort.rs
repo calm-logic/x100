@@ -1,8 +1,5 @@
-//! Effort: how much capability a task needs and a driver gives.
-
 use serde::{Deserialize, Serialize};
 
-/// Low to Max, in order, so efforts compare.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Effort {
@@ -16,8 +13,6 @@ impl Effort {
     pub const ALL: [Effort; 4] = [Effort::Low, Effort::Medium, Effort::High, Effort::Max];
 }
 
-/// The lowest and highest effort an agent's drivers may run at. The lowest is never above the
-/// highest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "RawRange", into = "RawRange")]
 pub struct EffortRange {
@@ -63,15 +58,10 @@ impl EffortRange {
         self.min <= effort && effort <= self.max
     }
 
-    /// The effort a task needs once it is brought inside this range. A task that asks for more than
-    /// the agent may ever use runs at the agent's top, and one that asks for less runs at its
-    /// floor.
     pub fn clamp(self, needed: Effort) -> Effort {
         needed.clamp(self.min, self.max)
     }
 
-    /// Rule 1 of "Finding a driver": a driver's effort is at least what the task needs, once that
-    /// is clamped into the agent's range, and is itself inside the range.
     pub fn admits(self, driver: Effort, task_needs: Effort) -> bool {
         self.contains(driver) && driver >= self.clamp(task_needs)
     }
@@ -137,7 +127,6 @@ mod tests {
                 prop_assert!(range.min() <= driver && driver <= range.max());
                 prop_assert!(driver >= need || driver == range.max());
             }
-            // Some driver in the range is always admitted, so a task never asks for the impossible.
             prop_assert!(range.admits(range.max(), need));
         }
     }

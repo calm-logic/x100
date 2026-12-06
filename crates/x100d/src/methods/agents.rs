@@ -11,7 +11,6 @@ use crate::hub::Hub;
 
 pub async fn cancel_job(hub: &Hub, p: CancelJob) -> Result<Done, RpcError> {
     project(hub, p.project)?;
-    // Through the orchestrator, which writes the cancel under the project's writer.
     hub.orch
         .cancel_job(p.project, p.job)
         .await
@@ -19,7 +18,6 @@ pub async fn cancel_job(hub: &Hub, p: CancelJob) -> Result<Done, RpcError> {
     Ok(Done {})
 }
 
-/// Through the orchestrator, which carries out what the decision calls for and tells the agent.
 pub async fn decide(hub: &Hub, p: DecideAction) -> Result<Done, RpcError> {
     project(hub, p.project)?;
     hub.orch
@@ -90,8 +88,6 @@ pub async fn stop_driver(hub: &Hub, p: StopDriver) -> Result<Done, RpcError> {
     Ok(Done {})
 }
 
-/// Stops the agent's running turn now, as the builder asks; its driver stays, and what the turn
-/// was given starts the next.
 pub async fn interrupt_turn(hub: &Hub, p: InterruptTurn) -> Result<Done, RpcError> {
     let store = project(hub, p.project)?;
     store
@@ -111,7 +107,6 @@ pub async fn interrupt_turn(hub: &Hub, p: InterruptTurn) -> Result<Done, RpcErro
     Ok(Done {})
 }
 
-/// Replaces the driver acting for an agent. Its work is taken over by the agent's next driver.
 pub async fn replace_driver(hub: &Hub, p: ReplaceDriver) -> Result<Done, RpcError> {
     hub.orch
         .replace_driver(p.project, p.agent)
@@ -128,8 +123,6 @@ pub async fn replace_driver(hub: &Hub, p: ReplaceDriver) -> Result<Done, RpcErro
     Ok(Done {})
 }
 
-/// Through the orchestrator to the driver's own task, which owns its terminal, so the resize lands
-/// in the recording between two reads of the program's output.
 pub async fn resize_terminal(hub: &Hub, p: ResizeTerminal) -> Result<Done, RpcError> {
     let store = terminal_of(hub, p.project, p.driver)?;
     let (min, max) = (ResizeTerminal::MIN, ResizeTerminal::MAX);
@@ -170,8 +163,6 @@ fn driver_error(e: DriverError) -> RpcError {
     }
 }
 
-/// Through the orchestrator, so the change is checked and appended under the project's lock, and
-/// the next decision for the lead's agents reads it.
 pub async fn set_budget(hub: &Hub, p: SetLeadBudget) -> Result<Done, RpcError> {
     project(hub, p.project)?;
     hub.orch

@@ -1,6 +1,3 @@
-//! Running a program in a pseudo-terminal: its bytes go to the supervisor and through an emulator
-//! that answers the program's queries at once, whether or not anyone is watching.
-
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -16,20 +13,17 @@ use crate::wire::Incoming;
 
 type Writer = Arc<tokio::sync::Mutex<pty_process::OwnedWritePty>>;
 
-/// A program's terminal, held by the supervisor.
 pub(crate) struct Terminal {
     keys: mpsc::UnboundedSender<Vec<Key>>,
     control: mpsc::UnboundedSender<Control>,
     screen: Screen,
 }
 
-/// Requests the reader handles between reads, so they fall at an exact place in the recording.
 enum Control {
     Resize(Size),
     Screen(oneshot::Sender<(TermPos, String)>),
 }
 
-/// The live screen, for a harness that reads what its program shows.
 #[derive(Clone)]
 pub(crate) struct Screen(Arc<Mutex<Emulator>>);
 
@@ -39,7 +33,6 @@ impl Screen {
         Self(Arc::new(Mutex::new(Emulator::new(size))))
     }
 
-    /// A screen that shows `text`, as a program's output would draw it.
     #[cfg(test)]
     pub fn showing(size: Size, text: &str) -> Self {
         let mut emulator = Emulator::new(size);
@@ -71,16 +64,11 @@ impl Terminal {
         let _ = self.control.send(Control::Resize(size));
     }
 
-    /// Asks for the screen as it is now. The answer arrives as [`Incoming::Screen`], after the
-    /// output it reflects.
     pub fn screen_now(&self, reply: oneshot::Sender<(TermPos, String)>) {
         let _ = self.control.send(Control::Screen(reply));
     }
 }
 
-/// Starts `line` in a new pseudo-terminal of `size`, as the leader of a new session, so its
-/// process group is its own. Its output, resizes and state reports arrive on `incoming`, the
-/// starting size first, and [`Incoming::TerminalClosed`] once nothing holds the terminal open.
 pub(crate) fn spawn(
     line: &CommandLine,
     env: &[(String, String)],
@@ -154,15 +142,11 @@ async fn read_output(
     loop {
         tokio::select! {
             read = read.read(&mut buf) => {
-                // EIO is how Linux says the last process holding the terminal has gone.
                 let n = match read {
                     Ok(0) | Err(_) => break,
                     Ok(n) => n,
                 };
                 let bytes = buf[..n].to_vec();
-                // Answered in the order asked: a program sends a query it may not get an answer
-                // to, then one every terminal answers, and reads the first as unanswered if the
-                // second's answer comes before it.
                 let mut answer = Vec::new();
                 let mut reports = Vec::new();
                 let mut fed = 0;
@@ -189,10 +173,6 @@ async fn read_output(
                 }
             }
             Some(request) = control.recv() => match request {
-                // Resized here, between reads, so the recording has the new size exactly where
-                // the program's output starts to follow it.
-                // A size it has already would make the program redraw for nothing and put a
-                // resize on record that changes nothing.
                 Control::Resize(size) if size == screen.0.lock().expect("screen").size() => {}
                 Control::Resize(size) => {
                     let _ = writer.lock().await.resize(pty_size(size));

@@ -1,7 +1,3 @@
-//! What the real keychain does on this machine. Ignored by default: it talks to the builder's
-//! session, and on a desktop with a locked keychain a read could ask to unlock it. It only reads
-//! an entry that does not exist, and writes nothing.
-
 use x100_vault::{Keychain, OsKeychain};
 
 #[test]

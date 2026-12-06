@@ -1,12 +1,7 @@
-//! Who is asking for a credential, and whether they may have it.
-
 use x100_core::credential::{Credential, Refusal, Via};
 use x100_core::driver::Purpose;
 use x100_core::id::{AgentId, DriverId, ProjectId};
 
-/// The driver a use is for. The proxy learns it from the route the request came in on, and the
-/// wrapper from the daemon's own record of the calling driver, never from anything the agent
-/// says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Requester {
     pub project: ProjectId,
@@ -15,9 +10,6 @@ pub struct Requester {
     pub purpose: Purpose,
 }
 
-/// Whether `requester` may use `credential` by `via`. The
-/// project must be allowed, and the host (for the proxy) or the command (for the wrapper) must be
-/// on the credential's list.
 pub(crate) fn check(
     credential: &Credential,
     requester: &Requester,
@@ -45,9 +37,6 @@ pub(crate) fn check(
     }
 }
 
-/// Whether the daemon may send `credential` to `host` in a request it makes itself. Only the
-/// host list binds it: such a request is no project's and no driver's, and a credential the
-/// daemon keeps for itself is given no project, so that no driver can use it.
 pub(crate) fn check_daemon(credential: &Credential, host: &str) -> Result<(), Refusal> {
     if credential.scope.hosts.iter().any(|h| host_matches(h, host)) {
         Ok(())
@@ -56,8 +45,6 @@ pub(crate) fn check_daemon(credential: &Credential, host: &str) -> Result<(), Re
     }
 }
 
-/// Hosts match exactly, ignoring case and a trailing dot. There are no wildcards: a credential
-/// names every host it may reach.
 fn host_matches(allowed: &str, host: &str) -> bool {
     allowed
         .trim_end_matches('.')

@@ -1,11 +1,5 @@
-//! Choosing a path of the builder's to name with `@` in a message (R16): what a folder holds, for
-//! the app's picker, and the completion of a path typed after `@`, for the terminal interface.
-//! The paths are this machine's, which is the daemon's: the daemon looks at each again when the
-//! message arrives and refuses what it may not grant.
-
 use std::path::{Path, PathBuf};
 
-/// One thing in a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
@@ -13,7 +7,6 @@ pub struct Entry {
     pub folder: bool,
 }
 
-/// What `dir` holds: folders first, then files, each by name, and hidden ones after the rest.
 pub fn listing(dir: &Path) -> Result<Vec<Entry>, String> {
     let read = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut out: Vec<Entry> = read
@@ -34,18 +27,12 @@ pub fn listing(dir: &Path) -> Result<Vec<Entry>, String> {
     Ok(out)
 }
 
-/// What a path typed so far completes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Completion {
-    /// The typed path made as long as every candidate allows: a folder that is the only one
-    /// ends in `/`.
     pub text: String,
-    /// What it could still become, as the folder lists them.
     pub candidates: Vec<Entry>,
 }
 
-/// Completes `typed`, a path from the root or from `~`, against the folder it names, as a shell
-/// does: hidden entries only when what is typed of the name starts with a dot.
 pub fn complete(typed: &str, home: &Path) -> Completion {
     let unchanged = || Completion {
         text: typed.to_owned(),
@@ -97,19 +84,13 @@ pub fn complete(typed: &str, home: &Path) -> Completion {
     Completion { text, candidates }
 }
 
-/// A path being typed after `@` at the end of a text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Typed<'a> {
-    /// What of the path is typed, without the `@` and the quote.
     pub path: &'a str,
-    /// It follows `@"`, so it may hold spaces and is still open.
     pub quoted: bool,
-    /// How many characters of the text it takes, from the `@`.
     pub chars: usize,
 }
 
-/// The path `text` ends by typing after `@`, if it does: after an `@"` whose quote is still open,
-/// or as a last word `@/…` or `@~…`.
 pub fn typed_mention(text: &str) -> Option<Typed<'_>> {
     let starts = |at: usize| {
         text[..at]

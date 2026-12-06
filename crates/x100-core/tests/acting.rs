@@ -1,6 +1,3 @@
-//! Which task a live driver acts for, as the fold holds it to and the orchestrator's slots read
-//! it. A worker with `max_concurrency > 1` runs a driver per task, each started for its own task.
-
 use x100_core::agent::{Agent, Position};
 use x100_core::driver::{Driver, DriverEvent, Purpose, StartReason, View};
 use x100_core::effort::Effort;
@@ -10,8 +7,6 @@ use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::party::{Actor, Party};
 use x100_core::testing::{LogBuilder, MACHINE, fernleaf, opus};
 
-/// A swarm worker of the CEO's with room for three drivers, and two tasks of its own delegated
-/// before any driver of it starts, as the App worker's load run had them.
 fn swarm() -> (LogBuilder, AgentId, TaskId, TaskId) {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log);
@@ -55,10 +50,6 @@ fn started(b: &mut LogBuilder, agent: AgentId, task: TaskId) -> Driver {
     }
 }
 
-/// tsk_01M8JGBKVQBNGM8HY5D5XVQVK7: the driver started for Strategy A took its first turn while
-/// Strategy C was the worker's latest task, and the fold took it to act for C from then on, so
-/// the driver the orchestrator started for C was refused as "already acts for this agent". A
-/// driver started for a task acts for that task, whatever the worker took up last.
 #[test]
 fn a_driver_started_for_a_task_acts_for_that_task_only() {
     let (mut b, worker, a, c) = swarm();
@@ -84,7 +75,6 @@ fn a_driver_started_for_a_task_acts_for_that_task_only() {
     assert_eq!(b.state().acting_driver_for(worker, Some(c)), Some(on_c.id));
 }
 
-/// The rule still refuses a second driver for one task.
 #[test]
 fn a_second_driver_for_the_same_task_is_refused() {
     let (mut b, worker, a, _) = swarm();

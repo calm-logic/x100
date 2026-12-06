@@ -1,10 +1,3 @@
-//! What the gate did about each driver's actions, in the order the log recorded it, so a thread
-//! can show them where they happened and a reader can page through them by sequence number.
-//!
-//! It is not serialised, like the gate's index: everything in it follows from the log, and a
-//! restart rebuilds it by folding. A routine request out is left out: the rules let it through
-//! at low risk and nobody ruled on it, and an install sends hundreds.
-
 use std::collections::BTreeMap;
 
 use super::ProjectState;
@@ -25,7 +18,6 @@ struct Moment {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Home {
     Driver(DriverId),
-    /// A merge belongs to the task it lands, and so to the threads of that task.
     Task(TaskId),
 }
 
@@ -36,8 +28,6 @@ pub(crate) struct Trail {
     home: BTreeMap<ActionId, Home>,
 }
 
-/// It follows from the log and is not on the wire, so a state read back from a snapshot, which has
-/// none, is still the state the log folds to.
 impl PartialEq for Trail {
     fn eq(&self, _: &Self) -> bool {
         true
@@ -104,8 +94,6 @@ impl Trail {
 }
 
 impl ProjectState {
-    /// Up to `limit` steps of the actions of `driver`, and of the merges of `task`, after `after`,
-    /// by sequence number.
     pub fn action_rows(
         &self,
         driver: DriverId,

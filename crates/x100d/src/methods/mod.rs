@@ -1,5 +1,3 @@
-//! The protocol's methods that need no connection: one function each, over the shared [`Hub`].
-
 mod agents;
 mod chat;
 mod control;
@@ -57,7 +55,6 @@ fn out<T: Serialize>(result: Result<T, RpcError>) -> Result<Value, RpcError> {
     result.map(|v| serde_json::to_value(v).expect("results serialise"))
 }
 
-/// Answers a request that is not about the connection (hello and the subscriptions are).
 pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
     match call {
         Call::ReadLog(p) => out(daemon::read_log(hub, p).await),

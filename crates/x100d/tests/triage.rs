@@ -1,14 +1,3 @@
-//! End-to-end daemon tests for Jev (and decision-model) daemon addins:
-//!
-//! 1. Per-turn effort routing (`OneOffPurpose::RouteTurn`) routes a cold follow-up turn to the
-//!    effort chosen by Jev (clamped to the agent's range).
-//! 2. Worker comment wake suppression (`OneOffPurpose::TriageComment`) records FYI-only comments
-//!    without waking the recipient, while actionable comments still wake.
-//! 3. Merge-check failure flake triage (`OneOffPurpose::TriageFailure`) auto-retries a transient
-//!    flake once inside `check.rs` and lands the merge cleanly without waking any coding agent.
-//! 4. `classify_batch` (`OneOffPurpose::ClassifyBatch`) classifies multiple text items in parallel
-//!    through Jev and returns ordered choices and confidences.
-
 mod common;
 mod standin;
 
@@ -195,7 +184,6 @@ async fn saw_in_transcript(
 ) -> String {
     let hung = Instant::now() + common::HUNG;
     loop {
-        // Looked at before the transcript: a turn writes its entries before it ends.
         let working = common::working(&common::caught_up(client, project).await);
         let entries = client
             .request(ReadTranscript {
@@ -226,7 +214,6 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
     let project = create_project(&r.client, &r.env, "jev-route").await;
     let ceo = r.client.project(project).unwrap().project().unwrap().ceo;
 
-    // 1. Widen the chief's effort range so `route_turn` has a real choice between Low and High.
     r.client
         .request(SetEffortRange {
             project,
@@ -236,7 +223,6 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         .await
         .unwrap();
 
-    // First message gets rated by R5 (leaves chief's range alone since builder set it above).
     r.standin.rate(Says::Rating {
         difficulty: "medium",
         confidence: 0.9,
@@ -249,14 +235,11 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         p.messages().any(|m| m.message.body == "ok").then_some(())
     })
     .await;
-    // The message comes mid-turn. A daemon stopped before the turn ends gives its items to a new
-    // driver as it starts again, which is then warm for the next message, so no route is asked.
     until(&r.client, project, "the turn that said ok ends", |p| {
         (!common::working(p)).then_some(())
     })
     .await;
 
-    // Restart so the next turn is cold (triggers `triage::route_turn`).
     r.daemon.terminate();
     let mut args = r
         .env
@@ -278,7 +261,6 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
     );
     r.client = r.env.client().await;
 
-    // Tell Jev to route this follow-up turn to High effort (upgrading from the default Low).
     let before_drivers = r
         .client
         .project(project)
@@ -316,7 +298,6 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         "expected OneOffPurpose::RouteTurn in project log"
     );
 
-    // 2. Now call `classify_batch` through the warm driver (3 items classified in parallel via Jev).
     r.standin.set_triage(Says::BatchChoice {
         choice: "auth",
         confidence: 0.94,
@@ -356,7 +337,6 @@ async fn jev_suppresses_fyi_worker_comment_wake() {
         .await
         .unwrap();
 
-    // Jev classifies worker's "Thanks, got it!" as fyi_only with high confidence.
     r.standin.set_triage(Says::CommentWake {
         wake: "fyi_only",
         confidence: 0.92,
@@ -366,7 +346,6 @@ async fn jev_suppresses_fyi_worker_comment_wake() {
         .await
         .unwrap();
 
-    // Wait until Worker's comment is recorded in the project log.
     r.client
         .wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
@@ -389,7 +368,6 @@ async fn jev_suppresses_fyi_worker_comment_wake() {
             );
         });
 
-    // Verify `OneOffPurpose::TriageComment` was recorded AND Tech received NO InboxItem::Comment!
     let events = project_events(&r.client, project).await;
     assert!(
         events.iter().any(|e| matches!(
@@ -425,7 +403,6 @@ async fn jev_auto_retries_flaky_merge_check_once_and_lands() {
     let mut r = Rig::start().await;
     let project = create_project(&r.client, &r.env, "jev-flake").await;
     let marker = r.env.dir.path().join("flake-attempt");
-    // Allow check to see marker dir via sandbox or run without sandbox (already uncontained if needed).
     r.client
         .request(x100_proto::SetDaemonSetting {
             setting: x100_core::settings::DaemonSetting::RunWithoutSandbox(true),
@@ -464,7 +441,6 @@ async fn jev_auto_retries_flaky_merge_check_once_and_lands() {
         .await
         .unwrap();
 
-    // Jev classifies the first 503 failure as a high-confidence transient flake.
     r.standin.set_triage(Says::FailureCause {
         cause: "transient_flake",
         confidence: 0.95,
@@ -474,7 +450,6 @@ async fn jev_auto_retries_flaky_merge_check_once_and_lands() {
         .await
         .unwrap();
 
-    // Wait until Tech's work lands on main on the automatic retry and the builder's task closes.
     until(
         &r.client,
         project,

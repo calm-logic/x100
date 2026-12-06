@@ -1,6 +1,3 @@
-//! Each outcome signal is made by the events that make it and not by their near misses, a
-//! reflection's own task makes none, and a reflection covers the signals since the last one.
-
 use std::time::Duration;
 
 use x100_core::action::{ActionKind, AskMeAbout, ClassifiedBy, Decision, Request};
@@ -97,7 +94,6 @@ fn project() -> P {
 }
 
 impl P {
-    /// The lead hands a worker a task, and the worker's driver.
     fn worker_task(&mut self, title: &str) -> (TaskId, AgentId, DriverId) {
         self.worker_task_at(title, Effort::High)
     }
@@ -148,14 +144,12 @@ impl P {
             .collect()
     }
 
-    /// The builder's task for the chief, opened and delivered.
     fn builder_task(&mut self, title: &str) -> TaskId {
         let ceo = self.ceo;
         self.b
             .open_delegated(Party::Builder, ceo, title, "Do it.", Effort::High)
     }
 
-    /// The chief reports the builder's task, and the daemon accepts and merges it.
     fn chief_reports(&mut self, task: TaskId) {
         let dc = self.dc;
         self.b.turn(dc, 1_000, |b| b.report(dc, task, "Done."));
@@ -512,7 +506,6 @@ fn a_task_costing_over_twice_the_usual_at_its_effort_is_over_effort() {
     assert!(o[0].words.contains("$3.00"), "{}", o[0].words);
 }
 
-/// Workers' tasks at `effort`, each costing `cost` micro-dollars, reported and accepted.
 fn done_at(p: &mut P, titles: &[&str], effort: Effort, cost: u64) {
     for title in titles {
         let (task, _, dw) = p.worker_task_at(title, effort);
@@ -586,7 +579,6 @@ fn failed_tasks_do_not_move_the_usual_cost() {
         });
         p.accept(task, None);
     }
-    // Twice the median of the completed tasks is $4; with the failed ones it would be $1.
     done_at(&mut p, &["Dear"], Effort::High, 3_000_000);
     assert!(p.of(SignalKind::OverEffort).is_empty());
 }
@@ -603,7 +595,6 @@ fn objective() -> Objective {
     }
 }
 
-/// Opens round `n`, ends it and scores it `score`, with the best worked out as the daemon does.
 fn round(p: &mut P, n: u32, score: Option<f64>) {
     let number = RoundNo(n);
     p.b.push(
@@ -863,7 +854,6 @@ fn the_builders_comment_steers_the_work_it_is_on_and_stays_there() {
         "one act is one signal, though the builder's task is in progress"
     );
 
-    // On a file an agent made: the agent, and the task it is evidence of.
     let gif = file(&mut p, 50, Party::Agent(worker), Some(task));
     comment(
         &mut p,
@@ -880,7 +870,6 @@ fn the_builders_comment_steers_the_work_it_is_on_and_stays_there() {
         "a file's comment lands on the task that made it"
     );
 
-    // On finished work it is as strong as a correction.
     p.chief_reports(epic);
     comment(
         &mut p,

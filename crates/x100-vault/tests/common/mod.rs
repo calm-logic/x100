@@ -1,10 +1,5 @@
-//! Helpers shared by the integration tests: a test authority for local servers, HTTPS and HTTP
-//! servers on loopback, a client that goes through a proxy route, and a search for a value's
-//! forms written independently of the redactor's.
-
 #![allow(dead_code)]
 
-// Stand-in programs are written so that running one cannot fail as "Text file busy": see the file.
 #[path = "../../../x100-sandbox/tests/common/program.rs"]
 pub mod program;
 
@@ -45,11 +40,9 @@ use x100_vault::{
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 pub type TestBody = BoxBody<Bytes, BoxError>;
 
-/// A dummy value invented for these tests. It opens nothing anywhere.
 pub const VALUE: &str = "hb_live_9f8e7d6c5b4a3928+1706/f5e4d3c2b1a0=";
 pub const ALLOWED: &str = "allowed.x100.test";
 pub const OTHER: &str = "other.x100.test";
-/// Where the real harnesses' fake provider is reached, behind TLS from the test authority.
 pub const PROVIDER: &str = "provider.x100.test";
 pub const PROJECT: ProjectId = ProjectId::from_u128(70);
 
@@ -70,7 +63,6 @@ pub fn empty() -> TestBody {
     Empty::new().map_err(|e| match e {}).boxed()
 }
 
-/// A body fed from a channel, so a test controls when each chunk is written.
 pub struct ChannelBody(pub mpsc::Receiver<Bytes>);
 
 impl Body for ChannelBody {
@@ -90,7 +82,6 @@ pub fn channel_body() -> (mpsc::Sender<Bytes>, TestBody) {
     (tx, ChannelBody(rx).boxed())
 }
 
-/// A certificate authority for the local test servers, standing in for the public ones.
 pub struct TestCa {
     issuer: Issuer<'static, KeyPair>,
     pub cert: CertificateDer<'static>,
@@ -133,7 +124,6 @@ impl TestCa {
     }
 }
 
-/// A local server; it stops when dropped.
 pub struct TestServer {
     pub port: u16,
     task: JoinHandle<()>,
@@ -183,7 +173,6 @@ impl TestServer {
     }
 }
 
-/// What a client saw of one exchange.
 #[derive(Debug, Default)]
 pub struct Seen {
     pub status: u16,
@@ -196,7 +185,6 @@ impl Seen {
         String::from_utf8_lossy(&self.body).into_owned()
     }
 
-    /// Everything the client saw, as one haystack for the leak search.
     pub fn all(&self) -> Vec<u8> {
         let mut out = format!("{} {:?}\n", self.status, self.headers).into_bytes();
         out.extend_from_slice(&self.body);
@@ -215,8 +203,6 @@ pub fn proxy_auth(route: &Route) -> String {
     format!("Basic {}", STANDARD.encode(userinfo))
 }
 
-/// A sandboxed client's view: `CONNECT host:port` through the route with its token, TLS that
-/// trusts only the proxy's authority, then one request.
 pub async fn https_via(
     route: &Route,
     authority: &CertificateDer<'static>,
@@ -295,8 +281,6 @@ pub async fn read(response: Response<Incoming>) -> Seen {
     }
 }
 
-/// A vault with one credential, an authority, and a proxy that sends the test hosts to
-/// loopback and trusts only the test authority upstream.
 pub struct Setup {
     pub dir: tempfile::TempDir,
     pub vault: Vault,
@@ -305,16 +289,12 @@ pub struct Setup {
     pub reference: CredentialRef,
     pub ca: TestCa,
     pub authority: CertificateDer<'static>,
-    /// The test double standing in for the gate.
     pub admitted: Arc<AdmitAll>,
 }
 
-/// A test double for the gate: it admits every request, or refuses those to the hosts it is
-/// told to, and counts what it was asked.
 #[derive(Default)]
 pub struct AdmitAll {
     pub asked: Mutex<Vec<(String, String)>>,
-    /// The path and git service of each request asked about, in the same order.
     pub targets: Mutex<Vec<(String, Option<x100_core::action::GitService>)>>,
     pub refuse: Mutex<Vec<String>>,
 }
@@ -401,7 +381,6 @@ pub fn setup() -> Setup {
 }
 
 impl Setup {
-    /// The next report, waiting a short while for it.
     pub async fn report(&mut self) -> EgressReport {
         tokio::time::timeout(Duration::from_secs(10), self.reports.recv())
             .await
@@ -410,10 +389,6 @@ impl Setup {
     }
 }
 
-/// Every form of `value` a careless or hostile program might print: as it is, percent-encoded
-/// by the common rules in either case, hex in either case, and base64 in both alphabets, padded
-/// or not, whole or at any alignment inside other data. Written separately from the
-/// redactor's own list, so the two check each other.
 pub fn forms(value: &[u8]) -> Vec<(String, Vec<u8>)> {
     let mut out = vec![("raw".to_owned(), value.to_vec())];
     let pct = |keep: &[u8], upper: bool| -> Vec<u8> {
@@ -452,7 +427,6 @@ pub fn forms(value: &[u8]) -> Vec<(String, Vec<u8>)> {
             data.extend_from_slice(value);
             data.extend_from_slice(b"zz");
             let encoded = engine.encode(&data);
-            // Well inside the value's span, so these characters depend on it alone.
             let inner = &encoded[4..encoded.len() - 6];
             out.push((
                 format!("{name} after {} bytes", prefix.len()),
@@ -463,7 +437,6 @@ pub fn forms(value: &[u8]) -> Vec<(String, Vec<u8>)> {
     out
 }
 
-/// The names of the forms of `value` found in `haystack`.
 pub fn leaks(haystack: &[u8], value: &[u8]) -> Vec<String> {
     forms(value)
         .into_iter()
@@ -477,7 +450,6 @@ pub fn assert_no_leak(what: &str, haystack: &[u8]) {
     assert!(found.is_empty(), "{what} holds the value as {found:?}");
 }
 
-/// Reads a request's body whole, for handlers.
 pub async fn body_of(req: Request<Incoming>) -> (http::request::Parts, Vec<u8>) {
     let (parts, body) = req.into_parts();
     (parts, body.collect().await.unwrap().to_bytes().to_vec())

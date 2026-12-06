@@ -1,5 +1,3 @@
-//! Direct issue edits reach the next turn and keep person assignments out of delegation.
-
 mod common;
 use common::*;
 use serde_json::json;

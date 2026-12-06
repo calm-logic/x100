@@ -1,7 +1,3 @@
-//! The method table. One entry per method gives its name, params type, result type and the errors
-//! it can return, and the doc comment is the method's summary in `PROTOCOL.md`. The macro makes
-//! [`Call`], the typed request, so a method cannot exist without all four.
-
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -10,7 +6,6 @@ use crate::error::{ErrorCode, RpcError};
 use crate::types::*;
 use crate::{EventNotice, SubscriptionClosed, TerminalNotice, ThreadNotice, TranscriptNotice};
 
-/// Implemented by each params type: the method it is for and what comes back.
 pub trait Method: Serialize + DeserializeOwned {
     const NAME: &'static str;
     type Result: Serialize + DeserializeOwned;
@@ -21,7 +16,6 @@ pub trait Method: Serialize + DeserializeOwned {
 pub struct MethodInfo {
     pub name: &'static str,
     pub summary: &'static str,
-    /// The Rust types of the params and the result, as written in the table.
     pub params: &'static str,
     pub result: &'static str,
     pub errors: &'static [ErrorCode],
@@ -32,7 +26,6 @@ macro_rules! methods {
         $(#[doc = $doc:literal])+
         $variant:ident, $name:literal, $params:ty => $result:ty, [$($err:ident),*];
     )*) => {
-        /// A request: the method and its params.
         #[derive(Debug, Clone, PartialEq)]
         pub enum Call {
             $($variant($params),)*
@@ -52,7 +45,6 @@ macro_rules! methods {
             }
         )*
 
-        /// Every method, in the order `PROTOCOL.md` lists them.
         pub const METHODS: &[MethodInfo] = &[$(MethodInfo {
             name: $name,
             summary: concat!($($doc, "\n"),+),
@@ -74,7 +66,6 @@ macro_rules! methods {
                 }
             }
 
-            /// Reads params for `method`: `MethodNotFound` or `InvalidParams`.
             pub fn parse(method: &str, params: Value) -> Result<Call, RpcError> {
                 match method {
                     $($name => serde_json::from_value(params)
@@ -88,8 +79,6 @@ macro_rules! methods {
             }
         }
 
-        /// Reads `value` as the result of `method` and writes it out again, so a caller can check
-        /// that nothing in it was unknown or lost.
         pub fn reserialize_result(method: &str, value: Value) -> Result<Value, RpcError> {
             match method {
                 $($name => serde_json::from_value::<$result>(value)
@@ -552,16 +541,12 @@ macro_rules! notices {
         $(#[doc = $doc:literal])+
         $variant:ident, $name:literal, $body:ty;
     )*) => {
-        /// A message the daemon sends without being asked.
-        // `Event` is the hot-path notification carrying every streamed log event; boxing it to
-        // shrink the rarely sent `Closed` variant would add a heap allocation per event.
         #[allow(clippy::large_enum_variant)]
         #[derive(Debug, Clone, PartialEq)]
         pub enum Notice {
             $($variant($body),)*
         }
 
-        /// Every notification, in the order `PROTOCOL.md` lists them.
         pub const NOTICES: &[(&str, &str)] = &[$(($name, concat!($($doc, "\n"),+))),*];
 
         impl Notice {

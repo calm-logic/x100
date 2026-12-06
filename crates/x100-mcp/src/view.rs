@@ -1,6 +1,3 @@
-//! What each reading tool returns: the folded state in the words the app and `x100` use, one
-//! labelled line per thing, each with the id a later call needs. Nothing here asks the daemon.
-
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
@@ -18,7 +15,6 @@ use x100_core::task_search::{self, TaskStatus};
 use x100_core::transcript::{Item, TurnEnd};
 use x100_proto::{PositionedEntry, Snapshot};
 
-/// Continuation lines of a multi-line text, indented under the line that starts it.
 fn block(text: &str) -> String {
     text.trim_end().replace('\n', "\n    ")
 }
@@ -50,7 +46,6 @@ fn role(p: &ProjectState, a: AgentId) -> String {
         .map_or_else(|| "an agent".into(), |r| r.role.clone())
 }
 
-/// A task's number as the builder sees it, `T-004`, from the order the tasks were opened.
 pub fn task_code(p: &ProjectState, task: TaskId) -> String {
     let n = roadmap::task_numbers(p).get(&task).copied().unwrap_or(0);
     roadmap::task_code(n)
@@ -110,7 +105,6 @@ pub fn projects(s: &Snapshot) -> String {
     out
 }
 
-/// The chief's state in one line, for the end of the chat and of a wait.
 pub fn chief(p: &ProjectState) -> String {
     let Some(ceo) = p.project().map(|x| x.ceo) else {
         return "The project lead is not there yet.".into();
@@ -133,7 +127,6 @@ pub fn chief(p: &ProjectState) -> String {
     )
 }
 
-/// The chat's lines after `after`, oldest first.
 pub(crate) fn chat_lines(p: &ProjectState, after: Option<Seq>) -> Vec<String> {
     let open: Vec<_> = p.open_questions().map(|m| m.message.id).collect();
     p.chat()
@@ -223,7 +216,6 @@ pub fn specs(p: &ProjectState) -> String {
     out
 }
 
-/// A specification in one line: its id, code, title, place, status and comments.
 fn spec_line(s: &x100_core::fold::SpecItemRecord) -> String {
     let category = match &s.spec.subcategory {
         Some(sub) => format!("{} / {sub}", s.spec.category),
@@ -234,7 +226,6 @@ fn spec_line(s: &x100_core::fold::SpecItemRecord) -> String {
     } else {
         format!(" · {category}")
     };
-    // A legacy spec's item is titled by its code.
     let code = s
         .spec
         .code
@@ -276,14 +267,11 @@ pub fn spec_doc(p: &ProjectState, doc: SpecDocId) -> Option<String> {
     Some(out)
 }
 
-/// A task's, a file's or a spec's thread, as the panel that opens it shows it, then the ids of
-/// its comments to answer.
 pub fn thread(p: &ProjectState, on: Target) -> Option<String> {
     let (head, rest) = thread_parts(p, on)?;
     Some(head + &rest)
 }
 
-/// What a thread is about, and the thread itself, so a task's own lines go between them.
 fn thread_parts(p: &ProjectState, on: Target) -> Option<(String, String)> {
     let t = Thread::read(p, on.clone())?;
     let head = format!("{}\n{}\n", t.title, t.about);
@@ -484,8 +472,6 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
     out
 }
 
-/// Tasks over time, a bucket a line, oldest first: when it ends, how many tasks there were, and
-/// how many stood in each status.
 pub fn task_series(series: &x100_core::task_history::Series) -> String {
     let mut out = format!(
         "Tasks over {}, in buckets of {} minutes, each counted at its end:\n",
@@ -513,7 +499,6 @@ pub fn task_series(series: &x100_core::task_history::Series) -> String {
     out
 }
 
-/// The matches of a task search, one line each in opening order, with how many there were.
 pub(crate) fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> String {
     if found.matches.is_empty() {
         return "No tasks match.".into();
@@ -753,7 +738,6 @@ pub fn files(p: &ProjectState, task: Option<TaskId>) -> String {
     out
 }
 
-/// What settles an item, as a hint after it.
 fn settle(w: &WaitingKind, project: Option<ProjectId>) -> String {
     let p = project.map_or_else(String::new, |p| format!(" project={p}"));
     match w {
@@ -874,7 +858,6 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
         )
         .map(|b| format!(" · {b}"))
         .unwrap_or_default();
-        // Only a worker that manages no one keeps to its room: its Pending work waits for it.
         let slots = if p.manages(a) {
             String::new()
         } else {
@@ -897,8 +880,6 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
     out
 }
 
-/// Rows whose raw events changed since the supplied cursor. A group's first sequence
-/// remains its reference when later pages increase its cumulative count.
 pub(crate) fn log_lines(
     events: &[Envelope<ProjectEvent>],
     p: &ProjectState,
@@ -1038,7 +1019,6 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
     Some(out)
 }
 
-/// Serde's form of a setting's value, as `change_setting` takes it.
 fn json<T: serde::Serialize>(v: &T) -> String {
     serde_json::to_string(v).unwrap_or_default()
 }
@@ -1070,8 +1050,6 @@ pub fn activity(entries: &[PositionedEntry]) -> String {
             },
             Item::DriverChanged { .. } => format!("now on driver {}", e.entry.driver),
         };
-        // A subagent's own entries sit in the agent's transcript beside the driver's; `thread`
-        // reads each apart.
         let of = e
             .entry
             .parent
@@ -1162,7 +1140,6 @@ pub fn diff(p: &ProjectState, d: &x100_core::review::MergeDiff) -> String {
                     LineKind::Removed => ('-', old),
                     LineKind::Context => (' ', new),
                 };
-                // A minified line would fill the reader's context; its start says what it is.
                 let shown = match text.char_indices().nth(LONG_LINE) {
                     Some((cut, _)) => format!(
                         "{}… ({} more characters)",
@@ -1193,8 +1170,6 @@ pub fn diff(p: &ProjectState, d: &x100_core::review::MergeDiff) -> String {
     out
 }
 
-/// One of the daemon's settings as `daemon_settings` lists it: label, value, default, meaning,
-/// and the call that changes it, all in the words the app's and the terminal's daemon page use.
 pub(crate) fn daemon_setting(row: &daemon_settings::Row) -> String {
     let field = row.field;
     let value = if row.typed.is_empty() {
@@ -1225,7 +1200,6 @@ pub(crate) fn daemon_setting(row: &daemon_settings::Row) -> String {
     out
 }
 
-/// Every daemon setting, group by group, then the decision models.
 pub fn daemon_settings(d: &DaemonState) -> String {
     use daemon_settings::{Group, decision};
     let s = d.settings();

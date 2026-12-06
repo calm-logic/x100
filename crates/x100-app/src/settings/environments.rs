@@ -1,5 +1,3 @@
-//! The builder's HTTP capability editor for existing project environments.
-
 use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::{Change, Client};
 use x100_core::environment::http::HttpCapability;

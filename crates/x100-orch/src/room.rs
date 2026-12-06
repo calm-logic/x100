@@ -1,17 +1,10 @@
-//! Measuring the machine's room: free memory, and free space on the disks that hold the daemon's
-//! data and the projects' code. Read when a driver is about to start, and when a client asks.
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use x100_core::capacity::{ByteCount, Room};
 
-/// The machine's room now, or `None` when it cannot be measured.
 pub type RoomProbe = Arc<dyn Fn() -> Option<Room> + Send + Sync>;
 
-/// Measures the machine this daemon runs on. Disk space is the least free among `paths` that
-/// exist, so a full disk under the projects' code counts even when the daemon's data is on
-/// another.
 pub fn measure_room(paths: Vec<PathBuf>) -> RoomProbe {
     let system = Mutex::new(sysinfo::System::new());
     Arc::new(move || {
@@ -33,8 +26,6 @@ pub fn measure_room(paths: Vec<PathBuf>) -> RoomProbe {
     })
 }
 
-/// Free and total bytes on the file system that holds `path`, or its nearest existing parent.
-// The widths of these counts differ between Linux and macOS.
 #[allow(clippy::useless_conversion)]
 fn disk_of(path: &Path) -> Option<(u64, u64)> {
     let at = path.ancestors().find(|p| p.exists())?;

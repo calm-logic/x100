@@ -1,7 +1,3 @@
-//! What a control says beside itself once its request has gone: that it is working, that the daemon
-//! has not made this method yet, or why it was refused. A control never claims to have worked
-//! before the daemon says so; its effect shows when the state changes.
-
 use std::future::Future;
 
 use gpui::{Context, Div, div, prelude::*, px};
@@ -13,7 +9,6 @@ use crate::{select, theme};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Working,
-    /// The method belongs to a later milestone. Carries the sentence to show.
     Unavailable(String),
     Failed(String),
 }
@@ -35,7 +30,6 @@ impl Outcome {
     }
 }
 
-/// `s` with its first letter a capital.
 pub(crate) fn capital(s: &str) -> String {
     let mut chars = s.chars();
     chars
@@ -44,7 +38,6 @@ pub(crate) fn capital(s: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Sends a request from a view and hands its result back to the view, an error as an [`Outcome`].
 pub fn run<V: 'static, T: 'static>(
     cx: &mut Context<V>,
     request: impl Future<Output = Result<T, ClientError>> + 'static,
@@ -57,15 +50,12 @@ pub fn run<V: 'static, T: 'static>(
     .detach();
 }
 
-/// The line a control shows beside itself.
 pub fn line(outcome: &Outcome) -> Div {
     let (text, colour) = match outcome {
         Outcome::Working => ("Working…".to_owned(), theme::muted()),
         Outcome::Unavailable(t) => (t.clone(), theme::ask()),
         Outcome::Failed(t) => (t.clone(), theme::error()),
     };
-    // Free to shrink below its words' width, so a long refusal wraps beside its button rather
-    // than running out of the row.
     div()
         .min_w_0()
         .text_size(px(theme::TINY))

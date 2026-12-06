@@ -42,7 +42,6 @@ fn chunks_read_back_in_order_and_bytes_of_every_value_come_back_exactly() {
     ];
     for c in &script {
         t.append(d, c.clone()).unwrap();
-        // Another driver's chunks do not disturb the numbering.
         t.append(other, output(0, vec![0])).unwrap();
     }
 

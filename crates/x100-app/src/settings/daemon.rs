@@ -1,9 +1,3 @@
-//! System settings modal: the daemon's own settings (for every project), opened over the window
-//! from the foot of the sidebar. Left panel holds live search and the categories; the right pane
-//! shows the selected category (or matching settings when searching) using the same compact field
-//! components as Project Settings. Text fields save automatically on blur, Enter, or after a
-//! short pause; switches and file/folder pickers save immediately.
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -37,7 +31,6 @@ pub struct DaemonSettingsView {
     fields: HashMap<Field, Entity<TextInput>>,
     debounces: HashMap<Field, Task<()>>,
     outcomes: HashMap<Field, Outcome>,
-    /// A switch unsafe to turn on, waiting for the builder to say so.
     asking: Option<Field>,
     _subscriptions: Vec<Subscription>,
 }
@@ -98,17 +91,14 @@ impl DaemonSettingsView {
         }
     }
 
-    /// Every setting as the modal holds it, read from the daemon's state.
     pub fn shown(&self) -> &[Row] {
         &self.rows
     }
 
-    /// The currently selected category in the modal's side panel.
     pub fn category(&self) -> Group {
         self.category
     }
 
-    /// Switches to `group` and clears any active search query.
     pub fn select_category(&mut self, group: Group, cx: &mut Context<Self>) {
         self.category = group;
         if !self.search.read(cx).text().is_empty() {
@@ -117,12 +107,10 @@ impl DaemonSettingsView {
         cx.notify();
     }
 
-    /// The live search field in the modal's side panel.
     pub fn search_input(&self) -> &Entity<TextInput> {
         &self.search
     }
 
-    /// Closes the system settings modal.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         self.session.update(cx, |s, cx| s.close_settings(cx));
     }
@@ -131,12 +119,10 @@ impl DaemonSettingsView {
         self.outcomes.get(&field)
     }
 
-    /// The text field a setting's value is typed in; switches and path pickers have none.
     pub fn input(&self, field: Field) -> Option<&Entity<TextInput>> {
         self.fields.get(&field)
     }
 
-    /// The switch that waits for the builder to say it may turn on, if one does.
     pub fn asking(&self) -> Option<Field> {
         self.asking
     }
@@ -168,7 +154,6 @@ impl DaemonSettingsView {
         cx.notify();
     }
 
-    /// Puts the daemon's value for `field` in its field.
     fn fill(&self, field: Field, cx: &mut Context<Self>) {
         let (Some(input), Some(row)) = (self.fields.get(&field), self.row(field)) else {
             return;
@@ -202,8 +187,6 @@ impl DaemonSettingsView {
         self.set(field, cx);
     }
 
-    /// Sends what `field`'s field holds. A value the app cannot read is refused beside it and
-    /// nothing is sent.
     pub fn set(&mut self, field: Field, cx: &mut Context<Self>) {
         self.debounces.remove(&field);
         let Some(input) = self.fields.get(&field) else {
@@ -218,7 +201,6 @@ impl DaemonSettingsView {
         }
     }
 
-    /// Opens the folder picker for a `Kind::Folder` setting and saves immediately on selection.
     pub fn pick_folder(&mut self, field: Field, cx: &mut Context<Self>) {
         let chosen = crate::platform::choose_folder(cx, field.label());
         cx.spawn(async move |this, cx| {
@@ -244,7 +226,6 @@ impl DaemonSettingsView {
         .detach();
     }
 
-    /// Opens the folder or file picker for a `Kind::Paths` setting and appends chosen paths.
     pub fn pick_paths(&mut self, field: Field, folder: bool, cx: &mut Context<Self>) {
         if folder {
             let chosen = crate::platform::choose_folder(cx, "Add folder to sandbox");
@@ -307,7 +288,6 @@ impl DaemonSettingsView {
         self.send(field, DaemonSetting::SandboxPrograms(next), cx);
     }
 
-    /// Puts `field` back to its default.
     pub fn reset(&mut self, field: Field, cx: &mut Context<Self>) {
         self.debounces.remove(&field);
         if let Some(setting) = field.reset() {
@@ -315,7 +295,6 @@ impl DaemonSettingsView {
         }
     }
 
-    /// Turns a switch on or off. One unsafe to turn on asks first.
     pub fn switch(&mut self, field: Field, on: bool, cx: &mut Context<Self>) {
         if on && field.ask_before_on().is_some() {
             self.asking = Some(field);
@@ -327,7 +306,6 @@ impl DaemonSettingsView {
         }
     }
 
-    /// The builder said yes to the switch that asked.
     pub fn confirm(&mut self, cx: &mut Context<Self>) {
         let Some(field) = self.asking.take() else {
             return;
@@ -351,8 +329,6 @@ impl DaemonSettingsView {
             async move { client.request(SetDaemonSetting { setting }).await.map(drop) },
             move |this, result, cx| {
                 match result {
-                    // The field shows what the daemon holds now, not what was typed: its own
-                    // events may arrive before or after this answer, and each refills it.
                     Ok(()) => {
                         this.outcomes.remove(&field);
                         this.refresh(cx);
@@ -367,8 +343,6 @@ impl DaemonSettingsView {
         );
     }
 
-    /// Closes the modal and opens a project's Settings tab, where the decision model and
-    /// integrations live.
     pub fn open_connections(&mut self, cx: &mut Context<Self>) {
         let Some(project) = connections_project(&self.session, cx) else {
             return;
