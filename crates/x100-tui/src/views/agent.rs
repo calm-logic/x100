@@ -12,14 +12,6 @@ fn short_rev(rev: &CommitId) -> &str {
     &rev.0[..end]
 }
 
-fn origin_name(origin: SkillOrigin) -> &'static str {
-    match origin {
-        SkillOrigin::Project => "project",
-        SkillOrigin::Library => "library",
-        SkillOrigin::Shipped => "shipped",
-    }
-}
-
 pub fn skills(c: &Ctx, loaded: &Option<Result<Skills, String>>) -> Page {
     let mut page = Page::new();
     match loaded {
@@ -56,7 +48,7 @@ pub fn skills(c: &Ctx, loaded: &Option<Result<Skills, String>>) -> Page {
                 for k in items {
                     let mut meta = vec![format!("version {}", k.version.0)];
                     if let Some(shadowed) = k.shadows {
-                        meta.push(format!("shadows {}", origin_name(shadowed)));
+                        meta.push(format!("shadows {}", shadowed.as_str()));
                     }
                     if let Some(rev) = &k.revision {
                         meta.push(short_rev(rev).to_owned());

@@ -225,14 +225,6 @@ impl SignalCard {
     }
 }
 
-fn origin_name(origin: SkillOrigin) -> &'static str {
-    match origin {
-        SkillOrigin::Project => "project",
-        SkillOrigin::Library => "library",
-        SkillOrigin::Shipped => "shipped",
-    }
-}
-
 fn short_rev(rev: &CommitId) -> &str {
     let end = rev.0.len().min(7);
     &rev.0[..end]
@@ -272,9 +264,9 @@ impl Reflection {
                 .iter()
                 .map(|k| {
                     let used = loaded.iter().any(|l| l.skill == k.name);
-                    let mut parts = vec![origin_name(k.origin).to_owned()];
+                    let mut parts = vec![k.origin.as_str().to_owned()];
                     if let Some(shadowed) = k.shadows {
-                        parts.push(format!("shadows {}", origin_name(shadowed)));
+                        parts.push(format!("shadows {}", shadowed.as_str()));
                     }
                     parts.push(format!("version {}", k.version.0));
                     if let Some(rev) = &k.revision {
@@ -298,7 +290,7 @@ impl Reflection {
                 .iter()
                 .map(|l: &x100_core::fold::LoadedSkill| Card {
                     name: l.skill.0.clone(),
-                    subtitle: format!("{} \u{b7} version {}", origin_name(l.origin), l.version.0),
+                    subtitle: format!("{} \u{b7} version {}", l.origin.as_str(), l.version.0),
                     body: None,
                 })
                 .collect(),

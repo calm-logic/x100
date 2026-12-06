@@ -852,14 +852,6 @@ fn parse_skill_scope(raw: &str) -> Result<x100_core::skill::SkillScope, String> 
     }
 }
 
-fn origin_str(origin: x100_core::skill::SkillOrigin) -> &'static str {
-    match origin {
-        x100_core::skill::SkillOrigin::Project => "project",
-        x100_core::skill::SkillOrigin::Library => "library",
-        x100_core::skill::SkillOrigin::Shipped => "shipped",
-    }
-}
-
 fn optional_project(
     c: &Client,
     a: &Args,
@@ -880,12 +872,12 @@ async fn skills(c: &Client, a: &Args) -> Result<String, String> {
     }
     let mut lines = Vec::with_capacity(listed.skills.len());
     for s in listed.skills {
-        let mut meta = vec![origin_str(s.origin).to_owned(), format!("v{}", s.version.0)];
+        let mut meta = vec![s.origin.as_str().to_owned(), format!("v{}", s.version.0)];
         if let Some(rev) = &s.revision {
             meta.push(format!("rev {}", rev.0));
         }
         if let Some(over) = s.shadows {
-            meta.push(format!("shadows {}", origin_str(over)));
+            meta.push(format!("shadows {}", over.as_str()));
         }
         if s.shadowed {
             meta.push("shadowed".into());
@@ -909,14 +901,14 @@ async fn read_skill(c: &Client, a: &Args) -> Result<String, String> {
     let proj = optional_project(c, a, scope)?;
     let skill = c.read_skill(proj, scope, name).await.map_err(failed)?;
     let mut meta = vec![
-        origin_str(skill.origin).to_owned(),
+        skill.origin.as_str().to_owned(),
         format!("version {}", skill.version.0),
     ];
     if let Some(rev) = &skill.revision {
         meta.push(format!("revision {}", rev.0));
     }
     if let Some(over) = skill.shadows {
-        meta.push(format!("shadows {}", origin_str(over)));
+        meta.push(format!("shadows {}", over.as_str()));
     }
     if skill.shadowed {
         meta.push("shadowed".into());

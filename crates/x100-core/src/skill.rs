@@ -19,6 +19,16 @@ pub enum SkillOrigin {
     Shipped,
 }
 
+impl SkillOrigin {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SkillOrigin::Project => "project",
+            SkillOrigin::Library => "library",
+            SkillOrigin::Shipped => "shipped",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SkillVersion(pub u32);

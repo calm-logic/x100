@@ -684,14 +684,6 @@ async fn chat(client: &Client, id: ProjectId, follow: Follow) -> Result<(), Stop
     }
 }
 
-fn origin_str(origin: x100_core::skill::SkillOrigin) -> &'static str {
-    match origin {
-        x100_core::skill::SkillOrigin::Project => "project",
-        x100_core::skill::SkillOrigin::Library => "library",
-        x100_core::skill::SkillOrigin::Shipped => "shipped",
-    }
-}
-
 async fn skills(
     client: &Client,
     remember: &Remember,
@@ -719,7 +711,7 @@ async fn skills(
             for s in listed.skills {
                 let rev = s.revision.as_ref().map_or("-", |c| c.0.as_str());
                 let shadow = if let Some(over) = s.shadows {
-                    format!("shadows:{}", origin_str(over))
+                    format!("shadows:{}", over.as_str())
                 } else if s.shadowed {
                     "shadowed".into()
                 } else {
@@ -728,7 +720,7 @@ async fn skills(
                 out(&format!(
                     "{}\t{}\tv{}\t{rev}\t{shadow}\t{}",
                     s.name.0,
-                    origin_str(s.origin),
+                    s.origin.as_str(),
                     s.version.0,
                     field(&s.description),
                 ))?;
