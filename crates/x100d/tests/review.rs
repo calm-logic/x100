@@ -177,7 +177,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 /// The builder's task.
 fn builders_task(p: &ProjectState) -> Option<TaskId> {
     p.tasks()
-        .find(|t| t.task.title == "Ship it")
+        .find(|t| t.task.title == "One page")
         .map(|t| t.task.id)
 }
 
