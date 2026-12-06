@@ -35,6 +35,7 @@ pub const CODEX_BASE_URL_ENV: &str = "OPENAI_BASE_URL";
 pub const ANTIGRAVITY_BASE_URL_ENV: &str = "GOOGLE_GEMINI_BASE_URL";
 pub const SANDBOX_ENV: &str = "X100_SANDBOX";
 pub const SANDBOX_HELPER_ENV: &str = "X100_SANDBOX_HELPER";
+pub const ORCHESTRATE_HELPER_ENV: &str = "X100_ORCHESTRATE_HELPER";
 /// Any value: the vault keeps its key in a file and never asks the OS keychain. For tests.
 pub const NO_KEYCHAIN_ENV: &str = "X100_NO_KEYCHAIN";
 /// `host=address,...`: the proxy sends each host to the address given and refuses every other
@@ -134,6 +135,7 @@ pub struct Config {
     pub sandbox: SandboxKind,
     /// The sandbox's helper program. Defaults to `x100d-sandbox` beside this executable.
     pub sandbox_helper: Option<PathBuf>,
+    pub orchestrate_helper: Option<PathBuf>,
     /// The vault's key is a file in the data directory, never in the OS keychain.
     pub no_keychain: bool,
     /// Hosts the proxy sends to a fixed address, refusing every other. Empty: the proxy looks
@@ -173,6 +175,7 @@ impl Config {
             antigravity_base_url: None,
             sandbox: SandboxKind::default_here(),
             sandbox_helper: None,
+            orchestrate_helper: None,
             no_keychain: false,
             proxy_resolve: std::collections::HashMap::new(),
             proxy_upstream_ca: None,
@@ -201,6 +204,7 @@ impl Config {
         let (mut data, mut scripts, mut fake, mut clock) = (None, None, None, None);
         let (mut claude, mut codex, mut antigravity, mut root) = (None, None, None, None);
         let (mut sandbox, mut helper, mut seed, mut hold) = (None, None, None, None);
+        let mut orchestrate = None;
         let (mut check, mut upgraded) = (None, None);
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
@@ -215,6 +219,7 @@ impl Config {
                 Some("--antigravity-login") => &mut antigravity,
                 Some("--sandbox") => &mut sandbox,
                 Some("--sandbox-helper") => &mut helper,
+                Some("--orchestrate-helper") => &mut orchestrate,
                 Some("--seed") => &mut seed,
                 Some("--wait-hold-secs") => &mut hold,
                 Some("--upgrade-check-ms") => &mut check,
@@ -266,6 +271,9 @@ impl Config {
         }
         config.sandbox_helper = helper
             .or_else(|| env(SANDBOX_HELPER_ENV))
+            .map(PathBuf::from);
+        config.orchestrate_helper = orchestrate
+            .or_else(|| env(ORCHESTRATE_HELPER_ENV))
             .map(PathBuf::from);
         config.no_keychain = env(NO_KEYCHAIN_ENV).is_some();
         if let Some(pairs) = text(PROXY_RESOLVE_ENV) {

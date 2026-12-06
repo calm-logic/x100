@@ -24,6 +24,22 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `x100-app::real_terminal` and `real_e2e` pass on 2.1.337, and `claude_terminal` on 2.1.332 as well.
   Not verified on macOS.
 
+- **Build K2-B, the orchestration helper and the two orchestration skills (2026-12-06).** New crate
+  `x100-orchestrate` (library and binary): `validate` over strict JSON-compatible YAML (anchors, aliases, tags,
+  merge and duplicate keys refused; limits, edges, cycles, unjoined work, fresh reviews and `owns` overlap between
+  nodes that may run together checked), atomic multi-class claims with attempt ids under the global and per-class
+  limits in critical-path order, `mark` fenced to the current attempt, `uncertain`, `release`, `reconcile` and
+  `status`, all under one file lock with the state written atomically. Plan and state live in
+  `<data dir>/orchestration/<agent>[-<task>]/`, mounted read-write at `/x100/orchestration` in that run's sandbox
+  only. The daemon installs the binary (found beside `x100d`, or `--orchestrate-helper`) as
+  `<data dir>/skill-assets/orchestrate/<sha256>/orchestrate-helper` and mounts it read-only at
+  `/x100/skills/orchestrate`; without a binary `load_skill` says the helper is missing. Built-in skills
+  `orchestrate-plan` (5.8 KB with the example) and `orchestrate` (5.2 KB), on demand, written from the quorum text
+  with no product, host, tool or model names; nodes take `skills: [...]`, which `brief` tells the child to load
+  first. `scripts/install-windows.sh` builds and installs the binary.
+  Checked on Linux/WSL2 only; not verified on macOS. The Docker half of the sandbox contract did not run
+  (its tests are outside the default profile), and the helper was run inside bubblewrap only.
+
 - **Build K2-A, skills library, read-only assets, and clean deletion of notes/scratchpads (2026-12-06).**
   Renamed `x100-memory` to `x100-skills` and deleted per-agent notes, scratchpads, memory compaction,
   `memories.list`, `Pane::Memory`, `AgentMode::Memories`, the `memory` MCP tool, and all note/scratchpad agent

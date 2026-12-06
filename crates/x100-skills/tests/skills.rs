@@ -4,8 +4,8 @@ use x100_core::git::CommitId;
 use x100_core::skill::{SkillName, SkillOrigin, SkillScope};
 use x100_skills::{
     BRAND_KIT, BRAND_VOICE, BUILD_AND_VERIFY, BUILTIN, BUILTIN_ASSETS, DESIGN, EXECUTIVE_SUMMARY,
-    Error, SANDBOX_ASSETS_ROOT, SKILLS_LIMIT, Skills, builtin_section, format_loaded, library_dir,
-    materialize_assets, project_skills_dir,
+    Error, ORCHESTRATE, ORCHESTRATE_PLAN, SANDBOX_ASSETS_ROOT, SKILLS_LIMIT, Skills,
+    builtin_section, format_loaded, library_dir, materialize_assets, project_skills_dir,
 };
 
 fn skill_doc(name: &str, description: &str, body: &str) -> String {
@@ -36,12 +36,12 @@ fn git(dir: &std::path::Path, args: &[&str]) -> String {
 }
 
 #[test]
-fn all_five_builtins_seed_and_executive_summary_uses_project_lead() {
+fn all_seven_builtins_seed_and_executive_summary_uses_project_lead() {
     let dir = tempfile::tempdir().unwrap();
     let skills = Skills::library(dir.path());
     let seeded = skills.ensure_library().unwrap();
     assert_eq!(seeded.len(), BUILTIN.len());
-    assert_eq!(seeded.len(), 5);
+    assert_eq!(seeded.len(), 7);
 
     let listed = skills.list(None).unwrap();
     let names: Vec<&str> = listed.iter().map(|s| s.name.0.as_str()).collect();
@@ -53,6 +53,8 @@ fn all_five_builtins_seed_and_executive_summary_uses_project_lead() {
             BUILD_AND_VERIFY,
             DESIGN,
             EXECUTIVE_SUMMARY,
+            ORCHESTRATE,
+            ORCHESTRATE_PLAN,
         ]
     );
     for s in &listed {
@@ -632,7 +634,9 @@ fn the_catalogue_names_each_skill_once_whatever_its_scope() {
             BUILD_AND_VERIFY,
             "deploy",
             DESIGN,
-            EXECUTIVE_SUMMARY
+            EXECUTIVE_SUMMARY,
+            ORCHESTRATE,
+            ORCHESTRATE_PLAN
         ]
     );
     let origin = |name: &str| all.iter().find(|s| s.name.0 == name).unwrap();
@@ -646,7 +650,7 @@ fn the_catalogue_names_each_skill_once_whatever_its_scope() {
     let project_only = skills.list(Some(SkillScope::Project)).unwrap();
     assert_eq!(project_only.len(), 2);
     let library_only = skills.list(Some(SkillScope::Library)).unwrap();
-    assert_eq!(library_only.len(), 5);
+    assert_eq!(library_only.len(), 7);
     assert!(
         library_only
             .iter()

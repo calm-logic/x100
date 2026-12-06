@@ -15,6 +15,8 @@ pub const BUILD_AND_VERIFY: &str = "build-and-verify";
 pub const DESIGN: &str = "design";
 pub const BRAND_KIT: &str = "brand-kit";
 pub const BRAND_VOICE: &str = "brand-voice";
+pub const ORCHESTRATE_PLAN: &str = "orchestrate-plan";
+pub const ORCHESTRATE: &str = "orchestrate";
 
 pub const BUILTIN: &[(&str, &str)] = &[
     (
@@ -28,6 +30,11 @@ pub const BUILTIN: &[(&str, &str)] = &[
     (DESIGN, include_str!("../skills/design/SKILL.md")),
     (BRAND_KIT, include_str!("../skills/brand-kit/SKILL.md")),
     (BRAND_VOICE, include_str!("../skills/brand-voice/SKILL.md")),
+    (
+        ORCHESTRATE_PLAN,
+        include_str!("../skills/orchestrate-plan/SKILL.md"),
+    ),
+    (ORCHESTRATE, include_str!("../skills/orchestrate/SKILL.md")),
 ];
 
 const SEEDED_TRAILER: &str = "x100-seeded:";
@@ -294,7 +301,20 @@ impl Skills {
             (None, _) => None,
         };
         let library = entry_of(&self.library, &path)?;
-        pick(scope, name, project, library).ok_or_else(missing)
+        pick(scope, name, project, library)
+            .map(|skill| self.with_helper(skill))
+            .ok_or_else(missing)
+    }
+
+    fn with_helper(&self, mut skill: Skill) -> Skill {
+        let installed = self
+            .data_dir
+            .as_deref()
+            .is_some_and(|dir| assets::installed_helper(dir).is_some());
+        if installed && assets::needs_helper(&skill.name.0) {
+            skill.assets_path = Some(assets::sandbox_helper_dir());
+        }
+        skill
     }
 
     pub fn list(&self, scope: Option<SkillScope>) -> Result<Vec<Skill>> {
@@ -329,6 +349,7 @@ impl Skills {
                 let in_library = library.get(&name).cloned();
                 pick(scope, &name, in_project, in_library)
             })
+            .map(|skill| self.with_helper(skill))
             .collect())
     }
 
@@ -417,6 +438,11 @@ impl Skills {
 pub fn format_loaded(skill: &Skill) -> String {
     match &skill.assets_path {
         Some(path) => format!("Assets (read-only): {}\n\n{}", path.display(), skill.text),
+        None if assets::needs_helper(&skill.name.0) => format!(
+            "Assets: none here, because the orchestration helper is not installed. Keep the plan \
+             and the state by hand, and skip the helper commands below.\n\n{}",
+            skill.text
+        ),
         None => skill.text.clone(),
     }
 }

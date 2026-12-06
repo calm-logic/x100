@@ -38,9 +38,9 @@ use x100_store::{ProjectLog, ProjectStore, open_daemon_log};
 pub use config::{
     CLAUDE_BASE_URL_ENV, CLAUDE_LOGIN_ENV, CODEX_BASE_URL_ENV, CODEX_LOGIN_ENV, Config,
     DATA_DIR_ENV, DOCKER_ENV, FAKE_PROGRAM_ENV, GH_ENV, GIT_BASE_ENV, GITHUB_CLIENT_ID_ENV,
-    GLAB_ENV, LAG_AFTER, MAX_LINE, NO_KEYCHAIN_ENV, PROJECTS_ROOT_ENV, PROXY_RESOLVE_ENV,
-    PROXY_UPSTREAM_CA_ENV, QUEUE_CAPACITY, SANDBOX_ENV, SANDBOX_HELPER_ENV, SCRIPTS_ENV,
-    SandboxKind, default_data_dir,
+    GLAB_ENV, LAG_AFTER, MAX_LINE, NO_KEYCHAIN_ENV, ORCHESTRATE_HELPER_ENV, PROJECTS_ROOT_ENV,
+    PROXY_RESOLVE_ENV, PROXY_UPSTREAM_CA_ENV, QUEUE_CAPACITY, SANDBOX_ENV, SANDBOX_HELPER_ENV,
+    SCRIPTS_ENV, SandboxKind, default_data_dir,
 };
 pub use error::Error;
 pub use relay::relay;
@@ -155,6 +155,7 @@ impl Daemon {
         tokio::task::spawn_blocking(move || vault::reconcile(&vault_handle, &check_log))
             .await
             .expect("checking the vault panicked")?;
+        contain::install_orchestrate_helper(&config);
         let backend = contain::backend(&config).await;
         let no_sandbox = backend.as_ref().err().cloned();
         if let Some(why) = &no_sandbox {

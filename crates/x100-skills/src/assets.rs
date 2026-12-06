@@ -9,6 +9,9 @@ use crate::format;
 use crate::skills::BRAND_KIT;
 
 pub const SANDBOX_ASSETS_ROOT: &str = "/x100/skills";
+pub const HELPER_SKILL: &str = "orchestrate";
+pub const HELPER_SKILLS: [&str; 2] = ["orchestrate-plan", HELPER_SKILL];
+pub const HELPER_FILE: &str = "orchestrate-helper";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BuiltinAsset {
@@ -49,6 +52,60 @@ pub fn sandbox_asset_dir(skill: &str) -> Option<PathBuf> {
         .then(|| Path::new(SANDBOX_ASSETS_ROOT).join(skill))
 }
 
+pub fn needs_helper(skill: &str) -> bool {
+    HELPER_SKILLS.contains(&skill)
+}
+
+pub fn sandbox_helper_dir() -> PathBuf {
+    Path::new(SANDBOX_ASSETS_ROOT).join(HELPER_SKILL)
+}
+
+pub fn installed_helper(data_dir: &Path) -> Option<PathBuf> {
+    let root = assets_root(data_dir).join(HELPER_SKILL);
+    fs::read_dir(&root)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|dir| {
+            !dir.file_name()
+                .is_some_and(|n| n.as_encoded_bytes().starts_with(b"."))
+        })
+        .find(|dir| dir.join(HELPER_FILE).is_file())
+}
+
+pub fn install_helper(data_dir: &Path, binary: Option<&Path>) -> Result<()> {
+    let _one = MATERIALIZING.lock().unwrap_or_else(|e| e.into_inner());
+    let root = assets_root(data_dir).join(HELPER_SKILL);
+    let Some(binary) = binary else {
+        return remove_tree(&root);
+    };
+    let bytes = fs::read(binary).map_err(io(binary))?;
+    let target = root.join(format::sha256_hex(&bytes));
+    if fs::read(target.join(HELPER_FILE)).is_ok_and(|on_disk| on_disk == bytes) {
+        return prune_except(&root, &target);
+    }
+    fs::create_dir_all(&root).map_err(io(&root))?;
+    let tmp = root.join(format!(".tmp-{}", std::process::id()));
+    remove_tree(&tmp)?;
+    fs::create_dir_all(&tmp).map_err(io(&tmp))?;
+    let file = tmp.join(HELPER_FILE);
+    fs::write(&file, &bytes).map_err(io(&file))?;
+    set_mode(&file, 0o555)?;
+    remove_tree(&target)?;
+    fs::rename(&tmp, &target).map_err(io(&target))?;
+    prune_except(&root, &target)
+}
+
+fn prune_except(root: &Path, keep: &Path) -> Result<()> {
+    for entry in fs::read_dir(root).map_err(io(root))? {
+        let path = entry.map_err(io(root))?.path();
+        if path != keep {
+            remove_tree(&path)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn assets_for(skill: &str) -> Vec<&'static BuiltinAsset> {
     BUILTIN_ASSETS.iter().filter(|a| a.skill == skill).collect()
 }
@@ -80,6 +137,9 @@ pub fn prune_assets(data_dir: &Path) -> Result<()> {
     for skill in fs::read_dir(&root).map_err(io(&root))? {
         let skill_dir = skill.map_err(io(&root))?.path();
         let name = skill_dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name == HELPER_SKILL {
+            continue;
+        }
         let Some(keep) = current.get(name) else {
             remove_tree(&skill_dir)?;
             continue;
@@ -130,6 +190,13 @@ pub fn materialize_assets(data_dir: &Path) -> Result<Vec<AssetMount>> {
             sandbox: Path::new(SANDBOX_ASSETS_ROOT).join(skill),
         });
     }
+    if let Some(host) = installed_helper(data_dir) {
+        mounts.push(AssetMount {
+            skill: HELPER_SKILL,
+            host,
+            sandbox: sandbox_helper_dir(),
+        });
+    }
     Ok(mounts)
 }
 
@@ -173,9 +240,19 @@ fn write_assets(dir: &Path, assets: &[&BuiltinAsset]) -> Result<()> {
 }
 
 #[cfg(unix)]
-fn set_read_only(path: &Path) -> Result<()> {
+fn set_mode(path: &Path, mode: u32) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o444)).map_err(io(path))
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).map_err(io(path))
+}
+
+#[cfg(unix)]
+fn set_read_only(path: &Path) -> Result<()> {
+    set_mode(path, 0o444)
+}
+
+#[cfg(not(unix))]
+fn set_mode(path: &Path, _mode: u32) -> Result<()> {
+    set_read_only(path)
 }
 
 #[cfg(not(unix))]

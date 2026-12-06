@@ -8,13 +8,15 @@ mod skills;
 use std::path::{Path, PathBuf};
 
 pub use assets::{
-    AssetMount, BUILTIN_ASSETS, BuiltinAsset, SANDBOX_ASSETS_ROOT, assets_for, materialize_assets,
-    prune_assets, sandbox_asset_dir,
+    AssetMount, BUILTIN_ASSETS, BuiltinAsset, HELPER_FILE, HELPER_SKILL, HELPER_SKILLS,
+    SANDBOX_ASSETS_ROOT, assets_for, install_helper, installed_helper, materialize_assets,
+    prune_assets, sandbox_asset_dir, sandbox_helper_dir,
 };
 pub use error::{Error, Result};
 pub use skills::{
-    BRAND_KIT, BRAND_VOICE, BUILD_AND_VERIFY, BUILTIN, DESIGN, EXECUTIVE_SUMMARY, Seeded, Skill,
-    builtin_section, format_loaded, library_dir, project_skills_dir, validate_name,
+    BRAND_KIT, BRAND_VOICE, BUILD_AND_VERIFY, BUILTIN, DESIGN, EXECUTIVE_SUMMARY, ORCHESTRATE,
+    ORCHESTRATE_PLAN, Seeded, Skill, builtin_section, format_loaded, library_dir,
+    project_skills_dir, validate_name,
 };
 
 use repo::Repo;
@@ -26,6 +28,7 @@ pub const SKILL_LIMIT: usize = 64 * 1024;
 pub struct Skills {
     library: Repo,
     project: Option<Repo>,
+    data_dir: Option<PathBuf>,
 }
 
 impl Skills {
@@ -33,6 +36,7 @@ impl Skills {
         Skills {
             library: Repo::at(library_dir(data_dir)),
             project: None,
+            data_dir: Some(data_dir.to_owned()),
         }
     }
 
@@ -40,6 +44,7 @@ impl Skills {
         Skills {
             library: Repo::at(library_dir(data_dir)),
             project: Some(Repo::at(project_skills_dir(project_dir))),
+            data_dir: Some(data_dir.to_owned()),
         }
     }
 
@@ -47,6 +52,7 @@ impl Skills {
         Skills {
             library: Repo::at(library),
             project: project.map(Repo::at),
+            data_dir: None,
         }
     }
 }

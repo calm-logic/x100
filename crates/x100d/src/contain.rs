@@ -172,6 +172,26 @@ pub fn write_shim(at: &Path, real: &Path) -> std::io::Result<()> {
     std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755))
 }
 
+pub fn orchestrate_helper(config: &Config) -> Option<PathBuf> {
+    let found = match &config.orchestrate_helper {
+        Some(path) => path.clone(),
+        None => std::env::current_exe()
+            .ok()?
+            .with_file_name("x100-orchestrate"),
+    };
+    found.is_file().then_some(found)
+}
+
+pub fn install_orchestrate_helper(config: &Config) {
+    let helper = orchestrate_helper(config);
+    if helper.is_none() {
+        eprintln!("x100d: the orchestration helper is missing, so agents get none");
+    }
+    if let Err(e) = x100_skills::install_helper(&config.data_dir, helper.as_deref()) {
+        eprintln!("x100d: the orchestration helper could not be installed: {e}");
+    }
+}
+
 /// The backend this machine can make sandboxes with, or why it cannot: it makes one and destroys
 /// it. Before that, whatever a daemon killed on this data directory left is removed: the
 /// directories of its sandboxes, and the containers of a container backend, whose client's death

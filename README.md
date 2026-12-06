@@ -114,8 +114,10 @@ nothing is classified: reads the rules miss go through and writes are held (see 
 
 x100 ships one machine-wide skills library with per-project overrides, stored in git repositories under the daemon's
 data directory, plus read-only skill assets mounted into every sandbox at `/x100/skills/<skill>`. Built-in skills
-(`executive-summary`, `build-and-verify`, `design`, `brand-kit`, and `brand-voice`) seed on startup and refresh when
-shipped text changes unless the builder edited them. On request, or on outcome signals, the project lead reflects: it
+(`executive-summary`, `build-and-verify`, `design`, `brand-kit`, `brand-voice`, `orchestrate-plan` and `orchestrate`)
+seed on startup and refresh when shipped text changes unless the builder edited them. The two orchestration skills
+come with a small helper program at `/x100/skills/orchestrate/orchestrate-helper` that checks a plan graph and keeps
+its claims and state outside the checkout. On request, or on outcome signals, the project lead reflects: it
 reads the log across leads and workers, improves project skills, writes new ones, and proposes changes to the team.
 Reflection commits project skill edits directly.
 
@@ -257,6 +259,7 @@ of it, so every client shows the same state. The workspace has one crate per are
 | `x100-integrations` | Integrations, with Homebox and GitHub first |
 | `x100-recorder` | Records finished work as a GIF with a headless Chrome or Chromium on your machine |
 | `x100-skills` | Skills library, project overrides and embedded read-only skill assets |
+| `x100-orchestrate` | The orchestration helper: checks a plan graph and keeps atomic claims and state for a coordinating agent |
 | `x100-app`, `x100-tui` | The desktop app and the terminal interface |
 | `x100-mcp` | The builder's MCP server: an outside agent, such as Claude Code, does what the builder does |
 | `x100-preview` | The helper that shows the project's page inside the app's Preview tab |

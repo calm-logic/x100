@@ -9136,6 +9136,9 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
+ "x100-sandbox",
+ "x100-skills",
  "yaml-rust2",
 ]
 

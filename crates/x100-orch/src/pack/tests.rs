@@ -1212,6 +1212,8 @@ fn start_pack_lists_on_demand_skills_within_limit_and_omits_memory_and_scratchpa
             x100_skills::BRAND_VOICE,
             x100_skills::BUILD_AND_VERIFY,
             x100_skills::DESIGN,
+            x100_skills::ORCHESTRATE_PLAN,
+            x100_skills::ORCHESTRATE,
         ] {
             assert!(pack.contains(name), "missing {name} in {agent}'s pack");
         }

@@ -739,6 +739,10 @@ impl Sandboxes {
             x100_sandbox::skill_asset_mounts(&self.containment.data_dir)
                 .map_err(|e| format!("the agent's sandbox could not be made: {e}"))?,
         );
+        paths.push(
+            x100_sandbox::orchestration_mount(&self.containment.data_dir, &suffix)
+                .map_err(|e| format!("the agent's sandbox could not be made: {e}"))?,
+        );
         let programs = self.programs_with(settings);
         let spec = SandboxSpec {
             dir: sandbox_dir,

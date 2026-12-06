@@ -120,6 +120,7 @@ says it is a link (not "another daemon is running").
 | `x100-recorder` | Evidence recordings: a headless Chrome or Chromium on the builder's machine plays steps on a page and the frames become a GIF. |
 | `x100-orch` | Agents: the project lead, lead and worker behaviour, delegation, the inbox, waits, the start pack, handoff between drivers, the tools agents are given, messaging, reporting, and the objective's rounds and eval. |
 | `x100-skills` | The machine-wide skills library, per-project skill overrides, and embedded read-only skill assets. |
+| `x100-orchestrate` | The orchestration helper: a library and one binary that check a plan graph and keep claims and state for a coordinating agent. Depends on no other crate of the workspace. |
 | `x100d` | The daemon binary. Wires the crates together, runs the job clock and serves the protocol. |
 | `x100-client` | What every interface shares: the connection to the daemon and the state each tab draws from. |
 | `x100-app` | The desktop interface, in GPUI. |
@@ -130,7 +131,8 @@ says it is a link (not "another daemon is running").
 
 **proposed** Four binaries: `x100d` (the daemon), `x100` (the terminal interface and its single commands, from
 `x100-tui`), `x100-app` (the desktop app) and `x100-mcp` (the builder's MCP server). A fifth, `x100-preview`,
-builds only with its `webkit` feature.
+builds only with its `webkit` feature. `x100-orchestrate`, the orchestration helper, is shipped beside `x100d`
+and shown to sandboxes, not run by the builder.
 `x100-bench` is the benchmark's, not the product's.
 
 **proposed** Dependencies point one way:
@@ -143,6 +145,8 @@ builds only with its `webkit` feature.
 - `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces and `x100-mcp` depend on
   `x100-client`.
 - `x100-preview` depends on no other crate of the workspace. `x100-app` depends on it.
+- `x100-orchestrate` depends on no other crate of the workspace, and none depends on it: the daemon copies its
+  binary. Its tests use `x100-sandbox` and `x100-skills`.
 - `x100-bench` is a client of the daemon: it depends on `x100-client`, `x100-proto` and `x100-core`, and on
   `x100-drivers`, `x100-sandbox`, `x100-vault` and `x100-gate` only for the solo arm, which runs one harness
   outside x100 as the daemon would run it, its key in a vault and its requests out through the proxy and the
@@ -3797,6 +3801,11 @@ memory compaction are removed (clean slate).
   <name>/SKILL.md                     built-in and builder-edited skills
 <data dir>/skill-assets/<skill>/<sha256>/
                                       read-only built-in assets materialized by the daemon
+<data dir>/skill-assets/orchestrate/<sha256>/orchestrate-helper
+                                      the installed orchestration helper (a copy, mode 0555)
+<data dir>/orchestration/<agent>[-<task>]/
+                                      one run's orchestration.yml, state.json and lock (read-write in that run's
+                                      sandbox only; outside every checkout)
 <data dir>/projects/<project id>/     x100's own state for a project, in the daemon's data directory
   store.sqlite                        the project's event log, transcripts and terminals
   files/                              attachments and generated files, by content hash
@@ -3852,9 +3861,9 @@ materializes embedded skill assets.
   loads, listings, pack builds and reflection never seed, and a failed seed is logged and leaves resolution on the
   shipped text. A built-in removed from the library resolves to its shipped text and returns to the library at
   the next start.
-- **Built-in skills.** Five skills ship embedded in `x100-skills`: `executive-summary` (always loaded for the
-  project lead) and four on-demand skills (`build-and-verify`, `design`, `brand-kit` with `templates/` assets, and
-  `brand-voice`).
+- **Built-in skills.** Seven skills ship embedded in `x100-skills`: `executive-summary` (always loaded for the
+  project lead) and six on-demand skills (`build-and-verify`, `design`, `brand-kit` with `templates/` assets,
+  `brand-voice`, and the two orchestration skills of K2-B below).
 - **Base revisions on write.** `skills.write` (used by the app, `x100 skills write`, and builder MCP `write_skill`)
   writes to `SkillScope::Library` or `SkillScope::Project` and requires `base_revision: Option<CommitId>` matching
   the current HEAD commit of that skill (`None` for a new skill, `Some(rev)` to update), refusing stale writes.
@@ -3872,6 +3881,59 @@ materializes embedded skill assets.
   the front matter are read, and a skill's assets path comes from its name alone.
 - **Start pack budget.** The static system prompt carries the skills catalogue within `SKILLS_LIMIT` (6 KiB),
   with always-loaded skills in full and on-demand skills listed by name and description.
+
+**As built (K2-B, 2026-12-06): the orchestration helper and its two skills.** Two built-in skills,
+`orchestrate-plan` and `orchestrate` (on demand, so the start pack lists them in a line each within
+`SKILLS_LIMIT`), carry the practice. A compiled helper does the bookkeeping, so no prose has to.
+
+- **The helper.** `crates/x100-orchestrate`, a library and the binary `x100-orchestrate`, built with the
+  workspace. It reads `orchestration.yml` as strict JSON-compatible YAML: the parser's events are walked, and an
+  anchor, alias, tag, merge key, duplicate key or second document is refused; unknown keys are refused by the
+  types. `validate` refuses a missing or zero limit, a resource class with no limit, a duplicate id, a dangling or
+  self edge, a cycle, work that nothing joins, a review that is not fresh or reviews something not yet finished,
+  and `owns` paths that overlap between two nodes that may run at the same time (neither is an ancestor of the
+  other; a path with a glob is compared by its literal prefix, so the check errs towards refusing). Goals, paths
+  and commands are data: the helper prints them and never runs them.
+- **Commands.** `path`, `validate`, `claim [id]`, `brief id attempt`, `launched id attempt handle`,
+  `mark id attempt done|failed|blocked [reason]`, `uncertain id attempt [reason]`, `release id attempt [reason]`,
+  `reconcile` and `status`; output is JSON except `path`, `brief` and `ok`. A refusal exits 1, a usage error 2.
+  `--dir` names the run's directory and defaults to `/x100/orchestration`.
+- **Claims.** One lock (`.lock`, held with the standard library's file lock) serializes every command that reads
+  or writes `state.json`, which is replaced atomically. `claim` takes every ready node that fits, most urgent
+  first: the bottom level (the node's `est_min` plus the longest path after it), then the number of nodes that
+  follow it, then integrate and review nodes, then the id. A node takes all its resource classes and one slot of
+  `max_concurrent`, or none. A node held back by a class limit lets cheaper nodes of other classes start, but
+  keeps one slot free so they cannot starve it. Each claim gets a fresh attempt id (`a1`, `a2`, ...), and
+  `brief` puts it in the child's instructions together with the node's `skills`, so a child can be found by it.
+- **Fencing and reconciliation.** `launched`, `mark`, `uncertain`, `release` and `brief` take the attempt id and
+  are refused unless it is the node's current attempt and the node's state allows the change, so a late or
+  repeated report from an earlier attempt changes nothing. `reconcile` marks a claim that has no recorded child
+  `uncertain` and lists every outstanding attempt, including those of nodes a re-plan dropped. An outstanding
+  attempt holds its capacity and its node cannot be claimed again until the coordinator adopts the child
+  (`launched`), finishes it (`mark`) or confirms it absent (`release`), so a crash on either side of a launch
+  never repeats work or frees capacity early. A `release` does not count as a failure; a `failed` mark does,
+  and `max_attempts` of them stop retries and show in `status` as a reason to re-plan. The state file
+  coordinates a single coordinator; it does not authenticate.
+- **Where plan and state live.** `<data dir>/orchestration/<agent>[-<task>]/`, one directory per agent
+  sandbox key, mounted read-write at `/x100/orchestration` in that run's sandbox only (`x100_sandbox::
+  orchestration_mount`, called where the agent's sandbox is made). It is outside every checkout, so a clean tree
+  stays clean, and outside `SandboxSpec.dir`, which is removed when the sandbox is destroyed, so a coordinator
+  that restarts finds its plan and attempts. Nothing removes it yet.
+- **Shipping and mounting.** The daemon finds the binary beside `x100d` (`x100-orchestrate`, as `x100d-sandbox`
+  is found), or at `--orchestrate-helper` / `X100_ORCHESTRATE_HELPER`, and `x100_skills::install_helper` copies it
+  at start to `<data dir>/skill-assets/orchestrate/<sha256>/orchestrate-helper` (mode `0555`, earlier digests
+  removed). `skill_asset_mounts` binds that directory read-only at `/x100/skills/orchestrate` with the other
+  assets. The skills `orchestrate` and `orchestrate-plan` both report that path; a project skill of either name
+  changes the text and nothing else. If no binary is found, no asset is mounted, the daemon says so, and
+  `load_skill` begins with `Assets: none here, because the orchestration helper is not installed` and tells the
+  agent to keep the plan by hand. A container backend runs the Linux binary, so a host of another kind must name
+  a Linux build. `scripts/install-windows.sh` builds and installs the binary beside `x100d`.
+- **Tests.** The helper's crate holds the refusals each with a passing control, the claim sequences, the fencing
+  and crash cases, a test that the skill's example is the tested example and that the commands the skills name
+  exist, and the bubblewrap test: inside a real sandbox the agent reads and runs the helper at its path, every
+  attempt to write to it fails, and a new sandbox on the same run directory reconciles the first one's claim.
+  The bubblewrap test needs the sandbox's own helper program built beside the test binaries
+  (`cargo build --workspace` first); `CARGO_BIN_EXE_*` reaches only a package's own binaries.
 
 **As built (cut 1c, 2026-12-03): one thread tool for context.** `x100-store` keeps a full-text index of what
 agents and people said, and `thread` (an agent's tool, the builder's MCP tool and the daemon's `threads.search`)

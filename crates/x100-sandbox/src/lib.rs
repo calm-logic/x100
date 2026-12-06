@@ -171,6 +171,14 @@ pub fn skill_asset_mounts(data_dir: &Path) -> Result<Vec<Mount>, Error> {
         .collect())
 }
 
+pub const ORCHESTRATION_AT: &str = "/x100/orchestration";
+
+pub fn orchestration_mount(data_dir: &Path, run: &str) -> Result<Mount, Error> {
+    let host = data_dir.join("orchestration").join(run);
+    std::fs::create_dir_all(&host).map_err(io(format!("making {}", host.display())))?;
+    Ok(Mount::bound(host, ORCHESTRATION_AT, Access::ReadWrite))
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{0}")]

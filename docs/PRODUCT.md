@@ -1023,9 +1023,21 @@ say whether its teams climb better than a lone agent or a team that never change
   default. Agents load skills by name with `load_skill`, and each load records the resolved origin and commit
   revision. Per-agent notes, scratchpads and memory compaction are removed (clean slate).
 - **v1 (owner, 2026-12-06; K2-A)** Built-in skills ship with x100 and are seeded into the machine library on daemon
-  startup: `executive-summary` (always loaded for the project lead) and four on-demand skills (`build-and-verify`,
-  `design`, `brand-kit` with read-only starter templates, and `brand-voice`). Seeding adds missing built-ins, refreshes
+  startup: `executive-summary` (always loaded for the project lead) and on-demand skills (`build-and-verify`,
+  `design`, `brand-kit` with read-only starter templates, `brand-voice`, and the two orchestration skills below).
+  Seeding adds missing built-ins, refreshes
   unedited built-ins when shipped text changes, and leaves any builder-edited built-in untouched.
+- **v1 (owner, 2026-12-06; K2-B)** Two more built-in skills, both on demand, for any agent that delegates:
+  `orchestrate-plan` and `orchestrate`. The first decides whether splitting work pays (one agent, plus an
+  independent review, when the serial work is short, the modules are coupled or the write sets overlap) and, if it
+  does, writes a plan graph: nodes with a goal, an acceptance command, the paths each owns, the resource classes it
+  needs together, an estimate and a budget, and edges between them, under limits for concurrent nodes overall and
+  per class. A node may name skills (`skills: [design, build-and-verify]`) that its child run loads first. The
+  second runs the graph: it claims the ready nodes the limits allow, critical path first, starts each as a child
+  agent, records the outcome only for the current attempt, settles unfinished attempts after a crash before it
+  repeats any work, and re-plans when a node fails twice, the estimates slip or the capacity changes. The plan and
+  its state live outside the project's checkout, so a clean-tree test cache keeps working and nothing is committed by
+  accident. A small checked helper program does the bookkeeping, so the agent never edits state by hand.
 - **v1 (owner, 2026-12-06; K2-A)** Skill assets are read-only files materialized by the daemon and mounted into every
   sandbox at `/x100/skills/<skill>`. Project skills cannot replace shipped assets or confer permissions.
 - **v1** Reflect now. On request, the project lead reads the log and the signals of the work since it last reflected,

@@ -31,6 +31,22 @@ steps = [
 ]
 
 [[turn]]
+when = { input_contains = "LOAD_ORCH_PLAN" }
+repeat = true
+steps = [
+  { call = { load_skill = { name = "orchestrate-plan" } }, save = "skill" },
+  { call = { message = { to = "builder", body = "loaded: {{skill}}", attachments = [] } } },
+]
+
+[[turn]]
+when = { input_contains = "LOAD_ORCH" }
+repeat = true
+steps = [
+  { call = { load_skill = { name = "orchestrate" } }, save = "skill" },
+  { call = { message = { to = "builder", body = "loaded: {{skill}}", attachments = [] } } },
+]
+
+[[turn]]
 when = { input_contains = "LOAD_DEPLOY" }
 repeat = true
 steps = [
@@ -101,9 +117,21 @@ struct Rig {
 }
 
 async fn rig(name: &str) -> Rig {
+    rig_with_helper(name, None).await
+}
+
+async fn rig_with_helper(name: &str, helper: Option<&str>) -> Rig {
     let env = Env::new();
     std::fs::write(env.scripts.join("fake.toml"), SCRIPT).unwrap();
-    let daemon = env.spawn();
+    let daemon = match helper {
+        None => env.spawn(),
+        Some(path) => DaemonProc::spawn_adding(
+            env.daemon_args(std::path::Path::new(env!(
+                "CARGO_BIN_EXE_x100d-fake-harness"
+            ))),
+            &[(x100d::ORCHESTRATE_HELPER_ENV, path.to_owned())],
+        ),
+    };
     let client = env.client().await;
     let project = create_project(&client, &env, name).await;
     let ceo = client.project(project).unwrap().project().unwrap().ceo;
@@ -241,6 +269,8 @@ async fn builtin_skills_assets_and_project_shadowing_round_trip() {
         "build-and-verify",
         "design",
         "executive-summary",
+        "orchestrate",
+        "orchestrate-plan",
     ] {
         assert!(names.contains(&builtin), "missing {builtin} in {names:?}");
     }
@@ -358,6 +388,61 @@ async fn builtin_skills_assets_and_project_shadowing_round_trip() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_delegating_agent_loads_both_orchestration_skills_and_is_told_where_the_helper_is() {
+    let helper = env!("CARGO_BIN_EXE_x100d-fake-harness");
+    let r = rig_with_helper("orchestrate", Some(helper)).await;
+    let plan = r.say("LOAD_ORCH_PLAN").await;
+    let run = r.say("LOAD_ORCH").await;
+    for (loaded, heading) in [
+        (&plan, "# Orchestrate: plan"),
+        (&run, "# Orchestrate: run the plan"),
+    ] {
+        assert!(
+            loaded.contains("Assets (read-only): /x100/skills/orchestrate"),
+            "{loaded}"
+        );
+        assert!(loaded.contains(heading), "{loaded}");
+        assert!(loaded.contains("orchestrate-helper"), "{loaded}");
+    }
+    let events = r.events().await;
+    for name in ["orchestrate-plan", "orchestrate"] {
+        assert!(
+            events.iter().any(|(_, e)| matches!(
+                e,
+                ProjectEvent::SkillLoaded { skill, revision: Some(_), .. } if skill.0 == name
+            )),
+            "{name} was not recorded as loaded"
+        );
+    }
+    let installed = std::fs::read_dir(r.env.data.join("skill-assets/orchestrate"))
+        .unwrap()
+        .flatten()
+        .find(|d| d.path().join("orchestrate-helper").is_file());
+    assert!(
+        installed.is_some(),
+        "the daemon installed its helper under the data directory"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_helper_the_orchestration_skills_say_it_is_missing() {
+    let missing = "/nonexistent/x100-orchestrate";
+    let r = rig_with_helper("no-helper", Some(missing)).await;
+    let plan = r.say("LOAD_ORCH_PLAN").await;
+    assert!(plan.contains("Assets: none here"), "{plan}");
+    assert!(plan.contains("# Orchestrate: plan"), "{plan}");
+    assert!(!plan.contains("Assets (read-only)"), "{plan}");
+    let listed = r
+        .client
+        .list_skills(Some(r.project), None)
+        .await
+        .unwrap()
+        .skills;
+    let skill = listed.iter().find(|s| s.name.0 == "orchestrate").unwrap();
+    assert_eq!(skill.assets_path, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn start_pack_lists_on_demand_skills_within_limit_and_has_no_memory_sections() {
     let r = rig("pack").await;
     r.client
@@ -389,6 +474,8 @@ async fn start_pack_lists_on_demand_skills_within_limit_and_has_no_memory_sectio
         "build-and-verify",
         "design",
         "deploy",
+        "orchestrate",
+        "orchestrate-plan",
     ] {
         assert!(list.contains(name), "missing {name} in {list}");
     }
