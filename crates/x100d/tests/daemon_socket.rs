@@ -25,6 +25,11 @@ use std::time::Duration;
 
 use common::available::skip_without_sandbox;
 use common::{DaemonProc, Env, WAIT, create_project};
+
+/// How long a probe may take to run in a sandbox. It walks every file the sandbox shows, the
+/// builder's toolchain among them, and on this machine that took over 30 s in each sandbox and
+/// over 120 s in the check's.
+const PROBE_WAIT: Duration = Duration::from_secs(240);
 use x100_client::Client;
 use x100_core::comment::{Said, Target};
 use x100_core::id::{AgentId, ProjectId};
@@ -383,7 +388,7 @@ async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) {
         .unwrap_or(0);
     client.send_chat(project, body, vec![], None).await.unwrap();
     client
-        .wait_for(WAIT, |s| {
+        .wait_for(PROBE_WAIT, |s| {
             let said = s
                 .projects
                 .get(&project)?
@@ -393,7 +398,7 @@ async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) {
             said.then_some(())
         })
         .await
-        .unwrap_or_else(|_| panic!("no {reply:?} after {body:?}"));
+        .unwrap_or_else(|_| panic!("no {reply:?} after {body:?}\n{}", dump(client, project)));
 }
 
 /// The preview's log, which its sandbox's home holds on the daemon's side, once the probe in it
@@ -411,7 +416,7 @@ async fn preview_log(env: &Env) -> String {
                 text.contains("PROBED").then_some(text)
             })
     };
-    let until = std::time::Instant::now() + WAIT;
+    let until = std::time::Instant::now() + PROBE_WAIT;
     loop {
         if let Some(text) = read() {
             return text;
@@ -430,8 +435,9 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
         return;
     }
     let env = Env::new();
-    let (held, port) = common::server_port();
-    drop(held);
+    let (mut held, port) = common::server_port();
+    // Give the daemon room to map the port while this test holds the claim.
+    held.free();
     std::fs::write(env.scripts.join("fake.toml"), work_script(&env.data, port)).unwrap();
     let home = builders_home(env.dir.path());
     let mut daemon = DaemonProc::spawn_adding(
@@ -475,7 +481,7 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
         .await
         .unwrap();
     let run = client
-        .wait_for(WAIT * 4, |s| {
+        .wait_for(PROBE_WAIT, |s| {
             let p = s.projects.get(&project)?;
             p.tasks().find_map(|t| {
                 p.thread(Target::Task(t.task.id))?

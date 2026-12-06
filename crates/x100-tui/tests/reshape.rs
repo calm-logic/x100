@@ -104,7 +104,6 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
         "The chief, by the project's setting",
         "The chief formed the team",
         "The first team is not reverted",
-        "x reverts it.",
         "Why: The best score has been 5 for three rounds.",
         &format!("Signal #{} score stalled", stall.0),
     ] {
@@ -127,6 +126,9 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
         }))
         .expect("the change can be reverted once Research is idle");
     assert!(screen.select(&Target::TeamChange(seq)));
+    // Offered only once Research has nothing at work, which the screen catches up to after the
+    // client does.
+    screen.wait_for("the revert is offered", |s| s.contains("x reverts it."));
     screen.press(KeyCode::Char('x'));
     screen.press(KeyCode::Char('y'));
     screen.press(KeyCode::Enter);

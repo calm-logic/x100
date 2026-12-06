@@ -988,8 +988,8 @@ async fn start_preview_runs_the_recorded_command_on_main_and_stop_preview_clears
         (p.ceo, p.code_dir.clone().unwrap())
     });
     std::fs::write(code_dir.join("index.html"), "hello preview").unwrap();
-    let (_hold, port) = common::server_port();
-    drop(_hold);
+    let (mut hold, port) = common::server_port();
+    hold.free();
     let command = format!("python3 -m http.server {port} --bind 127.0.0.1");
     let log = d.handle.project_log(project).unwrap();
     let proc_name = x100_core::process::ProcessName("dev".into());

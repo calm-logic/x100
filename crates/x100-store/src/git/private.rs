@@ -8,18 +8,17 @@
 //! config` renames over `config`), and a mount point removed on the host is detached in every
 //! sandbox. So each worktree's branch has a private store under `.x100/git/`, holding a git
 //! directory of its own, `common`, which its sandbox's git takes for the repository's common
-//! directory. The daemon alone writes its top: a sanitized `config`, `HEAD`, and a `packed-refs`
-//! that copies the repository's refs but the agents' branches. The sandbox writes `objects`, an
-//! object directory whose only alternate is the repository's own (shown read-only), `refs`, where
-//! its branch's ref is, and `logs`. The daemon brings what the sandbox wrote into the repository
-//! before it reads or moves a branch ([`Git::sync_in`]), recomputing every object's name as it
-//! does, and writes the branch back after it moved it ([`Git::sync_out`]). Nothing it reads in the
-//! sandbox's parts is followed through a link, and nothing it writes there is written through one.
+//! directory. Local refs, configuration, hooks and caches belong to the agent. Shared objects
+//! are a read-only alternate. The daemon reads only the assigned tip from the private refs,
+//! imports validated objects, and publishes host branch moves back to that private ref.
 
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Write as _;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use super::{Git, command, out, run, run_raw};
 
@@ -33,9 +32,8 @@ use crate::error::{Error, Result, io};
 pub struct Private {
     /// The branch the worktree has checked out, such as `x100/agt_...`.
     pub branch: String,
-    /// The git directory a sandboxed git takes for the repository's common one, shown
-    /// read-only: its `config` holds only what git needs to open the repository, so a remote's
-    /// address, which may carry a token, is not in it.
+    /// The git directory a sandboxed git takes for the repository's common one, writable inside.
+    /// Its initial configuration contains no remote addresses.
     pub common: PathBuf,
     /// New objects, shown read-write.
     pub objects: PathBuf,
@@ -77,19 +75,30 @@ fn read_trim(p: &Path) -> Option<String> {
     fs::read_to_string(p).ok().map(|s| s.trim().to_owned())
 }
 
-/// A ref the sandbox wrote, read only if it is a short file of its own: never through a link,
-/// which could name any file the daemon can read.
-fn read_ref(p: &Path) -> Option<String> {
-    let md = fs::symlink_metadata(p).ok()?;
-    if !md.file_type().is_file() || md.len() > 200 {
-        return None;
-    }
-    read_trim(p)
+type UpstreamTips = BTreeMap<PathBuf, String>;
+
+struct UpstreamRefresh {
+    tips: Arc<UpstreamTips>,
+    dirs: [(u64, u64); 2],
 }
 
-/// Where the branch's own ref is in the store at `dir`.
-fn own_ref(dir: &Path, branch: &str) -> PathBuf {
-    dir.join("common").join("refs").join("heads").join(branch)
+// Git handles are short-lived. Keep the last successful refresh by backing store.
+static UPSTREAM_REFRESHES: LazyLock<Mutex<HashMap<PathBuf, UpstreamRefresh>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn upstream_tips(tips: &HashMap<String, String>) -> Arc<UpstreamTips> {
+    Arc::new(
+        tips.iter()
+            .filter_map(|(name, id)| Some((name.strip_prefix("refs/heads/")?, id)))
+            .filter(|(name, _)| !name.starts_with("x100/"))
+            .map(|(name, id)| (PathBuf::from(name), id.clone()))
+            .collect(),
+    )
+}
+
+fn directory_id(path: &Path) -> Option<(u64, u64)> {
+    let md = fs::symlink_metadata(path).ok()?;
+    md.is_dir().then(|| (md.dev(), md.ino()))
 }
 
 fn objects_of(dir: &Path) -> PathBuf {
@@ -120,9 +129,8 @@ pub(crate) fn real_dir(base: &Path, rel: &Path) -> Result<PathBuf> {
 /// writing through it.
 pub(crate) fn write_new(path: &Path, text: &str) -> Result<()> {
     static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
     let tmp = path.with_file_name(format!(
-        ".{name}.x100-{}-{}",
+        ".x100-{}-{}.lock",
         std::process::id(),
         SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
@@ -131,9 +139,17 @@ pub(crate) fn write_new(path: &Path, text: &str) -> Result<()> {
         .create_new(true)
         .open(&tmp)
         .map_err(io(&tmp))?;
-    f.write_all(text.as_bytes()).map_err(io(&tmp))?;
+    if let Err(e) = f.write_all(text.as_bytes()) {
+        drop(f);
+        let _ = fs::remove_file(&tmp);
+        return Err(io(&tmp)(e));
+    }
     drop(f);
-    fs::rename(&tmp, path).map_err(io(path))
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(io(path)(e));
+    }
+    Ok(())
 }
 
 impl Git {
@@ -175,88 +191,159 @@ impl Git {
         Ok(path)
     }
 
-    /// The repository's refs as a sandboxed git sees them, in `packed-refs` form: every ref but the
-    /// agents' branches, x100's checkpoints and the builder's stash. The branch's own ref is the
-    /// store's, loose, and `refs/x100`, x100's own, is read-only inside.
-    fn packed_view(&self) -> String {
-        let o = run_raw(
-            &self.project,
-            ["for-each-ref", "--format=%(objectname) %(refname)"],
-            &[],
-        );
-        let listed = o
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-            .unwrap_or_default();
-        let mut text = String::new();
-        for line in listed.lines() {
-            let refname = line.split_once(' ').map_or("", |(_, r)| r);
-            // The checkpoints hold other agents' uncommitted work.
-            let x100_own = refname.starts_with("refs/x100/");
-            // The builder's own stash is their uncommitted work, and a sandbox that saw it with no
-            // reflog of it took it for a broken stash: `git stash` deleted it first, which needs
-            // the lock on `packed-refs` that the read-only common directory refuses.
-            if refname.starts_with("refs/heads/x100/") || x100_own || refname == "refs/stash" {
-                continue;
-            }
-            text.push_str(line);
-            text.push('\n');
+    /// Remote-tracking refs have a separate, daemon-owned backing directory. A private
+    /// pack never replaces the loose upstream view or determines a daemon revision.
+    fn refresh_upstream(dir: &Path, tips: &Arc<UpstreamTips>) -> Result<()> {
+        let mut refreshed = UPSTREAM_REFRESHES.lock().unwrap_or_else(|e| e.into_inner());
+        let names = dir.join("upstream-names");
+        let values = dir.join("upstream");
+        let dirs = || Some([directory_id(&names)?, directory_id(&values)?]);
+        if let Some(previous) = refreshed.get(dir)
+            && previous.tips == *tips
+            && dirs() == Some(previous.dirs)
+        {
+            return Ok(());
         }
-        text
+        // A partial refresh must be retried even if the tips return to their old values.
+        refreshed.remove(dir);
+        // Git packs direct refs and skips symbolic refs. Keep the advertised names
+        // symbolic so pack-refs does not try to prune a read-only upstream branch.
+        real_dir(dir, Path::new("upstream-names"))?;
+        real_dir(dir, Path::new("upstream"))?;
+        Self::write_upstream(&values, tips, false)?;
+        Self::write_upstream(&names, tips, true)?;
+        if let Some(dirs) = dirs() {
+            refreshed.insert(
+                dir.to_owned(),
+                UpstreamRefresh {
+                    tips: tips.clone(),
+                    dirs,
+                },
+            );
+        }
+        Ok(())
     }
 
-    /// Writes the view of the repository's refs in the store at `dir`, if it changed.
-    fn refresh_view(dir: &Path, view: &str) {
-        let path = dir.join("common").join("packed-refs");
-        if fs::read_to_string(&path).ok().as_deref() != Some(view) {
-            let _ = write_new(&path, view);
+    fn write_upstream(upstream: &Path, wanted: &UpstreamTips, symbolic: bool) -> Result<()> {
+        // Remove old files before adding new ones. Git permits replacing a branch foo
+        // by foo/bar and vice versa between refreshes.
+        let mut dirs = vec![upstream.to_owned()];
+        let mut visited = Vec::new();
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(&dir).map_err(io(&dir))? {
+                let entry = entry.map_err(io(&dir))?;
+                let path = entry.path();
+                if entry.file_type().map_err(io(&path))?.is_dir() {
+                    visited.push(path.clone());
+                    dirs.push(path);
+                } else if !wanted.contains_key(path.strip_prefix(upstream).expect("below upstream"))
+                {
+                    fs::remove_file(&path).map_err(io(&path))?;
+                }
+            }
         }
+        for path in visited.into_iter().rev() {
+            if fs::read_dir(&path).map_err(io(&path))?.next().is_none() {
+                fs::remove_dir(&path).map_err(io(&path))?;
+            }
+        }
+        for (name, id) in wanted {
+            let path = upstream.join(name);
+            let value = if symbolic {
+                format!("ref: upstream/{}", name.display())
+            } else {
+                id.clone()
+            };
+            if read_trim(&path).as_deref() != Some(&value) {
+                real_dir(upstream, name.parent().unwrap())?;
+                write_new(&path, &format!("{value}\n"))?;
+            }
+        }
+        Ok(())
     }
 
     /// Makes the private store of `worktree`, which has `branch` checked out, or brings an
     /// existing one up to date: what an earlier sandbox of the worktree left is taken first, then
     /// the private ref is set to the branch.
     pub fn private_for(&self, worktree: &Path, branch: &str) -> Result<Private> {
+        static PREPARE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = PREPARE.lock().unwrap_or_else(|e| e.into_inner());
         super::name_ok(branch)?;
+        run(
+            &self.project,
+            ["check-ref-format", &format!("refs/heads/{branch}")],
+            &[],
+        )?;
         let branch = branch.to_owned();
         let dir = self.private_dir(&branch);
         fs::create_dir_all(&dir).map_err(io(&dir))?;
         let common = real_dir(&dir, Path::new("common"))?;
+        let initialized = dir.join("initialized");
+        let fresh = !initialized.exists();
+        // These directories are bind mounts for the lifetime of a sandbox. Only the
+        // initial preparation creates them. Reopening never repairs a path through git metadata.
+        for path in [
+            "objects",
+            "objects/info",
+            "refs",
+            "refs/remotes",
+            "worktrees",
+            "upstream",
+            "refs/x100",
+            "logs",
+        ] {
+            if fresh {
+                real_dir(&common, Path::new(path))?;
+            } else {
+                super::private_ref::directory(&common, Path::new(path))
+                    .map_err(io(common.join(path)))?;
+            }
+        }
         let p = Private {
             branch: branch.clone(),
-            objects: real_dir(&common, Path::new("objects"))?,
-            info: real_dir(&common, Path::new("objects/info"))?,
+            objects: common.join("objects"),
+            info: common.join("objects/info"),
             shared: real_dir(&dir, Path::new("shared"))?,
-            refs: real_dir(&common, Path::new("refs"))?,
-            logs: real_dir(&common, Path::new("logs"))?,
+            refs: common.join("refs"),
+            logs: common.join("logs"),
             commondir: dir.join("commondir"),
             common: common.clone(),
         };
-        real_dir(&common, Path::new("refs/tags"))?;
-        real_dir(&common, Path::new("refs/x100"))?;
-        if let Some(parent) = Path::new("refs/heads").join(&branch).parent() {
-            real_dir(&common, parent)?;
+        if fresh {
+            UPSTREAM_REFRESHES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&dir);
+            let config = self.sanitized_config()?;
+            let config = fs::read_to_string(&config).map_err(io(&config))?;
+            // A sandbox shows none of the builder's own git config, so without a name of its own a
+            // worker's `git commit` fails. The branch names the agent, or the task of a swarm.
+            let who = branch.rsplit('/').next().unwrap_or(&branch);
+            let config =
+                format!("{config}[user]\n\tname = x100 {who}\n\temail = {who}@x100.localhost\n");
+            write_new(&common.join("config"), &config)?;
+            let real = self.project.join(".git");
+            let head =
+                read_trim(&real.join("HEAD")).unwrap_or_else(|| "ref: refs/heads/main".into());
+            write_new(&common.join("HEAD"), &format!("{head}\n"))?;
+            real_dir(&common, Path::new("info"))?;
+            let exclude = fs::read_to_string(real.join("info").join("exclude")).unwrap_or_default();
+            write_new(&common.join("info").join("exclude"), &exclude)?;
+            if let Ok(shallow) = fs::read_to_string(real.join("shallow")) {
+                write_new(&common.join("shallow"), &shallow)?;
+            }
+            write_new(
+                &p.info.join("alternates"),
+                &format!("{}\n", p.shared.display()),
+            )?;
+            // An older daemon owned this file and filled it with the builder's local heads.
+            let packed = common.join("packed-refs");
+            if packed.exists() {
+                fs::remove_file(&packed).map_err(io(&packed))?;
+            }
+            write_new(&initialized, "1\n")?;
         }
-        let config = self.sanitized_config()?;
-        let config = fs::read_to_string(&config).map_err(io(&config))?;
-        // A sandbox shows none of the builder's own git config, so without a name of its own a
-        // worker's `git commit` fails. The branch names the agent, or the task of a swarm.
-        let who = branch.rsplit('/').next().unwrap_or(&branch);
-        let config =
-            format!("{config}[user]\n\tname = x100 {who}\n\temail = {who}@x100.localhost\n");
-        write_new(&common.join("config"), &config)?;
-        let real = self.project.join(".git");
-        let head = read_trim(&real.join("HEAD")).unwrap_or_else(|| "ref: refs/heads/main".into());
-        write_new(&common.join("HEAD"), &format!("{head}\n"))?;
-        real_dir(&common, Path::new("info"))?;
-        let exclude = fs::read_to_string(real.join("info").join("exclude")).unwrap_or_default();
-        write_new(&common.join("info").join("exclude"), &exclude)?;
-        if let Ok(shallow) = fs::read_to_string(real.join("shallow")) {
-            write_new(&common.join("shallow"), &shallow)?;
-        }
-        write_new(
-            &p.info.join("alternates"),
-            &format!("{}\n", p.shared.display()),
-        )?;
+        Self::refresh_upstream(&dir, &upstream_tips(&self.tips()?))?;
         write_new(&p.commondir, &format!("{}\n", common.display()))?;
         for (name, text) in [
             ("branch", branch.clone()),
@@ -266,10 +353,11 @@ impl Git {
         }
         // A repair turn must see the private refs exactly as its previous driver left them.
         let repairing = self.unresolved_head(worktree, &branch)?.is_some();
-        let own = own_ref(&dir, &branch);
-        let taken = (!repairing && self.sync_in().0.iter().any(|(d, _, _)| d == &dir))
-            || read_ref(&own).is_none();
-        if taken {
+        let previous = super::private_ref::tip(&common, &branch);
+        if !repairing {
+            self.sync_in();
+        }
+        if previous.is_none() {
             let name = format!("refs/heads/{branch}");
             let tip = run_raw(
                 &self.project,
@@ -277,7 +365,13 @@ impl Git {
                 &[],
             )?;
             if tip.status.success() {
-                write_new(&own, &String::from_utf8_lossy(&tip.stdout))?;
+                super::private_ref::set(
+                    &common,
+                    &branch,
+                    &String::from_utf8_lossy(&tip.stdout),
+                    previous.as_deref(),
+                )
+                .map_err(io(&common))?;
             } else if tip.status.code() != Some(1) || !repairing {
                 return Err(Error::Git {
                     args: format!("rev-parse --verify {name}"),
@@ -285,7 +379,7 @@ impl Git {
                 });
             }
         }
-        Self::refresh_view(&dir, &self.packed_view());
+
         Ok(p)
     }
 
@@ -298,6 +392,8 @@ impl Git {
         for e in entries.flatten() {
             let dir = e.path();
             if read_trim(&dir.join("worktree")).is_some_and(|w| Path::new(&w) == worktree) {
+                let mut refreshed = UPSTREAM_REFRESHES.lock().unwrap_or_else(|e| e.into_inner());
+                refreshed.remove(&dir);
                 let _ = fs::remove_dir_all(&dir);
             }
         }
@@ -469,8 +565,8 @@ impl Git {
     }
 
     /// Every branch's tip, by ref name, in one call.
-    fn tips(&self) -> std::collections::HashMap<String, String> {
-        run_raw(
+    fn tips(&self) -> Result<HashMap<String, String>> {
+        run(
             &self.project,
             [
                 "for-each-ref",
@@ -486,7 +582,6 @@ impl Git {
                 .map(|(r, t)| (r.to_owned(), t.to_owned()))
                 .collect()
         })
-        .unwrap_or_default()
     }
 
     /// Brings what every sandbox committed into the repository: each private store's new objects,
@@ -500,13 +595,17 @@ impl Git {
             return synced;
         };
         // Every branch's tip in one call, so a store whose ref has not moved costs no more.
-        let tips = self.tips();
+        let Ok(tips) = self.tips() else {
+            return synced;
+        };
+        let upstream = upstream_tips(&tips);
         for e in entries.flatten() {
             let dir = e.path();
             let Some(branch) = read_trim(&dir.join("branch")) else {
                 continue;
             };
-            let Some(tip) = read_ref(&own_ref(&dir, &branch)) else {
+            let _ = Self::refresh_upstream(&dir, &upstream);
+            let Some(tip) = super::private_ref::tip(&dir.join("common"), &branch) else {
                 continue;
             };
             if tips.get(&format!("refs/heads/{branch}")) == Some(&tip) {
@@ -526,16 +625,6 @@ impl Git {
                     synced.1.push((dir, said));
                 }
             }
-        }
-        // Each store's view of the repository's refs, kept as the repository's own move.
-        let view = self.packed_view();
-        for dir in synced
-            .0
-            .iter()
-            .map(|(d, _, _)| d)
-            .chain(synced.1.iter().map(|(d, _)| d))
-        {
-            Self::refresh_view(dir, &view);
         }
         synced
     }
@@ -608,8 +697,9 @@ impl Git {
                     "its tip {tip} {how} the branch's {real}, and a branch only moves forward"
                 )));
             }
-            args.push(&real);
         }
+        // An empty old value asks git to create the assigned ref only if it is still absent.
+        args.push(&real);
         run(&self.project, args, &[]).map(drop)
     }
 
@@ -619,16 +709,18 @@ impl Git {
         if seen.0.is_empty() {
             return;
         }
-        let tips = self.tips();
-        let view = self.packed_view();
+        let Ok(tips) = self.tips() else {
+            return;
+        };
+
+        let upstream = upstream_tips(&tips);
         for (dir, branch, was) in &seen.0 {
-            Self::refresh_view(dir, &view);
-            let own = own_ref(dir, branch);
+            let _ = Self::refresh_upstream(dir, &upstream);
             let Some(now) = tips.get(&format!("refs/heads/{branch}")) else {
                 continue;
             };
-            if now != was && read_ref(&own).as_deref() == Some(was.as_str()) {
-                let _ = write_new(&own, &format!("{now}\n"));
+            if now != was {
+                let _ = super::private_ref::set(&dir.join("common"), branch, now, Some(was));
             }
         }
     }

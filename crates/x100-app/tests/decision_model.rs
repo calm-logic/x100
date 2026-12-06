@@ -33,18 +33,7 @@ fn scroll_down(vcx: &mut VisualTestContext) {
 
 #[test]
 fn a_decision_model_is_connected_with_a_key_and_disconnected_from_settings() {
-    let mut run = Run::start();
-    let client = run.client();
-    let project = run.fernleaf_project(&client);
-    run.rt
-        .block_on(client.send_chat(
-            project,
-            "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.",
-            vec![],
-            None,
-        ))
-        .expect("the first message is sent");
-    run.settle(&client, project);
+    let (mut run, client, project) = Run::settings_project();
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-Team").is_some()
@@ -152,18 +141,7 @@ fn a_decision_model_is_connected_with_a_key_and_disconnected_from_settings() {
 
 #[test]
 fn the_threshold_is_shown_changed_and_gemini_is_preselected() {
-    let mut run = Run::start();
-    let client = run.client();
-    let project = run.fernleaf_project(&client);
-    run.rt
-        .block_on(client.send_chat(
-            project,
-            "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.",
-            vec![],
-            None,
-        ))
-        .expect("the first message is sent");
-    run.settle(&client, project);
+    let (mut run, client, project) = Run::settings_project();
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-Team").is_some()

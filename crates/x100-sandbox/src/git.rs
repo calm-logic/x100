@@ -10,7 +10,7 @@ use crate::{Access, Error, Mount, io};
 /// the repository before it reads or moves the branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitPrivate {
-    /// The git directory the sandbox's git takes for the repository's common one, read-only.
+    /// The git directory the sandbox's git takes for the repository's common one, writable for private config and scratch worktrees.
     pub common: PathBuf,
     /// Its new objects, read-write.
     pub objects: PathBuf,
@@ -43,7 +43,11 @@ pub struct GitPrivate {
 ///
 /// Known limits: every committed object of the project is readable. A worktree that is a whole
 /// repository of its own is the agent's own and needs nothing.
-pub fn git_paths(worktree: &Path, private: &GitPrivate) -> Result<Vec<Mount>, Error> {
+pub fn git_paths(
+    worktree: &Path,
+    private: &GitPrivate,
+    sandbox_dir: &Path,
+) -> Result<Vec<Mount>, Error> {
     let marker = worktree.join(".git");
     if marker.is_dir() {
         return Ok(Vec::new());
@@ -100,13 +104,32 @@ pub fn git_paths(worktree: &Path, private: &GitPrivate) -> Result<Vec<Mount>, Er
             .open(&config)
             .map_err(io(format!("making {}", config.display())))?;
     }
+    // A scratch checkout under the sandbox's tmp disappears on destroy. Remove its
+    // registration with it without running host git on the scratch metadata.
+    let worktrees = sandbox_dir.join("git-worktrees");
+    std::fs::create_dir_all(&worktrees).map_err(io(format!("creating {}", worktrees.display())))?;
     Ok(vec![
-        Mount::read_only(&private.common),
+        Mount::read_write(&private.common),
+        Mount::bound(
+            worktrees,
+            private.common.join("worktrees"),
+            Access::ReadWrite,
+        ),
         Mount::read_write(&private.objects),
         Mount::read_only(&private.info),
         Mount::read_write(&private.refs),
         // x100's own refs, the checkpoints among them, are the daemon's.
         Mount::read_only(private.refs.join("x100")),
+        Mount::bound(
+            private.common.with_file_name("upstream"),
+            private.common.join("upstream"),
+            Access::ReadOnly,
+        ),
+        Mount::bound(
+            private.common.with_file_name("upstream-names"),
+            private.refs.join("remotes"),
+            Access::ReadOnly,
+        ),
         Mount::read_write(&private.logs),
         Mount::bound(common.join("objects"), &private.shared, Access::ReadOnly),
         Mount::read_write(&admin),

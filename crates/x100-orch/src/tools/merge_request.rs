@@ -150,7 +150,7 @@ fn head(read: &Read) -> String {
     };
     format!(
         "{branch} at {commit} ({which}), against main at {base}. Your sandbox's git reads it too: \
-         `git show {c}`, `git diff {b} {c}`, `git archive {c} | tar -x -C <dir>` to run it.\n",
+         `git show {c}`, `git diff {b} {c}`, `git worktree add --detach <dir> {c}` to run it.\n",
         branch = read.branch,
         commit = read.commit.0,
         base = read.base.0,

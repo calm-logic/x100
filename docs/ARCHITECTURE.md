@@ -2937,48 +2937,35 @@ make:
   repository's `.git` that its own git removes or renames over: on 2026-11-28 something of the builder's packed
   the refs (`pack-refs --prune` removes an empty `refs/heads/x100`), which detached the read-write ref mount of
   every sandbox made before, so their agents could no longer commit inside;
-- in `common`, read-only and written by the daemon alone: a `config` with only
-  `core.repositoryformatversion`, `core.bare`, the few `core` keys that say how files are read, and
-  `extensions`, so no remote's address is inside and no hook is, and a `user` of the branch's own
-  (`x100 <agent> <agent@x100.localhost>`), since a sandbox shows none of the builder's git config and a plain
-  `git commit` inside failed without one (2026-11-28); `HEAD`; `info/exclude`; and a `packed-refs`
-  holding the repository's refs but the agents' branches, x100's checkpoints and the builder's own stash,
-  written again before and after each of the daemon's git runs (`packed_view`), so main and tags move inside
-  as they move outside. The stash is the builder's uncommitted work; shown with no reflog of it, it also made
-  `git stash` inside take it for a broken stash and try to delete it, which the read-only common directory
-  refused, so every `git stash` failed (2026-11-28);
-- `common/objects`, read-write, whose `info/alternates`, read-only, names the repository's objects. Git inside
-  reads every object and writes new ones privately, and no existing one can be removed or rewritten;
-- `common/refs` and `common/logs`, read-write, where the branch's own ref is, and `common/refs/x100`
-  read-only, so x100's own refs, the checkpoints among them, cannot be moved. Another branch moved
-  inside moves only the sandbox's own view of it;
+- Each sandbox writes its own common directory. The daemon seeds its config once with the repository format,
+  file handling settings and an agent identity. Local config, hooks, reflogs, rerere,
+  local branches, tags and packed refs belong to the agent and persist across drivers. Scratch worktree
+  registrations live in the sandbox directory. Destroying it cleans the registrations and checkouts in its tmp.
+  Avoid running host Git directly inside `.x100/git/*/common`. The agent can write `common/config`.
+- The private object directory has a read-only alternate containing the project's objects. The daemon
+  validates the objects it takes and advances only the branch assigned in its own records.
+- Project branches outside `x100/` appear under `refs/remotes/` through a separate read-only mount.
+  For example, `git diff main` resolves the remote-tracking ref unless the agent creates a local main.
+  Deleting an absent local branch reports that Git cannot find it. Updating an advertised upstream ref
+  fails when Git tries to lock it. These names are symbolic refs to read-only tips under `upstream/`,
+  so Git skips them when packing private refs. The upstream view mirrors only branches. The builder's
+  tags, `refs/notes`, stash and sibling branches stay in the project repository. `git describe` and
+  `git tag -l` see only the agent's tags.
 - the worktree's administrative directory read-write, for what git writes there (its index, `HEAD`, `ORIG_HEAD`,
   `logs/`, a rebase's state), but the files that say which repository the worktree belongs to (the worktree's
   `.git`, the directory's `gitdir`, and its `commondir` as shown) and its per-worktree configuration
   (`config.worktree`, made an empty file of its own, whatever was there) read-only. Each must be a file of its
   own, never a link, or no sandbox is made over the worktree, since a bind follows a link.
 
-What git inside can and cannot do with refs (bubblewrap contract test
-`everyday_git_that_writes_refs_works_inside`): `stash` push, list, pop and apply, a new tag, a new local branch,
-`reset` and `rebase` work, and none of what they make reaches the repository but the branch the daemon takes.
-Deleting a ref does not: git 2.34 takes `packed-refs.lock` in the common directory for every deletion, even of a
-loose ref, and that directory is read-only. So `git tag -d`, `git branch -d` and `git stash clear` fail with
-"Read-only file system"; `reset --hard` and `rebase` do their work but print that error when they remove their
-own pseudo-refs; and dropping or popping the last stash entry empties the list but leaves `refs/stash`, so a
-`git stash apply` after it applies the dropped entry again. Making the common directory writable, with each file
-the daemon writes bound read-only on it, would let loose refs be deleted; it is not built, and waits for a
-decision, since it lets an agent add files there.
+Names under `refs/x100` inside a sandbox are informational only. The daemon resolves checkpoint names
+in the project repository and restores that commit. Private loose and packed refs can name anything
+in the sandbox. Only the assigned branch's tip is considered for import.
 
-**What a reviewer sees of another agent's work** (bubblewrap and container contract test
-`a_reviewer_reads_its_workers_reported_commit_inside`). The `packed-refs` view leaves out the agents' branches,
-so a lead's sandbox cannot name its worker's branch: on 2026-12-02 a lead told "my branch" found nothing, sent
-the work back asking for the files, and then accepted the same claims unseen. Every committed object is readable
-all the same, the worker's commits among them once the daemon has taken them, so a commit named by its id is
-there: `git show <id>`, `git diff <main> <id>` and `git archive <id> | tar -x -C <scratch>` work inside, and the
-last is how a reviewer runs the work. `git worktree add` does not, since it writes to the read-only common
-directory, and `git checkout <id>` in the reviewer's own worktree moves its own `HEAD` off its branch, which the
-daemon then refuses to commit. So the report names the commit (see [Review: the merge request in the report, and
-coverage](#review-the-merge-request-in-the-report-and-coverage)), and no branch is added to the view.
+A reviewer can inspect a reported commit by ID with `git show` and `git diff`, and run it in a detached
+scratch worktree with `git worktree add --detach "$TMPDIR/review" <commit>`. Keep scratch checkouts under
+`$TMPDIR`. A checkpoint would stage a nested checkout inside the persistent agent worktree because it is
+unregistered in the host repository. The primary worktree stays on its assigned branch. Git runs local hooks
+inside the sandbox. The daemon's Git uses its own configuration and disables hooks.
 
 **The daemon's commit of a worktree** (`Git::commit`) runs one at a time per worktree in the daemon, so a report
 and a handoff that commit the same worktree in the same second make one commit and no error. Before, the second
@@ -2994,8 +2981,9 @@ into `index-pack --strict`, which computes every object's name from its content,
 the repository's objects alone, then the branch moves, by a fast-forward only. A tip that fails any of it, an
 object whose content is not its name among them, leaves the branch where it was and is written to the daemon's
 error output. A branch the daemon moves itself, by a merge into the worktree, is written back to the private ref
-(`Git::sync_out`) unless the sandbox moved it meanwhile. Before it commits a worktree it takes the objects the
-worktree's index names that only the private store has, and it refuses to commit, merge or land in a worktree
+(`Git::sync_out`) unless the sandbox moved it meanwhile. Both syncs reuse the last upstream refresh while the
+advertised branch tips and backing directories are unchanged. Before it commits a worktree it takes the objects
+the worktree's index names that only the private store has, and it refuses to commit, merge or land in a worktree
 whose `HEAD` no longer names its own branch, which would otherwise move main, or whose `.git`, `commondir`,
 `gitdir` or `config.worktree` is a link, or whose `config.worktree` is not empty. What it reads of a store, a ref
 above all, it reads only from a file of its own, never through a link, and never repeats what a ref held; what it
@@ -3004,9 +2992,10 @@ Every git x100 runs also has `gc.auto=0` and `maintenance.auto=false`: x100 neve
 itself. Every git x100 runs has `core.fsmonitor` and `core.hooksPath` off on its command line, which no
 configuration overrides: a `core.fsmonitor` planted in a worktree's configuration ran its program outside the
 sandbox under x100's own git on the base commit (`a_planted_fsmonitor_runs_nothing_outside_the_sandbox`). A
-filter, diff or merge driver a worktree's `.gitattributes` names is defined only in configuration (the
-repository's, read-only inside, and the builder's own global and system files, which no sandbox shows), so an
-agent can pick among the builder's own drivers, such as git-lfs, and not name a program of its own.
+filter, diff or merge driver a worktree's `.gitattributes` names is defined only in configuration that host git
+reads (the repository's own config, never shown in the sandbox, and the builder's own global and system files,
+which no sandbox shows), so an agent can pick among the builder's own drivers, such as git-lfs, and not name a
+program of its own for host git to run.
 
 A tip that does not follow the branch, because the agent rewound or rewrote its own branch inside, is not taken,
 and not dropped unsaid: the next commit of the worktree, at the agent's report, is refused with words the agent
@@ -3035,7 +3024,7 @@ stages with `git add -A -- . ':(exclude,glob)<pattern>'…` for each pattern of 
 `.gradle`, `coverage`, `playwright-report` and `test-results` at any depth, and `build` at the top only, since a
 folder of that name further down is as often source (a Rust module, a Gradle convention). A pathspec of the
 daemon's own command, not an exclude file: `.git/info/exclude` and `core.excludesFile` would change the agent's
-own `git add` too, which stays as it was, and the private store's configuration is the agent's to read. A file
+own `git add` too, which stays as it was, and the private store's configuration is the agent's own. A file
 already tracked under one of them keeps what was committed of it until an agent commits a change itself. Why: on
 2026-12-02 an agent's driver ended before it had written a `.gitignore`, and the daemon's commit of its worktree
 took the 6,536 files `npm install` had put in `node_modules` (75 MB), which every later branch of that project
@@ -3064,10 +3053,10 @@ builder's checkout, shows none of its `.git` and none of `.x100/`, and the daemo
 it is a file of its own, since what it reads there goes back to the agent.
 
 What this leaves: every committed object of the project is readable from every sandbox, other agents' committed
-work included, and so is `packed-refs`. Without a sandbox (`run_without_sandbox`) a driver writes the
+work included. Without a sandbox (`run_without_sandbox`) a driver writes the
 repository itself, and its worktree's private store, if a sandbox left one, is taken and removed.
-`x100-sandbox --test contract git_inside_cannot_touch_the_repository` checks the wall on bubblewrap, and
-`x100-store --test git` the taking. Not verified on macOS or on the container backend.
+`x100-sandbox --test contract git_inside_cannot_touch_the_repository` checks the wall on bubblewrap and the
+container backend (Docker), and `x100-store --test git` the taking. Not verified on macOS.
 
 ## A repository x100 did not create
 
@@ -3089,10 +3078,11 @@ branch, and asked before `prepare`, so a refused folder is left as it was. Beyon
   whatever branch the folder has checked out, whatever it is called (`branches::branch_of`, unchanged).
 - A merge into main lands by a fast-forward of the builder's checkout (R7). Uncommitted work it does not touch
   stays; work it would overwrite makes git refuse it, and the merge goes back as a failed one does.
-- No sandbox shows the builder's checkout: an agent sees its own worktree and the parts of `.git` its branch
-  needs (`x100_sandbox::git_paths`), so uncommitted and ignored files, `site/` and `CLAUDE.local.md` among them,
-  are out of every agent's sight. The git directory is shown read-only, with `config` replaced by a copy holding
-  only what git needs to open the repository, so a remote's address is not visible (see [What a sandbox shows
+- No sandbox shows the builder's checkout: an agent sees its own worktree and its private git store
+  (`x100_sandbox::git_paths`), so uncommitted and ignored files, `site/` and `CLAUDE.local.md` among them,
+  are out of every agent's sight. The repository's own git directory stays out of the sandbox, and the agent's
+  private common directory is seeded once with a sanitized `config` holding only what git needs to open the
+  repository, so a remote's address is not visible (see [What a sandbox shows
   of the repository](#what-a-sandbox-shows-of-the-repository)).
 - Nothing pushes. x100's own git runs have hooks off and a fixed identity, and no driver holds a credential for a
   remote.

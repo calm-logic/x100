@@ -1,8 +1,5 @@
 //! Cards in the terminal use the same order and answer text as the app and MCP.
 mod common;
-#[path = "../../x100d/tests/common/dump.rs"]
-mod diagnostic;
-use diagnostic::dump;
 #[path = "../../x100d/tests/common/until.rs"]
 #[allow(dead_code)]
 mod until;

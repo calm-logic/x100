@@ -55,7 +55,7 @@ impl Rig {
         let (handle, stop) = (daemon.handle(), daemon.stop_handle());
         let task = tokio::spawn(daemon.run());
         let mut options = Options::new(env.socket(), "test");
-        options.startup_timeout = WAIT;
+        options.startup_timeout = STARTUP;
         let client = Client::connect(options).await.unwrap();
         let project = create_project(&client, &env, "threads").await;
         let store = handle.project_store(project).expect("the project's stores");

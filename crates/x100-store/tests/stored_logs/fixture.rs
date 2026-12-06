@@ -28,7 +28,7 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::id::{AgentId, DriverId};
+use x100_core::id::{AgentId, DriverId, ProjectId};
 use x100_core::party::Actor;
 use x100_core::terminal::Chunk;
 use x100_core::time::{FakeClock, Timestamp};
@@ -227,23 +227,23 @@ pub fn restore(fixture: &Path, data: &Path) {
     let lines = |file: PathBuf| std::fs::read_to_string(file).unwrap_or_default();
     drop(open_daemon_log(data, clock()).expect("a new daemon log"));
     let mut conn = Connection::open(data.join("daemon.sqlite")).unwrap();
-    let rows = conn.transaction().unwrap();
+    let tx = conn.transaction().unwrap();
     for line in lines(fixture.join("daemon.jsonl")).lines() {
-        Table::Events.insert(&rows, line);
+        Table::Events.insert(&tx, line);
     }
-    rows.commit().unwrap();
+    tx.commit().unwrap();
     for project in projects(fixture) {
         let dir = data.join("projects").join(&project);
         drop(ProjectStore::open(&dir, clock()).expect("a new project store"));
         let mut conn = Connection::open(x100_store::database_path(&dir)).unwrap();
-        let rows = conn.transaction().unwrap();
+        let tx = conn.transaction().unwrap();
         for table in PROJECT_TABLES {
             let from = fixture.join("projects").join(&project).join(table.file());
             for line in lines(from).lines() {
-                table.insert(&rows, line);
+                table.insert(&tx, line);
             }
         }
-        rows.commit().unwrap();
+        tx.commit().unwrap();
     }
 }
 
@@ -251,65 +251,79 @@ fn clock() -> Arc<FakeClock> {
     Arc::new(FakeClock::new(Timestamp::from_millis(0)))
 }
 
-/// Opens the data directory `data` as the daemon would and says what it holds. Any row the store
-/// cannot read is an `Err` naming it.
-pub fn facts(data: &Path) -> Result<Value, String> {
-    let daemon = open_daemon_log(data, clock()).map_err(|e| format!("the daemon log: {e}"))?;
-    let mut out = Map::new();
-    out.insert("daemon".into(), daemon_facts(&daemon.state()));
-    let mut projects = Map::new();
-    for (id, _) in daemon.state().projects() {
-        let dir = project_dir(data, id);
-        let store =
-            ProjectStore::open(&dir, clock()).map_err(|e| format!("project {id}'s store: {e}"))?;
-        let state = store.log.state();
-        let mut facts = project_facts(&state);
-        let transcripts = transcript_facts(&store.transcripts, &state)
-            .map_err(|e| format!("project {id}'s transcripts: {e}"))?;
-        let terminals = terminal_facts(&store.terminals, &state)
-            .map_err(|e| format!("project {id}'s terminals: {e}"))?;
-        facts.insert("transcripts".into(), transcripts);
-        facts.insert("terminals".into(), terminals);
-        projects.insert(id.to_string(), Value::Object(facts));
+/// Opens a fixture as the daemon would. All checks read the same set of stores.
+pub struct Replay {
+    daemon: DaemonState,
+    projects: Vec<(ProjectId, ProjectStore)>,
+}
+
+impl Replay {
+    pub fn open(data: &Path) -> Result<Self, String> {
+        let daemon = open_daemon_log(data, clock())
+            .map_err(|e| format!("the daemon log: {e}"))?
+            .state();
+        let projects = daemon
+            .projects()
+            .map(|(id, _)| {
+                ProjectStore::open(&project_dir(data, id), clock())
+                    .map(|store| (id, store))
+                    .map_err(|e| format!("project {id}'s store: {e}"))
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Self { daemon, projects })
     }
-    out.insert("projects".into(), Value::Object(projects));
-    Ok(Value::Object(out))
-}
 
-/// Each project's folded state, as the daemon opens it from `data`.
-pub fn states(data: &Path) -> Vec<ProjectState> {
-    let daemon = open_daemon_log(data, clock()).expect("the daemon log opens");
-    let ids: Vec<_> = daemon.state().projects().map(|(id, _)| id).collect();
-    ids.into_iter()
-        .map(|id| {
-            let store = ProjectStore::open(&project_dir(data, id), clock()).expect("the store");
-            store.log.state()
-        })
-        .collect()
-}
+    pub fn facts(&self) -> Result<Value, String> {
+        let mut out = Map::new();
+        out.insert("daemon".into(), daemon_facts(&self.daemon));
+        let mut projects = Map::new();
+        for (id, store) in &self.projects {
+            let state = store.log.state();
+            let mut facts = project_facts(&state);
+            let transcripts = transcript_facts(&store.transcripts, &state)
+                .map_err(|e| format!("project {id}'s transcripts: {e}"))?;
+            let terminals = terminal_facts(&store.terminals, &state)
+                .map_err(|e| format!("project {id}'s terminals: {e}"))?;
+            facts.insert("transcripts".into(), transcripts);
+            facts.insert("terminals".into(), terminals);
+            projects.insert(id.to_string(), Value::Object(facts));
+        }
+        out.insert("projects".into(), Value::Object(projects));
+        Ok(Value::Object(out))
+    }
 
-/// Every key each project's list held at some point, folding its log one event at a time.
-pub fn ever_waiting(data: &Path) -> Vec<x100_core::fold::Key> {
-    let daemon = open_daemon_log(data, clock()).expect("the daemon log opens");
-    let ids: Vec<_> = daemon.state().projects().map(|(id, _)| id).collect();
-    let mut keys = Vec::new();
-    for id in ids {
-        let store = ProjectStore::open(&project_dir(data, id), clock()).expect("the store");
-        let events = store
-            .log
-            .read_after(None, 1_000_000)
-            .expect("the log reads");
-        let mut state = ProjectState::default();
-        for e in &events {
-            state.apply(e).expect("it folds");
-            for w in state.waiting() {
-                if !keys.contains(&w.key()) {
-                    keys.push(w.key());
+    pub fn states(&self) -> Vec<ProjectState> {
+        self.projects
+            .iter()
+            .map(|(_, store)| store.log.state())
+            .collect()
+    }
+
+    /// Every key each project ever lists, including keys gone by the last event.
+    pub fn ever_waiting(&self) -> Vec<x100_core::fold::Key> {
+        let mut keys = Vec::new();
+        for (_, store) in &self.projects {
+            let events = store
+                .log
+                .read_after(None, 1_000_000)
+                .expect("the log reads");
+            let mut state = ProjectState::default();
+            for e in &events {
+                state.apply(e).expect("it folds");
+                for w in state.waiting() {
+                    if !keys.contains(&w.key()) {
+                        keys.push(w.key());
+                    }
                 }
             }
         }
+        keys
     }
-    keys
+}
+
+/// What a data directory holds, for the fixture writer.
+pub fn facts(data: &Path) -> Result<Value, String> {
+    Replay::open(data)?.facts()
 }
 
 fn name<T: Serialize>(v: &T) -> Value {
@@ -507,50 +521,49 @@ fn transcript_facts(t: &Transcripts, s: &ProjectState) -> x100_store::Result<Val
     Ok(Value::Object(out))
 }
 
-/// What each project's transcripts read as when read as threads: for every agent, each thread's
-/// driver, its subagent's call if it is one, its entries, whether it reads as historical, and
-/// whether the entries a thread reads are the driver's own, in position order.
-pub fn thread_facts(data: &Path) -> Result<Vec<ThreadFacts>, String> {
-    let daemon = open_daemon_log(data, clock()).map_err(|e| format!("the daemon log: {e}"))?;
-    let mut out = Vec::new();
-    for (id, _) in daemon.state().projects() {
-        let store = ProjectStore::open(&project_dir(data, id), clock())
-            .map_err(|e| format!("project {id}'s store: {e}"))?;
-        let agents: Vec<AgentId> = store.log.state().agents().map(|a| a.id).collect();
-        for agent in agents {
-            let whole = store
-                .transcripts
-                .read(agent, None, usize::MAX)
-                .map_err(|e| e.to_string())?;
-            let threads = store
-                .transcripts
-                .threads(agent)
-                .map_err(|e| e.to_string())?;
-            let mut read = 0;
-            let mut sound = true;
-            for t in &threads {
-                let rows = store
+impl Replay {
+    /// What each project's transcripts read as when read as threads: for every agent, each thread's
+    /// driver, its subagent's call if it is one, its entries, whether it reads as historical, and
+    /// whether the entries a thread reads are the driver's own, in position order.
+    pub fn thread_facts(&self) -> Result<Vec<ThreadFacts>, String> {
+        let mut out = Vec::new();
+        for (_, store) in &self.projects {
+            let agents: Vec<AgentId> = store.log.state().agents().map(|a| a.id).collect();
+            for agent in agents {
+                let whole = store
                     .transcripts
-                    .read_thread(agent, t.driver, t.call.as_deref(), None, usize::MAX >> 1)
+                    .read(agent, None, usize::MAX)
                     .map_err(|e| e.to_string())?;
-                read += rows.len() as u64;
-                sound &= rows.len() as u64 == t.entries
-                    && rows.windows(2).all(|w| w[0].0 < w[1].0)
-                    && rows.iter().all(|(_, e)| {
-                        e.driver == t.driver && e.parent.as_deref() == t.call.as_deref()
-                    });
+                let threads = store
+                    .transcripts
+                    .threads(agent)
+                    .map_err(|e| e.to_string())?;
+                let mut read = 0;
+                let mut sound = true;
+                for t in &threads {
+                    let rows = store
+                        .transcripts
+                        .read_thread(agent, t.driver, t.call.as_deref(), None, usize::MAX >> 1)
+                        .map_err(|e| e.to_string())?;
+                    read += rows.len() as u64;
+                    sound &= rows.len() as u64 == t.entries
+                        && rows.windows(2).all(|w| w[0].0 < w[1].0)
+                        && rows.iter().all(|(_, e)| {
+                            e.driver == t.driver && e.parent.as_deref() == t.call.as_deref()
+                        });
+                }
+                out.push(ThreadFacts {
+                    agent,
+                    transcript_rows: whole.len() as u64,
+                    thread_rows: read,
+                    threads: threads.len() as u64,
+                    historical: threads.iter().filter(|t| t.historical).count() as u64,
+                    sound,
+                });
             }
-            out.push(ThreadFacts {
-                agent,
-                transcript_rows: whole.len() as u64,
-                thread_rows: read,
-                threads: threads.len() as u64,
-                historical: threads.iter().filter(|t| t.historical).count() as u64,
-                sound,
-            });
         }
+        Ok(out)
     }
-    Ok(out)
 }
 
 pub struct ThreadFacts {

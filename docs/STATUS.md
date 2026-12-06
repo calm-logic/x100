@@ -5,14 +5,34 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Test runner.** Install `cargo-nextest` 0.9.152 and build the workspace before testing.
+  `scripts/test.sh` runs the default profile and workspace doctests. On Linux it uses a systemd
+  user scope and `TMPDIR=/tmp`. `scripts/test.sh bench` plays the end-to-end benchmark and
+  `scripts/test.sh ci` runs the benchmark and Docker contract. CI uses separate default and
+  integration jobs on Linux and macOS. The runner names slow tests and the report lists each
+  prerequisite bypass and subtracts it from the checked pass count.
+  The default starts four tests at a time, with groups that cap the heavy ones (see AGENTS.md).
+  Tests of the crates that write only to their own temporary folder run it on tmpfs through
+  `scripts/test-tmpfs.sh`: one property test went from 230 s to 1 s on WSL2.
+  The builder's full run before the groups (load 25) took 83 minutes with 37 failures and 2
+  timeouts. The full default profile on a quiet machine (load 1.7 at the start, 3.4 at the end,
+  Linux/WSL2, 32 cores) took 9 min 39 s by `time` (nextest reported 632 s): 1,808 passed, 10
+  failed, 1 timed out, 40 skipped. The 11 that did not pass all need Claude Code, which is
+  2.1.337 here, and pass with 2.1.332 (`claude_terminal`, `real_terminal`, `real_e2e`,
+  `x100d::terminal` and `sandbox_real`): the driver does not work with 2.1.337 yet, and the same
+  tests fail on main. The run was bounded by `real_e2e` waiting out its 600 s limit.
+  Not verified on macOS.
+
+- **Build G, ordinary Git in the sandbox (2026-12-03).** Agents can use stash, local branches and tags, rebase,
+  reset, and scratch worktrees against private Git metadata. The sandbox sees project objects and upstream
+  branches read-only. The daemon imports only validated commits on the assigned branch and resolves
+  checkpoints in the project repository. The upstream view refreshes when advertised tips change or its
+  backing directories are recreated. The Linux sandbox contract passed on bubblewrap and Docker.
+  Not verified on macOS. The full workspace run is recorded at landing.
+
 - Project creation runs in the daemon. The desktop and terminal pickers offer a named repository,
   a local folder, and a GitHub or GitLab clone. The chief starts with the builder's first message.
-  Existing installations run `scripts/migrate-project-creation.py` with the daemon stopped and
-  the candidate `x100-fold-check` before starting this build. On read-only SQLite backups, the
-  candidate folded the daemon log and all five project logs after migration. The migration
-  translates the driver retirement reason `project_set_up` to `sandbox_changed` and warns
-  about any project store with no `CodeDirSet`. All five pre-migration project backups
-  contained that event.
+
 - **Thread context, direct messages and no Trials (2026-12-03, branch `t3/agent-backend-tools`).**
   - **Decided by the owner, 2026-12-03:** Trials and the lab are gone; an agent may message its immediate manager
     and any agent below it, the chief the builder; agents search and read threads with one tool, and their
@@ -213,8 +233,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - Root cause: a sandbox's `packed-refs` view leaves out the agents' branches, so the lead could not name its
     worker's branch, and the report named no commit. Every committed object was readable all along. Now the
     report carries the commit, so `git show`, `git diff` and `git archive` of it work inside (contract test
-    `a_reviewer_reads_its_workers_reported_commit_inside`, bubblewrap and container). `git worktree add` does not,
-    since the common directory is read-only.
+    `a_reviewer_reads_its_workers_reported_commit_inside`, bubblewrap and container). At that revision the common directory was read-only.
   - A completed report carries `change` (the merge request: branch, commit, base, up to 12 files with their
     lines) and `coverage` (each requirement met or not, how it was checked, `evi_` ids or a command and its
     result). The reviewer's inbox item shows both, what is not met first; the builder's `task` too. A report that
@@ -401,15 +420,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     its name.
   - A worktree made too deep for that socket is said once in the daemon's output (`x100_store::git::socket_room`,
     107 bytes on Linux, 103 on macOS). Nothing is refused, and the agent's turn input is unchanged.
-  - Migration, run by the builder with the daemon stopped: `scripts/migrate-short-worktrees.sh [--data DIR]
-    [--sessions DIR]... PROJECT_DIR...`. It moves each old-named worktree with `git worktree move` (uncommitted
-    work kept), rewrites each private git store's `worktree` file, and moves Claude Code's stored sessions
-    (`projects/<cwd as dashes>/`) under the data directory's `sb/` so `--resume` finds them. Idempotent; refuses
-    while `x100d.pid` names a live x100d. Delete it and its test in the change after it has been run.
   - Tests: x100-store `worktree_names` (4; with the naming reverted all fail, the socket at 146 bytes for a
-    project at a 30-character folder), `migrate_short_worktrees` (2: an old task and own worktree with untracked,
-    staged and changed files, a private store and a stored session move, the daemon's commit then carries the
-    work, and a second run moves nothing; a live daemon is refused).
+    project at a 30-character folder).
   - Stale until re-measured: a build-output measure recorded before the migration names the old paths; removing
     one is refused as no longer a cargo target, and the next measure replaces it. Not verified on macOS.
 - **The daemon moves onto a new build by itself, between agent turns (2026-12-01, branch `feat/self-upgrade`

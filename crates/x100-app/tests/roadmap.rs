@@ -18,12 +18,13 @@ use x100_app::thread::ThreadView;
 use x100_client::Client;
 use x100_client::roadmap::{Folding, Roadmap, Row, Status, What, Who};
 use x100_client::task_view::{Column, Field, Form};
-use x100_core::comment::{Said, Target};
+use x100_core::comment::{Comment, Said, Target};
 use x100_core::control::StopTarget;
+use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
-use x100_core::id::{ProjectId, TaskId};
-use x100_core::party::Party;
-use x100_core::task::{Phase, ReviewState, TaskState};
+use x100_core::id::{CommentId, ProjectId, TaskId};
+use x100_core::party::{Actor, Party};
+use x100_core::task::{Opening, Phase, ReviewState, Task, TaskState};
 use x100_core::task_history::Range;
 use x100_core::task_search::TaskFilter;
 use x100_core::time::Timestamp;
@@ -71,23 +72,24 @@ fn shop() -> Open {
             .send_chat(project, "Launch the Fernleaf shop", vec![], None)
             .await
             .expect("the first message is sent");
-        client
-            .wait_for(std::time::Duration::from_secs(180), |s| {
-                let p = s.projects.get(&project)?;
+        until(
+            &client,
+            project,
+            "the shop's stories reach where the script leaves them",
+            |p| {
                 let copy = p.tasks().find(|t| t.task.title == "Launch copy")?;
                 let deploy = p.tasks().find(|t| t.task.title == "Deploy")?;
                 p.tasks()
                     .find(|t| t.task.title == "Add a newsletter link")?;
                 (matches!(copy.state, TaskState::Done(..))
-                    && p.agent(deploy.state.assignment()?.assignee)?
+                    && !p
+                        .agent(deploy.state.assignment()?.assignee)?
                         .waits
-                        .values()
-                        .next()
-                        .is_some())
+                        .is_empty())
                 .then_some(())
-            })
-            .await
-            .expect("the shop's stories reach where the script leaves them");
+            },
+        )
+        .await;
         project
     });
     run.settle(&client, project);
@@ -192,8 +194,51 @@ const FOLDED: [(usize, &str, Status); 7] = [
 ];
 
 #[test]
-fn the_tab_shows_work_in_progress_and_planned_and_finished_work_only_once_opened() {
+fn the_roadmap_draws_and_filters_a_settled_project() {
     let mut o = shop();
+    let checks = [
+        (
+            "the_tab_shows_work_in_progress_and_planned_and_finished_work_only_once_opened",
+            the_tab_shows_work_in_progress_and_planned_and_finished_work_only_once_opened
+                as fn(&mut Open),
+        ),
+        (
+            "a_branch_collapses_with_its_roll_up_and_what_needs_the_builder_and_opens_again",
+            a_branch_collapses_with_its_roll_up_and_what_needs_the_builder_and_opens_again
+                as fn(&mut Open),
+        ),
+        (
+            "task_rows_have_no_stop_button_show_their_workers_and_open_over_the_whole_panel",
+            task_rows_have_no_stop_button_show_their_workers_and_open_over_the_whole_panel
+                as fn(&mut Open),
+        ),
+        (
+            "a_column_header_filters_and_its_pill_clears_the_filter",
+            a_column_header_filters_and_its_pill_clears_the_filter as fn(&mut Open),
+        ),
+        (
+            "search_filters_the_rows_as_it_is_typed_and_escape_clears_it",
+            search_filters_the_rows_as_it_is_typed_and_escape_clears_it as fn(&mut Open),
+        ),
+        (
+            "timeline_and_chart_hide_the_header_and_filter_from_the_icon",
+            timeline_and_chart_hide_the_header_and_filter_from_the_icon as fn(&mut Open),
+        ),
+    ];
+    for (i, (name, check)) in checks.into_iter().enumerate() {
+        if i != 0 {
+            o.vcx.update(|window, _| window.remove_window());
+            (o.window, o.vcx) = o.run.open(o.client.clone());
+            pump_until(&mut o.vcx, "the main panel opens", |vcx| {
+                bounds(vcx, "tab-Team").is_some()
+            });
+        }
+        eprintln!("checking {name}");
+        check(&mut o);
+    }
+}
+
+fn the_tab_shows_work_in_progress_and_planned_and_finished_work_only_once_opened(o: &mut Open) {
     let tasks = o.open::<TasksView>(Tab::Tasks);
     o.vcx.run_until_parked();
     pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
@@ -262,9 +307,7 @@ fn the_tab_shows_work_in_progress_and_planned_and_finished_work_only_once_opened
     });
 }
 
-#[test]
-fn a_branch_collapses_with_its_roll_up_and_what_needs_the_builder_and_opens_again() {
-    let mut o = shop();
+fn a_branch_collapses_with_its_roll_up_and_what_needs_the_builder_and_opens_again(o: &mut Open) {
     let tasks = o.open::<TasksView>(Tab::Tasks);
     pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
         titles(&rows(vcx, &tasks)) == owned(&FOLDED)
@@ -463,8 +506,7 @@ fn a_task_opens_to_its_thread_and_a_comment_left_there_reaches_its_owner() {
 fn a_thousand_tasks_and_a_thread_of_five_hundred_lay_out_only_what_is_in_view() {
     const TASKS: usize = 1_000;
     const COMMENTS: usize = 500;
-    let mut script = String::from(
-        r##"
+    const LARGE: &str = r##"
 [harness]
 name = "fake-large"
 
@@ -482,35 +524,19 @@ steps = [
   { call = { raise_task = { title = "Build large tree", ask = "Build large tree.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Checkout\n- BRD-1: Checkout flow\n" } } },
-  { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], serves = { spec = "brd", section = "Checkout" } } }, save = "top" },
-"##,
-    );
-    for i in 0..TASKS {
-        let depth = i % 5;
-        let parent = if depth == 0 {
-            "top".to_owned()
-        } else {
-            format!("d{}", depth - 1)
-        };
-        script.push_str(&format!(
-            "  {{ call = {{ raise_task = {{ title = \"Task {i}\", ask = \"Do it.\", attachments = [], parent = \"{{{{{parent}.task}}}}\" }} }}, save = \"d{depth}\" }},\n"
-        ));
-    }
-    script.push_str(
-        r#"  { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], serves = { spec = "brd", section = "Checkout" } } } },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Planned.", done = 10 } } } },
 ]
 
 [[turn]]
 repeat = true
 steps = [{ text = "Noted." }]
-"#,
-    );
-    let mut run = Run::scripted(&script);
+"##;
+    let mut run = Run::scripted(LARGE);
     let client = run.client();
     run.long_waits(&client);
     let made = Instant::now();
-    let (project, top) = run.rt.block_on(async {
+    let project = run.rt.block_on(async {
         let project = client
             .request(CreateProject {
                 source: x100_proto::ProjectSource::New {
@@ -529,34 +555,71 @@ steps = [{ text = "Noted." }]
             .send_chat(project, "Build large tree", vec![], None)
             .await
             .expect("sent");
-        until(&client, project, "all tasks raised", |p| {
-            (p.tasks().count() >= TASKS + 2).then_some(())
+        until(&client, project, "the Checkout root is raised", |p| {
+            p.tasks().find(|t| t.task.title == "Checkout").map(|_| ())
         })
         .await;
-        let top = task(&client.project(project).unwrap(), "Checkout");
-        client
-            .request(x100_proto::PauseProject { project })
-            .await
-            .expect("paused");
-        let mut batch = tokio::task::JoinSet::new();
-        for i in 0..COMMENTS {
-            let client = client.clone();
-            batch.spawn(async move {
-                client
-                    .comment(project, Target::Task(top), format!("Comment {i}"), None)
-                    .await
-            });
-        }
-        while let Some(done) = batch.join_next().await {
-            done.expect("the task ran").expect("the comment is taken");
-        }
-        until(&client, project, "the client holds them", |p| {
-            (p.tasks().count() >= TASKS + 2 && p.thread(Target::Task(top))?.len() >= COMMENTS)
-                .then_some(())
-        })
-        .await;
-        (project, top)
+        project
     });
+    run.settle(&client, project);
+    let top = task(&client.project(project).unwrap(), "Checkout");
+    run.rt
+        .block_on(client.request(x100_proto::PauseProject { project }))
+        .expect("paused");
+    let mut parents = [top; 5];
+    let mut events = Vec::with_capacity(TASKS + COMMENTS);
+    for i in 0..TASKS {
+        let depth = i % parents.len();
+        let parent = if depth == 0 { top } else { parents[depth - 1] };
+        let id = TaskId::from_u128(1 + i as u128);
+        parents[depth] = id;
+        events.push((
+            Actor::Builder,
+            ProjectEvent::TaskOpened {
+                task: Task {
+                    id,
+                    title: format!("Task {i}"),
+                    ask: "Do it.".into(),
+                    part: None,
+                    raised_by: Party::Builder,
+                    attachments: vec![],
+                    parent: Some(parent),
+                    serves: None,
+                    also_serves: vec![],
+                    spec_ids: vec![],
+                    codebases: vec![],
+                },
+                opening: Opening::Raised,
+            },
+        ));
+    }
+    for i in 0..COMMENTS {
+        events.push((
+            Actor::Builder,
+            ProjectEvent::Commented(Comment {
+                id: CommentId::from_u128(1 + i as u128),
+                on: Target::Task(top),
+                by: Party::Builder,
+                body: format!("Comment {i}"),
+                in_reply_to: None,
+                at: None,
+                mentions: vec![],
+                evidence: vec![],
+                stop: false,
+            }),
+        ));
+    }
+    run.seed_events(project, START, events);
+    let client = run.client();
+    run.rt.block_on(until(
+        &client,
+        project,
+        "the client holds the scale fixture",
+        |p| {
+            (p.tasks().count() == TASKS + 2 && p.thread(Target::Task(top))?.len() >= COMMENTS)
+                .then_some(())
+        },
+    ));
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-Team").is_some()
@@ -702,9 +765,7 @@ fn a_recordings_card_draws_its_first_frame() {
     );
 }
 
-#[test]
-fn task_rows_have_no_stop_button_show_their_workers_and_open_over_the_whole_panel() {
-    let mut o = shop();
+fn task_rows_have_no_stop_button_show_their_workers_and_open_over_the_whole_panel(o: &mut Open) {
     let tasks = o.open::<TasksView>(Tab::Tasks);
     pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
         titles(&rows(vcx, &tasks)) == owned(&FOLDED)
@@ -761,9 +822,7 @@ fn filter_of(vcx: &VisualTestContext, tasks: &Entity<TasksView>) -> TaskFilter {
 
 /// A column header opens its filters; a choice applies at once and shows as a pill on the column,
 /// whose x clears it. Two columns filter at once.
-#[test]
-fn a_column_header_filters_and_its_pill_clears_the_filter() {
-    let mut o = shop();
+fn a_column_header_filters_and_its_pill_clears_the_filter(o: &mut Open) {
     let tasks = o.open::<TasksView>(Tab::Tasks);
     pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
         titles(&rows(vcx, &tasks)) == owned(&FOLDED)
@@ -825,9 +884,7 @@ fn a_column_header_filters_and_its_pill_clears_the_filter() {
 
 /// The search button opens a field that filters as it is typed in, over titles, descriptions and
 /// comments, keeping the tasks above a match as context; Escape clears it.
-#[test]
-fn search_filters_the_rows_as_it_is_typed_and_escape_clears_it() {
-    let mut o = shop();
+fn search_filters_the_rows_as_it_is_typed_and_escape_clears_it(o: &mut Open) {
     let tasks = o.open::<TasksView>(Tab::Tasks);
     pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
         titles(&rows(vcx, &tasks)) == owned(&FOLDED)
@@ -864,9 +921,7 @@ fn search_filters_the_rows_as_it_is_typed_and_escape_clears_it() {
 
 /// Timeline and Chart leave out the table's header; a filter icon in the row above lists every
 /// field and opens one's filter, and the filters set show there as pills.
-#[test]
-fn timeline_and_chart_hide_the_header_and_filter_from_the_icon() {
-    let mut o = shop();
+fn timeline_and_chart_hide_the_header_and_filter_from_the_icon(o: &mut Open) {
     let tasks = o.open::<TasksView>(Tab::Tasks);
     pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
         titles(&rows(vcx, &tasks)) == owned(&FOLDED)

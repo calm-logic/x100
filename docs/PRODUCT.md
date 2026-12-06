@@ -506,7 +506,7 @@ Each item is tagged:
     commit it shares with main, and up to 12 files with their lines added and deleted, the rest counted. The
     reviewer reads the whole diff, a page at a time, or any file at that commit with `read_merge_request`, for a
     task it delegated or one under it. Its sandbox's git reads the same commit by its id (`git show`, `git diff`,
-    and `git archive` into its scratch to run it); another agent's branch is not shown there by name.
+    and `git worktree add --detach <dir> <commit>` to run it); another agent's branch is not shown there by name.
   - A completed report carries its coverage: each requirement of the ask as the worker breaks it down, and every
     spec section or line item the task links, each met or not, how it was checked, and what shows it (an
     evidence item, or a command and its result). A report that leaves out a linked spec item is refused, naming

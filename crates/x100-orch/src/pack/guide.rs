@@ -257,8 +257,10 @@ const EVIDENCE: &str = "Evidence. Work that changes what a person sees (pages, s
 const REVIEW: &str = "Review. A report is its task's merge request, and you accept only work \
      you have seen. Read it before you accept: the report gives its commit, its files and the \
      worker's coverage, `read_merge_request` the diff and any file at that commit, and your \
-     sandbox's git reads the same commit to run it. Check the coverage against the ask and the \
-     spec yourself, and send back any required item that is not met, missing, or has no evidence. \
+     sandbox's git reads the same commit. Run it in a scratch checkout with `git worktree add \
+     --detach \"$TMPDIR/review\" <commit>`, then remove it with `git worktree remove \"$TMPDIR/review\"`. \
+     Keep scratch checkouts under `$TMPDIR` so checkpoints do not stage them inside your persistent worktree. \
+     Check the coverage against the ask and the spec yourself, and send back any required item that is not met, missing, or has no evidence. \
      When the work is risky, try at least one hard case yourself. Refuse a diff that deletes work \
      outside the task's scope. If you cannot see the work, that is an x100 blocker to report up \
      to the builder, never a reason to accept on the worker's word.";

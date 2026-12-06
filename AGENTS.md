@@ -33,10 +33,34 @@ Run all four before you call a change done. CI runs the same on Linux and macOS.
 
 ```sh
 cargo build --workspace
-cargo test --workspace
+scripts/test.sh
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 ```
+
+Install the pinned runner with `cargo install cargo-nextest --locked --version 0.9.152`.
+`scripts/test.sh` runs `cargo nextest run --workspace --profile default` and then
+`cargo test --workspace --doc`.
+On Linux the script starts a systemd user scope for snap Chromium and sets `TMPDIR=/tmp`
+so test sockets have short paths. On an existing user scope or with a non-snap browser on
+Linux without a user systemd instance, invoke it with `X100_TEST_IN_SCOPE=1`.
+
+`.config/nextest.toml` runs four tests at a time, with test groups that cap the heavy ones:
+installed `claude` and `codex` programs in a terminal (`real-cli`, 2), Chromium (`browser`, 1),
+the terminal and desktop clients, each with a daemon and a replayed script (`tui` and `app`,
+2 each), bubblewrap and Docker sandboxes (`sandbox`, 2) and tests that wait on the wall clock
+(`real-clock`, 2). A test is put in a group because it failed under the full run and passed with
+fewer beside it, never to hide a failure: nothing retries. Tests of the crates that only write
+to their own temporary folder run it on tmpfs through `scripts/test-tmpfs.sh` where the host has
+one. The stores sync every commit, and on WSL2's disk a sync takes milliseconds, so one
+property test went from 230 s to 1 s. A test that hands its folder to a sandbox, a browser or
+the daemon's disk-space floor (which a small tmpfs would trip) stays on disk.
+
+Run `scripts/test.sh bench` after the workspace build to play the end-to-end benchmarks.
+`scripts/test.sh ci` also runs the Docker half of the sandbox contract. Use
+`scripts/test.sh -- -p x100-store --test stored_logs` for a targeted run. To select an
+ignored test explicitly, pass `--run-ignored only` and an exact filter after `--`,
+with the test's own opt-in. See [the benchmark](docs/BENCHMARK.md) for the profile filters.
 
 Tests run on a scripted fake harness and a fake clock, so they cost nothing and repeat exactly. Tests that call
 a real model provider are marked `#[ignore]`: they spend money, so run them only when asked.
@@ -45,8 +69,9 @@ A test that needs what the machine lacks (a sandbox, a browser, a session bus, a
 names it. It never passes having done nothing. A run that knows its machine lacks something lists it in
 `X100_SKIP`, such as `X100_SKIP=browser,claude`: the tests that need only what the list names then print
 `SKIPPED` and return. A test passed over this way has not been checked. Name each one when you report a run, and
-never count it as passed. The rule is in `crates/x100-sandbox/tests/common/available.rs`, which tests include
-by path. A new test that needs something reaches the rule through it: `available::missing`, `installed`,
+never count it as passed. The script reads nextest's JUnit report and prints the checked
+pass count and each prerequisite skip. Tests include the rule from
+`crates/x100-sandbox/tests/common/available.rs`. A new test that needs something reaches the rule through it: `available::missing`, `installed`,
 `skip_without_sandbox` or `opted_in`.
 
 ## Rules

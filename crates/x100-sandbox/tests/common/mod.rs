@@ -51,8 +51,7 @@ pub fn bubblewrap() -> Bubblewrap {
     Bubblewrap::new(HELPER)
 }
 
-/// Docker, or Podman with `X100_CONTAINER_RUNTIME=podman`, with the base image built once for the
-/// whole run.
+/// Docker, or Podman with `X100_CONTAINER_RUNTIME=podman`, using the runtime's shared base image.
 pub async fn container() -> &'static Container {
     static CONTAINER: OnceCell<Container> = OnceCell::const_new();
     CONTAINER
@@ -62,6 +61,21 @@ pub async fn container() -> &'static Container {
                 _ => Runtime::docker(),
             };
             let c = Container::new(runtime, HELPER);
+            // Each nextest process can see a cold image cache. Hold the claim through the
+            // runtime's existence check and build, across concurrent checkout runs.
+            let _claim = tokio::task::spawn_blocking(|| {
+                let path = std::env::temp_dir().join("x100-sandbox-test-image.lock");
+                let file = std::fs::OpenOptions::new()
+                    .create(true)
+                    .truncate(false)
+                    .write(true)
+                    .open(path)
+                    .expect("open the image claim");
+                file.lock().expect("lock the image claim");
+                file
+            })
+            .await
+            .expect("the image claim task finished");
             c.ensure_image().await.expect("the base image builds");
             c
         })

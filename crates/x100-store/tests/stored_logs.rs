@@ -43,15 +43,61 @@ const CHANGED_DEFAULTS: &[(&str, u64, u64)] = &[
 ];
 
 #[test]
-fn every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded() {
-    let fixtures = fixtures();
+fn stored_logs_round_trip_and_keep_their_projections() {
+    let fixtures: Vec<_> = fixtures()
+        .into_iter()
+        .map(|fixture| {
+            let data = tempfile::tempdir().unwrap();
+            fixture::restore(&fixture, data.path());
+            let replay = fixture::Replay::open(data.path())
+                .unwrap_or_else(|e| panic!("{}: {e}", fixture.display()));
+            let known = std::fs::read_to_string(fixture.join(fixture::FACTS)).unwrap();
+            Fixture {
+                name: fixture
+                    .strip_prefix(FIXTURES)
+                    .unwrap()
+                    .display()
+                    .to_string(),
+                recorded: serde_json::from_str(&known).unwrap(),
+                found: replay
+                    .facts()
+                    .unwrap_or_else(|e| panic!("{}: {e}", fixture.display())),
+                states: replay.states(),
+                threads: replay
+                    .thread_facts()
+                    .unwrap_or_else(|e| panic!("{}: {e}", fixture.display())),
+                ever_waiting: replay.ever_waiting(),
+                path: fixture,
+            }
+        })
+        .collect();
     assert!(!fixtures.is_empty(), "no fixtures under {FIXTURES}");
+    every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded(&fixtures);
+    every_stored_transcript_reads_through_the_thread_reads_as_historical_threads(&fixtures);
+    every_stored_task_is_in_the_tree(&fixtures);
+    logs_from_builds_before_signals_have_them_derived(&fixtures);
+    logs_from_builds_before_ratings_rate_nothing(&fixtures);
+    logs_from_earlier_builds_list_what_waits_in_them(&fixtures);
+    a_wait_past_its_deadline_and_drivers_that_kept_failing_are_listed_from_any_build(&fixtures);
+    logs_from_builds_before_r3_have_their_teams_history_derived(&fixtures);
+    logs_from_builds_before_r7_merge_as_they_did_and_r7s_hold_its_review(&fixtures);
+}
+
+struct Fixture {
+    path: PathBuf,
+    name: String,
+    recorded: serde_json::Value,
+    found: serde_json::Value,
+    states: Vec<x100_core::fold::ProjectState>,
+    threads: Vec<fixture::ThreadFacts>,
+    ever_waiting: Vec<x100_core::fold::Key>,
+}
+
+fn every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded(fixtures: &[Fixture]) {
     let mut failed = Vec::new();
-    for f in &fixtures {
-        let name = f.strip_prefix(FIXTURES).unwrap().display().to_string();
-        let mut stored: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(f.join(fixture::FACTS)).unwrap())
-                .unwrap();
+    for f in fixtures {
+        let name = &f.name;
+        let mut stored = f.recorded.clone();
         for (at, old, new) in CHANGED_DEFAULTS {
             if let Some(v) = stored.pointer_mut(at)
                 && v.as_u64() == Some(*old)
@@ -66,20 +112,13 @@ fn every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded() {
             "{name} holds no project"
         );
         failed.extend(
-            fixture::dropped(f)
+            fixture::dropped(&f.path)
                 .into_iter()
                 .map(|d| format!("{name}: {d}")),
         );
-        let data = tempfile::tempdir().unwrap();
-        fixture::restore(f, data.path());
-        match fixture::facts(data.path()) {
-            Err(e) => failed.push(format!("{name}: {e}")),
-            Ok(found) => {
-                let mut diff = Vec::new();
-                fixture::differences(&stored, &found, "", &mut diff);
-                failed.extend(diff.into_iter().map(|d| format!("{name}: {d}")));
-            }
-        }
+        let mut diff = Vec::new();
+        fixture::differences(&stored, &f.found, "", &mut diff);
+        failed.extend(diff.into_iter().map(|d| format!("{name}: {d}")));
     }
     assert!(
         failed.is_empty(),
@@ -94,14 +133,13 @@ fn every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded() {
 /// entry, and still reads: each driver of an agent is one historical thread holding every entry
 /// the driver wrote, and the threads together hold every entry of the agent's transcript. A fold
 /// check alone does not show it: the rows must be read through the thread reads.
-#[test]
-fn every_stored_transcript_reads_through_the_thread_reads_as_historical_threads() {
+fn every_stored_transcript_reads_through_the_thread_reads_as_historical_threads(
+    fixtures: &[Fixture],
+) {
     let (mut agents, mut historical) = (0, 0);
-    for f in fixtures() {
-        let name = f.strip_prefix(FIXTURES).unwrap().display().to_string();
-        let data = tempfile::tempdir().unwrap();
-        fixture::restore(&f, data.path());
-        for t in fixture::thread_facts(data.path()).unwrap_or_else(|e| panic!("{name}: {e}")) {
+    for f in fixtures {
+        let name = &f.name;
+        for t in &f.threads {
             assert!(t.sound, "{name}: {} reads as threads unsoundly", t.agent);
             assert_eq!(
                 t.thread_rows, t.transcript_rows,
@@ -121,12 +159,9 @@ fn every_stored_transcript_reads_through_the_thread_reads_as_historical_threads(
     );
 }
 
-#[test]
-fn every_stored_task_is_in_the_tree() {
-    for f in fixtures() {
-        let data = tempfile::tempdir().unwrap();
-        fixture::restore(&f, data.path());
-        for s in fixture::states(data.path()) {
+fn every_stored_task_is_in_the_tree(fixtures: &[Fixture]) {
+    for f in fixtures {
+        for s in &f.states {
             // Every task is shown: the tree from its roots reaches all of them.
             let mut shown = 0;
             let mut stack: Vec<_> = s.roots().iter().map(|t| t.task.id).collect();
@@ -139,7 +174,7 @@ fn every_stored_task_is_in_the_tree() {
                 shown,
                 s.tasks().count(),
                 "{}: a task is not in the tree",
-                f.display()
+                f.name
             );
         }
     }
@@ -147,34 +182,33 @@ fn every_stored_task_is_in_the_tree() {
 
 /// Signals are derived by the fold, so logs written before they existed have them: each earlier
 /// build's logs give the signals their events make.
-#[test]
-fn logs_from_builds_before_signals_have_them_derived() {
+fn logs_from_builds_before_signals_have_them_derived(fixtures: &[Fixture]) {
     let mut seen: std::collections::BTreeMap<String, serde_json::Value> = Default::default();
-    for f in fixtures() {
-        let name = f.strip_prefix(FIXTURES).unwrap().display().to_string();
-        let data = tempfile::tempdir().unwrap();
-        fixture::restore(&f, data.path());
-        let found = fixture::facts(data.path()).unwrap_or_else(|e| panic!("{name}: {e}"));
+    for f in fixtures {
+        let name = &f.name;
+        let found = &f.found;
         for (_, p) in found["projects"].as_object().unwrap() {
             seen.insert(name.clone(), p["signals"].clone());
         }
     }
     let has = |scenario: &str, kind: &str| {
-        seen.iter()
+        let matches: Vec<_> = seen
+            .iter()
             .filter(|(name, _)| name.ends_with(&format!("/{scenario}")))
-            .all(|(name, s)| {
-                let n = s[kind].as_u64().unwrap_or(0);
-                assert!(n > 0, "{name} makes no {kind} signal: {s}");
-                true
-            })
+            .collect();
+        assert!(!matches.is_empty(), "no {scenario} fixture");
+        for (name, s) in matches {
+            let n = s[kind].as_u64().unwrap_or(0);
+            assert!(n > 0, "{name} makes no {kind} signal: {s}");
+        }
     };
-    assert!(has("fernleaf", "accepted_first_time"));
-    assert!(has("handoff", "handed_off"));
-    assert!(has("objective", "score_rose"));
-    assert!(has("high-risk", "denied"));
+    has("fernleaf", "accepted_first_time");
+    has("handoff", "handed_off");
+    has("objective", "score_rose");
+    has("high-risk", "denied");
     // R2's second round stored a climb on a flat score with work sent back and a failed round.
     for kind in ["sent_back", "failed", "score_stalled"] {
-        assert!(has("signals", kind));
+        has("signals", kind);
     }
 }
 
@@ -182,22 +216,17 @@ fn logs_from_builds_before_signals_have_them_derived() {
 /// rating due, so its chief's next turn starts as it did then, with no tier floor. Their harnesses
 /// read as mid tier until the daemon states its catalogue again. A fixture from a build with
 /// ratings keeps the rating its build made.
-#[test]
-fn logs_from_builds_before_ratings_rate_nothing() {
+fn logs_from_builds_before_ratings_rate_nothing(fixtures: &[Fixture]) {
     let mut rated = 0;
-    for f in fixtures() {
-        let name = f.strip_prefix(FIXTURES).unwrap().display().to_string();
-        let stored: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(f.join(fixture::FACTS)).unwrap())
-                .unwrap();
+    for f in fixtures {
+        let name = &f.name;
+        let stored = &f.recorded;
         let before_ratings = stored["projects"]
             .as_object()
             .unwrap()
             .values()
             .all(|p| p.get("rating_due").is_none());
-        let data = tempfile::tempdir().unwrap();
-        fixture::restore(&f, data.path());
-        let found = fixture::facts(data.path()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let found = &f.found;
         for (id, p) in found["projects"].as_object().unwrap() {
             let chief = p["chief"].as_str().unwrap();
             let chief_drove = p["drivers"]
@@ -227,13 +256,10 @@ fn logs_from_builds_before_ratings_rate_nothing() {
 /// What waits for the builder is derived from the log, so a log an earlier build wrote shows its
 /// waiting items too: every action it left held is in the list, and a chief that ran out of
 /// reminders to answer the builder is; messages left unanswered before reminders existed are not.
-#[test]
-fn logs_from_earlier_builds_list_what_waits_in_them() {
+fn logs_from_earlier_builds_list_what_waits_in_them(fixtures: &[Fixture]) {
     let (mut listed, mut unanswered) = (0, 0);
-    for f in fixtures() {
-        let data = tempfile::tempdir().unwrap();
-        fixture::restore(&f, data.path());
-        for s in fixture::states(data.path()) {
+    for f in fixtures {
+        for s in &f.states {
             let waiting = s.waiting();
             for held in s.held_actions() {
                 assert!(
@@ -241,7 +267,7 @@ fn logs_from_earlier_builds_list_what_waits_in_them() {
                         .iter()
                         .any(|w| w.key() == x100_core::fold::Key::Action(held.action.id)),
                     "{}: held action {} is not listed",
-                    f.display(),
+                    f.name,
                     held.action.id
                 );
             }
@@ -252,9 +278,9 @@ fn logs_from_earlier_builds_list_what_waits_in_them() {
                 .count();
             // Only the log of a chief that ran out of reminders, which no build before them wrote.
             assert!(
-                reminded == 0 || f.ends_with("unanswered"),
+                reminded == 0 || f.path.ends_with("unanswered"),
                 "{}: an old message is brought up",
-                f.display()
+                f.name
             );
             unanswered += reminded;
         }
@@ -267,19 +293,18 @@ fn logs_from_earlier_builds_list_what_waits_in_them() {
 /// out from events every build wrote, so a log is listed for them whichever build wrote it, from
 /// the first build whose fixtures hold them on: a deadline's firing while the agent waits, and
 /// the failures themselves.
-#[test]
-fn a_wait_past_its_deadline_and_drivers_that_kept_failing_are_listed_from_any_build() {
+fn a_wait_past_its_deadline_and_drivers_that_kept_failing_are_listed_from_any_build(
+    fixtures: &[Fixture],
+) {
     use x100_core::fold::Key;
     let (mut late, mut failed) = (Vec::new(), Vec::new());
-    for f in fixtures() {
-        let data = tempfile::tempdir().unwrap();
-        fixture::restore(&f, data.path());
-        let keys = fixture::ever_waiting(data.path());
+    for f in fixtures {
+        let keys = &f.ever_waiting;
         if keys.iter().any(|k| matches!(k, Key::WaitedTooLong(_))) {
-            late.push(f.clone());
+            late.push(f.path.clone());
         }
         if keys.iter().any(|k| matches!(k, Key::DriversFailed(_))) {
-            failed.push(f.clone());
+            failed.push(f.path.clone());
         }
     }
     assert!(
@@ -296,17 +321,14 @@ fn a_wait_past_its_deadline_and_drivers_that_kept_failing_are_listed_from_any_bu
 /// joined is a step of a change in it, and the first change of a project with leads is the team
 /// its chief formed. A fixture from R3's build holds a change the chief made by the setting and
 /// the builder's revert of it.
-#[test]
-fn logs_from_builds_before_r3_have_their_teams_history_derived() {
+fn logs_from_builds_before_r3_have_their_teams_history_derived(fixtures: &[Fixture]) {
     use x100_core::agent::Position;
     use x100_core::fold::ChangedBy;
     use x100_core::team::TeamStep;
     let (mut with_leads, mut by_chief, mut reverted) = (0, 0, 0);
-    for f in fixtures() {
-        let name = f.strip_prefix(FIXTURES).unwrap().display().to_string();
-        let data = tempfile::tempdir().unwrap();
-        fixture::restore(&f, data.path());
-        for p in fixture::states(data.path()) {
+    for f in fixtures {
+        let name = &f.name;
+        for p in &f.states {
             let team = &p.project().unwrap().team;
             let leads: Vec<_> = team
                 .members()
@@ -352,16 +374,13 @@ fn logs_from_builds_before_r3_have_their_teams_history_derived() {
 /// folds as it did. A fixture from R7's build holds a run of the check and a comment on a line
 /// naming the worker that wrote it, and one from its third round an approval of a change and a
 /// merge made again with another, held for review again.
-#[test]
-fn logs_from_builds_before_r7_merge_as_they_did_and_r7s_hold_its_review() {
+fn logs_from_builds_before_r7_merge_as_they_did_and_r7s_hold_its_review(fixtures: &[Fixture]) {
     use x100_core::comment::Said;
     use x100_core::review::MergeReview;
     let (mut checked, mut on_a_line, mut remade) = (0, 0, 0);
-    for f in fixtures() {
-        let name = f.strip_prefix(FIXTURES).unwrap().display().to_string();
-        let data = tempfile::tempdir().unwrap();
-        fixture::restore(&f, data.path());
-        for p in fixture::states(data.path()) {
+    for f in fixtures {
+        let name = &f.name;
+        for p in &f.states {
             let settings = &p.project().unwrap().settings;
             if settings.review.merges.is_none() {
                 assert_eq!(

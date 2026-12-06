@@ -207,6 +207,67 @@ impl Run {
         Run { rt, daemon, cx }
     }
 
+    /// Settings only needs a project with a name so the shell shows its tabs.
+    pub fn settings_project() -> (Run, Client, ProjectId) {
+        let run = Run::scripted(
+            r#"
+[harness]
+name = "fake-settings"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+repeat = true
+steps = [{ text = "Noted." }]
+"#,
+        );
+        let client = run.client();
+        let project = run.rt.block_on(async {
+            let project = client
+                .request(CreateProject {
+                    source: x100_proto::ProjectSource::New {
+                        name: "Settings".into(),
+                    },
+                    settings: None,
+                })
+                .await
+                .expect("the project is created")
+                .project;
+            client
+                .send_chat(project, "Configure the project.", vec![], None)
+                .await
+                .expect("the first message is sent");
+            project
+        });
+        run.settle(&client, project);
+        (run, client, project)
+    }
+
+    /// Adds a scale fixture with the daemon stopped, then starts it against the saved events.
+    /// The UI still reads from the daemon while the fixture avoids an RPC and sync per row.
+    pub fn seed_events(
+        &mut self,
+        project: ProjectId,
+        at: Timestamp,
+        events: Vec<(x100_core::party::Actor, x100_core::event::ProjectEvent)>,
+    ) {
+        self.daemon.stop();
+        let data = self.daemon.dir.path().join("data");
+        let dir = x100_store::project_dir(&data, project);
+        let clock = std::sync::Arc::new(x100_core::time::FakeClock::new(at));
+        let store = x100_store::ProjectStore::open(&dir, clock).expect("the project store");
+        store
+            .log
+            .append_all(events)
+            .expect("the fixture events are stored");
+        drop(store);
+        self.daemon.restart(at);
+    }
+
     pub fn client(&self) -> Client {
         let mut options = Options::new(self.daemon.socket(), "test");
         options.startup_timeout = WAIT;

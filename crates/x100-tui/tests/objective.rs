@@ -158,8 +158,10 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
     );
     answer(&mut screen, Some("yes"));
     screen.wait_for("the command is listed", |s| s.contains(command));
+    // Each round is a turn, a sandbox for its eval and the chief's report: about 40 s of this
+    // machine's time each, so three of them outlast the usual wait.
     run.rt
-        .block_on(run.client.wait_for(WAIT, |s| {
+        .block_on(run.client.wait_for(WAIT * 5, |s| {
             let p = s.projects.get(&project)?;
             (p.round(RoundNo(4)).is_some() && quiet(p)).then_some(())
         }))

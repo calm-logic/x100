@@ -8950,6 +8950,7 @@ dependencies = [
  "x100-preview",
  "x100-proto",
  "x100-recorder",
+ "x100-store",
 ]
 
 [[package]]
@@ -9199,6 +9200,7 @@ version = "0.1.0-dev"
 dependencies = [
  "nix 0.29.0",
  "rusqlite",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -31,7 +31,8 @@ use crate::theme;
 
 pub const ROW_HEIGHT: f32 = 36.;
 /// Events in the page read when the tab opens and when the list is scrolled near its end.
-const PAGE: u32 = 200;
+/// Maximum number of events fetched in one Log tab request.
+pub const PAGE: u32 = 200;
 /// Events read at a time when catching up with new ones.
 const CATCH_UP: u32 = 500;
 /// How close to the end of what is loaded the list may scroll before it reads an older page.
