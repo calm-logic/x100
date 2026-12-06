@@ -1,1 +1,0 @@
-6653e1135595055e56ee6070018e4f65059f9b73 2026-12-04 Add scoped environment HTTP operations
