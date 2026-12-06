@@ -1,14 +1,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const DEFERRED_WIRE_KEYS: [&str; 6] = [
+const DEFERRED_WIRE_KEYS: [&str; 4] = [
     "chief_and_leads_below",
     "chief_range_set",
     "tool.team_change.chief",
-    "chief-look",
-    "@chief",
     "ChiefRated",
 ];
+
+const TEST_ATTRIBUTE: &str = "#[cfg(test)]";
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).unwrap() {
@@ -29,10 +29,39 @@ fn literals(source: &str) -> Vec<String> {
     let chars: Vec<char> = source.chars().collect();
     let mut found = Vec::new();
     let mut i = 0;
+    let mut depth = 0usize;
+    let mut test_item_next = false;
+    let mut skipping_from: Option<usize> = None;
     while i < chars.len() {
         let c = chars[i];
         let next = chars.get(i + 1).copied();
-        if c == '/' && next == Some('/') {
+        let in_test = skipping_from.is_some();
+        if c == '#'
+            && chars[i..]
+                .iter()
+                .take(TEST_ATTRIBUTE.len())
+                .collect::<String>()
+                == TEST_ATTRIBUTE
+        {
+            test_item_next = true;
+            i += TEST_ATTRIBUTE.len();
+        } else if c == '{' {
+            if test_item_next && skipping_from.is_none() {
+                skipping_from = Some(depth);
+            }
+            test_item_next = false;
+            depth += 1;
+            i += 1;
+        } else if c == '}' {
+            depth = depth.saturating_sub(1);
+            if skipping_from == Some(depth) {
+                skipping_from = None;
+            }
+            i += 1;
+        } else if c == ';' {
+            test_item_next = false;
+            i += 1;
+        } else if c == '/' && next == Some('/') {
             while i < chars.len() && chars[i] != '\n' {
                 i += 1;
             }
@@ -62,16 +91,23 @@ fn literals(source: &str) -> Vec<String> {
                 }
                 end += 1;
             }
-            found.push(chars[start..end.min(chars.len())].iter().collect());
+            if !in_test {
+                found.push(chars[start..end.min(chars.len())].iter().collect());
+            }
             i = end + 1 + hashes;
         } else if c == '"' {
             let mut end = i + 1;
             while end < chars.len() && chars[end] != '"' {
                 end += if chars[end] == '\\' { 2 } else { 1 };
             }
-            found.push(chars[i + 1..end.min(chars.len())].iter().collect());
+            if !in_test {
+                found.push(chars[i + 1..end.min(chars.len())].iter().collect());
+            }
             i = end + 1;
-        } else if c == '\'' && next == Some('"') && chars.get(i + 2) == Some(&'\'') {
+        } else if c == '\'' && next == Some('\\') {
+            let close = (i + 2..chars.len().min(i + 12)).find(|j| chars[*j] == '\'');
+            i = close.map_or(i + 1, |j| j + 1);
+        } else if c == '\'' && chars.get(i + 2) == Some(&'\'') {
             i += 3;
         } else {
             i += 1;
@@ -107,11 +143,7 @@ fn no_string_in_the_source_says_chief_outside_the_deferred_wire_keys() {
     let mut hits = Vec::new();
     for file in files {
         let text = fs::read_to_string(&file).unwrap();
-        let text = match text.find("#[cfg(test)]") {
-            Some(at) => &text[..at],
-            None => &text,
-        };
-        for literal in literals(text) {
+        for literal in literals(&text) {
             let mut said = without_placeholders(&literal).to_lowercase();
             for key in DEFERRED_WIRE_KEYS {
                 said = said.replace(&key.to_lowercase(), "");

@@ -448,7 +448,7 @@ impl TeamView {
                     .when(!self.drilled(), |d| {
                         d.children(self.header.as_ref().and_then(|h| h.read(cx).shown()).map(
                             |chief| {
-                                widgets::clickable("chief-look")
+                                widgets::clickable("lead-look")
                                     .debug_selector(|| "head".into())
                                     .child(face::face(24., chief.look))
                                     .on_click(

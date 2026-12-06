@@ -1274,3 +1274,56 @@ fn no_guide_says_chief() {
         );
     }
 }
+
+#[test]
+fn no_start_pack_says_chief_for_a_team_lead_named_lead() {
+    let (f, mut s) = scenario();
+    let tech = s.agent(f.tech).unwrap().clone();
+    let position = s.project().unwrap().team.position(f.tech).unwrap().clone();
+    let lead = x100_core::id::AgentId::from_u128(9_000);
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(f.ceo),
+        ProjectEvent::AgentAdded(x100_core::agent::Agent {
+            id: lead,
+            role: "Lead".into(),
+            charter: "Leads a team.".into(),
+            position,
+            appearance: tech.appearance,
+            max_concurrency: 1,
+        }),
+    );
+    let for_ = Pack {
+        why: StartReason::Wake,
+        workspace: String::new(),
+        window_tokens: 200_000,
+        share_percent: 50,
+        driver_model: None,
+        allowed_drivers: String::new(),
+        now: x100_core::time::Timestamp::from_millis(0),
+        cap: None,
+        task: None,
+    };
+    let skill = x100_memory::builtin_section(&[x100_memory::EXECUTIVE_SUMMARY]);
+    for agent in [f.ceo, f.tech, lead, f.backend] {
+        let (system, initial) = head_split(&s, agent, &for_, None, &history::History::default());
+        let turn = turn_input(&s, agent, None, &[], &[]);
+        for (part, text) in [("system", system), ("initial", initial), ("turn", turn)] {
+            let lines: Vec<_> = text
+                .lines()
+                .filter(|l| {
+                    l.to_lowercase().contains("chief")
+                        && !skill.contains(l)
+                        && !l.contains(x100_memory::EXECUTIVE_SUMMARY)
+                })
+                .collect();
+            assert!(
+                lines.is_empty(),
+                "the {part} of {agent} says chief: {lines:#?}"
+            );
+        }
+    }
+    assert!(pack_of(&s, f.ceo).contains(&format!("Team lead Lead: {lead}")));
+    assert!(!pack_of(&s, f.ceo).contains("Lead Lead"));
+}
