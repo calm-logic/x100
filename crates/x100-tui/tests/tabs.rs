@@ -68,7 +68,10 @@ fn shows(screen: &str, what: &str) {
 #[test]
 fn the_chat_shows_the_conversation_and_sending_reaches_the_ceo() {
     let mut o = script();
-    let text = o.tab(Tab::Chat);
+    o.tab(Tab::Chat);
+    let text = o.wait("the lead thread is read", |s| {
+        s.contains("Launch Fernleaf") && s.contains("(asks you)")
+    });
     let p = o.state();
     assert!(!p.chat().is_empty());
     for entry in p.chat() {

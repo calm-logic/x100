@@ -106,8 +106,8 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
         comment.contains("low risk, by rule") && comment.contains("[tool.routine]"),
         "{comment}"
     );
-    assert!(!compact.contains("Completed: comment on") && !compact.contains("wants to comment on"));
-    assert!(log.contains("Product wants to comment on") && log.contains("Carried out: comment on"));
+    assert!(!compact.contains("Completed: post on") && !compact.contains("wants to post on"));
+    assert!(log.contains("Product wants to post on") && log.contains("Carried out: post on"));
     assert!(log.contains("Which framework is the site on?"));
 
     let few = out(&x100(&run, &["log", "--project", &id, "-n", "3", "--raw"]));

@@ -338,8 +338,8 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
         let outside = outside.clone();
         let greet = vec![
             Reply::Tool {
-                name: "mcp__x100__message".into(),
-                input: json!({ "to": "builder", "body": HELLO, "attachments": [] }),
+                name: "mcp__x100__post".into(),
+                input: json!({ "to": "lead", "text": HELLO, "attachments": [] }),
             },
             Reply::Text("Said hello.".into()),
         ];
@@ -416,10 +416,10 @@ fn exec(code: String) -> Reply {
 }
 
 fn codex_greet() -> Vec<Reply> {
-    let message = json!({ "to": "builder", "body": HELLO, "attachments": [] });
+    let message = json!({ "to": "lead", "text": HELLO, "attachments": [] });
     vec![
         exec(format!(
-            "const r = await tools.mcp__x100__message({message}); text(JSON.stringify(r));"
+            "const r = await tools.mcp__x100__post({message}); text(JSON.stringify(r));"
         )),
         Reply::Text("Said hello.".into()),
     ]

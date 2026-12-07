@@ -117,10 +117,10 @@ impl Models {
             provider.reply_for(
                 "ROLE: Lead\n",
                 Reply::Tool {
-                    name: "mcp__x100__message".into(),
+                    name: "mcp__x100__post".into(),
                     input: json!({
-                        "to": "builder",
-                        "body": "Hello! What would you like to build?",
+                        "to": "lead",
+                        "text": "Hello! What would you like to build?",
                         "attachments": [],
                     }),
                 },
@@ -196,8 +196,8 @@ impl Models {
         };
         for reply in [
             tool(
-                "message",
-                json!({ "to": "builder", "body": "A todo app with an API. A Tech lead runs it: a worker each for the UI and the API.", "attachments": [] }),
+                "post",
+                json!({ "to": "lead", "text": "A todo app with an API. A Tech lead runs it: a worker each for the UI and the API.", "attachments": [] }),
             ),
             tool(
                 "write_spec",

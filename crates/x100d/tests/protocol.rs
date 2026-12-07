@@ -361,8 +361,6 @@ fn every_method_is_real_and_listed_here() {
         "events.subscribe",
         "unsubscribe",
         "events.read",
-        "transcript.read",
-        "transcript.subscribe",
         "threads.list",
         "threads.read",
         "threads.search",

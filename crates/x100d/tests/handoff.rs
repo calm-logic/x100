@@ -10,6 +10,7 @@ use std::time::Duration;
 use rig::*;
 use serde_json::json;
 use x100_core::action::{ActionState, Request};
+use x100_core::comment::PostTarget;
 use x100_core::driver::{
     DriverState, Failure, HandoffCause, InFlight, StartReason, StopReason, TakeoverCause,
 };
@@ -166,7 +167,7 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
         .split("DAEMON TOOL CALLS IN THIS TASK")
         .nth(1)
         .expect("the calls are listed");
-    for name in ["- delegate ", "- message ", "- schedule ", "- update_task "] {
+    for name in ["- delegate ", "- post ", "- schedule ", "- update_task "] {
         assert!(calls.contains(name), "{name} in\n{pack}");
     }
     assert!(pack.contains("KILL-NOTE"), "{pack}");
@@ -282,7 +283,7 @@ async fn a_daemon_call_in_flight_when_its_driver_dies_takes_effect_once() {
     let record = s.action(action).expect("the call's action");
     assert_eq!(record.state, ActionState::CarriedOut);
     assert!(matches!(&record.action.request,
-        Request::Tool { driver, call: ToolCall::Message { body, .. } } if *driver == drivers[0].driver.id && body == "INFLIGHT-MESSAGE"));
+        Request::Tool { driver, call: ToolCall::Post { to: PostTarget::Lead, text, .. } } if *driver == drivers[0].driver.id && text == "INFLIGHT-MESSAGE"));
 
     let log = rig.log().await;
     let sent: Vec<_> = log
@@ -295,7 +296,7 @@ async fn a_daemon_call_in_flight_when_its_driver_dies_takes_effect_once() {
     assert_eq!(sent.len(), 1, "the call took effect once");
     let pack = rig.start_pack(drivers[1].driver.id).await;
     assert!(
-        pack.contains("It was making a daemon tool call when it stopped, message"),
+        pack.contains("It was making a daemon tool call when it stopped, post"),
         "{pack}"
     );
     assert!(
@@ -343,8 +344,8 @@ async fn a_call_from_a_replaced_driver_is_refused() {
     let stale = mcp::Client::at(url, token);
     let answer = stale
         .call(
-            "message",
-            json!({ "to": "builder", "body": "STALE-MESSAGE", "attachments": [] }),
+            "post",
+            json!({ "to": "lead", "text": "STALE-MESSAGE", "attachments": [] }),
         )
         .await;
     assert!(answer.is_error, "{answer:?}");

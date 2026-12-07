@@ -52,11 +52,35 @@ pub fn info(store: &ProjectStore, key: &ThreadKey) -> Result<ThreadInfo, RpcErro
             format!("no agent {}", key.agent),
         ));
     }
-    infos(store, key.agent)
+    let listed = infos(store, key.agent)
         .map_err(|e| store_error(&e))?
         .into_iter()
-        .find(|t| t.key == *key)
-        .ok_or_else(|| not_found(key))
+        .find(|t| t.key == *key);
+    if let Some(found) = listed {
+        return Ok(found);
+    }
+    let record = store.log.with_state(|s| {
+        s.driver(key.driver)
+            .filter(|d| d.driver.agent == key.agent && key.call.is_none())
+            .cloned()
+    });
+    let Some(record) = record else {
+        return Err(not_found(key));
+    };
+    let empty = ThreadSummary {
+        thread: key.to_string(),
+        driver: key.driver,
+        run: Some(record.driver.run),
+        call: None,
+        entries: 0,
+        first: Pos(0),
+        last: Pos(0),
+        started: record.started,
+        latest: record.started,
+        task: None,
+        historical: false,
+    };
+    Ok(driver_thread(key.clone(), &empty, Some(&record), &[]))
 }
 
 pub fn address_info(

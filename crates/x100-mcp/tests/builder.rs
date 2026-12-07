@@ -544,7 +544,7 @@ async fn the_builder_runs_a_project_over_mcp() {
     assert!(task.contains("One page that says hello."), "{task}");
     assert!(task.contains("Lead: Start with the header."), "{task}");
     assert!(
-        task.contains("Comments, to answer with `comment`"),
+        task.contains("Posts, to answer with `post` in_reply_to:"),
         "{task}"
     );
     let specs = call(&mcp, "specs", json!({})).await;

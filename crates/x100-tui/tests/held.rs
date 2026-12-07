@@ -4,6 +4,7 @@ use common::*;
 use ratatui::crossterm::event::KeyCode;
 use x100_client::wording::{self, Names};
 use x100_core::action::{ActionState, AskMeAbout, Request};
+use x100_core::comment::PostTarget;
 use x100_core::fold::ProjectState;
 use x100_core::id::ActionId;
 use x100_core::message::Route;
@@ -40,7 +41,15 @@ fn approve_and_deny_on_the_held_tab_reach_the_daemon() {
         .rt
         .block_on(run.client.wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
-            let message = held_call(p, |c| matches!(c, ToolCall::Message { .. }))?;
+            let message = held_call(p, |c| {
+                matches!(
+                    c,
+                    ToolCall::Post {
+                        to: PostTarget::Lead,
+                        ..
+                    }
+                )
+            })?;
             let spec = held_call(p, |c| matches!(c, ToolCall::WriteSpec { .. }))?;
             Some((message, spec))
         }))

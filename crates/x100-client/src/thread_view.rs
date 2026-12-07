@@ -461,7 +461,7 @@ pub async fn read_agent_items(
             after = page.slice.cursor;
         }
     }
-    rows.sort_by_key(|r| (r.at, r.position));
+    rows.sort_by_key(|r| r.at);
     Ok(rows)
 }
 

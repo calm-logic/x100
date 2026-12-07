@@ -3,6 +3,7 @@ mod common;
 use common::*;
 use gpui::VisualTestContext;
 use x100_core::action::{ActionState, AskMeAbout, Request};
+use x100_core::comment::PostTarget;
 use x100_core::fold::ProjectState;
 use x100_core::message::Route;
 use x100_core::project::SettingChange;
@@ -77,7 +78,15 @@ fn approve_and_deny_from_the_strip_reach_the_daemon() {
         .rt
         .block_on(client.wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
-            let message = held_call(p, |c| matches!(c, ToolCall::Message { .. }))?;
+            let message = held_call(p, |c| {
+                matches!(
+                    c,
+                    ToolCall::Post {
+                        to: PostTarget::Lead,
+                        ..
+                    }
+                )
+            })?;
             let spec = held_call(p, |c| matches!(c, ToolCall::WriteSpec { .. }))?;
             Some((message, spec))
         }))
