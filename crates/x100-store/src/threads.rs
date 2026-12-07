@@ -1,11 +1,10 @@
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use x100_core::id::{AgentId, DriverId, RunId, TaskId};
 use x100_core::thread::{
-    ItemBody, NewThreadItem, Pos, ReadState, ThreadItem, ThreadKind, UNATTRIBUTED_PREFIX,
-    Visibility,
+    NewThreadItem, Pos, ReadState, ThreadItem, ThreadKind, UNATTRIBUTED_PREFIX,
 };
 use x100_core::time::Timestamp;
 
@@ -39,6 +38,7 @@ CREATE TABLE IF NOT EXISTS thread_items (
     read_state  TEXT,
     payload     TEXT NOT NULL,
     search_text TEXT NOT NULL DEFAULT '',
+    revision    INTEGER NOT NULL,
     UNIQUE (thread, position),
     UNIQUE (thread, item_id)
 ) STRICT;
@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS thread_items (
 CREATE UNIQUE INDEX IF NOT EXISTS thread_items_agent_item
     ON thread_items (agent_id, item_id)
     WHERE thread_kind = 'run' AND agent_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS thread_items_thread_revision
+    ON thread_items (thread, revision);
 CREATE INDEX IF NOT EXISTS thread_items_run_pos
     ON thread_items (run_id, position)
     WHERE run_id IS NOT NULL;
@@ -90,13 +92,10 @@ CREATE TRIGGER IF NOT EXISTS thread_items_au AFTER UPDATE OF search_text ON thre
     INSERT INTO thread_items_fts(rowid, search_text) VALUES (new.id, new.search_text);
 END;";
 
-const SELECT_COLS: &str = "id, thread, thread_kind, position, item_id, run_id, driver_id, parent_call, agent_id, task_id, turn, author, at, visibility, streaming, read_state, payload";
+const NEXT_REVISION: &str =
+    "(SELECT coalesce(max(revision), 0) + 1 FROM thread_items WHERE thread = ?1)";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UpsertMode {
-    InsertOrFinalize,
-    UpdateInPlace,
-}
+const SELECT_COLS: &str = "id, thread, thread_kind, position, item_id, run_id, driver_id, parent_call, agent_id, task_id, turn, author, at, visibility, streaming, read_state, payload";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpsertOutcome {
@@ -117,7 +116,6 @@ pub struct ThreadSummary {
     pub started: Timestamp,
     pub latest: Timestamp,
     pub task: Option<TaskId>,
-    pub historical: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -192,14 +190,6 @@ impl ThreadStore {
     }
 
     pub fn upsert(&self, item: NewThreadItem) -> Result<(UpsertOutcome, ThreadItem)> {
-        self.upsert_with_mode(item, UpsertMode::InsertOrFinalize)
-    }
-
-    pub fn upsert_with_mode(
-        &self,
-        item: NewThreadItem,
-        mode: UpsertMode,
-    ) -> Result<(UpsertOutcome, ThreadItem)> {
         let mut sh = self.log.shared();
         let hidden = sh.state.hidden_commands();
         let redactor = sh.redactor.clone();
@@ -212,7 +202,6 @@ impl ThreadStore {
                 next_pos,
                 &mut local_next,
                 item,
-                mode,
                 redactor.as_ref(),
                 &hidden,
             )?;
@@ -235,8 +224,10 @@ impl ThreadStore {
                 .conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let changed = tx.execute(
-                "UPDATE thread_items SET read_state = 'read' \
-                 WHERE thread = ?1 AND item_id = ?2 AND read_state = 'unread'",
+                &format!(
+                    "UPDATE thread_items SET read_state = 'read', revision = {NEXT_REVISION} \
+                     WHERE thread = ?1 AND item_id = ?2 AND read_state = 'unread'"
+                ),
                 params![thread, item_id],
             )?;
             let item = if changed > 0 {
@@ -321,31 +312,18 @@ impl ThreadStore {
              FROM thread_items WHERE agent_id = ?1 AND thread_kind = 'run' AND driver_id IS NOT NULL \
              GROUP BY thread, driver_id, parent_call ORDER BY MIN(at), MIN(id)",
         )?;
-        let rows: Vec<(String, String, Option<String>, i64, i64, i64)> = stmt
+        let rows: Vec<(String, Option<String>, i64, i64, i64)> = stmt
             .query_map(params![agent.to_string()], |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                ))
+                Ok((r.get(0)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
             })?
             .collect::<std::result::Result<_, _>>()?;
-        let row_at = |thread: &str, pos: i64| -> Result<ThreadItem> {
-            let sql = format!(
-                "SELECT {SELECT_COLS} FROM thread_items WHERE thread = ?1 AND position = ?2"
-            );
-            let (_, item) = conn.query_row(&sql, params![thread, pos], decode_row)?;
-            item
-        };
         let mut out = Vec::new();
-        for (thread, driver, call, entries, first, last) in rows {
-            let Ok(driver) = driver.parse() else {
+        for (thread, call, entries, first, last) in rows {
+            let a = read_position(&conn, &thread, Pos(first as u64))?;
+            let b = read_position(&conn, &thread, Pos(last as u64))?;
+            let Some(driver) = a.driver_id else {
                 continue;
             };
-            let (a, b) = (row_at(&thread, first)?, row_at(&thread, last)?);
             out.push(ThreadSummary {
                 thread,
                 driver,
@@ -357,25 +335,20 @@ impl ThreadStore {
                 started: a.at,
                 latest: b.at,
                 task: b.task_id.or(a.task_id),
-                historical: a.task_id.is_none() && b.task_id.is_none() && b.turn.is_none(),
             });
         }
         Ok(out)
     }
 
     pub fn follow_thread(&self, thread: &str, after: Option<Pos>) -> Result<FollowThreadItems> {
-        let mut sh = self.log.shared();
         let (tx, rx) = unbounded_channel();
-        let mut from = after;
-        loop {
-            let page = read_thread_conn(&sh.conn, thread, from, 1000)?;
-            let Some(last) = page.last().map(|i| i.position) else {
-                break;
-            };
-            from = Some(last);
-            for item in page {
-                let _ = tx.send(item);
-            }
+        let seen = {
+            let conn = self.log.reader();
+            send_backlog(&conn, thread, after, &tx)?
+        };
+        let mut sh = self.log.shared();
+        for item in read_revised(&sh.conn, thread, seen)? {
+            let _ = tx.send(item);
         }
         sh.thread_followers
             .entry(thread.to_owned())
@@ -470,21 +443,6 @@ impl ThreadStore {
         let explain = format!("EXPLAIN QUERY PLAN {sql}");
         let mut stmt = conn.prepare(&explain)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(bound), |r| r.get::<_, String>(3))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(Into::into)
-    }
-
-    pub fn explain_query_plan(
-        &self,
-        sql: &str,
-        bound: &[rusqlite::types::Value],
-    ) -> Result<Vec<String>> {
-        let conn = self.log.reader();
-        let explain = format!("EXPLAIN QUERY PLAN {sql}");
-        let mut stmt = conn.prepare(&explain)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(bound.iter().cloned()), |r| {
-            r.get::<_, String>(3)
-        })?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
     }
@@ -730,7 +688,6 @@ pub(crate) fn upsert_in_tx(
     cached_next: &HashMap<String, u64>,
     local_next: &mut HashMap<String, u64>,
     item: NewThreadItem,
-    mode: UpsertMode,
     redactor: Option<&Redactor>,
     hidden: &[String],
 ) -> Result<(UpsertOutcome, ThreadItem)> {
@@ -740,25 +697,22 @@ pub(crate) fn upsert_in_tx(
     let search_text = clean_search_text(&item.body.search_text(), redactor, hidden);
     if let Some((rowid, pos, was_streaming)) = existing {
         let pos = Pos(pos as u64);
-        if was_streaming == 0 && mode == UpsertMode::InsertOrFinalize {
+        if was_streaming == 0 {
             let sql = format!("SELECT {SELECT_COLS} FROM thread_items WHERE id = ?1");
             let (_, stored) = tx.query_row(&sql, params![rowid], decode_row)?;
             return Ok((UpsertOutcome::Duplicate(pos), stored?));
         }
-        let next_streaming = if was_streaming == 0 {
-            false
-        } else {
-            item.streaming
-        };
-        let mut updated_item = item;
-        updated_item.streaming = next_streaming;
+        let updated_item = item;
         tx.execute(
-            "UPDATE thread_items \
-             SET kind = ?1, visibility = ?2, streaming = ?3, read_state = COALESCE(?4, read_state), \
-                 payload = ?5, search_text = ?6, task_id = COALESCE(?7, task_id), \
-                 turn = COALESCE(?8, turn) \
-             WHERE id = ?9",
+            &format!(
+                "UPDATE thread_items \
+                 SET kind = ?2, visibility = ?3, streaming = ?4, read_state = COALESCE(?5, read_state), \
+                     payload = ?6, search_text = ?7, task_id = COALESCE(?8, task_id), \
+                     turn = COALESCE(?9, turn), revision = {NEXT_REVISION} \
+                 WHERE id = ?10"
+            ),
             params![
+                &updated_item.thread,
                 kind,
                 updated_item.visibility.as_str(),
                 i64::from(updated_item.streaming),
@@ -776,10 +730,14 @@ pub(crate) fn upsert_in_tx(
     }
     let pos = next_position(tx, cached_next, local_next, &item.thread)?;
     tx.execute(
-        "INSERT INTO thread_items \
-         (thread, thread_kind, position, item_id, run_id, driver_id, parent_call, agent_id, \
-          task_id, turn, author, at, kind, visibility, streaming, read_state, payload, search_text) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+        &format!(
+            "INSERT INTO thread_items \
+             (thread, thread_kind, position, item_id, run_id, driver_id, parent_call, agent_id, \
+              task_id, turn, author, at, kind, visibility, streaming, read_state, payload, \
+              search_text, revision) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
+              ?18, {NEXT_REVISION})"
+        ),
         params![
             &item.thread,
             item.thread_kind.as_str(),
@@ -868,6 +826,46 @@ fn read_thread_conn(
     collect_items(rows)
 }
 
+fn send_backlog(
+    conn: &Connection,
+    thread: &str,
+    after: Option<Pos>,
+    tx: &UnboundedSender<ThreadItem>,
+) -> Result<i64> {
+    let snapshot = conn.unchecked_transaction()?;
+    let seen: i64 = snapshot.query_row(
+        "SELECT coalesce(max(revision), 0) FROM thread_items WHERE thread = ?1",
+        params![thread],
+        |r| r.get(0),
+    )?;
+    let mut from = after;
+    loop {
+        let page = read_thread_conn(&snapshot, thread, from, 1000)?;
+        let Some(last) = page.last().map(|i| i.position) else {
+            return Ok(seen);
+        };
+        from = Some(last);
+        for item in page {
+            let _ = tx.send(item);
+        }
+    }
+}
+
+fn read_revised(conn: &Connection, thread: &str, seen: i64) -> Result<Vec<ThreadItem>> {
+    let sql = format!(
+        "SELECT {SELECT_COLS} FROM thread_items WHERE thread = ?1 AND revision > ?2 ORDER BY revision"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map(params![thread, seen], decode_row)?;
+    rows.map(|row| row?.1).collect()
+}
+
+fn read_position(conn: &Connection, thread: &str, position: Pos) -> Result<ThreadItem> {
+    let sql = format!("SELECT {SELECT_COLS} FROM thread_items WHERE thread = ?1 AND position = ?2");
+    let (_, item) = conn.query_row(&sql, params![thread, position.0 as i64], decode_row)?;
+    item
+}
+
 fn read_agent_conn(
     conn: &Connection,
     agent: AgentId,
@@ -924,30 +922,67 @@ fn decode_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<(u64, Result<ThreadItem
     let streaming: i64 = r.get(14)?;
     let read_state: Option<String> = r.get(15)?;
     let payload: String = r.get(16)?;
+    let item = (|| {
+        let parse = |column: &'static str, value: Option<String>| Cell {
+            rowid,
+            column,
+            value,
+        };
+        Ok(ThreadItem {
+            thread,
+            thread_kind: parse("thread_kind", Some(thread_kind)).required()?,
+            position: Pos(position),
+            item_id,
+            run_id: parse("run_id", run_id).optional()?,
+            driver_id: parse("driver_id", driver_id).optional()?,
+            parent_call,
+            agent_id: parse("agent_id", agent_id).optional()?,
+            task_id: parse("task_id", task_id).optional()?,
+            turn: parse("turn", turn.map(|t| t.to_string())).optional()?,
+            author,
+            at: Timestamp::from_millis(at),
+            visibility: parse("visibility", Some(visibility)).required()?,
+            streaming: streaming != 0,
+            read_state: parse("read_state", read_state).optional()?,
+            body: serde_json::from_str(&payload).map_err(|source| Error::Undecodable {
+                table: "thread_items",
+                row: rowid,
+                source,
+            })?,
+        })
+    })();
+    Ok((rowid, item))
+}
 
-    let body: Result<ItemBody> =
-        serde_json::from_str(&payload).map_err(|source| Error::Undecodable {
+struct Cell {
+    rowid: u64,
+    column: &'static str,
+    value: Option<String>,
+}
+
+impl Cell {
+    fn optional<T: std::str::FromStr>(self) -> Result<Option<T>> {
+        let Some(value) = self.value else {
+            return Ok(None);
+        };
+        match value.parse() {
+            Ok(parsed) => Ok(Some(parsed)),
+            Err(_) => Err(Error::BadValue {
+                table: "thread_items",
+                row: self.rowid,
+                column: self.column,
+                value,
+            }),
+        }
+    }
+
+    fn required<T: std::str::FromStr>(self) -> Result<T> {
+        let (rowid, column) = (self.rowid, self.column);
+        self.optional()?.ok_or(Error::BadValue {
             table: "thread_items",
             row: rowid,
-            source,
-        });
-    let item = body.map(|body| ThreadItem {
-        thread,
-        thread_kind: thread_kind.parse().unwrap_or(ThreadKind::Run),
-        position: Pos(position),
-        item_id,
-        run_id: run_id.and_then(|s| s.parse().ok()),
-        driver_id: driver_id.and_then(|s| s.parse().ok()),
-        parent_call,
-        agent_id: agent_id.and_then(|s| s.parse().ok()),
-        task_id: task_id.and_then(|s| s.parse().ok()),
-        turn: turn.and_then(|t| u32::try_from(t).ok()),
-        author,
-        at: Timestamp::from_millis(at),
-        visibility: visibility.parse().unwrap_or(Visibility::RunPrivate),
-        streaming: streaming != 0,
-        read_state: read_state.and_then(|s| s.parse().ok()),
-        body,
-    });
-    Ok((rowid, item))
+            column,
+            value: String::new(),
+        })
+    }
 }

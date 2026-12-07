@@ -151,10 +151,6 @@ fn every_notification_round_trips() {
             name: "bash".into(),
             input: json!({"command": "ls -la"}),
         },
-        ItemBody::ToolOutput {
-            call: "c1".into(),
-            chunk: "total 0\r\n".into(),
-        },
         ItemBody::ToolResult {
             call: "c1".into(),
             output: "total 0\n".into(),

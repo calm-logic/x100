@@ -86,15 +86,6 @@ pub enum RunPurpose {
     Lead,
 }
 
-impl RunPurpose {
-    pub fn is_execution(self) -> bool {
-        matches!(
-            self,
-            RunPurpose::Work | RunPurpose::Review | RunPurpose::Lead
-        )
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StartReason {

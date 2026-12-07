@@ -191,7 +191,7 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
         parent_run: None,
     };
     let redact = |s: &str| s.replace("secretvalue", "[redacted]");
-    store.index_threads(redact).unwrap();
+    store.set_redactor(redact);
     store
         .log
         .append(
@@ -567,7 +567,7 @@ fn a_run_on_a_new_driver_reads_its_own_earlier_driver_on_the_same_task_only() {
         query: Some("quincefruit".into()),
         ..Default::default()
     };
-    store.index_threads(str::to_owned).unwrap();
+    store.set_redactor(str::to_owned);
     let hits = store
         .search_threads(resumed, &q, str::to_owned)
         .unwrap()
@@ -1415,6 +1415,7 @@ fn latest_before_and_around_reads_reach_past_ten_thousand_items_of_one_thread() 
         ));
         if batch.len() == 1_000 {
             store
+                .log
                 .commit_with_items(Vec::new(), std::mem::take(&mut batch))
                 .unwrap();
         }

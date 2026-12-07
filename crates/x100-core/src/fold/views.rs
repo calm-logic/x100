@@ -238,11 +238,11 @@ impl ProjectState {
 
     pub fn acting_driver(&self, agent: AgentId) -> Option<DriverId> {
         let a = self.agents.get(&agent)?;
-        a.drivers.iter().rev().copied().find(|d| {
-            self.drivers
-                .get(d)
-                .is_some_and(|r| r.driver.purpose.is_execution() && r.state.is_live())
-        })
+        a.drivers
+            .iter()
+            .rev()
+            .copied()
+            .find(|d| self.drivers.get(d).is_some_and(|r| r.state.is_live()))
     }
 
     pub fn acting_drivers(&self, agent: AgentId) -> Vec<DriverId> {
@@ -252,22 +252,16 @@ impl ProjectState {
         a.drivers
             .iter()
             .copied()
-            .filter(|d| {
-                self.drivers
-                    .get(d)
-                    .is_some_and(|r| r.driver.purpose.is_execution() && r.state.is_live())
-            })
+            .filter(|d| self.drivers.get(d).is_some_and(|r| r.state.is_live()))
             .collect()
     }
 
     pub fn acting_driver_for(&self, agent: AgentId, task: Option<TaskId>) -> Option<DriverId> {
         let a = self.agents.get(&agent)?;
         a.drivers.iter().rev().copied().find(|d| {
-            self.drivers.get(d).is_some_and(|r| {
-                r.driver.purpose.is_execution()
-                    && r.state.is_live()
-                    && task.is_none_or(|t| r.task == Some(t))
-            })
+            self.drivers
+                .get(d)
+                .is_some_and(|r| r.state.is_live() && task.is_none_or(|t| r.task == Some(t)))
         })
     }
 
@@ -483,8 +477,7 @@ impl ProjectState {
         let drives = || {
             agent.drivers.iter().any(|d| {
                 self.drivers.get(d).is_some_and(|r| {
-                    r.driver.purpose.is_execution()
-                        && r.state.is_live()
+                    r.state.is_live()
                         && acts_for(agent.max_concurrency, r.driver.task, current) == Some(task)
                 })
             })
@@ -600,9 +593,6 @@ impl ProjectState {
         let mut resumed_starts = 0u32;
 
         for rec in self.drivers.values() {
-            if !rec.driver.purpose.is_execution() {
-                continue;
-            }
             let idx = match team.position(rec.driver.agent) {
                 Some(Position::Ceo { .. }) => 0,
                 Some(Position::Lead { .. }) => 1,

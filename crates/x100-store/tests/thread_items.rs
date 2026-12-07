@@ -190,7 +190,7 @@ fn crash_between_item_write_and_event_commit_leaves_neither_and_project_state_un
     let mut thread_rx = store.threads.follow_thread(&thread, None).unwrap();
     while thread_rx.try_recv().is_ok() {}
 
-    store.inject_fault_between_item_and_event();
+    store.log.inject_fault_between_item_and_event();
     let item = run_item(
         f.backend,
         f.backend_driver,
@@ -207,6 +207,7 @@ fn crash_between_item_write_and_event_commit_leaves_neither_and_project_state_un
         },
     );
     let err = store
+        .log
         .commit_with_items(vec![event], vec![item])
         .unwrap_err();
     assert!(matches!(err, Error::InjectedFault(_)), "{err:?}");
@@ -302,12 +303,13 @@ fn large_fixture_uses_indexes_has_zero_fts_rebuild_on_reopen_and_stays_fast() {
             batch.push(item);
             if batch.len() == 500 {
                 store
+                    .log
                     .commit_with_items(Vec::new(), std::mem::take(&mut batch))
                     .unwrap();
             }
         }
         if !batch.is_empty() {
-            store.commit_with_items(Vec::new(), batch).unwrap();
+            store.log.commit_with_items(Vec::new(), batch).unwrap();
         }
     }
 
@@ -315,7 +317,7 @@ fn large_fixture_uses_indexes_has_zero_fts_rebuild_on_reopen_and_stays_fast() {
     let store = ProjectStore::open(dir.path(), clock).unwrap();
     let reopen_ms = reopen_start.elapsed().as_millis();
     assert_eq!(
-        store.total_changes(),
+        store.log.total_changes(),
         0,
         "reopening the store must perform zero writes / zero FTS rebuilds"
     );

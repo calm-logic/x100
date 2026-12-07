@@ -284,10 +284,6 @@ pub enum ItemBody {
         name: String,
         input: serde_json::Value,
     },
-    ToolOutput {
-        call: String,
-        chunk: String,
-    },
     ToolResult {
         call: String,
         output: String,
@@ -435,7 +431,6 @@ impl ItemBody {
             ItemBody::Text { .. } => "text",
             ItemBody::Thinking { .. } => "thinking",
             ItemBody::ToolCall { .. } => "tool_call",
-            ItemBody::ToolOutput { .. } => "tool_output",
             ItemBody::ToolResult { .. } => "tool_result",
             ItemBody::Command { .. } => "command",
             ItemBody::FileChange { .. } => "file_change",
@@ -884,8 +879,6 @@ pub struct ThreadInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(default)]
-    pub historical: bool,
-    #[serde(default)]
     pub terminal: bool,
 }
 
@@ -1035,11 +1028,6 @@ impl View {
                     result: None,
                 }),
             ),
-            ItemBody::ToolOutput { call, chunk } => {
-                if let Some(t) = self.tool(&call) {
-                    t.live.push_str(&chunk);
-                }
-            }
             ItemBody::ToolResult {
                 call,
                 output,
@@ -1377,14 +1365,6 @@ mod tests {
             },
         ));
         view.push(item(
-            3,
-            "c1:out",
-            ItemBody::ToolOutput {
-                call: "c1".into(),
-                chunk: "a\n".into(),
-            },
-        ));
-        view.push(item(
             4,
             "c1:res",
             ItemBody::ToolResult {
@@ -1444,7 +1424,6 @@ mod tests {
         let Block::Tool(t) = &view.blocks[1] else {
             panic!()
         };
-        assert_eq!(t.live, "a\n");
         assert_eq!(t.result, Some(("a\nb\n".into(), false)));
         assert!(view.subagent_of("c2").unwrap().ended.is_some());
         let Block::Action(a) = &view.blocks[3] else {

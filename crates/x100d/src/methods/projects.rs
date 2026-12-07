@@ -85,7 +85,7 @@ pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcEr
         let persist = || {
             let (store, opened) = open_store(&directory, &code_dir, Arc::clone(&clock))
                 .map_err(rejected)?;
-            store.index_threads(move |s| clean.redact_str(s)).map_err(|e| rejected(e.to_string()))?;
+            store.set_redactor(move |s| clean.redact_str(s));
             store.log.append_all(vec![
                 (Actor::Builder, ProjectEvent::Created {
                     name,

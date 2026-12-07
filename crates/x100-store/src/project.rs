@@ -1,16 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use x100_core::event::{Envelope, ProjectEvent};
-use x100_core::party::Actor;
-use x100_core::thread::{NewThreadItem, ThreadItem};
 use x100_core::time::Clock;
 
 use crate::error::{Result, io};
 use crate::files::FileStore;
 use crate::log::{DaemonLog, ProjectLog};
 use crate::terminal::Terminals;
-use crate::threads::{ThreadStore, UpsertOutcome};
+use crate::threads::ThreadStore;
 
 pub const DATABASE: &str = "store.sqlite";
 
@@ -44,34 +41,6 @@ impl ProjectStore {
 
     pub fn set_redactor(&self, clean: impl Fn(&str) -> String + Send + Sync + 'static) {
         self.log.set_redactor(Arc::new(clean));
-    }
-
-    pub fn index_threads(
-        &self,
-        clean: impl Fn(&str) -> String + Send + Sync + 'static,
-    ) -> Result<()> {
-        self.set_redactor(clean);
-        Ok(())
-    }
-
-    #[allow(clippy::type_complexity)]
-    pub fn commit_with_items(
-        &self,
-        events: Vec<(Actor, ProjectEvent)>,
-        items: Vec<NewThreadItem>,
-    ) -> Result<(
-        Vec<Envelope<ProjectEvent>>,
-        Vec<(UpsertOutcome, ThreadItem)>,
-    )> {
-        self.log.commit_with_items(events, items)
-    }
-
-    pub fn inject_fault_between_item_and_event(&self) {
-        self.log.inject_fault_between_item_and_event();
-    }
-
-    pub fn total_changes(&self) -> u64 {
-        self.log.total_changes()
     }
 }
 

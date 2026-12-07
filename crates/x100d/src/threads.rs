@@ -78,7 +78,6 @@ pub fn info(store: &ProjectStore, key: &ThreadKey) -> Result<ThreadInfo, RpcErro
         started: record.started,
         latest: record.started,
         task: None,
-        historical: false,
     };
     Ok(driver_thread(key.clone(), &empty, Some(&record), &[]))
 }
@@ -175,7 +174,6 @@ fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadI
                 started: first.at,
                 latest: last.at,
                 task: first.task_id,
-                historical: false,
             });
         }
     }
@@ -253,7 +251,6 @@ fn driver_thread(
         },
         kind: None,
         description: None,
-        historical: summary.historical,
         terminal: record.is_some_and(|r| r.driver.view == View::Terminal),
     }
 }
@@ -282,7 +279,6 @@ fn child_thread(
         capture: Capture::Whole,
         kind: None,
         description: None,
-        historical: false,
         terminal: record.is_some_and(|r| r.driver.view == View::Terminal),
     };
     let mut why = Vec::new();

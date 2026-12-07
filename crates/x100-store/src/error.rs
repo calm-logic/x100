@@ -14,6 +14,13 @@ pub enum Error {
         row: u64,
         source: serde_json::Error,
     },
+    #[error("row {row} of {table} holds `{value}` in {column}, which cannot be read")]
+    BadValue {
+        table: &'static str,
+        row: u64,
+        column: &'static str,
+        value: String,
+    },
     #[error("database: {0}")]
     Db(#[from] rusqlite::Error),
     #[error("{path}: {source}")]
@@ -37,12 +44,11 @@ pub enum Error {
     BadName(String),
     #[error("git {args}: {said}")]
     Git { args: String, said: String },
-    #[error("an entry of source {0} is stored already")]
-    AlreadyStored(String),
     #[error("a worktree already exists at {0}")]
     WorktreeExists(PathBuf),
     #[error("{0}")]
     BadQuery(String),
+    #[cfg(feature = "testing")]
     #[error("injected fault: {0}")]
     InjectedFault(String),
 }

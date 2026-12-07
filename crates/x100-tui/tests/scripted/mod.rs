@@ -85,7 +85,6 @@ pub fn world(runs: usize) -> (World, Vec<ThreadKey>) {
             capture: Capture::Whole,
             kind: None,
             description: None,
-            historical: false,
             terminal: false,
         })
         .collect();

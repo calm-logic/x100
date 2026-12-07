@@ -104,7 +104,7 @@ impl Actor_ {
             }
         }
         let mid_turn = self.turn.take().is_some();
-        let detail = format!("{failure:?}");
+        let detail = format!("{:?}", without_screen(&failure));
         let mut items = Vec::new();
         if let Some(err_item) = self.build_item(
             ItemBody::Error {
@@ -347,6 +347,16 @@ fn command_of(input: &serde_json::Value) -> String {
         None => input.to_string(),
     };
     text.chars().take(LONGEST).collect()
+}
+
+fn without_screen(failure: &Failure) -> Failure {
+    match failure {
+        Failure::Error { detail, provider } => Failure::Error {
+            detail: detail.lines().next().unwrap_or_default().to_owned(),
+            provider: provider.clone(),
+        },
+        other => other.clone(),
+    }
 }
 
 #[cfg(test)]

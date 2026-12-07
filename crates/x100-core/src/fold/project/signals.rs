@@ -146,8 +146,7 @@ impl ProjectState {
             a.drivers
                 .iter()
                 .rev()
-                .filter_map(|d| self.drivers.get(d))
-                .find(|d| d.driver.purpose.is_execution())
+                .find_map(|d| self.drivers.get(d))
                 .map(|d| ModelUse {
                     harness: d.driver.harness,
                     model: d.driver.model.clone(),
@@ -389,7 +388,7 @@ impl ProjectState {
         let HandoffCause::Takeover(TakeoverCause::Failed(f)) = &h.cause else {
             return None;
         };
-        if !d.purpose.is_execution() || !f.counts_against_harness() {
+        if !f.counts_against_harness() {
             return None;
         }
         let task = self.agents.get(&d.agent)?.open_tasks.last().copied();

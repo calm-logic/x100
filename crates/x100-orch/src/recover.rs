@@ -50,7 +50,7 @@ pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<Ve
             }
             _ => DriverEvent::Failed(Failure::DaemonRestarted),
         };
-        store.commit_with_items(
+        store.log.commit_with_items(
             vec![(Actor::Daemon, ProjectEvent::Driver { driver, event })],
             items,
         )?;

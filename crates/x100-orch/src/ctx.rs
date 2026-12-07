@@ -156,7 +156,7 @@ impl Writer<'_> {
         let scheduled = events
             .iter()
             .any(|(_, e)| matches!(e, ProjectEvent::JobScheduled(_) | ProjectEvent::Resumed));
-        let (appended, _) = self.ctx.store.commit_with_items(events, items)?;
+        let (appended, _) = self.ctx.store.log.commit_with_items(events, items)?;
         if scheduled {
             self.ctx.jobs.wake();
         }

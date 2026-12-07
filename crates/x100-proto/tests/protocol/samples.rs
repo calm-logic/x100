@@ -1212,7 +1212,6 @@ fn thread_info(child: bool) -> ThreadInfo {
         capture: Capture::Whole,
         kind: child.then(|| "Explore".to_owned()),
         description: child.then(|| "Find where the log is read".to_owned()),
-        historical: false,
         terminal: !child,
     }
 }

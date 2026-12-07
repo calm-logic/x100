@@ -22,7 +22,11 @@ tokio = { version = "1", default-features = false, features = ["sync"] }
 # POSIX record lock (fcntl F_SETLK) for the daemon's single-instance lock.
 nix = { version = "0.29", features = ["fs"] }
 
+[features]
+testing = []
+
 [dev-dependencies]
+x100-store = { path = ".", features = ["testing"] }
 x100-core = { path = "../x100-core", features = ["testing"] }
 # `raw_value` so a stored-log fixture holds each row's stored text exactly as it was.
 serde_json = { version = "1", features = ["raw_value"] }

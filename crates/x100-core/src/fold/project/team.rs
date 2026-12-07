@@ -53,20 +53,18 @@ impl ProjectState {
         }
         team.effort(d.agent)
             .ok_or(unknown(Record::Agent(d.agent)))?;
-        if d.purpose.is_execution() {
-            let limit = self
-                .agents
-                .get(&d.agent)
-                .map_or(1, |a| a.max_concurrency.max(1)) as usize;
-            let live = self.acting_drivers(d.agent);
-            if live.len() >= limit {
-                return Err((Some(Record::Driver(id)), Corrupt::SecondDriver(live[0])));
-            }
-            if let Some(task) = d.task
-                && let Some(other) = self.acting_driver_for(d.agent, Some(task))
-            {
-                return Err((Some(Record::Driver(id)), Corrupt::SecondDriver(other)));
-            }
+        let limit = self
+            .agents
+            .get(&d.agent)
+            .map_or(1, |a| a.max_concurrency.max(1)) as usize;
+        let live = self.acting_drivers(d.agent);
+        if live.len() >= limit {
+            return Err((Some(Record::Driver(id)), Corrupt::SecondDriver(live[0])));
+        }
+        if let Some(task) = d.task
+            && let Some(other) = self.acting_driver_for(d.agent, Some(task))
+        {
+            return Err((Some(Record::Driver(id)), Corrupt::SecondDriver(other)));
         }
         self.agent_mut(d.agent)?.drivers.push(id);
         self.drivers.insert(
@@ -242,42 +240,39 @@ impl ProjectState {
         let rec = self.drivers.get(&id).ok_or(unknown(record))?;
         let next = driver::next(&rec.state, event).map_err(on(record))?;
         let agent = rec.driver.agent;
-        if rec.driver.purpose.is_execution() {
-            let a = self.agent_mut(agent)?;
-            match event {
-                DriverEvent::TurnStarted { given } | DriverEvent::ItemsGiven { given, .. } => {
-                    a.inbox.give(given, id).map_err(on(record))?;
-                    let read: Vec<MessageId> = given
-                        .iter()
-                        .filter_map(|i| match a.items.get(i) {
-                            Some(InboxItem::Message { message }) => Some(*message),
-                            _ => None,
-                        })
-                        .collect();
-                    self.builder_read(&read, ch);
-                }
-                DriverEvent::TurnEnded => {
-                    for item in a.inbox.turn_completed(id) {
-                        a.items.remove(&item);
-                    }
-                }
-                DriverEvent::Failed(_) | DriverEvent::Stopped(_) | DriverEvent::TurnInterrupted => {
-                    a.inbox.turn_lost(id);
-                }
-                _ => {}
+        let a = self.agent_mut(agent)?;
+        match event {
+            DriverEvent::TurnStarted { given } | DriverEvent::ItemsGiven { given, .. } => {
+                a.inbox.give(given, id).map_err(on(record))?;
+                let read: Vec<MessageId> = given
+                    .iter()
+                    .filter_map(|i| match a.items.get(i) {
+                        Some(InboxItem::Message { message }) => Some(*message),
+                        _ => None,
+                    })
+                    .collect();
+                self.builder_read(&read, ch);
             }
+            DriverEvent::TurnEnded => {
+                for item in a.inbox.turn_completed(id) {
+                    a.items.remove(&item);
+                }
+            }
+            DriverEvent::Failed(_) | DriverEvent::Stopped(_) | DriverEvent::TurnInterrupted => {
+                a.inbox.turn_lost(id);
+            }
+            _ => {}
         }
         let (current, limit) = self.agents.get(&agent).map_or((None, 1), |a| {
             (a.open_tasks.last().copied(), a.max_concurrency)
         });
         let rec = self.drivers.get_mut(&id).ok_or(unknown(record))?;
-        let work = rec.driver.purpose.is_execution();
         let mut turn_on = None;
         match event {
             DriverEvent::TurnStarted { .. } => {
                 rec.turns += 1;
                 rec.task = driver::acts_for(limit, rec.driver.task, current);
-                turn_on = rec.task.filter(|_| work);
+                turn_on = rec.task;
             }
             DriverEvent::ContextReported(fill) => rec.context = Some(*fill),
             DriverEvent::CompactionStarted => rec.context = None,

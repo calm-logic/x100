@@ -216,7 +216,7 @@ async fn two_drivers_of_one_agent_on_two_tasks_are_two_threads_and_a_task_lists_
     let threads = r.list(Some(r.agent), None).await;
     assert_eq!(threads.len(), 2, "{threads:#?}");
     assert_ne!(threads[0].key, threads[1].key);
-    assert!(threads.iter().all(|t| t.entries == 3 && !t.historical));
+    assert!(threads.iter().all(|t| t.entries == 3));
     let only_b = r.list(None, Some(task_b)).await;
     assert_eq!(only_b.len(), 1);
     assert_eq!(only_b[0].key, ThreadKey::driver(r.agent, b));

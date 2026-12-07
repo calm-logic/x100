@@ -1112,7 +1112,6 @@ fn entry_line(entry: &ThreadItem) -> Option<String> {
             )
         }
         ItemBody::Input { .. }
-        | ItemBody::ToolOutput { .. }
         | ItemBody::FileChange { .. }
         | ItemBody::Usage { .. }
         | ItemBody::Thinking { .. }

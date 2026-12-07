@@ -115,7 +115,6 @@ fn info(
         capture: Capture::Whole,
         kind: None,
         description: None,
-        historical: false,
         terminal,
         key,
     }

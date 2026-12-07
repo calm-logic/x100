@@ -177,7 +177,6 @@ fn back_from_a_short_subagent_thread_is_the_place_left_in_the_long_run() {
         capture: Capture::Whole,
         kind: Some("Explore".into()),
         description: Some("read the log".into()),
-        historical: false,
         terminal: false,
     });
     w.rows.insert(child, vec![text(1, "the log says so")]);

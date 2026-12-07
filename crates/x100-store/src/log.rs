@@ -22,7 +22,7 @@ use x100_core::time::Clock;
 
 use crate::db::{self, Durability, Lock};
 use crate::error::{Error, Result};
-use crate::threads::{self, UpsertMode, UpsertOutcome};
+use crate::threads::{self, UpsertOutcome};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS events (
@@ -432,9 +432,12 @@ pub(crate) struct Shared<S: Folded> {
     pub(crate) next_pos: HashMap<String, u64>,
     pub(crate) thread_followers: HashMap<String, Vec<UnboundedSender<ThreadItem>>>,
     pub(crate) redactor: Option<Redactor>,
+    #[cfg(feature = "testing")]
     pub(crate) fault_between_item_and_event: bool,
     pub(crate) has_threads: bool,
 }
+
+pub type Committed<E> = (Vec<Envelope<E>>, Vec<(UpsertOutcome, ThreadItem)>);
 
 impl<S: Folded> EventLog<S> {
     pub fn open(path: &Path, clock: Arc<dyn Clock>) -> Result<Self> {
@@ -464,6 +467,7 @@ impl<S: Folded> EventLog<S> {
                     next_pos: HashMap::new(),
                     thread_followers: HashMap::new(),
                     redactor: None,
+                    #[cfg(feature = "testing")]
                     fault_between_item_and_event: false,
                     has_threads: with_threads,
                 }),
@@ -485,11 +489,13 @@ impl<S: Folded> EventLog<S> {
         self.shared().redactor = Some(redactor);
     }
 
-    pub(crate) fn inject_fault_between_item_and_event(&self) {
+    #[cfg(feature = "testing")]
+    pub fn inject_fault_between_item_and_event(&self) {
         self.shared().fault_between_item_and_event = true;
     }
 
-    pub(crate) fn total_changes(&self) -> u64 {
+    #[cfg(feature = "testing")]
+    pub fn total_changes(&self) -> u64 {
         self.shared().conn.total_changes()
     }
 
@@ -503,12 +509,11 @@ impl<S: Folded> EventLog<S> {
         Ok(envelopes)
     }
 
-    #[allow(clippy::type_complexity)]
-    pub(crate) fn commit_with_items(
+    pub fn commit_with_items(
         &self,
         events: Vec<(Actor, S::Event)>,
         items: Vec<NewThreadItem>,
-    ) -> Result<(Vec<Envelope<S::Event>>, Vec<(UpsertOutcome, ThreadItem)>)> {
+    ) -> Result<Committed<S::Event>> {
         let mut sh = self.shared();
         let first = sh.state.last().map_or(1, |s| s.0 + 1);
         let envelopes: Vec<_> = events
@@ -531,60 +536,13 @@ impl<S: Folded> EventLog<S> {
                 sh.state.project_items(envelope, &mut projected);
             }
         }
-        let all_items: Vec<NewThreadItem> = items.into_iter().chain(projected).collect();
-        let hidden = sh.state.hidden_commands();
-        let redactor = sh.redactor.clone();
-        let has_threads = sh.has_threads;
-        let fault = std::mem::take(&mut sh.fault_between_item_and_event);
+        let items: Vec<NewThreadItem> = items.into_iter().chain(projected).collect();
         let mut local_next = HashMap::new();
-        let written = {
-            let Shared { conn, next_pos, .. } = &mut *sh;
-            let commit_result = (|| -> Result<Vec<(UpsertOutcome, ThreadItem)>> {
-                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                let mut results = Vec::with_capacity(all_items.len());
-                if has_threads {
-                    for item in all_items {
-                        let out = threads::upsert_in_tx(
-                            &tx,
-                            next_pos,
-                            &mut local_next,
-                            item,
-                            UpsertMode::InsertOrFinalize,
-                            redactor.as_ref(),
-                            &hidden,
-                        )?;
-                        results.push(out);
-                    }
-                }
-                if fault {
-                    return Err(Error::InjectedFault(
-                        "fault injected between item write and event commit".into(),
-                    ));
-                }
-                for e in &envelopes {
-                    let by = serde_json::to_string(&e.by).expect("an actor serialises");
-                    let event = serde_json::to_string(&e.event).expect("an event serialises");
-                    tx.execute(
-                        "INSERT INTO events (seq, at, by, event) VALUES (?1, ?2, ?3, ?4)",
-                        params![e.seq.0 as i64, e.at.as_millis() as i64, by, event],
-                    )?;
-                }
-                if has_threads {
-                    for e in &envelopes {
-                        if let Some(cmd) = S::hidden_command(&e.event) {
-                            threads::scrub_hidden_in_tx(&tx, cmd)?;
-                        }
-                    }
-                }
-                tx.commit()?;
-                Ok(results)
-            })();
-            match commit_result {
-                Ok(r) => r,
-                Err(e) => {
-                    sh.state = fold_stored(&sh.conn)?;
-                    return Err(e);
-                }
+        let written = match write_commit(&mut sh, &envelopes, items, &mut local_next) {
+            Ok(written) => written,
+            Err(e) => {
+                sh.state = fold_stored(&sh.conn)?;
+                return Err(e);
             }
         };
         for (thread, next) in local_next {
@@ -709,6 +667,52 @@ impl<S: Folded> Shared<S> {
             fs.retain(|f| f.send(item.clone()).is_ok());
         }
     }
+}
+
+fn write_commit<S: Folded>(
+    sh: &mut Shared<S>,
+    envelopes: &[Envelope<S::Event>],
+    items: Vec<NewThreadItem>,
+    local_next: &mut HashMap<String, u64>,
+) -> Result<Vec<(UpsertOutcome, ThreadItem)>> {
+    let hidden = sh.state.hidden_commands();
+    #[cfg(feature = "testing")]
+    let fault = std::mem::take(&mut sh.fault_between_item_and_event);
+    let Shared {
+        conn,
+        next_pos,
+        redactor,
+        has_threads,
+        ..
+    } = sh;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut written = Vec::with_capacity(items.len());
+    for item in items {
+        let out =
+            threads::upsert_in_tx(&tx, next_pos, local_next, item, redactor.as_ref(), &hidden)?;
+        written.push(out);
+    }
+    #[cfg(feature = "testing")]
+    if fault {
+        return Err(Error::InjectedFault(
+            "fault injected between item write and event commit".into(),
+        ));
+    }
+    for e in envelopes {
+        let by = serde_json::to_string(&e.by).expect("an actor serialises");
+        let event = serde_json::to_string(&e.event).expect("an event serialises");
+        tx.execute(
+            "INSERT INTO events (seq, at, by, event) VALUES (?1, ?2, ?3, ?4)",
+            params![e.seq.0 as i64, e.at.as_millis() as i64, by, event],
+        )?;
+    }
+    if *has_threads {
+        for cmd in envelopes.iter().filter_map(|e| S::hidden_command(&e.event)) {
+            threads::scrub_hidden_in_tx(&tx, cmd)?;
+        }
+    }
+    tx.commit()?;
+    Ok(written)
 }
 
 enum Dir {

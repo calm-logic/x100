@@ -395,7 +395,6 @@ Errors: not_found
       "effort": "medium",
       "entries": 41,
       "harness": "hns_01M74XBRM00000000000000003",
-      "historical": false,
       "key": {
         "agent": "agt_01M74XBRM00000000000000002",
         "driver": "drv_01M74XBRM00000000000000004"
@@ -416,7 +415,6 @@ Errors: not_found
       "ended": 1794387640000,
       "entries": 9,
       "harness": "hns_01M74XBRM00000000000000003",
-      "historical": false,
       "how": "completed",
       "key": {
         "agent": "agt_01M74XBRM00000000000000002",
@@ -485,7 +483,6 @@ Errors: not_found
     "effort": "medium",
     "entries": 41,
     "harness": "hns_01M74XBRM00000000000000003",
-    "historical": false,
     "key": {
       "agent": "agt_01M74XBRM00000000000000002",
       "driver": "drv_01M74XBRM00000000000000004"
@@ -582,7 +579,6 @@ Errors: not_found
     "ended": 1794387640000,
     "entries": 9,
     "harness": "hns_01M74XBRM00000000000000003",
-    "historical": false,
     "how": "completed",
     "key": {
       "agent": "agt_01M74XBRM00000000000000002",
@@ -3011,7 +3007,7 @@ The builder opens an agent. The client follows its thread from the start. The sa
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":3,"result":{"info":{"capture":{"type":"whole"},"description":"Find where the log is read","effort":"medium","ended":1794387640000,"entries":9,"harness":"hns_01M74XBRM00000000000000003","historical":false,"how":"completed","key":{"agent":"agt_01M74XBRM00000000000000002","call":"toolu_01","driver":"drv_01M74XBRM00000000000000004"},"kind":"Explore","model":"claude-sonnet-5-5","run":"run_297R22BPBNZE150MX02NVQJWKT","started":1794387620000,"state":"ended","task":"tsk_01M74XBRM00000000000000005","terminal":false},"subscription":4}}
+{"jsonrpc":"2.0","id":3,"result":{"info":{"capture":{"type":"whole"},"description":"Find where the log is read","effort":"medium","ended":1794387640000,"entries":9,"harness":"hns_01M74XBRM00000000000000003","how":"completed","key":{"agent":"agt_01M74XBRM00000000000000002","call":"toolu_01","driver":"drv_01M74XBRM00000000000000004"},"kind":"Explore","model":"claude-sonnet-5-5","run":"run_297R22BPBNZE150MX02NVQJWKT","started":1794387620000,"state":"ended","task":"tsk_01M74XBRM00000000000000005","terminal":false},"subscription":4}}
 ```
 
 ```json daemon

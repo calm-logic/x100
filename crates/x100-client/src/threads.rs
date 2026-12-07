@@ -94,9 +94,6 @@ pub(crate) fn info_line(t: &ThreadInfo, role: &dyn Fn(AgentId) -> String) -> Str
     if let x100_core::thread::Capture::Partial { why } = &t.capture {
         let _ = write!(out, " · PARTIAL: {}", partial_words(why));
     }
-    if t.historical {
-        out.push_str(" · historical: written before threads were kept");
-    }
     out
 }
 

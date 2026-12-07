@@ -421,11 +421,10 @@ impl ProjectState {
 
     fn held_run(&self, a: &crate::fold::AgentRecord) -> Option<(&FailureRun, Option<Timestamp>)> {
         let run = self.failures_in_row.get(&a.id)?;
-        let live = a.drivers.iter().any(|d| {
-            self.drivers
-                .get(d)
-                .is_some_and(|r| r.driver.purpose.is_execution() && r.state.is_live())
-        });
+        let live = a
+            .drivers
+            .iter()
+            .any(|d| self.drivers.get(d).is_some_and(|r| r.state.is_live()));
         let retry_at = self.jobs().find_map(|j| match (&j.job.does, j.state) {
             (
                 ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }),
@@ -550,11 +549,7 @@ impl ProjectState {
                 }
             }
             ProjectEvent::Driver { driver, event } => {
-                let Some(d) = self
-                    .drivers
-                    .get(driver)
-                    .filter(|d| d.driver.purpose.is_execution())
-                else {
+                let Some(d) = self.drivers.get(driver) else {
                     return;
                 };
                 let agent = d.driver.agent;

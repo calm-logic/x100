@@ -77,7 +77,6 @@ fn world() -> (World, x100_core::id::AgentId, DriverId) {
         capture: Capture::Whole,
         kind: None,
         description: None,
-        historical: false,
         terminal: true,
     };
     let row = |pos: u64, body: Item| Row {

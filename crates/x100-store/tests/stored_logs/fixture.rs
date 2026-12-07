@@ -48,6 +48,7 @@ struct ThreadItemRow {
     streaming: i64,
     read_state: Option<String>,
     search_text: String,
+    revision: i64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -117,7 +118,7 @@ impl Table {
                     .prepare(
                         "SELECT thread, thread_kind, position, item_id, run_id, driver_id, \
                          parent_call, agent_id, task_id, turn, author, at, kind, visibility, \
-                         streaming, read_state, payload, search_text \
+                         streaming, read_state, payload, search_text, revision \
                          FROM thread_items ORDER BY id",
                     )
                     .expect("thread_items table");
@@ -140,6 +141,7 @@ impl Table {
                         streaming: r.get(14)?,
                         read_state: r.get(15)?,
                         search_text: r.get(17)?,
+                        revision: r.get(18)?,
                     };
                     Ok(Row {
                         key: None,
@@ -219,8 +221,8 @@ impl Table {
                     "INSERT INTO thread_items \
                      (thread, thread_kind, position, item_id, run_id, driver_id, parent_call, \
                       agent_id, task_id, turn, author, at, kind, visibility, streaming, \
-                      read_state, payload, search_text) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                      read_state, payload, search_text, revision) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
                     params![
                         m.thread,
                         m.thread_kind,
@@ -240,6 +242,7 @@ impl Table {
                         m.read_state,
                         l.payload.get(),
                         m.search_text,
+                        m.revision,
                     ],
                 )
             }

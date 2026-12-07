@@ -1190,7 +1190,6 @@ mod tests {
             capture: Capture::Whole,
             kind: None,
             description: None,
-            historical: false,
             terminal: false,
         }
     }

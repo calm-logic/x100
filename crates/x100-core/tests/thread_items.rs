@@ -37,10 +37,6 @@ fn items() -> Vec<ItemBody> {
             name: "bash".into(),
             input: serde_json::json!({"command": "ls", "args": [1, 2]}),
         },
-        ItemBody::ToolOutput {
-            call: "c1".into(),
-            chunk: "\u{1b}[32mok\u{1b}[0m\r\n".into(),
-        },
         ItemBody::ToolResult {
             call: "c1".into(),
             output: "o".into(),
