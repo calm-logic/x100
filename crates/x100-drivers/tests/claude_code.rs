@@ -114,20 +114,60 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
     let first = until_end(&mut handle).await;
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "hello from x100\n");
     assert!(
-        matches!(unplaced(&first[0]), DriverOutput::ToolCall { name, .. } if name == "Edit"),
+        first.iter().any(|o| matches!(
+            unplaced(o),
+            DriverOutput::InputConfirmed(text) if text.contains("FIRST-TURN-MARKER")
+        )),
         "{first:#?}"
     );
-    assert!(
-        matches!(
-            unplaced(&first[1]),
-            DriverOutput::ToolResult {
-                is_error: false,
-                ..
+    let edit_pos = first
+        .iter()
+        .position(|o| matches!(unplaced(o), DriverOutput::ToolCall { name, .. } if name == "Edit"))
+        .unwrap_or_else(|| panic!("missing Edit call: {first:#?}"));
+    let result_pos = first
+        .iter()
+        .position(|o| {
+            matches!(
+                unplaced(o),
+                DriverOutput::ToolResult {
+                    is_error: false,
+                    ..
+                }
+            )
+        })
+        .unwrap_or_else(|| panic!("missing ToolResult: {first:#?}"));
+    let text_pos = first
+        .iter()
+        .position(|o| {
+            matches!(
+                o,
+                DriverOutput::Placed {
+                    streaming: false,
+                    output,
+                    ..
+                } if **output == DriverOutput::Text("Edited.".into())
+            )
+        })
+        .unwrap_or_else(|| panic!("missing final Edited. text: {first:#?}"));
+    assert!(edit_pos < result_pos && result_pos < text_pos, "{first:#?}");
+    let edited_sources: Vec<_> = first
+        .iter()
+        .filter_map(|o| match o {
+            DriverOutput::Placed { source, output, .. }
+                if **output == DriverOutput::Text("Edited.".into()) =>
+            {
+                Some(source.as_deref())
             }
-        ),
-        "{first:#?}"
+            _ => None,
+        })
+        .collect();
+    assert!(!edited_sources.is_empty(), "{first:#?}");
+    assert!(
+        edited_sources
+            .iter()
+            .all(|s| *s == edited_sources[0] && s.is_some()),
+        "all Edited. updates must share one source id: {edited_sources:#?}"
     );
-    assert_eq!(plain(&first)[2], DriverOutput::Text("Edited.".into()));
     assert!(
         matches!(first[first.len() - 2], DriverOutput::Context(c) if c.window == 1_000_000 && c.used > 0)
     );

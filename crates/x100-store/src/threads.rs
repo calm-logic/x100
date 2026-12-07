@@ -595,8 +595,9 @@ pub(crate) fn upsert_in_tx(
                 rowid as i64,
             ],
         )?;
-        let stored = updated_item.into_stored(pos);
-        return Ok((UpsertOutcome::Updated(pos), rowid, stored));
+        let sql = format!("SELECT {SELECT_COLS} FROM thread_items WHERE id = ?1");
+        let (_, stored) = tx.query_row(&sql, params![rowid as i64], decode_row)?;
+        return Ok((UpsertOutcome::Updated(pos), rowid, stored?));
     }
     let pos = next_position(tx, cached_next, local_next, &item.thread)?;
     tx.execute(

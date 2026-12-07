@@ -225,7 +225,13 @@ impl ClaudeStream {
                     .cloned()
                     .unwrap_or_else(|| format!("t{}", self.turn_seq));
                 let source = format!("{scope}:stream:{msg_id}:{index}");
-                let mut active = ActiveBlock {
+                if let Some(real_msg_id) = self.stream_msg.get(&child).cloned() {
+                    self.streamed_sources
+                        .entry((child.clone(), real_msg_id))
+                        .or_default()
+                        .push_back((kind, source.clone()));
+                }
+                let active = ActiveBlock {
                     kind,
                     source: source.clone(),
                     buffer: initial.to_owned(),
@@ -237,7 +243,6 @@ impl ClaudeStream {
                     };
                     fx.emit(out.placed_streaming(child.clone(), Some(source), true));
                 }
-                let _ = &mut active;
                 self.stream_blocks.insert((child, index), active);
             }
             Some("content_block_delta") => {
@@ -275,17 +280,7 @@ impl ClaudeStream {
                         StreamKind::Text => DriverOutput::Text(active.buffer),
                         StreamKind::Thinking => DriverOutput::Thinking(active.buffer),
                     };
-                    fx.emit(out.placed_streaming(
-                        child.clone(),
-                        Some(active.source.clone()),
-                        false,
-                    ));
-                    if let Some(msg_id) = self.stream_msg.get(&child).cloned() {
-                        self.streamed_sources
-                            .entry((child, msg_id))
-                            .or_default()
-                            .push_back((active.kind, active.source));
-                    }
+                    fx.emit(out.placed_streaming(child, Some(active.source), false));
                 }
             }
             _ => {}
@@ -422,7 +417,10 @@ impl ClaudeStream {
     }
 
     fn on_status(&mut self, message: &Value, fx: &mut Effects) {
-        let Some(status) = message["status"].as_str().filter(|s| !s.is_empty()) else {
+        let Some(status) = message["status"]
+            .as_str()
+            .filter(|s| !s.is_empty() && *s != "requesting")
+        else {
             return;
         };
         let source = self.next_event_source(message, "status");
@@ -906,5 +904,66 @@ mod tests {
                 if s == "claude:sess-1:rate_limit:u-rl"
                 && matches!(**output, DriverOutput::Warning(ref d) if d.contains("five_hour"))
         )));
+    }
+
+    #[test]
+    fn assistant_before_content_block_stop_keeps_stream_source_and_requesting_status_is_ignored() {
+        let mut claude =
+            ClaudeStream::new(String::new(), String::new(), false, Some("sess-2".into()));
+        let mut fx = Effects::default();
+        let events = [
+            json!({ "type": "system", "subtype": "status", "uuid": "u-st1", "session_id": "sess-2",
+                "status": "requesting" }),
+            json!({ "type": "system", "subtype": "status", "uuid": "u-st2", "session_id": "sess-2",
+                "status": "compacting" }),
+            json!({ "type": "stream_event", "session_id": "sess-2", "parent_tool_use_id": null,
+                "event": { "type": "message_start", "message": { "id": "msg_2" } } }),
+            json!({ "type": "stream_event", "session_id": "sess-2", "parent_tool_use_id": null,
+                "event": { "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } } }),
+            json!({ "type": "stream_event", "session_id": "sess-2", "parent_tool_use_id": null,
+                "event": { "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "Edited." } } }),
+            json!({ "type": "assistant", "uuid": "u-early", "session_id": "sess-2", "parent_tool_use_id": null,
+                "message": { "id": "msg_2", "content": [{ "type": "text", "text": "Edited." }] } }),
+            json!({ "type": "stream_event", "session_id": "sess-2", "parent_tool_use_id": null,
+                "event": { "type": "content_block_stop", "index": 0 } }),
+        ];
+        for e in events {
+            claude.line(&e.to_string(), &mut fx);
+        }
+        let warnings: Vec<_> = fx
+            .emit
+            .iter()
+            .filter_map(|o| match o {
+                DriverOutput::Placed { output, .. } => match &**output {
+                    DriverOutput::Warning(w) => Some(w.as_str()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(warnings, vec!["Claude status: compacting"]);
+        let text_sources: Vec<_> = fx
+            .emit
+            .iter()
+            .filter_map(|o| match o {
+                DriverOutput::Placed {
+                    source,
+                    streaming,
+                    output,
+                    ..
+                } if **output == DriverOutput::Text("Edited.".into()) => {
+                    Some((source.as_deref(), *streaming))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            text_sources,
+            vec![
+                (Some("claude:sess-2:stream:msg_2:0"), true),
+                (Some("claude:sess-2:stream:msg_2:0"), false),
+                (Some("claude:sess-2:stream:msg_2:0"), false),
+            ]
+        );
     }
 }

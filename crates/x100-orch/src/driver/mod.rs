@@ -357,17 +357,8 @@ impl Actor_ {
                     .and_then(|t| s.task(t))
                     .and_then(|r| r.state.assignment())
                     .and_then(|a| a.parent_run);
-                let (run, parent_run) = match &why {
-                    StartReason::Handoff(h) => s
-                        .driver(h.replaces)
-                        .map(|prev| (prev.driver.run, prev.driver.parent_run))
-                        .unwrap_or((RunId::from_driver(driver), task_parent_run)),
-                    StartReason::Resumed { from } => s
-                        .driver(*from)
-                        .filter(|prev| prev.driver.task == self_task)
-                        .map(|prev| (prev.driver.run, prev.driver.parent_run))
-                        .unwrap_or((RunId::from_driver(driver), task_parent_run)),
-                    _ if purpose == RunPurpose::Lead => {
+                let fallback_run = || {
+                    if purpose == RunPurpose::Lead {
                         let existing_lead = s
                             .agent(agent)
                             .into_iter()
@@ -381,8 +372,21 @@ impl Actor_ {
                             existing_lead.unwrap_or_else(|| RunId::from_driver(driver)),
                             None,
                         )
+                    } else {
+                        (RunId::from_driver(driver), task_parent_run)
                     }
-                    _ => (RunId::from_driver(driver), task_parent_run),
+                };
+                let (run, parent_run) = match &why {
+                    StartReason::Handoff(h) => s
+                        .driver(h.replaces)
+                        .map(|prev| (prev.driver.run, prev.driver.parent_run))
+                        .unwrap_or_else(fallback_run),
+                    StartReason::Resumed { from } => s
+                        .driver(*from)
+                        .filter(|prev| prev.driver.task == self_task)
+                        .map(|prev| (prev.driver.run, prev.driver.parent_run))
+                        .unwrap_or_else(fallback_run),
+                    _ => fallback_run(),
                 };
                 let long_cache = matches!(
                     s.project().and_then(|p| p.team.position(agent)),
@@ -760,7 +764,7 @@ impl Actor_ {
         let (turn, task_id) = match place.parent.as_ref().or(place.describes.as_ref()) {
             Some(call) => match self.calls.get(call).copied() {
                 Some((t, task)) => (Some(t), task),
-                None => (None, self.acting),
+                None => ((self.turns > 0).then_some(self.turns), self.acting),
             },
             None => ((self.turns > 0).then_some(self.turns), self.acting),
         };

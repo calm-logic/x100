@@ -187,7 +187,15 @@ async fn codex_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
         .unwrap();
     let second = w.until_end().await;
     assert!(
-        second.contains(&DriverOutput::Text("Second turn.".into())),
+        second.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed {
+                parent: None,
+                streaming: false,
+                output,
+                ..
+            } if **output == DriverOutput::Text("Second turn.".into())
+        )),
         "{second:#?}"
     );
     let last = s.provider.requests().last().unwrap().body.to_string();

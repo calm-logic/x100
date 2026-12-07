@@ -198,24 +198,17 @@ async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
 
     std::fs::write(&flag, "go").unwrap();
     w.until("first driver failed with process exit", |s| {
-        s.drivers()
-            .any(|d| d.driver.agent == w.ceo && matches!(d.state, DriverState::Failed(_)))
+        s.driver(driver_id)
+            .is_some_and(|d| matches!(d.state, DriverState::Failed(_)))
     })
     .await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     let items = w.store.threads.read_agent(w.ceo, None, 1_000).unwrap();
-    let failed_driver = w
-        .state()
-        .drivers()
-        .find(|d| d.driver.agent == w.ceo && matches!(d.state, DriverState::Failed(_)))
-        .unwrap()
-        .driver
-        .id;
     let steers: Vec<_> = items
         .iter()
         .filter(|(_, i)| {
-            i.driver_id == Some(failed_driver)
+            i.driver_id == Some(driver_id)
                 && matches!(
                     &i.body,
                     ItemBody::Input {
@@ -238,7 +231,7 @@ async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
     );
     assert!(
         items.iter().any(|(_, i)| {
-            i.driver_id == Some(failed_driver) && matches!(i.body, ItemBody::Error { .. })
+            i.driver_id == Some(driver_id) && matches!(i.body, ItemBody::Error { .. })
         }),
         "failure must record Error item"
     );

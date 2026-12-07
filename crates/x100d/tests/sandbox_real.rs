@@ -43,6 +43,10 @@ fn x100_tool(program: Program, tool: &str, input: serde_json::Value) -> Reply {
 async fn results(r: &Real, project: ProjectId, agent: AgentId) -> String {
     transcript(r, project, agent, |item| match item {
         Item::ToolResult { output, .. } => Some(output),
+        Item::Command {
+            output: Some(output),
+            ..
+        } => Some(output),
         _ => None,
     })
     .await
@@ -209,7 +213,7 @@ async fn contained(program: Program) {
         .provider
         .requests()
         .iter()
-        .any(|request| request.body["messages"].to_string().contains("host-x100"));
+        .any(|request| request.body.to_string().contains("host-x100"));
     assert!(
         said.contains("host-x100"),
         "the fake provider saw the sandbox probe: {model_saw_probe}; transcript results: {said}"

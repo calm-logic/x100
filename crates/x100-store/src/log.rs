@@ -76,9 +76,15 @@ fn action_thread_target(
         }
     };
     let rec = state.driver(driver);
+    let agent = rec.map_or(action.agent, |r| r.driver.agent);
     let run = rec.map_or_else(|| RunId::from_driver(driver), |r| r.driver.run);
-    let task = rec.and_then(|r| r.task.or(r.driver.task));
-    Some((ThreadKey::driver(action.agent, driver), run, task))
+    let task = rec
+        .and_then(|r| r.task.or(r.driver.task))
+        .or_else(|| match &action.request {
+            Request::Merge { task } => Some(*task),
+            _ => None,
+        });
+    Some((ThreadKey::driver(agent, driver), run, task))
 }
 
 impl Folded for ProjectState {
