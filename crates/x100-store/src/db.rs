@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 
 use crate::error::{Error, Result, io};
 
@@ -30,6 +30,15 @@ pub(crate) fn connect(path: &std::path::Path, durability: Durability) -> Result<
         Durability::Normal => "NORMAL",
     };
     conn.execute_batch(&format!("PRAGMA synchronous = {sync};"))?;
+    Ok(conn)
+}
+
+pub(crate) fn connect_readonly(path: &std::path::Path) -> Result<Connection> {
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(Duration::from_secs(10))?;
     Ok(conn)
 }
 

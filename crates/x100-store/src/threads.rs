@@ -207,12 +207,12 @@ impl ThreadStore {
     }
 
     pub fn unread_steers(&self, thread: &str) -> Result<Vec<ThreadItem>> {
-        let sh = self.log.shared();
+        let conn = self.log.reader();
         let sql = format!(
             "SELECT {SELECT_COLS} FROM thread_items \
              WHERE thread = ?1 AND read_state = 'unread' ORDER BY position ASC"
         );
-        let mut stmt = sh.conn.prepare_cached(&sql)?;
+        let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(params![thread], decode_row)?;
         collect_items(rows)
     }
@@ -223,17 +223,17 @@ impl ThreadStore {
         after: Option<Pos>,
         limit: usize,
     ) -> Result<Vec<ThreadItem>> {
-        let sh = self.log.shared();
-        read_thread_conn(&sh.conn, thread, after, limit)
+        let conn = self.log.reader();
+        read_thread_conn(&conn, thread, after, limit)
     }
 
     pub fn read_thread_kind(&self, thread: &str, kind: &str) -> Result<Vec<ThreadItem>> {
-        let sh = self.log.shared();
+        let conn = self.log.reader();
         let sql = format!(
             "SELECT {SELECT_COLS} FROM thread_items \
              WHERE thread = ?1 AND kind = ?2 ORDER BY position ASC"
         );
-        let mut stmt = sh.conn.prepare_cached(&sql)?;
+        let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(params![thread, kind], decode_row)?;
         collect_items(rows)
     }
@@ -244,17 +244,17 @@ impl ThreadStore {
         after: Option<Pos>,
         limit: usize,
     ) -> Result<Vec<(Pos, ThreadItem)>> {
-        let sh = self.log.shared();
-        read_agent_conn(&sh.conn, agent, after, limit)
+        let conn = self.log.reader();
+        read_agent_conn(&conn, agent, after, limit)
     }
 
     pub fn read_agent_tail(&self, agent: AgentId, limit: usize) -> Result<Vec<ThreadItem>> {
-        let sh = self.log.shared();
+        let conn = self.log.reader();
         let sql = format!(
             "SELECT {SELECT_COLS} FROM thread_items \
              WHERE agent_id = ?1 ORDER BY id DESC LIMIT ?2"
         );
-        let mut stmt = sh.conn.prepare_cached(&sql)?;
+        let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(params![agent.to_string(), limit as i64], decode_row)?;
         let mut out = collect_items(rows)?;
         out.reverse();
@@ -262,8 +262,8 @@ impl ThreadStore {
     }
 
     pub fn last_agent(&self, agent: AgentId) -> Result<Option<Pos>> {
-        let sh = self.log.shared();
-        let last: Option<i64> = sh.conn.query_row(
+        let conn = self.log.reader();
+        let last: Option<i64> = conn.query_row(
             "SELECT MAX(id) FROM thread_items WHERE agent_id = ?1",
             params![agent.to_string()],
             |r| r.get(0),
@@ -272,8 +272,8 @@ impl ThreadStore {
     }
 
     pub fn list_threads(&self, agent: AgentId) -> Result<Vec<ThreadSummary>> {
-        let sh = self.log.shared();
-        let mut stmt = sh.conn.prepare_cached(
+        let conn = self.log.reader();
+        let mut stmt = conn.prepare_cached(
             "SELECT thread, driver_id, parent_call, COUNT(*), MIN(position), MAX(position) \
              FROM thread_items WHERE agent_id = ?1 AND driver_id IS NOT NULL \
              GROUP BY thread, driver_id, parent_call ORDER BY MIN(at), MIN(id)",
@@ -294,7 +294,7 @@ impl ThreadStore {
             let sql = format!(
                 "SELECT {SELECT_COLS} FROM thread_items WHERE thread = ?1 AND position = ?2"
             );
-            let (_, item) = sh.conn.query_row(&sql, params![thread, pos], decode_row)?;
+            let (_, item) = conn.query_row(&sql, params![thread, pos], decode_row)?;
             item
         };
         let mut out = Vec::new();
@@ -364,13 +364,13 @@ impl ThreadStore {
         filter: &ItemFilter,
         limit: usize,
     ) -> Result<Vec<(ThreadItem, Option<String>)>> {
-        let sh = self.log.shared();
+        let conn = self.log.reader();
         let (sql, bound) = build_search_query(filter, limit);
         let has_snippet = filter
             .query
             .as_deref()
             .is_some_and(|q| !q.trim().is_empty());
-        let mut stmt = sh.conn.prepare(&sql)?;
+        let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(bound), |r| {
             let (_, decoded) = decode_row(r)?;
             let snippet = if has_snippet {
@@ -389,10 +389,10 @@ impl ThreadStore {
     }
 
     pub fn explain_search_plan(&self, filter: &ItemFilter, limit: usize) -> Result<Vec<String>> {
-        let sh = self.log.shared();
+        let conn = self.log.reader();
         let (sql, bound) = build_search_query(filter, limit);
         let explain = format!("EXPLAIN QUERY PLAN {sql}");
-        let mut stmt = sh.conn.prepare(&explain)?;
+        let mut stmt = conn.prepare(&explain)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(bound), |r| r.get::<_, String>(3))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
@@ -403,9 +403,9 @@ impl ThreadStore {
         sql: &str,
         bound: &[rusqlite::types::Value],
     ) -> Result<Vec<String>> {
-        let sh = self.log.shared();
+        let conn = self.log.reader();
         let explain = format!("EXPLAIN QUERY PLAN {sql}");
-        let mut stmt = sh.conn.prepare(&explain)?;
+        let mut stmt = conn.prepare(&explain)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(bound.iter().cloned()), |r| {
             r.get::<_, String>(3)
         })?;

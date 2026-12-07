@@ -188,6 +188,7 @@ impl<S: Folded> Clone for EventLog<S> {
 struct Inner<S: Folded> {
     clock: Arc<dyn Clock>,
     shared: Mutex<Shared<S>>,
+    reader: Mutex<Connection>,
     _lock: Lock,
 }
 
@@ -220,6 +221,7 @@ impl<S: Folded> EventLog<S> {
             db::migrate(&conn, "thread_items", threads::SCHEMA)?;
         }
         let state = fold_stored::<S>(&conn)?;
+        let reader = db::connect_readonly(path)?;
         Ok(Self {
             inner: Arc::new(Inner {
                 clock,
@@ -234,6 +236,7 @@ impl<S: Folded> EventLog<S> {
                     fault_between_item_and_event: false,
                     has_threads: with_threads,
                 }),
+                reader: Mutex::new(reader),
                 _lock: lock,
             }),
         })
@@ -241,6 +244,10 @@ impl<S: Folded> EventLog<S> {
 
     pub(crate) fn shared(&self) -> MutexGuard<'_, Shared<S>> {
         self.inner.shared.lock().expect("event log lock poisoned")
+    }
+
+    pub(crate) fn reader(&self) -> MutexGuard<'_, Connection> {
+        self.inner.reader.lock().expect("reader lock poisoned")
     }
 
     pub(crate) fn set_redactor(&self, redactor: Redactor) {
