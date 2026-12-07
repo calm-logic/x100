@@ -608,7 +608,7 @@ fn is_record_map(at: &str) -> bool {
 pub struct Rows {
     pub daemon: usize,
     pub events: usize,
-    pub transcript: usize,
+    pub thread_items: usize,
     pub terminal: usize,
 }
 
@@ -625,7 +625,7 @@ pub fn rows(fixture: &Path) -> Rows {
     for project in projects(fixture) {
         let dir = fixture.join("projects").join(&project);
         out.events += count(dir.join(Table::Events.file()));
-        out.transcript += count(dir.join(Table::ThreadItems.file()));
+        out.thread_items += count(dir.join(Table::ThreadItems.file()));
         out.terminal += count(dir.join(Table::Terminal.file()));
     }
     out

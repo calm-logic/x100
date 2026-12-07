@@ -47,7 +47,7 @@ fn a_build_reads_every_kind_of_row_it_wrote() {
         let rows = fixture::rows(path);
         total.daemon += rows.daemon;
         total.events += rows.events;
-        total.transcript += rows.transcript;
+        total.thread_items += rows.thread_items;
         total.terminal += rows.terminal;
     }
     assert!(
@@ -62,6 +62,6 @@ fn a_build_reads_every_kind_of_row_it_wrote() {
         "no fixture holds a row of the daemon's log"
     );
     assert!(total.events > 0, "no fixture holds a project event");
-    assert!(total.transcript > 0, "no fixture holds a transcript entry");
+    assert!(total.thread_items > 0, "no fixture holds a thread item");
     assert!(total.terminal > 0, "no fixture holds a terminal chunk");
 }

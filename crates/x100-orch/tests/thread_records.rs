@@ -153,13 +153,19 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
         .iter()
         .position(|(_, e)| matches!(e.body, ItemBody::TurnStarted))
         .unwrap();
+    let after_start: Vec<&ItemBody> = own[at + 1..at + 3].iter().map(|(_, e)| &e.body).collect();
     assert!(
-        own[at + 1..].iter().any(|(_, e)| {
-            matches!(&e.body, ItemBody::Input { text, inbox, .. }
-                if text.contains("Start: records") && !inbox.is_empty())
-        }),
-        "{:#?}",
-        &own[at..at.saturating_add(4).min(own.len())]
+        matches!(
+            after_start[..],
+            [
+                ItemBody::Input {
+                    kind: InputKind::InitialContext,
+                    ..
+                },
+                ItemBody::Input { text, inbox, .. },
+            ] if text.contains("Start: records") && !inbox.is_empty()
+        ),
+        "the turn's start is followed by the initial context and then the input: {after_start:#?}"
     );
 
     let thinking: Vec<_> = own
@@ -217,27 +223,31 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
             .iter()
             .all(|(_, e)| e.turn == Some(1) && e.task_id == Some(task))
     );
-    assert!(own.iter().any(|(_, e)| {
+    let lifecycle: Vec<&ItemBody> = own
+        .iter()
+        .map(|(_, e)| &e.body)
+        .filter(|body| {
+            matches!(body, ItemBody::SubagentStart { call, .. } | ItemBody::SubagentEnd { call, .. } if call == "run-1")
+        })
+        .collect();
+    assert!(
         matches!(
-            &e.body,
-            ItemBody::SubagentStart {
-                call,
-                kind: Some(k),
-                description: Some(d),
-                child_run: Some(_),
-                ..
-            } if call == "run-1" && k == "Explore" && d == "look around"
-        )
-    }));
-    assert!(own.iter().any(|(_, e)| {
-        matches!(
-            &e.body,
-            ItemBody::SubagentEnd {
-                call,
-                how: SubEnd::Completed { summary: Some(s) }
-            } if call == "run-1" && s == "Done late."
-        )
-    }));
+            lifecycle[..],
+            [
+                ItemBody::SubagentStart {
+                    kind: Some(k),
+                    description: Some(d),
+                    child_run: Some(_),
+                    ..
+                },
+                ItemBody::SubagentEnd {
+                    how: SubEnd::Completed { summary: Some(s) },
+                    ..
+                },
+            ] if k == "Explore" && d == "look around" && s == "Done late."
+        ),
+        "the helper starts and then ends, once each: {lifecycle:#?}"
+    );
 
     let ended_at = all
         .iter()

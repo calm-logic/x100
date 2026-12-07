@@ -84,7 +84,7 @@ fn main() {
             },
         );
         let (_, stored) = store.threads.upsert(entry).expect("appends");
-        writeln!(out, "transcript {}", stored.position.0).expect("stdout");
+        writeln!(out, "item {}", stored.position.0).expect("stdout");
         out.flush().expect("flush");
     }
 }

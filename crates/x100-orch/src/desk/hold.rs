@@ -227,11 +227,17 @@ impl Desk {
             return Some(Err(()));
         };
         let give_ctx = Arc::clone(ctx);
-        let redactor = self
+        let Some(redactor) = self
             .shared
             .get()
             .and_then(std::sync::Weak::upgrade)
-            .map(|s| s.redactor.clone());
+            .map(|s| s.redactor.clone())
+        else {
+            eprintln!(
+                "x100: input for driver {driver} is not stored: nothing can clear it of credential values"
+            );
+            return Some(Err(()));
+        };
         let given = blocking(move || {
             give_ctx.commit_with_items(|s, clock| {
                 let still: Vec<InboxItemId> =
@@ -245,10 +251,7 @@ impl Desk {
                     .map(|d| d.driver.run)
                     .unwrap_or_else(|| RunId::from_driver(driver));
                 let acting = s.driver(driver).and_then(|d| d.task).or(task);
-                let stored_text = match &redactor {
-                    Some(r) => r.redact_str(&text),
-                    None => text.clone(),
-                };
+                let stored_text = redactor.redact_str(&text);
                 let first_id = still[0];
                 let (kind, read_state, tag, via) = match which {
                     Take::Everything => (

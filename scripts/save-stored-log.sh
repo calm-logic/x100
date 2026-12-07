@@ -3,7 +3,7 @@
 # (crates/x100-store/tests/stored_logs.rs), which checks that a build reads what it writes.
 #
 # Run it from a clean checkout of the commit that changed a stored shape: a stored event, a
-# transcript entry, a terminal chunk or the daemon's log. It plays each scenario below through
+# thread item, a terminal chunk or the daemon's log. It plays each scenario below through
 # a real daemon on the fake harness, as x100d's tests do, keeps the daemon's databases, and
 # writes one fixture per scenario to crates/x100-store/tests/stored_logs/NAME/, with the paths
 # of this machine replaced by neutral ones. Commit the new directory with the change.
@@ -25,7 +25,7 @@ out=$root/crates/x100-store/tests/stored_logs/$name
 [[ -e $out ]] && { echo "$out exists" >&2; exit 2; }
 
 # fixture  test file  test: the daemon tests whose logs between them hold rows of every kind a
-# daemon stores: the daemon's log, project events, transcript entries and terminal chunks.
+# daemon stores: the daemon's log, project events, thread items and terminal chunks.
 scenarios="
 fernleaf       fernleaf      fernleaf_runs_through_the_daemon
 held           gate          a_held_action_survives_a_restart_and_can_be_decided

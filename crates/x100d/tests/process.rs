@@ -414,7 +414,7 @@ async fn the_thread_subscription_delivers_a_turns_entries_in_order() {
                 kind: InputKind::InitialContext,
                 ..
             } => Some("initial_context"),
-            ItemBody::ModelChange { from: None, .. } => Some("driver_changed"),
+            ItemBody::DriverStarted { from: None, .. } => Some("driver_started"),
             ItemBody::TurnStarted => Some("turn_started"),
             ItemBody::Input { text, .. } => {
                 assert!(text.contains("ping"), "{text}");
@@ -435,7 +435,7 @@ async fn the_thread_subscription_delivers_a_turns_entries_in_order() {
         kinds,
         [
             "start_pack",
-            "driver_changed",
+            "driver_started",
             "turn_started",
             "initial_context",
             "input",

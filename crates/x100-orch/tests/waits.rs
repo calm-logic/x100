@@ -376,7 +376,7 @@ steps = [{ text = "Starting the long job." }, { stall = true }]
             }));
     assert!(entries.iter().any(|(_, e)| {
         e.driver_id == Some(drivers[1])
-            && matches!(e.body, ItemBody::ModelChange { from: Some(f), .. } if f == first)
+            && matches!(e.body, ItemBody::DriverStarted { from: Some(f), .. } if f == first)
     }));
     w.finish().await;
 }

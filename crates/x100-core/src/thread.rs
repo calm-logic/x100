@@ -335,11 +335,14 @@ pub enum ItemBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
     },
-    ModelChange {
+    DriverStarted {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<DriverId>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        model: Option<String>,
+        model: String,
+        effort: Effort,
+    },
+    ModelChange {
+        model: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<Effort>,
     },
@@ -438,6 +441,7 @@ impl ItemBody {
             ItemBody::SubagentEnd { .. } => "subagent_end",
             ItemBody::Action { .. } => "action",
             ItemBody::Compaction { .. } => "compaction",
+            ItemBody::DriverStarted { .. } => "driver_started",
             ItemBody::ModelChange { .. } => "model_change",
             ItemBody::Warning { .. } => "warning",
             ItemBody::Error { .. } => "error",
@@ -909,7 +913,8 @@ pub enum Block {
     CaptureGap(Stamp, Partial),
     TurnStarted(Stamp),
     TurnEnded(Stamp, TurnEnd),
-    DriverChanged(Stamp, Option<DriverId>),
+    DriverStarted(Stamp, Option<DriverId>, String),
+    ModelChanged(Stamp, String, Option<Effort>),
     LeadMessage {
         at: Timestamp,
         message: MessageId,
@@ -1164,8 +1169,11 @@ impl View {
             ItemBody::Compaction { detail } => {
                 self.upsert_block(key, Block::Compaction(stamp, detail));
             }
-            ItemBody::ModelChange { from, .. } => {
-                self.upsert_block(key, Block::DriverChanged(stamp, from));
+            ItemBody::DriverStarted { from, model, .. } => {
+                self.upsert_block(key, Block::DriverStarted(stamp, from, model));
+            }
+            ItemBody::ModelChange { model, effort } => {
+                self.upsert_block(key, Block::ModelChanged(stamp, model, effort));
             }
             ItemBody::Warning { text } => {
                 self.upsert_block(key, Block::Warning(stamp, text));

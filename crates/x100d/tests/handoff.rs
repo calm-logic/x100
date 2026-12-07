@@ -215,7 +215,7 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
         e.driver_id == Some(new.driver.id)
             && matches!(
                 e.body,
-                Item::ModelChange {
+                Item::DriverStarted {
                     from: Some(prev),
                     ..
                 } if prev == first

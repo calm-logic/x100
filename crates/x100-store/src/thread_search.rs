@@ -1185,7 +1185,7 @@ impl ProjectStore {
                     continue;
                 };
                 let key = ThreadKey::driver(agent, driver).child(call);
-                rows.extend(links.unattributed(&item, &key)?.and_then(&keep));
+                rows.extend(links.unattributed(&item, &key)?.and_then(keep));
             }
             rows.extend(
                 delegated_subagents(&state, reader, &scope)

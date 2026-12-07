@@ -39,7 +39,7 @@ fn every_event_and_entry_a_killed_writer_reported_is_there_after_reopening() {
     let ceo = x100_core::id::AgentId::from_u128(1);
     let (mut last_event, mut last_entry) = (0u64, 0u64);
     let mut kills_with_progress = 0;
-    let mut kills_with_transcript = 0;
+    let mut kills_with_items = 0;
 
     for round in 0..40u32 {
         let mut child = Command::new(env!("CARGO_BIN_EXE_x100-store-appender"))
@@ -86,7 +86,7 @@ fn every_event_and_entry_a_killed_writer_reported_is_there_after_reopening() {
                     );
                     event = n;
                 }
-                "transcript" => {
+                "item" => {
                     assert_eq!(n, entry + 1);
                     entry = n;
                 }
@@ -121,15 +121,23 @@ fn every_event_and_entry_a_killed_writer_reported_is_there_after_reopening() {
         for (i, (_, item)) in entries.iter().enumerate() {
             assert_eq!(item.position.0, i as u64 + 1);
         }
-        kills_with_transcript += u32::from(entry > last_entry);
+        let db = rusqlite::Connection::open(dir.path().join(x100_store::DATABASE)).unwrap();
+        db.execute(
+            "INSERT INTO thread_items_fts(thread_items_fts, rank) VALUES ('integrity-check', 1)",
+            [],
+        )
+        .unwrap_or_else(|e| {
+            panic!("round {round}, seed {seed}: the full-text index disagrees with its rows: {e}")
+        });
+        kills_with_items += u32::from(entry > last_entry);
         last_event = stored.len() as u64;
         last_entry = entries.len() as u64;
     }
     assert!(
-        kills_with_transcript > 0,
-        "the child never reported a committed transcript"
+        kills_with_items > 0,
+        "the child never reported a committed thread item"
     );
-    println!("40 kills: {last_event} events and {last_entry} transcript entries survived");
+    println!("40 kills: {last_event} events and {last_entry} thread items survived");
     assert!(
         kills_with_progress >= 20,
         "the child rarely got anywhere before it was killed; the test proves little"

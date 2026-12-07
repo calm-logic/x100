@@ -12,7 +12,7 @@ use x100_core::id::{ActionId, AgentId, DriverId, RunId, TaskId};
 use x100_core::money::Usage;
 use x100_core::party::Actor;
 use x100_core::testing::fernleaf;
-use x100_core::thread::{InputKind, ItemBody, NewThreadItem, Pos, ReadState, ThreadKey, TurnEnd};
+use x100_core::thread::{InputKind, ItemBody, NewThreadItem, Pos, ReadState, ThreadKey};
 use x100_core::time::{FakeClock, Timestamp};
 use x100_store::{Error, ItemFilter, ProjectStore, UpsertOutcome};
 
@@ -492,8 +492,44 @@ fn actions_project_into_thread_items_atomically_with_events() {
         .collect();
     assert_eq!(actions.len(), 3);
     assert_eq!(rows.last().unwrap().position, Pos(rows.len() as u64));
-    let _ = Seq(1);
-    let _ = TurnEnd::Completed;
+
+    let seq_before = store.log.last();
+    let approved = ProjectEvent::Action {
+        action: action_id,
+        event: ActionEvent::Approved,
+    };
+    store.log.inject_fault_between_item_and_event();
+    let err = store
+        .log
+        .append(Actor::Builder, approved.clone())
+        .unwrap_err();
+    assert!(matches!(err, Error::InjectedFault(_)), "{err:?}");
+    assert_eq!(store.log.last(), seq_before, "the event is not kept");
+    assert_eq!(
+        store.threads.read_thread(&thread, None, 1000).unwrap(),
+        rows,
+        "nor is the item it projects"
+    );
+
+    let unknown = ProjectEvent::Action {
+        action: ActionId::from_u128(999),
+        event: ActionEvent::Held,
+    };
+    store.log.append(Actor::Daemon, unknown).unwrap_err();
+    assert_eq!(store.log.last(), seq_before);
+    assert_eq!(
+        store.threads.read_thread(&thread, None, 1000).unwrap(),
+        rows
+    );
+
+    let kept = store.log.append(Actor::Builder, approved).unwrap();
+    assert_eq!(kept.seq, Seq(seq_before.unwrap().0 + 1));
+    let after = store.threads.read_thread(&thread, None, 1000).unwrap();
+    assert_eq!(after.len(), rows.len() + 1, "{after:#?}");
+    assert!(
+        matches!(&after.last().unwrap().body, ItemBody::Action { action, .. } if *action == action_id),
+        "the event and its item are kept together: {after:#?}"
+    );
 }
 
 #[test]

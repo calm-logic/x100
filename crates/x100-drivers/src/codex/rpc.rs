@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use x100_core::capacity::UsageWindow;
@@ -64,11 +65,26 @@ pub(crate) struct CodexRpc {
     last: Option<(u64, u64)>,
     changes: HashMap<String, Value>,
     commands: HashMap<String, (String, Option<String>)>,
-    text_deltas: HashMap<String, String>,
-    reasoning_deltas: HashMap<String, String>,
-    cmd_deltas: HashMap<String, String>,
+    deltas: HashMap<String, Delta>,
+    waking: bool,
     approvals: HashMap<String, Value>,
     windows: Vec<UsageWindow>,
+}
+
+const SHOW_EVERY: Duration = Duration::from_millis(250);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Streamed {
+    Text,
+    Reasoning,
+    Output,
+}
+
+#[derive(Debug)]
+struct Delta {
+    kind: Streamed,
+    text: String,
+    unshown: bool,
 }
 
 const ATTACHED_NOTE: &str = "This session is driven by x100. The builder watches it in a terminal.";
@@ -162,9 +178,8 @@ impl CodexRpc {
             last: None,
             changes: HashMap::new(),
             commands: HashMap::new(),
-            text_deltas: HashMap::new(),
-            reasoning_deltas: HashMap::new(),
-            cmd_deltas: HashMap::new(),
+            deltas: HashMap::new(),
+            waking: false,
             approvals: HashMap::new(),
             windows: Vec::new(),
         }
@@ -348,7 +363,7 @@ impl CodexRpc {
         let status = item["status"].as_str().unwrap_or_default();
         match (item["type"].as_str(), completed) {
             (Some("agentMessage"), true) => {
-                let streamed = self.text_deltas.remove(&id);
+                let streamed = self.streamed(&id);
                 let text = item["text"]
                     .as_str()
                     .filter(|s| !s.is_empty())
@@ -361,7 +376,7 @@ impl CodexRpc {
                 }
             }
             (Some("reasoning"), true) => {
-                let streamed = self.reasoning_deltas.remove(&id);
+                let streamed = self.streamed(&id);
                 let text = collect_reasoning_text(item).or(streamed);
                 if let Some(text) = text.filter(|t| !t.trim().is_empty()) {
                     let source = self.item_source("item", &id);
@@ -429,7 +444,7 @@ impl CodexRpc {
                 );
             }
             (Some("commandExecution"), true) => {
-                let streamed = self.cmd_deltas.remove(&id);
+                let streamed = self.streamed(&id);
                 let prev = self.commands.remove(&id);
                 let command = match command_text(&item["command"]) {
                     c if !c.is_empty() => c,
@@ -527,61 +542,56 @@ impl CodexRpc {
         }
     }
 
-    fn on_text_delta(&mut self, params: &Value, fx: &mut Effects) {
+    fn on_delta(&mut self, kind: Streamed, params: &Value, fx: &mut Effects) {
         let Some(id) = params["itemId"].as_str().filter(|s| !s.is_empty()) else {
             return;
         };
         let Some(delta) = params["delta"].as_str().filter(|s| !s.is_empty()) else {
             return;
         };
-        let buf = self.text_deltas.entry(id.to_owned()).or_default();
-        buf.push_str(delta);
-        let text = buf.clone();
-        let source = self.item_source("item", id);
-        fx.emit(DriverOutput::Text(text).placed_streaming(None, source, true));
+        let first = !self.deltas.contains_key(id);
+        let held = self.deltas.entry(id.to_owned()).or_insert(Delta {
+            kind,
+            text: String::new(),
+            unshown: false,
+        });
+        held.text.push_str(delta);
+        held.unshown = true;
+        if first {
+            self.show(id.to_owned(), fx);
+        } else if !self.waking {
+            self.waking = true;
+            fx.wake_after = Some(SHOW_EVERY);
+        }
     }
 
-    fn on_reasoning_delta(&mut self, params: &Value, fx: &mut Effects) {
-        let Some(id) = params["itemId"].as_str().filter(|s| !s.is_empty()) else {
+    fn show(&mut self, id: String, fx: &mut Effects) {
+        let source = self.item_source("item", &id);
+        let Some(held) = self.deltas.get_mut(&id) else {
             return;
         };
-        let Some(delta) = params["delta"].as_str().filter(|s| !s.is_empty()) else {
-            return;
-        };
-        let buf = self.reasoning_deltas.entry(id.to_owned()).or_default();
-        buf.push_str(delta);
-        let text = buf.clone();
-        let source = self.item_source("item", id);
-        fx.emit(DriverOutput::Thinking(text).placed_streaming(None, source, true));
-    }
-
-    fn on_command_delta(&mut self, params: &Value, fx: &mut Effects) {
-        let Some(id) = params["itemId"].as_str().filter(|s| !s.is_empty()) else {
-            return;
-        };
-        let Some(delta) = params["delta"].as_str().filter(|s| !s.is_empty()) else {
-            return;
-        };
-        let buf = self.cmd_deltas.entry(id.to_owned()).or_default();
-        buf.push_str(delta);
-        let output = buf.clone();
-        let (command, cwd) = self
-            .commands
-            .get(id)
-            .cloned()
-            .unwrap_or_else(|| (String::new(), None));
-        let source = self.item_source("item", id);
-        fx.emit(
-            DriverOutput::Command {
-                id: id.to_owned(),
-                command,
-                cwd,
-                output: Some(output),
-                exit_code: None,
-                is_error: false,
+        held.unshown = false;
+        let text = held.text.clone();
+        let output = match held.kind {
+            Streamed::Text => DriverOutput::Text(text),
+            Streamed::Reasoning => DriverOutput::Thinking(text),
+            Streamed::Output => {
+                let (command, cwd) = self.commands.get(&id).cloned().unwrap_or_default();
+                DriverOutput::Command {
+                    id,
+                    command,
+                    cwd,
+                    output: Some(text),
+                    exit_code: None,
+                    is_error: false,
+                }
             }
-            .placed_streaming(None, source, true),
-        );
+        };
+        fx.emit(output.placed_streaming(None, source, true));
+    }
+
+    fn streamed(&mut self, id: &str) -> Option<String> {
+        self.deltas.remove(id).map(|held| held.text)
     }
 
     fn on_token_usage(&mut self, usage: &Value) {
@@ -608,9 +618,7 @@ impl CodexRpc {
     }
 
     fn on_turn_completed(&mut self, turn: &Value, fx: &mut Effects) {
-        self.text_deltas.clear();
-        self.reasoning_deltas.clear();
-        self.cmd_deltas.clear();
+        self.deltas.clear();
         let phase = self.phase.take();
         let turn_id = turn["id"]
             .as_str()
@@ -673,11 +681,13 @@ impl CodexRpc {
         match message["method"].as_str() {
             Some("item/started") => self.on_item(&params["item"], false, fx),
             Some("item/completed") => self.on_item(&params["item"], true, fx),
-            Some("item/agentMessage/delta") => self.on_text_delta(params, fx),
+            Some("item/agentMessage/delta") => self.on_delta(Streamed::Text, params, fx),
             Some("item/reasoning/summaryTextDelta" | "item/reasoning/textDelta") => {
-                self.on_reasoning_delta(params, fx)
+                self.on_delta(Streamed::Reasoning, params, fx)
             }
-            Some("item/commandExecution/outputDelta") => self.on_command_delta(params, fx),
+            Some("item/commandExecution/outputDelta") => {
+                self.on_delta(Streamed::Output, params, fx)
+            }
             Some("thread/compacted") => {
                 let turn_id = params["turnId"].as_str().unwrap_or_default();
                 let source = if turn_id.is_empty() {
@@ -783,6 +793,20 @@ impl Protocol for CodexRpc {
             (true, false) => self.on_response(&message, fx),
             (false, true) => self.on_notification(&message, fx),
             (false, false) => {}
+        }
+    }
+
+    fn wake(&mut self, fx: &mut Effects) {
+        self.waking = false;
+        let mut unshown: Vec<String> = self
+            .deltas
+            .iter()
+            .filter(|(_, held)| held.unshown)
+            .map(|(id, _)| id.clone())
+            .collect();
+        unshown.sort();
+        for id in unshown {
+            self.show(id, fx);
         }
     }
 
@@ -1049,7 +1073,6 @@ mod tests {
             msg_states,
             vec![
                 (true, DriverOutput::Text("Hello ".into())),
-                (true, DriverOutput::Text("Hello world".into())),
                 (false, DriverOutput::Text("Hello world".into())),
             ]
         );
@@ -1077,6 +1100,61 @@ mod tests {
                 if s == "codex:th-1:item:u1"
                 && **output == DriverOutput::InputConfirmed("steer text".into())
         )));
+    }
+
+    #[test]
+    fn a_long_stream_is_shown_at_its_first_delta_then_once_per_wake_not_once_per_delta() {
+        let mut rpc = rpc();
+        let mut fx = Effects::default();
+        let started = json!({ "method": "item/started", "params": { "item": { "type": "commandExecution", "id": "c1", "command": "cargo test", "cwd": "/work" } } });
+        rpc.line(&started.to_string(), &mut fx);
+        let mut sent = String::new();
+        for n in 0..2_000 {
+            let line = format!("line {n}\n");
+            sent.push_str(&line);
+            let delta = json!({ "method": "item/commandExecution/outputDelta", "params": { "itemId": "c1", "delta": line } });
+            rpc.line(&delta.to_string(), &mut fx);
+            let text = json!({ "method": "item/agentMessage/delta", "params": { "itemId": "m1", "delta": "x" } });
+            rpc.line(&text.to_string(), &mut fx);
+        }
+        let shown = |emit: &[DriverOutput]| -> Vec<(bool, String)> {
+            emit.iter()
+                .filter_map(|o| match o {
+                    DriverOutput::Placed {
+                        streaming, output, ..
+                    } => match &**output {
+                        DriverOutput::Command {
+                            output: Some(out), ..
+                        } => Some((*streaming, out.clone())),
+                        DriverOutput::Text(text) => Some((*streaming, text.clone())),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            shown(&fx.emit),
+            [(true, "line 0\n".to_owned()), (true, "x".to_owned())],
+            "4,000 deltas show only the first of each item until the wake"
+        );
+        assert_eq!(fx.wake_after, Some(SHOW_EVERY));
+
+        let mut fx = Effects::default();
+        rpc.wake(&mut fx);
+        assert_eq!(
+            shown(&fx.emit),
+            [(true, sent.clone()), (true, "x".repeat(2_000))],
+            "one wake shows each item once, with everything held"
+        );
+        let mut fx = Effects::default();
+        rpc.wake(&mut fx);
+        assert!(fx.emit.is_empty(), "nothing new, nothing shown");
+
+        let mut fx = Effects::default();
+        let done = json!({ "method": "item/completed", "params": { "item": { "type": "commandExecution", "id": "c1", "command": "cargo test", "cwd": "/work", "status": "completed", "exitCode": 0 } } });
+        rpc.line(&done.to_string(), &mut fx);
+        assert_eq!(shown(&fx.emit), [(false, sent)]);
     }
 
     #[test]

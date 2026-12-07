@@ -1,4 +1,5 @@
 mod end;
+mod streams;
 
 pub(crate) use end::{Exit, checkpoint};
 
@@ -11,7 +12,6 @@ use x100_core::driver::{
     Driver, DriverEvent, Failure, Handoff, OverShare, PlannedReason, RetireReason, RunPurpose,
     StartReason, View,
 };
-use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::harness::{Blocked, ModelOffer};
@@ -20,13 +20,10 @@ use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
 use x100_core::terminal::Chunk;
-use x100_core::thread::{
-    InputKind, ItemBody, NewThreadItem, Partial, SubEvent, ThreadKey, TurnEnd as Ended,
-    bound_output,
-};
+use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ThreadKey, TurnEnd as Ended};
 use x100_core::time::Timestamp;
 use x100_drivers::terminal::Size;
-use x100_drivers::{DriverControl, DriverOutput, Spent, StartError, TurnEnd};
+use x100_drivers::{DriverControl, DriverOutput, Entry, Spent, StartError, TurnEnd};
 use x100_router::Choice;
 use x100_store::UpsertOutcome;
 
@@ -143,20 +140,6 @@ fn scrub_environment_request(body: &mut ItemBody) {
     }
 }
 
-fn bound_body(body: &mut ItemBody) {
-    match body {
-        ItemBody::ToolResult { output, .. } => {
-            *output = bound_output(std::mem::take(output));
-        }
-        ItemBody::Command {
-            output: Some(out), ..
-        } => {
-            *out = bound_output(std::mem::take(out));
-        }
-        _ => {}
-    }
-}
-
 fn item_author(agent: AgentId, body: &ItemBody) -> String {
     match body {
         ItemBody::Input {
@@ -166,6 +149,7 @@ fn item_author(agent: AgentId, body: &ItemBody) -> String {
         ItemBody::Input { .. }
         | ItemBody::Action { .. }
         | ItemBody::Compaction { .. }
+        | ItemBody::DriverStarted { .. }
         | ItemBody::ModelChange { .. }
         | ItemBody::Warning { .. }
         | ItemBody::Error { .. }
@@ -177,13 +161,11 @@ fn item_author(agent: AgentId, body: &ItemBody) -> String {
     }
 }
 
-fn parse_effort(name: &str) -> Option<Effort> {
-    match name {
-        "low" => Some(Effort::Low),
-        "medium" => Some(Effort::Medium),
-        "high" => Some(Effort::High),
-        "max" | "xhigh" => Some(Effort::Max),
-        _ => None,
+fn follows(body: &ItemBody, streaming: bool) -> bool {
+    match body {
+        ItemBody::Text { text } => !streaming && !text.trim().is_empty(),
+        ItemBody::ToolCall { .. } | ItemBody::ToolResult { .. } | ItemBody::Command { .. } => true,
+        _ => false,
     }
 }
 
@@ -239,22 +221,14 @@ struct Actor_ {
     turns: u32,
     seq: u64,
     calls: HashMap<String, (u32, Option<TaskId>)>,
+    streams: streams::Streams,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Recorded {
-    New,
-    Updated,
+    Stored,
     Duplicate,
     Failed,
-}
-
-#[derive(Default)]
-struct Place {
-    parent: Option<String>,
-    source: Option<String>,
-    describes: Option<String>,
-    streaming: bool,
 }
 
 pub(crate) async fn run(
@@ -292,6 +266,7 @@ pub(crate) async fn run(
         turns: 0,
         seq: 0,
         calls: HashMap::new(),
+        streams: streams::Streams::default(),
     };
     let exit = actor.drive(start, &mut cmds, &msgs).await;
     if let Some(rest) = actor.screen.finish(actor.ctx.clock.now()) {
@@ -474,29 +449,23 @@ impl Actor_ {
         let workspace = spec::workspace(hands_out, placed.contained, placed.toolchain.as_deref());
         let split = self.start_pack(why, workspace).await;
         self.prompt.initial = split.initial.len();
-        self.record(
-            ItemBody::Input {
+        self.record(Entry {
+            source: Some(format!("x100:{driver}:start_pack")),
+            ..Entry::of(ItemBody::Input {
                 kind: InputKind::StartPack,
                 text: split.full(),
                 inbox: Vec::new(),
-            },
-            Place {
-                source: Some(format!("x100:{driver}:start_pack")),
-                ..Place::default()
-            },
-        )
+            })
+        })
         .await;
-        self.record(
-            ItemBody::ModelChange {
+        self.record(Entry {
+            source: Some(format!("x100:{driver}:driver_start")),
+            ..Entry::of(ItemBody::DriverStarted {
                 from: previous,
-                model: Some(choice.model.0.clone()),
-                effort: Some(choice.effort),
-            },
-            Place {
-                source: Some(format!("x100:{driver}:model_start")),
-                ..Place::default()
-            },
-        )
+                model: choice.model.0.clone(),
+                effort: choice.effort,
+            })
+        })
         .await;
         let session_dir = placed
             .state
@@ -640,6 +609,8 @@ impl Actor_ {
                     }
                     None => return self.fail(Failure::StreamBroke).await,
                 },
+                _ = tokio::time::sleep_until(self.streams.due().unwrap_or_else(tokio::time::Instant::now)),
+                    if self.streams.due().is_some() => self.flush_streams().await,
                 _ = last_turn_check.tick(), if self.handing_off.is_some() => {
                     if self.last_turn_overdue() {
                         let exit = self.fail(Failure::LastTurnFailed).await;
@@ -751,53 +722,46 @@ impl Actor_ {
         format!("x100:{}:{}", self.driver, self.seq)
     }
 
-    pub(super) fn build_item(&mut self, mut body: ItemBody, place: Place) -> Option<NewThreadItem> {
-        scrub_environment_request(&mut body);
-        bound_body(&mut body);
-        let Some(body) = redact::value(&self.shared.redactor, &body) else {
+    pub(super) fn build_item(&mut self, mut entry: Entry) -> Option<NewThreadItem> {
+        scrub_environment_request(&mut entry.body);
+        let Some(body) = redact::value(&self.shared.redactor, &entry.body) else {
             eprintln!(
                 "x100: an item of {}'s thread could not be cleared of credential values and is left out",
                 self.agent
             );
             return None;
         };
-        let (turn, task_id) = match place.parent.as_ref().or(place.describes.as_ref()) {
-            Some(call) => match self.calls.get(call).copied() {
-                Some((t, task)) => (Some(t), task),
-                None => ((self.turns > 0).then_some(self.turns), self.acting),
-            },
-            None => ((self.turns > 0).then_some(self.turns), self.acting),
-        };
-        let (key, run_id) = match place.parent {
-            Some(call) => (
-                ThreadKey::driver(self.agent, self.driver).child(call.clone()),
-                RunId::subagent(self.run, &call),
-            ),
-            None => (ThreadKey::driver(self.agent, self.driver), self.run),
-        };
-        let item_id = place.source.unwrap_or_else(|| self.next_item_id());
-        let author = item_author(self.agent, &body);
-        let mut item = NewThreadItem::for_run(&key, run_id, item_id, self.ctx.clock.now(), body);
+        entry.body = body;
+        let (turn, task_id) = entry
+            .parent
+            .as_ref()
+            .or(entry.describes.as_ref())
+            .and_then(|call| self.calls.get(call).copied())
+            .map_or(
+                ((self.turns > 0).then_some(self.turns), self.acting),
+                |(t, task)| (Some(t), task),
+            );
+        let author = item_author(self.agent, &entry.body);
+        let (agent, driver, run, at) = (self.agent, self.driver, self.run, self.ctx.clock.now());
+        let mut item = entry.item(agent, driver, run, at, || self.next_item_id());
         item.task_id = task_id;
         item.turn = turn;
         item.author = author;
-        item.streaming = place.streaming;
         Some(item)
     }
 
     pub(super) async fn thread_item(&mut self, body: ItemBody) {
-        self.record(body, Place::default()).await;
+        self.record(Entry::of(body)).await;
     }
 
-    async fn record(&mut self, body: ItemBody, place: Place) -> Recorded {
-        let Some(item) = self.build_item(body, place) else {
+    async fn record(&mut self, entry: Entry) -> Recorded {
+        let Some(item) = self.build_item(entry) else {
             return Recorded::Failed;
         };
         let ctx = Arc::clone(&self.ctx);
         match blocking(move || ctx.store.threads.upsert(item)).await {
-            Ok((UpsertOutcome::Inserted(_), _)) => Recorded::New,
-            Ok((UpsertOutcome::Updated(_), _)) => Recorded::Updated,
             Ok((UpsertOutcome::Duplicate(_), _)) => Recorded::Duplicate,
+            Ok(_) => Recorded::Stored,
             Err(e) => {
                 eprintln!("x100: thread of {}: {e}", self.agent);
                 Recorded::Failed
@@ -978,91 +942,24 @@ impl Actor_ {
         out: DriverOutput,
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<Option<Exit>, String> {
+        let spent = out.spent();
+        let out = match out.entry(self.run) {
+            Ok(entry) => {
+                let now = tokio::time::Instant::now();
+                if let Some(entry) = self.streams.admit(entry, now) {
+                    self.entered(entry, spent).await;
+                }
+                return Ok(None);
+            }
+            Err(out) => out,
+        };
         match out {
-            DriverOutput::Text(text) => self.said(text, None, false).await,
-            DriverOutput::Thinking(text) => {
-                self.record(ItemBody::Thinking { text }, Place::default())
-                    .await;
-            }
-            DriverOutput::ToolCall { id, name, input } => self.called(id, name, input, None).await,
-            DriverOutput::ToolResult {
-                id,
-                output,
-                is_error,
-            } => self.resulted(id, output, is_error, None).await,
-            DriverOutput::Command {
-                id,
-                command,
-                cwd,
-                output,
-                exit_code,
-                is_error,
-            } => {
-                self.commanded(id, command, cwd, output, exit_code, is_error, None, false)
-                    .await
-            }
-            DriverOutput::FileChange {
-                id,
-                changes,
-                status,
-                is_error,
-            } => {
-                self.record(
-                    ItemBody::FileChange {
-                        call: id,
-                        changes,
-                        status,
-                        is_error,
-                    },
-                    Place::default(),
-                )
-                .await;
-            }
-            DriverOutput::ModelChanged { model, effort } => {
-                self.record(
-                    ItemBody::ModelChange {
-                        from: None,
-                        model: Some(model),
-                        effort: effort.as_deref().and_then(parse_effort),
-                    },
-                    Place::default(),
-                )
-                .await;
-            }
-            DriverOutput::CaptureGap(detail) => {
-                self.record(
-                    ItemBody::CaptureGap {
-                        call: None,
-                        why: Partial::Gap { detail },
-                    },
-                    Place::default(),
-                )
-                .await;
-            }
-            DriverOutput::CompactionBoundary(detail) => {
-                self.record(
-                    ItemBody::Compaction {
-                        detail: Some(detail),
-                    },
-                    Place::default(),
-                )
-                .await;
-            }
-            DriverOutput::Subagent { call, event } => self.subagent(call, event, None).await,
-            DriverOutput::Input(_) => {}
             DriverOutput::InputConfirmed(text) => self.confirm_steers(&text).await,
-            DriverOutput::Placed {
-                parent,
-                source,
-                streaming,
-                output,
-            } => self.placed(parent, source, streaming, *output).await,
             DriverOutput::PermissionRequest(request) => {
                 let at = (&self.shared, &self.ctx, self.agent, self.driver);
                 let decision = admit::hook(at, &request).await;
                 let _ = control.answer(request.id, decision).await;
             }
-            DriverOutput::Spent(spent) => self.charge(spent, None).await,
             DriverOutput::Context(fill) => {
                 self.event(DriverEvent::ContextReported(fill)).await?;
             }
@@ -1074,6 +971,7 @@ impl Actor_ {
                 }
             }
             DriverOutput::TurnEnded(TurnEnd::Completed) => {
+                self.flush_streams().await;
                 self.open.clear();
                 if let Some((reason, _)) = self.handing_off {
                     return self.last_turn_ended(reason).await.map(Some);
@@ -1081,6 +979,7 @@ impl Actor_ {
                 self.finish_turn(control, msgs).await?;
             }
             DriverOutput::TurnEnded(TurnEnd::Interrupted) if self.interrupting => {
+                self.flush_streams().await;
                 self.interrupting = false;
                 self.open.clear();
                 self.turn_interrupted(msgs).await?;
@@ -1089,12 +988,9 @@ impl Actor_ {
                 return Err("a turn was interrupted that nobody asked to interrupt".into());
             }
             DriverOutput::Compacted => {
-                let item = self.build_item(
-                    ItemBody::Compaction {
-                        detail: Some("compacted".into()),
-                    },
-                    Place::default(),
-                );
+                let item = self.build_item(Entry::of(ItemBody::Compaction {
+                    detail: Some("compacted".into()),
+                }));
                 let (ctx, driver) = (Arc::clone(&self.ctx), self.driver);
                 blocking(move || {
                     ctx.writer().append_with_items(
@@ -1121,361 +1017,72 @@ impl Actor_ {
                     self.record_chunk(chunk).await;
                 }
             }
-            DriverOutput::Warning(w) => {
-                let redacted = self.shared.redactor.redact_str(&w);
-                self.record(ItemBody::Warning { text: redacted }, Place::default())
-                    .await;
-            }
-            DriverOutput::Failed(_) => {}
+            DriverOutput::Input(_) | DriverOutput::Failed(_) => {}
+            other => eprintln!("x100: an output of {other:?} has no place in a thread"),
         }
         Ok(None)
     }
 
-    async fn said(&mut self, text: String, source: Option<String>, streaming: bool) {
-        let stored = self
-            .record(
-                ItemBody::Text { text: text.clone() },
-                Place {
-                    parent: None,
-                    source,
-                    streaming,
-                    ..Place::default()
-                },
-            )
-            .await;
-        if stored != Recorded::Duplicate
-            && !streaming
-            && !text.trim().is_empty()
-            && let Some(turn) = &mut self.turn
-        {
-            turn.last_text = Some(self.shared.redactor.redact_str(&text));
+    pub(super) async fn flush_streams(&mut self) {
+        for entry in self.streams.release() {
+            self.entered(entry, None).await;
         }
     }
 
-    async fn called(
-        &mut self,
-        id: String,
-        name: String,
-        input: serde_json::Value,
-        source: Option<String>,
-    ) {
-        let recorded = self
-            .record(
-                ItemBody::ToolCall {
-                    call: id.clone(),
-                    name: name.clone(),
-                    input: input.clone(),
-                },
-                Place {
-                    parent: None,
-                    source,
-                    ..Place::default()
-                },
-            )
-            .await;
-        if recorded == Recorded::Duplicate {
+    async fn entered(&mut self, entry: Entry, spent: Option<Spent>) {
+        let streaming = entry.streaming;
+        let after =
+            (entry.parent.is_none() && follows(&entry.body, streaming)).then(|| entry.body.clone());
+        if self.record(entry).await == Recorded::Duplicate {
             return;
         }
-        self.open.push(Open {
-            id: id.clone(),
-            name,
-            input,
-        });
-        if self.turns > 0 {
-            self.calls.insert(id, (self.turns, self.acting));
+        if let Some(spent) = spent {
+            self.charge(spent).await;
         }
-    }
-
-    async fn resulted(
-        &mut self,
-        id: String,
-        output: String,
-        is_error: bool,
-        source: Option<String>,
-    ) {
-        let confirm = output.clone();
-        let recorded = self
-            .record(
-                ItemBody::ToolResult {
-                    call: id.clone(),
-                    output,
-                    is_error,
-                },
-                Place {
-                    parent: None,
-                    source,
-                    ..Place::default()
-                },
-            )
-            .await;
-        if recorded != Recorded::Duplicate {
-            self.open.retain(|o| o.id != id);
-            if !is_error {
-                self.confirm_steers(&confirm).await;
+        let Some(body) = after else {
+            return;
+        };
+        match body {
+            ItemBody::Text { text } => {
+                if let Some(turn) = &mut self.turn {
+                    turn.last_text = Some(self.shared.redactor.redact_str(&text));
+                }
             }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn commanded(
-        &mut self,
-        id: String,
-        command: String,
-        cwd: Option<String>,
-        output: Option<String>,
-        exit_code: Option<i64>,
-        is_error: bool,
-        source: Option<String>,
-        streaming: bool,
-    ) {
-        let recorded = self
-            .record(
-                ItemBody::Command {
-                    call: id.clone(),
-                    command: command.clone(),
-                    cwd,
-                    output,
-                    exit_code,
-                    is_error,
-                },
-                Place {
-                    parent: None,
-                    source,
-                    streaming,
-                    ..Place::default()
-                },
-            )
-            .await;
-        if recorded == Recorded::Duplicate {
-            return;
-        }
-        if streaming {
-            if !self.open.iter().any(|o| o.id == id) {
+            ItemBody::ToolCall { call, name, input } => {
+                if self.turns > 0 {
+                    self.calls.insert(call.clone(), (self.turns, self.acting));
+                }
                 self.open.push(Open {
-                    id,
-                    name: "command".into(),
-                    input: serde_json::json!({ "command": command }),
+                    id: call,
+                    name,
+                    input,
                 });
             }
-        } else {
-            self.open.retain(|o| o.id != id);
+            ItemBody::ToolResult {
+                call,
+                output,
+                is_error,
+            } => {
+                self.open.retain(|o| o.id != call);
+                if !is_error {
+                    self.confirm_steers(&output).await;
+                }
+            }
+            ItemBody::Command { call, command, .. } if streaming => {
+                if !self.open.iter().any(|o| o.id == call) {
+                    self.open.push(Open {
+                        id: call,
+                        name: "command".into(),
+                        input: serde_json::json!({ "command": command }),
+                    });
+                }
+            }
+            ItemBody::Command { call, .. } => self.open.retain(|o| o.id != call),
+            _ => {}
         }
     }
 
-    async fn subagent(&mut self, call: String, event: SubEvent, source: Option<String>) {
-        let body = match event {
-            SubEvent::Started {
-                kind,
-                description,
-                model,
-                agent,
-            } => ItemBody::SubagentStart {
-                call: call.clone(),
-                child_run: Some(RunId::subagent(self.run, &call)),
-                kind,
-                description,
-                model,
-                agent,
-            },
-            SubEvent::Ended { how } => ItemBody::SubagentEnd {
-                call: call.clone(),
-                how,
-            },
-            SubEvent::Partial { why } => ItemBody::CaptureGap {
-                call: Some(call.clone()),
-                why,
-            },
-        };
-        self.record(
-            body,
-            Place {
-                parent: None,
-                source,
-                describes: Some(call),
-                streaming: false,
-            },
-        )
-        .await;
-    }
-
-    async fn placed(
-        &mut self,
-        parent: Option<String>,
-        source: Option<String>,
-        streaming: bool,
-        output: DriverOutput,
-    ) {
-        let Some(parent) = parent else {
-            match output {
-                DriverOutput::Text(text) => self.said(text, source, streaming).await,
-                DriverOutput::Thinking(text) => {
-                    self.record(
-                        ItemBody::Thinking { text },
-                        Place {
-                            parent: None,
-                            source,
-                            streaming,
-                            ..Place::default()
-                        },
-                    )
-                    .await;
-                }
-                DriverOutput::Subagent { call, event } => self.subagent(call, event, source).await,
-                DriverOutput::Spent(spent) => self.charge(spent, source).await,
-                DriverOutput::ToolCall { id, name, input } => {
-                    self.called(id, name, input, source).await
-                }
-                DriverOutput::ToolResult {
-                    id,
-                    output,
-                    is_error,
-                } => self.resulted(id, output, is_error, source).await,
-                DriverOutput::Command {
-                    id,
-                    command,
-                    cwd,
-                    output,
-                    exit_code,
-                    is_error,
-                } => {
-                    self.commanded(
-                        id, command, cwd, output, exit_code, is_error, source, streaming,
-                    )
-                    .await
-                }
-                DriverOutput::FileChange {
-                    id,
-                    changes,
-                    status,
-                    is_error,
-                } => {
-                    self.record(
-                        ItemBody::FileChange {
-                            call: id,
-                            changes,
-                            status,
-                            is_error,
-                        },
-                        Place {
-                            parent: None,
-                            source,
-                            streaming,
-                            ..Place::default()
-                        },
-                    )
-                    .await;
-                }
-                DriverOutput::ModelChanged { model, effort } => {
-                    self.record(
-                        ItemBody::ModelChange {
-                            from: None,
-                            model: Some(model),
-                            effort: effort.as_deref().and_then(parse_effort),
-                        },
-                        Place {
-                            parent: None,
-                            source,
-                            ..Place::default()
-                        },
-                    )
-                    .await;
-                }
-                DriverOutput::CompactionBoundary(detail) => {
-                    self.record(
-                        ItemBody::Compaction {
-                            detail: Some(detail),
-                        },
-                        Place {
-                            parent: None,
-                            source,
-                            ..Place::default()
-                        },
-                    )
-                    .await;
-                }
-                DriverOutput::CaptureGap(detail) => {
-                    self.record(
-                        ItemBody::CaptureGap {
-                            call: None,
-                            why: Partial::Gap { detail },
-                        },
-                        Place {
-                            parent: None,
-                            source,
-                            ..Place::default()
-                        },
-                    )
-                    .await;
-                }
-                DriverOutput::Warning(text) => {
-                    self.record(
-                        ItemBody::Warning { text },
-                        Place {
-                            parent: None,
-                            source,
-                            ..Place::default()
-                        },
-                    )
-                    .await;
-                }
-                DriverOutput::InputConfirmed(text) => self.confirm_steers(&text).await,
-                other => eprintln!("x100: an output of {other:?} cannot carry a source"),
-            }
-            return;
-        };
-        let body = match output {
-            DriverOutput::Text(text) => ItemBody::Text { text },
-            DriverOutput::Thinking(text) => ItemBody::Thinking { text },
-            DriverOutput::Input(text) => ItemBody::Input {
-                kind: InputKind::Delivery,
-                text,
-                inbox: Vec::new(),
-            },
-            DriverOutput::ToolCall { id, name, input } => ItemBody::ToolCall {
-                call: id,
-                name,
-                input,
-            },
-            DriverOutput::ToolResult {
-                id,
-                output,
-                is_error,
-            } => ItemBody::ToolResult {
-                call: id,
-                output,
-                is_error,
-            },
-            other => {
-                eprintln!("x100: an output of {other:?} cannot be a subagent's");
-                return;
-            }
-        };
-        self.record(
-            body,
-            Place {
-                parent: Some(parent),
-                source,
-                streaming,
-                ..Place::default()
-            },
-        )
-        .await;
-    }
-
-    async fn charge(&mut self, spent: Spent, source: Option<String>) {
-        let recorded = self
-            .record(
-                ItemBody::Usage { usage: spent.usage },
-                Place {
-                    parent: None,
-                    source,
-                    ..Place::default()
-                },
-            )
-            .await;
-        if recorded == Recorded::Duplicate {
-            return;
-        }
+    async fn charge(&mut self, spent: Spent) {
         if spent.usage.cache_write_long > 0 {
             self.observed_cache_ttl = Some(x100_router::LONG_CACHE_LIFETIME);
         }
@@ -1500,12 +1107,9 @@ impl Actor_ {
         if self.turn.take().is_none() {
             return Ok(());
         }
-        let ended_item = self.build_item(
-            ItemBody::TurnEnded {
-                how: Ended::Interrupted,
-            },
-            Place::default(),
-        );
+        let ended_item = self.build_item(Entry::of(ItemBody::TurnEnded {
+            how: Ended::Interrupted,
+        }));
         let (ctx, driver) = (Arc::clone(&self.ctx), self.driver);
         let lifetime = self
             .observed_cache_ttl
@@ -1573,12 +1177,9 @@ impl Actor_ {
         let Some(turn) = self.turn.take() else {
             return Ok(());
         };
-        let ended_item = self.build_item(
-            ItemBody::TurnEnded {
-                how: Ended::Completed,
-            },
-            Place::default(),
-        );
+        let ended_item = self.build_item(Entry::of(ItemBody::TurnEnded {
+            how: Ended::Completed,
+        }));
         let (ctx, agent, driver, task) =
             (Arc::clone(&self.ctx), self.agent, self.driver, self.task);
         let shared = Arc::clone(&self.shared);

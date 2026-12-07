@@ -118,15 +118,27 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
         std::fs::read_to_string(s.work.join("hello.txt")).unwrap(),
         "hello from x100\n"
     );
-    assert!(
-        first.iter().any(|o| matches!(
-            unplaced(o),
-            DriverOutput::FileChange {
-                is_error: false,
-                ..
-            }
-        )),
-        "{first:#?}"
+    let file_changes: Vec<_> = first
+        .iter()
+        .filter_map(|o| match o {
+            DriverOutput::Placed {
+                streaming, output, ..
+            } => match &**output {
+                DriverOutput::FileChange {
+                    status, is_error, ..
+                } => Some((*streaming, status.clone(), *is_error)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        file_changes,
+        [
+            (true, None, false),
+            (false, Some("completed".into()), false)
+        ],
+        "one file change, shown as it starts and then as it succeeds: {first:#?}"
     );
     assert!(plain(&first).contains(&DriverOutput::Text("Edited.".into())));
     let request = Usage {

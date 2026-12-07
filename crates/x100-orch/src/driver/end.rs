@@ -12,9 +12,9 @@ use x100_core::job::JobEvent;
 use x100_core::party::Actor;
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, TurnEnd as Ended};
 use x100_core::time::Clock;
-use x100_drivers::DriverControl;
+use x100_drivers::{DriverControl, Entry};
 
-use super::{Actor_, How, Place, Turn};
+use super::{Actor_, How, Turn};
 use crate::ctx::{Events, ProjectCtx};
 use crate::pack;
 use crate::redact;
@@ -42,6 +42,7 @@ pub(crate) enum Exit {
 
 impl Actor_ {
     pub(super) async fn fail(&mut self, failure: Failure) -> Exit {
+        self.flush_streams().await;
         let failure = if self.handing_off.is_some() {
             Failure::LastTurnFailed
         } else {
@@ -106,21 +107,15 @@ impl Actor_ {
         let mid_turn = self.turn.take().is_some();
         let detail = format!("{:?}", without_screen(&failure));
         let mut items = Vec::new();
-        if let Some(err_item) = self.build_item(
-            ItemBody::Error {
-                detail: detail.clone(),
-            },
-            Place::default(),
-        ) {
+        if let Some(err_item) = self.build_item(Entry::of(ItemBody::Error {
+            detail: detail.clone(),
+        })) {
             items.push(err_item);
         }
         if mid_turn
-            && let Some(end_item) = self.build_item(
-                ItemBody::TurnEnded {
-                    how: Ended::Failed { detail },
-                },
-                Place::default(),
-            )
+            && let Some(end_item) = self.build_item(Entry::of(ItemBody::TurnEnded {
+                how: Ended::Failed { detail },
+            }))
         {
             items.push(end_item);
         }
@@ -141,12 +136,9 @@ impl Actor_ {
         let mid_turn = self.turn.take().is_some();
         let mut items = Vec::new();
         if mid_turn
-            && let Some(end_item) = self.build_item(
-                ItemBody::TurnEnded {
-                    how: Ended::Interrupted,
-                },
-                Place::default(),
-            )
+            && let Some(end_item) = self.build_item(Entry::of(ItemBody::TurnEnded {
+                how: Ended::Interrupted,
+            }))
         {
             items.push(end_item);
         }
@@ -212,12 +204,9 @@ impl Actor_ {
 
     pub(super) async fn last_turn_ended(&mut self, reason: PlannedReason) -> Result<Exit, String> {
         self.turn = None;
-        let end_item = self.build_item(
-            ItemBody::TurnEnded {
-                how: Ended::Completed,
-            },
-            Place::default(),
-        );
+        let end_item = self.build_item(Entry::of(ItemBody::TurnEnded {
+            how: Ended::Completed,
+        }));
         self.shared.desk.close(self.driver).await;
         let (ctx, agent, driver, task) =
             (Arc::clone(&self.ctx), self.agent, self.driver, self.task);
@@ -242,6 +231,7 @@ impl Actor_ {
         items: Vec<NewThreadItem>,
         tell: Option<Failure>,
     ) -> InFlight {
+        self.flush_streams().await;
         let last = self.shared.desk.close(self.driver).await;
         let in_flight = in_flight(&self.open, last);
         self.open.clear();

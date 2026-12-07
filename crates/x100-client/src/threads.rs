@@ -207,11 +207,29 @@ pub fn page(
                 };
                 let _ = writeln!(out, "{} turn{} {how}", words::moment(at.at), turn(at.turn));
             }
-            Block::DriverChanged(at, from) => {
+            Block::DriverStarted(at, from, model) => {
                 let _ = match from {
-                    Some(d) => writeln!(out, "{} driver changed from {d}", words::moment(at.at)),
-                    None => writeln!(out, "{} the agent's first driver", words::moment(at.at)),
+                    Some(d) => writeln!(
+                        out,
+                        "{} driver changed from {d}, now on {model}",
+                        words::moment(at.at)
+                    ),
+                    None => writeln!(
+                        out,
+                        "{} the agent's first driver, on {model}",
+                        words::moment(at.at)
+                    ),
                 };
+            }
+            Block::ModelChanged(at, model, effort) => {
+                let effort = effort.map_or(String::new(), |e| {
+                    format!(" at {} effort", words::effort(e))
+                });
+                let _ = writeln!(
+                    out,
+                    "{} the model changed to {model}{effort}",
+                    words::moment(at.at)
+                );
             }
             Block::LeadMessage { at, text, .. } => {
                 let _ = writeln!(out, "{} message: {}", words::moment(*at), clip(text, 800));

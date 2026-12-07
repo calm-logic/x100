@@ -369,7 +369,9 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   versions with "Claude usage limit reached. Your limit will reset at 3pm". Whether the turn's `StopFailure`
   carries these words, a category, or neither, and whether Codex's `usageLimitExceeded` comes with its windows
   at 100%, a real login at its limit settles. The drivers read the words from the hook first and the screen
-  second (`crates/x100-drivers/src/limits.rs`).
+  second (`crates/x100-drivers/src/limits.rs`). On the screen only a line that begins as Claude Code's own notice
+  counts (`limits::limit_notice`), so a model's words about limits never end a turn as a usage limit. A start that
+  never shows the prompt fails with the screen it showed; the thread's error item keeps only the first line.
 
 ### What a harness sends besides the work (2026-11-28)
 
@@ -451,7 +453,7 @@ it, as seen on Claude Code 2.1.333 against the fake provider (no model was calle
   tool is available. With the installed CLI and a scripted provider, a child called the parent's authenticated
   x100 MCP server and received its reply. The transcript placed both on the child thread. Subscription logins
   have not been verified.
-- **Thinking and full capture, per adapter (updated K3a/K3b, 2026-12-07).** Full reasoning and tool payloads that each harness exposes are captured into `thread_items` and redacted of credential values at the storage boundary (replacing the earlier summary-only rule). Claude Code (headless and terminal): `thinking` block text (never encrypted `redacted_thinking` blobs or signatures), tool calls and results, subagent lifecycles, and compaction boundaries. Codex: `reasoning` `summary` and plain `content` text when present, plus command, file change, and tool items. Antigravity: `agent_thought_chunk` text joined into one item per run of chunks, tool calls and results, and subagent boundaries. Unattributed subagent items (`agent:<id>`) and any capture gaps are recorded explicitly (`Partial::Unattributed`, `ItemBody::CaptureGap`) and never silently dropped.
+- **Thinking and full capture, per adapter (updated K3a/K3b, 2026-12-07).** Full reasoning and tool payloads that each harness exposes are captured into `thread_items` and redacted of credential values at the storage boundary (replacing the earlier summary-only rule). Claude Code (headless and terminal): `thinking` block text (never encrypted `redacted_thinking` blobs or signatures), tool calls and results, subagent lifecycles, and compaction boundaries. Codex: `reasoning` `summary` and plain `content` text when present, plus command, file change, and tool items. Antigravity: `agent_thought_chunk` text joined into one item per run of chunks, tool calls and results, and subagent boundaries. Unattributed subagent items (`agent:<id>`) and any capture gaps are recorded explicitly (`Partial::Unattributed`, `ItemBody::CaptureGap`) and never silently dropped. Each item has a source that the harness names (a session row's uuid, a message, item or call id) or, where it names none, one x100 counts, which carries the driver (`scope:driver:tag:n`), so a later driver of the same run that replays a resumed session stores and charges nothing twice. One conversion turns a harness's output into a thread item (`x100-drivers/src/entry.rs`); the daemon and the adapters' replay tests both use it. A harness's model change mid-run is a `model_change` item, apart from the `driver_started` item that opens each driver. Codex shows a growing message, reasoning or command output at its first delta and then at most every 250 ms until it completes.
 - **Codex.** x100 disables native agents. The RPC adapter handles `turn/completed` without checking the thread id.
   A child's completion could clear the parent's active turn and release its spend. Safe native support needs
   per-thread accounting and cancellation. Use an x100 delegated run meanwhile. The schema names the call

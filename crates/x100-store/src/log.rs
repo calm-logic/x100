@@ -572,7 +572,7 @@ impl<S: Folded> EventLog<S> {
     }
 
     pub fn read_after(&self, after: Option<Seq>, limit: usize) -> Result<Vec<Envelope<S::Event>>> {
-        read::<S::Event>(&self.shared().conn, Dir::After(after), limit)
+        read::<S::Event>(&self.reader(), Dir::After(after), limit)
     }
 
     pub fn read_before(
@@ -580,7 +580,7 @@ impl<S: Folded> EventLog<S> {
         before: Option<Seq>,
         limit: usize,
     ) -> Result<Vec<Envelope<S::Event>>> {
-        read::<S::Event>(&self.shared().conn, Dir::Before(before), limit)
+        read::<S::Event>(&self.reader(), Dir::Before(before), limit)
     }
 
     pub fn matching(
@@ -602,8 +602,8 @@ impl<S: Folded> EventLog<S> {
             args.push(format!("%{like}%"));
         }
         sql.push_str(" ORDER BY seq DESC LIMIT ?2");
-        let sh = self.shared();
-        let mut stmt = sh.conn.prepare(&sql)?;
+        let conn = self.reader();
+        let mut stmt = conn.prepare(&sql)?;
         let mut params: Vec<rusqlite::types::Value> = vec![
             before.map_or(i64::MAX, |s| s.0 as i64).into(),
             (limit as i64).into(),

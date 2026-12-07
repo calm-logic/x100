@@ -84,10 +84,14 @@ fn items() -> Vec<ItemBody> {
         ItemBody::Compaction {
             detail: Some("auto".into()),
         },
-        ItemBody::ModelChange {
+        ItemBody::DriverStarted {
             from: Some(driver(1)),
-            model: Some("claude-sonnet-5-5".into()),
-            effort: Some(Effort::High),
+            model: "claude-sonnet-5-5".into(),
+            effort: Effort::High,
+        },
+        ItemBody::ModelChange {
+            model: "gemini-4-pro".into(),
+            effort: None,
         },
         ItemBody::Warning {
             text: "rate limit soon".into(),

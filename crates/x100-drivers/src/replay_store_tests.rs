@@ -5,7 +5,7 @@ use serde_json::json;
 use x100_core::effort::Effort;
 use x100_core::harness::ModelName;
 use x100_core::id::{AgentId, DriverId, RunId};
-use x100_core::thread::{ItemBody, NewThreadItem, Partial, Pos, SubEvent, ThreadKey, bound_output};
+use x100_core::thread::{ItemBody, Pos, ThreadKey};
 use x100_core::time::{FakeClock, Timestamp};
 use x100_store::ProjectStore;
 
@@ -56,117 +56,13 @@ fn ingest(
     run: RunId,
     outputs: &[DriverOutput],
 ) {
-    let mut seq = 0u64;
-    for raw in outputs {
-        seq += 1;
-        let (parent, source, streaming, inner) = match raw {
-            DriverOutput::Placed {
-                parent,
-                source,
-                streaming,
-                output,
-            } => (parent.clone(), source.clone(), *streaming, &**output),
-            other => (None, None, false, other),
+    for (n, out) in (1u64..).zip(outputs) {
+        let Ok(entry) = out.clone().entry(run) else {
+            continue;
         };
-        let key = match parent {
-            Some(call) => ThreadKey::driver(agent, driver).child(call),
-            None => ThreadKey::driver(agent, driver),
-        };
-        let item_id = source.unwrap_or_else(|| format!("fallback:{seq}"));
-        let body = match inner {
-            DriverOutput::Text(text) => ItemBody::Text { text: text.clone() },
-            DriverOutput::Thinking(text) => ItemBody::Thinking { text: text.clone() },
-            DriverOutput::ToolCall { id, name, input } => ItemBody::ToolCall {
-                call: id.clone(),
-                name: name.clone(),
-                input: input.clone(),
-            },
-            DriverOutput::ToolResult {
-                id,
-                output,
-                is_error,
-            } => ItemBody::ToolResult {
-                call: id.clone(),
-                output: bound_output(output.clone()),
-                is_error: *is_error,
-            },
-            DriverOutput::Command {
-                id,
-                command,
-                cwd,
-                output,
-                exit_code,
-                is_error,
-            } => ItemBody::Command {
-                call: id.clone(),
-                command: command.clone(),
-                cwd: cwd.clone(),
-                output: output.clone().map(bound_output),
-                exit_code: *exit_code,
-                is_error: *is_error,
-            },
-            DriverOutput::FileChange {
-                id,
-                changes,
-                status,
-                is_error,
-            } => ItemBody::FileChange {
-                call: id.clone(),
-                changes: changes.clone(),
-                status: status.clone(),
-                is_error: *is_error,
-            },
-            DriverOutput::Subagent { call, event } => match event {
-                SubEvent::Started {
-                    kind,
-                    description,
-                    model,
-                    agent,
-                } => ItemBody::SubagentStart {
-                    call: call.clone(),
-                    child_run: Some(RunId::subagent(run, call)),
-                    kind: kind.clone(),
-                    description: description.clone(),
-                    model: model.clone(),
-                    agent: agent.clone(),
-                },
-                SubEvent::Ended { how } => ItemBody::SubagentEnd {
-                    call: call.clone(),
-                    how: how.clone(),
-                },
-                SubEvent::Partial { why } => ItemBody::CaptureGap {
-                    call: Some(call.clone()),
-                    why: why.clone(),
-                },
-            },
-            DriverOutput::CompactionBoundary(detail) => ItemBody::Compaction {
-                detail: Some(detail.clone()),
-            },
-            DriverOutput::ModelChanged { model, effort } => ItemBody::ModelChange {
-                from: None,
-                model: Some(model.clone()),
-                effort: effort.as_deref().and_then(|e| match e {
-                    "low" => Some(Effort::Low),
-                    "medium" => Some(Effort::Medium),
-                    "high" => Some(Effort::High),
-                    "max" | "xhigh" => Some(Effort::Max),
-                    _ => None,
-                }),
-            },
-            DriverOutput::Warning(text) => ItemBody::Warning { text: text.clone() },
-            DriverOutput::CaptureGap(detail) => ItemBody::CaptureGap {
-                call: None,
-                why: Partial::Gap {
-                    detail: detail.clone(),
-                },
-            },
-            DriverOutput::Spent(spent) => ItemBody::Usage { usage: spent.usage },
-            _ => continue,
-        };
-        let mut item =
-            NewThreadItem::for_run(&key, run, item_id, Timestamp::from_millis(seq * 10), body);
+        let at = Timestamp::from_millis(n * 10);
+        let mut item = entry.item(agent, driver, run, at, || format!("fallback:{n}"));
         item.turn = Some(1);
-        item.streaming = streaming;
         store.threads.upsert(item).unwrap();
     }
 }
@@ -248,7 +144,7 @@ fn claude_stream_replay_upserts_deltas_in_place_and_deduplicates_on_reconnect() 
 }
 
 #[test]
-fn claude_terminal_replay_captures_thinking_hooks_compaction_and_capture_gap_without_duplicates() {
+fn claude_terminal_replay_captures_thinking_hooks_and_compaction_without_duplicates() {
     let dir = tempfile::tempdir().unwrap();
     let login_dir = tempfile::tempdir().unwrap();
     let session_file = login_dir.path().join("s-term.jsonl");
@@ -354,10 +250,12 @@ fn claude_terminal_replay_captures_thinking_hooks_compaction_and_capture_gap_wit
             .any(|r| matches!(r.body, ItemBody::Compaction { .. }))
     );
     assert!(
-        rows.iter()
-            .any(|r| matches!(r.body, ItemBody::CaptureGap { .. }))
+        !rows
+            .iter()
+            .any(|r| matches!(r.body, ItemBody::CaptureGap { .. })),
+        "a rate limit is read from the screen, so it leaves no gap"
     );
-    assert_eq!(rows.len(), 7, "second replay must not duplicate: {rows:#?}");
+    assert_eq!(rows.len(), 6, "second replay must not duplicate: {rows:#?}");
 }
 
 #[test]

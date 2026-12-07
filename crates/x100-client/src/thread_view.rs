@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use x100_core::driver::{RunPurpose, StartReason};
+use x100_core::effort::Effort;
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::thread::{
     ActionBlock, Block, Capture, Partial, Stamp, Step, SubEnd, Subagent, ThreadInfo, ThreadKey,
@@ -48,7 +49,14 @@ pub enum Item {
 pub enum Separator {
     TurnStarted,
     TurnEnded(TurnEnd),
-    DriverChanged { first: bool },
+    DriverStarted {
+        first: bool,
+        model: String,
+    },
+    ModelChanged {
+        model: String,
+        effort: Option<Effort>,
+    },
     Compaction(Option<String>),
     Warning(String),
     Error(String),
@@ -65,8 +73,24 @@ impl Separator {
                 format!("Turn{n} failed: {}", one_line(detail, 160))
             }
             Separator::TurnEnded(TurnEnd::Interrupted) => format!("Turn{n} interrupted"),
-            Separator::DriverChanged { first: true } => "The agent's first driver".into(),
-            Separator::DriverChanged { first: false } => "A new driver took over".into(),
+            Separator::DriverStarted { first: true, model } => {
+                format!("The agent's first driver, on {model}")
+            }
+            Separator::DriverStarted {
+                first: false,
+                model,
+            } => format!("A new driver took over, on {model}"),
+            Separator::ModelChanged {
+                model,
+                effort: Some(effort),
+            } => format!(
+                "The model changed to {model} at {} effort",
+                words::effort(*effort)
+            ),
+            Separator::ModelChanged {
+                model,
+                effort: None,
+            } => format!("The model changed to {model}"),
             Separator::Compaction(Some(detail)) => {
                 format!("Compacted: {}", one_line(detail, 160))
             }
@@ -639,10 +663,19 @@ pub fn items(view: &View) -> Vec<Shown> {
             Block::TurnEnded(at, how) => {
                 out.push(separator(at, Separator::TurnEnded(how.clone()), out.len()));
             }
-            Block::DriverChanged(at, from) => out.push(separator(
+            Block::DriverStarted(at, from, model) => out.push(separator(
                 at,
-                Separator::DriverChanged {
+                Separator::DriverStarted {
                     first: from.is_none(),
+                    model: model.clone(),
+                },
+                out.len(),
+            )),
+            Block::ModelChanged(at, model, effort) => out.push(separator(
+                at,
+                Separator::ModelChanged {
+                    model: model.clone(),
+                    effort: *effort,
                 },
                 out.len(),
             )),

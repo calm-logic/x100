@@ -3870,12 +3870,25 @@ agents and people said, and `thread` (an agent's tool, the builder's MCP tool an
 searches and reads it. **Decided by the owner, 2026-12-03:** agents scan threads, their own and task threads, with
 one tool that returns both, with full-text search and filters by field, and their subagents reach it too.
 
-- **Index.** SQLite FTS5, in each project's own database (`thread_words_fts`; the bundled SQLite has FTS5). Two
-  writers fill it as rows are admitted: the log's events (comments, task text, the project lead's chat) and each agent's
-  transcript (messages, thinking summaries, tool calls, subagent descriptions). Raw terminal output and tool
-  results are not in it. Both are built from an allowlist of what is indexed, each text passing the vault's
-  redactor and the builder's hidden evaluator command before it is stored, at admission and on a rebuild alike.
-  `index_threads` rebuilds it from the source rows.
+- **Index.** SQLite FTS5, in each project's own database: the `thread_items_fts` external-content table over
+  `thread_items.search_text`, kept in step by triggers on every insert, update and delete, so there is no rebuild
+  and no second writer. There is no `transcript` table: one `thread_items` table holds every thread, and a read
+  of one thread is one query on it, so there is no cursor to merge across tables. `search_text` comes from
+  `ItemBody::search_text`: model prose, thinking, inputs except the start pack, tool calls and tool results,
+  commands and their output, file changes, subagent descriptions and outcomes, posts, the project lead's chat, task
+  text, reports, reviews, progress notes and evidence. Raw terminal output is not in it. Each text passes the
+  vault's redactor and the builder's hidden evaluator command before it is stored. A streaming item (a message,
+  thinking or command output that is still growing) is written once when it starts, then at most every 250 ms
+  while it grows, and once more when it is final (`x100-orch/src/driver/streams.rs`); each write updates its
+  index entry.
+- **Paging.** Every read filters, orders and limits in SQL: by rank for a search, by position within one thread
+  (newest first for a latest read or `before`, oldest first for `after`), and around one position for a window.
+  `before` and `after` are positions within one `thread`, and a query that names them without `thread` is
+  refused. A thread of any length reads its newest rows, or rows before any position, without loading the rest.
+- **Following a thread.** A follower reads its backlog on the read-only connection, without the write lock. Each
+  row carries a per-thread `revision` that every insert and update raises. Under the write lock the follower then
+  reads the rows revised after its backlog and joins live delivery, so nothing written meanwhile is missed or
+  sent twice.
 - **What a search returns.** Ranked, bounded passages, each with a typed reference: thread kind (agent, task,
   spec, project lead) and id, agent, task, run, turn, position, author and time. Filters: block kind (message, thinking,
   tool, subagent), agent, role, task, task state, whether the task's work landed, author and a time range. A read

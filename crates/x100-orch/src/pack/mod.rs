@@ -1105,12 +1105,13 @@ fn entry_line(entry: &ThreadItem) -> Option<String> {
             format!("{mark}{}", clip(detail, RESULT_CHARS))
         }
         ItemBody::TurnEnded { how } => format!("[turn ended: {how:?}]"),
-        ItemBody::ModelChange { .. } => {
+        ItemBody::DriverStarted { model, .. } => {
             format!(
-                "[driver {}]",
+                "[driver {} on {model}]",
                 entry.driver_id.map(|d| d.to_string()).unwrap_or_default()
             )
         }
+        ItemBody::ModelChange { model, .. } => format!("[model changed to {model}]"),
         ItemBody::Input { .. }
         | ItemBody::FileChange { .. }
         | ItemBody::Usage { .. }

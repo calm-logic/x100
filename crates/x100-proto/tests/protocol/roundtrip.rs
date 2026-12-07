@@ -176,14 +176,18 @@ fn every_notification_round_trips() {
         ItemBody::TurnEnded {
             how: TurnEnd::Interrupted,
         },
-        ItemBody::ModelChange {
+        ItemBody::DriverStarted {
             from: None,
-            model: None,
-            effort: None,
+            model: "claude-sonnet-5-5".into(),
+            effort: x100_core::effort::Effort::High,
+        },
+        ItemBody::DriverStarted {
+            from: Some(id(x100_core::id::DriverId::new, 2)),
+            model: "gpt-6".into(),
+            effort: x100_core::effort::Effort::Low,
         },
         ItemBody::ModelChange {
-            from: Some(id(x100_core::id::DriverId::new, 2)),
-            model: None,
+            model: "gemini-4-pro".into(),
             effort: None,
         },
         ItemBody::Input {
