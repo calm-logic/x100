@@ -2,7 +2,7 @@ mod common;
 
 use common::*;
 use x100_core::agent::{Agent, Position};
-use x100_core::driver::{Driver, Purpose, StartReason, View};
+use x100_core::driver::{Driver, RunPurpose, StartReason, View};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::id::{AgentId, DriverId};
@@ -32,9 +32,11 @@ fn worker(p: &mut Project, id: u128, parent: AgentId) -> AgentId {
     id
 }
 
-fn driver(agent: AgentId, purpose: Purpose) -> Driver {
+fn driver(agent: AgentId, purpose: RunPurpose) -> Driver {
     Driver {
         id: DriverId::from_u128(77),
+        run: x100_core::id::RunId::from_u128(77),
+        parent_run: None,
         agent,
         harness: CHEAP,
         model: small().model,
@@ -65,11 +67,11 @@ fn each_turn_is_charged_to_the_line_that_pays_for_its_agent() {
     let below_that = worker(&mut p, 11, under_lead);
     let under_ceo = worker(&mut p, 12, ceo);
     let cases = [
-        (ceo, Purpose::Work, Payer::Project),
-        (lead, Purpose::Work, Payer::Lead(lead)),
-        (under_lead, Purpose::Work, Payer::Lead(lead)),
-        (below_that, Purpose::Work, Payer::Lead(lead)),
-        (under_ceo, Purpose::Work, Payer::Project),
+        (ceo, RunPurpose::Work, Payer::Project),
+        (lead, RunPurpose::Work, Payer::Lead(lead)),
+        (under_lead, RunPurpose::Work, Payer::Lead(lead)),
+        (below_that, RunPurpose::Work, Payer::Lead(lead)),
+        (under_ceo, RunPurpose::Work, Payer::Project),
     ];
     for (agent, purpose, payer) in cases {
         let d = driver(agent, purpose);
@@ -105,7 +107,7 @@ fn each_turn_is_charged_to_the_line_that_pays_for_its_agent() {
 fn a_charge_that_reaches_a_budget_says_so_once() {
     let mut p = project();
     let lead = p.lead;
-    let d = driver(lead, Purpose::Work);
+    let d = driver(lead, RunPurpose::Work);
     let charge = |p: &Project, micros| {
         bill(
             p.state(),
@@ -127,7 +129,7 @@ fn a_charge_that_reaches_a_budget_says_so_once() {
         charge(&p, 1).reached.is_empty(),
         "a budget already reached is not reached again"
     );
-    let ceo = driver(p.ceo, Purpose::Work);
+    let ceo = driver(p.ceo, RunPurpose::Work);
     let to_total = bill(
         p.state(),
         &ceo,

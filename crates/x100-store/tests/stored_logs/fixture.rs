@@ -14,9 +14,9 @@ use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{AgentId, DriverId, ProjectId};
 use x100_core::party::Actor;
 use x100_core::terminal::Chunk;
+use x100_core::thread::ItemBody;
 use x100_core::time::{FakeClock, Timestamp};
-use x100_core::transcript::Entry;
-use x100_store::{ProjectStore, Terminals, Transcripts, open_daemon_log, project_dir};
+use x100_store::{ProjectStore, Terminals, ThreadStore, open_daemon_log, project_dir};
 
 pub const FACTS: &str = "facts.json";
 
@@ -26,6 +26,28 @@ struct Row {
     at: Option<i64>,
     by: Option<String>,
     body: String,
+    extra: Option<ThreadItemRow>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct ThreadItemRow {
+    thread: String,
+    thread_kind: String,
+    position: i64,
+    item_id: String,
+    run_id: Option<String>,
+    driver_id: Option<String>,
+    parent_call: Option<String>,
+    agent_id: Option<String>,
+    task_id: Option<String>,
+    turn: Option<i64>,
+    author: String,
+    at: i64,
+    kind: String,
+    visibility: String,
+    streaming: i64,
+    read_state: Option<String>,
+    search_text: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -39,11 +61,11 @@ struct EventLine<'a> {
 }
 
 #[derive(Serialize, Deserialize)]
-struct TranscriptLine<'a> {
-    agent: String,
-    pos: i64,
+struct ThreadItemLine<'a> {
+    #[serde(flatten)]
+    meta: ThreadItemRow,
     #[serde(borrow)]
-    entry: &'a RawValue,
+    payload: &'a RawValue,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -57,7 +79,7 @@ struct TerminalLine<'a> {
 #[derive(Clone, Copy)]
 enum Table {
     Events,
-    Transcript,
+    ThreadItems,
     Terminal,
 }
 
@@ -65,37 +87,92 @@ impl Table {
     fn file(self) -> &'static str {
         match self {
             Table::Events => "events.jsonl",
-            Table::Transcript => "transcript.jsonl",
+            Table::ThreadItems => "thread_items.jsonl",
             Table::Terminal => "terminal.jsonl",
         }
     }
 
-    fn select(self) -> &'static str {
+    fn read(self, conn: &Connection) -> Vec<Row> {
         match self {
-            Table::Events => "SELECT NULL, seq, at, by, event FROM events ORDER BY seq",
-            Table::Transcript => {
-                "SELECT agent, pos, NULL, NULL, entry FROM transcript ORDER BY agent, pos"
+            Table::Events => {
+                let mut stmt = conn
+                    .prepare("SELECT NULL, seq, at, by, event FROM events ORDER BY seq")
+                    .expect("events table");
+                stmt.query_map([], |r| {
+                    Ok(Row {
+                        key: r.get(0)?,
+                        pos: r.get(1)?,
+                        at: r.get(2)?,
+                        by: r.get(3)?,
+                        body: r.get(4)?,
+                        extra: None,
+                    })
+                })
+                .expect("rows")
+                .map(|r| r.expect("a row"))
+                .collect()
+            }
+            Table::ThreadItems => {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT thread, thread_kind, position, item_id, run_id, driver_id, \
+                         parent_call, agent_id, task_id, turn, author, at, kind, visibility, \
+                         streaming, read_state, payload, search_text \
+                         FROM thread_items ORDER BY id",
+                    )
+                    .expect("thread_items table");
+                stmt.query_map([], |r| {
+                    let meta = ThreadItemRow {
+                        thread: r.get(0)?,
+                        thread_kind: r.get(1)?,
+                        position: r.get(2)?,
+                        item_id: r.get(3)?,
+                        run_id: r.get(4)?,
+                        driver_id: r.get(5)?,
+                        parent_call: r.get(6)?,
+                        agent_id: r.get(7)?,
+                        task_id: r.get(8)?,
+                        turn: r.get(9)?,
+                        author: r.get(10)?,
+                        at: r.get(11)?,
+                        kind: r.get(12)?,
+                        visibility: r.get(13)?,
+                        streaming: r.get(14)?,
+                        read_state: r.get(15)?,
+                        search_text: r.get(17)?,
+                    };
+                    Ok(Row {
+                        key: None,
+                        pos: meta.position,
+                        at: Some(meta.at),
+                        by: None,
+                        body: r.get(16)?,
+                        extra: Some(meta),
+                    })
+                })
+                .expect("rows")
+                .map(|r| r.expect("a row"))
+                .collect()
             }
             Table::Terminal => {
-                "SELECT driver, pos, NULL, NULL, chunk FROM terminal ORDER BY driver, pos"
+                let mut stmt = conn
+                    .prepare("SELECT driver, pos, NULL, NULL, chunk FROM terminal ORDER BY driver, pos")
+                    .expect("terminal table");
+                stmt.query_map([], |r| {
+                    Ok(Row {
+                        key: r.get(0)?,
+                        pos: r.get(1)?,
+                        at: r.get(2)?,
+                        by: r.get(3)?,
+                        body: r.get(4)?,
+                        extra: None,
+                    })
+                })
+                .expect("rows")
+                .map(|r| r.expect("a row"))
+                .collect()
             }
         }
-    }
-
-    fn read(self, conn: &Connection) -> Vec<Row> {
-        let mut stmt = conn.prepare(self.select()).expect("a stored table");
-        stmt.query_map([], |r| {
-            Ok(Row {
-                key: r.get(0)?,
-                pos: r.get(1)?,
-                at: r.get(2)?,
-                by: r.get(3)?,
-                body: r.get(4)?,
-            })
-        })
-        .expect("rows")
-        .map(|r| r.expect("a row"))
-        .collect()
     }
 
     fn line(self, row: &Row) -> String {
@@ -111,10 +188,9 @@ impl Table {
                     event: &body,
                 })
             }
-            Table::Transcript => serde_json::to_string(&TranscriptLine {
-                agent: row.key.clone().expect("a transcript row has its agent"),
-                pos: row.pos,
-                entry: &body,
+            Table::ThreadItems => serde_json::to_string(&ThreadItemLine {
+                meta: row.extra.clone().expect("a thread item has metadata"),
+                payload: &body,
             }),
             Table::Terminal => serde_json::to_string(&TerminalLine {
                 driver: row.key.clone().expect("a terminal row has its driver"),
@@ -134,11 +210,35 @@ impl Table {
                     params![l.seq, l.at, l.by.get(), l.event.get()],
                 )
             }
-            Table::Transcript => {
-                let l: TranscriptLine = serde_json::from_str(line).expect("a transcript line");
+            Table::ThreadItems => {
+                let l: ThreadItemLine = serde_json::from_str(line).expect("a thread item line");
+                let m = &l.meta;
                 conn.execute(
-                    "INSERT INTO transcript (agent, pos, entry) VALUES (?1, ?2, ?3)",
-                    params![l.agent, l.pos, l.entry.get()],
+                    "INSERT INTO thread_items \
+                     (thread, thread_kind, position, item_id, run_id, driver_id, parent_call, \
+                      agent_id, task_id, turn, author, at, kind, visibility, streaming, \
+                      read_state, payload, search_text) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                    params![
+                        m.thread,
+                        m.thread_kind,
+                        m.position,
+                        m.item_id,
+                        m.run_id,
+                        m.driver_id,
+                        m.parent_call,
+                        m.agent_id,
+                        m.task_id,
+                        m.turn,
+                        m.author,
+                        m.at,
+                        m.kind,
+                        m.visibility,
+                        m.streaming,
+                        m.read_state,
+                        l.payload.get(),
+                        m.search_text,
+                    ],
                 )
             }
             Table::Terminal => {
@@ -153,7 +253,7 @@ impl Table {
     }
 }
 
-const PROJECT_TABLES: [Table; 3] = [Table::Events, Table::Transcript, Table::Terminal];
+const PROJECT_TABLES: [Table; 3] = [Table::Events, Table::ThreadItems, Table::Terminal];
 
 pub fn dump(data: &Path, to: &Path, rename: &[(String, String)]) {
     let scrub = |line: String| {
@@ -254,11 +354,11 @@ impl Replay {
         for (id, store) in &self.projects {
             let state = store.log.state();
             let mut facts = project_facts(&state);
-            let transcripts = transcript_facts(&store.transcripts, &state)
-                .map_err(|e| format!("project {id}'s transcripts: {e}"))?;
+            let threads = thread_item_facts(&store.threads, &state)
+                .map_err(|e| format!("project {id}'s thread items: {e}"))?;
             let terminals = terminal_facts(&store.terminals, &state)
                 .map_err(|e| format!("project {id}'s terminals: {e}"))?;
-            facts.insert("transcripts".into(), transcripts);
+            facts.insert("thread_items".into(), threads);
             facts.insert("terminals".into(), terminals);
             projects.insert(id.to_string(), Value::Object(facts));
         }
@@ -428,19 +528,18 @@ pub fn signal_counts(s: &ProjectState) -> Value {
     Value::Object(counts)
 }
 
-fn transcript_facts(t: &Transcripts, s: &ProjectState) -> x100_store::Result<Value> {
+fn thread_item_facts(t: &ThreadStore, s: &ProjectState) -> x100_store::Result<Value> {
     let agents: Vec<AgentId> = s.agents().map(|a| a.id).collect();
     let mut out = Map::new();
     for agent in agents {
-        let entries = t.read(agent, None, usize::MAX)?;
+        let entries = t.read_agent(agent, None, usize::MAX)?;
         if entries.is_empty() {
             continue;
         }
         let mut kinds = BTreeMap::<String, u64>::new();
-        for (_, e) in &entries {
-            let kind = serde_json::to_value(&e.item).unwrap()["type"].clone();
+        for (_, item) in &entries {
             *kinds
-                .entry(kind.as_str().unwrap_or("?").to_owned())
+                .entry(item.body.kind_name().to_owned())
                 .or_default() += 1;
         }
         out.insert(agent.to_string(), json!(kinds));
@@ -497,7 +596,7 @@ fn is_record_map(at: &str) -> bool {
             | "machines"
             | "harnesses"
             | "credentials"
-            | "transcripts"
+            | "thread_items"
             | "terminals"
     )
 }
@@ -523,7 +622,7 @@ pub fn rows(fixture: &Path) -> Rows {
     for project in projects(fixture) {
         let dir = fixture.join("projects").join(&project);
         out.events += count(dir.join(Table::Events.file()));
-        out.transcript += count(dir.join(Table::Transcript.file()));
+        out.transcript += count(dir.join(Table::ThreadItems.file()));
         out.terminal += count(dir.join(Table::Terminal.file()));
     }
     out
@@ -559,8 +658,8 @@ pub fn dropped(fixture: &Path) -> Vec<String> {
         let dir = fixture.join("projects").join(&project);
         check(dir.join(Table::Events.file()), &events);
         check(
-            dir.join(Table::Transcript.file()),
-            &[("entry", again::<Entry>)],
+            dir.join(Table::ThreadItems.file()),
+            &[("payload", again::<ItemBody>)],
         );
         check(
             dir.join(Table::Terminal.file()),

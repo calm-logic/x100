@@ -30,7 +30,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 use x100_core::credential::{Credential, CredentialScope, Projects};
-use x100_core::driver::Purpose;
+use x100_core::driver::RunPurpose;
 use x100_core::id::{ActionId, AgentId, CredentialRef, DriverId, ProjectId};
 use x100_vault::{
     Admission, Admit, EgressReport, NoKeychain, Proxy, ProxyConfig, Requester, Route, SecretValue,
@@ -46,7 +46,7 @@ pub const OTHER: &str = "other.x100.test";
 pub const PROVIDER: &str = "provider.x100.test";
 pub const PROJECT: ProjectId = ProjectId::from_u128(70);
 
-pub fn requester(purpose: Purpose) -> Requester {
+pub fn requester(purpose: RunPurpose) -> Requester {
     Requester {
         project: PROJECT,
         agent: AgentId::from_u128(80),

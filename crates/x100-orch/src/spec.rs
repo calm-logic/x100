@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use x100_core::credential::Projects;
-use x100_core::driver::Purpose;
+use x100_core::driver::RunPurpose;
 use x100_core::id::{AgentId, DriverId, HarnessId};
 use x100_drivers::{DriverSpec, Harness, Permissions, SpawnHook, StallPolicy};
 use x100_router::Choice;
@@ -157,7 +157,7 @@ pub(crate) async fn place(
         project: ctx.id,
         agent,
         driver,
-        purpose: Purpose::Work,
+        purpose: RunPurpose::Work,
     };
     let settings = (shared.settings)();
     let git = match ctx.git() {

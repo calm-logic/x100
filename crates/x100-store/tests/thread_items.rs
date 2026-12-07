@@ -1,0 +1,494 @@
+mod common;
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use x100_core::action::{
+    Action, ActionEvent, ActionKind, Classification, ClassifiedBy, Request, Risk,
+};
+use x100_core::event::{ProjectEvent, Seq};
+use x100_core::fold::ProjectState;
+use x100_core::id::{ActionId, AgentId, DriverId, RunId, TaskId};
+use x100_core::money::Usage;
+use x100_core::party::Actor;
+use x100_core::testing::fernleaf;
+use x100_core::thread::{
+    InputKind, ItemBody, NewThreadItem, Pos, ReadState, ThreadKey, TurnEnd,
+};
+use x100_core::time::{FakeClock, Timestamp};
+use x100_store::{Error, ItemFilter, ProjectStore, UpsertOutcome};
+
+fn run_item(
+    agent: AgentId,
+    driver: DriverId,
+    item_id: &str,
+    ms: u64,
+    body: ItemBody,
+) -> NewThreadItem {
+    let key = ThreadKey::driver(agent, driver);
+    NewThreadItem::for_run(
+        &key,
+        RunId::from_driver(driver),
+        item_id,
+        Timestamp::from_millis(ms),
+        body,
+    )
+}
+
+#[test]
+fn streaming_deltas_upsert_in_place_with_stable_position_and_no_duplicates() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, clock) = common::clock();
+    let store = ProjectStore::open(dir.path(), clock).unwrap();
+    let (agent, driver) = (AgentId::from_u128(1), DriverId::from_u128(1));
+    let key = ThreadKey::driver(agent, driver);
+    let thread = key.to_string();
+
+    let mut d1 = run_item(
+        agent,
+        driver,
+        "msg:1",
+        10,
+        ItemBody::Text {
+            text: "Hel".into(),
+        },
+    );
+    d1.streaming = true;
+    let (o1, s1) = store.threads.upsert(d1).unwrap();
+    assert_eq!(o1, UpsertOutcome::Inserted(Pos(1)));
+    assert!(s1.streaming);
+
+    let mut d2 = run_item(
+        agent,
+        driver,
+        "msg:1",
+        11,
+        ItemBody::Text {
+            text: "Hello world".into(),
+        },
+    );
+    d2.streaming = true;
+    let (o2, s2) = store.threads.upsert(d2).unwrap();
+    assert_eq!(o2, UpsertOutcome::Updated(Pos(1)));
+    assert_eq!(s2.position, Pos(1));
+    assert!(s2.streaming);
+
+    let final_item = run_item(
+        agent,
+        driver,
+        "msg:1",
+        12,
+        ItemBody::Text {
+            text: "Hello world!".into(),
+        },
+    );
+    let (o3, s3) = store.threads.upsert(final_item.clone()).unwrap();
+    assert_eq!(o3, UpsertOutcome::Updated(Pos(1)));
+    assert_eq!(s3.position, Pos(1));
+    assert!(!s3.streaming);
+
+    let (o4, s4) = store.threads.upsert(final_item).unwrap();
+    assert_eq!(o4, UpsertOutcome::Duplicate(Pos(1)));
+    assert_eq!(s4.position, Pos(1));
+
+    let next = run_item(
+        agent,
+        driver,
+        "msg:2",
+        13,
+        ItemBody::Text {
+            text: "Second".into(),
+        },
+    );
+    let (o5, _) = store.threads.upsert(next).unwrap();
+    assert_eq!(o5, UpsertOutcome::Inserted(Pos(2)));
+
+    let rows = store.threads.read_thread(&thread, None, 100).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].position, Pos(1));
+    assert_eq!(
+        rows[0].body,
+        ItemBody::Text {
+            text: "Hello world!".into()
+        }
+    );
+    assert!(!rows[0].streaming);
+    assert_eq!(rows[1].position, Pos(2));
+
+    let hits = store
+        .threads
+        .search_items(
+            &ItemFilter {
+                query: Some("world".into()),
+                ..Default::default()
+            },
+            10,
+        )
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].0.position, Pos(1));
+}
+
+#[test]
+fn steer_read_state_starts_unread_and_flips_only_on_confirmation() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, clock) = common::clock();
+    let store = ProjectStore::open(dir.path(), clock).unwrap();
+    let (agent, driver) = (AgentId::from_u128(1), DriverId::from_u128(1));
+    let key = ThreadKey::driver(agent, driver);
+    let thread = key.to_string();
+
+    let mut steer = run_item(
+        agent,
+        driver,
+        "steer:1",
+        10,
+        ItemBody::Input {
+            kind: InputKind::Steer,
+            text: "pivot to tests".into(),
+            inbox: vec![],
+        },
+    );
+    steer.read_state = Some(ReadState::Unread);
+    let (_, stored) = store.threads.upsert(steer).unwrap();
+    assert_eq!(stored.read_state, Some(ReadState::Unread));
+    assert_eq!(store.threads.unread_steers(&thread).unwrap().len(), 1);
+
+    let confirmed = store
+        .threads
+        .mark_steer_read(&thread, "steer:1")
+        .unwrap()
+        .expect("steer updated");
+    assert_eq!(confirmed.read_state, Some(ReadState::Read));
+    assert!(store.threads.unread_steers(&thread).unwrap().is_empty());
+    assert!(
+        store
+            .threads
+            .mark_steer_read(&thread, "steer:1")
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn crash_between_item_write_and_event_commit_leaves_neither_and_project_state_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fernleaf();
+    let clock = FakeClock::new(f.log[0].at);
+    let store = ProjectStore::open(dir.path(), Arc::new(clock.clone())).unwrap();
+    for e in &f.log {
+        clock.set(e.at).unwrap();
+        store.log.append(e.by, e.event.clone()).unwrap();
+    }
+    let state_before = store.log.state();
+    let seq_before = store.log.last().unwrap();
+    let key = ThreadKey::driver(f.backend, f.backend_driver);
+    let thread = key.to_string();
+    let count_before = store.threads.read_thread(&thread, None, 1000).unwrap().len();
+
+    let (_, mut event_rx) = store.log.snapshot_and_follow();
+    let mut thread_rx = store.threads.follow_thread(&thread, None).unwrap();
+    while thread_rx.try_recv().is_ok() {}
+
+    store.inject_fault_between_item_and_event();
+    let item = run_item(
+        f.backend,
+        f.backend_driver,
+        "atomic:item:1",
+        f.log.last().unwrap().at.as_millis() + 100,
+        ItemBody::Compaction {
+            detail: Some("should roll back".into()),
+        },
+    );
+    let event = (
+        Actor::Daemon,
+        ProjectEvent::PreviewSet {
+            url: "http://should-not-persist".into(),
+        },
+    );
+    let err = store
+        .commit_with_items(vec![event], vec![item])
+        .unwrap_err();
+    assert!(matches!(err, Error::InjectedFault(_)), "{err:?}");
+
+    assert_eq!(store.log.state(), state_before);
+    assert_eq!(store.log.last(), Some(seq_before));
+    assert_eq!(
+        store.threads.read_thread(&thread, None, 1000).unwrap().len(),
+        count_before
+    );
+    assert!(
+        event_rx.try_recv().is_err(),
+        "no event follower woken on rollback"
+    );
+    assert!(
+        thread_rx.try_recv().is_err(),
+        "no thread follower woken on rollback"
+    );
+    drop(store);
+
+    let reopened = ProjectStore::open(dir.path(), Arc::new(clock)).unwrap();
+    assert_eq!(reopened.log.state(), state_before);
+    assert_eq!(reopened.log.last(), Some(seq_before));
+    let rows = reopened.threads.read_thread(&thread, None, 1000).unwrap();
+    assert_eq!(rows.len(), count_before);
+    assert!(rows.iter().all(|r| r.item_id != "atomic:item:1"));
+    let all_events = reopened.log.read_after(None, 10_000).unwrap();
+    assert_eq!(ProjectState::fold(&all_events).unwrap(), state_before);
+}
+
+#[test]
+fn large_fixture_uses_indexes_has_zero_fts_rebuild_on_reopen_and_stays_fast() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, clock) = common::clock();
+    let agent_a = AgentId::from_u128(10);
+    let agent_b = AgentId::from_u128(20);
+    let driver_a = DriverId::from_u128(100);
+    let driver_b = DriverId::from_u128(200);
+    let run_a = RunId::from_driver(driver_a);
+    let task_a = TaskId::from_u128(1000);
+    let task_b = TaskId::from_u128(2000);
+    let key_a = ThreadKey::driver(agent_a, driver_a);
+    let key_b = ThreadKey::driver(agent_b, driver_b);
+    let total_rows = 10_200usize;
+
+    {
+        let store = ProjectStore::open(dir.path(), clock.clone()).unwrap();
+        let mut batch = Vec::with_capacity(500);
+        for i in 0..total_rows {
+            let is_a = i % 2 == 0;
+            let (agent, driver, task) = if is_a {
+                (agent_a, driver_a, task_a)
+            } else {
+                (agent_b, driver_b, task_b)
+            };
+            let needle = if i == 7_500 {
+                "cobaltphoenix unique sentinel payload"
+            } else {
+                "ordinary working step output"
+            };
+            let body = match i % 5 {
+                0 => ItemBody::Text {
+                    text: format!("step {i} {needle}"),
+                },
+                1 => ItemBody::Thinking {
+                    text: format!("reasoning {i} {needle}"),
+                },
+                2 => ItemBody::ToolCall {
+                    call: format!("c{i}"),
+                    name: "Bash".into(),
+                    input: serde_json::json!({"command": format!("echo {i}")}),
+                },
+                3 => ItemBody::ToolResult {
+                    call: format!("c{}", i - 1),
+                    output: format!("result {i}"),
+                    is_error: false,
+                },
+                _ => ItemBody::Usage {
+                    usage: Usage {
+                        input: 10,
+                        output: 5,
+                        ..Usage::default()
+                    },
+                },
+            };
+            let mut item = run_item(agent, driver, &format!("row:{i}"), 1_000 + i as u64, body);
+            item.task_id = Some(task);
+            item.turn = Some((i / 100) as u32 + 1);
+            batch.push(item);
+            if batch.len() == 500 {
+                store
+                    .commit_with_items(Vec::new(), std::mem::take(&mut batch))
+                    .unwrap();
+            }
+        }
+        if !batch.is_empty() {
+            store.commit_with_items(Vec::new(), batch).unwrap();
+        }
+    }
+
+    let reopen_start = Instant::now();
+    let store = ProjectStore::open(dir.path(), clock).unwrap();
+    let reopen_ms = reopen_start.elapsed().as_millis();
+    assert_eq!(
+        store.total_changes(),
+        0,
+        "reopening the store must perform zero writes / zero FTS rebuilds"
+    );
+
+    let cases: [(&str, ItemFilter); 7] = [
+        (
+            "fts_match",
+            ItemFilter {
+                query: Some("cobaltphoenix".into()),
+                ..Default::default()
+            },
+        ),
+        (
+            "by_thread",
+            ItemFilter {
+                thread: Some(key_a.to_string()),
+                after_pos: Some(Pos(100)),
+                ..Default::default()
+            },
+        ),
+        (
+            "by_run",
+            ItemFilter {
+                run_id: Some(run_a),
+                ..Default::default()
+            },
+        ),
+        (
+            "by_task",
+            ItemFilter {
+                task_id: Some(task_a),
+                ..Default::default()
+            },
+        ),
+        (
+            "by_agent",
+            ItemFilter {
+                agent_id: Some(agent_b),
+                ..Default::default()
+            },
+        ),
+        (
+            "by_thread_turn",
+            ItemFilter {
+                thread: Some(key_b.to_string()),
+                turn: Some(12),
+                ..Default::default()
+            },
+        ),
+        (
+            "by_kind_and_time",
+            ItemFilter {
+                kind: Some("thinking".into()),
+                since: Some(Timestamp::from_millis(5_000)),
+                until: Some(Timestamp::from_millis(6_000)),
+                ..Default::default()
+            },
+        ),
+    ];
+
+    let is_table_scan = |plan: &[String]| {
+        plan.iter().any(|line| {
+            line.starts_with("SCAN t ")
+                || line == "SCAN t"
+                || line.starts_with("SCAN thread_items ")
+                || line == "SCAN thread_items"
+        })
+    };
+
+    for (name, filter) in &cases {
+        let plan = store.threads.explain_search_plan(filter, 50).unwrap();
+        let joined = plan.join(" | ");
+        assert!(
+            !is_table_scan(&plan),
+            "{name} fell back to full table scan: {joined}"
+        );
+        let t0 = Instant::now();
+        let hits = store.threads.search_items(filter, 50).unwrap();
+        let elapsed = t0.elapsed();
+        assert!(!hits.is_empty(), "{name} returned no rows");
+        assert!(
+            elapsed.as_millis() < 500,
+            "{name} took {:?} (> 500ms) on {total_rows} rows",
+            elapsed
+        );
+        eprintln!("PLAN {name}: {joined} ({:?}, {} hits)", elapsed, hits.len());
+    }
+
+    let time_only = ItemFilter {
+        since: Some(Timestamp::from_millis(9_000)),
+        until: Some(Timestamp::from_millis(9_100)),
+        ..Default::default()
+    };
+    let time_plan = store.threads.explain_search_plan(&time_only, 50).unwrap();
+    let time_joined = time_plan.join(" | ");
+    assert!(
+        !is_table_scan(&time_plan),
+        "by_time fell back to full table scan: {time_joined}"
+    );
+    let t0 = Instant::now();
+    let time_hits = store.threads.search_items(&time_only, 50).unwrap();
+    eprintln!(
+        "PLAN by_time: {time_joined} ({:?}, {} hits); reopen={}ms",
+        t0.elapsed(),
+        time_hits.len(),
+        reopen_ms
+    );
+    assert!(!time_hits.is_empty());
+}
+
+#[test]
+fn actions_project_into_thread_items_atomically_with_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fernleaf();
+    let clock = FakeClock::new(f.log[0].at);
+    let store = ProjectStore::open(dir.path(), Arc::new(clock.clone())).unwrap();
+    for e in &f.log {
+        clock.set(e.at).unwrap();
+        store.log.append(e.by, e.event.clone()).unwrap();
+    }
+    let key = ThreadKey::driver(f.backend, f.backend_driver);
+    let thread = key.to_string();
+    let action_id = ActionId::from_u128(555);
+    clock
+        .set(Timestamp::from_millis(
+            f.log.last().unwrap().at.as_millis() + 10,
+        ))
+        .unwrap();
+    store
+        .log
+        .append(
+            Actor::Daemon,
+            ProjectEvent::ActionProposed(Action {
+                id: action_id,
+                agent: f.backend,
+                request: Request::Command {
+                    driver: f.backend_driver,
+                    command: "cargo test".into(),
+                },
+            }),
+        )
+        .unwrap();
+    store
+        .log
+        .append(
+            Actor::Daemon,
+            ProjectEvent::Action {
+                action: action_id,
+                event: ActionEvent::Classified(Classification {
+                    kind: ActionKind::Other,
+                    risk: Risk::Medium,
+                    by: ClassifiedBy::Rules,
+                    why: "needs approval".into(),
+                }),
+            },
+        )
+        .unwrap();
+    store
+        .log
+        .append(
+            Actor::Daemon,
+            ProjectEvent::Action {
+                action: action_id,
+                event: ActionEvent::Held,
+            },
+        )
+        .unwrap();
+    let rows = store.threads.read_thread(&thread, None, 1000).unwrap();
+    let actions: Vec<_> = rows
+        .iter()
+        .filter(|r| matches!(r.body, ItemBody::Action { action, .. } if action == action_id))
+        .collect();
+    assert_eq!(actions.len(), 3);
+    assert_eq!(
+        rows.last().unwrap().position,
+        Pos(rows.len() as u64)
+    );
+    let _ = Seq(1);
+    let _ = TurnEnd::Completed;
+}

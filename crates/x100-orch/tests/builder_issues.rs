@@ -5,7 +5,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
 use x100_core::task::TaskState;
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody;
 
 const SCRIPT: &str = r#"
 [harness]
@@ -98,7 +98,7 @@ async fn a_chief_reads_mid_turn_creations_and_delegates_only_the_unassigned_issu
         w.state().task(person).unwrap().state,
         TaskState::Open
     ));
-    let refused=w.store.transcripts.read(w.ceo,None,1000).unwrap().into_iter().any(|(_,e)|matches!(e.item,Item::ToolResult{is_error:true,output,..} if output.contains("assigned to the builder")));
+    let refused=w.store.threads.read_agent(w.ceo,None,1000).unwrap().into_iter().any(|(_,e)|matches!(e.body,ItemBody::ToolResult{is_error:true,output,..} if output.contains("assigned to the builder")));
     assert!(refused);
     let patch =
         serde_json::from_value(json!({"task":open,"ask":"Review the updated requirement."}))
@@ -136,8 +136,8 @@ async fn a_chief_reads_mid_turn_creations_and_delegates_only_the_unassigned_issu
         .unwrap();
     w.until("worker takes the edit together with the feedback", |s| {
         !s.agent(tech).unwrap().inbox.waiting().any(|i| i == edit)
-            && w.store.transcripts.read(tech,None,1000).unwrap().iter().any(|(_,entry)|
-                matches!(&entry.item,Item::Input{text,inbox} if inbox.contains(&edit) && text.contains("updated requirement")))
+            && w.store.threads.read_agent(tech,None,1000).unwrap().iter().any(|(_,entry)|
+                matches!(&entry.body,ItemBody::Input{text,inbox,..} if inbox.contains(&edit) && text.contains("updated requirement")))
     })
     .await;
     let forged = ProjectEvent::BuilderTaskEdited {

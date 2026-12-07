@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody;
 
 const SCRIPT: &str = r#"
 [harness]
@@ -44,14 +44,14 @@ async fn a_direct_message_appears_in_the_sending_and_receiving_threads() {
         (w.ceo, "Please confirm receipt.", "Receipt confirmed."),
         (lead, "Receipt confirmed.", "Please confirm receipt."),
     ] {
-        let rows = w.store.transcripts.read(agent, None, 1000).unwrap();
-        assert!(rows.iter().any(|(_, e)| e.parent.is_none()
+        let rows = w.store.threads.read_agent(agent, None, 1000).unwrap();
+        assert!(rows.iter().any(|(_, e)| e.parent_call.is_none()
             && matches!(
-                &e.item, Item::ToolCall { input, .. } if input.to_string().contains(sent)
+                &e.body, ItemBody::ToolCall { input, .. } if input.to_string().contains(sent)
             )));
-        assert!(rows.iter().any(|(_, e)| e.parent.is_none()
+        assert!(rows.iter().any(|(_, e)| e.parent_call.is_none()
             && matches!(
-                &e.item, Item::Input { text, .. } if text.contains(received)
+                &e.body, ItemBody::Input { text, .. } if text.contains(received)
             )));
     }
 }

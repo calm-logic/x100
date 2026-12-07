@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
-use x100_core::thread::spawns_subagent;
-use x100_core::transcript::{Partial, SubEnd, SubEvent, UNATTRIBUTED_PREFIX};
+use x100_core::thread::{Partial, SubEnd, SubEvent, UNATTRIBUTED_PREFIX, spawns_subagent};
 
 use super::transcript::Tail;
 use crate::claude::rows::{Said, blocks, output};

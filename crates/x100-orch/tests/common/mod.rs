@@ -490,6 +490,7 @@ impl World {
                 effort: x100_core::effort::Effort::High,
                 models: vec![],
                 parent_tier: None,
+                parent_run: None,
                 handed_from: None,
                 fresh: false,
             }),
@@ -638,27 +639,31 @@ impl World {
             out.push_str(&format!("{} was given [{}]\n", a.role, items.join(" | ")));
             let said: Vec<String> = self
                 .store
-                .transcripts
-                .read(a.id, None, 1_000)
+                .threads
+                .read_agent(a.id, None, 1_000)
                 .unwrap_or_default()
                 .into_iter()
-                .filter_map(|(_, e)| match e.item {
-                    x100_core::transcript::Item::ToolCall { name, .. } => {
+                .filter_map(|(_, e)| match e.body {
+                    x100_core::thread::ItemBody::ToolCall { name, .. } => {
                         Some(format!("call {name}"))
                     }
-                    x100_core::transcript::Item::ToolResult {
+                    x100_core::thread::ItemBody::ToolResult {
                         output, is_error, ..
                     } => Some(format!(
                         "{} {}",
                         if is_error { "refused" } else { "result" },
                         output.chars().take(120).collect::<String>()
                     )),
-                    x100_core::transcript::Item::TurnStarted => Some("turn".into()),
-                    x100_core::transcript::Item::StartPack { text } => Some(format!(
+                    x100_core::thread::ItemBody::TurnStarted => Some("turn".into()),
+                    x100_core::thread::ItemBody::Input {
+                        kind: x100_core::thread::InputKind::StartPack,
+                        text,
+                        ..
+                    } => Some(format!(
                         "pack(role line: {:?})",
                         text.lines().find(|l| l.starts_with("ROLE"))
                     )),
-                    x100_core::transcript::Item::Text { text } => Some(format!(
+                    x100_core::thread::ItemBody::Text { text } => Some(format!(
                         "said {}",
                         text.chars().take(300).collect::<String>()
                     )),

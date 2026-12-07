@@ -1,0 +1,756 @@
+use std::collections::HashMap;
+
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use x100_core::id::{AgentId, DriverId, RunId, TaskId};
+use x100_core::thread::{
+    ItemBody, NewThreadItem, Pos, ReadState, ThreadItem, ThreadKind, Visibility,
+};
+use x100_core::time::Timestamp;
+
+use crate::error::{Error, Result};
+use crate::log::{Folded, ProjectLog, Redactor, Shared};
+
+pub(crate) const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS thread_items (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread      TEXT NOT NULL,
+    thread_kind TEXT NOT NULL,
+    position    INTEGER NOT NULL,
+    item_id     TEXT NOT NULL,
+    run_id      TEXT,
+    driver_id   TEXT,
+    parent_call TEXT,
+    agent_id    TEXT,
+    task_id     TEXT,
+    turn        INTEGER,
+    author      TEXT NOT NULL,
+    at          INTEGER NOT NULL,
+    kind        TEXT NOT NULL,
+    visibility  TEXT NOT NULL,
+    streaming   INTEGER NOT NULL DEFAULT 0,
+    read_state  TEXT,
+    payload     TEXT NOT NULL,
+    search_text TEXT NOT NULL DEFAULT '',
+    UNIQUE (thread, position),
+    UNIQUE (thread, item_id)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS thread_items_run_pos
+    ON thread_items (run_id, position)
+    WHERE run_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS thread_items_task_at
+    ON thread_items (task_id, at, id)
+    WHERE task_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS thread_items_agent_at
+    ON thread_items (agent_id, at, id)
+    WHERE agent_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS thread_items_thread_turn_pos
+    ON thread_items (thread, turn, position)
+    WHERE turn IS NOT NULL;
+CREATE INDEX IF NOT EXISTS thread_items_kind_at
+    ON thread_items (kind, at, id);
+CREATE INDEX IF NOT EXISTS thread_items_at
+    ON thread_items (at, id);
+CREATE INDEX IF NOT EXISTS thread_items_thread_kind_pos
+    ON thread_items (thread_kind, thread, position);
+CREATE INDEX IF NOT EXISTS thread_items_agent_driver_pos
+    ON thread_items (agent_id, driver_id, parent_call, position)
+    WHERE agent_id IS NOT NULL;
+
+CREATE VIRTUAL TABLE IF NOT EXISTS thread_items_fts USING fts5(
+    search_text,
+    content='thread_items',
+    content_rowid='id',
+    tokenize='unicode61'
+);
+
+CREATE TRIGGER IF NOT EXISTS thread_items_ai AFTER INSERT ON thread_items BEGIN
+    INSERT INTO thread_items_fts(rowid, search_text) VALUES (new.id, new.search_text);
+END;
+
+CREATE TRIGGER IF NOT EXISTS thread_items_ad AFTER DELETE ON thread_items BEGIN
+    INSERT INTO thread_items_fts(thread_items_fts, rowid, search_text)
+    VALUES ('delete', old.id, old.search_text);
+END;
+
+CREATE TRIGGER IF NOT EXISTS thread_items_au AFTER UPDATE OF search_text ON thread_items BEGIN
+    INSERT INTO thread_items_fts(thread_items_fts, rowid, search_text)
+    VALUES ('delete', old.id, old.search_text);
+    INSERT INTO thread_items_fts(rowid, search_text) VALUES (new.id, new.search_text);
+END;";
+
+const SELECT_COLS: &str = "id, thread, thread_kind, position, item_id, run_id, driver_id, parent_call, agent_id, task_id, turn, author, at, visibility, streaming, read_state, payload";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpsertMode {
+    InsertOrFinalize,
+    UpdateInPlace,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpsertOutcome {
+    Inserted(Pos),
+    Updated(Pos),
+    Duplicate(Pos),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadSummary {
+    pub thread: String,
+    pub driver: DriverId,
+    pub run: Option<RunId>,
+    pub call: Option<String>,
+    pub entries: u64,
+    pub first: Pos,
+    pub last: Pos,
+    pub started: Timestamp,
+    pub latest: Timestamp,
+    pub task: Option<TaskId>,
+    pub historical: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ItemFilter {
+    pub query: Option<String>,
+    pub thread_kind: Option<ThreadKind>,
+    pub thread: Option<String>,
+    pub run_id: Option<RunId>,
+    pub task_id: Option<TaskId>,
+    pub agent_id: Option<AgentId>,
+    pub turn: Option<u32>,
+    pub kind: Option<String>,
+    pub since: Option<Timestamp>,
+    pub until: Option<Timestamp>,
+    pub after_pos: Option<Pos>,
+    pub before_pos: Option<Pos>,
+}
+
+pub type FollowThreadItems = UnboundedReceiver<ThreadItem>;
+pub type FollowAgentItems = UnboundedReceiver<(Pos, ThreadItem)>;
+
+#[derive(Clone)]
+pub struct ThreadStore {
+    log: ProjectLog,
+}
+
+impl ThreadStore {
+    pub(crate) fn from_log(log: ProjectLog) -> Self {
+        Self { log }
+    }
+
+    pub fn upsert(&self, item: NewThreadItem) -> Result<(UpsertOutcome, ThreadItem)> {
+        self.upsert_with_mode(item, UpsertMode::InsertOrFinalize)
+    }
+
+    pub fn upsert_with_mode(
+        &self,
+        item: NewThreadItem,
+        mode: UpsertMode,
+    ) -> Result<(UpsertOutcome, ThreadItem)> {
+        let mut sh = self.log.shared();
+        let hidden = sh.state.hidden_commands();
+        let redactor = sh.redactor.clone();
+        let mut local_next = HashMap::new();
+        let (outcome, rowid, stored) = {
+            let Shared { conn, next_pos, .. } = &mut *sh;
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let out = upsert_in_tx(
+                &tx,
+                next_pos,
+                &mut local_next,
+                item,
+                mode,
+                redactor.as_ref(),
+                &hidden,
+            )?;
+            tx.commit()?;
+            out
+        };
+        for (thread, next) in local_next {
+            sh.next_pos.insert(thread, next);
+        }
+        if !matches!(outcome, UpsertOutcome::Duplicate(_)) {
+            sh.notify_item(rowid, &stored);
+        }
+        Ok((outcome, stored))
+    }
+
+    pub fn mark_steer_read(&self, thread: &str, item_id: &str) -> Result<Option<ThreadItem>> {
+        let mut sh = self.log.shared();
+        let updated = {
+            let tx = sh
+                .conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let changed = tx.execute(
+                "UPDATE thread_items SET read_state = 'read' \
+                 WHERE thread = ?1 AND item_id = ?2 AND read_state = 'unread'",
+                params![thread, item_id],
+            )?;
+            let item = if changed > 0 {
+                let sql = format!(
+                    "SELECT {SELECT_COLS} FROM thread_items WHERE thread = ?1 AND item_id = ?2"
+                );
+                Some(tx.query_row(&sql, params![thread, item_id], decode_row)?)
+            } else {
+                None
+            };
+            tx.commit()?;
+            item
+        };
+        if let Some((rowid, item)) = updated {
+            let item = item?;
+            sh.notify_item(rowid, &item);
+            return Ok(Some(item));
+        }
+        Ok(None)
+    }
+
+    pub fn unread_steers(&self, thread: &str) -> Result<Vec<ThreadItem>> {
+        let sh = self.log.shared();
+        let sql = format!(
+            "SELECT {SELECT_COLS} FROM thread_items \
+             WHERE thread = ?1 AND read_state = 'unread' ORDER BY position ASC"
+        );
+        let mut stmt = sh.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(params![thread], decode_row)?;
+        collect_items(rows)
+    }
+
+    pub fn read_thread(
+        &self,
+        thread: &str,
+        after: Option<Pos>,
+        limit: usize,
+    ) -> Result<Vec<ThreadItem>> {
+        let sh = self.log.shared();
+        read_thread_conn(&sh.conn, thread, after, limit)
+    }
+
+    pub fn read_thread_kind(&self, thread: &str, kind: &str) -> Result<Vec<ThreadItem>> {
+        let sh = self.log.shared();
+        let sql = format!(
+            "SELECT {SELECT_COLS} FROM thread_items \
+             WHERE thread = ?1 AND kind = ?2 ORDER BY position ASC"
+        );
+        let mut stmt = sh.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(params![thread, kind], decode_row)?;
+        collect_items(rows)
+    }
+
+    pub fn read_agent(
+        &self,
+        agent: AgentId,
+        after: Option<Pos>,
+        limit: usize,
+    ) -> Result<Vec<(Pos, ThreadItem)>> {
+        let sh = self.log.shared();
+        read_agent_conn(&sh.conn, agent, after, limit)
+    }
+
+    pub fn read_agent_tail(&self, agent: AgentId, limit: usize) -> Result<Vec<ThreadItem>> {
+        let sh = self.log.shared();
+        let sql = format!(
+            "SELECT {SELECT_COLS} FROM thread_items \
+             WHERE agent_id = ?1 ORDER BY id DESC LIMIT ?2"
+        );
+        let mut stmt = sh.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(params![agent.to_string(), limit as i64], decode_row)?;
+        let mut out = collect_items(rows)?;
+        out.reverse();
+        Ok(out)
+    }
+
+    pub fn last_agent(&self, agent: AgentId) -> Result<Option<Pos>> {
+        let sh = self.log.shared();
+        let last: Option<i64> = sh.conn.query_row(
+            "SELECT MAX(id) FROM thread_items WHERE agent_id = ?1",
+            params![agent.to_string()],
+            |r| r.get(0),
+        )?;
+        Ok(last.map(|n| Pos(n as u64)))
+    }
+
+    pub fn list_threads(&self, agent: AgentId) -> Result<Vec<ThreadSummary>> {
+        let sh = self.log.shared();
+        let mut stmt = sh.conn.prepare_cached(
+            "SELECT thread, driver_id, parent_call, COUNT(*), MIN(position), MAX(position) \
+             FROM thread_items WHERE agent_id = ?1 AND driver_id IS NOT NULL \
+             GROUP BY thread, driver_id, parent_call ORDER BY MIN(at), MIN(id)",
+        )?;
+        let rows: Vec<(String, String, Option<String>, i64, i64, i64)> = stmt
+            .query_map(params![agent.to_string()], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        let row_at = |thread: &str, pos: i64| -> Result<ThreadItem> {
+            let sql = format!(
+                "SELECT {SELECT_COLS} FROM thread_items WHERE thread = ?1 AND position = ?2"
+            );
+            let (_, item) = sh.conn.query_row(&sql, params![thread, pos], decode_row)?;
+            item
+        };
+        let mut out = Vec::new();
+        for (thread, driver, call, entries, first, last) in rows {
+            let Ok(driver) = driver.parse() else {
+                continue;
+            };
+            let (a, b) = (row_at(&thread, first)?, row_at(&thread, last)?);
+            out.push(ThreadSummary {
+                thread,
+                driver,
+                run: b.run_id.or(a.run_id),
+                call,
+                entries: entries as u64,
+                first: Pos(first as u64),
+                last: Pos(last as u64),
+                started: a.at,
+                latest: b.at,
+                task: b.task_id.or(a.task_id),
+                historical: a.task_id.is_none() && b.task_id.is_none() && b.turn.is_none(),
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn follow_thread(&self, thread: &str, after: Option<Pos>) -> Result<FollowThreadItems> {
+        let mut sh = self.log.shared();
+        let (tx, rx) = unbounded_channel();
+        let mut from = after;
+        loop {
+            let page = read_thread_conn(&sh.conn, thread, from, 1000)?;
+            let Some(last) = page.last().map(|i| i.position) else {
+                break;
+            };
+            from = Some(last);
+            for item in page {
+                let _ = tx.send(item);
+            }
+        }
+        sh.thread_followers
+            .entry(thread.to_owned())
+            .or_default()
+            .push(tx);
+        Ok(rx)
+    }
+
+    pub fn follow_agent(&self, agent: AgentId, after: Option<Pos>) -> Result<FollowAgentItems> {
+        let mut sh = self.log.shared();
+        let (tx, rx) = unbounded_channel();
+        let mut from = after;
+        loop {
+            let page = read_agent_conn(&sh.conn, agent, from, 1000)?;
+            let Some(last) = page.last().map(|(p, _)| *p) else {
+                break;
+            };
+            from = Some(last);
+            for item in page {
+                let _ = tx.send(item);
+            }
+        }
+        sh.agent_followers.entry(agent).or_default().push(tx);
+        Ok(rx)
+    }
+
+    pub fn search_items(
+        &self,
+        filter: &ItemFilter,
+        limit: usize,
+    ) -> Result<Vec<(ThreadItem, Option<String>)>> {
+        let sh = self.log.shared();
+        let (sql, bound) = build_search_query(filter, limit);
+        let has_snippet = filter.query.as_deref().is_some_and(|q| !q.trim().is_empty());
+        let mut stmt = sh.conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(bound), |r| {
+            let (_, decoded) = decode_row(r)?;
+            let snippet = if has_snippet {
+                Some(r.get::<_, String>(17)?)
+            } else {
+                None
+            };
+            Ok((decoded, snippet))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (item, snippet) = row?;
+            out.push((item?, snippet));
+        }
+        Ok(out)
+    }
+
+    pub fn explain_search_plan(&self, filter: &ItemFilter, limit: usize) -> Result<Vec<String>> {
+        let sh = self.log.shared();
+        let (sql, bound) = build_search_query(filter, limit);
+        let explain = format!("EXPLAIN QUERY PLAN {sql}");
+        let mut stmt = sh.conn.prepare(&explain)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(bound), |r| {
+            r.get::<_, String>(3)
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn explain_query_plan(
+        &self,
+        sql: &str,
+        bound: &[rusqlite::types::Value],
+    ) -> Result<Vec<String>> {
+        let sh = self.log.shared();
+        let explain = format!("EXPLAIN QUERY PLAN {sql}");
+        let mut stmt = sh.conn.prepare(&explain)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(bound.iter().cloned()), |r| {
+            r.get::<_, String>(3)
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+}
+
+pub(crate) fn fts_expression(query: &str) -> String {
+    query
+        .split_whitespace()
+        .take(32)
+        .map(|word| format!("\"{}\"", word.replace('"', "\"\"")))
+        .collect::<Vec<_>>()
+        .join(" AND ")
+}
+
+fn build_search_query(filter: &ItemFilter, limit: usize) -> (String, Vec<rusqlite::types::Value>) {
+    let query = filter
+        .query
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty());
+    let mut sql = String::new();
+    let mut conds: Vec<String> = Vec::new();
+    let mut bound: Vec<rusqlite::types::Value> = Vec::new();
+    let mut push = |val: rusqlite::types::Value| -> usize {
+        bound.push(val);
+        bound.len()
+    };
+    if let Some(q) = query {
+        sql.push_str(&format!(
+            "SELECT t.id, t.thread, t.thread_kind, t.position, t.item_id, t.run_id, t.driver_id, \
+             t.parent_call, t.agent_id, t.task_id, t.turn, t.author, t.at, t.visibility, \
+             t.streaming, t.read_state, t.payload, \
+             snippet(thread_items_fts, 0, '', '', ' … ', 40) \
+             FROM thread_items_fts JOIN thread_items t ON t.id = thread_items_fts.rowid"
+        ));
+        let idx = push(fts_expression(q).into());
+        conds.push(format!("thread_items_fts MATCH ?{idx}"));
+    } else {
+        sql.push_str(&format!(
+            "SELECT t.id, t.thread, t.thread_kind, t.position, t.item_id, t.run_id, t.driver_id, \
+             t.parent_call, t.agent_id, t.task_id, t.turn, t.author, t.at, t.visibility, \
+             t.streaming, t.read_state, t.payload FROM thread_items t"
+        ));
+    }
+    if let Some(tk) = filter.thread_kind {
+        let idx = push(tk.as_str().to_owned().into());
+        conds.push(format!("t.thread_kind = ?{idx}"));
+    }
+    if let Some(thread) = &filter.thread {
+        let idx = push(thread.clone().into());
+        conds.push(format!("t.thread = ?{idx}"));
+    }
+    if let Some(run_id) = filter.run_id {
+        let idx = push(run_id.to_string().into());
+        conds.push(format!("t.run_id = ?{idx}"));
+    }
+    if let Some(task_id) = filter.task_id {
+        let idx = push(task_id.to_string().into());
+        conds.push(format!("t.task_id = ?{idx}"));
+    }
+    if let Some(agent_id) = filter.agent_id {
+        let idx = push(agent_id.to_string().into());
+        conds.push(format!("t.agent_id = ?{idx}"));
+    }
+    if let Some(turn) = filter.turn {
+        let idx = push((turn as i64).into());
+        conds.push(format!("t.turn = ?{idx}"));
+    }
+    if let Some(kind) = &filter.kind {
+        let idx = push(kind.clone().into());
+        conds.push(format!("t.kind = ?{idx}"));
+    }
+    if let Some(since) = filter.since {
+        let idx = push((since.as_millis() as i64).into());
+        conds.push(format!("t.at >= ?{idx}"));
+    }
+    if let Some(until) = filter.until {
+        let idx = push((until.as_millis() as i64).into());
+        conds.push(format!("t.at <= ?{idx}"));
+    }
+    if let Some(after) = filter.after_pos {
+        let idx = push((after.0 as i64).into());
+        conds.push(format!("t.position > ?{idx}"));
+    }
+    if let Some(before) = filter.before_pos {
+        let idx = push((before.0 as i64).into());
+        conds.push(format!("t.position < ?{idx}"));
+    }
+    if !conds.is_empty() {
+        sql.push_str(" WHERE ");
+        sql.push_str(&conds.join(" AND "));
+    }
+    if query.is_some() {
+        sql.push_str(" ORDER BY rank, t.id");
+    } else if filter.thread.is_some() {
+        sql.push_str(" ORDER BY t.position ASC");
+    } else if filter.run_id.is_some() {
+        sql.push_str(" ORDER BY t.position ASC");
+    } else {
+        sql.push_str(" ORDER BY t.at ASC, t.id ASC");
+    }
+    let lim = push((limit as i64).into());
+    sql.push_str(&format!(" LIMIT ?{lim}"));
+    (sql, bound)
+}
+
+fn clean_search_text(raw: &str, redactor: Option<&Redactor>, hidden: &[String]) -> String {
+    if raw.is_empty() {
+        return String::new();
+    }
+    let mut text = raw.to_owned();
+    for cmd in hidden {
+        if !cmd.is_empty() {
+            text = text.replace(cmd, "[redacted]");
+        }
+    }
+    match redactor {
+        Some(f) => f(&text),
+        None => text,
+    }
+}
+
+pub(crate) fn scrub_hidden_in_tx(tx: &Connection, command: &str) -> Result<()> {
+    if command.is_empty() {
+        return Ok(());
+    }
+    tx.execute(
+        "UPDATE thread_items \
+         SET search_text = replace(search_text, ?1, '[redacted]') \
+         WHERE instr(search_text, ?1) > 0",
+        params![command],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn upsert_in_tx(
+    tx: &Connection,
+    cached_next: &HashMap<String, u64>,
+    local_next: &mut HashMap<String, u64>,
+    item: NewThreadItem,
+    mode: UpsertMode,
+    redactor: Option<&Redactor>,
+    hidden: &[String],
+) -> Result<(UpsertOutcome, u64, ThreadItem)> {
+    let existing: Option<(i64, i64, i64)> = tx
+        .query_row(
+            "SELECT id, position, streaming FROM thread_items \
+             WHERE thread = ?1 AND item_id = ?2",
+            params![&item.thread, &item.item_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let payload = serde_json::to_string(&item.body).expect("thread item body serialises");
+    let kind = item.body.kind_name();
+    let search_text = clean_search_text(&item.body.search_text(), redactor, hidden);
+    if let Some((rowid, pos, was_streaming)) = existing {
+        let pos = Pos(pos as u64);
+        let rowid = rowid as u64;
+        if was_streaming == 0 && mode == UpsertMode::InsertOrFinalize {
+            let sql = format!("SELECT {SELECT_COLS} FROM thread_items WHERE id = ?1");
+            let (_, stored) = tx.query_row(&sql, params![rowid as i64], decode_row)?;
+            return Ok((UpsertOutcome::Duplicate(pos), rowid, stored?));
+        }
+        let next_streaming = if was_streaming == 0 {
+            false
+        } else {
+            item.streaming
+        };
+        let mut updated_item = item;
+        updated_item.streaming = next_streaming;
+        tx.execute(
+            "UPDATE thread_items \
+             SET kind = ?1, visibility = ?2, streaming = ?3, read_state = COALESCE(?4, read_state), \
+                 payload = ?5, search_text = ?6, task_id = COALESCE(?7, task_id), \
+                 turn = COALESCE(?8, turn) \
+             WHERE id = ?9",
+            params![
+                kind,
+                updated_item.visibility.as_str(),
+                i64::from(updated_item.streaming),
+                updated_item.read_state.map(ReadState::as_str),
+                payload,
+                search_text,
+                updated_item.task_id.map(|t| t.to_string()),
+                updated_item.turn.map(i64::from),
+                rowid as i64,
+            ],
+        )?;
+        let stored = updated_item.into_stored(pos);
+        return Ok((UpsertOutcome::Updated(pos), rowid, stored));
+    }
+    let pos = next_position(tx, cached_next, local_next, &item.thread)?;
+    tx.execute(
+        "INSERT INTO thread_items \
+         (thread, thread_kind, position, item_id, run_id, driver_id, parent_call, agent_id, \
+          task_id, turn, author, at, kind, visibility, streaming, read_state, payload, search_text) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+        params![
+            &item.thread,
+            item.thread_kind.as_str(),
+            pos as i64,
+            &item.item_id,
+            item.run_id.map(|r| r.to_string()),
+            item.driver_id.map(|d| d.to_string()),
+            item.parent_call.as_deref(),
+            item.agent_id.map(|a| a.to_string()),
+            item.task_id.map(|t| t.to_string()),
+            item.turn.map(i64::from),
+            &item.author,
+            item.at.as_millis() as i64,
+            kind,
+            item.visibility.as_str(),
+            i64::from(item.streaming),
+            item.read_state.map(ReadState::as_str),
+            payload,
+            search_text,
+        ],
+    )?;
+    let rowid = tx.last_insert_rowid() as u64;
+    local_next.insert(item.thread.clone(), pos + 1);
+    let pos = Pos(pos);
+    let stored = item.into_stored(pos);
+    Ok((UpsertOutcome::Inserted(pos), rowid, stored))
+}
+
+fn next_position(
+    tx: &Connection,
+    cached_next: &HashMap<String, u64>,
+    local_next: &HashMap<String, u64>,
+    thread: &str,
+) -> Result<u64> {
+    if let Some(&n) = local_next.get(thread) {
+        return Ok(n);
+    }
+    if let Some(&n) = cached_next.get(thread) {
+        return Ok(n);
+    }
+    let last: Option<i64> = tx.query_row(
+        "SELECT MAX(position) FROM thread_items WHERE thread = ?1",
+        params![thread],
+        |r| r.get(0),
+    )?;
+    Ok(last.map_or(1, |l| l as u64 + 1))
+}
+
+fn read_thread_conn(
+    conn: &Connection,
+    thread: &str,
+    after: Option<Pos>,
+    limit: usize,
+) -> Result<Vec<ThreadItem>> {
+    let sql = format!(
+        "SELECT {SELECT_COLS} FROM thread_items \
+         WHERE thread = ?1 AND position > ?2 ORDER BY position ASC LIMIT ?3"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map(
+        params![thread, after.map_or(0, |p| p.0) as i64, limit as i64],
+        decode_row,
+    )?;
+    collect_items(rows)
+}
+
+fn read_agent_conn(
+    conn: &Connection,
+    agent: AgentId,
+    after: Option<Pos>,
+    limit: usize,
+) -> Result<Vec<(Pos, ThreadItem)>> {
+    let sql = format!(
+        "SELECT {SELECT_COLS} FROM thread_items \
+         WHERE agent_id = ?1 AND id > ?2 ORDER BY id ASC LIMIT ?3"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map(
+        params![
+            agent.to_string(),
+            after.map_or(0, |p| p.0) as i64,
+            limit as i64
+        ],
+        decode_row,
+    )?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (rowid, item) = row?;
+        out.push((Pos(rowid), item?));
+    }
+    Ok(out)
+}
+
+fn collect_items(
+    rows: impl Iterator<Item = rusqlite::Result<(u64, Result<ThreadItem>)>>,
+) -> Result<Vec<ThreadItem>> {
+    let mut out = Vec::new();
+    for row in rows {
+        let (_, item) = row?;
+        out.push(item?);
+    }
+    Ok(out)
+}
+
+fn decode_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<(u64, Result<ThreadItem>)> {
+    let rowid = r.get::<_, i64>(0)? as u64;
+    let thread: String = r.get(1)?;
+    let thread_kind: String = r.get(2)?;
+    let position = r.get::<_, i64>(3)? as u64;
+    let item_id: String = r.get(4)?;
+    let run_id: Option<String> = r.get(5)?;
+    let driver_id: Option<String> = r.get(6)?;
+    let parent_call: Option<String> = r.get(7)?;
+    let agent_id: Option<String> = r.get(8)?;
+    let task_id: Option<String> = r.get(9)?;
+    let turn: Option<i64> = r.get(10)?;
+    let author: String = r.get(11)?;
+    let at = r.get::<_, i64>(12)? as u64;
+    let visibility: String = r.get(13)?;
+    let streaming: i64 = r.get(14)?;
+    let read_state: Option<String> = r.get(15)?;
+    let payload: String = r.get(16)?;
+
+    let body: Result<ItemBody> =
+        serde_json::from_str(&payload).map_err(|source| Error::Undecodable {
+            table: "thread_items",
+            row: rowid,
+            source,
+        });
+    let item = body.map(|body| ThreadItem {
+        thread,
+        thread_kind: thread_kind.parse().unwrap_or(ThreadKind::Run),
+        position: Pos(position),
+        item_id,
+        run_id: run_id.and_then(|s| s.parse().ok()),
+        driver_id: driver_id.and_then(|s| s.parse().ok()),
+        parent_call,
+        agent_id: agent_id.and_then(|s| s.parse().ok()),
+        task_id: task_id.and_then(|s| s.parse().ok()),
+        turn: turn.and_then(|t| u32::try_from(t).ok()),
+        author,
+        at: Timestamp::from_millis(at),
+        visibility: visibility.parse().unwrap_or(Visibility::RunPrivate),
+        streaming: streaming != 0,
+        read_state: read_state.and_then(|s| s.parse().ok()),
+        body,
+    });
+    Ok((rowid, item))
+}

@@ -173,6 +173,7 @@ fn sample() -> Log {
         Some(EPIC),
         Opening::Delegated(Assignment {
             delegator: Party::Agent(TECH),
+            parent_run: None,
             assignee: WORKER,
             effort: Effort::Medium,
             models: vec![],

@@ -433,6 +433,7 @@ price = {{ input = 5.0, output = 25.0 }}
                     effort: Effort::High,
                     models: vec![],
                     parent_tier: None,
+                    parent_run: None,
                     handed_from: None,
                     fresh: false,
                 }),

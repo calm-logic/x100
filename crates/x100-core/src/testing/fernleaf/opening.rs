@@ -140,6 +140,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             },
             opening: TaskOpening::Delegated(Assignment {
                 delegator: Party::Builder,
+                parent_run: None,
                 assignee: ceo,
                 effort: Effort::High,
                 models: vec![],

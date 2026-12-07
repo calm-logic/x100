@@ -8,7 +8,7 @@ use x100_core::capacity::Priority;
 use x100_core::codebase::BranchStatus;
 use x100_core::driver::{
     DriverEvent, Handoff, HandoffCause, InFlight, Incompatible, NextTask, OverShare, PlannedReason,
-    Purpose, RetireReason,
+    RunPurpose, RetireReason,
 };
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
@@ -975,7 +975,7 @@ impl Loop {
                             let need = Need {
                                 agent: a.id,
                                 task,
-                                purpose: Purpose::Work,
+                                purpose: RunPurpose::Work,
                                 warm: warm.get(&slot).cloned(),
                                 avoid: Default::default(),
                                 in_flight: resuming.contains(&a.id),

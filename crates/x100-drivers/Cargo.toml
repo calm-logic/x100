@@ -36,4 +36,5 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 x100-drivers = { path = ".", features = ["testing"] }
+x100-store = { path = "../x100-store" }
 tempfile = "3"

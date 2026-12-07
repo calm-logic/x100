@@ -53,7 +53,6 @@ pub mod thread;
 pub mod thread_search;
 pub mod time;
 pub mod tool;
-pub mod transcript;
 pub mod wait;
 
 #[cfg(test)]

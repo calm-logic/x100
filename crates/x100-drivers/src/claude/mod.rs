@@ -1,6 +1,6 @@
 mod rows;
-mod stream;
-mod terminal;
+pub(crate) mod stream;
+pub(crate) mod terminal;
 
 pub use terminal::{ClaudeTerminal, ClaudeTerminalConfig};
 
@@ -262,6 +262,8 @@ impl Harness for ClaudeCode {
             "stream-json",
             "--output-format",
             "stream-json",
+            "--include-partial-messages",
+            "--replay-user-messages",
             "--verbose",
             "--bare",
             "--strict-mcp-config",

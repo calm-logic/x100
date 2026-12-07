@@ -2,7 +2,7 @@ use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::action::{ActionEvent, Request};
 use crate::agent::Position;
 use crate::comment::{Comment, Said, Target, ThreadEntry};
-use crate::driver::{Failure, HandoffCause, Purpose, StartReason, TakeoverCause};
+use crate::driver::{Failure, HandoffCause, StartReason, TakeoverCause};
 use crate::event::{ProjectEvent, Seq};
 use crate::evidence::Shown;
 use crate::fold::records::{ChatItem, ReflectionRecord};
@@ -147,7 +147,7 @@ impl ProjectState {
                 .iter()
                 .rev()
                 .filter_map(|d| self.drivers.get(d))
-                .find(|d| d.driver.purpose == Purpose::Work)
+                .find(|d| d.driver.purpose.is_execution())
                 .map(|d| ModelUse {
                     harness: d.driver.harness,
                     model: d.driver.model.clone(),
@@ -389,7 +389,7 @@ impl ProjectState {
         let HandoffCause::Takeover(TakeoverCause::Failed(f)) = &h.cause else {
             return None;
         };
-        if d.purpose != Purpose::Work || !f.counts_against_harness() {
+        if !d.purpose.is_execution() || !f.counts_against_harness() {
             return None;
         }
         let task = self.agents.get(&d.agent)?.open_tasks.last().copied();

@@ -1,5 +1,5 @@
 use x100_core::agent::{Agent, Position};
-use x100_core::driver::{Driver, DriverEvent, Purpose, StartReason, View};
+use x100_core::driver::{Driver, DriverEvent, RunPurpose, StartReason, View};
 use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::Corrupt;
@@ -35,14 +35,17 @@ fn swarm() -> (LogBuilder, AgentId, TaskId, TaskId) {
 }
 
 fn started(b: &mut LogBuilder, agent: AgentId, task: TaskId) -> Driver {
+    let id = b.id(DriverId::new);
     Driver {
-        id: b.id(DriverId::new),
+        id,
+        run: x100_core::id::RunId::from_driver(id),
+        parent_run: None,
         agent,
         harness: opus().harness,
         model: opus().model,
         effort: Effort::Medium,
         machine: MACHINE,
-        purpose: Purpose::Work,
+        purpose: RunPurpose::Work,
         view: View::Headless,
         why: StartReason::NewTask { task },
         chosen: Default::default(),

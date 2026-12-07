@@ -1,10 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};
 use x100_core::driver::{ContextFill, Failure};
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Usage};
-use x100_core::transcript::{SubEnd, SubEvent};
+use x100_core::thread::{SubEnd, SubEvent};
 
 use super::rows::{self, Said, blocks};
 use super::{TOOLS_SERVER, VERSIONS};
@@ -19,6 +19,18 @@ const INIT: &str = "x100-init";
 enum Phase {
     Turn,
     Compaction,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StreamKind {
+    Text,
+    Thinking,
+}
+
+struct ActiveBlock {
+    kind: StreamKind,
+    source: String,
+    buffer: String,
 }
 
 pub(crate) struct ClaudeStream {
@@ -36,6 +48,11 @@ pub(crate) struct ClaudeStream {
     cost_so_far: f64,
     usage_so_far: Usage,
     mcp_checked: bool,
+    turn_seq: u64,
+    event_seq: u64,
+    stream_msg: HashMap<Option<String>, String>,
+    stream_blocks: HashMap<(Option<String>, u64), ActiveBlock>,
+    streamed_sources: HashMap<(Option<String>, String), VecDeque<(StreamKind, String)>>,
 }
 
 impl ClaudeStream {
@@ -60,6 +77,11 @@ impl ClaudeStream {
             cost_so_far: 0.0,
             usage_so_far: Usage::default(),
             mcp_checked: false,
+            turn_seq: 0,
+            event_seq: 0,
+            stream_msg: HashMap::new(),
+            stream_blocks: HashMap::new(),
+            streamed_sources: HashMap::new(),
         }
     }
 
@@ -75,6 +97,16 @@ impl ClaudeStream {
             "parent_tool_use_id": null,
             "session_id": "",
         })
+    }
+
+    fn next_event_source(&mut self, message: &Value, tag: &str) -> String {
+        let scope = self.scope(message);
+        if let Some(uuid) = message["uuid"].as_str().filter(|u| !u.is_empty()) {
+            format!("{scope}:{tag}:{uuid}")
+        } else {
+            self.event_seq += 1;
+            format!("{scope}:{tag}:{}", self.event_seq)
+        }
     }
 
     fn on_control_response(&mut self, response: &Value, fx: &mut Effects) {
@@ -142,6 +174,118 @@ impl ClaudeStream {
         format!("claude:{session}")
     }
 
+    fn take_streamed_source(
+        &mut self,
+        child: &Option<String>,
+        msg_id: Option<&str>,
+        kind: StreamKind,
+    ) -> Option<String> {
+        let msg_id = msg_id?;
+        let key = (child.clone(), msg_id.to_owned());
+        let queue = self.streamed_sources.get_mut(&key)?;
+        let pos = queue.iter().position(|(k, _)| *k == kind)?;
+        let (_, source) = queue.remove(pos)?;
+        if queue.is_empty() {
+            self.streamed_sources.remove(&key);
+        }
+        Some(source)
+    }
+
+    fn on_stream_event(&mut self, message: &Value, fx: &mut Effects) {
+        let child = message["parent_tool_use_id"]
+            .as_str()
+            .filter(|c| !c.is_empty())
+            .map(str::to_owned);
+        let event = &message["event"];
+        let scope = self.scope(message);
+        match event["type"].as_str() {
+            Some("message_start") => {
+                if let Some(id) = event["message"]["id"].as_str().filter(|s| !s.is_empty()) {
+                    self.stream_msg.insert(child, id.to_owned());
+                }
+            }
+            Some("content_block_start") => {
+                let Some(index) = event["index"].as_u64() else {
+                    return;
+                };
+                let block = &event["content_block"];
+                let (kind, initial) = match block["type"].as_str() {
+                    Some("text") => (StreamKind::Text, block["text"].as_str().unwrap_or_default()),
+                    Some("thinking") => (
+                        StreamKind::Thinking,
+                        block["thinking"].as_str().unwrap_or_default(),
+                    ),
+                    _ => return,
+                };
+                let msg_id = self
+                    .stream_msg
+                    .get(&child)
+                    .cloned()
+                    .unwrap_or_else(|| format!("t{}", self.turn_seq));
+                let source = format!("{scope}:stream:{msg_id}:{index}");
+                let mut active = ActiveBlock {
+                    kind,
+                    source: source.clone(),
+                    buffer: initial.to_owned(),
+                };
+                if !active.buffer.is_empty() {
+                    let out = match kind {
+                        StreamKind::Text => DriverOutput::Text(active.buffer.clone()),
+                        StreamKind::Thinking => DriverOutput::Thinking(active.buffer.clone()),
+                    };
+                    fx.emit(out.placed_streaming(child.clone(), Some(source), true));
+                }
+                let _ = &mut active;
+                self.stream_blocks.insert((child, index), active);
+            }
+            Some("content_block_delta") => {
+                let Some(index) = event["index"].as_u64() else {
+                    return;
+                };
+                let delta = &event["delta"];
+                let Some(active) = self.stream_blocks.get_mut(&(child.clone(), index)) else {
+                    return;
+                };
+                let chunk = match (active.kind, delta["type"].as_str()) {
+                    (StreamKind::Text, Some("text_delta")) => delta["text"].as_str(),
+                    (StreamKind::Thinking, Some("thinking_delta")) => delta["thinking"].as_str(),
+                    _ => None,
+                };
+                let Some(chunk) = chunk.filter(|c| !c.is_empty()) else {
+                    return;
+                };
+                active.buffer.push_str(chunk);
+                let out = match active.kind {
+                    StreamKind::Text => DriverOutput::Text(active.buffer.clone()),
+                    StreamKind::Thinking => DriverOutput::Thinking(active.buffer.clone()),
+                };
+                fx.emit(out.placed_streaming(child, Some(active.source.clone()), true));
+            }
+            Some("content_block_stop") => {
+                let Some(index) = event["index"].as_u64() else {
+                    return;
+                };
+                let Some(active) = self.stream_blocks.remove(&(child.clone(), index)) else {
+                    return;
+                };
+                if !active.buffer.is_empty() {
+                    let out = match active.kind {
+                        StreamKind::Text => DriverOutput::Text(active.buffer),
+                        StreamKind::Thinking => DriverOutput::Thinking(active.buffer),
+                    };
+                    fx.emit(out.placed_streaming(child.clone(), Some(active.source.clone()), false));
+                    if let Some(msg_id) = self.stream_msg.get(&child).cloned() {
+                        self.streamed_sources
+                            .entry((child, msg_id))
+                            .or_default()
+                            .push_back((active.kind, active.source));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn on_assistant(&mut self, message: &Value, fx: &mut Effects) {
         let child = message["parent_tool_use_id"]
             .as_str()
@@ -152,17 +296,29 @@ impl ClaudeStream {
         {
             self.error_category = Some(category.to_owned());
         }
+        let msg_id = message["message"]["id"]
+            .as_str()
+            .filter(|s| !s.is_empty());
         let scope = self.scope(message);
         for block in blocks(message, &scope) {
+            let source = match &block.said {
+                Said::Text(_) => self
+                    .take_streamed_source(&child, msg_id, StreamKind::Text)
+                    .or(block.source),
+                Said::Thinking(_) => self
+                    .take_streamed_source(&child, msg_id, StreamKind::Thinking)
+                    .or(block.source),
+                _ => block.source,
+            };
             match (&child, block.said) {
-                (Some(call), said) => fx.emit(rows::output(said, Some(call.clone()), block.source)),
+                (Some(call), said) => fx.emit(rows::output(said, Some(call.clone()), source)),
                 (None, Said::Text(text)) => {
-                    fx.emit(DriverOutput::Text(text).placed(None, block.source))
+                    fx.emit(DriverOutput::Text(text).placed(None, source))
                 }
                 (None, Said::Thinking(text)) => {
-                    fx.emit(DriverOutput::Thinking(text).placed(None, block.source))
+                    fx.emit(DriverOutput::Thinking(text).placed(None, source))
                 }
-                (None, said @ Said::Call { .. }) => fx.emit(rows::output(said, None, block.source)),
+                (None, said @ Said::Call { .. }) => fx.emit(rows::output(said, None, source)),
                 (None, _) => {}
             }
         }
@@ -185,8 +341,12 @@ impl ClaudeStream {
         }
         let scope = self.scope(message);
         for block in blocks(message, &scope) {
-            if matches!(block.said, Said::Result { .. }) {
-                fx.emit(rows::output(block.said, None, block.source));
+            match block.said {
+                Said::Result { .. } => fx.emit(rows::output(block.said, None, block.source)),
+                Said::Input(text) => {
+                    fx.emit(DriverOutput::InputConfirmed(text).placed(None, block.source))
+                }
+                _ => {}
             }
         }
     }
@@ -233,6 +393,52 @@ impl ClaudeStream {
         );
     }
 
+    fn on_compact_boundary(&mut self, message: &Value, fx: &mut Effects) {
+        let meta = &message["compact_metadata"];
+        let trigger = meta["trigger"].as_str().unwrap_or("auto");
+        let detail = match meta["pre_tokens"].as_u64() {
+            Some(tokens) => format!("compacted ({trigger}, pre_tokens={tokens})"),
+            None => format!("compacted ({trigger})"),
+        };
+        let source = self.next_event_source(message, "compact");
+        fx.emit(DriverOutput::CompactionBoundary(detail).placed(None, Some(source)));
+    }
+
+    fn on_api_retry(&mut self, message: &Value, fx: &mut Effects) {
+        let attempt = message["attempt"].as_u64().unwrap_or(1);
+        let max_retries = message["max_retries"].as_u64();
+        let error = message["error"]
+            .as_str()
+            .or_else(|| message["message"].as_str())
+            .unwrap_or("retrying request");
+        let detail = match max_retries {
+            Some(max) => format!("Claude API retry {attempt}/{max}: {error}"),
+            None => format!("Claude API retry {attempt}: {error}"),
+        };
+        let source = self.next_event_source(message, "retry");
+        fx.emit(DriverOutput::Warning(detail).placed(None, Some(source)));
+    }
+
+    fn on_status(&mut self, message: &Value, fx: &mut Effects) {
+        let Some(status) = message["status"].as_str().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let source = self.next_event_source(message, "status");
+        fx.emit(DriverOutput::Warning(format!("Claude status: {status}")).placed(None, Some(source)));
+    }
+
+    fn on_rate_limit(&mut self, message: &Value, fx: &mut Effects) {
+        let info = &message["rate_limit_info"];
+        let status = info["status"].as_str().unwrap_or("rate_limited");
+        let kind = info["rateLimitType"].as_str().unwrap_or("limit");
+        let detail = match info["resetsAt"].as_i64() {
+            Some(ts) => format!("Claude rate limit ({kind}): {status} (resets_at={ts})"),
+            None => format!("Claude rate limit ({kind}): {status}"),
+        };
+        let source = self.next_event_source(message, "rate_limit");
+        fx.emit(DriverOutput::Warning(detail).placed(None, Some(source)));
+    }
+
     fn on_init(&mut self, message: &Value, fx: &mut Effects) {
         if !self.expects_tools || self.mcp_checked {
             return;
@@ -244,10 +450,14 @@ impl ClaudeStream {
             .flatten()
             .any(|s| s["name"] == TOOLS_SERVER && s["status"] == "connected");
         if !connected {
-            fx.emit(DriverOutput::Warning(format!(
-                "Claude Code could not reach the daemon's tools: {}",
-                message["mcp_servers"]
-            )));
+            let source = self.next_event_source(message, "mcp");
+            fx.emit(
+                DriverOutput::Warning(format!(
+                    "Claude Code could not reach the daemon's tools: {}",
+                    message["mcp_servers"]
+                ))
+                .placed(None, Some(source)),
+            );
         }
     }
 
@@ -295,10 +505,13 @@ impl ClaudeStream {
     }
 
     fn on_result(&mut self, result: &Value, fx: &mut Effects) {
+        self.stream_blocks.clear();
+        self.streamed_sources.clear();
         let phase = self.phase.take();
         let interrupted = std::mem::take(&mut self.interrupting);
         let category = self.error_category.take();
         let spent = self.spent(result);
+        let spent_source = self.next_event_source(result, "usage");
         let is_error = result["is_error"].as_bool().unwrap_or(false);
         if is_error && !interrupted {
             let detail = result["result"]
@@ -308,7 +521,7 @@ impl ClaudeStream {
             let status = result["api_error_status"]
                 .as_u64()
                 .and_then(|s| u16::try_from(s).ok());
-            fx.emit(DriverOutput::Spent(spent));
+            fx.emit(DriverOutput::Spent(spent).placed(None, Some(spent_source)));
             if crate::failure::is_prompt_too_long(&detail) {
                 fx.emit(DriverOutput::Failed(Failure::PromptTooLong { detail }));
                 return;
@@ -321,7 +534,7 @@ impl ClaudeStream {
             fx.emit(DriverOutput::Failed(Failure::Error { detail, provider }));
             return;
         }
-        fx.emit(DriverOutput::Spent(spent));
+        fx.emit(DriverOutput::Spent(spent).placed(None, Some(spent_source)));
         let end = match (phase, interrupted) {
             (Some(Phase::Compaction), _) => DriverOutput::Compacted,
             (_, true) => DriverOutput::TurnEnded(TurnEnd::Interrupted),
@@ -355,9 +568,18 @@ impl Protocol for ClaudeStream {
         match message["type"].as_str() {
             Some("control_response") => self.on_control_response(&message["response"], fx),
             Some("control_request") => self.on_control_request(&message, fx),
+            Some("stream_event") => self.on_stream_event(&message, fx),
             Some("assistant") => self.on_assistant(&message, fx),
             Some("user") => self.on_user(&message, fx),
+            Some("rate_limit_event") => self.on_rate_limit(&message, fx),
             Some("system") if message["subtype"] == "init" => self.on_init(&message, fx),
+            Some("system") if message["subtype"] == "compact_boundary" => {
+                self.on_compact_boundary(&message, fx)
+            }
+            Some("system") if message["subtype"] == "api_retry" => {
+                self.on_api_retry(&message, fx)
+            }
+            Some("system") if message["subtype"] == "status" => self.on_status(&message, fx),
             Some("system")
                 if matches!(
                     message["subtype"].as_str(),
@@ -375,6 +597,7 @@ impl Protocol for ClaudeStream {
         match input {
             Input::Turn(text) => {
                 self.phase = Some(Phase::Turn);
+                self.turn_seq += 1;
                 let text = match self.pending_initial.take() {
                     Some(init) => format!("{init}\n\n---\n\n{text}"),
                     None => text,
@@ -495,7 +718,16 @@ mod tests {
         let spent = fx
             .emit
             .iter()
-            .filter(|o| matches!(o, DriverOutput::Spent(_)))
+            .filter(|o| {
+                matches!(
+                    o,
+                    DriverOutput::Placed {
+                        source: Some(s),
+                        output,
+                        ..
+                    } if s.contains(":usage:") && matches!(**output, DriverOutput::Spent(_))
+                )
+            })
             .count();
         assert_eq!(spent, 3);
         let lifecycle = |call: &str| -> Vec<SubEvent> {
@@ -563,5 +795,112 @@ mod tests {
                 "{o:?}"
             );
         }
+    }
+
+    #[test]
+    fn stream_deltas_share_source_id_with_final_assistant_row_and_system_events_emit_structured_outputs() {
+        let mut claude = ClaudeStream::new(String::new(), String::new(), false, Some("sess-1".into()));
+        let mut fx = Effects::default();
+        let events = [
+            json!({ "type": "user", "uuid": "u-in", "session_id": "sess-1", "parent_tool_use_id": null,
+                "message": { "role": "user", "content": "hello world" } }),
+            json!({ "type": "stream_event", "session_id": "sess-1", "parent_tool_use_id": null,
+                "event": { "type": "message_start", "message": { "id": "msg_9" } } }),
+            json!({ "type": "stream_event", "session_id": "sess-1", "parent_tool_use_id": null,
+                "event": { "type": "content_block_start", "index": 0, "content_block": { "type": "thinking", "thinking": "" } } }),
+            json!({ "type": "stream_event", "session_id": "sess-1", "parent_tool_use_id": null,
+                "event": { "type": "content_block_delta", "index": 0, "delta": { "type": "thinking_delta", "thinking": "Plan " } } }),
+            json!({ "type": "stream_event", "session_id": "sess-1", "parent_tool_use_id": null,
+                "event": { "type": "content_block_delta", "index": 0, "delta": { "type": "thinking_delta", "thinking": "done." } } }),
+            json!({ "type": "stream_event", "session_id": "sess-1", "parent_tool_use_id": null,
+                "event": { "type": "content_block_stop", "index": 0 } }),
+            json!({ "type": "assistant", "uuid": "u-th", "session_id": "sess-1", "parent_tool_use_id": null,
+                "message": { "id": "msg_9", "content": [{ "type": "thinking", "thinking": "Plan done." }] } }),
+            json!({ "type": "stream_event", "session_id": "sess-1", "parent_tool_use_id": null,
+                "event": { "type": "content_block_start", "index": 1, "content_block": { "type": "text", "text": "" } } }),
+            json!({ "type": "stream_event", "session_id": "sess-1", "parent_tool_use_id": null,
+                "event": { "type": "content_block_delta", "index": 1, "delta": { "type": "text_delta", "text": "Hi " } } }),
+            json!({ "type": "stream_event", "session_id": "sess-1", "parent_tool_use_id": null,
+                "event": { "type": "content_block_delta", "index": 1, "delta": { "type": "text_delta", "text": "there" } } }),
+            json!({ "type": "stream_event", "session_id": "sess-1", "parent_tool_use_id": null,
+                "event": { "type": "content_block_stop", "index": 1 } }),
+            json!({ "type": "assistant", "uuid": "u-tx", "session_id": "sess-1", "parent_tool_use_id": null,
+                "message": { "id": "msg_9", "content": [{ "type": "text", "text": "Hi there" }] } }),
+            json!({ "type": "system", "subtype": "compact_boundary", "uuid": "u-cb", "session_id": "sess-1",
+                "compact_metadata": { "trigger": "auto", "pre_tokens": 90000 } }),
+            json!({ "type": "system", "subtype": "api_retry", "uuid": "u-rt", "session_id": "sess-1",
+                "attempt": 1, "max_retries": 3, "error": "overloaded" }),
+            json!({ "type": "rate_limit_event", "uuid": "u-rl", "session_id": "sess-1",
+                "rate_limit_info": { "status": "allowed_warning", "rateLimitType": "five_hour", "resetsAt": 1700000000 } }),
+        ];
+        for e in events {
+            claude.line(&e.to_string(), &mut fx);
+        }
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { output, .. } if **output == DriverOutput::InputConfirmed("hello world".into())
+        )));
+        let thinking_sources: Vec<_> = fx
+            .emit
+            .iter()
+            .filter_map(|o| match o {
+                DriverOutput::Placed {
+                    source: Some(s),
+                    streaming,
+                    output,
+                    ..
+                } if matches!(**output, DriverOutput::Thinking(_)) => Some((s.clone(), *streaming)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            thinking_sources,
+            vec![
+                ("claude:sess-1:stream:msg_9:0".into(), true),
+                ("claude:sess-1:stream:msg_9:0".into(), true),
+                ("claude:sess-1:stream:msg_9:0".into(), false),
+                ("claude:sess-1:stream:msg_9:0".into(), false),
+            ]
+        );
+        let text_sources: Vec<_> = fx
+            .emit
+            .iter()
+            .filter_map(|o| match o {
+                DriverOutput::Placed {
+                    source: Some(s),
+                    streaming,
+                    output,
+                    ..
+                } if matches!(**output, DriverOutput::Text(_)) => Some((s.clone(), *streaming)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            text_sources,
+            vec![
+                ("claude:sess-1:stream:msg_9:1".into(), true),
+                ("claude:sess-1:stream:msg_9:1".into(), true),
+                ("claude:sess-1:stream:msg_9:1".into(), false),
+                ("claude:sess-1:stream:msg_9:1".into(), false),
+            ]
+        );
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { source: Some(s), output, .. }
+                if s == "claude:sess-1:compact:u-cb"
+                && matches!(**output, DriverOutput::CompactionBoundary(ref d) if d.contains("90000"))
+        )));
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { source: Some(s), output, .. }
+                if s == "claude:sess-1:retry:u-rt"
+                && matches!(**output, DriverOutput::Warning(ref d) if d.contains("overloaded"))
+        )));
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { source: Some(s), output, .. }
+                if s == "claude:sess-1:rate_limit:u-rl"
+                && matches!(**output, DriverOutput::Warning(ref d) if d.contains("five_hour"))
+        )));
     }
 }

@@ -213,6 +213,7 @@ impl LogBuilder {
         };
         let opening = TaskOpening::Delegated(Assignment {
             delegator: from,
+            parent_run: None,
             assignee: to,
             effort,
             models,

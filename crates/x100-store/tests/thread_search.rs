@@ -1,12 +1,12 @@
 use std::sync::Arc;
 use x100_core::comment::{Comment, Target};
 use x100_core::event::ProjectEvent;
-use x100_core::id::CommentId;
+use x100_core::id::{AgentId, CommentId, DriverId, RunId, TaskId};
 use x100_core::party::{Actor, Party};
 use x100_core::testing::{Fernleaf, fernleaf};
+use x100_core::thread::{ItemBody, NewThreadItem, Partial, SubEnd, ThreadKey};
 use x100_core::thread_search::{BlockKind, Query, ThreadKind};
 use x100_core::time::{FakeClock, Timestamp};
-use x100_core::transcript::{Entry, Item, Partial, SubEnd, SubEvent};
 use x100_store::{ProjectStore, thread_search::Reader};
 
 fn project(before_schema_delegation: bool) -> (tempfile::TempDir, ProjectStore, Fernleaf) {
@@ -26,6 +26,30 @@ fn project(before_schema_delegation: bool) -> (tempfile::TempDir, ProjectStore, 
     (dir, store, f)
 }
 
+fn push_item(
+    store: &ProjectStore,
+    agent: AgentId,
+    driver: DriverId,
+    task: Option<TaskId>,
+    parent: Option<String>,
+    at: Timestamp,
+    id: &str,
+    body: ItemBody,
+) {
+    let parent_key = ThreadKey::driver(agent, driver);
+    let key = match &parent {
+        Some(c) => parent_key.child(c),
+        None => parent_key,
+    };
+    let run = match &parent {
+        Some(c) => RunId::subagent(RunId::from_driver(driver), c),
+        None => RunId::from_driver(driver),
+    };
+    let mut item = NewThreadItem::for_run(&key, run, id, at, body);
+    item.task_id = task;
+    store.threads.upsert(item).unwrap();
+}
+
 #[test]
 fn a_run_lists_three_verified_children_by_latest_activity_and_reads_the_returned_thread() {
     let (_dir, store, f) = project(true);
@@ -34,43 +58,48 @@ fn a_run_lists_three_verified_children_by_latest_activity_and_reads_the_returned
         driver: f.backend_driver,
         task: Some(f.api),
     };
-    let write = |at, parent: Option<String>, item| {
-        let mut entry = Entry::new(Timestamp::from_millis(at), f.backend_driver, item);
-        entry.task = Some(f.api);
-        entry.parent = parent;
-        store.transcripts.append(f.backend, entry).unwrap()
+    let mut seq = 0u64;
+    let mut write = |at: u64, parent: Option<String>, body: ItemBody| {
+        seq += 1;
+        push_item(
+            &store,
+            f.backend,
+            f.backend_driver,
+            Some(f.api),
+            parent,
+            Timestamp::from_millis(at),
+            &format!("it:{seq}"),
+            body,
+        );
     };
     for i in 1..=3 {
         let call = format!("child-{i}");
         write(
             i,
             None,
-            Item::Subagent {
+            ItemBody::SubagentStart {
                 call: call.clone(),
-                event: SubEvent::Started {
-                    kind: None,
-                    description: Some(format!("prior task {i}")),
-                    model: Some("model-a".into()),
-                    agent: None,
-                },
+                child_run: Some(RunId::subagent(RunId::from_driver(f.backend_driver), &call)),
+                kind: None,
+                description: Some(format!("prior task {i}")),
+                model: Some("model-a".into()),
+                agent: None,
             },
         );
         write(
             i,
             Some(call.clone()),
-            Item::Text {
+            ItemBody::Text {
                 text: format!("child {i} evidence"),
             },
         );
         write(
             i,
             None,
-            Item::Subagent {
+            ItemBody::SubagentEnd {
                 call,
-                event: SubEvent::Ended {
-                    how: SubEnd::Completed {
-                        summary: Some(format!("outcome {i}")),
-                    },
+                how: SubEnd::Completed {
+                    summary: Some(format!("outcome {i}")),
                 },
             },
         );
@@ -78,28 +107,26 @@ fn a_run_lists_three_verified_children_by_latest_activity_and_reads_the_returned
     write(
         4,
         None,
-        Item::Subagent {
-            call: "child-3".into(),
-            event: SubEvent::Partial {
-                why: Partial::SummaryOnly,
-            },
+        ItemBody::CaptureGap {
+            call: Some("child-3".into()),
+            why: Partial::SummaryOnly,
         },
     );
     write(
         5,
         Some("child-1".into()),
-        Item::Text {
+        ItemBody::Text {
             text: "late evidence from first child".into(),
         },
     );
     write(
         6,
         Some("unverified".into()),
-        Item::Text {
+        ItemBody::Text {
             text: "no link".into(),
         },
     );
-    let parent = x100_core::thread::ThreadKey::driver(f.backend, f.backend_driver);
+    let parent = ThreadKey::driver(f.backend, f.backend_driver);
     let list = store
         .search_threads(
             caller,
@@ -169,15 +196,18 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
             },
         )
         .unwrap();
-    let mut private = Entry::new(
-        f.log.last().unwrap().at,
+    push_item(
+        &store,
+        f.backend,
         f.backend_driver,
-        Item::Thinking {
-            text: "marigold privatepass secretvalue".into(),
+        Some(f.api),
+        None,
+        f.log.last().unwrap().at,
+        "thinking:1",
+        ItemBody::Thinking {
+            text: "marigold privatepass secretvalue hiddenevaluator".into(),
         },
     );
-    private.task = Some(f.api);
-    store.transcripts.append(f.backend, private).unwrap();
     store
         .log
         .append(
@@ -205,22 +235,18 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
         ..Default::default()
     };
     let index = rusqlite::Connection::open(store.dir.join(x100_store::DATABASE)).unwrap();
-    for rebuild in [false, true] {
-        if rebuild {
-            store.index_threads(redact).unwrap();
-        }
-        for (word, count) in [("hiddenevaluator", 0), ("secretvalue", 0), ("marigold", 2)] {
-            assert_eq!(
-                index
-                    .query_row(
-                        "SELECT count(*) FROM thread_words_fts WHERE thread_words_fts MATCH ?1",
-                        [word],
-                        |r| r.get::<_, usize>(0)
-                    )
-                    .unwrap(),
-                count
-            );
-        }
+    for (word, count) in [("hiddenevaluator", 0), ("secretvalue", 0), ("marigold", 1)] {
+        assert_eq!(
+            index
+                .query_row(
+                    "SELECT count(*) FROM thread_items_fts WHERE thread_items_fts MATCH ?1",
+                    [word],
+                    |r| r.get::<_, usize>(0)
+                )
+                .unwrap(),
+            count,
+            "fts count for {word}"
+        );
     }
     assert!(
         search(
@@ -314,7 +340,6 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
 
 #[test]
 fn three_delegations_link_to_readable_task_evidence_without_granting_private_driver_access() {
-    use x100_core::id::{DriverId, TaskId};
     use x100_core::task::{Assignment, Opening};
     let (_dir, store, f) = project(true);
     let parent = f.api;
@@ -352,20 +377,23 @@ fn three_delegations_link_to_readable_task_evidence_without_granting_private_dri
             .unwrap();
     }
     let private_run = DriverId::from_u128(700000);
-    let mut private = Entry::new(
-        f.log.last().unwrap().at,
+    push_item(
+        &store,
+        f.frontend,
         private_run,
-        Item::Text {
+        Some(children[2]),
+        None,
+        f.log.last().unwrap().at,
+        "priv:1",
+        ItemBody::Text {
             text: "private child session".into(),
         },
     );
-    private.task = Some(children[2]);
-    store.transcripts.append(f.frontend, private).unwrap();
     for (thread_kind, thread) in [
         (ThreadKind::Task, parent.to_string()),
         (
             ThreadKind::Agent,
-            x100_core::thread::ThreadKey::driver(f.backend, f.backend_driver).to_string(),
+            ThreadKey::driver(f.backend, f.backend_driver).to_string(),
         ),
     ] {
         let hits = store
@@ -406,9 +434,7 @@ fn three_delegations_link_to_readable_task_evidence_without_granting_private_dri
         .search_threads(
             caller,
             &Query {
-                thread: Some(
-                    x100_core::thread::ThreadKey::driver(f.frontend, private_run).to_string(),
-                ),
+                thread: Some(ThreadKey::driver(f.frontend, private_run).to_string()),
                 ..Default::default()
             },
             str::to_owned,
@@ -448,10 +474,9 @@ fn a_run_finds_landed_done_work_of_other_agents_but_never_their_transcripts() {
     };
     let hits = store.search_threads(caller, &done, str::to_owned).unwrap();
     assert!(
-        hits.iter()
-            .any(|p| p.reference.task.is_some_and(
-                |t| others.contains(&t) && p.reference.thread_kind == ThreadKind::Task
-            )),
+        hits.iter().any(|p| p.reference.task.is_some_and(
+            |t| others.contains(&t) && p.reference.thread_kind == ThreadKind::Task
+        )),
         "landed work of another agent is found: {hits:#?}"
     );
     assert!(
@@ -461,15 +486,18 @@ fn a_run_finds_landed_done_work_of_other_agents_but_never_their_transcripts() {
         ),
         "only landed, done work matches"
     );
-    let mut private = Entry::new(
-        f.log.last().unwrap().at,
+    push_item(
+        &store,
+        f.frontend,
         f.takeover_driver,
-        Item::Thinking {
+        others.first().copied(),
+        None,
+        f.log.last().unwrap().at,
+        "priv:peachtree",
+        ItemBody::Thinking {
             text: "peachtree private reasoning".into(),
         },
     );
-    private.task = others.first().copied();
-    store.transcripts.append(f.frontend, private).unwrap();
     let transcripts = store
         .search_threads(
             caller,
@@ -486,27 +514,30 @@ fn a_run_finds_landed_done_work_of_other_agents_but_never_their_transcripts() {
 #[test]
 fn a_run_on_a_new_driver_reads_its_own_earlier_driver_on_the_same_task_only() {
     let (_dir, store, f) = project(false);
-    let earlier = x100_core::id::DriverId::from_u128(0xe4_11e4);
-    let write = |agent, driver, task, text: &str| {
-        let mut entry = Entry::new(
-            f.log.last().unwrap().at,
-            driver,
-            Item::Text { text: text.into() },
-        );
-        entry.task = task;
-        store.transcripts.append(agent, entry).unwrap();
-    };
-    write(
+    let earlier = DriverId::from_u128(0xe4_11e4);
+    push_item(
+        &store,
         f.backend,
         earlier,
         Some(f.api),
-        "quincefruit left off at the router",
+        None,
+        f.log.last().unwrap().at,
+        "q1",
+        ItemBody::Text {
+            text: "quincefruit left off at the router".into(),
+        },
     );
-    write(
+    push_item(
+        &store,
         f.backend,
         earlier,
         Some(f.schema),
-        "quincefruit on another task",
+        None,
+        f.log.last().unwrap().at,
+        "q2",
+        ItemBody::Text {
+            text: "quincefruit on another task".into(),
+        },
     );
     let resumed = Reader::Run {
         agent: f.backend,

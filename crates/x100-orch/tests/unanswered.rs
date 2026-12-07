@@ -6,7 +6,7 @@ use std::time::Duration;
 use common::*;
 use x100_core::agent::AgentEvent;
 use x100_core::comment::Target;
-use x100_core::driver::{Driver, DriverEvent, Purpose, RetireReason, StartReason, View};
+use x100_core::driver::{Driver, DriverEvent, RetireReason, RunPurpose, StartReason, View};
 use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{Answer, ChatItem, ProjectState};
@@ -373,12 +373,14 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
                 Actor::Daemon,
                 ProjectEvent::DriverStarted(Driver {
                     id: driver,
+                    run: x100_core::id::RunId::from_driver(driver),
+                    parent_run: None,
                     agent: w.ceo,
                     harness: harness_id(0),
                     model: ModelName("fake-one".into()),
                     effort: Effort::High,
                     machine: MACHINE,
-                    purpose: Purpose::Work,
+                    purpose: RunPurpose::Work,
                     view: View::Headless,
                     why: StartReason::Wake,
                     chosen: Default::default(),

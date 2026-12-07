@@ -129,11 +129,11 @@ async fn codex_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
     assert!(
         first
             .iter()
-            .any(|o| matches!(o, DriverOutput::ToolCall { name, .. } if name == "file_change")),
+            .any(|o| matches!(unplaced(o), DriverOutput::FileChange { .. })),
         "{first:#?}"
     );
     assert!(
-        first.contains(&DriverOutput::Text("Done one.".into())),
+        plain(&first).contains(&DriverOutput::Text("Done one.".into())),
         "{first:#?}"
     );
     assert_eq!(
@@ -142,7 +142,7 @@ async fn codex_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
     );
     let spent: Vec<_> = first
         .iter()
-        .filter_map(|o| match o {
+        .filter_map(|o| match unplaced(o) {
             DriverOutput::Spent(s) => Some(*s),
             _ => None,
         })
@@ -297,8 +297,13 @@ async fn codex_in_a_terminal_interrupted_mid_command_ends_the_turn() {
     });
     let mut w = s.start(s.spec(4)).await;
     w.handle.turn("Wait a while.").await.unwrap();
-    w.until(|o| matches!(o, DriverOutput::ToolCall { .. }))
-        .await;
+    w.until(|o| {
+        matches!(
+            unplaced(o),
+            DriverOutput::Command { .. } | DriverOutput::ToolCall { .. }
+        )
+    })
+    .await;
     w.handle.control().interrupt().await.unwrap();
     let rest = w.until_end().await;
     assert_eq!(
@@ -328,8 +333,13 @@ async fn stopping_codex_in_a_terminal_leaves_nothing_running() {
     let pids = spawned.lock().unwrap().clone();
     assert_eq!(pids.len(), 2, "the app-server and the terminal");
     w.handle.turn("Wait a while.").await.unwrap();
-    w.until(|o| matches!(o, DriverOutput::ToolCall { .. }))
-        .await;
+    w.until(|o| {
+        matches!(
+            unplaced(o),
+            DriverOutput::Command { .. } | DriverOutput::ToolCall { .. }
+        )
+    })
+    .await;
     eventually("the command to start", || read_pid(&pid_file).is_some()).await;
     let sleeper = read_pid(&pid_file).unwrap();
     assert!(process_alive(sleeper));

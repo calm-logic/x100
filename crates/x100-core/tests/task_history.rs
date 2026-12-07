@@ -4,7 +4,7 @@ use std::time::Duration;
 use x100_core::action::AskMeAbout;
 use x100_core::agent::{Agent, AgentEvent, Position};
 use x100_core::appearance::Appearance;
-use x100_core::driver::{Driver, DriverEvent, Purpose, StartReason, View};
+use x100_core::driver::{Driver, DriverEvent, RunPurpose, StartReason, View};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::Shown;
@@ -70,6 +70,7 @@ impl Log {
             opening: match to {
                 Some(assignee) => Opening::Delegated(Assignment {
                     delegator: Party::Builder,
+                    parent_run: None,
                     assignee,
                     effort: Effort::Medium,
                     models: vec![],
@@ -112,12 +113,14 @@ impl Log {
         });
         self.push(ProjectEvent::DriverStarted(Driver {
             id: driver,
+            run: x100_core::id::RunId::from_driver(driver),
+            parent_run: None,
             agent: WORKER,
             harness: on.harness,
             model: on.model,
             effort: Effort::Medium,
             machine: MACHINE,
-            purpose: Purpose::Work,
+            purpose: RunPurpose::Work,
             view: View::Headless,
             why: StartReason::Wake,
             chosen: Default::default(),

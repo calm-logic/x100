@@ -3,7 +3,7 @@ mod common;
 use std::time::Duration;
 
 use common::{MACHINE, Project, fold_daemon, occupied, world};
-use x100_core::driver::Purpose;
+use x100_core::driver::RunPurpose;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::DaemonEvent;
 use x100_core::harness::{Harness, HarnessKind, Machine, ModelName, ModelOffer, Support, Tier};
@@ -69,7 +69,7 @@ fn worker_gets(models: Vec<ModelOffer>) -> String {
     let need = Need {
         agent: p.lead,
         task: None,
-        purpose: Purpose::Work,
+        purpose: RunPurpose::Work,
         warm: None,
         avoid: Default::default(),
         in_flight: false,

@@ -166,7 +166,7 @@ impl Loop {
                     let mut last: HashMap<Option<TaskId>, &x100_core::fold::DriverRecord> =
                         HashMap::new();
                     for d in a.drivers.iter().filter_map(|d| s.driver(*d)) {
-                        if d.driver.purpose != x100_core::driver::Purpose::Work {
+                        if !d.driver.purpose.is_execution() {
                             continue;
                         }
                         let task = match d.driver.task {

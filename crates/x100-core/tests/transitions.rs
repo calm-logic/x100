@@ -351,6 +351,7 @@ fn task_transitions() {
     use TaskState as S;
     let a = Assignment {
         delegator: Party::Agent(AgentId::from_u128(9)),
+        parent_run: None,
         assignee: AgentId::from_u128(1),
         effort: Effort::Medium,
         models: vec![],

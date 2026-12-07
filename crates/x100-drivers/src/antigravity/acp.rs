@@ -5,6 +5,7 @@ use x100_core::driver::{ContextFill, Failure};
 use x100_core::effort::Effort;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Price, Usage};
+use x100_core::thread::{Partial, SubEnd, SubEvent, spawns_subagent};
 
 use super::VERSIONS;
 use crate::failure::{classify_antigravity, is_prompt_too_long, login_not_saved};
@@ -58,6 +59,11 @@ struct PendingApproval {
     deny_option: String,
 }
 
+struct ActiveSegment {
+    source: String,
+    text: String,
+}
+
 pub(crate) struct AntigravityAcp {
     start_pack: String,
     pending_initial: Option<String>,
@@ -75,11 +81,16 @@ pub(crate) struct AntigravityAcp {
     session: Option<String>,
     thought_levels: Vec<String>,
     phase: Option<Phase>,
+    turn_seq: u64,
+    seg_seq: u64,
+    event_seq: u64,
     last_context: Option<ContextFill>,
     turn_error: Option<String>,
     turn_text: String,
-    thought: String,
+    text_seg: Option<ActiveSegment>,
+    thought_seg: Option<ActiveSegment>,
     seen_tools: HashSet<String>,
+    subagent_calls: HashSet<String>,
     emitted_results: HashSet<String>,
     approvals: HashMap<String, PendingApproval>,
 }
@@ -104,14 +115,28 @@ impl AntigravityAcp {
             session: None,
             thought_levels: Vec::new(),
             phase: None,
+            turn_seq: 0,
+            seg_seq: 0,
+            event_seq: 0,
             last_context: None,
             turn_error: None,
             turn_text: String::new(),
-            thought: String::new(),
+            text_seg: None,
+            thought_seg: None,
             seen_tools: HashSet::new(),
+            subagent_calls: HashSet::new(),
             emitted_results: HashSet::new(),
             approvals: HashMap::new(),
         }
+    }
+
+    fn scope(&self) -> String {
+        format!("acp:{}", self.session.as_deref().unwrap_or("default"))
+    }
+
+    fn next_source(&mut self, tag: &str) -> String {
+        self.event_seq += 1;
+        format!("{}:{tag}:{}", self.scope(), self.event_seq)
     }
 
     fn request(&mut self, kind: Request, method: &str, params: Value, fx: &mut Effects) {
@@ -298,6 +323,7 @@ impl AntigravityAcp {
             }
             (Request::Prompt, Some(error)) => {
                 self.flush_thought(fx);
+                self.flush_text(fx);
                 self.phase = None;
                 self.turn_error = None;
                 let detail = error["message"]
@@ -308,31 +334,47 @@ impl AntigravityAcp {
             }
             (Request::Prompt, None) => self.on_prompt_completed(result, fx),
             (Request::Other, Some(error)) => {
-                fx.emit(DriverOutput::Warning(format!(
-                    "Antigravity answered with an error: {error}"
-                )));
+                let source = self.next_source("rpc_error");
+                fx.emit(
+                    DriverOutput::Warning(format!("Antigravity answered with an error: {error}"))
+                        .placed(None, Some(source)),
+                );
             }
             (Request::Other, None) => {}
         }
     }
 
     fn flush_thought(&mut self, fx: &mut Effects) {
-        let thought = std::mem::take(&mut self.thought);
-        if !thought.trim().is_empty() {
-            fx.emit(DriverOutput::Thinking(thought));
+        if let Some(seg) = self.thought_seg.take()
+            && !seg.text.trim().is_empty()
+        {
+            fx.emit(DriverOutput::Thinking(seg.text).placed(None, Some(seg.source)));
+        }
+    }
+
+    fn flush_text(&mut self, fx: &mut Effects) {
+        if let Some(seg) = self.text_seg.take()
+            && !seg.text.is_empty()
+        {
+            fx.emit(DriverOutput::Text(seg.text).placed(None, Some(seg.source)));
         }
     }
 
     fn on_prompt_completed(&mut self, result: &Value, fx: &mut Effects) {
         self.flush_thought(fx);
+        self.flush_text(fx);
         let phase = self.phase.take();
         let usage = extract_usage(&result["usage"]);
         let cost = self.price.cost(&usage);
-        fx.emit(DriverOutput::Spent(Spent {
-            usage,
-            cost,
-            basis: CostBasis::Listed,
-        }));
+        let usage_source = Some(format!("{}:usage:t{}", self.scope(), self.turn_seq));
+        fx.emit(
+            DriverOutput::Spent(Spent {
+                usage,
+                cost,
+                basis: CostBasis::Listed,
+            })
+            .placed(None, usage_source),
+        );
         if let Some(detail) = self.turn_error.take() {
             fx.emit(DriverOutput::Failed(failed(detail)));
             return;
@@ -376,8 +418,37 @@ impl AntigravityAcp {
         if kind != Some("agent_thought_chunk") {
             self.flush_thought(fx);
         }
+        if kind != Some("agent_message_chunk") {
+            self.flush_text(fx);
+        }
         match kind {
-            Some(kind @ ("agent_message_chunk" | "agent_thought_chunk")) => {
+            Some("agent_thought_chunk") => {
+                let content = &update["content"];
+                if content["type"].as_str() == Some("text")
+                    && let Some(text) = content["text"].as_str()
+                    && !text.is_empty()
+                {
+                    if self.thought_seg.is_none() {
+                        self.seg_seq += 1;
+                        let source =
+                            format!("{}:t{}:thought:{}", self.scope(), self.turn_seq, self.seg_seq);
+                        self.thought_seg = Some(ActiveSegment {
+                            source,
+                            text: String::new(),
+                        });
+                    }
+                    let seg = self.thought_seg.as_mut().expect("set above");
+                    seg.text.push_str(text);
+                    if !seg.text.trim().is_empty() {
+                        fx.emit(DriverOutput::Thinking(seg.text.clone()).placed_streaming(
+                            None,
+                            Some(seg.source.clone()),
+                            true,
+                        ));
+                    }
+                }
+            }
+            Some("agent_message_chunk") => {
                 let content = &update["content"];
                 if content["type"].as_str() == Some("text")
                     && let Some(text) = content["text"].as_str()
@@ -385,13 +456,37 @@ impl AntigravityAcp {
                     if text.contains(EXECUTOR_ERROR_MARKER) {
                         self.turn_error = Some(text.trim().to_owned());
                     } else if !text.is_empty() {
-                        if kind == "agent_message_chunk" {
-                            self.turn_text.push_str(text);
-                            fx.emit(DriverOutput::Text(text.to_owned()));
-                        } else {
-                            self.thought.push_str(text);
+                        self.turn_text.push_str(text);
+                        if self.text_seg.is_none() {
+                            self.seg_seq += 1;
+                            let source = format!(
+                                "{}:t{}:text:{}",
+                                self.scope(),
+                                self.turn_seq,
+                                self.seg_seq
+                            );
+                            self.text_seg = Some(ActiveSegment {
+                                source,
+                                text: String::new(),
+                            });
                         }
+                        let seg = self.text_seg.as_mut().expect("set above");
+                        seg.text.push_str(text);
+                        fx.emit(DriverOutput::Text(seg.text.clone()).placed_streaming(
+                            None,
+                            Some(seg.source.clone()),
+                            true,
+                        ));
                     }
+                }
+            }
+            Some("user_message_chunk" | "user_message") => {
+                let text = update["content"]["text"]
+                    .as_str()
+                    .or_else(|| update["text"].as_str());
+                if let Some(text) = text.filter(|t| !t.is_empty()) {
+                    let source = self.next_source("input");
+                    fx.emit(DriverOutput::InputConfirmed(text.to_owned()).placed(None, Some(source)));
                 }
             }
             Some("tool_call") => {
@@ -401,7 +496,49 @@ impl AntigravityAcp {
                 }
                 let name = tool_name(update);
                 let input = tool_input(update);
-                fx.emit(DriverOutput::ToolCall { id, name, input });
+                let source = (!id.is_empty()).then(|| format!("{}:call:{id}", self.scope()));
+                fx.emit(
+                    DriverOutput::ToolCall {
+                        id: id.clone(),
+                        name: name.clone(),
+                        input: input.clone(),
+                    }
+                    .placed(None, source),
+                );
+                if spawns_subagent(&name) && !id.is_empty() {
+                    self.subagent_calls.insert(id.clone());
+                    let scope = self.scope();
+                    fx.emit(
+                        DriverOutput::Subagent {
+                            call: id.clone(),
+                            event: SubEvent::Started {
+                                kind: input["TypeName"]
+                                    .as_str()
+                                    .or_else(|| input["subagent_type"].as_str())
+                                    .map(str::to_owned),
+                                description: input["Role"]
+                                    .as_str()
+                                    .or_else(|| input["description"].as_str())
+                                    .map(str::to_owned),
+                                model: input["Model"]
+                                    .as_str()
+                                    .or_else(|| input["model"].as_str())
+                                    .map(str::to_owned),
+                                agent: None,
+                            },
+                        }
+                        .placed(None, Some(format!("{scope}:sub:{id}:started"))),
+                    );
+                    fx.emit(
+                        DriverOutput::Subagent {
+                            call: id.clone(),
+                            event: SubEvent::Partial {
+                                why: Partial::SummaryOnly,
+                            },
+                        }
+                        .placed(None, Some(format!("{scope}:sub:{id}:partial"))),
+                    );
+                }
                 self.on_tool_result(update, fx);
             }
             Some("tool_call_update") => self.on_tool_result(update, fx),
@@ -412,6 +549,55 @@ impl AntigravityAcp {
                 {
                     self.last_context = Some(ContextFill { used, window });
                 }
+            }
+            Some("compaction" | "context_compacted" | "history_compacted") => {
+                let detail = update["summary"]
+                    .as_str()
+                    .or_else(|| update["message"].as_str())
+                    .unwrap_or("context compacted")
+                    .to_owned();
+                let source = self.next_source("compact");
+                fx.emit(DriverOutput::CompactionBoundary(detail).placed(None, Some(source)));
+            }
+            Some("config_option_update" | "model_update") => {
+                let model = update["model"]
+                    .as_str()
+                    .or_else(|| {
+                        (update["configId"].as_str() == Some("model"))
+                            .then(|| update["value"].as_str())
+                            .flatten()
+                    })
+                    .map(str::to_owned);
+                let effort = update["thoughtLevel"]
+                    .as_str()
+                    .or_else(|| {
+                        (update["configId"].as_str() == Some("thought_level"))
+                            .then(|| update["value"].as_str())
+                            .flatten()
+                    })
+                    .map(str::to_owned);
+                if model.is_some() || effort.is_some() {
+                    if let Some(m) = &model {
+                        self.model = m.clone();
+                    }
+                    let source = self.next_source("model");
+                    fx.emit(
+                        DriverOutput::ModelChanged {
+                            model: model.unwrap_or_else(|| self.model.clone()),
+                            effort,
+                        }
+                        .placed(None, Some(source)),
+                    );
+                }
+            }
+            Some("warning" | "error") => {
+                let detail = update["message"]
+                    .as_str()
+                    .or_else(|| update["detail"].as_str())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| update.to_string());
+                let source = self.next_source("warning");
+                fx.emit(DriverOutput::Warning(format!("Antigravity: {detail}")).placed(None, Some(source)));
             }
             _ => {}
         }
@@ -427,11 +613,33 @@ impl AntigravityAcp {
             return;
         }
         let output = tool_result_text(update);
-        fx.emit(DriverOutput::ToolResult {
-            id,
-            output,
-            is_error: status == Some("failed"),
-        });
+        let is_error = status == Some("failed");
+        let source = (!id.is_empty()).then(|| format!("{}:result:{id}", self.scope()));
+        fx.emit(
+            DriverOutput::ToolResult {
+                id: id.clone(),
+                output: output.clone(),
+                is_error,
+            }
+            .placed(None, source),
+        );
+        if self.subagent_calls.remove(&id) {
+            let how = if is_error {
+                SubEnd::Failed { detail: output }
+            } else {
+                SubEnd::Completed {
+                    summary: (!output.is_empty()).then_some(output),
+                }
+            };
+            let source = Some(format!("{}:sub:{id}:ended", self.scope()));
+            fx.emit(
+                DriverOutput::Subagent {
+                    call: id,
+                    event: SubEvent::Ended { how },
+                }
+                .placed(None, source),
+            );
+        }
     }
 
     fn on_server_request(&mut self, message: &Value, fx: &mut Effects) {
@@ -506,9 +714,14 @@ impl Protocol for AntigravityAcp {
         match input {
             Input::Turn(text) => {
                 self.phase = Some(Phase::Turn);
+                self.turn_seq += 1;
+                self.seg_seq = 0;
                 self.turn_error = None;
                 self.turn_text.clear();
+                self.text_seg = None;
+                self.thought_seg = None;
                 self.seen_tools.clear();
+                self.subagent_calls.clear();
                 self.emitted_results.clear();
                 let text = match self.pending_initial.take() {
                     Some(init) => format!("{init}\n\n---\n\n{text}"),
@@ -526,9 +739,14 @@ impl Protocol for AntigravityAcp {
             }
             Input::Compact => {
                 self.phase = Some(Phase::Compaction);
+                self.turn_seq += 1;
+                self.seg_seq = 0;
                 self.turn_error = None;
                 self.turn_text.clear();
+                self.text_seg = None;
+                self.thought_seg = None;
                 self.seen_tools.clear();
+                self.subagent_calls.clear();
                 self.emitted_results.clear();
                 self.request(
                     Request::Prompt,
@@ -804,7 +1022,13 @@ mod tests {
         let results = |fx: &Effects| {
             fx.emit
                 .iter()
-                .filter(|o| matches!(o, DriverOutput::ToolResult { id, is_error: false, .. } if id == "call_1"))
+                .filter(|o| {
+                    matches!(
+                        o,
+                        DriverOutput::Placed { output, .. }
+                            if matches!(**output, DriverOutput::ToolResult { ref id, is_error: false, .. } if id == "call_1")
+                    )
+                })
                 .count()
         };
         assert_eq!(results(&fx), 1, "{:?}", fx.emit);
@@ -821,7 +1045,12 @@ mod tests {
             &mut fx,
         );
         assert!(
-            matches!(&fx.emit[0], DriverOutput::ToolCall { id, name, .. } if id == "call_1" && name == "write_file"),
+            matches!(
+                &fx.emit[0],
+                DriverOutput::Placed { source: Some(s), output, .. }
+                    if s == "acp:sess-1:call:call_1"
+                    && matches!(**output, DriverOutput::ToolCall { ref id, ref name, .. } if id == "call_1" && name == "write_file")
+            ),
             "{:?}",
             fx.emit
         );
@@ -829,7 +1058,7 @@ mod tests {
     }
 
     #[test]
-    fn thought_chunks_are_one_piece_of_thinking_and_not_the_agents_words() {
+    fn thought_and_text_chunks_upsert_under_stable_segment_sources_without_per_chunk_rows() {
         let mut p = AntigravityAcp::new(&test_spec(Effort::Low), price(), false);
         p.session = Some("sess-1".into());
         let mut fx = Effects::default();
@@ -842,23 +1071,144 @@ mod tests {
         for chunk in ["Check the ", "schema first."] {
             p.line(&update("agent_thought_chunk", chunk), &mut fx);
         }
-        assert!(
-            fx.emit.is_empty(),
-            "held until the thought is over: {:?}",
-            fx.emit
-        );
-        p.line(&update("agent_message_chunk", "Done."), &mut fx);
+        for chunk in ["All ", "done."] {
+            p.line(&update("agent_message_chunk", chunk), &mut fx);
+        }
         p.line(
             &json!({ "jsonrpc": "2.0", "id": 1, "result": { "stopReason": "end_turn",
                 "usage": { "inputTokens": 1, "outputTokens": 1 } } })
             .to_string(),
             &mut fx,
         );
+        let thoughts: Vec<_> = fx
+            .emit
+            .iter()
+            .filter_map(|o| match o {
+                DriverOutput::Placed {
+                    source: Some(s),
+                    streaming,
+                    output,
+                    ..
+                } if matches!(**output, DriverOutput::Thinking(_)) => {
+                    Some((s.clone(), *streaming, (**output).clone()))
+                }
+                _ => None,
+            })
+            .collect();
         assert_eq!(
-            fx.emit[0],
-            DriverOutput::Thinking("Check the schema first.".into())
+            thoughts,
+            vec![
+                (
+                    "acp:sess-1:t1:thought:1".into(),
+                    true,
+                    DriverOutput::Thinking("Check the ".into())
+                ),
+                (
+                    "acp:sess-1:t1:thought:1".into(),
+                    true,
+                    DriverOutput::Thinking("Check the schema first.".into())
+                ),
+                (
+                    "acp:sess-1:t1:thought:1".into(),
+                    false,
+                    DriverOutput::Thinking("Check the schema first.".into())
+                ),
+            ]
         );
-        assert_eq!(fx.emit[1], DriverOutput::Text("Done.".into()));
+        let texts: Vec<_> = fx
+            .emit
+            .iter()
+            .filter_map(|o| match o {
+                DriverOutput::Placed {
+                    source: Some(s),
+                    streaming,
+                    output,
+                    ..
+                } if matches!(**output, DriverOutput::Text(_)) => {
+                    Some((s.clone(), *streaming, (**output).clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            texts,
+            vec![
+                (
+                    "acp:sess-1:t1:text:2".into(),
+                    true,
+                    DriverOutput::Text("All ".into())
+                ),
+                (
+                    "acp:sess-1:t1:text:2".into(),
+                    true,
+                    DriverOutput::Text("All done.".into())
+                ),
+                (
+                    "acp:sess-1:t1:text:2".into(),
+                    false,
+                    DriverOutput::Text("All done.".into())
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn subagent_calls_compaction_and_model_updates_emit_structured_items() {
+        let mut p = AntigravityAcp::new(&test_spec(Effort::Low), price(), false);
+        p.session = Some("sess-1".into());
+        let mut fx = Effects::default();
+        p.input(Input::Turn("go".into()), &mut fx).unwrap();
+        for msg in [
+            json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "update": {
+                "sessionUpdate": "tool_call", "toolCallId": "sub_1", "name": "invoke_subagent",
+                "args": { "TypeName": "research", "Role": "Explore code", "Model": "flash" }
+            }}}),
+            json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "update": {
+                "sessionUpdate": "tool_call_update", "toolCallId": "sub_1", "status": "completed",
+                "content": [{ "type": "text", "text": "found 3 files" }]
+            }}}),
+            json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "update": {
+                "sessionUpdate": "compaction", "summary": "trimmed old turns"
+            }}}),
+            json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "update": {
+                "sessionUpdate": "config_option_update", "configId": "model", "value": "gemini-4-neon"
+            }}}),
+            json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "update": {
+                "sessionUpdate": "warning", "message": "slow response"
+            }}}),
+        ] {
+            p.line(&msg.to_string(), &mut fx);
+        }
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { output, .. }
+                if matches!(**output, DriverOutput::Subagent { ref call, event: SubEvent::Started { .. } } if call == "sub_1")
+        )));
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { output, .. }
+                if matches!(**output, DriverOutput::Subagent { ref call, event: SubEvent::Partial { why: Partial::SummaryOnly } } if call == "sub_1")
+        )));
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { output, .. }
+                if matches!(**output, DriverOutput::Subagent { ref call, event: SubEvent::Ended { how: SubEnd::Completed { summary: Some(ref s) } } } if call == "sub_1" && s == "found 3 files")
+        )));
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { output, .. }
+                if matches!(**output, DriverOutput::CompactionBoundary(ref d) if d == "trimmed old turns")
+        )));
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { output, .. }
+                if matches!(**output, DriverOutput::ModelChanged { ref model, .. } if model == "gemini-4-neon")
+        )));
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { output, .. }
+                if matches!(**output, DriverOutput::Warning(ref w) if w.contains("slow response"))
+        )));
     }
 
     #[test]
@@ -942,12 +1292,26 @@ mod tests {
             &mut fx,
         );
 
-        assert!(matches!(&fx.emit[0], DriverOutput::ToolCall { name, .. } if name == "write_file"));
+        assert!(matches!(
+            &fx.emit[0],
+            DriverOutput::Placed { output, .. }
+                if matches!(**output, DriverOutput::ToolCall { ref name, .. } if name == "write_file")
+        ));
         assert!(matches!(
             &fx.emit[1],
-            DriverOutput::ToolResult { output, is_error: false, .. } if output == "wrote a.txt"
+            DriverOutput::Placed { output, .. }
+                if matches!(**output, DriverOutput::ToolResult { ref output, is_error: false, .. } if output == "wrote a.txt")
         ));
-        assert_eq!(fx.emit[2], DriverOutput::Text("Done.".into()));
+        assert!(matches!(
+            &fx.emit[2],
+            DriverOutput::Placed { streaming: true, output, .. }
+                if **output == DriverOutput::Text("Done.".into())
+        ));
+        assert!(matches!(
+            &fx.emit[3],
+            DriverOutput::Placed { streaming: false, output, .. }
+                if **output == DriverOutput::Text("Done.".into())
+        ));
         let expected_usage = Usage {
             input: 100,
             output: 10,
@@ -956,21 +1320,22 @@ mod tests {
             cache_write_long: 0,
         };
         assert_eq!(
-            fx.emit[3],
+            fx.emit[4],
             DriverOutput::Spent(Spent {
                 usage: expected_usage,
                 cost: price().cost(&expected_usage),
                 basis: CostBasis::Listed,
             })
+            .placed(None, Some("acp:sess-1:usage:t1".into()))
         );
         assert_eq!(
-            fx.emit[4],
+            fx.emit[5],
             DriverOutput::Context(ContextFill {
                 used: 1200,
                 window: 1_048_576,
             })
         );
-        assert_eq!(fx.emit[5], DriverOutput::TurnEnded(TurnEnd::Completed));
+        assert_eq!(fx.emit[6], DriverOutput::TurnEnded(TurnEnd::Completed));
 
         fx.emit.clear();
         fx.send.clear();

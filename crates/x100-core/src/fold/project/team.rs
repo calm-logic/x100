@@ -1,6 +1,6 @@
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::agent::{self, Agent, AgentEvent, AgentState, Position};
-use crate::driver::{self, Driver, DriverEvent, Purpose};
+use crate::driver::{self, Driver, DriverEvent};
 use crate::event::{ProjectEvent, Seq};
 use crate::fold::records::{AgentRecord, DriverRecord, RunningProcess, Spent};
 use crate::fold::{Corrupt, Fail, Record, on, unknown};
@@ -53,7 +53,7 @@ impl ProjectState {
         }
         team.effort(d.agent)
             .ok_or(unknown(Record::Agent(d.agent)))?;
-        if d.purpose == Purpose::Work {
+        if d.purpose.is_execution() {
             let limit = self
                 .agents
                 .get(&d.agent)
@@ -242,7 +242,7 @@ impl ProjectState {
         let rec = self.drivers.get(&id).ok_or(unknown(record))?;
         let next = driver::next(&rec.state, event).map_err(on(record))?;
         let agent = rec.driver.agent;
-        if rec.driver.purpose == Purpose::Work {
+        if rec.driver.purpose.is_execution() {
             let a = self.agent_mut(agent)?;
             match event {
                 DriverEvent::TurnStarted { given } | DriverEvent::ItemsGiven { given, .. } => {
@@ -271,7 +271,7 @@ impl ProjectState {
             (a.open_tasks.last().copied(), a.max_concurrency)
         });
         let rec = self.drivers.get_mut(&id).ok_or(unknown(record))?;
-        let work = rec.driver.purpose == Purpose::Work;
+        let work = rec.driver.purpose.is_execution();
         let mut turn_on = None;
         match event {
             DriverEvent::TurnStarted { .. } => {

@@ -4,11 +4,12 @@ use std::sync::Arc;
 
 use x100_core::event::ProjectEvent;
 use x100_core::git::CommitId;
+use x100_core::id::RunId;
 use x100_core::party::Actor;
 use x100_core::task::{Progress, TaskEvent};
 use x100_core::testing::{Fernleaf, fernleaf};
+use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ThreadKey};
 use x100_core::time::{Clock, FakeClock};
-use x100_core::transcript::Entry;
 
 use super::*;
 
@@ -37,11 +38,13 @@ fn million(_f: &Fernleaf, task: Option<TaskId>) -> Pack {
     }
 }
 
-fn said(f: &Fernleaf, text: String) -> Entry {
-    Entry::new(
+fn said(f: &Fernleaf, i: usize, text: String) -> NewThreadItem {
+    NewThreadItem::for_run(
+        &ThreadKey::driver(f.backend, f.backend_driver),
+        RunId::from_driver(f.backend_driver),
+        format!("said-{i}"),
         f.log.last().unwrap().at,
-        f.backend_driver,
-        Item::Text { text },
+        ItemBody::Text { text },
     )
 }
 
@@ -151,10 +154,13 @@ fn a_task_that_merges_into_main_names_no_branch() {
 fn the_transcript_tail_stays_within_its_cap_on_a_million_token_window() {
     let f = fernleaf();
     let (_store_dir, store) = store_of(&f);
+    let mut first_pos = None;
     for i in 0..2_000 {
         let text = format!("tail entry {i:04} {}", "z".repeat(480));
-        store.transcripts.append(f.backend, said(&f, text)).unwrap();
+        let (_, item) = store.threads.upsert(said(&f, i, text)).unwrap();
+        first_pos.get_or_insert(item.position.0);
     }
+    let first_pos = first_pos.unwrap();
     let split = build_split(&store, None, None, f.backend, &million(&f, None));
     const HEADING: &str = "YOUR TRANSCRIPT, LATEST LAST:\n";
     let at = split.initial.find(HEADING).expect("a transcript section");
@@ -172,7 +178,7 @@ fn the_transcript_tail_stays_within_its_cap_on_a_million_token_window() {
         last,
         format!(
             "[earlier entries: read them with `thread`, before = {}]",
-            oldest + 1
+            first_pos + oldest
         )
     );
     assert!(tail.contains("tail entry 1999 "));
@@ -184,7 +190,7 @@ fn a_million_token_models_pack_is_at_most_its_cap() {
     let (_store_dir, store) = store_of(&f);
     for i in 0..2_000 {
         let text = format!("tail entry {i:04} {}", "z".repeat(480));
-        store.transcripts.append(f.backend, said(&f, text)).unwrap();
+        store.threads.upsert(said(&f, i, text)).unwrap();
     }
     let split = build_split(&store, None, None, f.backend, &million(&f, Some(f.api)));
     let sent = split.system.len() + split.initial.len();
@@ -217,13 +223,18 @@ fn a_million_token_models_pack_is_at_most_its_cap() {
 fn a_transcript_of_a_start_pack_alone_has_no_tail() {
     let f = fernleaf();
     let (_store_dir, store) = store_of(&f);
-    let pack = Entry {
-        item: Item::StartPack {
+    let pack = NewThreadItem::for_run(
+        &ThreadKey::driver(f.backend, f.backend_driver),
+        RunId::from_driver(f.backend_driver),
+        "start-pack",
+        f.log.last().unwrap().at,
+        ItemBody::Input {
+            kind: InputKind::StartPack,
             text: "the pack".into(),
+            inbox: Vec::new(),
         },
-        ..said(&f, String::new())
-    };
-    store.transcripts.append(f.backend, pack).unwrap();
+    );
+    store.threads.upsert(pack).unwrap();
     let split = build_split(&store, None, None, f.backend, &million(&f, None));
     assert!(
         !split.initial.contains("YOUR TRANSCRIPT"),

@@ -1,7 +1,7 @@
 mod common;
 
 use common::{MACHINE, fold_daemon, occupied, world};
-use x100_core::driver::Purpose;
+use x100_core::driver::RunPurpose;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
@@ -155,7 +155,7 @@ fn chosen(daemon: &DaemonState, project: &ProjectState, agent: AgentId) -> (Stri
     let need = Need {
         agent,
         task: None,
-        purpose: Purpose::Work,
+        purpose: RunPurpose::Work,
         warm: None,
         avoid: Default::default(),
         in_flight: false,

@@ -55,11 +55,17 @@ pub(crate) struct CodexRpc {
     warnings: Vec<String>,
     thread: Option<String>,
     turn: Option<String>,
+    turn_seq: u64,
+    event_seq: u64,
     phase: Option<Phase>,
     interrupt_waiting: bool,
     spent: Spent,
     last: Option<(u64, u64)>,
     changes: HashMap<String, Value>,
+    commands: HashMap<String, (String, Option<String>)>,
+    text_deltas: HashMap<String, String>,
+    reasoning_deltas: HashMap<String, String>,
+    cmd_deltas: HashMap<String, String>,
     approvals: HashMap<String, Value>,
     windows: Vec<UsageWindow>,
 }
@@ -72,6 +78,54 @@ fn nothing_spent() -> Spent {
         cost: Money::ZERO,
         basis: CostBasis::Listed,
     }
+}
+
+fn command_text(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" "),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+fn collect_reasoning_text(item: &Value) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    for field in ["summary", "content"] {
+        if let Some(arr) = item[field].as_array() {
+            for entry in arr {
+                let text = entry
+                    .as_str()
+                    .or_else(|| entry["text"].as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                if let Some(t) = text
+                    && !parts.contains(&t)
+                {
+                    parts.push(t);
+                }
+            }
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+fn user_message_text(item: &Value) -> Option<String> {
+    if let Some(text) = item["text"].as_str().filter(|s| !s.is_empty()) {
+        return Some(text.to_owned());
+    }
+    let parts: Vec<&str> = item["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["text"].as_str().or_else(|| p.as_str()))
+        .filter(|s| !s.is_empty())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("\n"))
 }
 
 impl CodexRpc {
@@ -99,14 +153,33 @@ impl CodexRpc {
             warnings: Vec::new(),
             thread: None,
             turn: None,
+            turn_seq: 0,
+            event_seq: 0,
             phase: None,
             interrupt_waiting: false,
             spent: nothing_spent(),
             last: None,
             changes: HashMap::new(),
+            commands: HashMap::new(),
+            text_deltas: HashMap::new(),
+            reasoning_deltas: HashMap::new(),
+            cmd_deltas: HashMap::new(),
             approvals: HashMap::new(),
             windows: Vec::new(),
         }
+    }
+
+    fn scope(&self) -> String {
+        format!("codex:{}", self.thread.as_deref().unwrap_or("default"))
+    }
+
+    fn item_source(&self, kind: &str, id: &str) -> Option<String> {
+        (!id.is_empty()).then(|| format!("{}:{kind}:{id}", self.scope()))
+    }
+
+    fn next_source(&mut self, tag: &str) -> String {
+        self.event_seq += 1;
+        format!("{}:{tag}:{}", self.scope(), self.event_seq)
     }
 
     fn request(&mut self, kind: Request, method: &str, params: Value, fx: &mut Effects) {
@@ -220,9 +293,11 @@ impl CodexRpc {
                 }));
             }
             (Request::Other, Some(error)) => {
-                fx.emit(DriverOutput::Warning(format!(
-                    "Codex answered with an error: {error}"
-                )));
+                let source = self.next_source("rpc_error");
+                fx.emit(
+                    DriverOutput::Warning(format!("Codex answered with an error: {error}"))
+                        .placed(None, Some(source)),
+                );
             }
             (Request::Other, None) => {}
         }
@@ -272,76 +347,161 @@ impl CodexRpc {
         let status = item["status"].as_str().unwrap_or_default();
         match (item["type"].as_str(), completed) {
             (Some("agentMessage"), true) => {
-                let text = item["text"].as_str().unwrap_or_default();
+                let streamed = self.text_deltas.remove(&id);
+                let text = item["text"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .or(streamed)
+                    .unwrap_or_default();
                 if !text.is_empty() {
-                    fx.emit(DriverOutput::Text(text.to_owned()));
+                    let source = self.item_source("item", &id);
+                    fx.emit(DriverOutput::Text(text).placed(None, source));
                 }
             }
             (Some("reasoning"), true) => {
-                let summary: Vec<&str> = item["summary"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .filter(|s| !s.trim().is_empty())
-                    .collect();
-                if !summary.is_empty() {
-                    fx.emit(DriverOutput::Thinking(summary.join("\n\n")));
+                let streamed = self.reasoning_deltas.remove(&id);
+                let text = collect_reasoning_text(item).or(streamed);
+                if let Some(text) = text.filter(|t| !t.trim().is_empty()) {
+                    let source = self.item_source("item", &id);
+                    fx.emit(DriverOutput::Thinking(text).placed(None, source));
                 }
             }
-            (Some("collabAgentToolCall"), false) => fx.emit(DriverOutput::ToolCall {
-                id,
-                name: item["tool"].as_str().unwrap_or("collab").to_owned(),
-                input: json!({
-                    "prompt": item["prompt"],
-                    "model": item["model"],
-                    "receivers": item["receiverThreadIds"],
-                }),
-            }),
-            (Some("collabAgentToolCall"), true) => fx.emit(DriverOutput::ToolResult {
-                id,
-                output: json!({ "status": status, "agents": item["agentsStates"] }).to_string(),
-                is_error: status == "failed",
-            }),
-            (Some("commandExecution"), false) => fx.emit(DriverOutput::ToolCall {
-                id,
-                name: "command".into(),
-                input: json!({ "command": item["command"], "cwd": item["cwd"] }),
-            }),
+            (Some("userMessage"), true) => {
+                if let Some(text) = user_message_text(item) {
+                    let source = self.item_source("item", &id);
+                    fx.emit(DriverOutput::InputConfirmed(text).placed(None, source));
+                }
+            }
+            (Some("contextCompaction" | "ContextCompaction"), true) => {
+                let source = self
+                    .item_source("item", &id)
+                    .unwrap_or_else(|| self.next_source("compact"));
+                fx.emit(
+                    DriverOutput::CompactionBoundary("context compacted".into())
+                        .placed(None, Some(source)),
+                );
+            }
+            (Some("collabAgentToolCall"), false) => {
+                let source = self.item_source("call", &id);
+                fx.emit(
+                    DriverOutput::ToolCall {
+                        id,
+                        name: item["tool"].as_str().unwrap_or("collab").to_owned(),
+                        input: json!({
+                            "prompt": item["prompt"],
+                            "model": item["model"],
+                            "receivers": item["receiverThreadIds"],
+                        }),
+                    }
+                    .placed(None, source),
+                );
+            }
+            (Some("collabAgentToolCall"), true) => {
+                let source = self.item_source("result", &id);
+                fx.emit(
+                    DriverOutput::ToolResult {
+                        id,
+                        output: json!({ "status": status, "agents": item["agentsStates"] })
+                            .to_string(),
+                        is_error: status == "failed",
+                    }
+                    .placed(None, source),
+                );
+            }
+            (Some("commandExecution"), false) => {
+                let command = command_text(&item["command"]);
+                let cwd = item["cwd"].as_str().map(str::to_owned);
+                self.commands.insert(id.clone(), (command.clone(), cwd.clone()));
+                let source = self.item_source("item", &id);
+                fx.emit(
+                    DriverOutput::Command {
+                        id,
+                        command,
+                        cwd,
+                        output: None,
+                        exit_code: None,
+                        is_error: false,
+                    }
+                    .placed_streaming(None, source, true),
+                );
+            }
             (Some("commandExecution"), true) => {
+                let streamed = self.cmd_deltas.remove(&id);
+                let prev = self.commands.remove(&id);
+                let command = match command_text(&item["command"]) {
+                    c if !c.is_empty() => c,
+                    _ => prev.as_ref().map(|(c, _)| c.clone()).unwrap_or_default(),
+                };
+                let cwd = item["cwd"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| prev.and_then(|(_, c)| c));
                 let exit = item["exitCode"].as_i64();
                 let output = item["aggregatedOutput"]
                     .as_str()
                     .map(str::to_owned)
+                    .or(streamed)
                     .unwrap_or_else(|| format!("{status}, exit code {exit:?}"));
-                fx.emit(DriverOutput::ToolResult {
-                    id,
-                    output,
-                    is_error: status != "completed" || exit.is_some_and(|c| c != 0),
-                });
+                let source = self.item_source("item", &id);
+                fx.emit(
+                    DriverOutput::Command {
+                        id,
+                        command,
+                        cwd,
+                        output: Some(output),
+                        exit_code: exit,
+                        is_error: status != "completed" || exit.is_some_and(|c| c != 0),
+                    }
+                    .placed(None, source),
+                );
             }
             (Some("fileChange"), false) => {
-                self.changes.insert(id.clone(), item["changes"].clone());
-                fx.emit(DriverOutput::ToolCall {
-                    id,
-                    name: "file_change".into(),
-                    input: json!({ "changes": item["changes"] }),
-                });
+                let changes = item["changes"].clone();
+                self.changes.insert(id.clone(), changes.clone());
+                let source = self.item_source("item", &id);
+                fx.emit(
+                    DriverOutput::FileChange {
+                        id,
+                        changes,
+                        status: None,
+                        is_error: false,
+                    }
+                    .placed_streaming(None, source, true),
+                );
             }
-            (Some("fileChange"), true) => fx.emit(DriverOutput::ToolResult {
-                id,
-                output: status.to_owned(),
-                is_error: status != "completed",
-            }),
-            (Some("mcpToolCall"), false) => fx.emit(DriverOutput::ToolCall {
-                id,
-                name: format!(
-                    "mcp__{}__{}",
-                    item["server"].as_str().unwrap_or_default(),
-                    item["tool"].as_str().unwrap_or_default()
-                ),
-                input: item["arguments"].clone(),
-            }),
+            (Some("fileChange"), true) => {
+                let changes = if !item["changes"].is_null() {
+                    item["changes"].clone()
+                } else {
+                    self.changes.remove(&id).unwrap_or(Value::Null)
+                };
+                let source = self.item_source("item", &id);
+                fx.emit(
+                    DriverOutput::FileChange {
+                        id,
+                        changes,
+                        status: Some(status.to_owned()),
+                        is_error: status != "completed",
+                    }
+                    .placed(None, source),
+                );
+            }
+            (Some("mcpToolCall"), false) => {
+                let source = self.item_source("call", &id);
+                fx.emit(
+                    DriverOutput::ToolCall {
+                        id,
+                        name: format!(
+                            "mcp__{}__{}",
+                            item["server"].as_str().unwrap_or_default(),
+                            item["tool"].as_str().unwrap_or_default()
+                        ),
+                        input: item["arguments"].clone(),
+                    }
+                    .placed(None, source),
+                );
+            }
             (Some("mcpToolCall"), true) => {
                 let output = match item["result"]["content"].as_array() {
                     Some(parts) => parts
@@ -351,14 +511,75 @@ impl CodexRpc {
                         .join("\n"),
                     None => item["error"].to_string(),
                 };
-                fx.emit(DriverOutput::ToolResult {
-                    id,
-                    output,
-                    is_error: status != "completed",
-                });
+                let source = self.item_source("result", &id);
+                fx.emit(
+                    DriverOutput::ToolResult {
+                        id,
+                        output,
+                        is_error: status != "completed",
+                    }
+                    .placed(None, source),
+                );
             }
             _ => {}
         }
+    }
+
+    fn on_text_delta(&mut self, params: &Value, fx: &mut Effects) {
+        let Some(id) = params["itemId"].as_str().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let Some(delta) = params["delta"].as_str().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let buf = self.text_deltas.entry(id.to_owned()).or_default();
+        buf.push_str(delta);
+        let text = buf.clone();
+        let source = self.item_source("item", id);
+        fx.emit(DriverOutput::Text(text).placed_streaming(None, source, true));
+    }
+
+    fn on_reasoning_delta(&mut self, params: &Value, fx: &mut Effects) {
+        let Some(id) = params["itemId"].as_str().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let Some(delta) = params["delta"].as_str().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let buf = self.reasoning_deltas.entry(id.to_owned()).or_default();
+        buf.push_str(delta);
+        let text = buf.clone();
+        let source = self.item_source("item", id);
+        fx.emit(DriverOutput::Thinking(text).placed_streaming(None, source, true));
+    }
+
+    fn on_command_delta(&mut self, params: &Value, fx: &mut Effects) {
+        let Some(id) = params["itemId"].as_str().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let Some(delta) = params["delta"].as_str().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let buf = self.cmd_deltas.entry(id.to_owned()).or_default();
+        buf.push_str(delta);
+        let output = buf.clone();
+        let (command, cwd) = self
+            .commands
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| (String::new(), None));
+        let source = self.item_source("item", id);
+        fx.emit(
+            DriverOutput::Command {
+                id: id.to_owned(),
+                command,
+                cwd,
+                output: Some(output),
+                exit_code: None,
+                is_error: false,
+            }
+            .placed_streaming(None, source, true),
+        );
     }
 
     fn on_token_usage(&mut self, usage: &Value) {
@@ -385,10 +606,19 @@ impl CodexRpc {
     }
 
     fn on_turn_completed(&mut self, turn: &Value, fx: &mut Effects) {
+        self.text_deltas.clear();
+        self.reasoning_deltas.clear();
+        self.cmd_deltas.clear();
         let phase = self.phase.take();
+        let turn_id = turn["id"]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| self.turn.take())
+            .unwrap_or_else(|| format!("t{}", self.turn_seq));
         self.turn = None;
         let spent = std::mem::replace(&mut self.spent, nothing_spent());
-        fx.emit(DriverOutput::Spent(spent));
+        let spent_source = Some(format!("{}:usage:{turn_id}", self.scope()));
+        fx.emit(DriverOutput::Spent(spent).placed(None, spent_source));
         match turn["status"].as_str() {
             Some("failed") => {
                 let error = &turn["error"];
@@ -441,15 +671,36 @@ impl CodexRpc {
         match message["method"].as_str() {
             Some("item/started") => self.on_item(&params["item"], false, fx),
             Some("item/completed") => self.on_item(&params["item"], true, fx),
+            Some("item/agentMessage/delta") => self.on_text_delta(params, fx),
+            Some("item/reasoning/summaryTextDelta" | "item/reasoning/textDelta") => {
+                self.on_reasoning_delta(params, fx)
+            }
+            Some("item/commandExecution/outputDelta") => self.on_command_delta(params, fx),
+            Some("thread/compacted") => {
+                let turn_id = params["turnId"].as_str().unwrap_or_default();
+                let source = if turn_id.is_empty() {
+                    self.next_source("compact")
+                } else {
+                    format!("{}:compact:{turn_id}", self.scope())
+                };
+                fx.emit(
+                    DriverOutput::CompactionBoundary("thread compacted".into())
+                        .placed(None, Some(source)),
+                );
+            }
             Some("thread/tokenUsage/updated") => self.on_token_usage(&params["tokenUsage"]),
             Some("turn/completed") => self.on_turn_completed(&params["turn"], fx),
             Some("mcpServer/startupStatus/updated")
                 if self.expects_tools && params["status"] == "failed" =>
             {
-                fx.emit(DriverOutput::Warning(format!(
-                    "Codex could not reach the daemon's tools: {}",
-                    params["error"]
-                )));
+                let source = self.next_source("mcp");
+                fx.emit(
+                    DriverOutput::Warning(format!(
+                        "Codex could not reach the daemon's tools: {}",
+                        params["error"]
+                    ))
+                    .placed(None, Some(source)),
+                );
             }
             Some("account/rateLimits/updated") => self.on_limits(&params["rateLimits"], fx),
             Some("warning") => {
@@ -462,14 +713,21 @@ impl CodexRpc {
                              model cannot reach x100's tools. Codex said: {message}"
                         ),
                     }));
-                } else if message.contains(CODE_MODE_UNAVAILABLE) {
-                    fx.emit(DriverOutput::Warning(format!("Codex: {message}")));
+                } else if !message.is_empty() {
+                    let source = self.next_source("warning");
+                    fx.emit(
+                        DriverOutput::Warning(format!("Codex: {message}"))
+                            .placed(None, Some(source)),
+                    );
                 }
             }
-            Some("configWarning") => fx.emit(DriverOutput::Warning(format!(
-                "Codex configuration: {}",
-                params["summary"]
-            ))),
+            Some("configWarning") => {
+                let source = self.next_source("config_warning");
+                fx.emit(
+                    DriverOutput::Warning(format!("Codex configuration: {}", params["summary"]))
+                        .placed(None, Some(source)),
+                );
+            }
             _ => {}
         }
     }
@@ -547,6 +805,7 @@ impl Protocol for CodexRpc {
         match input {
             Input::Turn(text) => {
                 self.phase = Some(Phase::Turn);
+                self.turn_seq += 1;
                 let text = match self.pending_initial.take() {
                     Some(init) => format!("{init}\n\n---\n\n{text}"),
                     None => text,
@@ -616,7 +875,9 @@ mod tests {
             session_dir: None,
             long_cache: false,
         };
-        CodexRpc::new(&spec, crate::codex::models()[3].levels[0].1, true)
+        let mut rpc = CodexRpc::new(&spec, crate::codex::models()[3].levels[0].1, true);
+        rpc.thread = Some("th-1".into());
+        rpc
     }
 
     fn limits(used: u64) -> String {
@@ -688,10 +949,10 @@ mod tests {
             &json!({ "method": "warning", "params": { "message": fallback } }).to_string(),
             &mut fx,
         );
-        assert_eq!(
-            fx.emit,
-            vec![DriverOutput::Warning(format!("Codex: {fallback}"))]
-        );
+        assert!(matches!(
+            &fx.emit[0],
+            DriverOutput::Placed { output, .. } if **output == DriverOutput::Warning(format!("Codex: {fallback}"))
+        ));
         let words =
             include_str!("../../fixtures/failures/codex-code-mode-host-missing-model-text.txt");
         let mut fx = Effects::default();
@@ -700,38 +961,117 @@ mod tests {
             true,
             &mut fx,
         );
-        assert_eq!(fx.emit, vec![DriverOutput::Text(words.trim().into())]);
+        assert_eq!(
+            fx.emit,
+            vec![DriverOutput::Text(words.trim().into()).placed(None, Some("codex:th-1:item:m".into()))]
+        );
         let mut fx = Effects::default();
         rpc.line(
             &json!({ "method": "warning", "params": { "message": "Something else." } }).to_string(),
             &mut fx,
         );
-        assert!(fx.emit.is_empty(), "{:?}", fx.emit);
+        assert!(matches!(
+            &fx.emit[0],
+            DriverOutput::Placed { output, .. } if **output == DriverOutput::Warning("Codex: Something else.".into())
+        ));
     }
 
     #[test]
-    fn the_summary_of_reasoning_is_thinking_and_its_raw_content_is_never_read() {
+    fn reasoning_captures_summary_and_plaintext_content_but_never_encrypted_blobs() {
         let mut rpc = rpc();
         let mut fx = Effects::default();
         rpc.on_item(
             &json!({ "type": "reasoning", "id": "r1",
                 "summary": ["Looking at the schema.", "", "Then the writer."],
-                "content": ["RAW-HIDDEN-REASONING"] }),
+                "content": ["Checking index coverage."],
+                "encrypted_content": "ENCRYPTED-BLOB-SECRET" }),
             true,
             &mut fx,
         );
         rpc.on_item(
-            &json!({ "type": "reasoning", "id": "r2", "summary": [], "content": ["RAW-ONLY"] }),
+            &json!({ "type": "reasoning", "id": "r2", "summary": [], "content": ["Plain content only."] }),
             true,
             &mut fx,
         );
         assert_eq!(
             fx.emit,
-            vec![DriverOutput::Thinking(
-                "Looking at the schema.\n\nThen the writer.".into()
-            )]
+            vec![
+                DriverOutput::Thinking(
+                    "Looking at the schema.\n\nThen the writer.\n\nChecking index coverage.".into()
+                )
+                .placed(None, Some("codex:th-1:item:r1".into())),
+                DriverOutput::Thinking("Plain content only.".into())
+                    .placed(None, Some("codex:th-1:item:r2".into())),
+            ]
         );
-        assert!(!format!("{:?}", fx.emit).contains("RAW"));
+        assert!(!format!("{:?}", fx.emit).contains("ENCRYPTED-BLOB"));
+    }
+
+    #[test]
+    fn deltas_compaction_commands_and_file_changes_emit_stable_sources() {
+        let mut rpc = rpc();
+        let mut fx = Effects::default();
+        for line in [
+            json!({ "method": "item/reasoning/summaryTextDelta", "params": { "itemId": "r9", "delta": "Step 1. " } }),
+            json!({ "method": "item/reasoning/textDelta", "params": { "itemId": "r9", "delta": "Step 2." } }),
+            json!({ "method": "item/completed", "params": { "item": { "type": "reasoning", "id": "r9", "summary": ["Step 1. Step 2."] } } }),
+            json!({ "method": "item/agentMessage/delta", "params": { "itemId": "m9", "delta": "Hello " } }),
+            json!({ "method": "item/agentMessage/delta", "params": { "itemId": "m9", "delta": "world" } }),
+            json!({ "method": "item/completed", "params": { "item": { "type": "agentMessage", "id": "m9", "text": "Hello world" } } }),
+            json!({ "method": "item/started", "params": { "item": { "type": "commandExecution", "id": "cmd1", "command": "cargo test", "cwd": "/work" } } }),
+            json!({ "method": "item/completed", "params": { "item": { "type": "commandExecution", "id": "cmd1", "command": "cargo test", "cwd": "/work", "status": "completed", "exitCode": 0, "aggregatedOutput": "ok" } } }),
+            json!({ "method": "item/started", "params": { "item": { "type": "fileChange", "id": "fc1", "changes": [{ "path": "a.rs" }] } } }),
+            json!({ "method": "item/completed", "params": { "item": { "type": "fileChange", "id": "fc1", "status": "completed" } } }),
+            json!({ "method": "thread/compacted", "params": { "turnId": "turn-1" } }),
+            json!({ "method": "item/completed", "params": { "item": { "type": "userMessage", "id": "u1", "content": [{ "type": "text", "text": "steer text" }] } } }),
+        ] {
+            rpc.line(&line.to_string(), &mut fx);
+        }
+        let msg_states: Vec<_> = fx
+            .emit
+            .iter()
+            .filter_map(|o| match o {
+                DriverOutput::Placed {
+                    source: Some(s),
+                    streaming,
+                    output,
+                    ..
+                } if s == "codex:th-1:item:m9" => Some((*streaming, (**output).clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            msg_states,
+            vec![
+                (true, DriverOutput::Text("Hello ".into())),
+                (true, DriverOutput::Text("Hello world".into())),
+                (false, DriverOutput::Text("Hello world".into())),
+            ]
+        );
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { source: Some(s), streaming: false, output, .. }
+                if s == "codex:th-1:item:cmd1"
+                && matches!(**output, DriverOutput::Command { exit_code: Some(0), is_error: false, .. })
+        )));
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { source: Some(s), streaming: false, output, .. }
+                if s == "codex:th-1:item:fc1"
+                && matches!(**output, DriverOutput::FileChange { is_error: false, .. })
+        )));
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { source: Some(s), output, .. }
+                if s == "codex:th-1:compact:turn-1"
+                && matches!(**output, DriverOutput::CompactionBoundary(_))
+        )));
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { source: Some(s), output, .. }
+                if s == "codex:th-1:item:u1"
+                && **output == DriverOutput::InputConfirmed("steer text".into())
+        )));
     }
 
     #[test]
@@ -745,13 +1085,17 @@ mod tests {
         let mut done = item.clone();
         done["status"] = json!("completed");
         rpc.on_item(&done, true, &mut fx);
-        assert!(matches!(&fx.emit[0], DriverOutput::ToolCall { name, .. } if name == "spawnAgent"));
+        assert!(matches!(
+            &fx.emit[0],
+            DriverOutput::Placed { source: Some(s), output, .. }
+                if s == "codex:th-1:call:c1"
+                && matches!(**output, DriverOutput::ToolCall { ref name, .. } if name == "spawnAgent")
+        ));
         assert!(matches!(
             &fx.emit[1],
-            DriverOutput::ToolResult {
-                is_error: false,
-                ..
-            }
+            DriverOutput::Placed { source: Some(s), output, .. }
+                if s == "codex:th-1:result:c1"
+                && matches!(**output, DriverOutput::ToolResult { is_error: false, .. })
         ));
         assert!(x100_core::thread::spawns_subagent("spawnAgent"));
     }

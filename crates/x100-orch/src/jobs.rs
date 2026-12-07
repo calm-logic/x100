@@ -68,6 +68,7 @@ pub(crate) fn fired(
                     effort: range.clamp(*effort),
                     models: vec![],
                     parent_tier: *parent_tier,
+                    parent_run: None,
                     handed_from: None,
                     fresh: false,
                 };

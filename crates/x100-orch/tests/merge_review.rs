@@ -2080,16 +2080,16 @@ fn accept_reply(w: &World) -> String {
     let lead = w.agent("Tech");
     let items: Vec<_> = w
         .store
-        .transcripts
-        .read(lead, None, 1_000)
+        .threads
+        .read_agent(lead, None, 1_000)
         .unwrap()
         .into_iter()
-        .map(|(_, e)| e.item)
+        .map(|(_, e)| e.body)
         .collect();
     let call = items
         .iter()
         .find_map(|i| match i {
-            x100_core::transcript::Item::ToolCall { call, name, .. } if name == "review" => {
+            x100_core::thread::ItemBody::ToolCall { call, name, .. } if name == "review" => {
                 Some(call.clone())
             }
             _ => None,
@@ -2098,7 +2098,7 @@ fn accept_reply(w: &World) -> String {
     items
         .into_iter()
         .find_map(|i| match i {
-            x100_core::transcript::Item::ToolResult {
+            x100_core::thread::ItemBody::ToolResult {
                 call: c, output, ..
             } if c == call => Some(output),
             _ => None,

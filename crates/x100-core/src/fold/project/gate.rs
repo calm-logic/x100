@@ -224,6 +224,7 @@ mod tests {
             };
             let opening = Opening::Delegated(Assignment {
                 delegator: Party::Builder,
+                parent_run: None,
                 assignee: CEO,
                 effort: Effort::Medium,
                 models: vec![],

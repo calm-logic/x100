@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use x100_core::action::{Action, Decision, Request};
-use x100_core::driver::Purpose;
+use x100_core::driver::RunPurpose;
 use x100_core::event::ProjectEvent;
 use x100_core::id::{ActionId, DriverId};
 use x100_core::settings::DaemonSettings;
@@ -315,7 +315,7 @@ pub(super) fn execute(
             project: ctx.id,
             agent,
             driver,
-            purpose: Purpose::Work,
+            purpose: RunPurpose::Work,
         };
         match crate::workdir::carry_out_process(
             ctx,

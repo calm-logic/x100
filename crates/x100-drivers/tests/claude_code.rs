@@ -86,7 +86,7 @@ impl Setup {
 fn spent(outputs: &[DriverOutput]) -> Vec<x100_drivers::Spent> {
     outputs
         .iter()
-        .filter_map(|o| match o {
+        .filter_map(|o| match unplaced(o) {
             DriverOutput::Spent(s) => Some(*s),
             _ => None,
         })

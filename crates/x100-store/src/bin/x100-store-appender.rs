@@ -6,12 +6,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use x100_core::action::AskMeAbout;
 use x100_core::effort::EffortRange;
 use x100_core::event::ProjectEvent;
-use x100_core::id::{AgentId, DriverId, Ulid};
+use x100_core::id::{AgentId, DriverId, RunId, Ulid};
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::Settings;
+use x100_core::thread::{ItemBody, NewThreadItem, ThreadKey};
 use x100_core::time::{Clock, Timestamp};
-use x100_core::transcript::{Entry, Item};
 use x100_store::ProjectStore;
 
 const BATCH: usize = 4;
@@ -73,15 +73,18 @@ fn main() {
             writeln!(out, "event {}", e.seq.0).expect("stdout");
         }
         out.flush().expect("flush");
-        let entry = Entry::new(
+        let key = ThreadKey::driver(ceo, driver);
+        let entry = NewThreadItem::for_run(
+            &key,
+            RunId::from_driver(driver),
+            format!("appender:{i}:{}", SystemClock.now().as_millis()),
             SystemClock.now(),
-            driver,
-            Item::Text {
+            ItemBody::Text {
                 text: format!("line {i}"),
             },
         );
-        let pos = store.transcripts.append(ceo, entry).expect("appends");
-        writeln!(out, "transcript {}", pos.0).expect("stdout");
+        let (_, stored) = store.threads.upsert(entry).expect("appends");
+        writeln!(out, "transcript {}", stored.position.0).expect("stdout");
         out.flush().expect("flush");
     }
 }

@@ -80,6 +80,7 @@ ids! {
     ProjectId => "prj";
     AgentId => "agt";
     DriverId => "drv";
+    RunId => "run";
     HarnessId => "hns";
     MachineId => "mch";
     TaskId => "tsk";
@@ -139,6 +140,28 @@ impl EnvironmentId {
 impl EvidenceId {
     pub(crate) const fn from_file(file: FileId) -> Self {
         Self::new(file.ulid())
+    }
+}
+
+impl RunId {
+    pub const fn from_driver(driver: DriverId) -> Self {
+        Self::new(driver.ulid())
+    }
+
+    pub fn subagent(parent: RunId, call: &str) -> Self {
+        let mut h: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+        for b in parent
+            .ulid()
+            .0
+            .to_be_bytes()
+            .iter()
+            .chain(b":")
+            .chain(call.as_bytes())
+        {
+            h ^= u128::from(*b);
+            h = h.wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);
+        }
+        Self::from_u128(h.max(2))
     }
 }
 

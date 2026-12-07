@@ -194,6 +194,7 @@ impl Model for Takeover {
     fn init_states(&self) -> Vec<State> {
         let assignment = Assignment {
             delegator: Party::Agent(DELEGATOR),
+            parent_run: None,
             assignee: AgentId::from_u128(1),
             effort: Effort::High,
             models: vec![],

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Ch, ProjectPart, ProjectState};
 use crate::agent::AgentEvent;
-use crate::driver::Purpose;
+use crate::driver::RunPurpose;
 use crate::event::ProjectEvent;
 use crate::fold::{Corrupt, Fail};
 use crate::id::{DriverId, MessageId, TaskId};
@@ -83,7 +83,8 @@ impl ProjectState {
             {
                 self.first_message = FirstMessage::Due(m.id);
             }
-            ProjectEvent::DriverStarted(d) if d.agent == ceo && d.purpose == Purpose::Work => {
+            ProjectEvent::DriverStarted(d)
+                if d.agent == ceo && matches!(d.purpose, RunPurpose::Work | RunPurpose::Lead) => {
                 if matches!(self.first_message, FirstMessage::Due(_)) {
                     self.first_message = FirstMessage::Passed;
                 }

@@ -86,6 +86,7 @@ pub(crate) fn builder_task(
         effort: builder_effort(state, ceo),
         models: vec![],
         parent_tier: None,
+        parent_run: None,
         handed_from: None,
         fresh: false,
     });

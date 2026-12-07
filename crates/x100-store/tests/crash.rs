@@ -109,14 +109,14 @@ fn every_event_and_entry_a_killed_writer_reported_is_there_after_reopening() {
         assert_eq!(store.log.last(), Some(Seq(stored.len() as u64)));
         assert_batches_whole(&stored, round, seed);
         assert_eq!(ProjectState::fold(&stored).unwrap(), store.log.state());
-        let entries = store.transcripts.read(ceo, None, usize::MAX >> 1).unwrap();
+        let entries = store.threads.read_agent(ceo, None, usize::MAX >> 1).unwrap();
         assert!(
             entries.len() as u64 >= entry,
             "round {round}, seed {seed}: reported entry {entry}, stored {}",
             entries.len()
         );
-        for (i, (pos, _)) in entries.iter().enumerate() {
-            assert_eq!(pos.0, i as u64 + 1);
+        for (i, (_, item)) in entries.iter().enumerate() {
+            assert_eq!(item.position.0, i as u64 + 1);
         }
         kills_with_transcript += u32::from(entry > last_entry);
         last_event = stored.len() as u64;

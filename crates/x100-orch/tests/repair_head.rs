@@ -4,7 +4,7 @@ use common::*;
 use std::fs;
 use std::process::Command;
 use x100_core::driver::{DriverState, Failure};
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody;
 
 const SCRIPT: &str = r#"
 [harness]
@@ -68,8 +68,8 @@ async fn cold_driver_receives_the_unresolved_head_note_and_keeps_its_work() {
     fs::write(work.join("pending"), b"uncommitted").unwrap();
     w.restart().await;
     let received = || {
-        w.store.transcripts.read(agent, None, 1000).unwrap().into_iter().any(|(_, e)| {
-            matches!(e.item, Item::Text { text } if text.contains("Received the checkout repair note."))
+        w.store.threads.read_agent(agent, None, 1000).unwrap().into_iter().any(|(_, e)| {
+            matches!(e.body, ItemBody::Text { text } if text.contains("Received the checkout repair note."))
         })
     };
     w.until(

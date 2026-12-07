@@ -13,7 +13,7 @@ use x100_core::money::Percent;
 use x100_core::party::Actor;
 use x100_core::task::{Outcome, TaskEvent, TaskState};
 use x100_core::time::Clock;
-use x100_core::transcript::Item;
+use x100_core::thread::{InputKind, ItemBody};
 
 const LOGIN: &str = "/home/builder/.claude";
 const REFUSED: &str = "Prompt is too long";
@@ -209,12 +209,16 @@ async fn with_no_wider_model_each_driver_gets_less_and_the_third_refusal_holds_t
     let dev = s.agents().find(|a| a.role == "Dev").unwrap().id;
     let packs: Vec<usize> = w
         .store
-        .transcripts
-        .read(dev, None, 1_000)
+        .threads
+        .read_agent(dev, None, 1_000)
         .unwrap()
         .into_iter()
-        .filter_map(|(_, e)| match e.item {
-            Item::StartPack { text } => Some(text.len()),
+        .filter_map(|(_, e)| match e.body {
+            ItemBody::Input {
+                kind: InputKind::StartPack,
+                text,
+                ..
+            } => Some(text.len()),
             _ => None,
         })
         .collect();
@@ -386,11 +390,11 @@ async fn an_item_that_does_not_fit_in_a_turn_waits_for_the_next_and_is_not_lost(
             return false;
         };
         w.store
-            .transcripts
-            .read(dev, None, 1_000)
+            .threads
+            .read_agent(dev, None, 1_000)
             .unwrap()
             .into_iter()
-            .any(|(_, e)| matches!(e.item, Item::Text { text } if text == what))
+            .any(|(_, e)| matches!(e.body, ItemBody::Text { text } if text == what))
     };
     w.until("Dev reports the task and reads the comment", |s| {
         s.tasks().any(|t| {
@@ -403,12 +407,12 @@ async fn an_item_that_does_not_fit_in_a_turn_waits_for_the_next_and_is_not_lost(
     let dev = s.agents().find(|a| a.role == "Dev").unwrap().id;
     let said: Vec<String> = w
         .store
-        .transcripts
-        .read(dev, None, 1_000)
+        .threads
+        .read_agent(dev, None, 1_000)
         .unwrap()
         .into_iter()
-        .filter_map(|(_, e)| match e.item {
-            Item::Text { text } => Some(text),
+        .filter_map(|(_, e)| match e.body {
+            ItemBody::Text { text } => Some(text),
             _ => None,
         })
         .collect();

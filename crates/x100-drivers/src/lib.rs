@@ -11,6 +11,8 @@ pub mod limits;
 mod output;
 mod process;
 mod protocol;
+#[cfg(test)]
+mod replay_store_tests;
 mod supervisor;
 pub mod terminal;
 #[cfg(feature = "testing")]

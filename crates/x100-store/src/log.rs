@@ -1,17 +1,25 @@
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, TransactionBehavior, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use x100_core::action::{Action, Request};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
+use x100_core::evidence::EvidenceKind;
 use x100_core::fold::{DaemonState, FoldError, ProjectState};
+use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::party::Actor;
+use x100_core::thread::{
+    ActionBrief, ActionStep, ItemBody, NewThreadItem, Pos, Step, ThreadItem, ThreadKey, Visibility,
+};
 use x100_core::time::Clock;
 
 use crate::db::{self, Durability, Lock};
 use crate::error::{Error, Result};
+use crate::threads::{self, UpsertMode, UpsertOutcome};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS events (
@@ -21,11 +29,54 @@ CREATE TABLE IF NOT EXISTS events (
     event TEXT NOT NULL
 ) STRICT;";
 
+pub type Redactor = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
 pub trait Folded: Default + Clone + Send + 'static {
     type Event: Clone + Serialize + DeserializeOwned + Send + 'static;
 
     fn apply(&mut self, e: &Envelope<Self::Event>) -> Result<(), FoldError>;
     fn last(&self) -> Option<Seq>;
+
+    fn project_items(&self, _envelope: &Envelope<Self::Event>, _out: &mut Vec<NewThreadItem>) {}
+
+    fn hidden_command(_event: &Self::Event) -> Option<&str> {
+        None
+    }
+
+    fn hidden_commands(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+fn action_thread_target(
+    state: &ProjectState,
+    action: &Action,
+) -> Option<(ThreadKey, RunId, Option<TaskId>)> {
+    let driver = match &action.request {
+        Request::Tool { driver, .. }
+        | Request::Command { driver, .. }
+        | Request::Egress { driver, .. } => *driver,
+        Request::EnvironmentHttp(op) => op.run,
+        Request::Merge { task } => state
+            .drivers()
+            .filter(|d| {
+                d.driver.agent == action.agent
+                    && (d.task == Some(*task) || d.driver.task == Some(*task))
+            })
+            .max_by_key(|d| d.started)
+            .or_else(|| {
+                state
+                    .drivers()
+                    .filter(|d| d.task == Some(*task) || d.driver.task == Some(*task))
+                    .max_by_key(|d| d.started)
+            })?
+            .driver
+            .id,
+    };
+    let rec = state.driver(driver);
+    let run = rec.map_or_else(|| RunId::from_driver(driver), |r| r.driver.run);
+    let task = rec.and_then(|r| r.task.or(r.driver.task));
+    Some((ThreadKey::driver(action.agent, driver), run, task))
 }
 
 impl Folded for ProjectState {
@@ -37,6 +88,69 @@ impl Folded for ProjectState {
 
     fn last(&self) -> Option<Seq> {
         self.seq()
+    }
+
+    fn project_items(&self, envelope: &Envelope<ProjectEvent>, out: &mut Vec<NewThreadItem>) {
+        let (action, step) = match &envelope.event {
+            ProjectEvent::ActionProposed(a) => (a, Step::Proposed),
+            ProjectEvent::Action { action, event } => {
+                let Some(rec) = self.action(*action) else {
+                    return;
+                };
+                (&rec.action, Step::of(event))
+            }
+            ProjectEvent::EvidenceRecorded(item) => {
+                let EvidenceKind::EnvironmentHttp(evidence) = &item.kind else {
+                    return;
+                };
+                let Some(rec) = self.action(evidence.operation_id) else {
+                    return;
+                };
+                (
+                    &rec.action,
+                    Step::EnvironmentHttp(Box::new(evidence.as_ref().clone())),
+                )
+            }
+            _ => return,
+        };
+        let Some((key, run_id, task_id)) = action_thread_target(self, action) else {
+            return;
+        };
+        let mut item = NewThreadItem::for_run(
+            &key,
+            run_id,
+            format!("action:{}:seq:{}", action.id, envelope.seq.0),
+            envelope.at,
+            ItemBody::Action {
+                action: action.id,
+                brief: ActionBrief::of(&action.request),
+                steps: vec![ActionStep {
+                    at: envelope.at,
+                    step,
+                }],
+            },
+        );
+        item.task_id = task_id;
+        item.author = "x100".into();
+        item.visibility = Visibility::RunPrivate;
+        out.push(item);
+    }
+
+    fn hidden_command(event: &ProjectEvent) -> Option<&str> {
+        match event {
+            ProjectEvent::ObjectiveSet { objective, .. } if !objective.command.is_empty() => {
+                Some(&objective.command)
+            }
+            _ => None,
+        }
+    }
+
+    fn hidden_commands(&self) -> Vec<String> {
+        self.objective()
+            .map(|o| o.objective.command.clone())
+            .filter(|c| !c.is_empty())
+            .into_iter()
+            .collect()
     }
 }
 
@@ -75,17 +189,34 @@ struct Inner<S: Folded> {
     _lock: Lock,
 }
 
-struct Shared<S: Folded> {
-    conn: Connection,
-    state: S,
-    followers: Vec<UnboundedSender<Envelope<S::Event>>>,
+pub(crate) struct Shared<S: Folded> {
+    pub(crate) conn: Connection,
+    pub(crate) state: S,
+    pub(crate) followers: Vec<UnboundedSender<Envelope<S::Event>>>,
+    pub(crate) next_pos: HashMap<String, u64>,
+    pub(crate) thread_followers: HashMap<String, Vec<UnboundedSender<ThreadItem>>>,
+    pub(crate) agent_followers: HashMap<AgentId, Vec<UnboundedSender<(Pos, ThreadItem)>>>,
+    pub(crate) redactor: Option<Redactor>,
+    pub(crate) fault_between_item_and_event: bool,
+    pub(crate) has_threads: bool,
 }
 
 impl<S: Folded> EventLog<S> {
     pub fn open(path: &Path, clock: Arc<dyn Clock>) -> Result<Self> {
+        Self::open_inner(path, clock, false)
+    }
+
+    pub(crate) fn open_with_threads(path: &Path, clock: Arc<dyn Clock>) -> Result<Self> {
+        Self::open_inner(path, clock, true)
+    }
+
+    fn open_inner(path: &Path, clock: Arc<dyn Clock>, with_threads: bool) -> Result<Self> {
         let lock = Lock::take(path.with_extension("lock"))?;
         let conn = db::connect(path, Durability::Full)?;
-        db::migrate(&conn, SCHEMA)?;
+        db::migrate(&conn, "events", SCHEMA)?;
+        if with_threads {
+            db::migrate(&conn, "thread_items", threads::SCHEMA)?;
+        }
         let state = fold_stored::<S>(&conn)?;
         Ok(Self {
             inner: Arc::new(Inner {
@@ -94,14 +225,32 @@ impl<S: Folded> EventLog<S> {
                     conn,
                     state,
                     followers: Vec::new(),
+                    next_pos: HashMap::new(),
+                    thread_followers: HashMap::new(),
+                    agent_followers: HashMap::new(),
+                    redactor: None,
+                    fault_between_item_and_event: false,
+                    has_threads: with_threads,
                 }),
                 _lock: lock,
             }),
         })
     }
 
-    fn shared(&self) -> MutexGuard<'_, Shared<S>> {
+    pub(crate) fn shared(&self) -> MutexGuard<'_, Shared<S>> {
         self.inner.shared.lock().expect("event log lock poisoned")
+    }
+
+    pub(crate) fn set_redactor(&self, redactor: Redactor) {
+        self.shared().redactor = Some(redactor);
+    }
+
+    pub(crate) fn inject_fault_between_item_and_event(&self) {
+        self.shared().fault_between_item_and_event = true;
+    }
+
+    pub(crate) fn total_changes(&self) -> u64 {
+        self.shared().conn.total_changes()
     }
 
     pub fn append(&self, by: Actor, event: S::Event) -> Result<Envelope<S::Event>> {
@@ -110,6 +259,15 @@ impl<S: Folded> EventLog<S> {
     }
 
     pub fn append_all(&self, events: Vec<(Actor, S::Event)>) -> Result<Vec<Envelope<S::Event>>> {
+        let (envelopes, _) = self.commit_with_items(events, Vec::new())?;
+        Ok(envelopes)
+    }
+
+    pub(crate) fn commit_with_items(
+        &self,
+        events: Vec<(Actor, S::Event)>,
+        items: Vec<NewThreadItem>,
+    ) -> Result<(Vec<Envelope<S::Event>>, Vec<(UpsertOutcome, ThreadItem)>)> {
         let mut sh = self.shared();
         let first = sh.state.last().map_or(1, |s| s.0 + 1);
         let envelopes: Vec<_> = events
@@ -122,21 +280,86 @@ impl<S: Folded> EventLog<S> {
                 event,
             })
             .collect();
+        let mut projected = Vec::new();
         for envelope in &envelopes {
-            let state = &mut sh.state;
-            if let Err(e) = state.apply(envelope) {
+            if let Err(e) = sh.state.apply(envelope) {
                 sh.state = fold_stored(&sh.conn)?;
                 return Err(Error::Rejected(Box::new(e)));
             }
+            if sh.has_threads {
+                sh.state.project_items(envelope, &mut projected);
+            }
         }
-        if let Err(e) = insert(&mut sh.conn, &envelopes) {
-            sh.state = fold_stored(&sh.conn)?;
-            return Err(e);
+        let all_items: Vec<NewThreadItem> = items.into_iter().chain(projected).collect();
+        let hidden = sh.state.hidden_commands();
+        let redactor = sh.redactor.clone();
+        let has_threads = sh.has_threads;
+        let fault = std::mem::take(&mut sh.fault_between_item_and_event);
+        let mut local_next = HashMap::new();
+        let written = {
+            let Shared { conn, next_pos, .. } = &mut *sh;
+            let commit_result = (|| -> Result<Vec<(UpsertOutcome, u64, ThreadItem)>> {
+                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let mut results = Vec::with_capacity(all_items.len());
+                if has_threads {
+                    for item in all_items {
+                        let out = threads::upsert_in_tx(
+                            &tx,
+                            next_pos,
+                            &mut local_next,
+                            item,
+                            UpsertMode::InsertOrFinalize,
+                            redactor.as_ref(),
+                            &hidden,
+                        )?;
+                        results.push(out);
+                    }
+                }
+                if fault {
+                    return Err(Error::InjectedFault(
+                        "fault injected between item write and event commit".into(),
+                    ));
+                }
+                for e in &envelopes {
+                    let by = serde_json::to_string(&e.by).expect("an actor serialises");
+                    let event = serde_json::to_string(&e.event).expect("an event serialises");
+                    tx.execute(
+                        "INSERT INTO events (seq, at, by, event) VALUES (?1, ?2, ?3, ?4)",
+                        params![e.seq.0 as i64, e.at.as_millis() as i64, by, event],
+                    )?;
+                }
+                if has_threads {
+                    for e in &envelopes {
+                        if let Some(cmd) = S::hidden_command(&e.event) {
+                            threads::scrub_hidden_in_tx(&tx, cmd)?;
+                        }
+                    }
+                }
+                tx.commit()?;
+                Ok(results)
+            })();
+            match commit_result {
+                Ok(r) => r,
+                Err(e) => {
+                    sh.state = fold_stored(&sh.conn)?;
+                    return Err(e);
+                }
+            }
+        };
+        for (thread, next) in local_next {
+            sh.next_pos.insert(thread, next);
         }
         for envelope in &envelopes {
             sh.followers.retain(|f| f.send(envelope.clone()).is_ok());
         }
-        Ok(envelopes)
+        let mut out_items = Vec::with_capacity(written.len());
+        for (outcome, rowid, item) in written {
+            if !matches!(outcome, UpsertOutcome::Duplicate(_)) {
+                sh.notify_item(rowid, &item);
+            }
+            out_items.push((outcome, item));
+        }
+        Ok((envelopes, out_items))
     }
 
     pub fn last(&self) -> Option<Seq> {
@@ -241,24 +464,23 @@ impl<S: Folded> EventLog<S> {
     }
 }
 
+impl<S: Folded> Shared<S> {
+    pub(crate) fn notify_item(&mut self, rowid: u64, item: &ThreadItem) {
+        if let Some(fs) = self.thread_followers.get_mut(&item.thread) {
+            fs.retain(|f| f.send(item.clone()).is_ok());
+        }
+        if let Some(agent) = item.agent_id
+            && let Some(fs) = self.agent_followers.get_mut(&agent)
+        {
+            fs.retain(|f| f.send((Pos(rowid), item.clone())).is_ok());
+        }
+    }
+}
+
 enum Dir {
     ThreadSources(Option<Seq>),
     After(Option<Seq>),
     Before(Option<Seq>),
-}
-
-fn insert<E: Serialize>(conn: &mut Connection, events: &[Envelope<E>]) -> Result<()> {
-    let tx = conn.transaction()?;
-    for e in events {
-        let by = serde_json::to_string(&e.by).expect("an actor serialises");
-        let event = serde_json::to_string(&e.event).expect("an event serialises");
-        tx.execute(
-            "INSERT INTO events (seq, at, by, event) VALUES (?1, ?2, ?3, ?4)",
-            params![e.seq.0 as i64, e.at.as_millis() as i64, by, event],
-        )?;
-    }
-    tx.commit()?;
-    Ok(())
 }
 
 fn read<E: DeserializeOwned>(
@@ -270,7 +492,8 @@ fn read<E: DeserializeOwned>(
         Dir::ThreadSources(after) => (
             "SELECT seq,at,by,event FROM events WHERE seq > ?1 AND (json_type(event,'$.message_sent') IS NOT NULL
              OR json_type(event,'$.commented') IS NOT NULL OR json_type(event,'$.objective_set') IS NOT NULL OR json_type(event,'$.task_opened') IS NOT NULL OR json_type(event,'$.task.event') IS NOT NULL)
-             ORDER BY seq LIMIT ?2",after.map_or(0,|s|s.0) as i64
+             ORDER BY seq LIMIT ?2",
+            after.map_or(0, |s| s.0) as i64,
         ),
         Dir::After(a) => (
             "SELECT seq, at, by, event FROM events WHERE seq > ?1 ORDER BY seq ASC LIMIT ?2",
@@ -330,15 +553,5 @@ impl EventLog<ProjectState> {
         limit: usize,
     ) -> Result<Vec<Envelope<ProjectEvent>>> {
         read(&self.shared().conn, Dir::ThreadSources(after), limit)
-    }
-    pub(crate) fn index_threads(&self, clean: crate::thread_index::Clean) -> Result<()> {
-        crate::thread_index::install(&self.shared().conn, clean, false)
-    }
-    pub(crate) fn matching_passages(
-        &self,
-        words: &str,
-        authorized: &crate::thread_index::Locations,
-    ) -> Result<crate::thread_index::Locations> {
-        crate::thread_index::matches(&self.shared().conn, words, authorized)
     }
 }

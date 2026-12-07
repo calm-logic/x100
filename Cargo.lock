@@ -9037,6 +9037,7 @@ dependencies = [
  "uuid",
  "x100-core",
  "x100-drivers",
+ "x100-store",
 ]
 
 [[package]]

@@ -454,13 +454,31 @@ impl Supervisor {
                 None => {}
             }
             for out in fx.emit {
-                match &out {
+                let (inner, streaming, top_level) = match &out {
+                    DriverOutput::Placed {
+                        parent,
+                        streaming,
+                        output,
+                        ..
+                    } => (&**output, *streaming, parent.is_none()),
+                    other => (other, false, true),
+                };
+                match inner {
                     DriverOutput::Failed(failure) => return Some(End::Failed(failure.clone())),
-                    DriverOutput::ToolCall { id, .. } => {
+                    DriverOutput::ToolCall { id, .. } if top_level => {
                         self.tools.insert(id.clone());
                     }
-                    DriverOutput::ToolResult { id, .. } => {
+                    DriverOutput::ToolResult { id, .. } if top_level => {
                         self.tools.remove(id);
+                    }
+                    DriverOutput::Command { id, .. } | DriverOutput::FileChange { id, .. }
+                        if top_level =>
+                    {
+                        if streaming {
+                            self.tools.insert(id.clone());
+                        } else {
+                            self.tools.remove(id);
+                        }
                     }
                     DriverOutput::TurnEnded(_) | DriverOutput::Compacted => {
                         self.phase = Phase::Idle;

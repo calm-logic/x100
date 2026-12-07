@@ -5,7 +5,7 @@ use crate::driver::Failure;
 use crate::effort::Effort;
 use crate::evidence::Shown;
 use crate::git::CommitId;
-use crate::id::{AgentId, CodebaseId, EvidenceId, FileId, SpecId, TaskId};
+use crate::id::{AgentId, CodebaseId, EvidenceId, FileId, RunId, SpecId, TaskId};
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
 use crate::party::Party;
@@ -122,6 +122,8 @@ pub enum Opening {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Assignment {
     pub delegator: Party,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_run: Option<RunId>,
     pub assignee: AgentId,
     pub effort: Effort,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -138,6 +140,7 @@ impl Assignment {
     pub fn new(delegator: Party, assignee: AgentId, effort: Effort) -> Assignment {
         Assignment {
             delegator,
+            parent_run: None,
             assignee,
             effort,
             models: Vec::new(),

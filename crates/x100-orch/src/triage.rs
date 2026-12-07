@@ -61,7 +61,7 @@ pub(crate) async fn route_turn(
             if range.min() == range.max() {
                 return None;
             }
-            let pick = x100_router::pick_for(s, agent, x100_core::driver::Purpose::Work);
+            let pick = x100_router::pick_for(s, agent, x100_core::driver::RunPurpose::Work);
             if pick.any() && !pick.fixed {
                 return None;
             }

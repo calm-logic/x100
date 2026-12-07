@@ -164,6 +164,7 @@ fn task(id: TaskId, parent: Option<TaskId>, serves: Option<SpecPart>) -> Task {
 fn given(delegator: Party, assignee: AgentId) -> Opening {
     Opening::Delegated(Assignment {
         delegator,
+        parent_run: None,
         assignee,
         effort: Effort::Medium,
         models: vec![],
@@ -451,6 +452,7 @@ fn a_failed_report_sent_back_is_one_thread_entry_and_its_signals_stay_on_its_tas
 fn assignment(delegator: Party, assignee: AgentId) -> Assignment {
     Assignment {
         delegator,
+        parent_run: None,
         assignee,
         effort: Effort::Medium,
         models: vec![],
@@ -630,7 +632,7 @@ fn a_task_under_a_task_not_in_the_log_and_a_reply_to_nothing_are_corrupt() {
 
 #[test]
 fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_for_it() {
-    use x100_core::driver::{Driver, DriverEvent, Purpose, StartReason, View};
+    use x100_core::driver::{Driver, DriverEvent, RunPurpose, StartReason, View};
     use x100_core::fold::Answer;
     use x100_core::harness::ModelName;
     use x100_core::id::{DriverId, HarnessId, InboxItemId, MachineId, MessageId};
@@ -660,12 +662,14 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
     assert_eq!(answer(&log), Answer::Unread);
     log.push(ProjectEvent::DriverStarted(Driver {
         id: driver,
+        run: x100_core::id::RunId::from_driver(driver),
+        parent_run: None,
         agent: CHIEF,
         harness: HarnessId::from_u128(63),
         model: ModelName("m".into()),
         effort: Effort::High,
         machine: MachineId::from_u128(64),
-        purpose: Purpose::Work,
+        purpose: RunPurpose::Lead,
         view: View::Headless,
         why: StartReason::Wake,
         chosen: Default::default(),
@@ -691,7 +695,7 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
 
 #[test]
 fn a_reflections_report_is_no_answer_to_the_builder() {
-    use x100_core::driver::{Driver, DriverEvent, Purpose, StartReason, View};
+    use x100_core::driver::{Driver, DriverEvent, RunPurpose, StartReason, View};
     use x100_core::fold::Answer;
     use x100_core::harness::ModelName;
     use x100_core::id::{DriverId, HarnessId, InboxItemId, MachineId, MessageId};
@@ -720,12 +724,14 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
     });
     log.push(ProjectEvent::DriverStarted(Driver {
         id: driver,
+        run: x100_core::id::RunId::from_driver(driver),
+        parent_run: None,
         agent: CHIEF,
         harness: HarnessId::from_u128(63),
         model: ModelName("m".into()),
         effort: Effort::High,
         machine: MachineId::from_u128(64),
-        purpose: Purpose::Work,
+        purpose: RunPurpose::Lead,
         view: View::Headless,
         why: StartReason::Wake,
         chosen: Default::default(),

@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 use crate::error::{Error, Result, io};
 
-const SCHEMA: i64 = 1;
+const SCHEMA: i64 = 2;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Durability {
@@ -21,7 +21,10 @@ pub(crate) enum Durability {
 pub(crate) fn connect(path: &std::path::Path, durability: Durability) -> Result<Connection> {
     let conn = Connection::open(path)?;
     conn.busy_timeout(Duration::from_secs(10))?;
-    conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+    let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+    if !mode.eq_ignore_ascii_case("wal") {
+        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+    }
     let sync = match durability {
         Durability::Full => "FULL",
         Durability::Normal => "NORMAL",
@@ -30,13 +33,22 @@ pub(crate) fn connect(path: &std::path::Path, durability: Durability) -> Result<
     Ok(conn)
 }
 
-pub(crate) fn migrate(conn: &Connection, schema: &str) -> Result<()> {
+pub(crate) fn migrate(conn: &Connection, table: &str, schema: &str) -> Result<()> {
     let found: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if found > SCHEMA {
         return Err(Error::NewerSchema(found));
     }
-    conn.execute_batch(schema)?;
-    conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA};"))?;
+    let exists: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        [table],
+        |r| r.get(0),
+    )?;
+    if !exists {
+        conn.execute_batch(schema)?;
+    }
+    if found < SCHEMA {
+        conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA};"))?;
+    }
     Ok(())
 }
 

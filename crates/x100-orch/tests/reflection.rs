@@ -124,11 +124,11 @@ fn triggers(s: &ProjectState) -> Vec<Trigger> {
 
 fn given(w: &World) -> String {
     w.store
-        .transcripts
-        .read(w.ceo, None, 10_000)
+        .threads
+        .read_agent(w.ceo, None, 10_000)
         .unwrap()
         .into_iter()
-        .map(|e| format!("{:?}\n", e.1.item))
+        .map(|e| format!("{:?}\n", e.1.body))
         .collect()
 }
 

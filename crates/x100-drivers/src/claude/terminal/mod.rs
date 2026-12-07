@@ -1,6 +1,6 @@
 mod children;
 mod hooks;
-mod protocol;
+pub(crate) mod protocol;
 #[cfg(test)]
 mod replay_tests;
 mod transcript;
@@ -140,6 +140,7 @@ impl ClaudeTerminal {
             "hooks": hooks,
             "statusLine": { "type": "command", "command": status_line },
             "skipDangerousModePermissionPrompt": true,
+            "showThinkingSummaries": true,
             "cleanupPeriodDays": 36500,
         })
     }

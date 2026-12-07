@@ -232,6 +232,7 @@ impl Run {
                 effort: x100_core::effort::Effort::High,
                 models: vec![],
                 parent_tier: None,
+                parent_run: None,
                 handed_from: None,
                 fresh: false,
             }),

@@ -11,7 +11,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
 use x100_core::task::TaskState;
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody;
 
 const SCRIPT: &str = r##"
 [harness]
@@ -305,12 +305,12 @@ async fn a_chief_that_ends_its_turn_without_taking_up_a_request_is_woken_and_tak
 
     let refusals: Vec<String> = w
         .store
-        .transcripts
-        .read(w.ceo, None, 1_000)
+        .threads
+        .read_agent(w.ceo, None, 1_000)
         .unwrap()
         .into_iter()
-        .filter_map(|(_, e)| match e.item {
-            Item::ToolResult {
+        .filter_map(|(_, e)| match e.body {
+            ItemBody::ToolResult {
                 output,
                 is_error: true,
                 ..

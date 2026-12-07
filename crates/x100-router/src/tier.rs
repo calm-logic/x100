@@ -1,12 +1,12 @@
-use x100_core::driver::Purpose;
+use x100_core::driver::RunPurpose;
 use x100_core::harness::Tier;
 use x100_core::id::AgentId;
 
 use crate::world::World;
 
-pub fn floor(world: &World, agent: AgentId, purpose: Purpose) -> Option<Tier> {
+pub fn floor(world: &World, agent: AgentId, purpose: RunPurpose) -> Option<Tier> {
     let project = world.project.project()?;
-    if agent != project.ceo || purpose != Purpose::Work {
+    if agent != project.ceo || !matches!(purpose, RunPurpose::Work | RunPurpose::Lead) {
         return None;
     }
     let wanted = world.project.chief_rating()?.tier;

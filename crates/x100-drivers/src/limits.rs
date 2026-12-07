@@ -56,25 +56,6 @@ fn usage_warning(text: &str) -> bool {
     })
 }
 
-pub(crate) fn limit_notice(line: &str) -> bool {
-    const STARTS: [&str; 9] = [
-        "you've hit your",
-        "you have hit your",
-        "you've reached your",
-        "you have reached your",
-        "claude usage limit",
-        "claude ai usage limit",
-        "5-hour limit",
-        "weekly limit",
-        "session limit",
-    ];
-    let text = line
-        .trim_start_matches(|c: char| !c.is_alphanumeric())
-        .to_lowercase()
-        .replace('\u{2019}', "'");
-    STARTS.iter().any(|s| text.starts_with(s)) && looks_like_usage_limit(&text)
-}
-
 pub(crate) fn window_name(key: &str) -> String {
     match key {
         "five_hour" => "5-hour".into(),
@@ -532,30 +513,6 @@ mod tests {
                 .spares
                 .is_empty()
         );
-    }
-
-    #[test]
-    fn a_screen_line_is_a_limit_only_if_it_begins_as_claude_codes_notice() {
-        let notices = [
-            "You've hit your 5-hour limit \u{b7} resets 11pm",
-            "  \u{23bf}  You've hit your weekly limit \u{b7} resets Nov 16, 11pm",
-            "\u{25cf} You\u{2019}ve hit your session limit \u{b7} resets 3pm",
-            "Claude usage limit reached. Your limit will reset at 3pm",
-            "5-hour limit reached \u{2219} resets 3pm",
-        ];
-        for line in notices {
-            assert!(limit_notice(line), "a notice: {line}");
-        }
-        let others = [
-            "Waiting for driver: Login 7-day usage limit 100%, resets Dec 1, 1am",
-            "- Usage instead of Budget: one optional project usage limit, reset weekly",
-            "> the weekly limit resets on Monday, so hold new work",
-            "fn looks_like_usage_limit(text: &str) -> bool {",
-            "\u{23bf}  You've used 93% of your weekly limit \u{b7} resets 11pm (America/Chicago)",
-        ];
-        for line in others {
-            assert!(!limit_notice(line), "not a notice: {line}");
-        }
     }
 
     #[test]

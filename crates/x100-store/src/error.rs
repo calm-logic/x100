@@ -41,6 +41,8 @@ pub enum Error {
     AlreadyStored(String),
     #[error("a worktree already exists at {0}")]
     WorktreeExists(PathBuf),
+    #[error("injected fault: {0}")]
+    InjectedFault(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

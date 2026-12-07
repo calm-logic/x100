@@ -5,7 +5,7 @@ use std::time::Duration;
 use common::*;
 use x100_core::agent::{Agent, Position};
 use x100_core::capacity::{Account, ByteCount, Priority, Room, UsageWindow};
-use x100_core::driver::{DriverWait, Incompatible, Purpose};
+use x100_core::driver::{DriverWait, Incompatible, RunPurpose};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::DaemonState;
@@ -98,7 +98,7 @@ fn need(agent: AgentId) -> Need {
     Need {
         agent,
         task: None,
-        purpose: Purpose::Work,
+        purpose: RunPurpose::Work,
         warm: None,
         avoid: Default::default(),
         in_flight: false,

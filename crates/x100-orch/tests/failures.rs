@@ -12,7 +12,7 @@ use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::Party;
 use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure, TaskState};
 use x100_core::time::{Clock, Timestamp};
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody;
 
 const SCRIPT: &str = r#"
 [harness]
@@ -251,13 +251,13 @@ async fn a_task_whose_driver_crashes_is_finished_by_the_next_and_reported() {
     );
     let shown: Vec<String> = w
         .store
-        .transcripts
-        .read(worker, None, 1000)
+        .threads
+        .read_agent(worker, None, 1000)
         .unwrap()
         .into_iter()
-        .filter(|(_, e)| e.driver == drivers[1])
-        .filter_map(|(_, e)| match e.item {
-            Item::Text { text } => Some(text),
+        .filter(|(_, e)| e.driver_id == Some(drivers[1]))
+        .filter_map(|(_, e)| match e.body {
+            ItemBody::Text { text } => Some(text),
             _ => None,
         })
         .collect();

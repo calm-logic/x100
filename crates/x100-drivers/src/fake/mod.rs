@@ -18,7 +18,7 @@ use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Percent, Price, Usage};
 use x100_core::time::Clock;
 use x100_core::tool::ToolCall;
-use x100_core::transcript::{SubEnd, SubEvent};
+use x100_core::thread::{SubEnd, SubEvent};
 
 pub use child::main as child_main;
 use script::{FailKind, Script, ScriptError, UsageSpec};

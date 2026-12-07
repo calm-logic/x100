@@ -57,16 +57,16 @@ steps = [{ text = "noted: {{input}}" }]
 fn reads(w: &World, lead: x100_core::id::AgentId) -> Vec<String> {
     let items: Vec<_> = w
         .store
-        .transcripts
-        .read(lead, None, 1_000)
+        .threads
+        .read_agent(lead, None, 1_000)
         .unwrap()
         .into_iter()
-        .map(|(_, e)| e.item)
+        .map(|(_, e)| e.body)
         .collect();
     let calls: Vec<String> = items
         .iter()
         .filter_map(|i| match i {
-            x100_core::transcript::Item::ToolCall { call, name, .. }
+            x100_core::thread::ItemBody::ToolCall { call, name, .. }
                 if name == "read_merge_request" =>
             {
                 Some(call.clone())
@@ -78,7 +78,7 @@ fn reads(w: &World, lead: x100_core::id::AgentId) -> Vec<String> {
         .iter()
         .filter_map(|call| {
             items.iter().find_map(|i| match i {
-                x100_core::transcript::Item::ToolResult {
+                x100_core::thread::ItemBody::ToolResult {
                     call: c,
                     output,
                     is_error,

@@ -1,4 +1,4 @@
-mod acp;
+pub(crate) mod acp;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

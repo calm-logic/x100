@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::capacity::{Account, UsageWindow};
-use x100_core::driver::{Driver, DriverWait, Incompatible, PlannedReason, Purpose};
+use x100_core::driver::{Driver, DriverWait, Incompatible, PlannedReason, RunPurpose};
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{BlockedRecord, DaemonState, ProjectState};
 use x100_core::harness::{Blocked, HarnessModel, KEY_REFUSED_LIMIT, ProviderFailure};
@@ -60,7 +60,7 @@ pub(crate) fn decide(
             let wider_than = too_long
                 .filter(|(on, _)| *on == task)
                 .map(|(_, t)| t.window);
-            let pick = x100_router::pick_for(p, agent, Purpose::Work);
+            let pick = x100_router::pick_for(p, agent, RunPurpose::Work);
             let decision = shared.daemon.with_state(|d| {
                 let world = World {
                     daemon: d,
@@ -73,7 +73,7 @@ pub(crate) fn decide(
                 let need = Need {
                     agent,
                     task,
-                    purpose: Purpose::Work,
+                    purpose: RunPurpose::Work,
                     warm,
                     avoid,
                     in_flight,
@@ -729,12 +729,14 @@ mod tests {
         let range = waiting.project().unwrap().team.effort(agent).unwrap();
         let record = |effort| x100_core::driver::Driver {
             id: x100_core::id::DriverId::from_u128(0xd0),
+            run: x100_core::id::RunId::from_driver(x100_core::id::DriverId::from_u128(0xd0)),
+            parent_run: None,
             agent,
             harness: x100_core::id::HarnessId::from_u128(1),
             model: x100_core::harness::ModelName("m".into()),
             effort,
             machine: x100_core::id::MachineId::from_u128(1),
-            purpose: x100_core::driver::Purpose::Work,
+            purpose: x100_core::driver::RunPurpose::Work,
             view: x100_core::driver::View::Headless,
             why: x100_core::driver::StartReason::Wake,
             chosen: Default::default(),

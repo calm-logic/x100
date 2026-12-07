@@ -7,7 +7,7 @@ use super::records::{
 };
 use crate::action::{ActionState, Permit};
 use crate::agent::{AgentState, Position};
-use crate::driver::{Purpose, StartReason};
+use crate::driver::StartReason;
 use crate::effort::EffortRange;
 use crate::event::Seq;
 use crate::id::{ActionId, AgentId, DriverId, FileId, JobId, MessageId, TaskId};
@@ -241,7 +241,7 @@ impl ProjectState {
         a.drivers.iter().rev().copied().find(|d| {
             self.drivers
                 .get(d)
-                .is_some_and(|r| r.driver.purpose == Purpose::Work && r.state.is_live())
+                .is_some_and(|r| r.driver.purpose.is_execution() && r.state.is_live())
         })
     }
 
@@ -255,7 +255,7 @@ impl ProjectState {
             .filter(|d| {
                 self.drivers
                     .get(d)
-                    .is_some_and(|r| r.driver.purpose == Purpose::Work && r.state.is_live())
+                    .is_some_and(|r| r.driver.purpose.is_execution() && r.state.is_live())
             })
             .collect()
     }
@@ -264,7 +264,7 @@ impl ProjectState {
         let a = self.agents.get(&agent)?;
         a.drivers.iter().rev().copied().find(|d| {
             self.drivers.get(d).is_some_and(|r| {
-                r.driver.purpose == Purpose::Work
+                r.driver.purpose.is_execution()
                     && r.state.is_live()
                     && task.is_none_or(|t| r.task == Some(t))
             })
@@ -483,7 +483,7 @@ impl ProjectState {
         let drives = || {
             agent.drivers.iter().any(|d| {
                 self.drivers.get(d).is_some_and(|r| {
-                    r.driver.purpose == Purpose::Work
+                    r.driver.purpose.is_execution()
                         && r.state.is_live()
                         && acts_for(agent.max_concurrency, r.driver.task, current) == Some(task)
                 })
@@ -600,7 +600,7 @@ impl ProjectState {
         let mut resumed_starts = 0u32;
 
         for rec in self.drivers.values() {
-            if rec.driver.purpose != Purpose::Work {
+            if !rec.driver.purpose.is_execution() {
                 continue;
             }
             let idx = match team.position(rec.driver.agent) {
@@ -692,12 +692,14 @@ mod tests {
         let d_lead = DriverId::from_u128(9003);
         let mk = |id, agent, why| Driver {
             id,
+            run: crate::id::RunId::from_driver(id),
+            parent_run: None,
             agent,
             harness: HarnessId::from_u128(1),
             model: ModelName("m".into()),
             effort: Effort::Medium,
             machine: MachineId::from_u128(1),
-            purpose: Purpose::Work,
+            purpose: crate::driver::RunPurpose::Work,
             view: View::Headless,
             why,
             chosen: Default::default(),

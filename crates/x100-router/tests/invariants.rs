@@ -225,7 +225,7 @@ impl Run {
         let need = Need {
             agent,
             task: None,
-            purpose: x100_core::driver::Purpose::Work,
+            purpose: x100_core::driver::RunPurpose::Work,
             warm: warm.clone(),
             avoid: Default::default(),
             in_flight: false,

@@ -643,7 +643,7 @@ mod tests {
 
     #[tokio::test]
     async fn only_the_configured_exact_endpoint_without_caller_parameters_is_a_read() {
-        use x100_core::driver::Purpose;
+        use x100_core::driver::RunPurpose;
         use x100_core::environment::http::HttpEndpoint;
         use x100_core::environment::{EnvironmentKind, EnvironmentStatus};
         use x100_core::id::{AgentId, DriverId, EnvironmentId};
@@ -681,7 +681,7 @@ mod tests {
             project: ProjectId::from_u128(2),
             agent: AgentId::from_u128(3),
             driver: DriverId::from_u128(4),
-            purpose: Purpose::Work,
+            purpose: RunPurpose::Work,
         };
         let machine = MachineId::from_u128(5);
         let mut input = HttpInput {

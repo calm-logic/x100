@@ -3,7 +3,7 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use x100_core::driver::{Incompatible, Purpose};
+use x100_core::driver::{Incompatible, RunPurpose};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::ledger::Payer;
@@ -79,7 +79,7 @@ fn decide(p: &Project, warm: Option<x100_router::Warm>) -> Result<Decision, Vec<
         &Need {
             agent: p.lead,
             task: None,
-            purpose: Purpose::Work,
+            purpose: RunPurpose::Work,
             warm,
             avoid: Default::default(),
             in_flight: false,

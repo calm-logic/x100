@@ -14,7 +14,7 @@ use x100_core::credential::{
 };
 use x100_core::decision::{ConfiguredDecisionModel, DecisionProvider};
 use x100_core::driver::{
-    Driver, DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, Purpose,
+    Driver, DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, RunPurpose,
     RetireReason, StartReason, TakeoverCause, Unfit, View,
 };
 use x100_core::effort::{Effort, EffortRange};
@@ -87,6 +87,7 @@ fn project_events() -> Vec<ProjectEvent> {
     };
     let assignment = Assignment {
         delegator: Party::Builder,
+        parent_run: None,
         assignee: agent(0),
         effort: Effort::High,
         models: vec![],
@@ -208,12 +209,14 @@ fn project_events() -> Vec<ProjectEvent> {
         }),
         P::DriverStarted(Driver {
             id: DriverId::from_u128(2),
+            run: x100_core::id::RunId::from_u128(2),
+            parent_run: Some(x100_core::id::RunId::from_u128(1)),
             agent: agent(1),
             harness: HarnessId::from_u128(1),
             model: ModelName("model-a".into()),
             effort: Effort::High,
             machine: MachineId::from_u128(1),
-            purpose: Purpose::Work,
+            purpose: RunPurpose::Work,
             view: View::Terminal,
             why: StartReason::Handoff(Handoff {
                 replaces: DriverId::from_u128(1),

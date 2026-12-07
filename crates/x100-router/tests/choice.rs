@@ -2,7 +2,7 @@ mod common;
 
 use common::*;
 use x100_core::agent::{Agent, Position};
-use x100_core::driver::{BringUnder, Incompatible, Purpose, RetireReason, StartReason, Unfit};
+use x100_core::driver::{BringUnder, Incompatible, RunPurpose, RetireReason, StartReason, Unfit};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::harness::Login;
@@ -161,7 +161,7 @@ fn run(s: &Setup) -> Expect {
     let need = Need {
         agent: p.lead,
         task: None,
-        purpose: Purpose::Work,
+        purpose: RunPurpose::Work,
         warm,
         avoid: s.avoid.iter().cloned().collect(),
         in_flight: false,
@@ -857,7 +857,7 @@ fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
     let need = Need {
         agent: p.lead,
         task: None,
-        purpose: Purpose::Work,
+        purpose: RunPurpose::Work,
         warm: Some(warm.clone()),
         avoid: Default::default(),
         in_flight: false,
@@ -965,7 +965,7 @@ impl OneLogin {
             &Need {
                 agent,
                 task: self.tasks.get(&agent).copied(),
-                purpose: Purpose::Work,
+                purpose: RunPurpose::Work,
                 warm: None,
                 avoid: Default::default(),
                 in_flight: false,

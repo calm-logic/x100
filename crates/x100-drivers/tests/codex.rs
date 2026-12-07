@@ -118,22 +118,17 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
         std::fs::read_to_string(s.work.join("hello.txt")).unwrap(),
         "hello from x100\n"
     );
-    let calls: Vec<_> = first
-        .iter()
-        .filter(|o| matches!(o, DriverOutput::ToolCall { .. }))
-        .collect();
     assert!(
-        matches!(calls[..], [DriverOutput::ToolCall { name, .. }] if name == "file_change"),
+        first.iter().any(|o| matches!(
+            unplaced(o),
+            DriverOutput::FileChange {
+                is_error: false,
+                ..
+            }
+        )),
         "{first:#?}"
     );
-    assert!(first.iter().any(|o| matches!(
-        o,
-        DriverOutput::ToolResult {
-            is_error: false,
-            ..
-        }
-    )));
-    assert!(first.contains(&DriverOutput::Text("Edited.".into())));
+    assert!(plain(&first).contains(&DriverOutput::Text("Edited.".into())));
     let request = Usage {
         input: REPLY_INPUT,
         output: REPLY_OUTPUT,
@@ -150,7 +145,7 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
     usage += request;
     let spent: Vec<_> = first
         .iter()
-        .filter_map(|o| match o {
+        .filter_map(|o| match unplaced(o) {
             DriverOutput::Spent(s) => Some(*s),
             _ => None,
         })
@@ -200,16 +195,16 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
         .unwrap();
     let second = until_end(&mut handle).await;
     assert!(
-        second.contains(&DriverOutput::Text("Second turn.".into())),
+        plain(&second).contains(&DriverOutput::Text("Second turn.".into())),
         "{second:#?}"
     );
     assert!(
         second
             .iter()
-            .any(|o| matches!(o, DriverOutput::ToolCall { name, .. } if name == "mcp__x100__ping")),
+            .any(|o| matches!(unplaced(o), DriverOutput::ToolCall { name, .. } if name == "mcp__x100__ping")),
         "{second:#?}"
     );
-    assert!(second.iter().any(|o| matches!(o, DriverOutput::ToolResult { output, is_error: false, .. } if output == "pong")), "{second:#?}");
+    assert!(second.iter().any(|o| matches!(unplaced(o), DriverOutput::ToolResult { output, is_error: false, .. } if output == "pong")), "{second:#?}");
     let last = s.provider.requests().last().unwrap().body.to_string();
     for earlier in ["FIRST-TURN-MARKER", "Edited.", "SECOND-TURN-MARKER"] {
         assert!(
@@ -271,8 +266,11 @@ async fn codex_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
         .unwrap();
     let rest = until_end(&mut handle).await;
     assert!(
-        rest.iter()
-            .any(|o| matches!(o, DriverOutput::ToolResult { is_error: true, .. })),
+        rest.iter().any(|o| matches!(
+            unplaced(o),
+            DriverOutput::Command { is_error: true, .. }
+                | DriverOutput::ToolResult { is_error: true, .. }
+        )),
         "{rest:#?}"
     );
     assert_eq!(
@@ -321,7 +319,13 @@ async fn stopping_codex_mid_command_leaves_nothing_running() {
     let mut handle = s.start(s.spec(4)).await;
     let pgid = handle.info().pid;
     handle.turn("Wait a while.").await.unwrap();
-    until(&mut handle, |o| matches!(o, DriverOutput::ToolCall { .. })).await;
+    until(&mut handle, |o| {
+        matches!(
+            unplaced(o),
+            DriverOutput::Command { .. } | DriverOutput::ToolCall { .. }
+        )
+    })
+    .await;
     eventually("the command to start", || read_pid(&pid_file).is_some()).await;
     let sleeper = read_pid(&pid_file).unwrap();
     assert!(process_alive(sleeper));
@@ -344,7 +348,13 @@ async fn codex_interrupted_mid_command_ends_the_turn_as_interrupted() {
     });
     let mut handle = s.start(s.spec(5)).await;
     handle.turn("Wait a while.").await.unwrap();
-    until(&mut handle, |o| matches!(o, DriverOutput::ToolCall { .. })).await;
+    until(&mut handle, |o| {
+        matches!(
+            unplaced(o),
+            DriverOutput::Command { .. } | DriverOutput::ToolCall { .. }
+        )
+    })
+    .await;
     handle.control().interrupt().await.unwrap();
     let rest = until_end(&mut handle).await;
     assert_eq!(
@@ -479,7 +489,7 @@ async fn how_long_codex_keeps_a_tool_call_open() {
         );
         if let DriverOutput::ToolResult {
             is_error, output, ..
-        } = &output
+        } = unplaced(&output)
         {
             eprintln!(
                 "MEASURED codex: held {hold} s, the result came after {} s, is_error {is_error}: {}",

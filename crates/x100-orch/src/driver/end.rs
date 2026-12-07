@@ -10,11 +10,11 @@ use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::JobEvent;
 use x100_core::party::Actor;
+use x100_core::thread::{InputKind, ItemBody, NewThreadItem, TurnEnd as Ended};
 use x100_core::time::Clock;
-use x100_core::transcript::{Item, TurnEnd as Ended};
 use x100_drivers::DriverControl;
 
-use super::{Actor_, How, Turn};
+use super::{Actor_, How, Place, Turn};
 use crate::ctx::{Events, ProjectCtx};
 use crate::pack;
 use crate::redact;
@@ -104,16 +104,29 @@ impl Actor_ {
             }
         }
         let mid_turn = self.turn.take().is_some();
-        if mid_turn {
-            let detail = format!("{failure:?}");
-            self.transcript(Item::TurnEnded {
-                how: Ended::Failed { detail },
-            })
-            .await;
+        let detail = format!("{failure:?}");
+        let mut items = Vec::new();
+        if let Some(err_item) = self.build_item(
+            ItemBody::Error {
+                detail: detail.clone(),
+            },
+            Place::default(),
+        ) {
+            items.push(err_item);
+        }
+        if mid_turn
+            && let Some(end_item) = self.build_item(
+                ItemBody::TurnEnded {
+                    how: Ended::Failed { detail },
+                },
+                Place::default(),
+            )
+        {
+            items.push(end_item);
         }
         let tell = (mid_turn && self.handing_off.is_none()).then(|| failure.clone());
         let in_flight = self
-            .end(vec![DriverEvent::Failed(failure.clone())], tell)
+            .end(vec![DriverEvent::Failed(failure.clone())], items, tell)
             .await;
         self.checkpoint_now().await;
         Exit::Failed {
@@ -126,11 +139,16 @@ impl Actor_ {
 
     pub(super) async fn stopped(&mut self, how: How, control: &DriverControl) -> Exit {
         let mid_turn = self.turn.take().is_some();
-        if mid_turn {
-            self.transcript(Item::TurnEnded {
-                how: Ended::Interrupted,
-            })
-            .await;
+        let mut items = Vec::new();
+        if mid_turn
+            && let Some(end_item) = self.build_item(
+                ItemBody::TurnEnded {
+                    how: Ended::Interrupted,
+                },
+                Place::default(),
+            )
+        {
+            items.push(end_item);
         }
         let event = match how {
             How::Builder => DriverEvent::Stopped(StopReason::ReplacedByBuilder),
@@ -139,7 +157,7 @@ impl Actor_ {
             How::Shutdown if mid_turn => DriverEvent::Failed(Failure::DaemonRestarted),
             How::Shutdown => DriverEvent::Stopped(StopReason::DaemonRestarted),
         };
-        let in_flight = self.end(vec![event], None).await;
+        let in_flight = self.end(vec![event], items, None).await;
         control.stop().await;
         self.checkpoint_now().await;
         match how {
@@ -175,9 +193,10 @@ impl Actor_ {
             last_text: None,
         });
         self.turns += 1;
-        self.transcript(Item::TurnStarted).await;
+        self.thread_item(ItemBody::TurnStarted).await;
         let text = pack::last_turn(reason, task);
-        self.transcript(Item::Input {
+        self.thread_item(ItemBody::Input {
+            kind: InputKind::Delivery,
             text: text.clone(),
             inbox: Vec::new(),
         })
@@ -193,16 +212,24 @@ impl Actor_ {
 
     pub(super) async fn last_turn_ended(&mut self, reason: PlannedReason) -> Result<Exit, String> {
         self.turn = None;
-        self.transcript(Item::TurnEnded {
-            how: Ended::Completed,
-        })
-        .await;
+        let end_item = self.build_item(
+            ItemBody::TurnEnded {
+                how: Ended::Completed,
+            },
+            Place::default(),
+        );
         self.shared.desk.close(self.driver).await;
         let (ctx, agent, driver, task) =
             (Arc::clone(&self.ctx), self.agent, self.driver, self.task);
         blocking(move || {
             let commit = checkpoint(&ctx, agent, task);
-            ctx.commit(|s, _| (turns::last_turn_ended(s, agent, driver, commit), ()))
+            ctx.commit_with_items(|s, _| {
+                (
+                    turns::last_turn_ended(s, agent, driver, commit),
+                    end_item.into_iter().collect(),
+                    (),
+                )
+            })
         })
         .await
         .map_err(|e| format!("the log refused the end of a last turn: {e}"))?;
@@ -212,6 +239,7 @@ impl Actor_ {
     pub(super) async fn end(
         &mut self,
         ending: Vec<DriverEvent>,
+        items: Vec<NewThreadItem>,
         tell: Option<Failure>,
     ) -> InFlight {
         let last = self.shared.desk.close(self.driver).await;
@@ -220,7 +248,7 @@ impl Actor_ {
         let (ctx, driver, agent, task) =
             (Arc::clone(&self.ctx), self.driver, self.agent, self.task);
         let ended = blocking(move || {
-            ctx.commit(|s, clock| {
+            ctx.commit_with_items(|s, clock| {
                 let told =
                     tell.and_then(|failure| turn_failed(s, clock, agent, driver, task, failure));
                 let mut events: Events = ending
@@ -232,7 +260,7 @@ impl Actor_ {
                     let cancel = JobEvent::Cancelled { by: Actor::Daemon };
                     events.push((Actor::Daemon, ProjectEvent::Job { job, event: cancel }));
                 }
-                (events, ())
+                (events, items, ())
             })
         })
         .await;
@@ -325,7 +353,7 @@ fn command_of(input: &serde_json::Value) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
-    use x100_core::{id::ActionId, transcript::Item};
+    use x100_core::{id::ActionId, thread::ItemBody};
 
     #[test]
     fn harness_environment_tools_are_scrubbed_in_transcripts_and_crash_records() {
@@ -337,7 +365,7 @@ mod tests {
             ("Antigravity", "mcp_x100_env_http"),
         ] {
             let input = json!({"body":{"note":"private argument"}});
-            let mut item = Item::ToolCall {
+            let mut item = ItemBody::ToolCall {
                 call: "test".into(),
                 name: name.into(),
                 input: input.clone(),

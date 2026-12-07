@@ -113,6 +113,7 @@ fn spent(outputs: &[DriverOutput]) -> Vec<x100_drivers::Spent> {
                 parent: None,
                 source: Some(source),
                 output,
+                ..
             } => match &**output {
                 DriverOutput::Spent(s) => {
                     assert!(source.contains(":usage:"), "{source}");
@@ -150,7 +151,7 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
         .await
         .unwrap();
     let first = w
-        .until(|o| matches!(o, DriverOutput::ToolCall { name, .. } if name == "Write"))
+        .until(|o| matches!(unplaced(o), DriverOutput::ToolCall { name, .. } if name == "Write"))
         .await;
     let chunks_at_call = w.chunks.len();
     let mut first = [first, w.until_end().await].concat();
@@ -161,14 +162,14 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "hello from x100\n");
     let calls: Vec<_> = first
         .iter()
-        .filter_map(|o| match o {
+        .filter_map(|o| match unplaced(o) {
             DriverOutput::ToolCall { name, .. } => Some(name.as_str()),
             _ => None,
         })
         .collect();
     assert_eq!(calls, ["Write", "mcp__x100__ping"], "{first:#?}");
     assert!(
-        first.iter().any(|o| matches!(o, DriverOutput::ToolResult { output, is_error: false, .. } if output.contains("pong"))),
+        first.iter().any(|o| matches!(unplaced(o), DriverOutput::ToolResult { output, is_error: false, .. } if output.contains("pong"))),
         "{first:#?}"
     );
     assert!(
@@ -371,7 +372,7 @@ async fn claude_in_a_terminal_interrupted_mid_command_ends_the_turn() {
     });
     let mut w = s.start(s.spec(4)).await;
     w.handle.turn("Wait a while.").await.unwrap();
-    w.until(|o| matches!(o, DriverOutput::ToolCall { .. }))
+    w.until(|o| matches!(unplaced(o), DriverOutput::ToolCall { .. }))
         .await;
     w.handle.control().interrupt().await.unwrap();
     let rest = w.until_end().await;
@@ -616,7 +617,7 @@ async fn two_subagents(s: &Setup) {
 
 #[tokio::test]
 async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() {
-    use x100_core::transcript::{SubEnd, SubEvent};
+    use x100_core::thread::{SubEnd, SubEvent};
     let Some(s) = setup().await else { return };
     two_subagents(&s).await;
     let mut spec = s.spec(9);
@@ -662,7 +663,7 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
 
     let own_calls: Vec<(String, String)> = seen
         .iter()
-        .filter_map(|o| match o {
+        .filter_map(|o| match unplaced(o) {
             DriverOutput::ToolCall { id, name, input } => {
                 Some((id.clone(), format!("{name} {}", input["prompt"])))
             }

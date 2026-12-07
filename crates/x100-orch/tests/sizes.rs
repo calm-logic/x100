@@ -5,7 +5,7 @@ use x100_core::comment::Said;
 use x100_core::party::Actor;
 use x100_core::size::{Size, SizeChange};
 use x100_core::task::TaskState;
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody;
 use x100_orch::Refused;
 
 const SCRIPT: &str = r#"
@@ -83,12 +83,12 @@ fn changes(sizes: &[SizeChange]) -> Vec<(Actor, Option<Size>, Size, String)> {
 
 fn refusals(w: &World, agent: x100_core::id::AgentId) -> Vec<String> {
     w.store
-        .transcripts
-        .read(agent, None, 1_000)
+        .threads
+        .read_agent(agent, None, 1_000)
         .unwrap()
         .into_iter()
-        .filter_map(|(_, e)| match e.item {
-            Item::ToolResult {
+        .filter_map(|(_, e)| match e.body {
+            ItemBody::ToolResult {
                 output,
                 is_error: true,
                 ..

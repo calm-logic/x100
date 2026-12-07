@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::capacity::{Account, ByteCount};
 use crate::effort::Effort;
 use crate::harness::{Blocked, HarnessModel, Login, ModelName, ProviderFailure};
-use crate::id::{ActionId, AgentId, DriverId, HarnessId, InboxItemId, MachineId, TaskId};
+use crate::id::{ActionId, AgentId, DriverId, HarnessId, InboxItemId, MachineId, RunId, TaskId};
 use crate::ledger::BudgetReached;
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
@@ -17,12 +17,15 @@ pub const FAILURES_BEFORE_HOLDING: u32 = 3;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Driver {
     pub id: DriverId,
+    pub run: RunId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_run: Option<RunId>,
     pub agent: AgentId,
     pub harness: HarnessId,
     pub model: ModelName,
     pub effort: Effort,
     pub machine: MachineId,
-    pub purpose: Purpose,
+    pub purpose: RunPurpose,
     pub view: View,
     pub why: StartReason,
     #[serde(default, skip_serializing_if = "Chosen::is_router")]
@@ -74,10 +77,19 @@ pub enum View {
     Headless,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Purpose {
+pub enum RunPurpose {
+    #[default]
     Work,
+    Review,
+    Lead,
+}
+
+impl RunPurpose {
+    pub fn is_execution(self) -> bool {
+        matches!(self, RunPurpose::Work | RunPurpose::Review | RunPurpose::Lead)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

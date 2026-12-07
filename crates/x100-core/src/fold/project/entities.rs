@@ -582,7 +582,6 @@ impl ProjectState {
             {
                 return Err(unknown(Record::Evidence(item.id)));
             }
-            self.trail.http_evidence(s.seq, s.at, evidence);
         }
         if self.evidences.contains_key(&item.id) {
             return Err((Some(Record::Evidence(item.id)), Corrupt::Duplicate));

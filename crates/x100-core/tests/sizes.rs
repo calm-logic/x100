@@ -5,7 +5,7 @@ use x100_core::action::AskMeAbout;
 use x100_core::agent::{Agent, Position};
 use x100_core::appearance::Appearance;
 use x100_core::comment::Said;
-use x100_core::driver::{Driver, DriverEvent, Purpose, StartReason, View};
+use x100_core::driver::{Driver, DriverEvent, RunPurpose, StartReason, View};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::Shown;
@@ -105,12 +105,14 @@ impl Log {
             Actor::Daemon,
             ProjectEvent::DriverStarted(Driver {
                 id: driver,
+                run: x100_core::id::RunId::from_driver(driver),
+                parent_run: None,
                 agent,
                 harness: HarnessId::from_u128(1),
                 model: ModelName("m".into()),
                 effort: Effort::Medium,
                 machine: MachineId::from_u128(1),
-                purpose: Purpose::Work,
+                purpose: RunPurpose::Work,
                 view: View::Headless,
                 why: StartReason::Wake,
                 chosen: Default::default(),

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use x100_core::transcript::{Partial, SubEnd, SubEvent};
+use x100_core::thread::{Partial, SubEnd, SubEvent};
 
 use super::protocol::{ClaudeTerminal, Setup};
 use crate::harness::LoginPlace;

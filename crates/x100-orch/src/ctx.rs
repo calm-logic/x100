@@ -6,6 +6,7 @@ use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::ProjectState;
 use x100_core::id::ProjectId;
 use x100_core::party::Actor;
+use x100_core::thread::NewThreadItem;
 use x100_core::time::Clock;
 use x100_jobs::Scheduler;
 use x100_store::{Git, ProjectStore};
@@ -90,6 +91,16 @@ impl ProjectCtx {
         w.append(events)?;
         Ok(r)
     }
+
+    pub fn commit_with_items<R>(
+        &self,
+        decide: impl FnOnce(&ProjectState, &dyn Clock) -> (Events, Vec<NewThreadItem>, R),
+    ) -> x100_store::Result<R> {
+        let w = self.writer();
+        let (events, items, r) = w.read(|s| decide(s, &*self.clock));
+        w.append_with_items(events, items)?;
+        Ok(r)
+    }
 }
 
 pub(crate) struct Writer<'a> {
@@ -111,30 +122,41 @@ impl Writer<'_> {
     }
 
     pub fn append(&self, events: Events) -> x100_store::Result<Vec<Envelope<ProjectEvent>>> {
-        let mut appended = self.append_settled(events)?;
+        self.append_with_items(events, Vec::new())
+    }
+
+    pub fn append_with_items(
+        &self,
+        events: Events,
+        items: Vec<NewThreadItem>,
+    ) -> x100_store::Result<Vec<Envelope<ProjectEvent>>> {
+        let mut appended = self.append_settled_with_items(events, items)?;
         if !appended.is_empty() {
             let promoted = self.read(|s| crate::tools::promoted(s, &*self.ctx.clock));
-            appended.extend(self.append_settled(promoted)?);
+            appended.extend(self.append_settled_with_items(promoted, Vec::new())?);
             let limits = crate::watchdog::Limits::of(&(self.ctx.settings)());
             let armed = self.read(|s| crate::watchdog::armed(s, &*self.ctx.clock, limits));
-            appended.extend(self.append_settled(armed)?);
+            appended.extend(self.append_settled_with_items(armed, Vec::new())?);
         }
         Ok(appended)
     }
 
-    fn append_settled(
+    fn append_settled_with_items(
         &self,
         mut events: Events,
+        items: Vec<NewThreadItem>,
     ) -> x100_store::Result<Vec<Envelope<ProjectEvent>>> {
-        if events.is_empty() {
+        if events.is_empty() && items.is_empty() {
             return Ok(Vec::new());
         }
-        let ended = self.read(|s| settle(s, &events, &*self.ctx.clock));
-        events.extend(ended);
+        if !events.is_empty() {
+            let ended = self.read(|s| settle(s, &events, &*self.ctx.clock));
+            events.extend(ended);
+        }
         let scheduled = events
             .iter()
             .any(|(_, e)| matches!(e, ProjectEvent::JobScheduled(_) | ProjectEvent::Resumed));
-        let appended = self.ctx.store.log.append_all(events)?;
+        let (appended, _) = self.ctx.store.commit_with_items(events, items)?;
         if scheduled {
             self.ctx.jobs.wake();
         }

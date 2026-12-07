@@ -9,7 +9,7 @@ use x100_core::driver::{ContextFill, Failure};
 use x100_core::harness::ProviderFailure;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
-use x100_core::transcript::SubEnd;
+use x100_core::thread::SubEnd;
 
 use super::children::Children;
 use super::transcript::Transcript;
@@ -59,11 +59,11 @@ pub(crate) struct Setup {
 pub(crate) struct ClaudeTerminal {
     setup: Setup,
     pending_initial: Option<String>,
-    screen: Screen,
     idle: bool,
     ready: bool,
     phase: Option<Phase>,
     turn: u64,
+    compact_seq: u64,
     interrupting: bool,
     waiting: Option<Waiting>,
     transcript: Option<Transcript>,
@@ -74,17 +74,17 @@ pub(crate) struct ClaudeTerminal {
 }
 
 impl ClaudeTerminal {
-    pub(crate) fn new(setup: Setup, screen: Screen) -> Self {
+    pub(crate) fn new(setup: Setup, _screen: Screen) -> Self {
         let pending_initial =
             (!setup.initial_context.is_empty()).then(|| setup.initial_context.clone());
         Self {
             setup,
             pending_initial,
-            screen,
             idle: false,
             ready: false,
             phase: None,
             turn: 0,
+            compact_seq: 0,
             interrupting: false,
             waiting: None,
             transcript: None,
@@ -154,11 +154,15 @@ impl ClaudeTerminal {
             .map(Transcript::take_requests)
             .unwrap_or_default();
         if requests.is_empty() {
-            fx.emit(DriverOutput::Spent(Spent {
-                usage: Usage::default(),
-                cost: Money::ZERO,
-                basis: CostBasis::Listed,
-            }));
+            let source = Some(format!("claude:{}:usage:turn:{}", self.setup.session, self.turn));
+            fx.emit(
+                DriverOutput::Spent(Spent {
+                    usage: Usage::default(),
+                    cost: Money::ZERO,
+                    basis: CostBasis::Listed,
+                })
+                .placed(None, source),
+            );
             return None;
         }
         for (id, usage) in &requests {
@@ -223,11 +227,15 @@ impl ClaudeTerminal {
             want.is_empty() || self.last_text.as_deref().is_some_and(|t| t.trim() == want);
         if written || tries >= ROWS_TRIES {
             if !written {
-                fx.emit(DriverOutput::Warning(
-                    "Claude Code's session file did not show the turn's last message; its usage \
-                     may be short"
-                        .into(),
-                ));
+                let source = Some(format!("claude:{}:gap:turn:{}", self.setup.session, self.turn));
+                fx.emit(
+                    DriverOutput::CaptureGap(
+                        "Claude Code's session file did not show the turn's last message; its \
+                         usage may be short"
+                            .into(),
+                    )
+                    .placed(None, source),
+                );
             }
             self.end_turn(fx);
         } else {
@@ -249,34 +257,42 @@ impl ClaudeTerminal {
         fx.emit(DriverOutput::Failed(failure));
     }
 
-    fn failure(&self, category: Option<&str>, detail: String) -> Failure {
+    fn failure(&self, category: Option<&str>, detail: String, fx: &mut Effects) -> Failure {
         if is_prompt_too_long(&detail) {
             return Failure::PromptTooLong { detail };
         }
-        let provider = self.classify(category, &detail);
+        let provider = self.classify(category, &detail, fx);
         Failure::Error { detail, provider }
     }
 
-    fn classify(&self, category: Option<&str>, detail: &str) -> Option<ProviderFailure> {
-        let screen = self.screen.text();
-        let said = if looks_like_usage_limit(detail) {
-            Some(detail.trim().to_owned())
-        } else if category.is_none_or(|c| c == "rate_limit") {
-            screen
-                .lines()
-                .find(|l| limits::limit_notice(l))
-                .map(|l| l.trim().to_owned())
-        } else {
-            None
-        };
-        match said {
-            Some(said) => Some(ProviderFailure::UsageLimit {
-                said,
+    fn classify(
+        &self,
+        category: Option<&str>,
+        detail: &str,
+        fx: &mut Effects,
+    ) -> Option<ProviderFailure> {
+        if looks_like_usage_limit(detail) {
+            return Some(ProviderFailure::UsageLimit {
+                said: detail.trim().to_owned(),
                 resets_at: None,
                 backoff: None,
-            }),
-            None => classify_claude(category, None, detail),
+            });
         }
+        if category == Some("rate_limit") {
+            let source = Some(format!(
+                "claude:{}:gap:rate_limit:{}",
+                self.setup.session, self.turn
+            ));
+            fx.emit(
+                DriverOutput::CaptureGap(
+                    "Claude Code terminal reported rate_limit without structured limit text; \
+                     terminal screen is not scraped"
+                        .into(),
+                )
+                .placed(None, source),
+            );
+        }
+        classify_claude(category, None, detail)
     }
 
     fn tool_output(response: &Value) -> String {
@@ -363,11 +379,16 @@ impl Protocol for ClaudeTerminal {
             "PreToolUse" => {
                 self.read_text(fx);
                 self.children.spawning(call_id, tool, &body["tool_input"]);
-                fx.emit(DriverOutput::ToolCall {
-                    id: call_id.to_owned(),
-                    name: tool.to_owned(),
-                    input: body["tool_input"].clone(),
-                });
+                let source = (!call_id.is_empty())
+                    .then(|| format!("claude:{}:call:{call_id}", self.setup.session));
+                fx.emit(
+                    DriverOutput::ToolCall {
+                        id: call_id.to_owned(),
+                        name: tool.to_owned(),
+                        input: body["tool_input"].clone(),
+                    }
+                    .placed(None, source),
+                );
             }
             "PostToolUse" | "PostToolUseFailure" => {
                 let is_error = call.event == "PostToolUseFailure";
@@ -377,11 +398,16 @@ impl Protocol for ClaudeTerminal {
                     self.children.spawned(call_id, tool, &body["tool_response"]);
                     Self::tool_output(&body["tool_response"])
                 };
-                fx.emit(DriverOutput::ToolResult {
-                    id: call_id.to_owned(),
-                    output,
-                    is_error,
-                });
+                let source = (!call_id.is_empty())
+                    .then(|| format!("claude:{}:result:{call_id}", self.setup.session));
+                fx.emit(
+                    DriverOutput::ToolResult {
+                        id: call_id.to_owned(),
+                        output,
+                        is_error,
+                    }
+                    .placed(None, source),
+                );
                 self.read_children(fx);
                 self.watch_children(fx);
             }
@@ -410,7 +436,7 @@ impl Protocol for ClaudeTerminal {
                     .or(body["error_details"].as_str())
                     .unwrap_or("the turn failed")
                     .to_owned();
-                let failure = self.failure(body["error"].as_str(), detail);
+                let failure = self.failure(body["error"].as_str(), detail, fx);
                 self.fail(failure, fx);
             }
             "PostCompact" if self.phase == Some(Phase::Compaction) => {
@@ -418,6 +444,22 @@ impl Protocol for ClaudeTerminal {
                 self.waiting = None;
                 self.spent(fx);
                 fx.emit(DriverOutput::Compacted);
+            }
+            "PostCompact" => {
+                self.compact_seq += 1;
+                let trigger = body["trigger"].as_str().unwrap_or("auto");
+                let summary = body["compact_summary"]
+                    .as_str()
+                    .filter(|s| !s.is_empty());
+                let detail = match summary {
+                    Some(s) => format!("compacted ({trigger}): {s}"),
+                    None => format!("compacted ({trigger})"),
+                };
+                let source = Some(format!(
+                    "claude:{}:compact:{}",
+                    self.setup.session, self.compact_seq
+                ));
+                fx.emit(DriverOutput::CompactionBoundary(detail).placed(None, source));
             }
             _ => {}
         }
@@ -463,10 +505,19 @@ impl Protocol for ClaudeTerminal {
                     fx,
                 );
             }
-            Status::Blocked(kind) => fx.emit(DriverOutput::Warning(format!(
-                "Claude Code is waiting on its terminal for a {kind}: {}",
-                message.as_deref().unwrap_or_default()
-            ))),
+            Status::Blocked(kind) => {
+                let source = Some(format!(
+                    "claude:{}:blocked:{}:{kind}",
+                    self.setup.session, self.turn
+                ));
+                fx.emit(
+                    DriverOutput::Warning(format!(
+                        "Claude Code is waiting on its terminal for a {kind}: {}",
+                        message.as_deref().unwrap_or_default()
+                    ))
+                    .placed(None, source),
+                );
+            }
             Status::Working => self.idle = false,
             Status::Error | Status::Clear => {}
         }
@@ -475,11 +526,17 @@ impl Protocol for ClaudeTerminal {
     fn wake(&mut self, fx: &mut Effects) {
         match self.waiting.take() {
             Some(Waiting::Start) if !self.ready => {
-                let detail = format!(
-                    "Claude Code did not show its prompt within {START_LIMIT:?}; its screen:\n{}",
-                    self.screen.text()
+                let source = Some(format!("claude:{}:gap:start", self.setup.session));
+                fx.emit(
+                    DriverOutput::CaptureGap(format!(
+                        "Claude Code did not reach idle prompt within {START_LIMIT:?}; terminal \
+                         screen is not scraped"
+                    ))
+                    .placed(None, source),
                 );
-                fx.emit(DriverOutput::Failed(self.failure(None, detail)));
+                let detail = format!("Claude Code did not show its prompt within {START_LIMIT:?}");
+                let failure = self.failure(None, detail, fx);
+                fx.emit(DriverOutput::Failed(failure));
             }
             Some(Waiting::Rows { want, tries }) if self.phase == Some(Phase::Turn) => {
                 self.end_when_written(want, tries, fx);
@@ -487,15 +544,20 @@ impl Protocol for ClaudeTerminal {
             Some(Waiting::Hook { turn, error }) if turn == self.turn && self.phase.is_some() => {
                 match error {
                     None => {
-                        fx.emit(DriverOutput::Warning(
-                            "Claude Code's Stop hook did not come; the turn was ended when its \
-                             terminal reported it done"
-                                .into(),
-                        ));
+                        let source =
+                            Some(format!("claude:{}:warn:no_stop:{}", self.setup.session, self.turn));
+                        fx.emit(
+                            DriverOutput::Warning(
+                                "Claude Code's Stop hook did not come; the turn was ended when \
+                                 its terminal reported it done"
+                                    .into(),
+                            )
+                            .placed(None, source),
+                        );
                         self.end_turn(fx);
                     }
                     Some(detail) => {
-                        let failure = self.failure(None, detail);
+                        let failure = self.failure(None, detail, fx);
                         self.fail(failure, fx);
                     }
                 }
@@ -644,7 +706,7 @@ mod tests {
         (claude, dir)
     }
 
-    fn stop_failure(claude: &mut ClaudeTerminal, error: Option<&str>, said: &str) -> DriverOutput {
+    fn stop_failure(claude: &mut ClaudeTerminal, error: Option<&str>, said: &str) -> Vec<DriverOutput> {
         let mut fx = Effects::default();
         let stop = HookCall {
             event: "StopFailure".into(),
@@ -652,7 +714,7 @@ mod tests {
             reply: None,
         };
         claude.hook(stop, &mut fx);
-        fx.emit.last().cloned().expect("an output")
+        fx.emit
     }
 
     const PROMPT_ON_SCREEN: &str =
@@ -663,45 +725,73 @@ mod tests {
         let said = include_str!("../../../fixtures/failures/claude-prompt-too-long.txt").trim();
         for category in [None, Some("invalid_request"), Some("rate_limit")] {
             let (mut claude, _dir) = mid_turn(PROMPT_ON_SCREEN);
+            let out = stop_failure(&mut claude, category, said);
             assert_eq!(
-                stop_failure(&mut claude, category, said),
-                DriverOutput::Failed(Failure::PromptTooLong {
+                out.last(),
+                Some(&DriverOutput::Failed(Failure::PromptTooLong {
                     detail: said.into()
-                }),
+                })),
                 "{category:?}"
             );
         }
     }
 
     #[test]
-    fn only_claude_codes_own_notice_on_the_screen_is_read_as_a_limit() {
-        for category in [None, Some("rate_limit"), Some("server_error")] {
-            let (mut claude, _dir) = mid_turn(PROMPT_ON_SCREEN);
-            let out = stop_failure(&mut claude, category, "the turn failed");
-            assert!(
-                !matches!(
-                    out,
-                    DriverOutput::Failed(Failure::Error {
-                        provider: Some(ProviderFailure::UsageLimit { .. }),
-                        ..
-                    })
-                ),
-                "{category:?}: {out:?}"
-            );
-        }
+    fn terminal_screen_is_never_scraped_and_emits_capture_gap_on_unstructured_rate_limit() {
         let notice = "You've hit your weekly limit \u{b7} resets Nov 16, 11pm";
         let (mut claude, _dir) = mid_turn(&format!("{PROMPT_ON_SCREEN}  \u{23bf}  {notice}\n"));
-        assert_eq!(
-            stop_failure(&mut claude, Some("rate_limit"), "the turn failed"),
-            DriverOutput::Failed(Failure::Error {
-                detail: "the turn failed".into(),
-                provider: Some(ProviderFailure::UsageLimit {
-                    said: format!("\u{23bf}  {notice}"),
-                    resets_at: None,
-                    backoff: None,
-                }),
-            })
+        let out = stop_failure(&mut claude, Some("rate_limit"), "the turn failed");
+        assert!(
+            out.iter().any(|o| matches!(
+                o,
+                DriverOutput::Placed { output, .. } if matches!(**output, DriverOutput::CaptureGap(_))
+            )),
+            "expected capture gap instead of screen scrape: {out:?}"
         );
+        assert!(
+            !format!("{out:?}").contains("resets Nov 16"),
+            "screen text must never be scraped: {out:?}"
+        );
+        assert_eq!(
+            out.last(),
+            Some(&DriverOutput::Failed(Failure::Error {
+                detail: "the turn failed".into(),
+                provider: Some(ProviderFailure::RateLimited { retry_after: None }),
+            }))
+        );
+    }
+
+    #[test]
+    fn in_turn_post_compact_and_blocked_status_emit_structured_sourced_items() {
+        let (mut claude, _dir) = mid_turn("");
+        let mut fx = Effects::default();
+        claude.hook(
+            HookCall {
+                event: "PostCompact".into(),
+                body: json!({ "trigger": "auto", "compact_summary": "trimmed history" }),
+                reply: None,
+            },
+            &mut fx,
+        );
+        claude.reported(
+            &Reported::Status {
+                state: Status::Blocked("prompt".into()),
+                message: Some("waiting".into()),
+            },
+            &mut fx,
+        );
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { source: Some(s), output, .. }
+                if s == "claude:s:compact:1"
+                && matches!(**output, DriverOutput::CompactionBoundary(ref d) if d.contains("trimmed history"))
+        )));
+        assert!(fx.emit.iter().any(|o| matches!(
+            o,
+            DriverOutput::Placed { source: Some(s), output, .. }
+                if s == "claude:s:blocked:1:prompt"
+                && matches!(**output, DriverOutput::Warning(ref w) if w.contains("waiting"))
+        )));
     }
 
     #[test]

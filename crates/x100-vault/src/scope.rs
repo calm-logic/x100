@@ -1,5 +1,5 @@
 use x100_core::credential::{Credential, Refusal, Via};
-use x100_core::driver::Purpose;
+use x100_core::driver::RunPurpose;
 use x100_core::id::{AgentId, DriverId, ProjectId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -7,7 +7,7 @@ pub struct Requester {
     pub project: ProjectId,
     pub agent: AgentId,
     pub driver: DriverId,
-    pub purpose: Purpose,
+    pub purpose: RunPurpose,
 }
 
 pub(crate) fn check(
@@ -73,7 +73,7 @@ mod tests {
         }
     }
 
-    fn requester(purpose: Purpose) -> Requester {
+    fn requester(purpose: RunPurpose) -> Requester {
         Requester {
             project: ProjectId::from_u128(7),
             agent: AgentId::from_u128(8),
@@ -95,7 +95,7 @@ mod tests {
     #[test]
     fn each_dimension_is_checked() {
         let all = credential(Projects::All);
-        let work = requester(Purpose::Work);
+        let work = requester(RunPurpose::Work);
         assert_eq!(check(&all, &work, &proxy("api.homebox.test")), Ok(()));
         assert_eq!(check(&all, &work, &proxy("API.Homebox.test.")), Ok(()));
         assert_eq!(
@@ -129,7 +129,7 @@ mod tests {
             Err(Refusal::HostNotAllowed)
         );
         assert_eq!(
-            check(&none, &requester(Purpose::Work), &proxy("api.homebox.test")),
+            check(&none, &requester(RunPurpose::Work), &proxy("api.homebox.test")),
             Err(Refusal::ProjectNotAllowed),
             "a credential with no project reaches no driver"
         );

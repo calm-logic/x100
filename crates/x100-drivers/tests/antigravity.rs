@@ -78,7 +78,7 @@ impl Setup {
 fn spent(outputs: &[DriverOutput]) -> Vec<x100_drivers::Spent> {
     outputs
         .iter()
-        .filter_map(|o| match o {
+        .filter_map(|o| match unplaced(o) {
             DriverOutput::Spent(s) => Some(*s),
             _ => None,
         })
@@ -90,6 +90,15 @@ fn text_joined(outputs: &[DriverOutput]) -> String {
         .iter()
         .filter_map(|o| match o {
             DriverOutput::Text(t) => Some(t.as_str()),
+            DriverOutput::Placed {
+                parent: None,
+                streaming: false,
+                output,
+                ..
+            } => match &**output {
+                DriverOutput::Text(t) => Some(t.as_str()),
+                _ => None,
+            },
             _ => None,
         })
         .collect()
@@ -134,7 +143,7 @@ async fn antigravity_exposes_the_parent_run_mcp_to_a_native_child() {
     }
     let feedback: Vec<_> = outputs
         .iter()
-        .filter_map(|o| match o {
+        .filter_map(|o| match unplaced(o) {
             DriverOutput::ToolResult { output, .. } => Some(output),
             _ => None,
         })
@@ -175,12 +184,12 @@ async fn antigravity_edits_a_file_reports_usage_calls_mcp_and_keeps_context() {
     assert!(
         first
             .iter()
-            .any(|o| matches!(o, DriverOutput::ToolCall { name, .. } if name == "write_file")),
+            .any(|o| matches!(unplaced(o), DriverOutput::ToolCall { name, .. } if name == "write_file")),
         "{first:#?}"
     );
     assert!(
         first.iter().any(|o| matches!(
-            o,
+            unplaced(o),
             DriverOutput::ToolResult {
                 is_error: false,
                 ..
@@ -267,12 +276,12 @@ async fn antigravity_edits_a_file_reports_usage_calls_mcp_and_keeps_context() {
     assert!(
         second
             .iter()
-            .any(|o| matches!(o, DriverOutput::ToolCall { name, .. } if name == "mcp_x100_ping")),
+            .any(|o| matches!(unplaced(o), DriverOutput::ToolCall { name, .. } if name == "mcp_x100_ping")),
         "{second:#?}"
     );
     assert!(
         second.iter().any(|o| matches!(
-            o,
+            unplaced(o),
             DriverOutput::ToolResult {
                 is_error: false,
                 ..

@@ -10,7 +10,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::{Actor, Party};
 use x100_core::task::{Assignment, Opening, TaskState};
-use x100_core::transcript::{Item, TurnEnd};
+use x100_core::thread::{ItemBody, TurnEnd};
 use x100_core::wait::WaitEnd;
 
 const HEADER: &str = r#"
@@ -76,11 +76,11 @@ steps = [
     );
     assert!(
         w.store
-            .transcripts
-            .read(w.ceo, None, 1_000)
+            .threads
+            .read_agent(w.ceo, None, 1_000)
             .unwrap()
             .iter()
-            .any(|(_, e)| matches!(&e.item, Item::Text { text } if text == "Noted the footer.")),
+            .any(|(_, e)| matches!(&e.body, ItemBody::Text { text } if text == "Noted the footer.")),
         "the chief had a turn with the message"
     );
     assert_eq!(s.open_questions().count(), 1, "the question is still open");
@@ -174,12 +174,12 @@ steps = [
     );
     assert!(
         w.store
-            .transcripts
-            .read(tech, None, 1_000)
+            .threads
+            .read_agent(tech, None, 1_000)
             .unwrap()
             .iter()
             .any(
-                |(_, e)| matches!(&e.item, Item::Text { text } if text == "The first part is in.")
+                |(_, e)| matches!(&e.body, ItemBody::Text { text } if text == "The first part is in.")
             ),
         "Tech had a turn with the report"
     );
@@ -366,15 +366,16 @@ steps = [{ text = "Starting the long job." }, { stall = true }]
         "handled by the turn that completed"
     );
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
-    let entries = w.store.transcripts.read(w.ceo, None, 1000).unwrap();
-    assert!(entries.iter().any(|(_, e)| e.driver == first
-        && e.item
-            == Item::TurnEnded {
+    let entries = w.store.threads.read_agent(w.ceo, None, 1000).unwrap();
+    assert!(entries.iter().any(|(_, e)| e.driver_id == Some(first)
+        && e.body
+            == ItemBody::TurnEnded {
                 how: TurnEnd::Interrupted
             }));
-    assert!(entries.iter().any(
-        |(_, e)| e.driver == drivers[1] && e.item == Item::DriverChanged { from: Some(first) }
-    ));
+    assert!(entries.iter().any(|(_, e)| {
+        e.driver_id == Some(drivers[1])
+            && matches!(e.body, ItemBody::ModelChange { from: Some(f), .. } if f == first)
+    }));
     w.finish().await;
 }
 
@@ -621,6 +622,7 @@ steps = [
                     effort: Effort::High,
                     models: vec![],
                     parent_tier: None,
+                    parent_run: None,
                     handed_from: None,
                     fresh: false,
                 }),

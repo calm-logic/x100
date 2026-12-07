@@ -8,21 +8,27 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 use x100_core::driver::{
-    Driver, DriverEvent, Failure, Handoff, OverShare, PlannedReason, Purpose, RetireReason,
+    Driver, DriverEvent, Failure, Handoff, OverShare, PlannedReason, RetireReason, RunPurpose,
     StartReason, View,
 };
+use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::harness::{Blocked, ModelOffer};
-use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
+use x100_core::id::{AgentId, DriverId, InboxItemId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
-use x100_core::party::Actor;
+use x100_core::message::Route;
+use x100_core::party::{Actor, Party};
 use x100_core::terminal::Chunk;
+use x100_core::thread::{
+    InputKind, ItemBody, NewThreadItem, Partial, SubEvent, ThreadKey, TurnEnd as Ended,
+    bound_output,
+};
 use x100_core::time::Timestamp;
-use x100_core::transcript::{Entry, Item, SubEvent, TurnEnd as Ended};
 use x100_drivers::terminal::Size;
 use x100_drivers::{DriverControl, DriverOutput, Spent, StartError, TurnEnd};
 use x100_router::Choice;
+use x100_store::UpsertOutcome;
 
 use crate::Shared;
 use crate::admit;
@@ -129,11 +135,79 @@ fn daemon_tool(name: &str) -> Option<Tool> {
     Tool::named(tool)
 }
 
-fn scrub_environment_request(item: &mut Item) {
-    if let Item::ToolCall { name, input, .. } = item
+fn scrub_environment_request(body: &mut ItemBody) {
+    if let ItemBody::ToolCall { name, input, .. } = body
         && daemon_tool(name) == Some(Tool::EnvHttp)
     {
         *input = serde_json::json!({"request": "See the daemon's environment HTTP action"});
+    }
+}
+
+fn bound_body(body: &mut ItemBody) {
+    match body {
+        ItemBody::ToolResult { output, .. } => {
+            *output = bound_output(std::mem::take(output));
+        }
+        ItemBody::Command {
+            output: Some(out), ..
+        } => {
+            *out = bound_output(std::mem::take(out));
+        }
+        _ => {}
+    }
+}
+
+fn item_author(agent: AgentId, body: &ItemBody) -> String {
+    match body {
+        ItemBody::Input {
+            kind: InputKind::Builder,
+            ..
+        } => "builder".into(),
+        ItemBody::Input { .. }
+        | ItemBody::Action { .. }
+        | ItemBody::Compaction { .. }
+        | ItemBody::ModelChange { .. }
+        | ItemBody::Warning { .. }
+        | ItemBody::Error { .. }
+        | ItemBody::CaptureGap { .. }
+        | ItemBody::Usage { .. }
+        | ItemBody::TurnStarted
+        | ItemBody::TurnEnded { .. } => "daemon".into(),
+        _ => agent.to_string(),
+    }
+}
+
+fn parse_effort(name: &str) -> Option<Effort> {
+    match name {
+        "low" => Some(Effort::Low),
+        "medium" => Some(Effort::Medium),
+        "high" => Some(Effort::High),
+        "max" | "xhigh" => Some(Effort::Max),
+        _ => None,
+    }
+}
+
+fn input_kind_for(state: &ProjectState, agent: AgentId, items: &[InboxItemId]) -> InputKind {
+    if items.is_empty() {
+        return InputKind::Delivery;
+    }
+    let Some(a) = state.agent(agent) else {
+        return InputKind::Delivery;
+    };
+    let all_builder = items.iter().all(|id| match a.items.get(id) {
+        Some(InboxItem::Message { message }) => state
+            .message(*message)
+            .is_some_and(|m| matches!(m.message.route, Route::BuilderToAgent { .. })),
+        Some(InboxItem::Comment { on, comment }) => state.thread(on.clone()).is_some_and(|t| {
+            t.iter()
+                .any(|e| e.comment().is_some_and(|c| c.id == *comment && c.by == Party::Builder))
+        }),
+        _ => false,
+    });
+    if all_builder {
+        InputKind::Builder
+    } else {
+        InputKind::Delivery
     }
 }
 
@@ -142,6 +216,7 @@ struct Actor_ {
     ctx: Arc<ProjectCtx>,
     agent: AgentId,
     driver: DriverId,
+    run: RunId,
     task: Option<TaskId>,
     record: Option<Driver>,
     carried: BTreeSet<TaskId>,
@@ -155,16 +230,19 @@ struct Actor_ {
     interrupting: bool,
     too_long: Option<TooLong>,
     prompt: Prompt,
+    pending_initial: Option<String>,
     launched: bool,
     login: Option<crate::sandbox::ShownLogin>,
     acting: Option<TaskId>,
     turns: u32,
-    calls: HashMap<String, u32>,
+    seq: u64,
+    calls: HashMap<String, (u32, Option<TaskId>)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Recorded {
     New,
+    Updated,
     Duplicate,
     Failed,
 }
@@ -174,6 +252,7 @@ struct Place {
     parent: Option<String>,
     source: Option<String>,
     describes: Option<String>,
+    streaming: bool,
 }
 
 pub(crate) async fn run(
@@ -190,6 +269,7 @@ pub(crate) async fn run(
         ctx,
         agent,
         driver,
+        run: RunId::from_driver(driver),
         task,
         record: None,
         carried: start.carried.clone(),
@@ -203,10 +283,12 @@ pub(crate) async fn run(
         interrupting: false,
         too_long: start.too_long,
         prompt: Prompt::default(),
+        pending_initial: None,
         launched: false,
         login: None,
         acting: task,
         turns: 0,
+        seq: 0,
         calls: HashMap::new(),
     };
     let exit = actor.drive(start, &mut cmds, &msgs).await;
@@ -240,14 +322,14 @@ impl Actor_ {
             resume,
             ..
         } = start;
-        let (agent, driver) = (self.agent, self.driver);
+        let (agent, driver, self_task) = (self.agent, self.driver, self.task);
         let harness = self.shared.harness(choice.harness);
         self.offer = harness
             .as_ref()
             .and_then(|h| h.models().into_iter().find(|m| m.model == choice.model));
         let given = first.clone();
         let resumed_from = resume.as_ref().map(|r| r.from);
-        let (why, previous, long_cache) = self
+        let (why, previous, long_cache, purpose, run, parent_run) = self
             .read(move |s| {
                 let task = given
                     .iter()
@@ -262,6 +344,39 @@ impl Actor_ {
                         task.map_or(StartReason::Wake, |task| StartReason::NewTask { task })
                     }
                 };
+                let is_ceo = s.project().is_some_and(|p| p.team.ceo() == agent);
+                let purpose = if is_ceo && self_task.is_none() {
+                    RunPurpose::Lead
+                } else {
+                    RunPurpose::Work
+                };
+                let task_parent_run = self_task
+                    .or(task)
+                    .and_then(|t| s.task(t))
+                    .and_then(|r| r.state.assignment())
+                    .and_then(|a| a.parent_run);
+                let (run, parent_run) = match &why {
+                    StartReason::Handoff(h) => s
+                        .driver(h.replaces)
+                        .map(|prev| (prev.driver.run, prev.driver.parent_run))
+                        .unwrap_or((RunId::from_driver(driver), task_parent_run)),
+                    StartReason::Resumed { from } => s
+                        .driver(*from)
+                        .filter(|prev| prev.driver.task == self_task)
+                        .map(|prev| (prev.driver.run, prev.driver.parent_run))
+                        .unwrap_or((RunId::from_driver(driver), task_parent_run)),
+                    _ if purpose == RunPurpose::Lead => {
+                        let existing_lead = s
+                            .agent(agent)
+                            .into_iter()
+                            .flat_map(|a| a.drivers.iter().rev())
+                            .filter_map(|id| s.driver(*id))
+                            .find(|d| d.driver.purpose == RunPurpose::Lead && d.driver.task.is_none())
+                            .map(|d| d.driver.run);
+                        (existing_lead.unwrap_or_else(|| RunId::from_driver(driver)), None)
+                    }
+                    _ => (RunId::from_driver(driver), task_parent_run),
+                };
                 let long_cache = matches!(
                     s.project().and_then(|p| p.team.position(agent)),
                     Some(
@@ -273,17 +388,23 @@ impl Actor_ {
                     why,
                     s.agent(agent).and_then(|a| a.drivers.last().copied()),
                     long_cache,
+                    purpose,
+                    run,
+                    parent_run,
                 )
             })
             .await;
+        self.run = run;
         let record = Driver {
             id: driver,
+            run,
+            parent_run,
             agent,
             harness: choice.harness,
             model: choice.model.clone(),
             effort: choice.effort,
             machine: choice.machine,
-            purpose: Purpose::Work,
+            purpose,
             view: harness.as_ref().map_or(View::Headless, |h| h.view()),
             why: why.clone(),
             chosen: choice.chosen,
@@ -342,10 +463,30 @@ impl Actor_ {
         let workspace = spec::workspace(hands_out, placed.contained, placed.toolchain.as_deref());
         let split = self.start_pack(why, workspace).await;
         self.prompt.initial = split.initial.len();
-        self.transcript(Item::StartPack { text: split.full() })
-            .await;
-        self.transcript(Item::DriverChanged { from: previous })
-            .await;
+        self.record(
+            ItemBody::Input {
+                kind: InputKind::StartPack,
+                text: split.full(),
+                inbox: Vec::new(),
+            },
+            Place {
+                source: Some(format!("x100:{driver}:start_pack")),
+                ..Place::default()
+            },
+        )
+        .await;
+        self.record(
+            ItemBody::ModelChange {
+                from: previous,
+                model: Some(choice.model.0.clone()),
+                effort: Some(choice.effort),
+            },
+            Place {
+                source: Some(format!("x100:{driver}:model_start")),
+                ..Place::default()
+            },
+        )
+        .await;
         let session_dir = placed
             .state
             .parent()
@@ -359,6 +500,12 @@ impl Actor_ {
             .filter(|r| r.task != self.task)
             .map(|r| pack::moved_on(r.task, self.task));
         let resume_id = resume.map(|r| r.session);
+        let initial_context = if resume_id.is_some() {
+            moved.unwrap_or_default()
+        } else {
+            split.initial.clone()
+        };
+        self.pending_initial = (!initial_context.is_empty()).then(|| initial_context.clone());
         let tools = self.shared.desk.issue(driver, Arc::clone(&self.ctx));
         let spec = spec::build(
             &self.shared,
@@ -371,11 +518,7 @@ impl Actor_ {
             &placed,
             tools.clone(),
             spec::SessionOpts {
-                initial_context: if resume_id.is_some() {
-                    moved.unwrap_or_default()
-                } else {
-                    split.initial.clone()
-                },
+                initial_context,
                 resume: resume_id.clone(),
                 session_dir: session_dir.clone(),
                 long_cache,
@@ -387,6 +530,7 @@ impl Actor_ {
                 eprintln!(
                     "x100: driver {driver} could not resume prior session ({e}); starting fresh"
                 );
+                self.pending_initial = (!split.initial.is_empty()).then(|| split.initial.clone());
                 let fresh = spec::build(
                     &self.shared,
                     &self.ctx,
@@ -447,7 +591,7 @@ impl Actor_ {
                     Some(Cmd::End(why, over, ack)) => {
                         let over = over.map(DriverEvent::OverShare);
                         let ending = over.into_iter().chain([DriverEvent::Retired(why)]);
-                        self.end(ending.collect(), None).await;
+                        self.end(ending.collect(), Vec::new(), None).await;
                         control.stop().await;
                         let _ = ack.send(());
                         return Exit::Quiet;
@@ -542,6 +686,7 @@ impl Actor_ {
             (Arc::clone(&self.ctx), self.agent, self.task, items.to_vec());
         blocking(move || ready_for(&ctx, agent, task, &items)).await
     }
+
     async fn start_pack(&self, why: StartReason, workspace: String) -> pack::Split {
         let (ctx, agent, shared) = (Arc::clone(&self.ctx), self.agent, Arc::clone(&self.shared));
         let task = self.task;
@@ -590,42 +735,87 @@ impl Actor_ {
         self.append(vec![(Actor::Daemon, event)]).await
     }
 
-    async fn transcript(&self, item: Item) {
-        self.record(item, Place::default()).await;
+    fn next_item_id(&mut self) -> String {
+        self.seq += 1;
+        format!("x100:{}:{}", self.driver, self.seq)
     }
 
-    async fn record(&self, mut item: Item, place: Place) -> Recorded {
-        scrub_environment_request(&mut item);
-        let Some(item) = redact::value(&self.shared.redactor, &item) else {
+    pub(super) fn build_item(&mut self, mut body: ItemBody, place: Place) -> Option<NewThreadItem> {
+        scrub_environment_request(&mut body);
+        bound_body(&mut body);
+        let Some(body) = redact::value(&self.shared.redactor, &body) else {
             eprintln!(
-                "x100: an entry of {}'s transcript could not be cleared of credential values and is left out",
+                "x100: an item of {}'s thread could not be cleared of credential values and is left out",
                 self.agent
             );
+            return None;
+        };
+        let (turn, task_id) = match place.parent.as_ref().or(place.describes.as_ref()) {
+            Some(call) => match self.calls.get(call).copied() {
+                Some((t, task)) => (Some(t), task),
+                None => (None, self.acting),
+            },
+            None => ((self.turns > 0).then_some(self.turns), self.acting),
+        };
+        let (key, run_id) = match place.parent {
+            Some(call) => (
+                ThreadKey::driver(self.agent, self.driver).child(call.clone()),
+                RunId::subagent(self.run, &call),
+            ),
+            None => (ThreadKey::driver(self.agent, self.driver), self.run),
+        };
+        let item_id = place.source.unwrap_or_else(|| self.next_item_id());
+        let author = item_author(self.agent, &body);
+        let mut item = NewThreadItem::for_run(&key, run_id, item_id, self.ctx.clock.now(), body);
+        item.task_id = task_id;
+        item.turn = turn;
+        item.author = author;
+        item.streaming = place.streaming;
+        Some(item)
+    }
+
+    pub(super) async fn thread_item(&mut self, body: ItemBody) {
+        self.record(body, Place::default()).await;
+    }
+
+    async fn record(&mut self, body: ItemBody, place: Place) -> Recorded {
+        let Some(item) = self.build_item(body, place) else {
             return Recorded::Failed;
         };
-        let turn = match place.parent.as_ref().or(place.describes.as_ref()) {
-            Some(call) => self.calls.get(call).copied(),
-            None => (self.turns > 0).then_some(self.turns),
-        };
-        let entry = Entry {
-            at: self.ctx.clock.now(),
-            driver: self.driver,
-            item,
-            task: self.acting,
-            turn,
-            parent: place.parent,
-            source: place.source,
-            after: None,
-        };
-        let (ctx, agent) = (Arc::clone(&self.ctx), self.agent);
-        match blocking(move || ctx.store.transcripts.admit(agent, entry)).await {
-            Ok(Some(_)) => Recorded::New,
-            Ok(None) => Recorded::Duplicate,
+        let ctx = Arc::clone(&self.ctx);
+        match blocking(move || ctx.store.threads.upsert(item)).await {
+            Ok((UpsertOutcome::Inserted(_), _)) => Recorded::New,
+            Ok((UpsertOutcome::Updated(_), _)) => Recorded::Updated,
+            Ok((UpsertOutcome::Duplicate(_), _)) => Recorded::Duplicate,
             Err(e) => {
-                eprintln!("x100: transcript of {}: {e}", self.agent);
+                eprintln!("x100: thread of {}: {e}", self.agent);
                 Recorded::Failed
             }
         }
+    }
+
+    async fn confirm_steers(&self, confirmed_text: &str) {
+        if confirmed_text.is_empty() {
+            return;
+        }
+        let thread = ThreadKey::driver(self.agent, self.driver).to_string();
+        let raw = confirmed_text.to_owned();
+        let redacted = self.shared.redactor.redact_str(confirmed_text);
+        let ctx = Arc::clone(&self.ctx);
+        let _ = blocking(move || -> x100_store::Result<()> {
+            let unread = ctx.store.threads.unread_steers(&thread)?;
+            for steer in unread {
+                let ItemBody::Input { text, .. } = &steer.body else {
+                    continue;
+                };
+                let needle = text.trim();
+                if !needle.is_empty() && (raw.contains(needle) || redacted.contains(needle)) {
+                    ctx.store.threads.mark_steer_read(&thread, &steer.item_id)?;
+                }
+            }
+            Ok(())
+        })
+        .await;
     }
 
     async fn record_chunk(&self, chunk: Chunk) {
@@ -670,24 +860,86 @@ impl Actor_ {
         let window = self.window();
         let cap = self.too_long.and_then(|t| t.caps(window)).map(|c| c.turns);
         let budget = pack::turn_budget(window, cap);
-        let (text, items, waits_before) = self
+        let (text, items, waits_before, kind) = self
             .read(move |s| {
                 let (text, given) = pack::turn_input_within(s, agent, task, &items, &notes, budget);
-                (text, given, turns::waits_opened(s, driver))
+                let kind = input_kind_for(s, agent, &given);
+                (text, given, turns::waits_opened(s, driver), kind)
             })
             .await;
         self.prompt.turns += text.len();
+        let turn_num = self.turns + 1;
+        let run = self.run;
+        let pending_initial = self.pending_initial.clone();
+        let stored_text = self.shared.redactor.redact_str(&text);
+        let stored_initial = pending_initial
+            .as_deref()
+            .map(|i| self.shared.redactor.redact_str(i));
         let (ctx, driver, refreshed) = (Arc::clone(&self.ctx), self.driver, ready.events);
         let given = items.clone();
         let started = blocking(move || {
-            ctx.commit(|s, _| match turns::started(s, driver, given, refreshed) {
-                Some(events) => (events, true),
-                None => (Vec::new(), false),
+            ctx.commit_with_items(|s, clock| match turns::started(s, driver, given.clone(), refreshed) {
+                Some(events) => {
+                    let (current, limit) = s
+                        .agent(agent)
+                        .map_or((None, 1), |a| (a.open_tasks.last().copied(), a.max_concurrency));
+                    let acting = x100_core::driver::acts_for(limit, task, current);
+                    let key = ThreadKey::driver(agent, driver);
+                    let now = clock.now();
+                    let mut thread_items = Vec::new();
+                    let mut start_item = NewThreadItem::for_run(
+                        &key,
+                        run,
+                        format!("x100:{driver}:turn:{turn_num}:start"),
+                        now,
+                        ItemBody::TurnStarted,
+                    );
+                    start_item.task_id = acting;
+                    start_item.turn = Some(turn_num);
+                    thread_items.push(start_item);
+                    if let Some(init) = stored_initial {
+                        let mut init_item = NewThreadItem::for_run(
+                            &key,
+                            run,
+                            format!("x100:{driver}:turn:{turn_num}:initial_context"),
+                            now,
+                            ItemBody::Input {
+                                kind: InputKind::InitialContext,
+                                text: init,
+                                inbox: Vec::new(),
+                            },
+                        );
+                        init_item.task_id = acting;
+                        init_item.turn = Some(turn_num);
+                        thread_items.push(init_item);
+                    }
+                    let mut input_item = NewThreadItem::for_run(
+                        &key,
+                        run,
+                        format!("x100:{driver}:turn:{turn_num}:input"),
+                        now,
+                        ItemBody::Input {
+                            kind,
+                            text: stored_text,
+                            inbox: given,
+                        },
+                    );
+                    input_item.task_id = acting;
+                    input_item.turn = Some(turn_num);
+                    input_item.author = if kind == InputKind::Builder {
+                        "builder".into()
+                    } else {
+                        "daemon".into()
+                    };
+                    thread_items.push(input_item);
+                    (events, thread_items, (true, acting))
+                }
+                None => (Vec::new(), Vec::new(), (false, task)),
             })
         })
         .await
         .map_err(|e| format!("the log refused the start of a turn: {e}"))?;
-        if !started {
+        if !started.0 {
             let _ = msgs.send(Msg::TurnHeld {
                 agent: self.agent,
                 driver,
@@ -695,22 +947,14 @@ impl Actor_ {
             });
             return Ok(());
         }
+        self.pending_initial = None;
         self.turn = Some(Turn {
-            given: items.clone(),
+            given: items,
             waits_before,
             last_text: None,
         });
-        self.turns += 1;
-        self.acting = self
-            .read(move |s| s.driver(driver).and_then(|d| d.task))
-            .await
-            .or(self.task);
-        self.transcript(Item::TurnStarted).await;
-        self.transcript(Item::Input {
-            text: text.clone(),
-            inbox: items,
-        })
-        .await;
+        self.turns = turn_num;
+        self.acting = started.1;
         let _ = control.turn(text).await;
         Ok(())
     }
@@ -722,9 +966,10 @@ impl Actor_ {
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<Option<Exit>, String> {
         match out {
-            DriverOutput::Text(text) => self.said(text, None).await,
+            DriverOutput::Text(text) => self.said(text, None, false).await,
             DriverOutput::Thinking(text) => {
-                self.record(Item::Thinking { text }, Place::default()).await;
+                self.record(ItemBody::Thinking { text }, Place::default())
+                    .await;
             }
             DriverOutput::ToolCall { id, name, input } => self.called(id, name, input, None).await,
             DriverOutput::ToolResult {
@@ -732,13 +977,73 @@ impl Actor_ {
                 output,
                 is_error,
             } => self.resulted(id, output, is_error, None).await,
+            DriverOutput::Command {
+                id,
+                command,
+                cwd,
+                output,
+                exit_code,
+                is_error,
+            } => {
+                self.commanded(id, command, cwd, output, exit_code, is_error, None, false)
+                    .await
+            }
+            DriverOutput::FileChange {
+                id,
+                changes,
+                status,
+                is_error,
+            } => {
+                self.record(
+                    ItemBody::FileChange {
+                        call: id,
+                        changes,
+                        status,
+                        is_error,
+                    },
+                    Place::default(),
+                )
+                .await;
+            }
+            DriverOutput::ModelChanged { model, effort } => {
+                self.record(
+                    ItemBody::ModelChange {
+                        from: None,
+                        model: Some(model),
+                        effort: effort.as_deref().and_then(parse_effort),
+                    },
+                    Place::default(),
+                )
+                .await;
+            }
+            DriverOutput::CaptureGap(detail) => {
+                self.record(
+                    ItemBody::CaptureGap {
+                        call: None,
+                        why: Partial::Gap { detail },
+                    },
+                    Place::default(),
+                )
+                .await;
+            }
+            DriverOutput::CompactionBoundary(detail) => {
+                self.record(
+                    ItemBody::Compaction {
+                        detail: Some(detail),
+                    },
+                    Place::default(),
+                )
+                .await;
+            }
             DriverOutput::Subagent { call, event } => self.subagent(call, event, None).await,
             DriverOutput::Input(_) => {}
+            DriverOutput::InputConfirmed(text) => self.confirm_steers(&text).await,
             DriverOutput::Placed {
                 parent,
                 source,
+                streaming,
                 output,
-            } => self.placed(parent, source, *output).await,
+            } => self.placed(parent, source, streaming, *output).await,
             DriverOutput::PermissionRequest(request) => {
                 let at = (&self.shared, &self.ctx, self.agent, self.driver);
                 let decision = admit::hook(at, &request).await;
@@ -771,7 +1076,27 @@ impl Actor_ {
                 return Err("a turn was interrupted that nobody asked to interrupt".into());
             }
             DriverOutput::Compacted => {
-                self.event(DriverEvent::Compacted).await?;
+                let item = self.build_item(
+                    ItemBody::Compaction {
+                        detail: Some("compacted".into()),
+                    },
+                    Place::default(),
+                );
+                let (ctx, driver) = (Arc::clone(&self.ctx), self.driver);
+                blocking(move || {
+                    ctx.writer().append_with_items(
+                        vec![(
+                            Actor::Daemon,
+                            ProjectEvent::Driver {
+                                driver,
+                                event: DriverEvent::Compacted,
+                            },
+                        )],
+                        item.into_iter().collect(),
+                    )
+                })
+                .await
+                .map_err(|e| format!("the log refused a driver's events: {e}"))?;
                 let _ = msgs.send(Msg::Compacted {
                     agent: self.agent,
                     driver: self.driver,
@@ -783,28 +1108,30 @@ impl Actor_ {
                     self.record_chunk(chunk).await;
                 }
             }
-            DriverOutput::Warning(w) => eprintln!(
-                "x100: driver {}: {}",
-                self.driver,
-                self.shared.redactor.redact_str(&w)
-            ),
+            DriverOutput::Warning(w) => {
+                let redacted = self.shared.redactor.redact_str(&w);
+                self.record(ItemBody::Warning { text: redacted }, Place::default())
+                    .await;
+            }
             DriverOutput::Failed(_) => {}
         }
         Ok(None)
     }
 
-    async fn said(&mut self, text: String, source: Option<String>) {
+    async fn said(&mut self, text: String, source: Option<String>, streaming: bool) {
         let stored = self
             .record(
-                Item::Text { text: text.clone() },
+                ItemBody::Text { text: text.clone() },
                 Place {
                     parent: None,
                     source,
+                    streaming,
                     ..Place::default()
                 },
             )
             .await;
         if stored != Recorded::Duplicate
+            && !streaming
             && !text.trim().is_empty()
             && let Some(turn) = &mut self.turn
         {
@@ -821,7 +1148,7 @@ impl Actor_ {
     ) {
         let recorded = self
             .record(
-                Item::ToolCall {
+                ItemBody::ToolCall {
                     call: id.clone(),
                     name: name.clone(),
                     input: input.clone(),
@@ -842,7 +1169,7 @@ impl Actor_ {
             input,
         });
         if self.turns > 0 {
-            self.calls.insert(id, self.turns);
+            self.calls.insert(id, (self.turns, self.acting));
         }
     }
 
@@ -853,9 +1180,10 @@ impl Actor_ {
         is_error: bool,
         source: Option<String>,
     ) {
+        let confirm = output.clone();
         let recorded = self
             .record(
-                Item::ToolResult {
+                ItemBody::ToolResult {
                     call: id.clone(),
                     output,
                     is_error,
@@ -869,19 +1197,89 @@ impl Actor_ {
             .await;
         if recorded != Recorded::Duplicate {
             self.open.retain(|o| o.id != id);
+            if !is_error {
+                self.confirm_steers(&confirm).await;
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn commanded(
+        &mut self,
+        id: String,
+        command: String,
+        cwd: Option<String>,
+        output: Option<String>,
+        exit_code: Option<i64>,
+        is_error: bool,
+        source: Option<String>,
+        streaming: bool,
+    ) {
+        let recorded = self
+            .record(
+                ItemBody::Command {
+                    call: id.clone(),
+                    command: command.clone(),
+                    cwd,
+                    output,
+                    exit_code,
+                    is_error,
+                },
+                Place {
+                    parent: None,
+                    source,
+                    streaming,
+                    ..Place::default()
+                },
+            )
+            .await;
+        if recorded == Recorded::Duplicate {
+            return;
+        }
+        if streaming {
+            if !self.open.iter().any(|o| o.id == id) {
+                self.open.push(Open {
+                    id,
+                    name: "command".into(),
+                    input: serde_json::json!({ "command": command }),
+                });
+            }
+        } else {
+            self.open.retain(|o| o.id != id);
         }
     }
 
     async fn subagent(&mut self, call: String, event: SubEvent, source: Option<String>) {
-        self.record(
-            Item::Subagent {
+        let body = match event {
+            SubEvent::Started {
+                kind,
+                description,
+                model,
+                agent,
+            } => ItemBody::SubagentStart {
                 call: call.clone(),
-                event,
+                child_run: Some(RunId::subagent(self.run, &call)),
+                kind,
+                description,
+                model,
+                agent,
             },
+            SubEvent::Ended { how } => ItemBody::SubagentEnd {
+                call: call.clone(),
+                how,
+            },
+            SubEvent::Partial { why } => ItemBody::CaptureGap {
+                call: Some(call.clone()),
+                why,
+            },
+        };
+        self.record(
+            body,
             Place {
                 parent: None,
                 source,
                 describes: Some(call),
+                streaming: false,
             },
         )
         .await;
@@ -891,17 +1289,19 @@ impl Actor_ {
         &mut self,
         parent: Option<String>,
         source: Option<String>,
+        streaming: bool,
         output: DriverOutput,
     ) {
         let Some(parent) = parent else {
             match output {
-                DriverOutput::Text(text) => self.said(text, source).await,
+                DriverOutput::Text(text) => self.said(text, source, streaming).await,
                 DriverOutput::Thinking(text) => {
                     self.record(
-                        Item::Thinking { text },
+                        ItemBody::Thinking { text },
                         Place {
                             parent: None,
                             source,
+                            streaming,
                             ..Place::default()
                         },
                     )
@@ -917,18 +1317,106 @@ impl Actor_ {
                     output,
                     is_error,
                 } => self.resulted(id, output, is_error, source).await,
+                DriverOutput::Command {
+                    id,
+                    command,
+                    cwd,
+                    output,
+                    exit_code,
+                    is_error,
+                } => {
+                    self.commanded(id, command, cwd, output, exit_code, is_error, source, streaming)
+                        .await
+                }
+                DriverOutput::FileChange {
+                    id,
+                    changes,
+                    status,
+                    is_error,
+                } => {
+                    self.record(
+                        ItemBody::FileChange {
+                            call: id,
+                            changes,
+                            status,
+                            is_error,
+                        },
+                        Place {
+                            parent: None,
+                            source,
+                            streaming,
+                            ..Place::default()
+                        },
+                    )
+                    .await;
+                }
+                DriverOutput::ModelChanged { model, effort } => {
+                    self.record(
+                        ItemBody::ModelChange {
+                            from: None,
+                            model: Some(model),
+                            effort: effort.as_deref().and_then(parse_effort),
+                        },
+                        Place {
+                            parent: None,
+                            source,
+                            ..Place::default()
+                        },
+                    )
+                    .await;
+                }
+                DriverOutput::CompactionBoundary(detail) => {
+                    self.record(
+                        ItemBody::Compaction {
+                            detail: Some(detail),
+                        },
+                        Place {
+                            parent: None,
+                            source,
+                            ..Place::default()
+                        },
+                    )
+                    .await;
+                }
+                DriverOutput::CaptureGap(detail) => {
+                    self.record(
+                        ItemBody::CaptureGap {
+                            call: None,
+                            why: Partial::Gap { detail },
+                        },
+                        Place {
+                            parent: None,
+                            source,
+                            ..Place::default()
+                        },
+                    )
+                    .await;
+                }
+                DriverOutput::Warning(text) => {
+                    self.record(
+                        ItemBody::Warning { text },
+                        Place {
+                            parent: None,
+                            source,
+                            ..Place::default()
+                        },
+                    )
+                    .await;
+                }
+                DriverOutput::InputConfirmed(text) => self.confirm_steers(&text).await,
                 other => eprintln!("x100: an output of {other:?} cannot carry a source"),
             }
             return;
         };
-        let item = match output {
-            DriverOutput::Text(text) => Item::Text { text },
-            DriverOutput::Thinking(text) => Item::Thinking { text },
-            DriverOutput::Input(text) => Item::Input {
+        let body = match output {
+            DriverOutput::Text(text) => ItemBody::Text { text },
+            DriverOutput::Thinking(text) => ItemBody::Thinking { text },
+            DriverOutput::Input(text) => ItemBody::Input {
+                kind: InputKind::Delivery,
                 text,
                 inbox: Vec::new(),
             },
-            DriverOutput::ToolCall { id, name, input } => Item::ToolCall {
+            DriverOutput::ToolCall { id, name, input } => ItemBody::ToolCall {
                 call: id,
                 name,
                 input,
@@ -937,7 +1425,7 @@ impl Actor_ {
                 id,
                 output,
                 is_error,
-            } => Item::ToolResult {
+            } => ItemBody::ToolResult {
                 call: id,
                 output,
                 is_error,
@@ -948,10 +1436,11 @@ impl Actor_ {
             }
         };
         self.record(
-            item,
+            body,
             Place {
                 parent: Some(parent),
                 source,
+                streaming,
                 ..Place::default()
             },
         )
@@ -961,7 +1450,7 @@ impl Actor_ {
     async fn charge(&mut self, spent: Spent, source: Option<String>) {
         let recorded = self
             .record(
-                Item::Usage { usage: spent.usage },
+                ItemBody::Usage { usage: spent.usage },
                 Place {
                     parent: None,
                     source,
@@ -996,10 +1485,12 @@ impl Actor_ {
         if self.turn.take().is_none() {
             return Ok(());
         }
-        self.transcript(Item::TurnEnded {
-            how: Ended::Interrupted,
-        })
-        .await;
+        let ended_item = self.build_item(
+            ItemBody::TurnEnded {
+                how: Ended::Interrupted,
+            },
+            Place::default(),
+        );
         let (ctx, driver) = (Arc::clone(&self.ctx), self.driver);
         let lifetime = self
             .observed_cache_ttl
@@ -1007,7 +1498,7 @@ impl Actor_ {
                 x100_router::DEFAULT_WARM.max(o)
             });
         let until = blocking(move || {
-            ctx.commit(|_, clock| {
+            ctx.commit_with_items(|_, clock| {
                 let until = clock.now() + lifetime;
                 let job = x100_core::job::Job {
                     id: crate::ids::new_id(clock, x100_core::id::JobId::new),
@@ -1026,7 +1517,7 @@ impl Actor_ {
                     ),
                     (Actor::Daemon, ProjectEvent::JobScheduled(job)),
                 ];
-                (events, until)
+                (events, ended_item.into_iter().collect(), until)
             })
         })
         .await
@@ -1067,10 +1558,12 @@ impl Actor_ {
         let Some(turn) = self.turn.take() else {
             return Ok(());
         };
-        self.transcript(Item::TurnEnded {
-            how: Ended::Completed,
-        })
-        .await;
+        let ended_item = self.build_item(
+            ItemBody::TurnEnded {
+                how: Ended::Completed,
+            },
+            Place::default(),
+        );
         let (ctx, agent, driver, task) =
             (Arc::clone(&self.ctx), self.agent, self.driver, self.task);
         let shared = Arc::clone(&self.shared);
@@ -1097,7 +1590,10 @@ impl Actor_ {
                     .unwrap_or_default()
             });
             close.checkpoint = end::checkpoint(&ctx, agent, task);
-            ctx.commit(|s, clock| turns::close(&shared, s, clock, close))
+            ctx.commit_with_items(|s, clock| {
+                let (events, after) = turns::close(&shared, s, clock, close);
+                (events, ended_item.into_iter().collect(), after)
+            })
         })
         .await
         .map_err(|e| format!("the log refused the end of a turn: {e}"))?;

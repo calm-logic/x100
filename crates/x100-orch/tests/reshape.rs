@@ -511,12 +511,16 @@ async fn a_revert_the_team_has_moved_on_from_is_refused_with_why() {
     assert_eq!(summary.as_deref(), Some("Read charter two."));
     let packs: Vec<String> = w
         .store
-        .transcripts
-        .read(docs, None, 10_000)
+        .threads
+        .read_agent(docs, None, 10_000)
         .unwrap()
         .into_iter()
-        .filter_map(|e| match e.1.item {
-            x100_core::transcript::Item::StartPack { text } => Some(text),
+        .filter_map(|e| match e.1.body {
+            x100_core::thread::ItemBody::Input {
+                kind: x100_core::thread::InputKind::StartPack,
+                text,
+                ..
+            } => Some(text),
             _ => None,
         })
         .collect();

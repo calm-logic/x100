@@ -5,7 +5,7 @@ use x100_core::driver::{ContextFill, Failure};
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Usage};
 use x100_core::terminal::Chunk;
-use x100_core::transcript::SubEvent;
+use x100_core::thread::SubEvent;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -13,6 +13,7 @@ pub enum DriverOutput {
     Text(String),
     Thinking(String),
     Input(String),
+    InputConfirmed(String),
     Subagent {
         call: String,
         event: SubEvent,
@@ -20,6 +21,8 @@ pub enum DriverOutput {
     Placed {
         parent: Option<String>,
         source: Option<String>,
+        #[serde(default)]
+        streaming: bool,
         output: Box<DriverOutput>,
     },
     ToolCall {
@@ -32,6 +35,33 @@ pub enum DriverOutput {
         output: String,
         is_error: bool,
     },
+    Command {
+        id: String,
+        command: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i64>,
+        #[serde(default)]
+        is_error: bool,
+    },
+    FileChange {
+        id: String,
+        changes: Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<String>,
+        #[serde(default)]
+        is_error: bool,
+    },
+    ModelChanged {
+        model: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+    },
+    CaptureGap(String),
+    CompactionBoundary(String),
     PermissionRequest(PermissionRequest),
     Spent(Spent),
     Context(ContextFill),
@@ -77,9 +107,19 @@ pub enum Decision {
 
 impl DriverOutput {
     pub fn placed(self, parent: Option<String>, source: Option<String>) -> DriverOutput {
+        self.placed_streaming(parent, source, false)
+    }
+
+    pub fn placed_streaming(
+        self,
+        parent: Option<String>,
+        source: Option<String>,
+        streaming: bool,
+    ) -> DriverOutput {
         DriverOutput::Placed {
             parent,
             source,
+            streaming,
             output: Box::new(self),
         }
     }

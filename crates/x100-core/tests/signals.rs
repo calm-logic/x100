@@ -982,6 +982,7 @@ fn the_builders_comment_on_an_upload_a_task_holds_steers_that_task() {
             },
             opening: Opening::Delegated(Assignment {
                 delegator: Party::Builder,
+                parent_run: None,
                 assignee: ceo,
                 effort: Effort::High,
                 models: vec![],

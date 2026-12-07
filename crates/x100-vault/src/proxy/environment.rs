@@ -468,7 +468,7 @@ fn redact_json(value: Value, redact: &impl Fn(&str) -> String) -> Value {
 mod tests {
     use super::*;
     use crate::SecretValue;
-    use x100_core::driver::Purpose;
+    use x100_core::driver::RunPurpose;
     use x100_core::id::{AgentId, CredentialRef, DriverId, ProjectId};
 
     fn scope(production: bool) -> EnvironmentCall {
@@ -477,7 +477,7 @@ mod tests {
                 project: ProjectId::from_u128(1),
                 agent: AgentId::from_u128(1),
                 driver: DriverId::from_u128(1),
-                purpose: Purpose::Work,
+                purpose: RunPurpose::Work,
             },
             address: "127.0.0.1:10".parse().unwrap(),
             allowed_addresses: BTreeSet::new(),

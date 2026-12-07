@@ -129,6 +129,7 @@ fn builder_task(b: &mut LogBuilder, n: u128) -> TaskId {
             },
             opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
                 delegator: x100_core::party::Party::Builder,
+                parent_run: None,
                 assignee: CEO,
                 effort: Effort::Low,
                 models: vec![],

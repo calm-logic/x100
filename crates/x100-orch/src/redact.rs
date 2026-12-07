@@ -61,7 +61,7 @@ fn strings(redactor: &Redactor, value: &mut Value) {
 #[cfg(test)]
 mod tests {
     use x100_core::id::CredentialRef;
-    use x100_core::transcript::Item;
+    use x100_core::thread::{InputKind, ItemBody};
     use x100_vault::SecretValue;
 
     use super::*;
@@ -71,7 +71,7 @@ mod tests {
         let secret = SecretValue::from("tok_live_0123456789abcdef");
         let reference = CredentialRef::from_u128(7);
         let r = Redactor::for_values(&[(reference, &secret)]);
-        let item = Item::ToolCall {
+        let item = ItemBody::ToolCall {
             call: "c1".into(),
             name: "Bash".into(),
             input: serde_json::json!({
@@ -87,49 +87,43 @@ mod tests {
 
     #[test]
     fn what_a_thread_holds_is_cleared_of_credential_values_whatever_the_kind() {
-        use x100_core::transcript::{Partial, SubEnd, SubEvent};
+        use x100_core::thread::{Partial, SubEnd};
         let secret = SecretValue::from("tok_live_0123456789abcdef");
         let reference = CredentialRef::from_u128(7);
         let r = Redactor::for_values(&[(reference, &secret)]);
         let items = [
-            Item::Thinking {
+            ItemBody::Thinking {
                 text: "the key is tok_live_0123456789abcdef".into(),
             },
-            Item::Input {
+            ItemBody::Input {
+                kind: InputKind::Delivery,
                 text: "use tok_live_0123456789abcdef".into(),
                 inbox: Vec::new(),
             },
-            Item::Subagent {
+            ItemBody::SubagentStart {
                 call: "toolu_1".into(),
-                event: SubEvent::Started {
-                    kind: Some("Explore".into()),
-                    description: Some("find tok_live_0123456789abcdef".into()),
-                    model: None,
-                    agent: None,
+                child_run: None,
+                kind: Some("Explore".into()),
+                description: Some("find tok_live_0123456789abcdef".into()),
+                model: None,
+                agent: None,
+            },
+            ItemBody::SubagentEnd {
+                call: "toolu_1".into(),
+                how: SubEnd::Completed {
+                    summary: Some("it was tok_live_0123456789abcdef".into()),
                 },
             },
-            Item::Subagent {
+            ItemBody::SubagentEnd {
                 call: "toolu_1".into(),
-                event: SubEvent::Ended {
-                    how: SubEnd::Completed {
-                        summary: Some("it was tok_live_0123456789abcdef".into()),
-                    },
+                how: SubEnd::Failed {
+                    detail: "refused tok_live_0123456789abcdef".into(),
                 },
             },
-            Item::Subagent {
-                call: "toolu_1".into(),
-                event: SubEvent::Ended {
-                    how: SubEnd::Failed {
-                        detail: "refused tok_live_0123456789abcdef".into(),
-                    },
-                },
-            },
-            Item::Subagent {
-                call: "agent:a1".into(),
-                event: SubEvent::Partial {
-                    why: Partial::Gap {
-                        detail: "tok_live_0123456789abcdef".into(),
-                    },
+            ItemBody::CaptureGap {
+                call: Some("agent:a1".into()),
+                why: Partial::Gap {
+                    detail: "tok_live_0123456789abcdef".into(),
                 },
             },
         ];

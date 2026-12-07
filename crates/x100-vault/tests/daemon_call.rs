@@ -37,7 +37,7 @@ async fn tls_failure_and_preflight_refusal_leave_the_environment_credential_unus
         body: Vec::new(),
         timeout: Duration::from_secs(5),
         environment: Some(EnvironmentCall {
-            requester: requester(x100_core::driver::Purpose::Work),
+            requester: requester(x100_core::driver::RunPurpose::Work),
             address: (Ipv4Addr::LOCALHOST, server.port).into(),
             allowed_addresses: [IpAddr::V4(Ipv4Addr::LOCALHOST)].into(),
             auth_header_template: Some(AuthHeaderTemplate {
@@ -287,7 +287,7 @@ async fn plain_http_reaches_only_an_opened_loopback_port_and_never_from_a_route(
 
     let route = s
         .proxy
-        .open_route(requester(x100_core::driver::Purpose::Work), &[], &[])
+        .open_route(requester(x100_core::driver::RunPurpose::Work), &[], &[])
         .await
         .unwrap();
     let tcp = tokio::net::TcpStream::connect(route.addr()).await.unwrap();
@@ -313,7 +313,7 @@ async fn plain_http_reaches_only_an_opened_loopback_port_and_never_from_a_route(
 
 #[tokio::test]
 async fn an_environment_credential_refused_for_the_project_sends_nothing() {
-    use x100_core::driver::Purpose;
+    use x100_core::driver::RunPurpose;
     use x100_core::environment::http::AuthHeaderTemplate;
     use x100_vault::EnvironmentCall;
 
@@ -323,7 +323,7 @@ async fn an_environment_credential_refused_for_the_project_sends_nothing() {
     let mut request = call(&rig, DECIDER);
     request.port = Some(server.port);
     request.environment = Some(EnvironmentCall {
-        requester: requester(Purpose::Work),
+        requester: requester(RunPurpose::Work),
         address: (Ipv4Addr::LOCALHOST, server.port).into(),
         allowed_addresses: [IpAddr::V4(Ipv4Addr::LOCALHOST)].into(),
         auth_header_template: Some(AuthHeaderTemplate {

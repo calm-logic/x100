@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 
 use x100_core::capacity::Account;
-use x100_core::driver::{Incompatible, Purpose};
+use x100_core::driver::{Incompatible, RunPurpose};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{Project, ProjectState};
 use x100_core::harness::{HarnessModel, Login, ModelName, ModelOffer, Tier};
@@ -79,14 +79,14 @@ impl Pick {
     }
 }
 
-pub fn pick_for(project: &ProjectState, agent: AgentId, purpose: Purpose) -> Pick {
+pub fn pick_for(project: &ProjectState, agent: AgentId, purpose: RunPurpose) -> Pick {
     let Some(p) = project.project() else {
         return Pick::default();
     };
     let Some(pick) = &p.chat_pick else {
         return Pick::default();
     };
-    if agent == p.ceo && purpose == Purpose::Work {
+    if agent == p.ceo && matches!(purpose, RunPurpose::Work | RunPurpose::Lead) {
         return Pick {
             model: pick.model.clone(),
             effort: pick.effort,

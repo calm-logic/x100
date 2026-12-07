@@ -16,7 +16,7 @@ use x100_core::message::Route;
 use x100_core::party::Party;
 use x100_core::task::{Phase, TaskState};
 use x100_core::task_search::TaskStatus;
-use x100_core::transcript::{Entry, Item};
+use x100_core::thread::{InputKind, ItemBody, ThreadItem};
 use x100_store::{Git, ProjectStore};
 
 pub use items::{describe, turn_input, turn_input_within};
@@ -993,13 +993,17 @@ pub(crate) fn recorded(store: &ProjectStore, driver: DriverId) -> Option<String>
     let mut after = None;
     loop {
         let page = store
-            .transcripts
-            .read(agent, after, TRANSCRIPT_ENTRIES as usize)
+            .threads
+            .read_agent(agent, after, TRANSCRIPT_ENTRIES as usize)
             .ok()?;
         let (last, _) = page.last()?;
         after = Some(*last);
-        let found = page.into_iter().find_map(|(_, e)| match e.item {
-            Item::StartPack { text } if e.driver == driver => Some(text),
+        let found = page.into_iter().find_map(|(_, item)| match item.body {
+            ItemBody::Input {
+                kind: InputKind::StartPack,
+                text,
+                ..
+            } if item.driver_id == Some(driver) => Some(text),
             _ => None,
         });
         if found.is_some() {
@@ -1009,21 +1013,20 @@ pub(crate) fn recorded(store: &ProjectStore, driver: DriverId) -> Option<String>
 }
 
 fn transcript_tail(store: &ProjectStore, agent: AgentId, room: usize) -> String {
-    let Ok(Some(last)) = store.transcripts.last(agent) else {
-        return String::new();
-    };
-    let after = last
-        .0
-        .checked_sub(TRANSCRIPT_ENTRIES)
-        .map(x100_core::transcript::Pos);
     let Ok(entries) = store
-        .transcripts
-        .read(agent, after, TRANSCRIPT_ENTRIES as usize)
+        .threads
+        .read_agent_tail(agent, TRANSCRIPT_ENTRIES as usize)
     else {
         return String::new();
     };
+    if entries.is_empty() {
+        return String::new();
+    }
+    let earlier_pos = entries
+        .first()
+        .and_then(|e| (e.position.0 > 1).then_some(e.position.0));
     let (mut out, stopped) = lines_back(&entries, room.saturating_sub(EARLIER.len() + 20));
-    if let Some(before) = stopped.or(after.map(|a| a.0 + 1)) {
+    if let Some(before) = stopped.or(earlier_pos) {
         if !out.is_empty() {
             out.push('\n');
         }
@@ -1034,19 +1037,16 @@ fn transcript_tail(store: &ProjectStore, agent: AgentId, room: usize) -> String 
 
 const EARLIER: &str = "[earlier entries: read them with `thread`, before = ";
 
-fn lines_back(
-    entries: &[(x100_core::transcript::Pos, Entry)],
-    room: usize,
-) -> (String, Option<u64>) {
+fn lines_back(entries: &[ThreadItem], room: usize) -> (String, Option<u64>) {
     let mut lines: Vec<String> = Vec::new();
     let mut used = 0;
     let mut stopped = None;
-    for (pos, entry) in entries.iter().rev() {
+    for entry in entries.iter().rev() {
         let Some(line) = entry_line(entry) else {
             continue;
         };
         if used + line.len() + 1 > room {
-            stopped = Some(pos.0 + 1);
+            stopped = Some(entry.position.0 + 1);
             break;
         }
         used += line.len() + 1;
@@ -1072,8 +1072,8 @@ pub(super) fn cut(s: &str, max: usize) -> &str {
     &s[..end]
 }
 
-fn entry_line(entry: &Entry) -> Option<String> {
-    if entry.parent.is_some() {
+fn entry_line(entry: &ThreadItem) -> Option<String> {
+    if entry.parent_call.is_some() {
         return None;
     }
     let clip = |s: &str, max: usize| {
@@ -1084,26 +1084,50 @@ fn entry_line(entry: &Entry) -> Option<String> {
             s.to_owned()
         }
     };
-    Some(match &entry.item {
-        Item::TurnStarted => "[turn]".to_owned(),
-        Item::Text { text } => clip(text, TEXT_CHARS),
-        Item::ToolCall { name, input, .. } => {
+    Some(match &entry.body {
+        ItemBody::TurnStarted => "[turn]".to_owned(),
+        ItemBody::Text { text } => clip(text, TEXT_CHARS),
+        ItemBody::ToolCall { name, input, .. } => {
             format!("> {name} {}", clip(&input.to_string(), RESULT_CHARS))
         }
-        Item::ToolResult {
+        ItemBody::ToolResult {
             output, is_error, ..
         } => {
             let mark = if *is_error { "< error: " } else { "< " };
             format!("{mark}{}", clip(output, RESULT_CHARS))
         }
-        Item::TurnEnded { how } => format!("[turn ended: {how:?}]"),
-        Item::DriverChanged { .. } => format!("[driver {}]", entry.driver),
-        Item::StartPack { .. }
-        | Item::ToolOutput { .. }
-        | Item::Usage { .. }
-        | Item::Input { .. }
-        | Item::Thinking { .. }
-        | Item::Subagent { .. } => return None,
+        ItemBody::Command {
+            command,
+            output,
+            is_error,
+            ..
+        } => {
+            let mark = if *is_error { "< error: " } else { "> " };
+            let detail = output.as_deref().unwrap_or(command);
+            format!("{mark}{}", clip(detail, RESULT_CHARS))
+        }
+        ItemBody::TurnEnded { how } => format!("[turn ended: {how:?}]"),
+        ItemBody::ModelChange { .. } => {
+            format!(
+                "[driver {}]",
+                entry
+                    .driver_id
+                    .map(|d| d.to_string())
+                    .unwrap_or_default()
+            )
+        }
+        ItemBody::Input { .. }
+        | ItemBody::ToolOutput { .. }
+        | ItemBody::FileChange { .. }
+        | ItemBody::Usage { .. }
+        | ItemBody::Thinking { .. }
+        | ItemBody::SubagentStart { .. }
+        | ItemBody::SubagentEnd { .. }
+        | ItemBody::Action { .. }
+        | ItemBody::Compaction { .. }
+        | ItemBody::Warning { .. }
+        | ItemBody::Error { .. }
+        | ItemBody::CaptureGap { .. } => return None,
     })
 }
 

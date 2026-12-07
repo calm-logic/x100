@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use common::{VALUE, assert_no_leak, requester};
 use x100_core::credential::{Credential, CredentialScope, Projects, Refusal, UseOutcome, Via};
-use x100_core::driver::Purpose;
+use x100_core::driver::RunPurpose;
 use x100_core::id::{CredentialRef, ProjectId};
 use x100_vault::{NoKeychain, SecretValue, Vault, WrapError, WrapRequest, Wrapper};
 
@@ -75,7 +75,7 @@ fn setup(projects: Projects) -> Setup {
 impl Setup {
     fn request(&self, command: &str, changed: &[&str]) -> WrapRequest {
         WrapRequest {
-            requester: requester(Purpose::Work),
+            requester: requester(RunPurpose::Work),
             credential: self.reference,
             env_var: VAR.into(),
             command: command.into(),

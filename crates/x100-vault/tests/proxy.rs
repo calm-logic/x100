@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use common::*;
 use http::Request;
 use x100_core::credential::{Projects, Refusal, UseOutcome};
-use x100_core::driver::Purpose;
+use x100_core::driver::RunPurpose;
 use x100_core::id::ProjectId;
 use x100_vault::{EgressOutcome, UpstreamTrust};
 
@@ -52,7 +52,7 @@ async fn an_authenticated_request_with_only_a_reference_succeeds_and_the_value_i
     let other = guarded(&s.ca, OTHER, Arc::clone(&other_log)).await;
     let route = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
+        .open_route(requester(RunPurpose::Work), &[], &[])
         .await
         .unwrap();
     let mut seen_by_client: Vec<u8> = Vec::new();
@@ -132,7 +132,7 @@ async fn a_server_that_echoes_the_value_back_is_redacted_on_the_way_to_the_clien
     .await;
     let route = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
+        .open_route(requester(RunPurpose::Work), &[], &[])
         .await
         .unwrap();
     let request = Request::post("/echo?token=".to_owned() + &s.reference.to_string())
@@ -187,7 +187,7 @@ async fn references_in_the_query_and_a_sized_body_are_swapped() {
     .await;
     let route = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
+        .open_route(requester(RunPurpose::Work), &[], &[])
         .await
         .unwrap();
     let body = format!("client_secret={}&grant=x", s.reference);
@@ -220,7 +220,7 @@ async fn a_project_not_allowed_gets_nothing() {
     let server = guarded(&s.ca, ALLOWED, Arc::clone(&log)).await;
     let route = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
+        .open_route(requester(RunPurpose::Work), &[], &[])
         .await
         .unwrap();
     let seen = https_via(
@@ -247,7 +247,7 @@ async fn a_refused_host_gets_no_tunnel_and_is_reported() {
     let server = guarded(&s.ca, ALLOWED, Arc::clone(&log)).await;
     let route = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
+        .open_route(requester(RunPurpose::Work), &[], &[])
         .await
         .unwrap();
     s.proxy.refuse_host("Allowed.X100.test");
@@ -286,7 +286,7 @@ async fn the_hosts_loopback_is_refused() {
     let mut s = setup();
     let route = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
+        .open_route(requester(RunPurpose::Work), &[], &[])
         .await
         .unwrap();
     let tcp = tokio::net::TcpStream::connect(route.addr()).await.unwrap();
@@ -314,7 +314,7 @@ async fn a_request_without_the_routes_token_is_challenged() {
     let s = setup();
     let route = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
+        .open_route(requester(RunPurpose::Work), &[], &[])
         .await
         .unwrap();
     for auth in [None, Some("Basic eDEwMDp3cm9uZw==".to_owned())] {
@@ -360,7 +360,7 @@ async fn plain_http_goes_through_as_absolute_form_requests() {
     .await;
     let route = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
+        .open_route(requester(RunPurpose::Work), &[], &[])
         .await
         .unwrap();
     let tcp = tokio::net::TcpStream::connect(route.addr()).await.unwrap();
@@ -391,7 +391,7 @@ async fn an_upstream_whose_certificate_does_not_check_out_is_not_reached() {
     let server = guarded(&s.ca, ALLOWED, Arc::clone(&log)).await;
     let route = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
+        .open_route(requester(RunPurpose::Work), &[], &[])
         .await
         .unwrap();
     let seen = https_via(
@@ -416,7 +416,7 @@ async fn dropping_a_route_closes_its_listener() {
     let s = setup();
     let route = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
+        .open_route(requester(RunPurpose::Work), &[], &[])
         .await
         .unwrap();
     let addr = route.addr();
@@ -440,7 +440,7 @@ async fn a_pass_through_host_is_relayed_untouched_with_tls_end_to_end() {
     let server = guarded(&s.ca, ALLOWED, Arc::clone(&log)).await;
     let route = s
         .proxy
-        .open_route(requester(Purpose::Work), &["Allowed.x100.test"], &[])
+        .open_route(requester(RunPurpose::Work), &["Allowed.x100.test"], &[])
         .await
         .unwrap();
     let seen = https_via(
@@ -470,7 +470,7 @@ async fn the_gate_is_asked_first_and_a_refused_request_never_leaves() {
     let server = guarded(&s.ca, ALLOWED, Arc::clone(&log)).await;
     let route = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
+        .open_route(requester(RunPurpose::Work), &[], &[])
         .await
         .unwrap();
 
@@ -517,7 +517,7 @@ async fn the_gate_is_asked_first_and_a_refused_request_never_leaves() {
 
     let own = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[ALLOWED])
+        .open_route(requester(RunPurpose::Work), &[], &[ALLOWED])
         .await
         .unwrap();
     s.admitted.refuse.lock().unwrap().push(ALLOWED.to_owned());
@@ -545,7 +545,7 @@ async fn the_gate_is_asked_with_the_path_and_git_service_and_no_query() {
     .await;
     let route = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
+        .open_route(requester(RunPurpose::Work), &[], &[])
         .await
         .unwrap();
     let cases = [
@@ -638,7 +638,7 @@ async fn a_push_however_spelled_reaches_the_gate_as_a_push() {
     .await;
     let route = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
+        .open_route(requester(RunPurpose::Work), &[], &[])
         .await
         .unwrap();
     let push: &[u8] = b"application/x-git-receive-pack-request";
@@ -691,7 +691,7 @@ async fn a_harnesss_telemetry_is_dropped_on_its_own_route_and_nowhere_else() {
     let ours = s
         .proxy
         .open_route_dropping(
-            requester(Purpose::Work),
+            requester(RunPurpose::Work),
             &[],
             &[],
             &[("post", ALLOWED, "/deploy")],
@@ -700,7 +700,7 @@ async fn a_harnesss_telemetry_is_dropped_on_its_own_route_and_nowhere_else() {
         .unwrap();
     let other_driver = s
         .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
+        .open_route(requester(RunPurpose::Work), &[], &[])
         .await
         .unwrap();
 

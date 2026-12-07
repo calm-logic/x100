@@ -34,7 +34,7 @@ struct Inner {
 impl Terminals {
     pub fn open(path: &Path) -> Result<Self> {
         let conn = db::connect(path, Durability::Normal)?;
-        db::migrate(&conn, SCHEMA)?;
+        db::migrate(&conn, "terminal", SCHEMA)?;
         Ok(Self {
             inner: Arc::new(Mutex::new(Inner {
                 conn,

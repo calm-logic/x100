@@ -196,11 +196,11 @@ async fn three_rounds_are_scored_with_their_spend_and_the_best_score_rises() {
     assert!(!w.store.dir.join("evals").join("1").exists());
     let said: String = w
         .store
-        .transcripts
-        .read(w.ceo, None, 10_000)
+        .threads
+        .read_agent(w.ceo, None, 10_000)
         .unwrap()
         .into_iter()
-        .map(|e| format!("{:?}\n", e.1.item))
+        .map(|e| format!("{:?}\n", e.1.body))
         .collect();
     assert!(said.contains("READ LOG"), "{said}");
     assert!(said.contains("the builder set the objective"), "{said}");
@@ -499,12 +499,12 @@ async fn the_objective_is_not_changed_or_cleared_while_a_round_is_scored() {
 
 fn round_4_input(w: &World) -> String {
     w.store
-        .transcripts
-        .read(w.ceo, None, 10_000)
+        .threads
+        .read_agent(w.ceo, None, 10_000)
         .unwrap()
         .into_iter()
-        .find_map(|e| match e.1.item {
-            x100_core::transcript::Item::Text { text } if text.starts_with("ROUND 4 INPUT") => {
+        .find_map(|e| match e.1.body {
+            x100_core::thread::ItemBody::Text { text } if text.starts_with("ROUND 4 INPUT") => {
                 Some(text)
             }
             _ => None,

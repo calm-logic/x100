@@ -13,7 +13,7 @@ use crate::action::{
 };
 use crate::agent::AgentEvent;
 use crate::appearance::Appearance;
-use crate::driver::{ContextFill, Driver, DriverEvent, Purpose, StartReason, View};
+use crate::driver::{ContextFill, Driver, DriverEvent, RunPurpose, StartReason, View};
 use crate::effort::Effort;
 use crate::event::{Envelope, ProjectEvent, Seq};
 use crate::fold::ProjectState;
@@ -175,7 +175,7 @@ impl LogBuilder {
         effort: Effort,
         why: StartReason,
     ) -> DriverId {
-        self.start(agent, on, effort, Purpose::Work, why)
+        self.start(agent, on, effort, RunPurpose::Work, why)
     }
 
     fn start(
@@ -183,12 +183,25 @@ impl LogBuilder {
         agent: AgentId,
         on: HarnessModel,
         effort: Effort,
-        purpose: Purpose,
+        purpose: RunPurpose,
         why: StartReason,
     ) -> DriverId {
         let id = self.id(DriverId::new);
+        let run = match &why {
+            StartReason::Handoff(h) => self
+                .state
+                .driver(h.replaces)
+                .map_or_else(|| crate::id::RunId::from_driver(id), |d| d.driver.run),
+            StartReason::Resumed { from } => self
+                .state
+                .driver(*from)
+                .map_or_else(|| crate::id::RunId::from_driver(id), |d| d.driver.run),
+            _ => crate::id::RunId::from_driver(id),
+        };
         let driver = Driver {
             id,
+            run,
+            parent_run: None,
             agent,
             harness: on.harness,
             model: on.model,

@@ -2,7 +2,7 @@ mod common;
 
 use common::*;
 use x100_core::id::CredentialRef;
-use x100_core::transcript::{Entry, Item, Pos, SubEnd, SubEvent, TurnEnd};
+use x100_core::thread::{InputKind, ItemBody, Pos, SubEnd, ThreadItem, TurnEnd};
 use x100_vault::{Redactor, SecretValue};
 
 const SECRET: &str = "tok_live_SENTINEL_0123456789abcdef";
@@ -86,25 +86,8 @@ fn world_with_secret() -> (Setup<'static>, CredentialRef) {
     (setup, reference)
 }
 
-fn entries(w: &World) -> Vec<(Pos, Entry)> {
-    w.store.transcripts.read(w.ceo, None, 10_000).unwrap()
-}
-
-fn kind_of(e: &Entry) -> &'static str {
-    match &e.item {
-        Item::StartPack { .. } => "start_pack",
-        Item::DriverChanged { .. } => "driver_changed",
-        Item::TurnStarted => "turn_started",
-        Item::Input { .. } => "input",
-        Item::Text { .. } => "text",
-        Item::Thinking { .. } => "thinking",
-        Item::ToolCall { .. } => "tool_call",
-        Item::ToolOutput { .. } => "tool_output",
-        Item::ToolResult { .. } => "tool_result",
-        Item::Usage { .. } => "usage",
-        Item::TurnEnded { .. } => "turn_ended",
-        Item::Subagent { .. } => "subagent",
-    }
+fn entries(w: &World) -> Vec<(Pos, ThreadItem)> {
+    w.store.threads.read_agent(w.ceo, None, 10_000).unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -115,8 +98,8 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
     let task = w.send("Start: records").await;
     w.settle().await;
     let all = entries(&w);
-    let own: Vec<&(Pos, Entry)> = all.iter().filter(|(_, e)| e.parent.is_none()).collect();
-    let driver = all[0].1.driver;
+    let own: Vec<&(Pos, ThreadItem)> = all.iter().filter(|(_, e)| e.parent_call.is_none()).collect();
+    let driver = all[0].1.driver_id.unwrap();
 
     let turn_entries: Vec<_> = own
         .iter()
@@ -127,28 +110,44 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
     assert!(
         turn_entries
             .iter()
-            .all(|e| e.task == Some(task) && e.driver == driver)
+            .all(|e| e.task_id == Some(task) && e.driver_id == Some(driver))
     );
-    assert!(
-        own.iter()
-            .any(|(_, e)| matches!(e.item, Item::StartPack { .. }) && e.turn.is_none())
-    );
+    assert!(own.iter().any(|(_, e)| {
+        matches!(
+            e.body,
+            ItemBody::Input {
+                kind: InputKind::StartPack,
+                ..
+            }
+        ) && e.turn.is_none()
+    }));
+    assert!(own.iter().any(|(_, e)| {
+        matches!(
+            e.body,
+            ItemBody::Input {
+                kind: InputKind::InitialContext,
+                ..
+            }
+        ) && e.turn == Some(1)
+    }));
 
     let at = own
         .iter()
-        .position(|(_, e)| matches!(e.item, Item::TurnStarted))
+        .position(|(_, e)| matches!(e.body, ItemBody::TurnStarted))
         .unwrap();
     assert!(
-        matches!(&own[at + 1].1.item, Item::Input { text, inbox }
-            if text.contains("Start: records") && !inbox.is_empty()),
-        "{:?}",
-        own[at + 1].1.item
+        own[at + 1..].iter().any(|(_, e)| {
+            matches!(&e.body, ItemBody::Input { text, inbox, .. }
+                if text.contains("Start: records") && !inbox.is_empty())
+        }),
+        "{:#?}",
+        &own[at..at.saturating_add(4).min(own.len())]
     );
 
     let thinking: Vec<_> = own
         .iter()
-        .filter_map(|(_, e)| match &e.item {
-            Item::Thinking { text } => Some(text.as_str()),
+        .filter_map(|(_, e)| match &e.body {
+            ItemBody::Thinking { text } => Some(text.as_str()),
             _ => None,
         })
         .collect();
@@ -158,8 +157,8 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
 
     let said: Vec<_> = own
         .iter()
-        .filter_map(|(_, e)| match &e.item {
-            Item::Text { text } => Some(text.as_str()),
+        .filter_map(|(_, e)| match &e.body {
+            ItemBody::Text { text } => Some(text.as_str()),
             _ => None,
         })
         .collect();
@@ -178,12 +177,12 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
 
     let child: Vec<_> = all
         .iter()
-        .filter(|(_, e)| e.parent.as_deref() == Some("run-1"))
+        .filter(|(_, e)| e.parent_call.as_deref() == Some("run-1"))
         .collect();
     let child_text: Vec<&str> = child
         .iter()
-        .filter_map(|(_, e)| match &e.item {
-            Item::Text { text } => Some(text.as_str()),
+        .filter_map(|(_, e)| match &e.body {
+            ItemBody::Text { text } => Some(text.as_str()),
             _ => None,
         })
         .collect();
@@ -198,29 +197,36 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
     assert!(
         child
             .iter()
-            .all(|(_, e)| e.turn == Some(1) && e.task == Some(task))
+            .all(|(_, e)| e.turn == Some(1) && e.task_id == Some(task))
     );
-    let lifecycle: Vec<&SubEvent> = own
-        .iter()
-        .filter_map(|(_, e)| match &e.item {
-            Item::Subagent { call, event } if call == "run-1" => Some(event),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        matches!(lifecycle[0], SubEvent::Started { kind: Some(k), description: Some(d), .. }
-        if k == "Explore" && d == "look around")
-    );
-    assert!(
-        matches!(lifecycle[1], SubEvent::Ended { how: SubEnd::Completed { summary: Some(s) } } if s == "Done late.")
-    );
+    assert!(own.iter().any(|(_, e)| {
+        matches!(
+            &e.body,
+            ItemBody::SubagentStart {
+                call,
+                kind: Some(k),
+                description: Some(d),
+                child_run: Some(_),
+                ..
+            } if call == "run-1" && k == "Explore" && d == "look around"
+        )
+    }));
+    assert!(own.iter().any(|(_, e)| {
+        matches!(
+            &e.body,
+            ItemBody::SubagentEnd {
+                call,
+                how: SubEnd::Completed { summary: Some(s) }
+            } if call == "run-1" && s == "Done late."
+        )
+    }));
 
     let ended_at = all
         .iter()
         .position(|(_, e)| {
             matches!(
-                e.item,
-                Item::TurnEnded {
+                e.body,
+                ItemBody::TurnEnded {
                     how: TurnEnd::Completed
                 }
             )
@@ -228,12 +234,12 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
         .unwrap();
     let late_at = all
         .iter()
-        .position(|(_, e)| matches!(&e.item, Item::Text { text } if text == "Late words, after the turn."))
+        .position(|(_, e)| matches!(&e.body, ItemBody::Text { text } if text == "Late words, after the turn."))
         .unwrap();
     assert!(late_at > ended_at, "the subagent went on after the turn");
     let of_turn = |kind: &str| {
         all.iter()
-            .filter(|(_, e)| e.turn == Some(1) && e.parent.is_none() && kind_of(e) == kind)
+            .filter(|(_, e)| e.turn == Some(1) && e.parent_call.is_none() && e.body.kind_name() == kind)
             .count()
     };
     assert_eq!(of_turn("turn_ended"), 1);
@@ -261,13 +267,13 @@ async fn a_chief_turn_on_no_task_names_none_and_still_numbers_its_turn_and_recor
         .collect();
     assert!(
         turn.iter()
-            .any(|e| matches!(&e.item, Item::Input { text, .. } if text.contains("Just chatting")))
+            .any(|e| matches!(&e.body, ItemBody::Input { text, .. } if text.contains("Just chatting")))
     );
     assert!(
         turn.iter()
-            .any(|e| matches!(&e.item, Item::Text { text } if text == "Hello."))
+            .any(|e| matches!(&e.body, ItemBody::Text { text } if text == "Hello."))
     );
-    assert!(turn.iter().all(|e| e.task.is_none()), "{turn:#?}");
+    assert!(turn.iter().all(|e| e.task_id.is_none()), "{turn:#?}");
     w.finish().await;
 }
 
@@ -275,15 +281,15 @@ async fn a_chief_turn_on_no_task_names_none_and_still_numbers_its_turn_and_recor
 async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once() {
     let (setup, _) = world_with_secret();
     let w = World::new(setup).await;
-    let mut heard = w.store.transcripts.follow(w.ceo, None).unwrap();
+    let mut heard = w.store.threads.follow_agent(w.ceo, None).unwrap();
     w.send("Start: charges").await;
     w.settle().await;
     let all = entries(&w);
-    let driver = all[0].1.driver;
+    let driver = all[0].1.driver_id.unwrap();
     let usages: Vec<_> = all
         .iter()
-        .filter_map(|(_, e)| match &e.item {
-            Item::Usage { usage } => Some(usage.input),
+        .filter_map(|(_, e)| match &e.body {
+            ItemBody::Usage { usage } => Some(usage.input),
             _ => None,
         })
         .collect();
@@ -295,7 +301,7 @@ async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once()
     );
     let mut told = Vec::new();
     while let Ok((_, e)) = heard.try_recv() {
-        if let Item::Usage { usage } = e.item {
+        if let ItemBody::Usage { usage } = e.body {
             told.push(usage.input);
         }
     }
@@ -307,26 +313,26 @@ async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once()
 async fn a_call_and_its_result_told_twice_are_recorded_once_and_heard_once() {
     let (setup, _) = world_with_secret();
     let w = World::new(setup).await;
-    let mut heard = w.store.transcripts.follow(w.ceo, None).unwrap();
+    let mut heard = w.store.threads.follow_agent(w.ceo, None).unwrap();
     w.send("Start: replays").await;
     w.settle().await;
     let all = entries(&w);
-    let of = |what: fn(&Item) -> bool| all.iter().filter(|(_, e)| what(&e.item)).count();
+    let of = |what: fn(&ItemBody) -> bool| all.iter().filter(|(_, e)| what(&e.body)).count();
     assert_eq!(
-        of(|i| matches!(i, Item::ToolCall { input, .. } if input["command"] == "echo once")),
+        of(|i| matches!(i, ItemBody::ToolCall { input, .. } if input["command"] == "echo once")),
         1
     );
     assert_eq!(
-        of(|i| matches!(i, Item::ToolResult { output, .. } if output.contains("once"))),
+        of(|i| matches!(i, ItemBody::ToolResult { output, .. } if output.contains("once"))),
         1
     );
     assert_eq!(
-        of(|i| matches!(i, Item::ToolCall { input, .. } if input["command"] == "echo twice")),
+        of(|i| matches!(i, ItemBody::ToolCall { input, .. } if input["command"] == "echo twice")),
         1
     );
     let mut calls = 0;
     while let Ok((_, e)) = heard.try_recv() {
-        if matches!(&e.item, Item::ToolCall { input, .. } if input["command"] == "echo once") {
+        if matches!(&e.body, ItemBody::ToolCall { input, .. } if input["command"] == "echo once") {
             calls += 1;
         }
     }
@@ -343,25 +349,19 @@ async fn a_subagent_that_ends_in_a_later_turn_has_its_end_in_the_turn_that_spawn
     w.say("Then end it").await;
     w.settle().await;
     let all = entries(&w);
-    let told: Vec<(&SubEvent, Option<u32>, Option<&str>)> = all
+    let started: Vec<_> = all
         .iter()
-        .filter_map(|(_, e)| match &e.item {
-            Item::Subagent { call, event } if call == "run-1" => {
-                Some((event, e.turn, e.parent.as_deref()))
-            }
-            _ => None,
-        })
+        .filter(|(_, e)| matches!(&e.body, ItemBody::SubagentStart { call, .. } if call == "run-1"))
         .collect();
-    assert_eq!(told.len(), 2, "{told:?}");
-    assert!(matches!(told[0].0, SubEvent::Started { .. }));
-    assert!(matches!(told[1].0, SubEvent::Ended { .. }));
-    assert!(told.iter().all(|(_, _, parent)| parent.is_none()));
-    assert_eq!(told[0].1, Some(1));
-    assert_eq!(told[1].1, Some(1), "the end came in a later turn: {told:?}");
-    let later = all
+    let ended: Vec<_> = all
         .iter()
-        .filter(|(_, e)| e.parent.is_none() && matches!(e.item, Item::TurnStarted))
-        .count();
-    assert!(later >= 2);
+        .filter(|(_, e)| matches!(&e.body, ItemBody::SubagentEnd { call, .. } if call == "run-1"))
+        .collect();
+    assert_eq!(started.len(), 1, "{started:?}");
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert!(started[0].1.parent_call.is_none());
+    assert!(ended[0].1.parent_call.is_none());
+    assert_eq!(started[0].1.turn, Some(1));
+    assert_eq!(ended[0].1.turn, Some(1), "the end came in a later turn: {ended:?}");
     w.finish().await;
 }

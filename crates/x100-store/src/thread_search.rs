@@ -1,17 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusqlite::{Connection, params};
 use x100_core::comment::Target;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::message::Route;
 use x100_core::party::Party;
+use x100_core::task::{TaskEvent, Verdict};
 use x100_core::task_search::TaskStatus;
-use x100_core::thread::{Capture, ThreadKey};
+use x100_core::thread::{Capture, InputKind, ItemBody, Partial, SubEnd, ThreadKey, ThreadState};
 use x100_core::thread_search::{BlockKind, Passage, Query, Reference, ThreadKind};
-use x100_core::transcript::{Item, SubEnd, SubEvent};
 
+use crate::threads::ItemFilter;
 use crate::{ProjectStore, Result};
 
 #[derive(Clone, Copy)]
@@ -43,6 +43,19 @@ impl Reader {
                     })
             }
         }
+    }
+}
+
+fn task_text(event: TaskEvent) -> Option<String> {
+    match event {
+        TaskEvent::Cancelled { reason } | TaskEvent::Reviewed(Verdict::Discard { reason }) => {
+            Some(reason)
+        }
+        TaskEvent::Reported(report) => Some(report.summary),
+        TaskEvent::ProgressNoted(progress) => Some(progress.note),
+        TaskEvent::Reviewed(Verdict::SendBack { note, .. }) => Some(note),
+        TaskEvent::MergeFailed { conflict, .. } => Some(conflict),
+        _ => None,
     }
 }
 
@@ -158,7 +171,7 @@ fn delegated_task(
         .map(|r| r.summary.clone())
         .or_else(|| child.discarded.clone());
     row.capture = Some(Capture::Partial {
-        why: vec![x100_core::transcript::Partial::SummaryOnly],
+        why: vec![Partial::SummaryOnly],
     });
     let last_driver = state
         .drivers()
@@ -176,6 +189,14 @@ fn delegated_task(
     .flatten()
     .max();
     Some(row)
+}
+
+fn matches_words(text: &str, query: &str) -> bool {
+    let lower = text.to_lowercase();
+    query
+        .split_whitespace()
+        .take(32)
+        .all(|word| lower.contains(&word.to_lowercase()))
 }
 
 impl ProjectStore {
@@ -199,6 +220,11 @@ impl ProjectStore {
                     })
             }
         };
+        let query_text = q
+            .query
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
         let mut rows = Vec::new();
         let mut hidden = BTreeSet::new();
         let mut delegated = BTreeMap::new();
@@ -218,7 +244,7 @@ impl ProjectStore {
                         } => Some((task.id, a)),
                         ProjectEvent::Task {
                             task,
-                            event: x100_core::task::TaskEvent::Delegated(a),
+                            event: TaskEvent::Delegated(a),
                         } => Some((*task, a)),
                         _ => None,
                     };
@@ -249,7 +275,7 @@ impl ProjectStore {
                         task,
                         event: task_event,
                     } if reader.task(&state, task) => {
-                        let Some(text) = crate::thread_index::task_text(task_event) else {
+                        let Some(text) = task_text(task_event) else {
                             continue;
                         };
                         let (author, agent) = match event.by {
@@ -333,126 +359,176 @@ impl ProjectStore {
             }
         }
         rows.extend(delegated.into_values());
-        for agent in state.agents() {
-            if matches!(reader, Reader::Run {agent: caller,..} if caller != agent.id) {
-                continue;
-            }
-            let mut cursor = None;
+
+        let allowed_agents: Vec<AgentId> = state
+            .agents()
+            .map(|a| a.id)
+            .filter(|id| match reader {
+                Reader::Builder => true,
+                Reader::Run { agent: caller, .. } => caller == *id,
+            })
+            .filter(|id| q.agent.is_none_or(|want| want == *id))
+            .collect();
+
+        for agent in allowed_agents {
             let mut children = BTreeMap::<ThreadKey, Passage>::new();
             let mut child_rows = Vec::new();
-            loop {
-                let entries = self
-                    .transcripts
-                    .thread_sources(agent.id, None, cursor, 256)?;
-                if entries.is_empty() {
-                    break;
+            let use_fts = query_text.is_some() && q.kind != Some(BlockKind::Subagent);
+            let filter = ItemFilter {
+                query: use_fts.then(|| query_text.unwrap().to_owned()),
+                agent_id: Some(agent),
+                task_id: match reader {
+                    Reader::Run { task, .. } => task.or(q.task),
+                    Reader::Builder => q.task,
+                },
+                since: q.since,
+                until: q.until,
+                ..Default::default()
+            };
+            let matched = self.threads.search_items(&filter, 10_000)?;
+            let mut sub_items = Vec::new();
+            if !use_fts {
+                sub_items = matched;
+            } else {
+                let mut need_children = BTreeSet::new();
+                for (item, _) in &matched {
+                    if let Some(driver) = item.driver_id
+                        && item.parent_call.is_some()
+                    {
+                        need_children.insert(ThreadKey::driver(agent, driver).to_string());
+                    }
                 }
-                for (pos, entry) in entries {
-                    cursor = Some(pos);
-                    if matches!(reader, Reader::Run { task, .. } if entry.task != task) {
+                for parent_thread in need_children {
+                    for kind in ["subagent_start", "subagent_end", "capture_gap"] {
+                        for item in self.threads.read_thread_kind(&parent_thread, kind)? {
+                            sub_items.push((item, None));
+                        }
+                    }
+                }
+                sub_items.extend(matched);
+            }
+            for (item, snippet) in sub_items {
+                if matches!(reader, Reader::Run { task, .. } if item.task_id != task) {
+                    continue;
+                }
+                let Some(driver) = item.driver_id else {
+                    continue;
+                };
+                let parent = ThreadKey::driver(agent, driver);
+                let key = item
+                    .parent_call
+                    .as_ref()
+                    .map_or_else(|| parent.clone(), |c| parent.child(c));
+                if key.is_unattributed() {
+                    continue;
+                }
+                let r = Reference {
+                    thread_kind: ThreadKind::Agent,
+                    thread: key.to_string(),
+                    agent: Some(agent),
+                    task: item.task_id,
+                    run: Some(driver),
+                    turn: item.turn,
+                    position: item.position.0,
+                    author: item.author.clone(),
+                    time: item.at,
+                };
+                let (kind, text) = match item.body {
+                    ItemBody::Text { text } => (BlockKind::Message, snippet.unwrap_or(text)),
+                    ItemBody::Input {
+                        kind: InputKind::StartPack,
+                        ..
+                    } => continue,
+                    ItemBody::Input { text, .. } => {
+                        let mut r = r;
+                        r.author = "inbox".into();
+                        child_rows.push((
+                            key,
+                            passage(r, BlockKind::Message, snippet.unwrap_or(text)),
+                        ));
                         continue;
                     }
-                    let parent = ThreadKey::driver(agent.id, entry.driver);
-                    let key = entry
-                        .parent
-                        .as_ref()
-                        .map_or_else(|| parent.clone(), |c| parent.child(c));
-                    if key.is_unattributed() {
+                    ItemBody::Thinking { text } => (BlockKind::Thinking, snippet.unwrap_or(text)),
+                    ItemBody::ToolCall { name, input, .. } => (
+                        BlockKind::Tool,
+                        snippet.unwrap_or_else(|| format!("{name} {input}")),
+                    ),
+                    ItemBody::ToolResult { output, .. } => {
+                        (BlockKind::Tool, snippet.unwrap_or(output))
+                    }
+                    ItemBody::Command {
+                        command, output, ..
+                    } => (
+                        BlockKind::Tool,
+                        snippet.unwrap_or_else(|| match output {
+                            Some(out) if !out.is_empty() => format!("{command}\n{out}"),
+                            _ => command,
+                        }),
+                    ),
+                    ItemBody::FileChange { changes, .. } => {
+                        (BlockKind::Tool, snippet.unwrap_or_else(|| changes.to_string()))
+                    }
+                    ItemBody::SubagentStart {
+                        call,
+                        description,
+                        model,
+                        ..
+                    } if !key.is_child() => {
+                        let child = parent.child(call);
+                        if child.is_unattributed() {
+                            continue;
+                        }
+                        let mut row =
+                            passage(r, BlockKind::Subagent, description.unwrap_or_default());
+                        row.model = model;
+                        row.child = Some(child.to_string());
+                        row.capture = Some(Capture::Whole);
+                        row.child_state = Some(ThreadState::Running);
+                        row.last_active = Some(row.reference.time);
+                        children.insert(child, row);
                         continue;
                     }
-                    let r = Reference {
-                        thread_kind: ThreadKind::Agent,
-                        thread: key.to_string(),
-                        agent: Some(agent.id),
-                        task: entry.task,
-                        run: Some(entry.driver),
-                        turn: entry.turn,
-                        position: pos.0,
-                        author: agent.id.to_string(),
-                        time: entry.at,
-                    };
-                    let (kind, text) = match entry.item {
-                        Item::Text { text } => (BlockKind::Message, text),
-                        Item::Input { text, .. } => {
-                            let mut r = r;
-                            r.author = "inbox".into();
-                            child_rows.push((key, passage(r, BlockKind::Message, text)));
-                            continue;
-                        }
-                        Item::Thinking { text } => (BlockKind::Thinking, text),
-                        Item::ToolCall { name, input, .. } => {
-                            (BlockKind::Tool, format!("{name} {input}"))
-                        }
-                        Item::Subagent { call, event } if !key.is_child() => {
-                            let child = parent.child(call);
-                            if child.is_unattributed() {
-                                continue;
-                            }
-                            match event {
-                                SubEvent::Started {
-                                    description, model, ..
-                                } => {
-                                    let mut row = passage(
-                                        r,
-                                        BlockKind::Subagent,
-                                        description.unwrap_or_default(),
-                                    );
-                                    row.model = model;
-                                    row.child = Some(child.to_string());
-                                    row.capture = Some(Capture::Whole);
-                                    row.child_state = Some(x100_core::thread::ThreadState::Running);
-                                    row.last_active = Some(row.reference.time);
-                                    children.insert(child, row);
+                    ItemBody::SubagentEnd { call, how } if !key.is_child() => {
+                        let child = parent.child(call);
+                        if let Some(row) = children.get_mut(&child) {
+                            row.last_active = Some(row.last_active.unwrap_or(r.time).max(r.time));
+                            row.child_state = Some(match &how {
+                                SubEnd::Completed { .. } => ThreadState::Ended,
+                                SubEnd::Failed { .. } => ThreadState::Failed,
+                            });
+                            row.outcome = Some(match how {
+                                SubEnd::Completed { summary } => {
+                                    summary.unwrap_or_else(|| "completed".into())
                                 }
-                                SubEvent::Ended { how } => {
-                                    if let Some(row) = children.get_mut(&child) {
-                                        row.last_active =
-                                            Some(row.last_active.unwrap_or(r.time).max(r.time));
-                                        row.child_state = Some(match &how {
-                                            SubEnd::Completed { .. } => {
-                                                x100_core::thread::ThreadState::Ended
-                                            }
-                                            SubEnd::Failed { .. } => {
-                                                x100_core::thread::ThreadState::Failed
-                                            }
-                                        });
-                                        row.outcome = Some(match how {
-                                            SubEnd::Completed { summary } => {
-                                                summary.unwrap_or_else(|| "completed".into())
-                                            }
-                                            SubEnd::Failed { detail } => detail,
-                                        });
-                                    }
-                                }
-                                SubEvent::Partial { why } => {
-                                    if let Some(row) = children.get_mut(&child) {
-                                        row.last_active =
-                                            Some(row.last_active.unwrap_or(r.time).max(r.time));
-                                        match &mut row.capture {
-                                            Some(Capture::Partial { why: reasons }) => {
-                                                reasons.push(why)
-                                            }
-                                            other => {
-                                                *other = Some(Capture::Partial { why: vec![why] })
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            continue;
+                                SubEnd::Failed { detail } => detail,
+                            });
                         }
-                        Item::Usage { usage } if key.is_child() => {
-                            if let Some(row) = children.get_mut(&key) {
-                                row.context_tokens = Some(usage.all_input());
-                                row.last_active =
-                                    Some(row.last_active.unwrap_or(r.time).max(r.time));
+                        continue;
+                    }
+                    ItemBody::CaptureGap {
+                        call: Some(call),
+                        why,
+                    } if !key.is_child() => {
+                        let child = parent.child(call);
+                        if let Some(row) = children.get_mut(&child) {
+                            row.last_active = Some(row.last_active.unwrap_or(r.time).max(r.time));
+                            match &mut row.capture {
+                                Some(Capture::Partial { why: reasons }) => reasons.push(why),
+                                other => *other = Some(Capture::Partial { why: vec![why] }),
                             }
-                            continue;
                         }
-                        _ => continue,
-                    };
-                    child_rows.push((key, passage(r, kind, text)));
-                }
+                        continue;
+                    }
+                    ItemBody::Usage { usage } if key.is_child() => {
+                        if let Some(row) = children.get_mut(&key) {
+                            row.context_tokens = Some(usage.all_input());
+                            row.last_active = Some(row.last_active.unwrap_or(r.time).max(r.time));
+                        }
+                        continue;
+                    }
+                    _ => continue,
+                };
+                child_rows.push((key, passage(r, kind, text)));
             }
             for (key, row) in child_rows {
                 if key.is_child() {
@@ -469,6 +545,7 @@ impl ProjectStore {
             }
             rows.extend(children.into_values());
         }
+
         let clean = |source: &str| {
             let mut text = source.to_owned();
             for command in &hidden {
@@ -486,7 +563,7 @@ impl ProjectStore {
                 .map(|s| clean(s).chars().take(800).collect());
             if let Some(Capture::Partial { why }) = &mut p.capture {
                 for partial in why {
-                    if let x100_core::transcript::Partial::Gap { detail } = partial {
+                    if let Partial::Gap { detail } = partial {
                         *detail = clean(detail).chars().take(400).collect();
                     }
                 }
@@ -501,6 +578,7 @@ impl ProjectStore {
             visible(q, p, &state, reader)
                 && clean(&p.reference.thread) == p.reference.thread
                 && p.child.as_ref().is_none_or(|id| clean(id) == *id)
+                && query_text.is_none_or(|qt| matches_words(&p.quote, qt))
         });
         if q.kind == Some(BlockKind::Subagent) {
             rows.sort_by_key(|p| {
@@ -516,54 +594,6 @@ impl ProjectStore {
             return Ok(Vec::new());
         }
         let limit = q.limit.unwrap_or(20).min(100) as usize;
-        if let Some(query) = q.query.as_deref().filter(|q| !q.trim().is_empty()) {
-            let expression = query
-                .split_whitespace()
-                .take(32)
-                .map(|word| format!("\"{}\"", word.replace('"', "\"\"")))
-                .collect::<Vec<_>>()
-                .join(" AND ");
-            if self.indexed.load(std::sync::atomic::Ordering::Acquire) {
-                let location = |p: &Passage| {
-                    let source = if p.reference.run.is_some() {
-                        p.reference.agent.map(|a| a.to_string()).unwrap_or_default()
-                    } else {
-                        "event".into()
-                    };
-                    (source, p.reference.position)
-                };
-                let authorized = rows.iter().map(location).collect();
-                let matches = self.log.matching_passages(&expression, &authorized)?;
-                rows.retain(|p| p.kind == BlockKind::Subagent || matches.contains(&location(p)));
-            }
-            let mut db = Connection::open_in_memory()?;
-            db.execute_batch("CREATE VIRTUAL TABLE passages USING fts5(quote)")?;
-            let tx = db.transaction()?;
-            {
-                let mut insert = tx.prepare("INSERT INTO passages(rowid,quote) VALUES(?1,?2)")?;
-                for (i, p) in rows.iter().enumerate() {
-                    insert.execute(params![i as i64 + 1, p.quote])?;
-                }
-            }
-            tx.commit()?;
-            let order = if q.kind == Some(BlockKind::Subagent) {
-                "rowid"
-            } else {
-                "rank,rowid"
-            };
-            let mut search=db.prepare(&format!("SELECT rowid,snippet(passages,0,'','',' … ',40) FROM passages WHERE passages MATCH ?1 ORDER BY {order} LIMIT ?2"))?;
-            let hits = search.query_map(params![expression, limit as i64], |r| {
-                Ok((r.get::<_, usize>(0)?, r.get::<_, String>(1)?))
-            })?;
-            let mut out = Vec::new();
-            for hit in hits {
-                let (i, s) = hit?;
-                let mut p = rows[i - 1].clone();
-                p.quote = s.chars().take(800).collect();
-                out.push(p);
-            }
-            return Ok(out);
-        }
         if let Some(anchor) = &q.around {
             rows.sort_by_key(|p| {
                 (
@@ -587,8 +617,9 @@ impl ProjectStore {
             }
         }
         rows.truncate(limit);
+        let cap = if query_text.is_some() { 800 } else { 2000 };
         for p in &mut rows {
-            p.quote = p.quote.chars().take(2000).collect();
+            p.quote = p.quote.chars().take(cap).collect();
         }
         Ok(rows)
     }

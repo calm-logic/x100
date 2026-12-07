@@ -6,7 +6,7 @@ use crate::after_merge::AfterMergeOutcome;
 use crate::agent::{AgentEvent, AgentState, Waiting as AgentWaiting};
 use crate::control::StopTarget;
 use crate::driver::{
-    DriverEvent, DriverWait, FAILURES_BEFORE_HOLDING, Failure, Incompatible, Purpose,
+    DriverEvent, DriverWait, FAILURES_BEFORE_HOLDING, Failure, Incompatible,
 };
 use crate::event::ProjectEvent;
 use crate::fold::records::ChatItem;
@@ -426,7 +426,7 @@ impl ProjectState {
         let live = a.drivers.iter().any(|d| {
             self.drivers
                 .get(d)
-                .is_some_and(|r| r.driver.purpose == Purpose::Work && r.state.is_live())
+                .is_some_and(|r| r.driver.purpose.is_execution() && r.state.is_live())
         });
         let retry_at = self.jobs().find_map(|j| match (&j.job.does, j.state) {
             (
@@ -555,7 +555,7 @@ impl ProjectState {
                 let Some(d) = self
                     .drivers
                     .get(driver)
-                    .filter(|d| d.driver.purpose == Purpose::Work)
+                    .filter(|d| d.driver.purpose.is_execution())
                 else {
                     return;
                 };

@@ -1,4 +1,4 @@
-mod rpc;
+pub(crate) mod rpc;
 mod terminal;
 
 pub use terminal::{CodexTerminal, CodexTerminalConfig};
@@ -140,6 +140,7 @@ pub(crate) enum Provider<'a> {
 pub(crate) fn config_toml(provider: &Provider, spec: &DriverSpec) -> String {
     let mut toml = format!(
         "model = {model}\n\
+         model_reasoning_summary = \"detailed\"\n\
          sandbox_mode = \"danger-full-access\"\n\
          check_for_update_on_startup = false\n\
          project_doc_max_bytes = 0\n",
@@ -336,6 +337,7 @@ mod quiet_tests {
             let parsed: toml::Table = toml::from_str(&toml).expect("codex config parses as toml");
             for key in [
                 "model",
+                "model_reasoning_summary",
                 "sandbox_mode",
                 "check_for_update_on_startup",
                 "project_doc_max_bytes",

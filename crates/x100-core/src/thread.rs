@@ -1,15 +1,543 @@
+use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
 use crate::action::{ActionEvent, Request, Risk};
-use crate::event::Seq;
-use crate::id::{ActionId, AgentId, DriverId, HarnessId, TaskId};
+use crate::effort::Effort;
+use crate::id::{ActionId, AgentId, DriverId, HarnessId, InboxItemId, RunId, TaskId};
+use crate::money::Usage;
 use crate::time::Timestamp;
-use crate::transcript::{
-    Entry, Item, Partial, Pos, SubEnd, SubEvent, TurnEnd, UNATTRIBUTED_PREFIX,
-};
+
+pub const UNATTRIBUTED_PREFIX: &str = "agent:";
+
+pub const MAX_TOOL_RESULT_BYTES: usize = 64 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Pos(pub u64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadKind {
+    Lead,
+    Run,
+    Task,
+}
+
+impl ThreadKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ThreadKind::Lead => "lead",
+            ThreadKind::Run => "run",
+            ThreadKind::Task => "task",
+        }
+    }
+}
+
+impl FromStr for ThreadKind {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "lead" => Ok(ThreadKind::Lead),
+            "run" => Ok(ThreadKind::Run),
+            "task" => Ok(ThreadKind::Task),
+            other => Err(format!("unknown thread kind {other:?}")),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Visibility {
+    #[default]
+    RunPrivate,
+    Shared,
+}
+
+impl Visibility {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Visibility::RunPrivate => "run_private",
+            Visibility::Shared => "shared",
+        }
+    }
+}
+
+impl FromStr for Visibility {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "run_private" => Ok(Visibility::RunPrivate),
+            "shared" => Ok(Visibility::Shared),
+            other => Err(format!("unknown visibility {other:?}")),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadState {
+    Unread,
+    Read,
+}
+
+impl ReadState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReadState::Unread => "unread",
+            ReadState::Read => "read",
+        }
+    }
+}
+
+impl FromStr for ReadState {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "unread" => Ok(ReadState::Unread),
+            "read" => Ok(ReadState::Read),
+            other => Err(format!("unknown read state {other:?}")),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InputKind {
+    #[default]
+    Delivery,
+    Builder,
+    Steer,
+    WaitResult,
+    StartPack,
+    InitialContext,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SubEvent {
+    Started {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+    },
+    Ended {
+        how: SubEnd,
+    },
+    Partial {
+        why: Partial,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SubEnd {
+    Completed {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
+    },
+    Failed {
+        detail: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Partial {
+    SummaryOnly,
+    Unattributed,
+    Gap { detail: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum TurnEnd {
+    Completed,
+    Failed { detail: String },
+    Interrupted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionBrief {
+    pub kind: String,
+    pub text: String,
+}
+
+impl ActionBrief {
+    pub fn of(request: &Request) -> Self {
+        let (kind, text) = match request {
+            Request::Tool { call, .. } => {
+                let name = serde_json::to_value(call)
+                    .ok()
+                    .and_then(|v| v.as_object().and_then(|o| o.keys().next().cloned()))
+                    .unwrap_or_else(|| "tool".into());
+                ("tool", name)
+            }
+            Request::Command { command, .. } => ("command", clip(command, 300)),
+            Request::Egress {
+                host, method, path, ..
+            } => ("egress", format!("{method} {host}{path}")),
+            Request::Merge { task } => ("merge", format!("merge {task}")),
+            Request::EnvironmentHttp(op) => ("tool", format!("env_http {}", op.environment)),
+        };
+        Self {
+            kind: kind.into(),
+            text,
+        }
+    }
+}
+
+fn clip(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((i, _)) => format!("{}…", &text[..i]),
+        None => text.to_owned(),
+    }
+}
+
+pub fn bound_output(text: String) -> String {
+    if text.len() <= MAX_TOOL_RESULT_BYTES {
+        return text;
+    }
+    let mut end = MAX_TOOL_RESULT_BYTES;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!(
+        "{}… [truncated {} bytes]",
+        &text[..end],
+        text.len() - end
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Step {
+    Proposed,
+    Classified { risk: Risk, why: String },
+    Allowed,
+    Held,
+    Approved,
+    Denied,
+    CarriedOut,
+    Failed { error: String },
+    EnvironmentHttp(Box<crate::environment::http::HttpEvidence>),
+}
+
+impl Step {
+    pub fn of(event: &ActionEvent) -> Step {
+        match event {
+            ActionEvent::Classified(c) => Step::Classified {
+                risk: c.risk,
+                why: c.why.clone(),
+            },
+            ActionEvent::Allowed => Step::Allowed,
+            ActionEvent::Held => Step::Held,
+            ActionEvent::Approved => Step::Approved,
+            ActionEvent::Denied => Step::Denied,
+            ActionEvent::CarriedOut => Step::CarriedOut,
+            ActionEvent::Failed { error } | ActionEvent::Refused { error } => Step::Failed {
+                error: error.clone(),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionStep {
+    pub at: Timestamp,
+    pub step: Step,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ItemBody {
+    Input {
+        kind: InputKind,
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        inbox: Vec<InboxItemId>,
+    },
+    Text {
+        text: String,
+    },
+    Thinking {
+        text: String,
+    },
+    ToolCall {
+        call: String,
+        name: String,
+        input: serde_json::Value,
+    },
+    ToolOutput {
+        call: String,
+        chunk: String,
+    },
+    ToolResult {
+        call: String,
+        output: String,
+        is_error: bool,
+    },
+    Command {
+        call: String,
+        command: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i64>,
+        #[serde(default)]
+        is_error: bool,
+    },
+    FileChange {
+        call: String,
+        changes: serde_json::Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<String>,
+        #[serde(default)]
+        is_error: bool,
+    },
+    SubagentStart {
+        call: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        child_run: Option<RunId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+    },
+    SubagentEnd {
+        call: String,
+        how: SubEnd,
+    },
+    Action {
+        action: ActionId,
+        brief: ActionBrief,
+        steps: Vec<ActionStep>,
+    },
+    Compaction {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    },
+    ModelChange {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<DriverId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<Effort>,
+    },
+    Warning {
+        text: String,
+    },
+    Error {
+        detail: String,
+    },
+    CaptureGap {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call: Option<String>,
+        why: Partial,
+    },
+    Usage {
+        usage: Usage,
+    },
+    TurnStarted,
+    TurnEnded {
+        how: TurnEnd,
+    },
+}
+
+impl ItemBody {
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            ItemBody::Input { .. } => "input",
+            ItemBody::Text { .. } => "text",
+            ItemBody::Thinking { .. } => "thinking",
+            ItemBody::ToolCall { .. } => "tool_call",
+            ItemBody::ToolOutput { .. } => "tool_output",
+            ItemBody::ToolResult { .. } => "tool_result",
+            ItemBody::Command { .. } => "command",
+            ItemBody::FileChange { .. } => "file_change",
+            ItemBody::SubagentStart { .. } => "subagent_start",
+            ItemBody::SubagentEnd { .. } => "subagent_end",
+            ItemBody::Action { .. } => "action",
+            ItemBody::Compaction { .. } => "compaction",
+            ItemBody::ModelChange { .. } => "model_change",
+            ItemBody::Warning { .. } => "warning",
+            ItemBody::Error { .. } => "error",
+            ItemBody::CaptureGap { .. } => "capture_gap",
+            ItemBody::Usage { .. } => "usage",
+            ItemBody::TurnStarted => "turn_started",
+            ItemBody::TurnEnded { .. } => "turn_ended",
+        }
+    }
+
+    pub fn search_text(&self) -> String {
+        match self {
+            ItemBody::Input {
+                kind: InputKind::StartPack,
+                ..
+            } => String::new(),
+            ItemBody::Input { text, .. } | ItemBody::Text { text } | ItemBody::Thinking { text } => {
+                text.clone()
+            }
+            ItemBody::ToolCall { name, input, .. } => format!("{name} {input}"),
+            ItemBody::ToolResult { output, .. } => output.clone(),
+            ItemBody::Command {
+                command, output, ..
+            } => match output {
+                Some(out) if !out.is_empty() => format!("{command}\n{out}"),
+                _ => command.clone(),
+            },
+            ItemBody::FileChange { changes, status, .. } => match status {
+                Some(s) => format!("{changes} {s}"),
+                None => changes.to_string(),
+            },
+            ItemBody::SubagentStart {
+                description,
+                kind,
+                ..
+            } => description
+                .clone()
+                .or_else(|| kind.clone())
+                .unwrap_or_default(),
+            ItemBody::SubagentEnd { how, .. } => match how {
+                SubEnd::Completed { summary } => summary.clone().unwrap_or_default(),
+                SubEnd::Failed { detail } => detail.clone(),
+            },
+            ItemBody::Action { brief, .. } => format!("{} {}", brief.kind, brief.text),
+            ItemBody::Compaction { detail } => detail.clone().unwrap_or_default(),
+            ItemBody::Warning { text } => text.clone(),
+            ItemBody::Error { detail } => detail.clone(),
+            ItemBody::CaptureGap {
+                why: Partial::Gap { detail },
+                ..
+            } => detail.clone(),
+            ItemBody::TurnEnded {
+                how: TurnEnd::Failed { detail },
+            } => detail.clone(),
+            _ => String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewThreadItem {
+    pub thread: String,
+    pub thread_kind: ThreadKind,
+    pub item_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<RunId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver_id: Option<DriverId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_call: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<AgentId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<TaskId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u32>,
+    pub author: String,
+    pub at: Timestamp,
+    pub visibility: Visibility,
+    #[serde(default)]
+    pub streaming: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_state: Option<ReadState>,
+    pub body: ItemBody,
+}
+
+impl NewThreadItem {
+    pub fn for_run(
+        key: &ThreadKey,
+        run_id: RunId,
+        item_id: impl Into<String>,
+        at: Timestamp,
+        body: ItemBody,
+    ) -> Self {
+        Self {
+            thread: key.to_string(),
+            thread_kind: ThreadKind::Run,
+            item_id: item_id.into(),
+            run_id: Some(run_id),
+            driver_id: Some(key.driver),
+            parent_call: key.call.clone(),
+            agent_id: Some(key.agent),
+            task_id: None,
+            turn: None,
+            author: key.agent.to_string(),
+            at,
+            visibility: Visibility::RunPrivate,
+            streaming: false,
+            read_state: None,
+            body,
+        }
+    }
+
+    pub fn into_stored(self, position: Pos) -> ThreadItem {
+        ThreadItem {
+            thread: self.thread,
+            thread_kind: self.thread_kind,
+            position,
+            item_id: self.item_id,
+            run_id: self.run_id,
+            driver_id: self.driver_id,
+            parent_call: self.parent_call,
+            agent_id: self.agent_id,
+            task_id: self.task_id,
+            turn: self.turn,
+            author: self.author,
+            at: self.at,
+            visibility: self.visibility,
+            streaming: self.streaming,
+            read_state: self.read_state,
+            body: self.body,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadItem {
+    pub thread: String,
+    pub thread_kind: ThreadKind,
+    pub position: Pos,
+    pub item_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<RunId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver_id: Option<DriverId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_call: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<AgentId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<TaskId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u32>,
+    pub author: String,
+    pub at: Timestamp,
+    pub visibility: Visibility,
+    #[serde(default)]
+    pub streaming: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_state: Option<ReadState>,
+    pub body: ItemBody,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ThreadKey {
@@ -81,203 +609,12 @@ impl FromStr for ThreadKey {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Cursor {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub transcript: Option<Pos>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub events: Option<Seq>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(tag = "source", rename_all = "snake_case")]
-pub enum Origin {
-    Transcript { pos: Pos },
-    Event { seq: Seq },
-}
-
-impl Origin {
-    fn rank(self) -> u8 {
-        match self {
-            Origin::Transcript { .. } => 0,
-            Origin::Event { .. } => 1,
-        }
-    }
-
-    fn number(self) -> u64 {
-        match self {
-            Origin::Transcript { pos } => pos.0,
-            Origin::Event { seq } => seq.0,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Row {
-    pub at: Timestamp,
-    pub origin: Origin,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after: Option<Seq>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub turn: Option<u32>,
-    pub item: RowItem,
-}
-
-impl Row {
-    fn before(&self, event: &Row) -> bool {
-        match (self.origin, self.after, event.origin) {
-            (Origin::Transcript { .. }, Some(k), Origin::Event { seq }) => k < seq,
-            _ => {
-                (self.at, self.origin.rank(), self.origin.number())
-                    <= (event.at, event.origin.rank(), event.origin.number())
-            }
-        }
-    }
-
-    pub fn of_entry(pos: Pos, entry: &Entry) -> Row {
-        Row {
-            at: entry.at,
-            origin: Origin::Transcript { pos },
-            after: entry.after,
-            turn: entry.turn,
-            item: RowItem::Entry {
-                item: entry.item.clone(),
-            },
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum RowItem {
-    Entry { item: Item },
-    Action(ActionRow),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ActionRow {
-    pub action: ActionId,
-    pub brief: ActionBrief,
-    pub step: Step,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ActionBrief {
-    pub kind: String,
-    pub text: String,
-}
-
-impl ActionBrief {
-    pub fn of(request: &Request) -> Self {
-        let (kind, text) = match request {
-            Request::Tool { call, .. } => {
-                let name = serde_json::to_value(call)
-                    .ok()
-                    .and_then(|v| v.as_object().and_then(|o| o.keys().next().cloned()))
-                    .unwrap_or_else(|| "tool".into());
-                ("tool", name)
-            }
-            Request::Command { command, .. } => ("command", clip(command, 300)),
-            Request::Egress {
-                host, method, path, ..
-            } => ("egress", format!("{method} {host}{path}")),
-            Request::Merge { task } => ("merge", format!("merge {task}")),
-            Request::EnvironmentHttp(op) => ("tool", format!("env_http {}", op.environment)),
-        };
-        Self {
-            kind: kind.into(),
-            text,
-        }
-    }
-}
-
-fn clip(text: &str, max: usize) -> String {
-    match text.char_indices().nth(max) {
-        Some((i, _)) => format!("{}…", &text[..i]),
-        None => text.to_owned(),
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum Step {
-    Proposed,
-    Classified { risk: Risk, why: String },
-    Allowed,
-    Held,
-    Approved,
-    Denied,
-    CarriedOut,
-    Failed { error: String },
-    EnvironmentHttp(Box<crate::environment::http::HttpEvidence>),
-}
-
-impl Step {
-    pub fn of(event: &ActionEvent) -> Step {
-        match event {
-            ActionEvent::Classified(c) => Step::Classified {
-                risk: c.risk,
-                why: c.why.clone(),
-            },
-            ActionEvent::Allowed => Step::Allowed,
-            ActionEvent::Held => Step::Held,
-            ActionEvent::Approved => Step::Approved,
-            ActionEvent::Denied => Step::Denied,
-            ActionEvent::CarriedOut => Step::CarriedOut,
-            ActionEvent::Failed { error } | ActionEvent::Refused { error } => Step::Failed {
-                error: error.clone(),
-            },
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Slice {
-    pub rows: Vec<Row>,
-    pub cursor: Cursor,
+    pub rows: Vec<ThreadItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<Pos>,
     pub more: bool,
-}
-
-pub fn merge(
-    from: Cursor,
-    transcript: Vec<(Pos, Entry)>,
-    actions: Vec<(Seq, Timestamp, ActionRow)>,
-    limit: usize,
-) -> Slice {
-    let (read_t, read_a) = (transcript.len(), actions.len());
-    let mut t = transcript.into_iter().peekable();
-    let mut a = actions.into_iter().peekable();
-    let mut cursor = from;
-    let mut rows = Vec::new();
-    while rows.len() < limit {
-        let next_t = t.peek().map(|(pos, e)| Row::of_entry(*pos, e));
-        let next_a = a.peek().map(|(seq, at, row)| Row {
-            at: *at,
-            origin: Origin::Event { seq: *seq },
-            after: None,
-            turn: None,
-            item: RowItem::Action(row.clone()),
-        });
-        let take_transcript = match (&next_t, &next_a) {
-            (None, None) => break,
-            (Some(_), None) => true,
-            (None, Some(_)) => false,
-            (Some(x), Some(y)) => x.before(y),
-        };
-        if take_transcript {
-            let row = next_t.expect("a transcript head");
-            cursor.transcript = Some(Pos(row.origin.number()));
-            t.next();
-            rows.push(row);
-        } else {
-            let row = next_a.expect("an action head");
-            cursor.events = Some(Seq(row.origin.number()));
-            a.next();
-            rows.push(row);
-        }
-    }
-    let more = t.peek().is_some() || a.peek().is_some() || read_t >= limit || read_a >= limit;
-    Slice { rows, cursor, more }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -307,13 +644,15 @@ pub enum ThreadState {
 pub struct ThreadInfo {
     pub key: ThreadKey,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<RunId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<TaskId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harness: Option<HarnessId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effort: Option<crate::effort::Effort>,
+    pub effort: Option<Effort>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -336,6 +675,7 @@ pub struct ThreadInfo {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct View {
     pub blocks: Vec<Block>,
+    by_item: HashMap<String, usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -347,12 +687,16 @@ pub struct Stamp {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Block {
     Pack(Stamp, String),
-    Input(Stamp, String),
+    Input(Stamp, InputKind, String, Option<ReadState>),
     Text(Stamp, String),
     Thinking(Stamp, String),
     Tool(Tool),
     Subagent(Subagent),
     Action(ActionBlock),
+    Compaction(Stamp, Option<String>),
+    Warning(Stamp, String),
+    Error(Stamp, String),
+    CaptureGap(Stamp, Partial),
     TurnStarted(Stamp),
     TurnEnded(Stamp, TurnEnd),
     DriverChanged(Stamp, Option<DriverId>),
@@ -423,45 +767,41 @@ impl ActionBlock {
 }
 
 impl View {
-    pub fn push(&mut self, row: Row) {
+    pub fn push(&mut self, row: ThreadItem) {
         let stamp = Stamp {
             at: row.at,
             turn: row.turn,
         };
-        match row.item {
-            RowItem::Action(a) => self.action(row.at, a),
-            RowItem::Entry { item } => self.item(stamp, item),
-        }
-    }
-
-    pub fn extend(&mut self, rows: impl IntoIterator<Item = Row>) {
-        for row in rows {
-            self.push(row);
-        }
-    }
-
-    fn item(&mut self, at: Stamp, item: Item) {
-        match item {
-            Item::StartPack { text } => self.blocks.push(Block::Pack(at, text)),
-            Item::TurnStarted => self.blocks.push(Block::TurnStarted(at)),
-            Item::Input { text, .. } => self.blocks.push(Block::Input(at, text)),
-            Item::Text { text } => self.blocks.push(Block::Text(at, text)),
-            Item::Thinking { text } => self.blocks.push(Block::Thinking(at, text)),
-            Item::ToolCall { call, name, input } => self.blocks.push(Block::Tool(Tool {
-                at: at.at,
-                turn: at.turn,
-                call,
-                name,
-                input,
-                live: String::new(),
-                result: None,
-            })),
-            Item::ToolOutput { call, chunk } => {
+        let key = row.item_id;
+        match row.body {
+            ItemBody::Input {
+                kind: InputKind::StartPack,
+                text,
+                ..
+            } => self.upsert_block(key, Block::Pack(stamp, text)),
+            ItemBody::Input { kind, text, .. } => {
+                self.upsert_block(key, Block::Input(stamp, kind, text, row.read_state))
+            }
+            ItemBody::Text { text } => self.upsert_block(key, Block::Text(stamp, text)),
+            ItemBody::Thinking { text } => self.upsert_block(key, Block::Thinking(stamp, text)),
+            ItemBody::ToolCall { call, name, input } => self.upsert_block(
+                key,
+                Block::Tool(Tool {
+                    at: stamp.at,
+                    turn: stamp.turn,
+                    call,
+                    name,
+                    input,
+                    live: String::new(),
+                    result: None,
+                }),
+            ),
+            ItemBody::ToolOutput { call, chunk } => {
                 if let Some(t) = self.tool(&call) {
                     t.live.push_str(&chunk);
                 }
             }
-            Item::ToolResult {
+            ItemBody::ToolResult {
                 call,
                 output,
                 is_error,
@@ -470,11 +810,162 @@ impl View {
                     t.result = Some((output, is_error));
                 }
             }
-            Item::Usage { .. } => {}
-            Item::TurnEnded { how } => self.blocks.push(Block::TurnEnded(at, how)),
-            Item::DriverChanged { from } => self.blocks.push(Block::DriverChanged(at, from)),
-            Item::Subagent { call, event } => self.subagent(at, call, event),
+            ItemBody::Command {
+                call,
+                command,
+                cwd,
+                output,
+                exit_code,
+                is_error,
+            } => {
+                let input = serde_json::json!({ "command": command, "cwd": cwd });
+                let (live, result) = if row.streaming {
+                    (output.unwrap_or_default(), None)
+                } else {
+                    let out = output.unwrap_or_else(|| match exit_code {
+                        Some(code) => format!("exit code {code}"),
+                        None => String::new(),
+                    });
+                    (String::new(), Some((out, is_error)))
+                };
+                self.upsert_block(
+                    key,
+                    Block::Tool(Tool {
+                        at: stamp.at,
+                        turn: stamp.turn,
+                        call,
+                        name: "command".into(),
+                        input,
+                        live,
+                        result,
+                    }),
+                );
+            }
+            ItemBody::FileChange {
+                call,
+                changes,
+                status,
+                is_error,
+            } => {
+                let result = if !row.streaming {
+                    Some((status.unwrap_or_else(|| "completed".into()), is_error))
+                } else {
+                    None
+                };
+                self.upsert_block(
+                    key,
+                    Block::Tool(Tool {
+                        at: stamp.at,
+                        turn: stamp.turn,
+                        call,
+                        name: "file_change".into(),
+                        input: serde_json::json!({ "changes": changes }),
+                        live: String::new(),
+                        result,
+                    }),
+                );
+            }
+            ItemBody::SubagentStart {
+                call,
+                kind,
+                description,
+                model,
+                agent,
+                ..
+            } => {
+                let s = self.ensure_subagent(stamp, call);
+                s.kind = kind.or(s.kind.take());
+                s.description = description.or(s.description.take());
+                s.model = model.or(s.model.take());
+                s.agent = agent.or(s.agent.take());
+            }
+            ItemBody::SubagentEnd { call, how } => {
+                let at = stamp.at;
+                let s = self.ensure_subagent(stamp, call);
+                s.ended = Some((at, how));
+            }
+            ItemBody::CaptureGap {
+                call: Some(call),
+                why,
+            } => {
+                let s = self.ensure_subagent(stamp, call);
+                if !s.partial.contains(&why) {
+                    s.partial.push(why);
+                }
+            }
+            ItemBody::CaptureGap { call: None, why } => {
+                self.upsert_block(key, Block::CaptureGap(stamp, why));
+            }
+            ItemBody::Action {
+                action,
+                brief,
+                steps,
+            } => {
+                if self.by_item.contains_key(&key) {
+                    let at = steps.first().map_or(stamp.at, |s| s.at);
+                    let block = Block::Action(ActionBlock {
+                        at,
+                        action,
+                        brief,
+                        steps: steps.into_iter().map(|s| (s.at, s.step)).collect(),
+                    });
+                    self.upsert_block(key, block);
+                } else if let Some(existing) = self.blocks.iter_mut().rev().find_map(|b| match b {
+                    Block::Action(a) if a.action == action => Some(a),
+                    _ => None,
+                }) {
+                    for s in steps {
+                        existing.steps.push((s.at, s.step));
+                    }
+                    let idx = self
+                        .blocks
+                        .iter()
+                        .rposition(|b| matches!(b, Block::Action(a) if a.action == action))
+                        .unwrap();
+                    self.by_item.insert(key, idx);
+                } else {
+                    let at = steps.first().map_or(stamp.at, |s| s.at);
+                    let block = Block::Action(ActionBlock {
+                        at,
+                        action,
+                        brief,
+                        steps: steps.into_iter().map(|s| (s.at, s.step)).collect(),
+                    });
+                    self.upsert_block(key, block);
+                }
+            }
+            ItemBody::Compaction { detail } => {
+                self.upsert_block(key, Block::Compaction(stamp, detail));
+            }
+            ItemBody::ModelChange { from, .. } => {
+                self.upsert_block(key, Block::DriverChanged(stamp, from));
+            }
+            ItemBody::Warning { text } => {
+                self.upsert_block(key, Block::Warning(stamp, text));
+            }
+            ItemBody::Error { detail } => {
+                self.upsert_block(key, Block::Error(stamp, detail));
+            }
+            ItemBody::Usage { .. } => {}
+            ItemBody::TurnStarted => self.upsert_block(key, Block::TurnStarted(stamp)),
+            ItemBody::TurnEnded { how } => self.upsert_block(key, Block::TurnEnded(stamp, how)),
         }
+    }
+
+    pub fn extend(&mut self, rows: impl IntoIterator<Item = ThreadItem>) {
+        for row in rows {
+            self.push(row);
+        }
+    }
+
+    fn upsert_block(&mut self, key: String, block: Block) {
+        if let Some(&idx) = self.by_item.get(&key) {
+            self.blocks[idx] = block;
+            return;
+        }
+        let idx = self.blocks.len();
+        self.blocks.push(block);
+        self.by_item.insert(key, idx);
     }
 
     fn tool(&mut self, call: &str) -> Option<&mut Tool> {
@@ -484,7 +975,7 @@ impl View {
         })
     }
 
-    fn subagent(&mut self, at: Stamp, call: String, event: SubEvent) {
+    fn ensure_subagent(&mut self, at: Stamp, call: String) -> &mut Subagent {
         let found = self
             .blocks
             .iter()
@@ -493,7 +984,7 @@ impl View {
             self.blocks.push(Block::Subagent(Subagent {
                 at: at.at,
                 turn: at.turn,
-                call: call.clone(),
+                call,
                 kind: None,
                 description: None,
                 model: None,
@@ -503,43 +994,9 @@ impl View {
             }));
             self.blocks.len() - 1
         });
-        let Block::Subagent(s) = &mut self.blocks[index] else {
-            return;
-        };
-        match event {
-            SubEvent::Started {
-                kind,
-                description,
-                model,
-                agent,
-            } => {
-                s.kind = kind.or(s.kind.take());
-                s.description = description.or(s.description.take());
-                s.model = model.or(s.model.take());
-                s.agent = agent.or(s.agent.take());
-            }
-            SubEvent::Ended { how } => s.ended = Some((at.at, how)),
-            SubEvent::Partial { why } => {
-                if !s.partial.contains(&why) {
-                    s.partial.push(why);
-                }
-            }
-        }
-    }
-
-    fn action(&mut self, at: Timestamp, row: ActionRow) {
-        let found = self.blocks.iter_mut().rev().find_map(|b| match b {
-            Block::Action(a) if a.action == row.action => Some(a),
-            _ => None,
-        });
-        match found {
-            Some(a) => a.steps.push((at, row.step)),
-            None => self.blocks.push(Block::Action(ActionBlock {
-                at,
-                action: row.action,
-                brief: row.brief,
-                steps: vec![(at, row.step)],
-            })),
+        match &mut self.blocks[index] {
+            Block::Subagent(s) => s,
+            _ => unreachable!("inserted a subagent block"),
         }
     }
 
@@ -556,27 +1013,16 @@ mod tests {
     use super::*;
     use crate::id::{AgentId, DriverId};
 
-    fn entry(at: u64, item: Item) -> Entry {
-        Entry::new(Timestamp::from_millis(at), DriverId::from_u128(1), item)
-    }
-
-    fn text(at: u64, t: &str) -> Entry {
-        entry(at, Item::Text { text: t.into() })
-    }
-
-    fn action(at: u64, seq: u64, step: Step) -> (Seq, Timestamp, ActionRow) {
-        (
-            Seq(seq),
-            Timestamp::from_millis(at),
-            ActionRow {
-                action: ActionId::from_u128(9),
-                brief: ActionBrief {
-                    kind: "command".into(),
-                    text: "ls".into(),
-                },
-                step,
-            },
+    fn item(pos: u64, id: &str, body: ItemBody) -> ThreadItem {
+        let key = ThreadKey::driver(AgentId::from_u128(1), DriverId::from_u128(1));
+        NewThreadItem::for_run(
+            &key,
+            RunId::from_u128(1),
+            id,
+            Timestamp::from_millis(pos),
+            body,
         )
+        .into_stored(Pos(pos))
     }
 
     #[test]
@@ -595,141 +1041,104 @@ mod tests {
     }
 
     #[test]
-    fn rows_of_equal_time_put_the_transcript_before_the_log_and_each_in_its_own_order() {
-        let page = merge(
-            Cursor::default(),
-            vec![
-                (Pos(1), text(5, "a")),
-                (Pos(2), text(5, "b")),
-                (Pos(3), text(9, "c")),
-            ],
-            vec![
-                action(5, 40, Step::Proposed),
-                action(5, 41, Step::Held),
-                action(7, 50, Step::Denied),
-            ],
-            10,
-        );
-        let order: Vec<_> = page.rows.iter().map(|r| r.origin).collect();
-        assert_eq!(
-            order,
-            vec![
-                Origin::Transcript { pos: Pos(1) },
-                Origin::Transcript { pos: Pos(2) },
-                Origin::Event { seq: Seq(40) },
-                Origin::Event { seq: Seq(41) },
-                Origin::Event { seq: Seq(50) },
-                Origin::Transcript { pos: Pos(3) },
-            ]
-        );
-        assert_eq!(
-            page.cursor,
-            Cursor {
-                transcript: Some(Pos(3)),
-                events: Some(Seq(50))
-            }
-        );
-    }
-
-    #[test]
-    fn a_page_that_ends_between_two_project_events_resumes_from_the_cursor_with_nothing_lost() {
-        let all = |from: Cursor, limit: usize| {
-            let t: Vec<_> = (1..=2u64).map(|i| (Pos(i), text(5, "t"))).collect();
-            let a: Vec<_> = (1..=3u64).map(|i| action(5, 100 + i, Step::Held)).collect();
-            let t = t
-                .into_iter()
-                .filter(|(p, _)| Some(*p) > from.transcript)
-                .collect();
-            let a = a
-                .into_iter()
-                .filter(|(s, _, _)| Some(*s) > from.events)
-                .collect();
-            merge(from, t, a, limit)
-        };
-        let mut cursor = Cursor::default();
-        let mut seen = Vec::new();
-        loop {
-            let page = all(cursor, 2);
-            seen.extend(page.rows.iter().map(|r| r.origin));
-            cursor = page.cursor;
-            if !page.more {
-                break;
-            }
-        }
-        let whole = all(Cursor::default(), 100)
-            .rows
-            .iter()
-            .map(|r| r.origin)
-            .collect::<Vec<_>>();
-        assert_eq!(seen, whole, "paged and whole reads agree");
-        assert_eq!(seen.len(), 5);
-    }
-
-    #[test]
-    fn a_view_folds_a_call_its_output_and_result_and_an_actions_steps() {
+    fn a_view_updates_streamed_items_in_place_and_folds_calls_and_actions() {
         let mut view = View::default();
-        let at = Timestamp::from_millis(1);
-        let rows = [
-            Item::ToolCall {
+        let mut partial = item(1, "m1", ItemBody::Text { text: "Hel".into() });
+        partial.streaming = true;
+        view.push(partial);
+        view.push(item(1, "m1", ItemBody::Text { text: "Hello".into() }));
+        view.push(item(
+            2,
+            "c1",
+            ItemBody::ToolCall {
                 call: "c1".into(),
                 name: "Bash".into(),
                 input: serde_json::json!({"command": "ls"}),
             },
-            Item::ToolOutput {
+        ));
+        view.push(item(
+            3,
+            "c1:out",
+            ItemBody::ToolOutput {
                 call: "c1".into(),
                 chunk: "a\n".into(),
             },
-            Item::ToolResult {
+        ));
+        view.push(item(
+            4,
+            "c1:res",
+            ItemBody::ToolResult {
                 call: "c1".into(),
                 output: "a\nb\n".into(),
                 is_error: false,
             },
-            Item::Subagent {
+        ));
+        view.push(item(
+            5,
+            "sub:c2:start",
+            ItemBody::SubagentStart {
                 call: "c2".into(),
-                event: SubEvent::Started {
-                    kind: Some("Explore".into()),
-                    description: Some("look".into()),
-                    model: None,
-                    agent: None,
-                },
+                child_run: Some(RunId::subagent(RunId::from_u128(1), "c2")),
+                kind: Some("Explore".into()),
+                description: Some("look".into()),
+                model: None,
+                agent: None,
             },
-            Item::Subagent {
+        ));
+        view.push(item(
+            6,
+            "sub:c2:end",
+            ItemBody::SubagentEnd {
                 call: "c2".into(),
-                event: SubEvent::Ended {
-                    how: SubEnd::Completed { summary: None },
-                },
+                how: SubEnd::Completed { summary: None },
             },
-        ];
-        for (i, item) in rows.into_iter().enumerate() {
-            view.push(Row::of_entry(
-                Pos(i as u64 + 1),
-                &Entry::new(at, DriverId::from_u128(1), item),
-            ));
-        }
-        for (i, step) in [Step::Proposed, Step::Held, Step::Approved]
-            .into_iter()
-            .enumerate()
-        {
-            let (seq, at, row) = action(2, 10 + i as u64, step);
-            view.push(Row {
-                after: None,
-                at,
-                origin: Origin::Event { seq },
-                turn: None,
-                item: RowItem::Action(row),
-            });
-        }
-        assert_eq!(view.blocks.len(), 3, "{:#?}", view.blocks);
-        let Block::Tool(t) = &view.blocks[0] else {
+        ));
+        let action_id = ActionId::from_u128(9);
+        view.push(item(
+            7,
+            "action:9",
+            ItemBody::Action {
+                action: action_id,
+                brief: ActionBrief {
+                    kind: "command".into(),
+                    text: "ls".into(),
+                },
+                steps: vec![
+                    ActionStep {
+                        at: Timestamp::from_millis(7),
+                        step: Step::Proposed,
+                    },
+                    ActionStep {
+                        at: Timestamp::from_millis(8),
+                        step: Step::Held,
+                    },
+                    ActionStep {
+                        at: Timestamp::from_millis(9),
+                        step: Step::Approved,
+                    },
+                ],
+            },
+        ));
+        assert_eq!(view.blocks.len(), 4, "{:#?}", view.blocks);
+        assert!(matches!(&view.blocks[0], Block::Text(_, t) if t == "Hello"));
+        let Block::Tool(t) = &view.blocks[1] else {
             panic!()
         };
         assert_eq!(t.live, "a\n");
         assert_eq!(t.result, Some(("a\nb\n".into(), false)));
         assert!(view.subagent_of("c2").unwrap().ended.is_some());
-        let Block::Action(a) = &view.blocks[2] else {
+        let Block::Action(a) = &view.blocks[3] else {
             panic!()
         };
         assert_eq!(a.steps.len(), 3);
         assert_eq!(a.standing(), &Step::Approved);
+    }
+
+    #[test]
+    fn bound_output_truncates_on_utf8_boundary() {
+        let s = "é".repeat(MAX_TOOL_RESULT_BYTES);
+        let bounded = bound_output(s);
+        assert!(bounded.contains("truncated"));
+        assert!(bounded.len() < MAX_TOOL_RESULT_BYTES + 64);
     }
 }
