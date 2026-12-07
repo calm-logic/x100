@@ -13,7 +13,7 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, DriverId, ProjectId};
 use x100_core::message::Route;
 use x100_core::terminal::ChunkKind;
-use x100_proto::{LogId, LogPage, Page, ReadLog, ReadTerminal, ReadTranscript};
+use x100_proto::{LogId, LogPage, Page, ReadLog, ReadTerminal};
 
 pub struct Account {
     turns: usize,
@@ -180,24 +180,14 @@ pub fn keep_records(
 ) {
     for a in p.agents() {
         let mut lines = String::new();
-        let mut after = None;
-        loop {
-            let page = rt
-                .block_on(client.request(ReadTranscript {
-                    project,
-                    agent: a.id,
-                    after,
-                    limit: 500,
-                }))
-                .expect("a transcript");
-            let Some(last) = page.entries.last() else {
-                break;
-            };
-            after = Some(last.position);
-            for e in &page.entries {
-                lines.push_str(&serde_json::to_string(&e.entry).unwrap());
-                lines.push('\n');
-            }
+        let rows = rt
+            .block_on(x100_client::thread_view::read_agent_items(
+                client, project, a.id,
+            ))
+            .expect("agent threads");
+        for e in &rows {
+            lines.push_str(&serde_json::to_string(e).unwrap());
+            lines.push('\n');
         }
         let _ = std::fs::write(dir.join(format!("transcript-{}.jsonl", a.role)), lines);
     }

@@ -435,13 +435,17 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                     ));
                 }
                 Call::ReadThread(r) => {
-                    let Some(info) = w.infos.iter().find(|i| i.key == r.thread).cloned() else {
+                    let Some(key) = r.thread.run_key() else {
+                        send(err(id, ErrorCode::NotFound, "no such thread"));
+                        continue;
+                    };
+                    let Some(info) = w.infos.iter().find(|i| i.key == *key).cloned() else {
                         send(err(id, ErrorCode::NotFound, "no such thread"));
                         continue;
                     };
                     let mut rows: Vec<_> = w
                         .rows
-                        .get(&r.thread)
+                        .get(key)
                         .into_iter()
                         .flatten()
                         .filter(|row| Some(row.position) > r.after)
@@ -453,17 +457,33 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                     let slice = x100_core::thread::Slice { rows, cursor, more };
                     send(ok(
                         id,
-                        serde_json::to_value(x100_proto::ThreadPage { info, slice }).unwrap(),
+                        serde_json::to_value(x100_proto::ThreadPage {
+                            info: Some(info),
+                            slice,
+                        })
+                        .unwrap(),
                     ));
                 }
                 Call::SubscribeThread(s) => {
+                    let Some(key) = s.thread.run_key() else {
+                        let subscription = SubscriptionId(next.fetch_add(1, Ordering::Relaxed));
+                        send(ok(
+                            id,
+                            serde_json::to_value(ThreadSubscribed {
+                                subscription,
+                                info: None,
+                            })
+                            .unwrap(),
+                        ));
+                        continue;
+                    };
                     let plan = w
                         .plans
                         .lock()
                         .unwrap()
-                        .get_mut(&s.thread)
+                        .get_mut(key)
                         .and_then(VecDeque::pop_front);
-                    let info = w.infos.iter().find(|i| i.key == s.thread).cloned();
+                    let info = w.infos.iter().find(|i| i.key == *key).cloned();
                     let (Some(info), false) = (info, matches!(plan, Some(Plan::Refuse))) else {
                         send(err(id, ErrorCode::NotFound, "no such thread"));
                         continue;
@@ -471,12 +491,16 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                     let subscription = SubscriptionId(next.fetch_add(1, Ordering::Relaxed));
                     send(ok(
                         id,
-                        serde_json::to_value(ThreadSubscribed { subscription, info }).unwrap(),
+                        serde_json::to_value(ThreadSubscribed {
+                            subscription,
+                            info: Some(info),
+                        })
+                        .unwrap(),
                     ));
                     let after = s.after.map_or(0, |p| p.0);
                     let mut rows: Vec<Row> = w
                         .rows
-                        .get(&s.thread)
+                        .get(key)
                         .into_iter()
                         .flatten()
                         .filter(|r| r.position.0 > after)

@@ -16,7 +16,7 @@ use x100_core::money::Money;
 use x100_core::project::{SettingChange, Settings};
 use x100_core::task::{Outcome, TaskState};
 use x100_core::thread::ItemBody as Item;
-use x100_proto::{CreateProject, ReadTranscript};
+use x100_proto::CreateProject;
 
 const PATIENCE: Duration = Duration::from_secs(30 * 60);
 
@@ -191,18 +191,12 @@ async fn acted(client: &Client, project: ProjectId, driver: DriverId) {
         .unwrap();
     let until = std::time::Instant::now() + PATIENCE;
     loop {
-        let page = client
-            .request(ReadTranscript {
-                project,
-                agent: ceo,
-                after: None,
-                limit: 10_000,
-            })
+        let page = x100_client::thread_view::read_agent_items(&client, project, ceo)
             .await
             .unwrap();
-        let acted = page.entries.iter().any(|e| {
-            e.entry.driver_id == Some(driver) && matches!(e.entry.body, Item::ToolCall { .. })
-        });
+        let acted = page
+            .iter()
+            .any(|e| e.driver_id == Some(driver) && matches!(e.body, Item::ToolCall { .. }));
         if acted {
             return;
         }

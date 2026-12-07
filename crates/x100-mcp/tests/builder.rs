@@ -560,13 +560,13 @@ async fn the_builder_runs_a_project_over_mcp() {
         brd.contains("The builder follows the work over MCP."),
         "{brd}"
     );
-    let commented = call(
+    let posted = call(
         &mcp,
-        "comment",
-        json!({ "on": page, "body": "Keep it to one screen." }),
+        "post",
+        json!({ "to": page, "text": "Keep it to one screen." }),
     )
     .await;
-    assert!(commented.starts_with("Commented cmt_"), "{commented}");
+    assert!(posted.starts_with("Posted cmt_"), "{posted}");
 
     let changed = call(
         &mcp,
@@ -636,13 +636,20 @@ async fn the_builder_runs_a_project_over_mcp() {
         audit.contains("Raw log:") && audit.lines().any(|line| line.starts_with('#')),
         "{audit}"
     );
-    let activity = call(&mcp, "activity", json!({})).await;
-    assert!(activity.contains("calls message"), "{activity}");
+    let thread = call(
+        &mcp,
+        "thread",
+        json!({ "thread_kind": "run", "kind": "tool" }),
+    )
+    .await;
+    assert!(thread.contains("post"), "{thread}");
 
     let tools = mcp.list_all_tools().await.expect("tool list");
     assert!(
-        tools.iter().all(|t| t.name != "memory"),
-        "removed builder tool memory must not exist"
+        tools
+            .iter()
+            .all(|t| t.name != "memory" && t.name != "activity" && t.name != "comment"),
+        "removed builder tools must not exist"
     );
     let skills = call(&mcp, "skills", json!({})).await;
     for builtin in [
@@ -801,8 +808,8 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
 
     let commented = call(
         &mcp,
-        "comment",
-        json!({ "on": task, "body": "Name the farm in full.", "file": "site.html", "line": 9 }),
+        "post",
+        json!({ "to": task, "text": "Name the farm in full.", "file": "site.html", "line": 9 }),
     )
     .await;
     assert!(
@@ -1567,18 +1574,11 @@ async fn a_file_sent_over_mcp_reaches_the_chief_with_its_id() {
         .project(project)
         .and_then(|p| p.project().map(|p| p.ceo))
         .expect("the project has its chief");
-    let packs: Vec<String> = client
-        .request(x100_proto::ReadTranscript {
-            project,
-            agent: chief,
-            after: None,
-            limit: 10_000,
-        })
+    let packs: Vec<String> = x100_client::thread_view::read_agent_items(&client, project, chief)
         .await
-        .expect("the transcript is read")
-        .entries
+        .expect("the threads are read")
         .into_iter()
-        .filter_map(|e| match e.entry.body {
+        .filter_map(|e| match e.body {
             x100_core::thread::ItemBody::Input {
                 kind:
                     x100_core::thread::InputKind::StartPack
@@ -1991,8 +1991,8 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
     let task = id_in(&waiting, "verdict=approve", "tsk_");
     call(
         &mcp,
-        "comment",
-        json!({ "on": task, "body": "Name the farm in full.", "file": "site.html", "line": 9 }),
+        "post",
+        json!({ "to": task, "text": "Name the farm in full.", "file": "site.html", "line": 9 }),
     )
     .await;
     wait_for(&mcp, "event", "Agreed: I will name the farm in full.").await;

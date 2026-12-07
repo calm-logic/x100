@@ -10,9 +10,9 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use x100_proto::{
     BadLine, Call, ClosedBecause, ErrorCode, EventNotice, Hello, Message, Method, Notice, Request,
-    Response, RpcError, Subscribe, SubscribeTerminal, SubscribeThread, SubscribeTranscript,
-    Subscribed, SubscriptionClosed, SubscriptionId, TerminalNotice, TerminalSubscribed,
-    ThreadNotice, ThreadSubscribed, TranscriptNotice, TranscriptSubscribed, Unsubscribe, handshake,
+    Response, RpcError, Subscribe, SubscribeTerminal, SubscribeThread, Subscribed,
+    SubscriptionClosed, SubscriptionId, TerminalNotice, TerminalSubscribed, ThreadNotice,
+    ThreadSubscribed, Unsubscribe, handshake,
 };
 
 use crate::hub::{Hub, NewProject, Registered};
@@ -193,7 +193,6 @@ async fn write_loop(mut write: OwnedWriteHalf, mut queue: mpsc::Receiver<Queued>
         if let Message::Notice(
             Notice::Event(EventNotice::Daemon { subscription, .. })
             | Notice::Event(EventNotice::Project { subscription, .. })
-            | Notice::TranscriptEntry(TranscriptNotice { subscription, .. })
             | Notice::ThreadRows(ThreadNotice { subscription, .. })
             | Notice::TerminalChunk(TerminalNotice { subscription, .. }),
         ) = &message
@@ -263,7 +262,6 @@ impl Conn {
             )),
             Call::Subscribe(p) => self.subscribe(p).await,
             Call::Unsubscribe(p) => self.unsubscribe(p),
-            Call::SubscribeTranscript(p) => self.subscribe_transcript(p).await,
             Call::SubscribeThread(p) => self.subscribe_thread(p).await,
             Call::SubscribeTerminal(p) => self.subscribe_terminal(p).await,
             other => methods::call(&self.hub, other).await,
@@ -367,53 +365,14 @@ impl Conn {
         Ok(serde_json::json!({}))
     }
 
-    async fn subscribe_transcript(&mut self, p: SubscribeTranscript) -> Result<Value, RpcError> {
-        let store = methods::project(&self.hub, p.project)?;
-        if store.log.with_state(|s| s.agent(p.agent).is_none()) {
-            return Err(RpcError::new(
-                ErrorCode::NotFound,
-                format!("no agent {}", p.agent),
-            ));
-        }
-        let (agent, after) = (p.agent, p.after);
-        let mut entries = blocking(move || store.threads.follow_agent(agent, after))
-            .await
-            .map_err(|e| store_error(&e))?;
-        let (id, gate) = self.new_subscription();
-        let (out, active) = (self.out.clone(), Arc::clone(&self.active));
-        let task = tokio::spawn(async move {
-            let (tx, rx) = mpsc::unbounded_channel();
-            tokio::spawn(async move {
-                while let Some(item) = entries.recv().await {
-                    if tx.send(item).is_err() {
-                        return;
-                    }
-                }
-            });
-            forward(rx, gate, id, out, active, move |(position, entry)| {
-                Notice::TranscriptEntry(TranscriptNotice {
-                    subscription: id,
-                    position,
-                    entry,
-                })
-            })
-            .await;
-        });
-        self.subs.insert(id, task);
-        Ok(
-            serde_json::to_value(TranscriptSubscribed { subscription: id })
-                .expect("results serialise"),
-        )
-    }
-
     async fn subscribe_thread(&mut self, p: SubscribeThread) -> Result<Value, RpcError> {
         let store = methods::project(&self.hub, p.project)?;
-        let (key, after) = (p.thread.clone(), p.after);
+        let (address, after) = (p.thread.clone(), p.after);
         let first = {
-            let (store, key) = (store.clone(), key.clone());
-            blocking(move || crate::threads::info(&store, &key)).await?
+            let (store, address) = (store.clone(), address.clone());
+            blocking(move || crate::threads::address_info(&store, &address)).await?
         };
-        let thread = key.to_string();
+        let thread = address.thread_name();
         let mut items = blocking(move || store.threads.follow_thread(&thread, after))
             .await
             .map_err(|e| store_error(&e))?;

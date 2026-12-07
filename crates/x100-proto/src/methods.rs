@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::error::{ErrorCode, RpcError};
 use crate::types::*;
-use crate::{EventNotice, SubscriptionClosed, TerminalNotice, ThreadNotice, TranscriptNotice};
+use crate::{EventNotice, SubscriptionClosed, TerminalNotice, ThreadNotice};
 
 pub trait Method: Serialize + DeserializeOwned {
     const NAME: &'static str;
@@ -105,19 +105,12 @@ methods! {
     /// snapshot. A project created later is followed from its first event.
     Subscribe, "events.subscribe", Subscribe => Subscribed, [Rejected];
 
-    /// Ends a subscription, of events, of a transcript or of a terminal.
+    /// Ends a subscription, of events, of a thread or of a terminal.
     Unsubscribe, "unsubscribe", Unsubscribe => Done, [UnknownSubscription];
 
     /// Reads a page of the daemon's log or a project's: newest first for the Log tab, or oldest
     /// first from a point.
     ReadLog, "events.read", ReadLog => LogPage, [NotFound];
-
-    /// Reads a page of an agent's transcript, after a position.
-    ReadTranscript, "transcript.read", ReadTranscript => TranscriptPage, [NotFound];
-
-    /// Follows an agent's transcript: the entries after `after` are notified first, then new ones as
-    /// they are written, with none missed or repeated.
-    SubscribeTranscript, "transcript.subscribe", SubscribeTranscript => TranscriptSubscribed, [NotFound];
 
     /// Lists the threads of a project, or of one agent or task: each driver's own and each
     /// subagent's under it, with its task, model, times, state and whether its capture is partial.
@@ -578,9 +571,6 @@ macro_rules! notices {
 notices! {
     /// One event of the daemon's log or a project's, on an events subscription.
     Event, "events.event", EventNotice;
-
-    /// One entry of an agent's transcript, on a transcript subscription.
-    TranscriptEntry, "transcript.entry", TranscriptNotice;
 
     /// Rows of a followed thread, on a thread subscription.
     ThreadRows, "threads.rows", ThreadNotice;

@@ -19,8 +19,7 @@ use x100_core::project::SettingChange;
 use x100_core::spec::SpecKind;
 use x100_core::thread::ItemBody as Item;
 use x100_proto::{
-    ChangeProjectSetting, DecideAction, ErrorCode, LogId, LogPage, Page, ReadLog, ReadTranscript,
-    StopDriver,
+    ChangeProjectSetting, DecideAction, ErrorCode, LogId, LogPage, Page, ReadLog, StopDriver,
 };
 
 const DEPLOY_HOST: &str = "api.vercel.com";
@@ -255,18 +254,11 @@ async fn decide(client: &Client, p: &Project, action: ActionId, decision: Decisi
 async fn said(client: &Client, p: &Project, needle: &str) -> (DriverId, String) {
     let until = Instant::now() + WAIT;
     loop {
-        let entries = client
-            .request(ReadTranscript {
-                project: p.id,
-                agent: p.ceo,
-                after: None,
-                limit: 10_000,
-            })
+        let entries = x100_client::thread_view::read_agent_items(&client, p.id, p.ceo)
             .await
-            .unwrap()
-            .entries;
-        let hit = entries.into_iter().find_map(|e| match e.entry.body {
-            Item::Text { text } if text.contains(needle) => Some((e.entry.driver_id?, text)),
+            .unwrap();
+        let hit = entries.into_iter().find_map(|e| match e.body {
+            Item::Text { text } if text.contains(needle) => Some((e.driver_id?, text)),
             _ => None,
         });
         if let Some(hit) = hit {

@@ -4,8 +4,6 @@ use x100_core::thread::{Pos, ThreadItem};
 
 use crate::Cmd;
 
-pub type TranscriptStream = Follow<Pos, ThreadItem>;
-
 pub type ThreadStream = Follow<Option<Pos>, ThreadItem>;
 
 pub type TerminalStream = Follow<TermPos, Chunk>;

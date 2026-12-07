@@ -78,8 +78,10 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, chief_chat: bool) -> Page {
         return page;
     }
     let (Some(key), Some(view)) = (t.shown_key(c.p), t.view()) else {
-        for row in tv::with_posts(vec![], c.p, t.agent, chief_chat) {
-            item(&mut page, c, t, &row, false);
+        if chief_chat {
+            for row in tv::merge_lead_view(vec![], t.lead_view(), c.p, false) {
+                item(&mut page, c, t, &row, false);
+            }
         }
         if page.items.is_empty() && !chief_chat {
             page.styled("No driver has worked for this agent yet.", DIM);
@@ -109,7 +111,12 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, chief_chat: bool) -> Page {
                 rows.extend(tv::run_items(c.p, run, run_view));
             }
         }
-        for shown in tv::with_posts_from(rows, c.p, t.agent, chief_chat, older_unread) {
+        let shown_rows = if chief_chat {
+            tv::merge_lead_view(rows, t.lead_view(), c.p, older_unread)
+        } else {
+            rows
+        };
+        for shown in shown_rows {
             item(&mut page, c, t, &shown, live);
         }
     }

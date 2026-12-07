@@ -7,7 +7,6 @@ use common::available::skip_without_sandbox;
 use common::{DaemonProc, Env, WAIT, create_project};
 use x100_core::id::AgentId;
 use x100_core::thread::{InputKind, ItemBody as Item};
-use x100_proto::ReadTranscript;
 use x100_sandbox::toolchain::PLAYWRIGHT;
 
 const PROBE: &str = "echo \"NODE $(command -v node)\"; node --version; \
@@ -160,18 +159,11 @@ async fn the_chiefs_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_
         "the package is shown: {out}"
     );
 
-    let pack = client
-        .request(ReadTranscript {
-            project,
-            agent: ceo,
-            after: None,
-            limit: 1000,
-        })
+    let pack = x100_client::thread_view::read_agent_items(&client, project, ceo)
         .await
         .unwrap()
-        .entries
         .into_iter()
-        .find_map(|e| match e.entry.body {
+        .find_map(|e| match e.body {
             Item::Input {
                 kind: InputKind::StartPack,
                 text,

@@ -106,19 +106,17 @@ fn started() -> Open {
         }
         if std::time::Instant::now() >= until {
             let ceo = p.project().unwrap().ceo;
-            let page = run
+            let rows = run
                 .rt
-                .block_on(run.client.request(x100_proto::ReadTranscript {
+                .block_on(x100_client::thread_view::read_agent_items(
+                    &run.client,
                     project,
-                    agent: ceo,
-                    after: None,
-                    limit: 100,
-                }))
+                    ceo,
+                ))
                 .unwrap();
-            let results: Vec<String> = page
-                .entries
+            let results: Vec<String> = rows
                 .iter()
-                .filter_map(|e| match &e.entry.body {
+                .filter_map(|e| match &e.body {
                     x100_core::thread::ItemBody::ToolResult { output, .. } => Some(output.clone()),
                     _ => None,
                 })

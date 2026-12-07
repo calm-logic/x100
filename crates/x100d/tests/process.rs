@@ -360,29 +360,45 @@ async fn closing_every_client_does_not_stop_a_running_turn() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
-    use x100_core::thread::{InputKind, ItemBody, Pos, ThreadItem, TurnEnd};
+async fn the_thread_subscription_delivers_a_turns_entries_in_order() {
+    use x100_core::thread::{InputKind, ItemBody, ThreadItem, ThreadKey, TurnEnd};
     let env = Env::new();
     let mut daemon = env.spawn();
     let client = env.client().await;
     let project = create_project(&client, &env, "talk").await;
     let ceo = client.with_state(|s| s.projects[&project].project().unwrap().ceo);
-    let mut stream = client.follow_transcript(project, ceo, None).await.unwrap();
     client.request(say(project, "ping")).await.unwrap();
+    let driver = client
+        .wait_for(WAIT, |s| {
+            s.projects[&project]
+                .drivers()
+                .find(|d| d.driver.agent == ceo)
+                .map(|d| d.driver.id)
+        })
+        .await
+        .expect("a driver starts");
+    let key = ThreadKey::driver(ceo, driver);
+    let mut stream = client
+        .follow_thread(project, key.clone(), None)
+        .await
+        .unwrap();
 
-    let mut got: Vec<(Pos, ThreadItem)> = Vec::new();
-    while !matches!(got.last(), Some((_, e)) if matches!(e.body, ItemBody::TurnEnded { .. })) {
-        let next = tokio::time::timeout(WAIT, stream.next())
+    let mut got: Vec<ThreadItem> = Vec::new();
+    while !matches!(got.last(), Some(e) if matches!(e.body, ItemBody::TurnEnded { .. })) {
+        let (_, next) = tokio::time::timeout(WAIT, stream.next())
             .await
             .expect("an entry")
             .expect("open");
         got.push(next);
     }
-    let positions: Vec<u64> = got.iter().map(|(p, _)| p.0).collect();
-    assert_eq!(positions, (1..=got.len() as u64).collect::<Vec<u64>>());
+    let positions: Vec<u64> = got.iter().map(|e| e.position.0).collect();
+    assert!(
+        positions.windows(2).all(|w| w[0] < w[1]),
+        "strictly increasing positions: {positions:?}"
+    );
     let kinds: Vec<&str> = got
         .iter()
-        .filter_map(|(_, e)| match &e.body {
+        .filter_map(|e| match &e.body {
             ItemBody::Input {
                 kind: InputKind::StartPack,
                 text,
@@ -433,15 +449,15 @@ async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
         ]
     );
     let page = client
-        .request(x100_proto::ReadTranscript {
+        .request(x100_proto::ReadThread {
             project,
-            agent: ceo,
+            thread: key.into(),
             after: None,
             limit: 100,
         })
         .await
         .unwrap();
-    assert_eq!(page.entries.len(), got.len());
+    assert!(page.slice.rows.len() >= got.len());
     daemon.terminate();
 }
 
@@ -538,18 +554,12 @@ async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept
         vec![(None, Failure::ProcessExited { code: Some(3) }); 3]
     );
     assert_eq!(drivers(&client.state(), project).len(), 3);
-    let page = client
-        .request(x100_proto::ReadTranscript {
-            project,
-            agent: ceo,
-            after: None,
-            limit: 100,
-        })
+    let entries = x100_client::thread_view::read_agent_items(&client, project, ceo)
         .await
         .unwrap();
-    let last = page.entries.last().unwrap();
+    let last = entries.last().unwrap();
     assert!(matches!(
-        &last.entry.body,
+        &last.body,
         x100_core::thread::ItemBody::TurnEnded {
             how: x100_core::thread::TurnEnd::Failed { .. }
         }
@@ -559,14 +569,26 @@ async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tool_call_from_a_driver_is_carried_out_and_recorded() {
-    use x100_core::thread::ItemBody as Item;
+    use x100_core::thread::{ItemBody as Item, ThreadKey};
     let env = Env::new();
     let mut daemon = env.spawn();
     let client = env.client().await;
     let project = create_project(&client, &env, "tools").await;
     client.request(say(project, "TOOL")).await.unwrap();
     let ceo = client.with_state(|s| s.projects[&project].project().unwrap().ceo);
-    let mut stream = client.follow_transcript(project, ceo, None).await.unwrap();
+    let driver = client
+        .wait_for(WAIT, |s| {
+            s.projects[&project]
+                .drivers()
+                .find(|d| d.driver.agent == ceo)
+                .map(|d| d.driver.id)
+        })
+        .await
+        .expect("a driver starts");
+    let mut stream = client
+        .follow_thread(project, ThreadKey::driver(ceo, driver), None)
+        .await
+        .unwrap();
     loop {
         let (_, entry) = tokio::time::timeout(WAIT, stream.next())
             .await

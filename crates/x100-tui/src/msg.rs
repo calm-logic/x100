@@ -44,6 +44,10 @@ pub enum Msg {
         key: ThreadKey,
         row: Box<ThreadItem>,
     },
+    LeadRow {
+        token: u64,
+        row: Box<ThreadItem>,
+    },
     TerminalOpened {
         token: u64,
         driver: DriverId,

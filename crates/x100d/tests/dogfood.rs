@@ -14,7 +14,7 @@ use x100_core::review::{CheckCommand, CheckOutcome, CheckRun};
 use x100_core::sandbox::SandboxSetup;
 use x100_core::task::TaskState;
 use x100_core::thread::ItemBody as Item;
-use x100_proto::{CreateProject, ListProjects, ReadFile, ReadStartPack, ReadTranscript};
+use x100_proto::{CreateProject, ListProjects, ReadFile, ReadStartPack};
 
 const SCRIPT: &str = r#"
 [harness]
@@ -326,18 +326,11 @@ impl Run {
     }
 
     async fn transcript(&self, agent: AgentId) -> Vec<Item> {
-        self.client
-            .request(ReadTranscript {
-                project: self.project,
-                agent,
-                after: None,
-                limit: 1000,
-            })
+        x100_client::thread_view::read_agent_items(&self.client, self.project, agent)
             .await
             .unwrap()
-            .entries
             .into_iter()
-            .map(|e| e.entry.body)
+            .map(|e| e.body)
             .collect()
     }
 

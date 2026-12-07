@@ -10,7 +10,7 @@ use x100_core::id::{AgentId, ProjectId};
 use x100_core::process::ProcessName;
 use x100_core::thread::ItemBody as Item;
 use x100_drivers::testing::Reply;
-use x100_proto::{ReadTranscript, StopDriver};
+use x100_proto::StopDriver;
 
 fn shell(program: Program, command: &str) -> Reply {
     match program {
@@ -66,18 +66,11 @@ async fn transcript(
     agent: AgentId,
     pick: impl Fn(Item) -> Option<String>,
 ) -> String {
-    r.client
-        .request(ReadTranscript {
-            project,
-            agent,
-            after: None,
-            limit: 1000,
-        })
+    x100_client::thread_view::read_agent_items(&r.client, project, agent)
         .await
         .unwrap()
-        .entries
         .into_iter()
-        .filter_map(|e| pick(e.entry.body))
+        .filter_map(|e| pick(e.body))
         .collect::<Vec<_>>()
         .join("\n")
 }

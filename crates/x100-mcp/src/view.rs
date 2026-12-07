@@ -12,8 +12,7 @@ use x100_core::id::{AgentId, FileId, ProjectId, SpecDocId, TaskId};
 use x100_core::message::Route;
 use x100_core::party::Party;
 use x100_core::task_search::{self, TaskStatus};
-use x100_core::thread::{InputKind, ItemBody, Partial, SubEnd, TurnEnd};
-use x100_proto::{PositionedEntry, Snapshot};
+use x100_proto::Snapshot;
 
 fn block(text: &str) -> String {
     text.trim_end().replace('\n', "\n    ")
@@ -122,7 +121,7 @@ pub fn chief(p: &ProjectState) -> String {
         ""
     };
     format!(
-        "Project lead ({ceo}): {}{doing}.{paused} Its live steps: `activity`.",
+        "Project lead ({ceo}): {}{doing}.{paused} Its live steps: `thread`.",
         words::agent_state(&a.state)
     )
 }
@@ -387,7 +386,7 @@ fn thread_parts(p: &ProjectState, on: Target) -> Option<(String, String)> {
         .map(|c| format!("  {} by {}: {}", c.id, party(p, c.by), clip(&c.body, 60)))
         .collect();
     if !ids.is_empty() {
-        let _ = writeln!(out, "\nComments, to answer with `comment` in_reply_to:");
+        let _ = writeln!(out, "\nPosts, to answer with `post` in_reply_to:");
         out.push_str(&ids.join("\n"));
         out.push('\n');
     }
@@ -1021,150 +1020,6 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
 
 fn json<T: serde::Serialize>(v: &T) -> String {
     serde_json::to_string(v).unwrap_or_default()
-}
-
-pub fn activity(entries: &[PositionedEntry]) -> String {
-    let mut out = String::new();
-    for e in entries {
-        let what = match &e.entry.body {
-            ItemBody::Input {
-                kind: InputKind::StartPack | InputKind::InitialContext,
-                ..
-            }
-            | ItemBody::Usage { .. }
-            | ItemBody::ToolOutput { .. } => continue,
-            ItemBody::TurnStarted => "turn started".to_owned(),
-            ItemBody::Input { text, .. } => format!("was given: {}", block(&clip_lines(text, 600))),
-            ItemBody::Thinking { text } => format!("thinks: {}", block(&clip_lines(text, 600))),
-            ItemBody::SubagentStart {
-                call,
-                kind,
-                description,
-                ..
-            } => format!(
-                "subagent {call}: started{}{}",
-                kind.as_ref().map_or(String::new(), |k| format!(" ({k})")),
-                description
-                    .as_ref()
-                    .map_or(String::new(), |d| format!(": {}", clip(d, 200)))
-            ),
-            ItemBody::SubagentEnd {
-                call,
-                how: SubEnd::Completed { summary },
-            } => format!(
-                "subagent {call}: ended{}",
-                summary
-                    .as_ref()
-                    .map_or(String::new(), |s| format!(": {}", clip(s, 300)))
-            ),
-            ItemBody::SubagentEnd {
-                call,
-                how: SubEnd::Failed { detail },
-            } => format!("subagent {call}: failed: {}", clip(detail, 300)),
-            ItemBody::CaptureGap { call, why } => {
-                let reason = match why {
-                    Partial::SummaryOnly => "capture is the summary only".into(),
-                    Partial::Unattributed => {
-                        "its work is kept apart: no call could be joined to it".into()
-                    }
-                    Partial::Gap { detail } => {
-                        format!("capture has a gap: {}", clip(detail, 200))
-                    }
-                };
-                match call {
-                    Some(call) => format!("subagent {call}: {reason}"),
-                    None => reason,
-                }
-            }
-            ItemBody::Text { text } => format!("says: {}", block(&clip_lines(text, 1_500))),
-            ItemBody::ToolCall { name, input, .. } => {
-                format!("calls {name} {}", clip(&input.to_string(), 300))
-            }
-            ItemBody::ToolResult {
-                output, is_error, ..
-            } => format!(
-                "{}: {}",
-                if *is_error { "error" } else { "result" },
-                clip(output, 300)
-            ),
-            ItemBody::Command {
-                command,
-                output,
-                exit_code,
-                is_error,
-                ..
-            } => {
-                let mut s = format!("ran `{}`", clip(command, 200));
-                if let Some(code) = exit_code {
-                    let _ = write!(s, " (exit {code})");
-                } else if *is_error {
-                    s.push_str(" (error)");
-                }
-                if let Some(output) = output
-                    && !output.is_empty()
-                {
-                    let _ = write!(s, ": {}", clip(output, 200));
-                }
-                s
-            }
-            ItemBody::FileChange {
-                changes, status, ..
-            } => format!(
-                "file change ({}): {}",
-                status.as_deref().unwrap_or("done"),
-                clip(&changes.to_string(), 200)
-            ),
-            ItemBody::Action { brief, .. } => {
-                format!("action {}: {}", brief.kind, clip(&brief.text, 200))
-            }
-            ItemBody::Compaction { detail } => match detail {
-                Some(d) => format!("compacted: {}", clip(d, 200)),
-                None => "compacted".into(),
-            },
-            ItemBody::Warning { text } => format!("warning: {}", clip(text, 300)),
-            ItemBody::Error { detail } => format!("error: {}", clip(detail, 300)),
-            ItemBody::TurnEnded { how } => match how {
-                TurnEnd::Completed => "turn ended".to_owned(),
-                TurnEnd::Failed { detail } => format!("turn failed: {}", clip(detail, 300)),
-                TurnEnd::Interrupted => "turn interrupted".to_owned(),
-            },
-            ItemBody::ModelChange { .. } => match e.entry.driver_id {
-                Some(d) => format!("now on driver {d}"),
-                None => "model changed".into(),
-            },
-            ItemBody::Post { text, .. }
-            | ItemBody::LeadMessage { text, .. }
-            | ItemBody::TaskNote { text, .. } => clip(text, 300),
-            ItemBody::LeadReport { summary, .. }
-            | ItemBody::Report { summary, .. }
-            | ItemBody::Evidence { summary, .. } => clip(summary, 300),
-            ItemBody::TaskOpened { title, .. } => clip(title, 300),
-            ItemBody::Review { .. } => "review".into(),
-            ItemBody::Progress { note, .. } => clip(note, 300),
-        };
-        let of = e
-            .entry
-            .parent_call
-            .as_deref()
-            .map_or(String::new(), |call| format!("[subagent {call}] "));
-        let _ = writeln!(
-            out,
-            "@{} {} {of}{what}",
-            e.position.0,
-            words::moment(e.entry.at)
-        );
-    }
-    if out.is_empty() {
-        out.push_str("No activity.\n");
-    }
-    out
-}
-
-fn clip_lines(text: &str, max: usize) -> String {
-    match text.char_indices().nth(max) {
-        Some((i, _)) => format!("{}…", &text[..i]),
-        None => text.to_owned(),
-    }
 }
 
 const LONG_LINE: usize = 300;

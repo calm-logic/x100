@@ -379,18 +379,11 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
         .iter()
         .any(|q| q.body["messages"].to_string().contains("inside x100"));
     assert!(told, "the command ran in the sandbox and the model saw it");
-    let transcript = r
-        .client
-        .request(x100_proto::ReadTranscript {
-            project: ran.project,
-            agent: ran.ceo,
-            after: None,
-            limit: 1000,
-        })
+    let transcript = x100_client::thread_view::read_agent_items(&r.client, ran.project, ran.ceo)
         .await
         .unwrap();
-    let printed = transcript.entries.iter().any(|e| {
-        matches!(&e.entry.body, x100_core::thread::ItemBody::ToolResult { output, .. }
+    let printed = transcript.iter().any(|e| {
+        matches!(&e.body, x100_core::thread::ItemBody::ToolResult { output, .. }
             if output.contains("inside x100"))
     });
     assert!(printed, "the command's output is in the transcript");

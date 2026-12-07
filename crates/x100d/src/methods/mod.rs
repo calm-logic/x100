@@ -59,7 +59,6 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
     match call {
         Call::ReadLog(p) => out(daemon::read_log(hub, p).await),
         Call::TaskThroughput(p) => out(daemon::task_throughput(hub, p).await),
-        Call::ReadTranscript(p) => out(daemon::read_transcript(hub, p).await),
         Call::ListThreads(p) => out(daemon::list_threads(hub, p).await),
         Call::SearchThreads(p) => out(daemon::search_threads(hub, p).await),
         Call::ReadThread(p) => out(daemon::read_thread(hub, p).await),
@@ -168,7 +167,6 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::Hello(_)
         | Call::Subscribe(_)
         | Call::Unsubscribe(_)
-        | Call::SubscribeTranscript(_)
         | Call::SubscribeThread(_)
         | Call::SubscribeTerminal(_) => {
             unreachable!("the connection answers these")

@@ -70,6 +70,8 @@ pub struct ThreadUi {
     pub path: Vec<ThreadKey>,
     loaded: Option<Loaded>,
     concurrent: HashMap<ThreadKey, Loaded>,
+    lead_view: View,
+    lead_follow: Option<JoinHandle<()>>,
     pub history: HashMap<ThreadKey, View>,
     reading: Option<JoinHandle<()>>,
     pub history_error: Option<String>,
@@ -97,6 +99,9 @@ impl Drop for ThreadUi {
         }
         if let Some(l) = &self.loaded {
             l.follow.abort();
+        }
+        if let Some(f) = &self.lead_follow {
+            f.abort();
         }
         if let Some(f) = &self.screen_follow {
             f.abort();
@@ -126,6 +131,8 @@ impl ThreadUi {
             path: Vec::new(),
             loaded: None,
             concurrent: HashMap::new(),
+            lead_view: View::default(),
+            lead_follow: None,
             history: HashMap::new(),
             reading: None,
             history_error: None,
@@ -232,6 +239,52 @@ impl ThreadUi {
 
     pub fn view(&self) -> Option<&View> {
         self.loaded.as_ref().map(|l| &l.view)
+    }
+
+    pub fn lead_view(&self) -> &View {
+        &self.lead_view
+    }
+
+    pub fn lead_row(&mut self, row: ThreadItem) {
+        self.lead_view.push(row);
+    }
+
+    pub fn follow_lead(&mut self) {
+        if self.lead_follow.is_some() {
+            return;
+        }
+        let (client, tx, project, token) = (
+            self.client.clone(),
+            self.tx.clone(),
+            self.project,
+            self.token,
+        );
+        self.lead_follow = Some(self.handle.spawn(async move {
+            let mut after: Option<Pos> = None;
+            let mut tries = 0u32;
+            loop {
+                if let Ok(mut stream) = client
+                    .follow_thread(project, x100_core::thread::ThreadAddress::lead(), after)
+                    .await
+                {
+                    tries = 0;
+                    while let Some((cursor, row)) = stream.next().await {
+                        after = cursor;
+                        if tx
+                            .send(Msg::LeadRow {
+                                token,
+                                row: Box::new(row),
+                            })
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                }
+                tries += 1;
+                tokio::time::sleep(backoff(tries)).await;
+            }
+        }));
     }
 
     pub fn sync(&mut self, p: &ProjectState, d: &DaemonState) {

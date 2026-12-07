@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use x100_core::id::{AgentId, ProjectId, TaskId};
-use x100_core::thread::{Pos, Slice, ThreadInfo, ThreadItem, ThreadKey};
+use x100_core::thread::{Pos, Slice, ThreadAddress, ThreadInfo, ThreadItem};
 
 use super::SubscriptionId;
 
@@ -21,7 +21,7 @@ pub struct ThreadList {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadThread {
     pub project: ProjectId,
-    pub thread: ThreadKey,
+    pub thread: ThreadAddress,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<Pos>,
     pub limit: u32,
@@ -29,14 +29,15 @@ pub struct ReadThread {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadPage {
-    pub info: ThreadInfo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info: Option<ThreadInfo>,
     pub slice: Slice,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubscribeThread {
     pub project: ProjectId,
-    pub thread: ThreadKey,
+    pub thread: ThreadAddress,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<Pos>,
 }
@@ -44,7 +45,8 @@ pub struct SubscribeThread {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadSubscribed {
     pub subscription: SubscriptionId,
-    pub info: ThreadInfo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info: Option<ThreadInfo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

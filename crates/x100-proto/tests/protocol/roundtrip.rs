@@ -219,10 +219,17 @@ fn every_notification_round_trips() {
     let drv = id(x100_core::id::DriverId::new, 2);
     for (i, item) in items.into_iter().enumerate() {
         let pos = Pos(i as u64 + 1);
-        notices.push(Notice::TranscriptEntry(TranscriptNotice {
+        notices.push(Notice::ThreadRows(ThreadNotice {
             subscription: sub,
-            position: pos,
-            entry: sample_item(agt, drv, pos, at(i as u64), &format!("i-{i}"), item),
+            rows: vec![sample_item(
+                agt,
+                drv,
+                pos,
+                at(i as u64),
+                &format!("i-{i}"),
+                item,
+            )],
+            cursor: Some(pos),
         }));
     }
     let all: Vec<u8> = (0..=255).collect();
@@ -262,7 +269,6 @@ fn every_notification_round_trips() {
         names,
         [
             "events.event",
-            "transcript.entry",
             "threads.rows",
             "terminal.chunk",
             "subscription.closed"

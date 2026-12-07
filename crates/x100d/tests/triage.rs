@@ -17,9 +17,7 @@ use x100_core::project::SettingChange;
 use x100_core::review::CheckCommand;
 use x100_core::task::TaskState;
 use x100_core::thread::ItemBody as Item;
-use x100_proto::{
-    ChangeProjectSetting, LogId, LogPage, Page, ReadLog, ReadTranscript, SetEffortRange,
-};
+use x100_proto::{ChangeProjectSetting, LogId, LogPage, Page, ReadLog, SetEffortRange};
 
 const KEY: &str = "jev-triage-test-key-4f9e2b1a8c0d";
 
@@ -185,17 +183,10 @@ async fn saw_in_transcript(
     let hung = Instant::now() + common::HUNG;
     loop {
         let working = common::working(&common::caught_up(client, project).await);
-        let entries = client
-            .request(ReadTranscript {
-                project,
-                agent,
-                after: None,
-                limit: 10_000,
-            })
+        let entries = x100_client::thread_view::read_agent_items(&client, project, agent)
             .await
-            .unwrap()
-            .entries;
-        if let Some(hit) = entries.into_iter().find_map(|e| match e.entry.body {
+            .unwrap();
+        if let Some(hit) = entries.into_iter().find_map(|e| match e.body {
             Item::Text { text } if text.contains(needle) => Some(text),
             Item::ToolResult { output, .. } if output.contains(needle) => Some(output),
             _ => None,

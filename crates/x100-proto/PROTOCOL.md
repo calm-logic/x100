@@ -274,7 +274,7 @@ Errors: rejected
 
 ### `unsubscribe`
 
-Ends a subscription, of events, of a transcript or of a terminal.
+Ends a subscription, of events, of a thread or of a terminal.
 
 Params type `Unsubscribe`, result type `Done`.
 
@@ -367,72 +367,6 @@ Errors: not_found
     }
   ],
   "log": "project"
-}
-```
-
-### `transcript.read`
-
-Reads a page of an agent's transcript, after a position.
-
-Params type `ReadTranscript`, result type `TranscriptPage`.
-
-Errors: not_found
-
-```json params
-{
-  "after": 40,
-  "agent": "agt_01M74XBRM00000000000000002",
-  "limit": 100,
-  "project": "prj_01M74XBRM00000000000000001"
-}
-```
-
-```json result
-{
-  "entries": [
-    {
-      "entry": {
-        "agent_id": "agt_01M74XBRM00000000000000002",
-        "at": 1794387630000,
-        "author": "agt_01M74XBRM00000000000000002",
-        "body": {
-          "text": "Reading the migration.",
-          "type": "text"
-        },
-        "driver_id": "drv_01M74XBRM00000000000000004",
-        "item_id": "msg_41",
-        "position": 41,
-        "run_id": "run_01M74XBRM00000000000000004",
-        "streaming": false,
-        "thread": "agt_01M74XBRM00000000000000002/drv_01M74XBRM00000000000000004",
-        "thread_kind": "run",
-        "visibility": "run_private"
-      },
-      "position": 41
-    }
-  ]
-}
-```
-
-### `transcript.subscribe`
-
-Follows an agent's transcript: the entries after `after` are notified first, then new ones as they are written, with none missed or repeated.
-
-Params type `SubscribeTranscript`, result type `TranscriptSubscribed`.
-
-Errors: not_found
-
-```json params
-{
-  "after": null,
-  "agent": "agt_01M74XBRM00000000000000002",
-  "project": "prj_01M74XBRM00000000000000001"
-}
-```
-
-```json result
-{
-  "subscription": 2
 }
 ```
 
@@ -2967,38 +2901,6 @@ One event of the daemon's log or a project's, on an events subscription.
 }
 ```
 
-### `transcript.entry`
-
-One entry of an agent's transcript, on a transcript subscription.
-
-```json notice
-{
-  "entry": {
-    "agent_id": "agt_01M74XBRM00000000000000002",
-    "at": 1794387630000,
-    "author": "agt_01M74XBRM00000000000000002",
-    "body": {
-      "call": "toolu_01",
-      "input": {
-        "command": "cargo test"
-      },
-      "name": "bash",
-      "type": "tool_call"
-    },
-    "driver_id": "drv_01M74XBRM00000000000000004",
-    "item_id": "toolu_01",
-    "position": 42,
-    "run_id": "run_01M74XBRM00000000000000004",
-    "streaming": false,
-    "thread": "agt_01M74XBRM00000000000000002/drv_01M74XBRM00000000000000004",
-    "thread_kind": "run",
-    "visibility": "run_private"
-  },
-  "position": 42,
-  "subscription": 2
-}
-```
-
 ### `threads.rows`
 
 Rows of a followed thread, on a thread subscription.
@@ -3102,18 +3004,18 @@ Every event after the snapshot follows as a notification, in order, once. The ne
 {"jsonrpc":"2.0","method":"events.event","params":{"envelope":{"at":1794387603000,"by":"builder","event":{"file_added":{"added_by":"builder","attached_to":"msg_01M74XBTJG0000000000000002","evidence":null,"hash":"sha256:sketch","id":"fil_01M74XBTJG0000000000000003","media_type":"image/png","name":"sketch.png","size":48213}},"seq":3},"log":"project","project":"prj_01M74XBRM00000000000000001","subscription":1}}
 ```
 
-The builder opens an agent. The client follows its transcript from the start. The same connection carries both subscriptions.
+The builder opens an agent. The client follows its thread from the start. The same connection carries both subscriptions.
 
 ```json client
-{"jsonrpc":"2.0","id":3,"method":"transcript.subscribe","params":{"after":null,"agent":"agt_01M74XBRM00000000000000001","project":"prj_01M74XBRM00000000000000001"}}
+{"jsonrpc":"2.0","id":3,"method":"threads.subscribe","params":{"project":"prj_01M74XBRM00000000000000001","thread":{"agent":"agt_01M74XBRM00000000000000001","driver":"drv_01M74XBRM00000000000000004"}}}
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":3,"result":{"subscription":2}}
+{"jsonrpc":"2.0","id":3,"result":{"info":{"capture":{"type":"whole"},"description":"Find where the log is read","effort":"medium","ended":1794387640000,"entries":9,"harness":"hns_01M74XBRM00000000000000003","historical":false,"how":"completed","key":{"agent":"agt_01M74XBRM00000000000000002","call":"toolu_01","driver":"drv_01M74XBRM00000000000000004"},"kind":"Explore","model":"claude-sonnet-5-5","run":"run_297R22BPBNZE150MX02NVQJWKT","started":1794387620000,"state":"ended","task":"tsk_01M74XBRM00000000000000005","terminal":false},"subscription":4}}
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","method":"transcript.entry","params":{"entry":{"agent_id":"agt_01M74XBRM00000000000000002","at":1794387630000,"author":"agt_01M74XBRM00000000000000002","body":{"call":"toolu_01","input":{"command":"cargo test"},"name":"bash","type":"tool_call"},"driver_id":"drv_01M74XBRM00000000000000004","item_id":"toolu_01","position":42,"run_id":"run_01M74XBRM00000000000000004","streaming":false,"thread":"agt_01M74XBRM00000000000000002/drv_01M74XBRM00000000000000004","thread_kind":"run","visibility":"run_private"},"position":42,"subscription":2}}
+{"jsonrpc":"2.0","method":"threads.rows","params":{"cursor":43,"rows":[{"agent_id":"agt_01M74XBRM00000000000000002","at":1794387632000,"author":"agt_01M74XBRM00000000000000002","body":{"action":"act_01M74XBRM00000000000000006","brief":{"kind":"command","text":"cargo test"},"steps":[{"at":1794387632000,"step":{"type":"held"}}],"type":"action"},"driver_id":"drv_01M74XBRM00000000000000004","item_id":"action:57","position":43,"run_id":"run_01M74XBRM00000000000000004","streaming":false,"thread":"agt_01M74XBRM00000000000000002/drv_01M74XBRM00000000000000004","thread_kind":"run","visibility":"run_private"}],"subscription":4}}
 ```
 
 The builder denies an action that was already decided. The daemon answers with a typed error.
@@ -3126,10 +3028,10 @@ The builder denies an action that was already decided. The daemon answers with a
 {"jsonrpc":"2.0","id":4,"error":{"code":-32002,"message":"action act_01KA... is not held"}}
 ```
 
-The view closes, and the client ends the transcript subscription.
+The view closes, and the client ends the thread subscription.
 
 ```json client
-{"jsonrpc":"2.0","id":5,"method":"unsubscribe","params":{"subscription":2}}
+{"jsonrpc":"2.0","id":5,"method":"unsubscribe","params":{"subscription":4}}
 ```
 
 ```json daemon

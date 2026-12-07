@@ -182,16 +182,12 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
     let ceo = state(&client, project).project().unwrap().ceo;
     let packs: Vec<String> = run
         .rt
-        .block_on(client.request(x100_proto::ReadTranscript {
-            project,
-            agent: ceo,
-            after: None,
-            limit: 10_000,
-        }))
-        .expect("the CEO's transcript")
-        .entries
+        .block_on(x100_client::thread_view::read_agent_items(
+            &client, project, ceo,
+        ))
+        .expect("the CEO's threads")
         .into_iter()
-        .filter_map(|e| match e.entry.body {
+        .filter_map(|e| match e.body {
             x100_core::thread::ItemBody::Input {
                 kind:
                     x100_core::thread::InputKind::StartPack

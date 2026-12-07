@@ -135,7 +135,7 @@ impl Rig {
         self.client
             .request(ReadThread {
                 project: self.project,
-                thread: key.clone(),
+                thread: x100_core::thread::ThreadAddress::Run(key.clone()),
                 after,
                 limit,
             })
@@ -229,7 +229,10 @@ async fn two_drivers_of_one_agent_on_two_tasks_are_two_threads_and_a_task_lists_
         .client
         .request(ReadThread {
             project: r.project,
-            thread: ThreadKey::driver(r.agent, DriverId::from_u128(99)),
+            thread: x100_core::thread::ThreadAddress::Run(ThreadKey::driver(
+                r.agent,
+                DriverId::from_u128(99),
+            )),
             after: None,
             limit: 10,
         })
@@ -599,7 +602,7 @@ async fn what_a_terminal_driver_showed_only_on_its_screen_is_not_in_the_thread_b
     let key = ThreadKey::driver(r.agent, d);
     let page = r.read(&key, None, 100).await;
     assert!(
-        page.info.terminal,
+        page.info.unwrap().terminal,
         "the thread says its raw terminal is recorded"
     );
     assert!(
@@ -698,7 +701,7 @@ async fn a_subagent_known_only_by_its_start_and_its_gap_is_still_a_thread_that_r
     assert_eq!(child.state, ThreadState::Ended);
     let page = r.read(&child.key, None, 10).await;
     assert!(page.slice.rows.is_empty());
-    assert_eq!(page.info.key, child.key);
+    assert_eq!(page.info.unwrap().key, child.key);
     r.finish().await;
 }
 
@@ -725,11 +728,25 @@ async fn steering_the_chief_is_a_message_in_the_projects_chat_and_a_bad_target_i
         .steer(rig.project, rig.agent, body.into(), vec![])
         .await
         .unwrap();
+    let lead_page = rig
+        .client
+        .request(ReadThread {
+            project: rig.project,
+            thread: x100_core::thread::ThreadAddress::lead(),
+            after: None,
+            limit: 100,
+        })
+        .await
+        .unwrap();
+    let mut lead_view = x100_core::thread::View::default();
+    for row in lead_page.slice.rows {
+        lead_view.push(row);
+    }
     rig.store.log.with_state(|s| {
         let message = s.messages().find(|m| m.message.body == body).unwrap();
         assert_eq!(message.message.route, Route::BuilderToCeo);
         assert_eq!(s.chat().len(), before + 1);
-        let rows = x100_client::thread_view::with_posts(Vec::new(), s, rig.agent, true);
+        let rows = x100_client::thread_view::merge_lead_view(Vec::new(), &lead_view, s, false);
         assert!(rows.iter().any(|row| matches!(
             &row.item,
             x100_client::thread_view::Item::Posted(post) if post.author == "You" && post.text == body

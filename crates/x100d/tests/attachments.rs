@@ -8,7 +8,7 @@ use x100_core::id::{AgentId, FileId, ProjectId};
 use x100_core::message::Route;
 use x100_core::task::TaskState;
 use x100_core::thread::{InputKind, ItemBody as Item};
-use x100_proto::{Bytes, PostComment, ReadTranscript, UploadFile};
+use x100_proto::{Bytes, PostComment, UploadFile};
 
 const SCRIPT: &str = r##"
 [harness]
@@ -89,18 +89,11 @@ async fn start_packs(
     project: ProjectId,
     agent: AgentId,
 ) -> Vec<String> {
-    client
-        .request(ReadTranscript {
-            project,
-            agent,
-            after: None,
-            limit: 10_000,
-        })
+    x100_client::thread_view::read_agent_items(client, project, agent)
         .await
-        .expect("the transcript is read")
-        .entries
+        .expect("the threads are read")
         .into_iter()
-        .filter_map(|e| match e.entry.body {
+        .filter_map(|e| match e.body {
             Item::Input {
                 kind: InputKind::StartPack | InputKind::InitialContext,
                 text,

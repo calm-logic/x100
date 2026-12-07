@@ -324,13 +324,18 @@ fn worked_example() -> String {
             })),
         ),
         (
-            "The builder opens an agent. The client follows its transcript from the start. The same connection carries both subscriptions.",
+            "The builder opens an agent. The client follows its thread from the start. The same connection carries both subscriptions.",
             "client",
             req(
                 3,
-                Call::from(SubscribeTranscript {
+                Call::from(SubscribeThread {
                     project: prj,
-                    agent: agt.unwrap(),
+                    thread: x100_core::thread::ThreadAddress::Run(
+                        x100_core::thread::ThreadKey::driver(
+                            agt.unwrap(),
+                            id(x100_core::id::DriverId::new, 4),
+                        ),
+                    ),
                     after: None,
                 }),
             ),
@@ -338,17 +343,9 @@ fn worked_example() -> String {
         (
             "",
             "daemon",
-            ok(
-                3,
-                "transcript.subscribe",
-                sample("transcript.subscribe").result,
-            ),
+            ok(3, "threads.subscribe", sample("threads.subscribe").result),
         ),
-        (
-            "",
-            "daemon",
-            Message::Notice(notice_sample("transcript.entry")),
-        ),
+        ("", "daemon", Message::Notice(notice_sample("threads.rows"))),
         (
             "The builder denies an action that was already decided. The daemon answers with a typed error.",
             "client",
@@ -370,12 +367,12 @@ fn worked_example() -> String {
             )),
         ),
         (
-            "The view closes, and the client ends the transcript subscription.",
+            "The view closes, and the client ends the thread subscription.",
             "client",
             req(
                 5,
                 Call::from(Unsubscribe {
-                    subscription: SubscriptionId(2),
+                    subscription: SubscriptionId(4),
                 }),
             ),
         ),
@@ -399,22 +396,6 @@ fn notice_sample(name: &str) -> Notice {
             subscription: sub,
             project: id(x100_core::id::ProjectId::new, 1),
             envelope: fernleaf().log.remove(2),
-        }),
-        "transcript.entry" => Notice::TranscriptEntry(TranscriptNotice {
-            subscription: SubscriptionId(2),
-            position: Pos(42),
-            entry: sample_item(
-                id(x100_core::id::AgentId::new, 2),
-                id(x100_core::id::DriverId::new, 4),
-                Pos(42),
-                crate::samples::at(30),
-                "toolu_01",
-                ItemBody::ToolCall {
-                    call: "toolu_01".into(),
-                    name: "bash".into(),
-                    input: serde_json::json!({"command": "cargo test"}),
-                },
-            ),
         }),
         "terminal.chunk" => Notice::TerminalChunk(TerminalNotice {
             subscription: SubscriptionId(3),

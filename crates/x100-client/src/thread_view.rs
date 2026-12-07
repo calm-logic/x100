@@ -357,95 +357,64 @@ impl Item {
     }
 }
 
-pub fn with_posts(
-    items: Vec<Shown>,
-    project: &ProjectState,
-    agent: x100_core::id::AgentId,
-    chief_chat: bool,
-) -> Vec<Shown> {
-    with_posts_from(items, project, agent, chief_chat, false)
-}
-
-pub fn with_posts_from(
-    mut items: Vec<Shown>,
-    project: &ProjectState,
-    agent: x100_core::id::AgentId,
-    chief_chat: bool,
-    older_unread: bool,
-) -> Vec<Shown> {
-    use x100_core::fold::ChatItem;
-    use x100_core::message::Route;
-    let mut posts = Vec::new();
-    let message = |m: &x100_core::fold::MessageRecord, author: &str| Shown {
-        key: format!("message:{}", m.message.id),
-        item: Item::Posted(Posted {
-            author: author.into(),
-            at: m.at,
-            text: crate::questions::display(&m.message),
-            files: m
+pub fn enrich_posted(project: &ProjectState, shown: &mut [Shown]) {
+    for row in shown.iter_mut() {
+        let Item::Posted(post) = &mut row.item else {
+            continue;
+        };
+        if let Some(id_str) = row.key.rsplit_once("message:").map(|(_, rest)| rest)
+            && let Ok(id) = id_str.parse::<x100_core::id::MessageId>()
+            && let Some(m) = project.message(id)
+        {
+            post.text = crate::questions::display(&m.message);
+            post.files = m
                 .message
                 .attachments
                 .iter()
                 .filter_map(|id| project.file(*id).map(|r| r.file.clone()))
-                .collect(),
-            question: (m.message.is_builder_question() && m.reply.is_none())
-                .then_some(m.message.id),
-            answered: m.message.is_builder_question() && m.reply.is_some(),
-        }),
-    };
-    if chief_chat {
-        for entry in project.chat() {
-            match &entry.item {
-                ChatItem::Message(id) => {
-                    if let Some(m) = project.message(*id) {
-                        let who = match m.message.route {
-                            Route::BuilderToCeo => "You",
-                            Route::CeoToBuilder => "Lead",
-                            _ => "x100",
-                        };
-                        posts.push(message(m, who));
-                    }
-                }
-                ChatItem::Report { task, report } => {
-                    let card = crate::review::card(
-                        project,
-                        *task,
-                        entry.seq,
-                        !matches!(report.outcome, x100_core::task::Outcome::Completed),
-                    );
-                    posts.push(Shown {
-                        key: format!("report:{}", entry.seq.0),
-                        item: Item::Posted(Posted {
-                            author: format!(
-                                "Project lead report on {} · {}",
-                                project
-                                    .task(*task)
-                                    .map_or("a task", |t| t.task.title.as_str()),
-                                card.words()
-                            ),
-                            at: entry.at,
-                            text: report.summary.clone(),
-                            files: vec![],
-                            question: None,
-                            answered: false,
-                        }),
-                    });
-                }
+                .collect();
+            post.question =
+                (m.message.is_builder_question() && m.reply.is_none()).then_some(m.message.id);
+            post.answered = m.message.is_builder_question() && m.reply.is_some();
+        } else if let Some(seq_str) = row.key.rsplit_once("report:").map(|(_, rest)| rest)
+            && let Ok(seq_num) = seq_str.parse::<u64>()
+        {
+            let seq = x100_core::event::Seq(seq_num);
+            if let Some(entry) = project.chat().iter().find(|e| e.seq == seq)
+                && let x100_core::fold::ChatItem::Report { task, report } = &entry.item
+            {
+                let card = crate::review::card(
+                    project,
+                    *task,
+                    entry.seq,
+                    !matches!(report.outcome, x100_core::task::Outcome::Completed),
+                );
+                post.author = format!(
+                    "Project lead report on {} · {}",
+                    project
+                        .task(*task)
+                        .map_or("a task", |t| t.task.title.as_str()),
+                    card.words()
+                );
             }
         }
     }
-    posts.extend(
-        project
-            .messages()
-            .filter(|m| matches!(m.message.route, Route::BuilderToAgent{to} if to == agent))
-            .map(|m| message(m, "You")),
-    );
+}
+
+pub fn merge_lead_view(
+    mut run_rows: Vec<Shown>,
+    lead: &View,
+    project: &ProjectState,
+    older_unread: bool,
+) -> Vec<Shown> {
+    let mut posts = items(lead);
+    enrich_posted(project, &mut posts);
     if older_unread {
-        let floor = items.iter().filter_map(|row| row.item.timestamp()).min();
+        let floor = run_rows.iter().filter_map(|row| row.item.timestamp()).min();
         posts.retain(|post| post.item.timestamp() >= floor);
     }
     posts.sort_by_key(|row| row.item.timestamp());
-    let mut entries = items.drain(..).peekable();
+    let mut entries = run_rows.drain(..).peekable();
     let mut merged = Vec::new();
     for post in posts {
         let builder = matches!(&post.item, Item::Posted(p) if p.author == "You");
@@ -461,6 +430,41 @@ pub fn with_posts_from(
     merged
 }
 
+pub async fn read_agent_items(
+    client: &crate::Client,
+    project: x100_core::id::ProjectId,
+    agent: x100_core::id::AgentId,
+) -> Result<Vec<x100_core::thread::ThreadItem>, crate::ClientError> {
+    let listed = client
+        .request(x100_proto::ListThreads {
+            project,
+            agent: Some(agent),
+            task: None,
+        })
+        .await?;
+    let mut rows = Vec::new();
+    for info in listed.threads {
+        let mut after = None;
+        loop {
+            let page = client
+                .request(x100_proto::ReadThread {
+                    project,
+                    thread: x100_core::thread::ThreadAddress::Run(info.key.clone()),
+                    after,
+                    limit: 500,
+                })
+                .await?;
+            rows.extend(page.slice.rows);
+            if !page.slice.more {
+                break;
+            }
+            after = page.slice.cursor;
+        }
+    }
+    rows.sort_by_key(|r| (r.at, r.position));
+    Ok(rows)
+}
+
 pub async fn read_run(
     client: &crate::Client,
     project: x100_core::id::ProjectId,
@@ -472,7 +476,7 @@ pub async fn read_run(
         let page = client
             .request(x100_proto::ReadThread {
                 project,
-                thread: thread.clone(),
+                thread: x100_core::thread::ThreadAddress::Run(thread.clone()),
                 after,
                 limit: 128,
             })
@@ -505,7 +509,9 @@ pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<
             title,
         },
     }];
-    rows.extend(items(view).into_iter().map(|mut row| {
+    let mut own = items(view);
+    enrich_posted(project, &mut own);
+    rows.extend(own.into_iter().map(|mut row| {
         row.key = format!("{}:{}", info.key, row.key);
         row
     }));
@@ -1312,15 +1318,41 @@ mod empty_turn_tests {
 mod post_order_tests {
     use super::*;
 
-    fn first_message() -> (ProjectState, x100_core::id::AgentId, Timestamp, String) {
+    fn first_message() -> (ProjectState, View, Timestamp, String) {
         let project = ProjectState::fold(&x100_core::testing::fernleaf().log).unwrap();
-        let ceo = project.project().unwrap().ceo;
-        let (at, text) = project
+        let m = project
             .messages()
             .find(|m| m.message.route == x100_core::message::Route::BuilderToCeo)
-            .map(|m| (m.at, crate::questions::display(&m.message)))
             .expect("the builder wrote to the project lead");
-        (project, ceo, at, format!("You: {text}"))
+        let mut lead = View::default();
+        lead.push(x100_core::thread::ThreadItem {
+            position: x100_core::thread::Pos(1),
+            thread: "lead".into(),
+            thread_kind: x100_core::thread::ThreadKind::Lead,
+            item_id: format!("message:{}", m.message.id),
+            run_id: None,
+            driver_id: None,
+            parent_call: None,
+            agent_id: None,
+            task_id: None,
+            turn: None,
+            author: "builder".into(),
+            at: m.at,
+            visibility: x100_core::thread::Visibility::Shared,
+            streaming: false,
+            read_state: None,
+            body: x100_core::thread::ItemBody::LeadMessage {
+                message: m.message.id,
+                route: m.message.route,
+                text: m.message.body.clone(),
+                attachments: m.message.attachments.clone(),
+                in_reply_to: m.message.in_reply_to,
+                question: m.message.question.clone(),
+            },
+        });
+        let text = crate::questions::display(&m.message);
+        let at = m.at;
+        (project, lead, at, format!("You: {text}"))
     }
 
     fn said(at: Timestamp, text: &str) -> Shown {
@@ -1345,8 +1377,13 @@ mod post_order_tests {
 
     #[test]
     fn what_the_builder_said_is_before_what_it_set_off_in_the_same_millisecond() {
-        let (project, ceo, at, you) = first_message();
-        let rows = with_posts(vec![said(at, "the turn it set off")], &project, ceo, true);
+        let (project, lead, at, you) = first_message();
+        let rows = merge_lead_view(
+            vec![said(at, "the turn it set off")],
+            &lead,
+            &project,
+            false,
+        );
         let order = order(&rows);
         let you = order.iter().position(|l| *l == you).unwrap();
         let turn = order
@@ -1358,12 +1395,12 @@ mod post_order_tests {
 
     #[test]
     fn messages_from_before_the_rows_read_wait_while_earlier_runs_are_unread() {
-        let (project, ceo, at, you) = first_message();
+        let (project, lead, at, you) = first_message();
         let later = Timestamp::from_millis(at.as_millis() + 1_000);
         let rows = vec![said(later, "a later run")];
-        let held = with_posts_from(rows.clone(), &project, ceo, true, true);
+        let held = merge_lead_view(rows.clone(), &lead, &project, true);
         assert!(!order(&held).contains(&you), "{:?}", order(&held));
-        let all = with_posts_from(rows, &project, ceo, true, false);
+        let all = merge_lead_view(rows, &lead, &project, false);
         assert!(order(&all).contains(&you));
     }
 }

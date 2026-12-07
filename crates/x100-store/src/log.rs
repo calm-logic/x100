@@ -466,7 +466,29 @@ impl Folded for ProjectState {
                         out.push(item);
                     }
                 }
-                Route::Between { .. } => {}
+                Route::Between { from, to } => {
+                    if let Some(driver) = self
+                        .drivers()
+                        .filter(|d| d.driver.agent == to)
+                        .max_by_key(|d| (d.state.is_live(), d.started))
+                    {
+                        let key = ThreadKey::driver(to, driver.driver.id);
+                        let mut item = NewThreadItem::for_run(
+                            &key,
+                            driver.driver.run,
+                            format!("message:{}", m.id),
+                            envelope.at,
+                            ItemBody::Input {
+                                kind: x100_core::thread::InputKind::Steer,
+                                text: m.body.clone(),
+                                inbox: Vec::new(),
+                            },
+                        );
+                        item.task_id = driver.task.or(driver.driver.task);
+                        item.author = from.to_string();
+                        out.push(item);
+                    }
+                }
             },
             _ => {}
         }

@@ -3,9 +3,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::id::{AgentId, DriverId, ProjectId};
+use x100_core::id::{DriverId, ProjectId};
 use x100_core::terminal::{Chunk, TermPos};
-use x100_core::thread::{Pos, ThreadItem};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -80,37 +79,6 @@ pub enum LogPage {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReadTranscript {
-    pub project: ProjectId,
-    pub agent: AgentId,
-    pub after: Option<Pos>,
-    pub limit: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PositionedEntry {
-    pub position: Pos,
-    pub entry: ThreadItem,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TranscriptPage {
-    pub entries: Vec<PositionedEntry>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SubscribeTranscript {
-    pub project: ProjectId,
-    pub agent: AgentId,
-    pub after: Option<Pos>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TranscriptSubscribed {
-    pub subscription: SubscriptionId,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadTerminal {
     pub project: ProjectId,
     pub driver: DriverId,
@@ -174,13 +142,6 @@ pub enum EventNotice {
         project: ProjectId,
         envelope: Envelope<ProjectEvent>,
     },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TranscriptNotice {
-    pub subscription: SubscriptionId,
-    pub position: Pos,
-    pub entry: ThreadItem,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

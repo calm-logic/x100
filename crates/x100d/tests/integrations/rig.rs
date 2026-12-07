@@ -11,7 +11,6 @@ use x100_core::thread::ItemBody as Item;
 use x100_core::tool::ToolCall;
 use x100_proto::{
     ChangeProjectSetting, DecideAction, ErrorCode, GetDaemon, LogId, LogPage, Page, ReadLog,
-    ReadTranscript,
 };
 
 use crate::common::{DaemonProc, Env, WAIT, create_project, program};
@@ -345,18 +344,10 @@ pub async fn approve(r: &Rig, p: &Project, action: ActionId) {
 pub async fn ceo_saw(r: &Rig, p: &Project, needle: &str) -> String {
     let until = Instant::now() + WAIT;
     loop {
-        let entries = r
-            .client
-            .request(ReadTranscript {
-                project: p.id,
-                agent: p.ceo,
-                after: None,
-                limit: 10_000,
-            })
+        let entries = x100_client::thread_view::read_agent_items(&r.client, p.id, p.ceo)
             .await
-            .unwrap()
-            .entries;
-        let hit = entries.into_iter().find_map(|e| match e.entry.body {
+            .unwrap();
+        let hit = entries.into_iter().find_map(|e| match e.body {
             Item::Text { text } if text.contains(needle) => Some(text),
             Item::ToolResult { output, .. } if output.contains(needle) => Some(output),
             _ => None,
@@ -436,14 +427,7 @@ pub async fn no_key_anywhere(r: &Rig, values: &[&str]) {
         );
         let state = r.client.project(id).unwrap();
         let ceo = state.project().unwrap().ceo;
-        let transcript = r
-            .client
-            .request(ReadTranscript {
-                project: id,
-                agent: ceo,
-                after: None,
-                limit: 10_000,
-            })
+        let transcript = x100_client::thread_view::read_agent_items(&r.client, id, ceo)
             .await
             .unwrap();
         check("a transcript", &serde_json::to_vec(&transcript).unwrap());

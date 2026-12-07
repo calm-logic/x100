@@ -13,8 +13,7 @@ use x100_core::settings::DaemonSetting;
 use x100_core::thread::{ItemBody as Item, ThreadItem as Entry};
 use x100_core::time::Timestamp;
 use x100_proto::{
-    CreateProject, LogId, LogPage, Page, ReadLog, ReadStartPack, ReadTranscript, SetClock,
-    SetDaemonSetting,
+    CreateProject, LogId, LogPage, Page, ReadLog, ReadStartPack, SetClock, SetDaemonSetting,
 };
 
 pub const START: Timestamp = Timestamp::from_millis(1_794_000_000_000);
@@ -281,25 +280,9 @@ impl Rig {
     }
 
     pub async fn transcript(&self, agent: AgentId) -> Vec<Entry> {
-        let mut out = Vec::new();
-        let mut after = None;
-        loop {
-            let page = self
-                .client
-                .request(ReadTranscript {
-                    project: self.project,
-                    agent,
-                    after,
-                    limit: 500,
-                })
-                .await
-                .unwrap();
-            let Some(last) = page.entries.last().map(|e| e.position) else {
-                return out;
-            };
-            after = Some(last);
-            out.extend(page.entries.into_iter().map(|e| e.entry));
-        }
+        x100_client::thread_view::read_agent_items(&self.client, self.project, agent)
+            .await
+            .unwrap()
     }
 
     pub async fn start_pack(&self, driver: DriverId) -> String {

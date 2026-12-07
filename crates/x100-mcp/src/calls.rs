@@ -16,10 +16,9 @@ use x100_core::id::{
 use x100_core::message::{ChatPick, Route};
 use x100_core::project::SettingChange;
 use x100_core::task_search::{self, TaskFilter};
-use x100_core::thread::Pos;
 use x100_proto::{
-    ListThreads, PauseProject, ReadTranscript, ResumeProject, SearchThreads, SendChat, Snapshot,
-    StartWorkAgain, StopWork,
+    ListThreads, PauseProject, ResumeProject, SearchThreads, SendChat, Snapshot, StartWorkAgain,
+    StopWork,
 };
 
 use crate::confirm::{self, Confirmations};
@@ -92,7 +91,6 @@ pub async fn call(
             let after = a.number("after").map(Seq);
             read(c, a, |p, _| Ok(view::chat(p, after)))
         }
-        Tool::Activity => activity(c, a).await,
         Tool::Thread => thread(c, a).await,
         Tool::Specs => read(c, a, |p, _| Ok(view::specs(p))),
         Tool::Spec => {
@@ -105,7 +103,7 @@ pub async fn call(
                 found.ok_or_else(|| format!("no spec {id} in this project"))
             })
         }
-        Tool::Comment => comment(c, a).await,
+        Tool::Post => post(c, a).await,
         Tool::Tasks => {
             let finished = a.flag("finished").unwrap_or(true);
             match task_filter(a)? {
@@ -966,6 +964,7 @@ async fn thread(c: &Client, a: &Args) -> Result<String, String> {
         "thread_kind",
         "kind",
         "thread",
+        "run",
         "agent",
         "role",
         "task",
@@ -978,9 +977,14 @@ async fn thread(c: &Client, a: &Args) -> Result<String, String> {
         "after",
         "before",
         "limit",
+        "byte_budget",
+        "continuation",
     ]);
     if args.contains_key("around") {
         args.insert("around".into(), a.object("around")?);
+    }
+    if args.contains_key("continuation") {
+        args.insert("continuation".into(), a.object("continuation")?);
     }
     let filter =
         serde_json::from_value(serde_json::Value::Object(args)).map_err(|e| e.to_string())?;
@@ -991,86 +995,51 @@ async fn thread(c: &Client, a: &Args) -> Result<String, String> {
     serde_json::to_string(&result).map_err(|e| e.to_string())
 }
 
-async fn activity(c: &Client, a: &Args) -> Result<String, String> {
-    let project = project(c, a)?;
-    let agent = match a.text("agent") {
-        Some(given) => parse::<AgentId>(given)?,
-        None => read(c, a, |p, _| {
-            p.project()
-                .map(|x| x.ceo)
-                .ok_or("the project lead is not there yet".into())
-        })?,
-    };
-    let limit = a.number("limit").unwrap_or(60).clamp(1, 500) as usize;
-    let page = |after: Option<Pos>, limit: u32| {
-        c.request(ReadTranscript {
-            project,
-            agent,
-            after,
-            limit,
-        })
-    };
-    let entries = match a.number("after") {
-        Some(after) => {
-            page(Some(Pos(after)), limit as u32)
-                .await
-                .map_err(failed)?
-                .entries
-        }
-        None => {
-            let mut kept = std::collections::VecDeque::with_capacity(limit);
-            let mut after = None;
-            loop {
-                let got = page(after, 500).await.map_err(failed)?.entries;
-                let full = got.len() == 500;
-                after = got.last().map(|e| e.position).or(after);
-                for e in got {
-                    if kept.len() == limit {
-                        kept.pop_front();
-                    }
-                    kept.push_back(e);
-                }
-                if !full {
-                    break;
-                }
-            }
-            kept.into_iter().collect()
-        }
-    };
-    let role = read(c, a, |p, _| {
-        Ok(p.agent(agent)
-            .map_or_else(|| agent.to_string(), |r| r.role.clone()))
-    })?;
-    let next = entries.last().map(|e| e.position.0);
-    let mut out = format!("{role} ({agent}):\n{}", view::activity(&entries));
-    if let Some(n) = next {
-        out.push_str(&format!("Next: `activity` after={n}\n"));
-    }
-    Ok(out)
-}
-
-async fn comment(c: &Client, a: &Args) -> Result<String, String> {
+async fn post(c: &Client, a: &Args) -> Result<String, String> {
     let id = project(c, a)?;
-    let on = read(c, a, |p, _| {
-        let given = a.needed("on").trim();
-        match given.parse::<Target>() {
-            Ok(t) => Ok(t),
-            Err(why) => task_id(p, given).map(Target::Task).map_err(|_| why),
+    let to = a.needed("to").trim();
+    let text = a.needed("text");
+    if to.eq_ignore_ascii_case("lead") {
+        if a.text("file").is_some() || a.number("line").is_some() {
+            return Err("`file` and `line` are for a task's merge, not `lead`".into());
         }
+        let in_reply_to = a.text("in_reply_to").map(parse::<MessageId>).transpose()?;
+        let attachments = a
+            .list("attachments")
+            .into_iter()
+            .map(|s| parse::<FileId>(&s))
+            .collect::<Result<Vec<_>, _>>()?;
+        let reply = c
+            .request(SendChat {
+                project: id,
+                body: text.to_owned(),
+                attachments,
+                in_reply_to,
+                pick: None,
+            })
+            .await
+            .map_err(failed)?;
+        return Ok(format!(
+            "Posted {} to lead chat. Follow with `wait`, then read the chat again.",
+            reply.message
+        ));
+    }
+    let on = read(c, a, |p, _| match to.parse::<Target>() {
+        Ok(t) => Ok(t),
+        Err(why) => task_id(p, to).map(Target::Task).map_err(|_| why),
     })?;
     let in_reply_to = a.text("in_reply_to").map(parse::<CommentId>).transpose()?;
     let reaches = read(c, a, |p, _| {
         Ok(x100_client::roadmap::Thread::read(p, on.clone())
             .map_or_else(|| "its owner".to_owned(), |t| t.reaches))
     })?;
-    let body = a.needed("body");
     let Some(file) = a.text("file") else {
         let comment = c
-            .comment(id, on.clone(), body, in_reply_to)
+            .comment(id, on.clone(), text, in_reply_to)
             .await
             .map_err(failed)?;
         return Ok(format!(
-            "Commented {comment} on {on}; it reaches {reaches}, who answers in the thread. \
+            "Posted {comment} on {on}; it reaches {reaches}, who answers in the thread. \
              Follow with `wait`, then read the thread again."
         ));
     };
@@ -1080,7 +1049,7 @@ async fn comment(c: &Client, a: &Args) -> Result<String, String> {
     let line = a
         .number("line")
         .and_then(|n| u32::try_from(n).ok())
-        .ok_or("a comment on a file of the merge needs `line`")?;
+        .ok_or("a post on a file of the merge needs `line`")?;
     let commit = c.merge_diff(id, task, 0).await.map_err(failed)?.commit;
     let at = x100_core::comment::LineRef {
         file: file.to_owned(),
@@ -1089,11 +1058,11 @@ async fn comment(c: &Client, a: &Args) -> Result<String, String> {
         removed: a.flag("removed").unwrap_or(false),
     };
     let comment = c
-        .comment_on_line(id, task, at, body)
+        .comment_on_line(id, task, at, text)
         .await
         .map_err(failed)?;
     Ok(format!(
-        "Commented {comment} on {file}, line {line} of the merge of {task}; it reaches the agent \
+        "Posted {comment} on {file}, line {line} of the merge of {task}; it reaches the agent \
          that wrote the line, and goes with the merge if you send it back."
     ))
 }

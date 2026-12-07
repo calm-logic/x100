@@ -14,9 +14,7 @@ use x100_core::credential::{CredentialScope, Projects, Refusal, UseOutcome, Vaul
 use x100_core::event::ProjectEvent;
 use x100_core::id::{CredentialRef, ProjectId};
 use x100_core::thread::ItemBody as Item;
-use x100_proto::{
-    AddCredential, LogId, LogPage, Page, ReadLog, ReadTranscript, RemoveCredential, Secret,
-};
+use x100_proto::{AddCredential, LogId, LogPage, Page, ReadLog, RemoveCredential, Secret};
 
 const VALUE: &str = "x100-dummy-9f8e7d6c5b4a3928+1706/f5e4d3c2b1a0=";
 const ALLOWED: &str = "api.x100.test";
@@ -300,18 +298,11 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
         assert_eq!(common::recorded(&log, read), ["routine, carried out"]);
     }
 
-    let items: Vec<Item> = client
-        .request(ReadTranscript {
-            project,
-            agent: ceo,
-            after: None,
-            limit: 1000,
-        })
+    let items: Vec<Item> = x100_client::thread_view::read_agent_items(&client, project, ceo)
         .await
         .unwrap()
-        .entries
         .into_iter()
-        .map(|e| e.entry.body)
+        .map(|e| e.body)
         .collect();
     let echoed = items.iter().any(|i| {
         matches!(i, Item::ToolResult { output, .. }

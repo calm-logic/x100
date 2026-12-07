@@ -184,14 +184,27 @@ async fn serve(listener: UnixListener, w: Arc<World>) {
                     ));
                 }
                 Call::SubscribeThread(s) => {
+                    let Some(key) = s.thread.run_key().cloned() else {
+                        let subscription =
+                            SubscriptionId(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+                        send(ok(
+                            id,
+                            serde_json::to_value(ThreadSubscribed {
+                                subscription,
+                                info: None,
+                            })
+                            .unwrap(),
+                        ));
+                        continue;
+                    };
                     let plan = w
                         .plans
                         .lock()
                         .unwrap()
-                        .get_mut(&s.thread)
+                        .get_mut(&key)
                         .and_then(VecDeque::pop_front)
                         .unwrap_or(Plan::Serve);
-                    let info = w.infos.iter().find(|i| i.key == s.thread).cloned();
+                    let info = w.infos.iter().find(|i| i.key == key).cloned();
                     let (Some(info), false) = (info, matches!(plan, Plan::Refuse)) else {
                         send(
                             Message::Response(Response::err(
@@ -206,12 +219,16 @@ async fn serve(listener: UnixListener, w: Arc<World>) {
                         SubscriptionId(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
                     send(ok(
                         id,
-                        serde_json::to_value(ThreadSubscribed { subscription, info }).unwrap(),
+                        serde_json::to_value(ThreadSubscribed {
+                            subscription,
+                            info: Some(info),
+                        })
+                        .unwrap(),
                     ));
                     let after = s.after.map_or(0, |p| p.0);
                     let mut rows: Vec<Row> = w
                         .rows
-                        .get(&s.thread)
+                        .get(&key)
                         .into_iter()
                         .flatten()
                         .filter(|r| r.position.0 > after)
@@ -225,7 +242,7 @@ async fn serve(listener: UnixListener, w: Arc<World>) {
                         send(rows_notice(subscription, rows));
                         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
                         send(rows_notice(subscription, rest));
-                        subscribed.insert(s.thread, subscription);
+                        subscribed.insert(key, subscription);
                         continue;
                     }
                     send(rows_notice(subscription, rows));
@@ -233,7 +250,7 @@ async fn serve(listener: UnixListener, w: Arc<World>) {
                         tokio::task::yield_now().await;
                         break 'connection;
                     }
-                    subscribed.insert(s.thread, subscription);
+                    subscribed.insert(key, subscription);
                 }
                 Call::Unsubscribe(_) => send(ok(id, serde_json::json!({}))),
                 _ => send(

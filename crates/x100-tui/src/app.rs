@@ -337,7 +337,7 @@ impl App {
             return;
         };
         let token = self.fresh_token();
-        let thread = ThreadUi::open(
+        let mut thread = ThreadUi::open(
             self.client.clone(),
             id,
             chief,
@@ -345,6 +345,7 @@ impl App {
             self.tx.clone(),
             self.handle.clone(),
         );
+        thread.follow_lead();
         self.project_ui_mut().unwrap().chief_thread = Some(thread);
     }
 
@@ -516,6 +517,11 @@ impl App {
             Msg::ThreadRow { token, key, row } => {
                 if let Some((t, _)) = self.thread_mut(token) {
                     t.row(&key, *row);
+                }
+            }
+            Msg::LeadRow { token, row } => {
+                if let Some((t, _)) = self.thread_mut(token) {
+                    t.lead_row(*row);
                 }
             }
             Msg::TerminalOpened { token, driver } => {

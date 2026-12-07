@@ -565,19 +565,12 @@ async fn a_held_wait_ends_its_turn_when_the_daemon_drains() {
         [pending(), Upgrade::Draining { turns: 1 }, started()]
     );
     let ceo = client.project(project).unwrap().project().unwrap().ceo;
-    let answered = client
-        .request(x100_proto::ReadTranscript {
-            project,
-            agent: ceo,
-            after: None,
-            limit: 1000,
-        })
+    let answered = x100_client::thread_view::read_agent_items(&client, project, ceo)
         .await
         .unwrap()
-        .entries
         .into_iter()
         .any(|e| {
-            matches!(&e.entry.body, x100_core::thread::ItemBody::ToolResult { output, .. }
+            matches!(&e.body, x100_core::thread::ItemBody::ToolResult { output, .. }
                 if output.contains("end the turn now"))
         });
     assert!(answered, "the held wait was told to end the turn");

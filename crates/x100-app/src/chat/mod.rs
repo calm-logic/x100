@@ -90,7 +90,7 @@ impl Render for ChatView {
         let thread = self.thread.get_or_insert_with(|| {
             cx.new(|cx| {
                 let mut pane = ThreadPane::new(self.session.clone(), self.project, chief, cx);
-                pane.for_chat(self.composer.clone(), self.main.clone());
+                pane.for_chat(self.composer.clone(), self.main.clone(), cx);
                 pane
             })
         });

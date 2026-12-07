@@ -9,10 +9,9 @@ use x100_core::settings::DaemonSetting;
 use x100_core::task_history::Series;
 use x100_proto::{
     Done, ErrorCode, GetRoom, ListThreads, LogId, LogPage, MachineRoom, Page, PositionedChunk,
-    PositionedEntry, ReadLog, ReadTaskSeries, ReadTaskTimes, ReadTerminal, ReadThread,
-    ReadTranscript, ReleaseWindow, RescanHarnesses, Rescanned, RpcError, SetClock,
-    SetDaemonSetting, SetMachineCap, TaskThroughput, TaskTimesList, TerminalPage, ThreadList,
-    ThreadPage, TranscriptPage, WindowReleased,
+    ReadLog, ReadTaskSeries, ReadTaskTimes, ReadTerminal, ReadThread, ReleaseWindow,
+    RescanHarnesses, Rescanned, RpcError, SetClock, SetDaemonSetting, SetMachineCap,
+    TaskThroughput, TaskTimesList, TerminalPage, ThreadList, ThreadPage, WindowReleased,
 };
 use x100_store::ProjectStore;
 
@@ -188,31 +187,11 @@ pub async fn search_threads(
 pub async fn read_thread(hub: &Hub, p: ReadThread) -> Result<ThreadPage, RpcError> {
     let store = project(hub, p.project)?;
     blocking(move || {
-        let info = crate::threads::info(&store, &p.thread)?;
+        let info = crate::threads::address_info(&store, &p.thread)?;
         let slice = crate::threads::read(&store, &p.thread, p.after, p.limit)?;
         Ok(ThreadPage { info, slice })
     })
     .await
-}
-
-pub async fn read_transcript(hub: &Hub, p: ReadTranscript) -> Result<TranscriptPage, RpcError> {
-    let store = project(hub, p.project)?;
-    if store.log.with_state(|s| s.agent(p.agent).is_none()) {
-        return Err(RpcError::new(
-            ErrorCode::NotFound,
-            format!("no agent {}", p.agent),
-        ));
-    }
-    let limit = p.limit.min(MAX_PAGE) as usize;
-    let rows = blocking(move || store.threads.read_agent(p.agent, p.after, limit))
-        .await
-        .map_err(|e| store_error(&e))?;
-    Ok(TranscriptPage {
-        entries: rows
-            .into_iter()
-            .map(|(position, entry)| PositionedEntry { position, entry })
-            .collect(),
-    })
 }
 
 pub(crate) fn terminal_of(

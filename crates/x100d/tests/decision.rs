@@ -20,8 +20,7 @@ use x100_core::money::{Money, Percent};
 use x100_core::project::SettingChange;
 use x100_core::settings::DaemonSetting;
 use x100_proto::{
-    ChangeProjectSetting, ErrorCode, GetDaemon, LogId, LogPage, Page, ReadLog, ReadTranscript,
-    SetDaemonSetting,
+    ChangeProjectSetting, ErrorCode, GetDaemon, LogId, LogPage, Page, ReadLog, SetDaemonSetting,
 };
 
 const KEY: &str = "dm-test-key-7f3a9c2e5b1d4a6f8e0c";
@@ -458,14 +457,7 @@ async fn no_key_anywhere(r: &Rig) {
         let state = r.client.project(id).unwrap();
         check("a project's state", &serde_json::to_vec(&state).unwrap());
         let ceo = state.project().unwrap().ceo;
-        let transcript = r
-            .client
-            .request(ReadTranscript {
-                project: id,
-                agent: ceo,
-                after: None,
-                limit: 10_000,
-            })
+        let transcript = x100_client::thread_view::read_agent_items(&r.client, id, ceo)
             .await
             .unwrap();
         check("a transcript", &serde_json::to_vec(&transcript).unwrap());

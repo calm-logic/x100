@@ -237,17 +237,11 @@ async fn replied(client: &Client, project: ProjectId, id: ActionId, status: &str
     let agent = state.project().unwrap().ceo;
     tokio::time::timeout(WAIT, async {
         loop {
-            let page = client
-                .request(x100_proto::ReadTranscript {
-                    project,
-                    agent,
-                    after: None,
-                    limit: 2000,
-                })
+            let entries = x100_client::thread_view::read_agent_items(client, project, agent)
                 .await
                 .unwrap();
-            if page.entries.iter().any(|entry| {
-                let Item::ToolResult { output, .. } = &entry.entry.body else {
+            if entries.iter().any(|entry| {
+                let Item::ToolResult { output, .. } = &entry.body else {
                     return false;
                 };
                 serde_json::from_str::<Value>(output).is_ok_and(|reply| {
@@ -703,7 +697,7 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
     let thread = client
         .request(x100_proto::ReadThread {
             project,
-            thread: x100_core::thread::ThreadKey::driver(folded.project().unwrap().ceo, run),
+            thread: x100_core::thread::ThreadKey::driver(folded.project().unwrap().ceo, run).into(),
             after: Default::default(),
             limit: 500,
         })
@@ -717,19 +711,12 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
         )
     }));
     let ceo = folded.project().unwrap().ceo;
-    let entries = client
-        .request(x100_proto::ReadTranscript {
-            project,
-            agent: ceo,
-            after: None,
-            limit: 2000,
-        })
+    let entries = x100_client::thread_view::read_agent_items(&client, project, ceo)
         .await
         .unwrap();
     let discovery = entries
-        .entries
         .iter()
-        .find_map(|e| match &e.entry.body {
+        .find_map(|e| match &e.body {
             Item::ToolResult { output, .. } if output.contains("\"capabilities\"") => Some(output),
             _ => None,
         })
@@ -739,10 +726,9 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
         !discovery.contains(&reference.to_string()) && !discovery.contains("isolated-test-auth")
     );
     let replies: Vec<Value> = entries
-        .entries
         .iter()
         .filter_map(|entry| {
-            let Item::ToolResult { output, .. } = &entry.entry.body else {
+            let Item::ToolResult { output, .. } = &entry.body else {
                 return None;
             };
             serde_json::from_str(output).ok()

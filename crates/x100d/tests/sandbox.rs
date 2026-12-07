@@ -12,7 +12,7 @@ use x100_core::id::{AgentId, MessageId, ProjectId};
 use x100_core::process::{ProcessEnd, ProcessName};
 use x100_core::task::TaskState;
 use x100_core::thread::ItemBody as Item;
-use x100_proto::{LogId, LogPage, Page, ReadLog, ReadTranscript, StopDriver};
+use x100_proto::{LogId, LogPage, Page, ReadLog, StopDriver};
 
 const SCRIPT: &str = r#"
 [harness]
@@ -162,18 +162,11 @@ async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) {
 }
 
 async fn transcript(client: &Client, project: ProjectId, agent: AgentId) -> Vec<Item> {
-    client
-        .request(ReadTranscript {
-            project,
-            agent,
-            after: None,
-            limit: 1000,
-        })
+    x100_client::thread_view::read_agent_items(&client, project, agent)
         .await
         .unwrap()
-        .entries
         .into_iter()
-        .map(|e| e.entry.body)
+        .map(|e| e.body)
         .collect()
 }
 

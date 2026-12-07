@@ -15,7 +15,7 @@ use x100_core::message::{ChatPick, Route};
 use x100_core::task::{TaskEvent, TaskState};
 use x100_core::thread::ItemBody as Item;
 use x100_core::tool::ToolCall;
-use x100_proto::{LogId, LogPage, Page, PostComment, ReadLog, ReadTranscript};
+use x100_proto::{LogId, LogPage, Page, PostComment, ReadLog};
 
 const OPEN_TASK: &str = r##"  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nKeep the session." } } },
   { call = { raise_task = { title = "{{input:Scenario}}", ask = "{{input:Scenario}}", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
@@ -336,18 +336,11 @@ fn task_titled(s: &ProjectState, title: &str) -> Option<TaskId> {
 }
 
 async fn tool_results(client: &Client, project: ProjectId, agent: AgentId) -> Vec<String> {
-    client
-        .request(ReadTranscript {
-            project,
-            agent,
-            after: None,
-            limit: 10_000,
-        })
+    x100_client::thread_view::read_agent_items(&client, project, agent)
         .await
         .unwrap()
-        .entries
         .into_iter()
-        .filter_map(|e| match e.entry.body {
+        .filter_map(|e| match e.body {
             Item::ToolResult { output, .. } => Some(output),
             _ => None,
         })

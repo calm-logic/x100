@@ -226,39 +226,6 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
         s(
-            ReadTranscript {
-                project: prj,
-                agent: agt,
-                after: Some(Pos(40)),
-                limit: 100,
-            },
-            TranscriptPage {
-                entries: vec![PositionedEntry {
-                    position: Pos(41),
-                    entry: sample_item(
-                        agt,
-                        drv,
-                        Pos(41),
-                        at(30),
-                        "msg_41",
-                        ItemBody::Text {
-                            text: "Reading the migration.".into(),
-                        },
-                    ),
-                }],
-            },
-        ),
-        s(
-            SubscribeTranscript {
-                project: prj,
-                agent: agt,
-                after: None,
-            },
-            TranscriptSubscribed {
-                subscription: SubscriptionId(2),
-            },
-        ),
-        s(
             ListThreads {
                 project: prj,
                 agent: Some(agt),
@@ -282,12 +249,12 @@ pub fn samples() -> Vec<Sample> {
         s(
             ReadThread {
                 project: prj,
-                thread: ThreadKey::driver(agt, drv),
+                thread: x100_core::thread::ThreadAddress::Run(ThreadKey::driver(agt, drv)),
                 after: Some(Pos(40)),
                 limit: 100,
             },
             ThreadPage {
-                info: thread_info(false),
+                info: Some(thread_info(false)),
                 slice: Slice {
                     rows: vec![
                         sample_item(
@@ -327,12 +294,14 @@ pub fn samples() -> Vec<Sample> {
         s(
             SubscribeThread {
                 project: prj,
-                thread: ThreadKey::driver(agt, drv).child("toolu_01"),
+                thread: x100_core::thread::ThreadAddress::Run(
+                    ThreadKey::driver(agt, drv).child("toolu_01"),
+                ),
                 after: None,
             },
             ThreadSubscribed {
                 subscription: SubscriptionId(4),
-                info: thread_info(true),
+                info: Some(thread_info(true)),
             },
         ),
         s(

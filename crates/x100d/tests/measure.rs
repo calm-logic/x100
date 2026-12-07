@@ -6,7 +6,7 @@ use common::{Env, WAIT, create_project};
 use x100_core::driver::DriverState;
 use x100_core::settings::DaemonSetting;
 use x100_core::thread::ItemBody as Item;
-use x100_proto::{ReadTranscript, SetDaemonSetting, StopDriver};
+use x100_proto::{SetDaemonSetting, StopDriver};
 
 const ROUNDS: usize = 15;
 
@@ -41,20 +41,10 @@ async fn a_brief_to_the_first_output_with_and_without_the_sandbox() {
             .await
             .unwrap();
         loop {
-            let page = client
-                .request(ReadTranscript {
-                    project,
-                    agent: ceo,
-                    after: None,
-                    limit: 100,
-                })
+            let page = x100_client::thread_view::read_agent_items(&client, project, ceo)
                 .await
                 .unwrap();
-            if page
-                .entries
-                .iter()
-                .any(|e| matches!(e.entry.body, Item::Text { .. }))
-            {
+            if page.iter().any(|e| matches!(e.body, Item::Text { .. })) {
                 break;
             }
             assert!(sent.elapsed() < WAIT, "no output in round {round}");

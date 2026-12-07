@@ -6,7 +6,8 @@ use x100_core::driver::{DriverState, View};
 use x100_core::fold::DriverRecord;
 use x100_core::id::{AgentId, DriverId, RunId, TaskId};
 use x100_core::thread::{
-    Capture, ItemBody, Partial, Pos, Slice, SubEnd, ThreadInfo, ThreadItem, ThreadKey, ThreadState,
+    Capture, ItemBody, Partial, Pos, Slice, SubEnd, ThreadAddress, ThreadInfo, ThreadItem,
+    ThreadKey, ThreadState,
 };
 use x100_proto::{ErrorCode, RpcError};
 use x100_store::{ProjectStore, ThreadSummary};
@@ -58,14 +59,34 @@ pub fn info(store: &ProjectStore, key: &ThreadKey) -> Result<ThreadInfo, RpcErro
         .ok_or_else(|| not_found(key))
 }
 
+pub fn address_info(
+    store: &ProjectStore,
+    address: &ThreadAddress,
+) -> Result<Option<ThreadInfo>, RpcError> {
+    match address {
+        ThreadAddress::Run(key) => Ok(Some(info(store, key)?)),
+        ThreadAddress::Named(name) => {
+            if let Ok(task) = name.parse::<TaskId>()
+                && store.log.with_state(|s| s.task(task).is_none())
+            {
+                return Err(RpcError::new(
+                    ErrorCode::NotFound,
+                    format!("no task {task}"),
+                ));
+            }
+            Ok(None)
+        }
+    }
+}
+
 pub fn read(
     store: &ProjectStore,
-    key: &ThreadKey,
+    address: &ThreadAddress,
     after: Option<Pos>,
     limit: u32,
 ) -> Result<Slice, RpcError> {
     let limit = limit.clamp(1, MOST_ROWS) as usize;
-    let thread = key.to_string();
+    let thread = address.thread_name();
     let mut rows = store
         .threads
         .read_thread(&thread, after, limit + 1)

@@ -8,7 +8,7 @@ use tokio::sync::{mpsc, oneshot};
 use x100_proto::{
     BUILD, Call, ClosedBecause, ErrorCode, EventNotice, Hello, Id, Message, Method, Mismatch,
     Notice, PROTOCOL_VERSION, Request, Response, Subscribe, SubscribeTerminal, SubscribeThread,
-    SubscribeTranscript, Subscribed, SubscriptionId,
+    Subscribed, SubscriptionId,
 };
 
 use crate::transport::{Connection, Reader};
@@ -383,19 +383,6 @@ impl Manager {
         conn.follows.retain(|_, local| *local != id);
         let subscribed = match self.followers.get(&id) {
             None => return Ok(()),
-            Some(Target::Transcript {
-                project,
-                agent,
-                last,
-                ..
-            }) => {
-                let request = SubscribeTranscript {
-                    project: *project,
-                    agent: *agent,
-                    after: *last,
-                };
-                self.rpc(conn, request).await.map(|done| done.subscription)
-            }
             Some(Target::Thread {
                 project,
                 thread,
@@ -545,16 +532,6 @@ impl Manager {
                 match change {
                     Ok(change) => self.announce(change),
                     Err(_) => conn.resync = true,
-                }
-            }
-            Notice::TranscriptEntry(t) => {
-                let local = conn.follows.get(&t.subscription);
-                if let Some(Target::Transcript { last, items, .. }) =
-                    local.and_then(|l| self.followers.get_mut(l))
-                    && last.is_none_or(|last| t.position > last)
-                {
-                    *last = Some(t.position);
-                    let _ = items.send((t.position, t.entry));
                 }
             }
             Notice::ThreadRows(t) => {

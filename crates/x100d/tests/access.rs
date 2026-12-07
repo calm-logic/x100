@@ -16,7 +16,7 @@ use x100_core::project::SettingChange;
 use x100_core::review::{CheckCommand, CheckOutcome, CheckRun};
 use x100_core::sandbox::SandboxSetup;
 use x100_core::thread::ItemBody as Item;
-use x100_proto::{ChatSent, DecideAction, PostComment, ReadTranscript, SendChat};
+use x100_proto::{ChatSent, DecideAction, PostComment, SendChat};
 
 const SCRIPT: &str = r#"
 [harness]
@@ -210,18 +210,11 @@ impl Run {
     }
 
     async fn printed(&self, project: ProjectId, agent: AgentId) -> String {
-        self.client
-            .request(ReadTranscript {
-                project,
-                agent,
-                after: None,
-                limit: 1000,
-            })
+        x100_client::thread_view::read_agent_items(&self.client, project, agent)
             .await
             .unwrap()
-            .entries
             .into_iter()
-            .filter_map(|e| match e.entry.body {
+            .filter_map(|e| match e.body {
                 Item::ToolResult { output, .. } => Some(output),
                 _ => None,
             })

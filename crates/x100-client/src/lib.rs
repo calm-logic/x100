@@ -33,15 +33,15 @@ use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use x100_core::file::FileRef;
 use x100_core::fold::{Changes, DaemonPart, ProjectPart, ProjectState};
-use x100_core::id::{AgentId, DriverId, FileId, MessageId, ProjectId};
+use x100_core::id::{DriverId, FileId, MessageId, ProjectId};
 use x100_core::terminal::{Chunk, TermPos};
-use x100_core::thread::{Pos, ThreadItem, ThreadKey};
+use x100_core::thread::{Pos, ThreadItem};
 use x100_proto::{
     Bytes, Call, CreateProject, Method, Mismatch, ReadFile, RpcError, SendChat, Snapshot,
     UploadFile,
 };
 
-pub use stream::{Follow, TerminalStream, ThreadStream, TranscriptStream};
+pub use stream::{Follow, TerminalStream, ThreadStream};
 pub use transport::{Launch, Transport, wsl_relay};
 
 #[derive(Debug, Clone)]
@@ -175,12 +175,6 @@ pub(crate) enum Cmd {
 }
 
 pub(crate) enum Target {
-    Transcript {
-        project: ProjectId,
-        agent: AgentId,
-        last: Option<Pos>,
-        items: mpsc::UnboundedSender<(Pos, ThreadItem)>,
-    },
     Terminal {
         project: ProjectId,
         driver: DriverId,
@@ -189,7 +183,7 @@ pub(crate) enum Target {
     },
     Thread {
         project: ProjectId,
-        thread: ThreadKey,
+        thread: x100_core::thread::ThreadAddress,
         last: Option<Pos>,
         items: mpsc::UnboundedSender<(Option<Pos>, ThreadItem)>,
     },
@@ -344,33 +338,16 @@ impl Client {
             .map_err(|_| ClientError::Timeout)
     }
 
-    pub async fn follow_transcript(
-        &self,
-        project: ProjectId,
-        agent: AgentId,
-        after: Option<Pos>,
-    ) -> Result<TranscriptStream, ClientError> {
-        let (items, rx) = mpsc::unbounded_channel();
-        let target = Target::Transcript {
-            project,
-            agent,
-            last: after,
-            items,
-        };
-        let id = self.follow(target).await?;
-        Ok(Follow::new(id, rx, self.inner.cmds.clone()))
-    }
-
     pub async fn follow_thread(
         &self,
         project: ProjectId,
-        thread: ThreadKey,
+        thread: impl Into<x100_core::thread::ThreadAddress>,
         after: Option<Pos>,
     ) -> Result<ThreadStream, ClientError> {
         let (items, rx) = mpsc::unbounded_channel();
         let target = Target::Thread {
             project,
-            thread,
+            thread: thread.into(),
             last: after,
             items,
         };

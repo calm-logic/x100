@@ -64,6 +64,8 @@ pub struct ThreadPane {
         Entity<crate::chat::Composer>,
         gpui::WeakEntity<crate::tabs::MainPanel>,
     )>,
+    lead_view: View,
+    lead_follow: Option<Task<()>>,
     expanded: HashMap<Option<ThreadKey>, HashSet<String>>,
     drawn: Vec<Drawn>,
     markdown: HashMap<String, (String, Markdown)>,
@@ -126,6 +128,8 @@ impl ThreadPane {
             concurrent: HashMap::new(),
             reveal: None,
             chat: None,
+            lead_view: View::default(),
+            lead_follow: None,
             dirty: true,
             expanded: HashMap::new(),
             drawn: Vec::new(),
@@ -636,9 +640,51 @@ impl ThreadPane {
         &mut self,
         composer: Entity<crate::chat::Composer>,
         main: gpui::WeakEntity<crate::tabs::MainPanel>,
+        cx: &mut Context<Self>,
     ) {
         self.chat = Some((composer, main));
         self.dirty = true;
+        if self.lead_follow.is_none() {
+            let client = self.session.read(cx).client().clone();
+            let project = self.project;
+            self.lead_follow = Some(cx.spawn(async move |this, cx| {
+                let mut after: Option<Pos> = None;
+                let mut tries = 0u32;
+                loop {
+                    match client
+                        .follow_thread(project, x100_core::thread::ThreadAddress::lead(), after)
+                        .await
+                    {
+                        Ok(mut stream) => {
+                            tries = 0;
+                            let mut batch = Vec::new();
+                            while stream.next_batch(&mut batch).await > 0 {
+                                for (cursor, _) in &batch {
+                                    after = *cursor;
+                                }
+                                let rows: Vec<ThreadItem> =
+                                    batch.drain(..).map(|(_, row)| row).collect();
+                                if this
+                                    .update(cx, |t, cx| {
+                                        for row in rows {
+                                            t.lead_view.push(row);
+                                        }
+                                        t.dirty = true;
+                                        cx.notify();
+                                    })
+                                    .is_err()
+                                {
+                                    return;
+                                }
+                            }
+                        }
+                        Err(_) => {}
+                    }
+                    tries += 1;
+                    tokio::time::sleep(backoff(tries)).await;
+                }
+            }));
+        }
     }
 
     fn rebuild(&mut self, cx: &gpui::App) {
@@ -673,13 +719,11 @@ impl ThreadPane {
                     })
                     .flatten()
                     .collect();
-                tv::with_posts_from(
-                    items,
-                    project,
-                    self.agent,
-                    self.chat.is_some(),
-                    older_unread,
-                )
+                if self.chat.is_some() {
+                    tv::merge_lead_view(items, &self.lead_view, project, older_unread)
+                } else {
+                    items
+                }
             })
             .unwrap_or_default();
         self.relayout(rows);

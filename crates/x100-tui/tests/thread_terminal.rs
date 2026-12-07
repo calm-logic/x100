@@ -178,13 +178,13 @@ async fn serve(listener: UnixListener, w: Arc<World>) {
                     })
                     .unwrap(),
                 )),
-                Call::SubscribeThread(s) if s.thread == w.info.key => {
+                Call::SubscribeThread(s) if s.thread.run_key() == Some(&w.info.key) => {
                     let subscription = SubscriptionId(10);
                     send(ok(
                         id,
                         serde_json::to_value(ThreadSubscribed {
                             subscription,
-                            info: w.info.clone(),
+                            info: Some(w.info.clone()),
                         })
                         .unwrap(),
                     ));
