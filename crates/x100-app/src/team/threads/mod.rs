@@ -651,34 +651,31 @@ impl ThreadPane {
                 let mut after: Option<Pos> = None;
                 let mut tries = 0u32;
                 loop {
-                    match client
+                    if let Ok(mut stream) = client
                         .follow_thread(project, x100_core::thread::ThreadAddress::lead(), after)
                         .await
                     {
-                        Ok(mut stream) => {
-                            tries = 0;
-                            let mut batch = Vec::new();
-                            while stream.next_batch(&mut batch).await > 0 {
-                                for (cursor, _) in &batch {
-                                    after = *cursor;
-                                }
-                                let rows: Vec<ThreadItem> =
-                                    batch.drain(..).map(|(_, row)| row).collect();
-                                if this
-                                    .update(cx, |t, cx| {
-                                        for row in rows {
-                                            t.lead_view.push(row);
-                                        }
-                                        t.dirty = true;
-                                        cx.notify();
-                                    })
-                                    .is_err()
-                                {
-                                    return;
-                                }
+                        tries = 0;
+                        let mut batch = Vec::new();
+                        while stream.next_batch(&mut batch).await > 0 {
+                            for (cursor, _) in &batch {
+                                after = *cursor;
+                            }
+                            let rows: Vec<ThreadItem> =
+                                batch.drain(..).map(|(_, row)| row).collect();
+                            if this
+                                .update(cx, |t, cx| {
+                                    for row in rows {
+                                        t.lead_view.push(row);
+                                    }
+                                    t.dirty = true;
+                                    cx.notify();
+                                })
+                                .is_err()
+                            {
+                                return;
                             }
                         }
-                        Err(_) => {}
                     }
                     tries += 1;
                     tokio::time::sleep(backoff(tries)).await;

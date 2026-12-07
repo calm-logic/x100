@@ -260,7 +260,10 @@ async fn the_builder_searches_threads_through_the_daemon_and_reads_a_window_arou
         let project = r.project;
         async move {
             client
-                .request(SearchThreads { project, filter })
+                .request(SearchThreads {
+                    project,
+                    filter: Box::new(filter),
+                })
                 .await
                 .unwrap()
         }

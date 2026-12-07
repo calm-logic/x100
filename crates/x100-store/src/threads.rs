@@ -11,6 +11,12 @@ use x100_core::time::Timestamp;
 use crate::error::{Error, Result};
 use crate::log::{Folded, ProjectLog, Redactor, Shared};
 
+pub(crate) struct RunThreadRow {
+    pub thread: String,
+    pub run_id: Option<RunId>,
+    pub parent_call: Option<String>,
+}
+
 pub(crate) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS thread_items (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -420,10 +426,7 @@ impl ThreadStore {
         Ok(found)
     }
 
-    pub(crate) fn run_threads_for_driver(
-        &self,
-        driver: DriverId,
-    ) -> Result<Vec<(String, Option<RunId>, Option<String>)>> {
+    pub(crate) fn run_threads_for_driver(&self, driver: DriverId) -> Result<Vec<RunThreadRow>> {
         let conn = self.log.reader();
         let mut stmt = conn.prepare_cached(
             "SELECT DISTINCT thread, run_id, parent_call FROM thread_items \
@@ -432,8 +435,12 @@ impl ThreadStore {
         let rows = stmt.query_map(params![driver.to_string()], |r| {
             let thread: String = r.get(0)?;
             let run: Option<String> = r.get(1)?;
-            let call: Option<String> = r.get(2)?;
-            Ok((thread, run.and_then(|s| s.parse().ok()), call))
+            let parent_call: Option<String> = r.get(2)?;
+            Ok(RunThreadRow {
+                thread,
+                run_id: run.and_then(|s| s.parse().ok()),
+                parent_call,
+            })
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)

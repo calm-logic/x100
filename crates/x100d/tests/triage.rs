@@ -183,7 +183,7 @@ async fn saw_in_transcript(
     let hung = Instant::now() + common::HUNG;
     loop {
         let working = common::working(&common::caught_up(client, project).await);
-        let entries = x100_client::thread_view::read_agent_items(&client, project, agent)
+        let entries = x100_client::thread_view::read_agent_items(client, project, agent)
             .await
             .unwrap();
         if let Some(hit) = entries.into_iter().find_map(|e| match e.body {

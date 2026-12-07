@@ -128,7 +128,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    once the work it delegated under it is in: while a task under it is queued, in progress or waits for its
    review, a completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
    can always give up.
-9. An agent may message its immediate manager or any agent below it for steering and questions. The project lead may also message the builder. Task and specification work stays on its thread. The owner decided this on 2026-12-03.
+9. An agent may message its immediate manager or any agent below it for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder in the lead thread with `post { to: "lead" }` (including question cards). Task and specification discussions stay on their threads via `post`, which carries zero state changes. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07.
 10. No agent is tied to a driver or a provider. A task runs within its assignee's effort range. New leaf workers
     default to Low through High when the project lead supplies no range. Manager workers inherit their parent's range
     by default. The router can choose a different harness for each task and switch providers after a failure.
@@ -329,10 +329,9 @@ Each item is tagged:
   it answers its `wait` inside the same turn, with no new turn, start pack or branch update. A comment from the
   agent's supervisor or the builder reaches it on its next tool result while it works, as a steer. A stop ends
   the running turn. **proposed** A wait that has heard nothing for four minutes says so and is called again;
-  after half an hour of nothing the turn ends and the next item starts a new one as before. The stop is the
-  supervisor's comment with `stop`, which only the supervisor may set, or the builder's Stop turn
-  (`agents.interrupt_turn`), and the comment starts the next turn. An agent that handed its task on can wait in
-  it for the report.
+  after half an hour of nothing the turn ends and the next item starts a new one as before. Stopping a running
+  turn is owned by the builder's Stop turn (`agents.interrupt_turn`) or task cancellation (`cancel_task`), never by
+  `post`. An agent that handed its task on can wait in it for the report.
 - **v1** **decided (owner, 2026-11-28; reworded with the inbox wait, 2026-12-01)** A `wait` while something
   already waits in the inbox is over at once: there is nothing to wait for, and what is there comes to the agent
   straight away. The turn has waited, so it never counts as one without progress.
@@ -447,8 +446,8 @@ Each item is tagged:
   30 days or the project's whole life, the bar's length following the range. The agents' `search_tasks` and the
   builder's MCP `tasks` take the same filter (owner: "give task filter and free-form search functionality to agents
   in both MCPs"), and MCP `tasks_over_time` reads the chart's numbers.
-- **v1** The project lead and leads raise tasks with `raise_task`. The builder can also create tasks directly over MCP or ask the project lead through project chat. Workers do not raise tasks either: their own steps go to
-  `update_task`, and bugs or follow-ups they discover go to their lead via `message`, `comment` or their `report`.
+- **v1** The project lead and leads raise tasks with `raise_task`. The builder can also create tasks directly over MCP or ask the project lead through project chat. Workers do not raise tasks either: their own structured progress goes to
+  `update_task` (text-only progress notes become a task `post`), and bugs or follow-ups they discover go to their lead via `message`, `post` or their `report`.
 - **v1** Use `search_tasks` with `status: ["open"]` to find a planned task's roadmap number and id, and
   `search_tasks` again to check for a duplicate before raising one: it filters by words (in the title,
   description and comments), status, assignees, parent, any task above, spec, priorities, sizes, levels and when a
@@ -485,9 +484,9 @@ Each item is tagged:
   rest), read at each bucket's end as the chart reads them. The desktop Tasks view's chart counts the tasks in each status instead (`tasks.series`, MCP
   `tasks_over_time`); throughput itself is not charted.
 - **v1** Finished work comes with evidence. **Decided (owner, 2026-11-14).** Evidence items link directly to their
-  task and optionally to the comment that posted them. A worker can post a comment with attached evidence and
-  `request_review: true` (or attach evidence directly to `report`) in one atomic call so the task owner receives a
-  single notification carrying both the comment description and the evidence. When a worker reports a new app or a
+  task and optionally to the report post that attached them. A worker attaches evidence with `add_evidence`,
+  `record_evidence`, or directly on `report` (`evidence: [...]`) so the report and evidence arrive in one
+  notification; `post` carries zero state changes. When a worker reports a new app or a
   feature for one as done, x100 has a short recording of it working on the builder's machine, made with a headless
   browser, and keeps it with the task. A report on work that changed what a person sees is refused until it has
   one, unless the agent says why it cannot be recorded. The project lead or the lead that reviews the report is told which

@@ -162,7 +162,7 @@ async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) {
 }
 
 async fn transcript(client: &Client, project: ProjectId, agent: AgentId) -> Vec<Item> {
-    x100_client::thread_view::read_agent_items(&client, project, agent)
+    x100_client::thread_view::read_agent_items(client, project, agent)
         .await
         .unwrap()
         .into_iter()

@@ -336,7 +336,7 @@ fn task_titled(s: &ProjectState, title: &str) -> Option<TaskId> {
 }
 
 async fn tool_results(client: &Client, project: ProjectId, agent: AgentId) -> Vec<String> {
-    x100_client::thread_view::read_agent_items(&client, project, agent)
+    x100_client::thread_view::read_agent_items(client, project, agent)
         .await
         .unwrap()
         .into_iter()

@@ -451,11 +451,7 @@ it, as seen on Claude Code 2.1.333 against the fake provider (no model was calle
   tool is available. With the installed CLI and a scripted provider, a child called the parent's authenticated
   x100 MCP server and received its reply. The transcript placed both on the child thread. Subscription logins
   have not been verified.
-- **Thinking, per adapter: what counts as shown to the user.** Claude Code (both ways): a `thinking` block's `thinking` text;
-  never a `redacted_thinking` block (whose `data` is encrypted) or a block's `signature`. Codex: a `reasoning` item's
-  `summary` strings; never its `content`, the raw reasoning some configurations expose. Antigravity: `agent_thought_chunk`
-  text, which ACP defines as the reasoning the agent shows its client, joined into one entry per run of chunks. What is
-  dropped never reaches the log, and what is kept is redacted of credential values as tool output is.
+- **Thinking and full capture, per adapter (updated K3a/K3b, 2026-12-07).** Full reasoning and tool payloads that each harness exposes are captured into `thread_items` and redacted of credential values at the storage boundary (replacing the earlier summary-only rule). Claude Code (headless and terminal): `thinking` block text (never encrypted `redacted_thinking` blobs or signatures), tool calls and results, subagent lifecycles, and compaction boundaries. Codex: `reasoning` `summary` and plain `content` text when present, plus command, file change, and tool items. Antigravity: `agent_thought_chunk` text joined into one item per run of chunks, tool calls and results, and subagent boundaries. Unattributed subagent items (`agent:<id>`) and any capture gaps are recorded explicitly (`Partial::Unattributed`, `ItemBody::CaptureGap`) and never silently dropped.
 - **Codex.** x100 disables native agents. The RPC adapter handles `turn/completed` without checking the thread id.
   A child's completion could clear the parent's active turn and release its spend. Safe native support needs
   per-thread accounting and cancellation. Use an x100 delegated run meanwhile. The schema names the call

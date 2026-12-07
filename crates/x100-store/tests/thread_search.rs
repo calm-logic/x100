@@ -54,9 +54,13 @@ fn push_item(
         Some(c) => parent_key.child(c),
         None => parent_key,
     };
+    let base_run = store
+        .log
+        .with_state(|s| s.driver(driver).map(|d| d.driver.run))
+        .unwrap_or_else(|| RunId::from_driver(driver));
     let run = match &parent {
-        Some(c) => RunId::subagent(RunId::from_driver(driver), c),
-        None => RunId::from_driver(driver),
+        Some(c) => RunId::subagent(base_run, c),
+        None => base_run,
     };
     let mut item = NewThreadItem::for_run(&key, run, id, at, body);
     item.task_id = task;
@@ -581,5 +585,693 @@ fn a_run_on_a_new_driver_reads_its_own_earlier_driver_on_the_same_task_only() {
             .passages
             .is_empty(),
         "another agent never reads it"
+    );
+}
+
+#[test]
+fn two_stream_non_leakage_keeps_run_chatter_out_of_task_and_lead_threads() {
+    let (_dir, store, f) = project(false);
+    let at = f.log.last().unwrap().at;
+    for (idx, body) in [
+        ItemBody::Text {
+            text: "private_chatter_19_3 text".into(),
+        },
+        ItemBody::Thinking {
+            text: "private_chatter_19_3 thinking".into(),
+        },
+        ItemBody::ToolCall {
+            call: "call_19_3".into(),
+            name: "bash".into(),
+            input: serde_json::json!({ "cmd": "echo private_chatter_19_3" }),
+        },
+        ItemBody::ToolResult {
+            call: "call_19_3".into(),
+            output: "private_chatter_19_3 output".into(),
+            is_error: false,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        push_item(
+            &store,
+            f.backend,
+            f.backend_driver,
+            Some(f.api),
+            None,
+            at,
+            &format!("chatter:{idx}"),
+            body,
+        );
+    }
+    store
+        .log
+        .append(
+            Actor::Agent(f.backend),
+            ProjectEvent::Commented(Comment {
+                id: CommentId::from_u128(91903),
+                on: Target::Task(f.api),
+                by: Party::Agent(f.backend),
+                body: "deliberate_task_post_19_3".into(),
+                in_reply_to: None,
+                at: None,
+                mentions: vec![],
+                evidence: vec![],
+                attachments: vec![],
+            }),
+        )
+        .unwrap();
+    store
+        .log
+        .append(
+            Actor::Agent(f.ceo),
+            ProjectEvent::MessageSent(x100_core::message::Message {
+                id: x100_core::id::MessageId::from_u128(91904),
+                route: x100_core::message::Route::CeoToBuilder,
+                body: "deliberate_lead_post_19_3".into(),
+                attachments: vec![],
+                in_reply_to: None,
+                question: None,
+            }),
+        )
+        .unwrap();
+
+    let task_rows = store
+        .search_threads(
+            Reader::Builder,
+            &Query {
+                thread_kind: Some(ThreadKind::Task),
+                thread: Some(f.api.to_string()),
+                limit: Some(100),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap();
+    assert!(
+        task_rows
+            .passages
+            .iter()
+            .any(|p| p.quote.contains("deliberate_task_post_19_3")),
+        "deliberate task post appears in task thread: {:#?}",
+        task_rows.passages
+    );
+    assert!(
+        task_rows
+            .passages
+            .iter()
+            .all(|p| !p.quote.contains("private_chatter_19_3")),
+        "run-private chatter never leaks into task thread: {:#?}",
+        task_rows.passages
+    );
+    let task_leak_fts = store
+        .search_threads(
+            Reader::Builder,
+            &Query {
+                query: Some("private_chatter_19_3".into()),
+                thread_kind: Some(ThreadKind::Task),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap();
+    assert!(task_leak_fts.passages.is_empty());
+
+    let lead_rows = store
+        .search_threads(
+            Reader::Builder,
+            &Query {
+                thread_kind: Some(ThreadKind::Lead),
+                thread: Some("lead".into()),
+                limit: Some(100),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap();
+    assert!(
+        lead_rows
+            .passages
+            .iter()
+            .any(|p| p.quote.contains("deliberate_lead_post_19_3")),
+        "deliberate lead post appears in lead thread"
+    );
+    assert!(
+        lead_rows
+            .passages
+            .iter()
+            .all(|p| !p.quote.contains("private_chatter_19_3")),
+        "run-private chatter never leaks into lead thread"
+    );
+    let lead_leak_fts = store
+        .search_threads(
+            Reader::Builder,
+            &Query {
+                query: Some("private_chatter_19_3".into()),
+                thread_kind: Some(ThreadKind::Lead),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap();
+    assert!(lead_leak_fts.passages.is_empty());
+}
+
+#[test]
+fn two_store_reviewer_isolation_hides_author_rows_counts_snippets_and_bound_runs() {
+    let (_dir_a, store_a, f) = project(false);
+    let (_dir_b, store_b, _fb) = project(false);
+    let at = f.log.last().unwrap().at;
+
+    let parent_driver = DriverId::from_u128(0xaa_1101);
+    let parent_run = RunId::from_driver(parent_driver);
+    let reviewer_driver = DriverId::from_u128(0xaa_1102);
+    let reviewer_run = RunId::from_driver(reviewer_driver);
+    let child_driver = DriverId::from_u128(0xaa_1103);
+    let child_run = RunId::from_driver(child_driver);
+
+    for store in [&store_a, &store_b] {
+        for (driver, run, purpose, parent, agent, effort) in [
+            (
+                parent_driver,
+                parent_run,
+                RunPurpose::Work,
+                None,
+                f.backend,
+                x100_core::effort::Effort::Medium,
+            ),
+            (
+                reviewer_driver,
+                reviewer_run,
+                RunPurpose::Review,
+                Some(parent_run),
+                f.tech,
+                x100_core::effort::Effort::Medium,
+            ),
+            (
+                child_driver,
+                child_run,
+                RunPurpose::Work,
+                Some(reviewer_run),
+                f.product,
+                x100_core::effort::Effort::Low,
+            ),
+        ] {
+            let live: Vec<DriverId> = store.log.with_state(|s| {
+                s.drivers()
+                    .filter(|d| d.driver.agent == agent && d.state.is_live())
+                    .map(|d| d.driver.id)
+                    .collect()
+            });
+            for prev in live {
+                store
+                    .log
+                    .append(
+                        Actor::Daemon,
+                        ProjectEvent::Driver {
+                            driver: prev,
+                            event: x100_core::driver::DriverEvent::Stopped(
+                                x100_core::driver::StopReason::StoppedByBuilder,
+                            ),
+                        },
+                    )
+                    .unwrap();
+            }
+            store
+                .log
+                .append(
+                    Actor::Daemon,
+                    ProjectEvent::DriverStarted(x100_core::driver::Driver {
+                        id: driver,
+                        run,
+                        purpose,
+                        parent_run: parent,
+                        agent,
+                        harness: x100_core::id::HarnessId::from_u128(1),
+                        model: x100_core::harness::ModelName("fake".into()),
+                        effort,
+                        machine: x100_core::id::MachineId::from_u128(1),
+                        task: Some(f.api),
+                        why: x100_core::driver::StartReason::Wake,
+                        view: x100_core::driver::View::Headless,
+                        chosen: Default::default(),
+                    }),
+                )
+                .unwrap();
+        }
+    }
+
+    push_item(
+        &store_b,
+        f.backend,
+        f.backend_driver,
+        Some(f.api),
+        None,
+        at,
+        "author:secret",
+        ItemBody::Text {
+            text: "crimson_secret_needle_777 private implementation attempt".into(),
+        },
+    );
+    push_item(
+        &store_b,
+        f.backend,
+        parent_driver,
+        Some(f.api),
+        None,
+        at,
+        "parent:secret",
+        ItemBody::Text {
+            text: "crimson_secret_needle_777 parent saw author".into(),
+        },
+    );
+
+    let author_reader = Reader::Run {
+        run: parent_run,
+        agent: f.backend,
+        driver: parent_driver,
+        task: Some(f.api),
+        purpose: RunPurpose::Work,
+        parent_run: None,
+    };
+    let reviewer_reader = Reader::Run {
+        run: reviewer_run,
+        agent: f.tech,
+        driver: reviewer_driver,
+        task: Some(f.api),
+        purpose: RunPurpose::Review,
+        parent_run: Some(parent_run),
+    };
+    let reviewer_child = Reader::Run {
+        run: child_run,
+        agent: f.product,
+        driver: child_driver,
+        task: Some(f.api),
+        purpose: RunPurpose::Work,
+        parent_run: Some(reviewer_run),
+    };
+
+    let fts_query = Query {
+        query: Some("crimson_secret_needle_777".into()),
+        ..Default::default()
+    };
+    let direct_author_query = Query {
+        run: Some(RunId::from_driver(f.backend_driver)),
+        limit: Some(50),
+        ..Default::default()
+    };
+    let parent_query = Query {
+        thread: Some("parent".into()),
+        limit: Some(50),
+        ..Default::default()
+    };
+    let task_query = Query {
+        thread: Some(f.api.to_string()),
+        limit: Some(50),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        store_b
+            .search_threads(author_reader, &fts_query, str::to_owned)
+            .unwrap()
+            .passages
+            .len(),
+        2,
+        "parent run itself can see the author's needle"
+    );
+
+    for reader in [reviewer_reader, reviewer_child] {
+        for q in [&fts_query, &direct_author_query, &parent_query] {
+            let a = store_a.search_threads(reader, q, str::to_owned).unwrap();
+            let b = store_b.search_threads(reader, q, str::to_owned).unwrap();
+            assert_eq!(a.passages, b.passages, "identical passages across stores");
+            assert!(
+                b.passages.is_empty(),
+                "reviewer lineage sees zero author rows or snippets: {:#?}",
+                b.passages
+            );
+            let count_a = store_a.count_threads(reader, q).unwrap();
+            let count_b = store_b.count_threads(reader, q).unwrap();
+            assert_eq!((count_a, count_b), (0, 0), "identical zero counts");
+        }
+        let task_b = store_b
+            .search_threads(reader, &task_query, str::to_owned)
+            .unwrap();
+        assert!(
+            task_b
+                .runs
+                .iter()
+                .all(|r| r.run != RunId::from_driver(f.backend_driver) && r.run != parent_run),
+            "author runs omitted from task bound runs for reviewer lineage: {:#?}",
+            task_b.runs
+        );
+    }
+}
+
+#[test]
+fn immediate_parent_grant_is_non_transitive_across_grandparent_parent_child() {
+    let (_dir, store, f) = project(false);
+    let at = f.log.last().unwrap().at;
+
+    let gp_driver = DriverId::from_u128(0xbb_2201);
+    let gp_run = RunId::from_driver(gp_driver);
+    let parent_driver = DriverId::from_u128(0xbb_2202);
+    let parent_run = RunId::from_driver(parent_driver);
+    let child_driver = DriverId::from_u128(0xbb_2203);
+    let child_run = RunId::from_driver(child_driver);
+
+    for (driver, run, parent, agent, task, effort) in [
+        (
+            gp_driver,
+            gp_run,
+            None,
+            f.ceo,
+            Some(f.brief),
+            x100_core::effort::Effort::High,
+        ),
+        (
+            parent_driver,
+            parent_run,
+            Some(gp_run),
+            f.tech,
+            Some(f.site),
+            x100_core::effort::Effort::Medium,
+        ),
+        (
+            child_driver,
+            child_run,
+            Some(parent_run),
+            f.frontend,
+            Some(f.landing),
+            x100_core::effort::Effort::Medium,
+        ),
+    ] {
+        let live: Vec<DriverId> = store.log.with_state(|s| {
+            s.drivers()
+                .filter(|d| d.driver.agent == agent && d.state.is_live())
+                .map(|d| d.driver.id)
+                .collect()
+        });
+        for prev in live {
+            store
+                .log
+                .append(
+                    Actor::Daemon,
+                    ProjectEvent::Driver {
+                        driver: prev,
+                        event: x100_core::driver::DriverEvent::Stopped(
+                            x100_core::driver::StopReason::StoppedByBuilder,
+                        ),
+                    },
+                )
+                .unwrap();
+        }
+        store
+            .log
+            .append(
+                Actor::Daemon,
+                ProjectEvent::DriverStarted(x100_core::driver::Driver {
+                    id: driver,
+                    run,
+                    purpose: RunPurpose::Work,
+                    parent_run: parent,
+                    agent,
+                    harness: x100_core::id::HarnessId::from_u128(1),
+                    model: x100_core::harness::ModelName("fake".into()),
+                    effort,
+                    machine: x100_core::id::MachineId::from_u128(1),
+                    task,
+                    why: x100_core::driver::StartReason::Wake,
+                    view: x100_core::driver::View::Headless,
+                    chosen: Default::default(),
+                }),
+            )
+            .unwrap();
+    }
+
+    push_item(
+        &store,
+        f.ceo,
+        gp_driver,
+        Some(f.brief),
+        None,
+        at,
+        "gp:1",
+        ItemBody::Text {
+            text: "grandparent_only_needle_888".into(),
+        },
+    );
+    push_item(
+        &store,
+        f.tech,
+        parent_driver,
+        Some(f.site),
+        None,
+        at,
+        "p:1",
+        ItemBody::Text {
+            text: "immediate_parent_needle_888".into(),
+        },
+    );
+    push_item(
+        &store,
+        f.frontend,
+        child_driver,
+        Some(f.landing),
+        None,
+        at,
+        "c:1",
+        ItemBody::Text {
+            text: "child_own_needle_888".into(),
+        },
+    );
+
+    let child = Reader::Run {
+        run: child_run,
+        agent: f.frontend,
+        driver: child_driver,
+        task: Some(f.landing),
+        purpose: RunPurpose::Work,
+        parent_run: Some(parent_run),
+    };
+
+    let via_alias = store
+        .search_threads(
+            child,
+            &Query {
+                thread: Some("parent".into()),
+                limit: Some(20),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap();
+    assert!(
+        via_alias
+            .passages
+            .iter()
+            .any(|p| p.quote.contains("immediate_parent_needle_888")),
+        "child reads immediate parent via alias: {:#?}",
+        via_alias.passages
+    );
+
+    let via_run = store
+        .search_threads(
+            child,
+            &Query {
+                run: Some(parent_run),
+                limit: Some(20),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap();
+    assert!(
+        via_run
+            .passages
+            .iter()
+            .any(|p| p.quote.contains("immediate_parent_needle_888")),
+        "child reads immediate parent via RunId"
+    );
+
+    let gp_by_run = store
+        .search_threads(
+            child,
+            &Query {
+                run: Some(gp_run),
+                limit: Some(20),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap();
+    assert!(
+        gp_by_run.passages.is_empty(),
+        "grandparent refused by RunId"
+    );
+    let gp_by_thread = store
+        .search_threads(
+            child,
+            &Query {
+                thread: Some(ThreadKey::driver(f.ceo, gp_driver).to_string()),
+                limit: Some(20),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap();
+    assert!(
+        gp_by_thread.passages.is_empty(),
+        "grandparent refused by thread key"
+    );
+    let gp_fts = Query {
+        query: Some("grandparent_only_needle_888".into()),
+        ..Default::default()
+    };
+    assert!(
+        store
+            .search_threads(child, &gp_fts, str::to_owned)
+            .unwrap()
+            .passages
+            .is_empty(),
+        "grandparent refused in FTS"
+    );
+    assert_eq!(store.count_threads(child, &gp_fts).unwrap(), 0);
+}
+
+#[test]
+fn byte_budget_continuation_utf8_bound_runs_and_unattributed_children_work() {
+    let (_dir, store, f) = project(false);
+    let at = f.log.last().unwrap().at;
+    let driver = f.backend_driver;
+    let run = store
+        .log
+        .with_state(|s| s.driver(driver).unwrap().driver.run);
+
+    let long_utf8 = "héllo 🌍 ".repeat(40);
+    push_item(
+        &store,
+        f.backend,
+        driver,
+        Some(f.api),
+        None,
+        at,
+        "utf8:1",
+        ItemBody::Text {
+            text: long_utf8.clone(),
+        },
+    );
+    push_item(
+        &store,
+        f.backend,
+        driver,
+        Some(f.api),
+        None,
+        at,
+        "utf8:2",
+        ItemBody::Text {
+            text: "second_utf8_tail_marker".into(),
+        },
+    );
+    push_item(
+        &store,
+        f.backend,
+        driver,
+        Some(f.api),
+        Some("agent:orphan-7".to_string()),
+        at,
+        "orphan:1",
+        ItemBody::Text {
+            text: "unattributed_child_evidence_marker".into(),
+        },
+    );
+
+    let first = store
+        .search_threads(
+            Reader::Builder,
+            &Query {
+                run: Some(run),
+                byte_budget: Some(120),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap();
+    assert!(!first.passages.is_empty());
+    assert!(
+        first.continuation.is_some(),
+        "small byte budget yields continuation cursor"
+    );
+    let mut assembled = String::new();
+    for p in &first.passages {
+        assembled.push_str(&p.quote);
+    }
+    let mut next = first.continuation;
+    let mut saw_tail = false;
+    let mut steps = 0;
+    while let Some(cont) = next {
+        steps += 1;
+        assert!(steps < 30, "continuation must terminate");
+        let page = store
+            .search_threads(
+                Reader::Builder,
+                &Query {
+                    run: Some(run),
+                    byte_budget: Some(120),
+                    continuation: Some(cont),
+                    ..Default::default()
+                },
+                str::to_owned,
+            )
+            .unwrap();
+        for p in &page.passages {
+            if p.quote.contains("second_utf8_tail_marker") {
+                saw_tail = true;
+            } else {
+                assembled.push_str(&p.quote);
+            }
+        }
+        next = page.continuation;
+    }
+    assert!(
+        assembled.contains(&long_utf8),
+        "UTF-8 content preserved across continuation slices"
+    );
+    assert!(saw_tail, "subsequent rows reached via continuation");
+
+    let task_page = store
+        .search_threads(
+            Reader::Builder,
+            &Query {
+                thread: Some(f.api.to_string()),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap();
+    assert!(
+        task_page.runs.iter().any(|r| r.run == run),
+        "task read exposes bound run links: {:#?}",
+        task_page.runs
+    );
+
+    let orphan = store
+        .search_threads(
+            Reader::Builder,
+            &Query {
+                query: Some("unattributed_child_evidence_marker".into()),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap();
+    assert_eq!(orphan.passages.len(), 1, "unattributed child not dropped");
+    assert_eq!(
+        orphan.passages[0].capture,
+        Some(x100_core::thread::Capture::Partial {
+            why: vec![Partial::Unattributed]
+        }),
+        "unattributed child marked partial"
     );
 }

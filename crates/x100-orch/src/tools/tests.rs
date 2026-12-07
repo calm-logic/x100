@@ -1973,3 +1973,268 @@ fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused
         "handed on"
     );
 }
+
+#[test]
+fn post_covers_every_target_and_enforces_lead_and_question_rules() {
+    use x100_core::comment::{PostTarget, Target};
+    use x100_core::event::ProjectEvent;
+    use x100_core::message::{Choice, Question};
+    use x100_core::spec::SpecStatus;
+
+    let mut s = scene();
+    let question = Question {
+        header: "Palette".into(),
+        options: vec![
+            Choice {
+                label: "Forest".into(),
+                description: "Green tones".into(),
+                recommended: true,
+            },
+            Choice {
+                label: "Ocean".into(),
+                description: "Blue tones".into(),
+                recommended: false,
+            },
+        ],
+    };
+
+    let lead_card = ToolCall::Post {
+        to: PostTarget::Lead,
+        text: "Which palette?".into(),
+        attachments: vec![s.f.sketch],
+        in_reply_to: None,
+        mentions: vec![],
+        question: Some(question.clone()),
+    };
+    let lead_plan = s
+        .call(s.f.ceo, &lead_card)
+        .expect("lead posts question card");
+    assert!(lead_plan.events.iter().any(|(_, e)| matches!(
+        e,
+        ProjectEvent::MessageSent(m)
+            if m.route == x100_core::message::Route::CeoToBuilder
+                && m.question.as_ref() == Some(&question)
+                && m.attachments == vec![s.f.sketch]
+    )));
+    assert!(
+        s.refused(s.f.tech, &lead_card)
+            .contains("only the project lead")
+    );
+    assert!(
+        s.refused(
+            s.f.ceo,
+            &ToolCall::Post {
+                to: PostTarget::Lead,
+                text: "Hi".into(),
+                attachments: vec![],
+                in_reply_to: None,
+                mentions: vec![s.f.tech],
+                question: None,
+            },
+        )
+        .contains("mentions")
+    );
+    assert!(
+        s.refused(
+            s.f.ceo,
+            &ToolCall::Post {
+                to: PostTarget::Task(s.f.api),
+                text: "Pick".into(),
+                attachments: vec![],
+                in_reply_to: None,
+                mentions: vec![],
+                question: Some(question),
+            },
+        )
+        .contains("lead")
+    );
+
+    let on_task = s
+        .call(
+            s.f.backend,
+            &ToolCall::Post {
+                to: PostTarget::Task(s.f.api),
+                text: "API note".into(),
+                attachments: vec![s.f.sketch],
+                in_reply_to: None,
+                mentions: vec![],
+                question: None,
+            },
+        )
+        .expect("task post");
+    assert!(on_task.events.iter().any(|(_, e)| matches!(
+        e,
+        ProjectEvent::Commented(c)
+            if c.on == Target::Task(s.f.api) && c.attachments == vec![s.f.sketch]
+    )));
+
+    let evidence_file_id = x100_core::id::FileId::from_u128(0xe7_0001);
+    let evidence_task = s.f.api;
+    let next_seq = x100_core::event::Seq(s.state.seq().map_or(1, |q| q.0 + 1));
+    s.state
+        .apply(&x100_core::event::Envelope {
+            seq: next_seq,
+            at: s.clock.now(),
+            by: x100_core::party::Actor::Daemon,
+            event: ProjectEvent::FileAdded(x100_core::file::FileRef {
+                id: evidence_file_id,
+                name: "demo.gif".into(),
+                media_type: "image/gif".into(),
+                size: 128,
+                hash: x100_core::file::ContentHash("sha256:aa".into()),
+                added_by: x100_core::party::Party::Agent(s.f.backend),
+                attached_to: None,
+                evidence: Some(x100_core::evidence::Evidence {
+                    task: evidence_task,
+                    of: "http://127.0.0.1:3000".into(),
+                    steps: vec![],
+                }),
+            }),
+        })
+        .unwrap();
+    let on_file = s
+        .call(
+            s.f.backend,
+            &ToolCall::Post {
+                to: PostTarget::File(evidence_file_id),
+                text: "File note".into(),
+                attachments: vec![],
+                in_reply_to: None,
+                mentions: vec![],
+                question: None,
+            },
+        )
+        .expect("evidence file post");
+    assert!(on_file.events.iter().any(|(_, e)| matches!(
+        e,
+        ProjectEvent::Commented(c) if c.on == Target::Task(evidence_task)
+    )));
+    assert!(
+        s.refused(
+            s.f.backend,
+            &ToolCall::Post {
+                to: PostTarget::File(s.f.sketch),
+                text: "Standalone file".into(),
+                attachments: vec![],
+                in_reply_to: None,
+                mentions: vec![],
+                question: None,
+            },
+        )
+        .contains("not standalone files")
+    );
+
+    s.state = s.folds(
+        s.f.ceo,
+        &ToolCall::WriteSpec {
+            spec: SpecKind::Brd,
+            status: SpecStatus::Draft,
+            body: "# BRD\n- BRD-1 Waitlist\n".into(),
+        },
+    );
+    let on_spec_item = s
+        .call(
+            s.f.tech,
+            &ToolCall::Post {
+                to: PostTarget::SpecItem {
+                    spec: SpecKind::Brd,
+                    item: "BRD-1".into(),
+                },
+                text: "Spec item note".into(),
+                attachments: vec![],
+                in_reply_to: None,
+                mentions: vec![],
+                question: None,
+            },
+        )
+        .expect("spec_item post");
+    assert!(on_spec_item.events.iter().any(|(_, e)| matches!(
+        e,
+        ProjectEvent::Commented(c)
+            if c.on == Target::SpecItem { spec: SpecKind::Brd, item: "BRD-1".into() }
+    )));
+
+    s.state = s.folds(
+        s.f.ceo,
+        &ToolCall::WriteSpecDoc {
+            id: None,
+            title: "Design".into(),
+            description: String::new(),
+            status: SpecStatus::Draft,
+        },
+    );
+    let doc = s
+        .state
+        .spec_docs()
+        .find(|d| d.doc.title == "Design")
+        .unwrap()
+        .doc
+        .id;
+    s.state = s.folds(
+        s.f.ceo,
+        &ToolCall::UpsertSpec {
+            id: None,
+            doc,
+            category: "Core".into(),
+            subcategory: None,
+            code: Some("D-1".into()),
+            title: "Rule".into(),
+            body: "Keep it simple.".into(),
+            status: SpecStatus::Draft,
+            order: None,
+        },
+    );
+    let spec_id = s.state.specs_in_doc(doc)[0].spec.id;
+    let on_spec = s
+        .call(
+            s.f.tech,
+            &ToolCall::Post {
+                to: PostTarget::Spec(spec_id),
+                text: "Spec note".into(),
+                attachments: vec![],
+                in_reply_to: None,
+                mentions: vec![],
+                question: None,
+            },
+        )
+        .expect("spec post");
+    assert!(on_spec.events.iter().any(|(_, e)| matches!(
+        e,
+        ProjectEvent::Commented(c) if c.on == Target::Spec(spec_id)
+    )));
+}
+
+#[test]
+fn text_only_update_task_posts_without_changing_task_state() {
+    use x100_core::event::ProjectEvent;
+    use x100_core::task::TaskEvent;
+    let s = scene();
+    let plan = s
+        .call(
+            s.f.backend,
+            &ToolCall::UpdateTask {
+                task: s.f.api,
+                progress: Some(Progress {
+                    note: "Just checking the migration script.".into(),
+                    done: None,
+                }),
+                effort: None,
+                spec_links: None,
+                spec_ids: None,
+            },
+        )
+        .expect("text-only progress becomes a task post");
+    assert!(plan.events.iter().any(|(_, e)| matches!(
+        e,
+        ProjectEvent::Commented(c)
+            if c.on == x100_core::comment::Target::Task(s.f.api)
+                && c.body == "Just checking the migration script."
+    )));
+    assert!(plan.events.iter().all(|(_, e)| !matches!(
+        e,
+        ProjectEvent::Task {
+            event: TaskEvent::ProgressNoted(_),
+            ..
+        }
+    )));
+}

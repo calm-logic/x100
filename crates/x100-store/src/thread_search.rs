@@ -159,13 +159,13 @@ fn allowed_subagent_calls(
     }
     let mut threads = BTreeSet::new();
     let mut runs = BTreeSet::new();
-    for (thread, run_id, call) in store.threads.run_threads_for_driver(driver)? {
-        let Some(call) = call else {
+    for row in store.threads.run_threads_for_driver(driver)? {
+        let Some(call) = row.parent_call else {
             continue;
         };
         if verified.contains(&call) || call.starts_with(UNATTRIBUTED_PREFIX) {
-            threads.insert(thread);
-            if let Some(r) = run_id {
+            threads.insert(row.thread);
+            if let Some(r) = row.run_id {
                 runs.insert(r.to_string());
             }
         }
@@ -1112,7 +1112,13 @@ impl ProjectStore {
                     let Some((kind, text)) = item_to_passage(&item, snippet) else {
                         continue;
                     };
-                    child_rows.push((key, passage(reference, kind, text)));
+                    let mut p = passage(reference, kind, text);
+                    if key.is_unattributed() {
+                        p.capture = Some(Capture::Partial {
+                            why: vec![Partial::Unattributed],
+                        });
+                    }
+                    child_rows.push((key, p));
                 }
             }
         }

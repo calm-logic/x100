@@ -989,7 +989,10 @@ async fn thread(c: &Client, a: &Args) -> Result<String, String> {
     let filter =
         serde_json::from_value(serde_json::Value::Object(args)).map_err(|e| e.to_string())?;
     let result = c
-        .request(SearchThreads { project, filter })
+        .request(SearchThreads {
+            project,
+            filter: Box::new(filter),
+        })
         .await
         .map_err(failed)?;
     serde_json::to_string(&result).map_err(|e| e.to_string())

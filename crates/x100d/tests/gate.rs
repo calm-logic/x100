@@ -254,7 +254,7 @@ async fn decide(client: &Client, p: &Project, action: ActionId, decision: Decisi
 async fn said(client: &Client, p: &Project, needle: &str) -> (DriverId, String) {
     let until = Instant::now() + WAIT;
     loop {
-        let entries = x100_client::thread_view::read_agent_items(&client, p.id, p.ceo)
+        let entries = x100_client::thread_view::read_agent_items(client, p.id, p.ceo)
             .await
             .unwrap();
         let hit = entries.into_iter().find_map(|e| match e.body {

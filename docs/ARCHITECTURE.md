@@ -684,107 +684,17 @@ was decided. Drivers keep it current with `update_task`, and `wait` cannot be ca
 
 ### Threads
 
-**decided (owner, 2026-12-03)** "rather than showing TUI for agents and subagents, use 'threads' similar to how they
-work in T3 code (all context is in the thread similar to how it is inside of Claude code, subagents are linked off
-from the thread alongside tool calls, thoughts, actions)". A **thread** is what one driver, and each subagent it
-started, saw and did, built from the transcript and the project's log, not from terminal bytes. Built (cut 1a of
-the owner's phase 1): the data, the ingestion, the model, the protocol and the builder's MCP. Built (cut 1b): the
-views, below.
+**decided (owner, 2026-12-03; updated K3a/K3b, 2026-12-07)** Every run (`kind = run`, including each subagent under it), every task discussion (`kind = task`), every specification discussion (`kind = spec`), and the project lead chat (`kind = lead`) is stored as items in one unified `thread_items` table with an incremental SQLite FTS5 index (`thread_items_fts`) inside the project's single `ProjectStore` write connection.
 
-- **The views.** `x100_client::thread_view` turns a thread's assembled `View` into what both interfaces draw:
-  assistant text, thinking, what the driver was given, *work* (calls with nothing between them, folded to one summary
-  row whose words come from the kinds of call: "Changed 1 file and ran 1 command"), a subagent (its card, from the
-  `Subagent` entries; a spawning call is not a row of its own, and one whose child was not captured is a "Delegated"
-  row that says it is the summary only), the gate's actions, and rules for a turn, a driver change or a start pack.
-  Each item has a key that stays the same as the thread grows, so an opened row stays open. The app's `ThreadPane`
-  (`x100-app/src/team/threads.rs`) and the terminal interface's `ThreadUi` (`x100-tui/src/thread.rs`) each hold, for
-  the agent open, the list of its threads (`threads.list`, asked again when the team changes and when a followed
-  thread's turn or subagent changes), the thread shown (followed with `threads.subscribe` from the start, each row
-  once), and the way to it: a *run* (one driver's own thread) picked or, until one is, the newest going, and under it
-  the subagents opened. A path opened from a run stays under that run, so Back returns to the thread it came from and
-  another run starting does not move the view. A thread that cannot be followed (the daemon refuses the subscription,
-  or its stream ends) is opened again from the row it reached, after a wait of half a second that doubles to half a
-  minute, and the view says why meanwhile. What is open in a thread is kept per thread, a message's parse per loaded
-  thread and checked against its text, and the terminal interface keeps the place of each page that follows its end,
-  so a reader paged up is not moved by new lines and Back finds the parent where it was left. An agent in two runs at
-  once has both in the selector, and the run shown is always on it, the earlier ones included. The raw
-  terminal is a `terminal.subscribe` of the run's driver, replayed and followed as before, shown only when asked for.
-  Deleted with it: the stacked live-output sessions (their seam, their New Driver banner, the log writer that turned
-  transcript items into terminal text, and the terminal interface's ANSI log).
-- **Identity.** A transcript entry is still keyed `(agent, pos)`, and an agent can serve several tasks at once, each
-  in a driver of its own, so a thread is never a stretch of positions. An entry now also says, each optional so an
-  entry written before is still read, as a *historical* thread (the whole of a driver's entries, with no task, turn or
-  subagent), with no migration:
-  - `driver`, which is the execution until runs exist (phase 2);
-  - `task`, the task the driver acted for when the turn began (`DriverRecord::task`), none for the project lead's turns on no
-    task;
-  - `turn`, counted from 1 within the driver by the actor, as it records `TurnStarted`; the start pack and the change
-    of driver come before any turn and have none;
-  - `parent`, for an entry of a subagent's own thread, the id of the tool call that spawned it (`agent:<id>` when none
-    could be joined to it);
-  - `source`, the harness's own id for the entry, scoped to the provider session;
-  - `after`, the last event of the project's log when the entry was stored, which the store fills in (see "Reading a
-    thread").
-  A **thread key** is `(agent, driver)` for a driver's own thread, and `(agent, driver, call)` for a subagent's.
-  What a turn was given is recorded as `Input`, the redacted text exactly as the driver was given it, with the inbox
-  items it came from. A subagent's start, end and partial capture are `Subagent` entries in the *driver's* thread, at
-  the time they happened, so a child that starts late, or ends after the turn that spawned it, still appears where it
-  belongs; its own words are in entries whose `parent` is its call, and carry the turn that spawned it.
-- **One entry once.** The store admits an entry only if its `source` is not stored for the agent already, checking
-  and inserting in one write transaction, and tells followers only of what was stored. A block's source is its row's
-  `uuid` and its place in the row, under the session's id (`claude:<session>:<uuid>:<n>`, and `<agent id>` inside it
-  for a subagent): a session file's rows share a message id, so the message id is not one. Two blocks of equal text
-  from two rows are two entries; one row read twice, or a session resumed by a later driver of the agent and read from
-  its start, is one. An entry with no id of its own is stored each time it is told, and the harness tells it once. What
-  the actor does about an item follows from whether it was stored: a call the harness gives an id for and tells twice
-  opens one call to wait for a result of, not two; and a **charge** is made once for each request: the terminal driver
-  tells each request's usage under the id of the request (`claude:<session>:usage:<message id>`), the entry that
-  records it is the one that says it was charged, and a duplicate is not charged again. So a session resumed by a later
-  driver, read from its top, charges only the requests it did not hold before (a session resumed once by a build before
-  this one has its old requests charged once more). Indexes on expressions over the stored entry (`transcript_thread`, `transcript_source`,
-  `transcript_kind`) find a thread, a source and a kind of entry without a column, so rows written before are found too.
-- **Where each harness's thread comes from, and who owns what** (`docs/HARNESSES.md` has the wire facts).
-  - Claude Code in a terminal: the driver's own calls and results come from its hooks, and its text and thinking from the
-    session file; a subagent's rows, calls and results come from its own file under the session
-    (`<session>/subagents/agent-<id>.jsonl`), joined to its spawning call by the ids Claude Code writes (below). The hooks a
-    subagent causes say `agent_id`; they are never read as the driver's calls, and its `StopFailure` is its own.
-  - Claude Code headless (stream-json): its messages carry `parent_tool_use_id`, and `task_started` and
-    `task_notification` give a subagent's start and end. x100's own stream driver runs `--bare`, which leaves the
-    program no `Agent` tool, so it starts none today.
-  - Codex: `reasoning` items' summaries; x100 turns Codex's sub-agents off. Antigravity: `agent_thought_chunk`; a subagent
-    shows only as its `invoke_subagent` call and result.
-- **The join, for Claude Code 2.1.333.** Two ids name the call that spawned a subagent: its meta file's `toolUseId`
-  (Claude Code's own record) and the id the spawning call's `PostToolUse` hook returns it by (`tool_response.agentId`,
-  which is the file's `<id>`). Heard from both, they must name the same call. One alone is enough. Neither description
-  nor order is used: two subagents may be given one description and start at once, and hooks do not arrive in a fixed
-  order. A subagent that nothing names after about ten seconds is kept under `agent:<id>` as *unattributed*; two ids
-  that disagree are kept there too, as a *gap*. Its rows wait, bounded, until its call is known.
-- **Keeping a subagent out of the turn.** What a subagent does is never the driver's: it ends no turn (a turn ends at
-  the driver's own `Stop`), fails none, sets none's last words, and bills nothing. Usage is read from the driver's own
-  requests only; the stream's `result` already totals a subagent's. A subagent's own requests are not charged by the
-  terminal driver today (**known limit**: they were not before either).
-- **Thinking.** Only reasoning the harness shows its user is kept, as `Thinking`, and goes through the same redaction as
-  tool output at the storage boundary. Claude Code: a `thinking` block's text, never a `redacted_thinking` block or a
-  signature. Codex: a `reasoning` item's `summary`, never its `content`. Antigravity: `agent_thought_chunk`, joined into
-  one entry per run of chunks.
-- **Reading a thread.** `threads.read` pages a thread by one cursor, a place in each of its two sources: the last
-  transcript position and the last project event read. The rows of a page are the two sources merged, taking the
-  earlier head of the two each time, so each source keeps its own order whatever its clocks said. An entry stored with
-  `after` goes after that event and before the next: the store reads the project log's last event number as it stores
-  an entry, so what the gate did and what the driver said are ordered by what happened first, not by the clock, which
-  cannot tell within one millisecond. A follower, which hears an event and then an entry as they are stored, and a
-  reader that reads both later, then agree. (Two writes that race, an entry and an event stored at once, may be
-  ordered either way, once, for everyone.) An entry stored before `after` was kept is placed by its time, the
-  transcript before the project's log where the milliseconds are equal. The project's side is the gate's steps for the driver's actions (`ProjectState::action_rows`,
-  a derived index like the gate's, rebuilt by folding): each action's proposal, rating, hold, approval or denial and
-  outcome, with the action's id so a reader folds them into one row, and a merge is shown in the threads of the task it
-  lands. Routine requests out are left out. `threads.subscribe` registers with both sources before it reads, reads to the
-  end from the cursor, then waits to be woken by either, so a ruling or a landing that comes after the thread's last
-  transcript entry still arrives. A subagent's thread has no steps of the gate: its driver answers for what it does.
-- **Honest capture.** A thread whose capture is partial says so: a subagent unattributed, with a gap, or a harness that
-  gives only the summary it returns (`summary_only`, by the call's tool name when no child was captured). Something a
-  harness showed only on its terminal screen, such as a dialog no row of its session holds, is in the raw terminal
-  (`terminal.read`), and a thread says its driver has one.
+- **Two streams, no leakage (owner decision 19.3).** Run threads (`kind = run`, `visibility = run_private`) hold what a driver saw and did: start pack, inputs, model prose, full reasoning, tool calls, tool results, commands, file changes, subagent lifecycle, capture gaps, gate actions, and landings. Task threads (`kind = task`, `visibility = shared`), specification threads (`kind = spec`, `visibility = shared`), and the project lead chat (`kind = lead`, `visibility = shared`) hold deliberate communication and durable records: `post` entries, builder messages, question cards, task openings, reports, reviews, structured progress notes, and evidence. Ordinary model prose, thinking, and tool chatter in a run thread never leak into `kind = task` or `kind = lead`.
+- **Atomic projection at ingest.** `ProjectState::project_items` projects project events (gate action steps, landings, task openings, reports, reviews, structured progress, cancellations, merges, posts/comments, evidence, lead chat messages, and direct agent steering) into `thread_items` in the same SQLite transaction as the event log commit. Direct steering (`message { to: agent }`) is delivered as an `InputKind::Steer` item in the recipient's run thread (`visibility = run_private`).
+- **Runs and identity.** Each driver belongs to a `RunId` (`run_...`) with a `RunPurpose` (`Work`, `Review`, or `Orchestrate`) and an optional immediate `parent_run: Option<RunId>`. Each `thread_items` row has a stable `(thread, item_id)` upsert key, monotonic per-thread `position`, `thread_kind`, `run_id`, `driver_id`, `parent_call`, `agent_id`, `task_id`, `turn`, `author`, `at`, `visibility`, `streaming`, `read_state`, JSON `body`, and `search_text` indexed into `thread_items_fts` by SQLite triggers.
+- **Full capture and honest gaps (18.2).** All four adapters (Claude Code headless, Claude Code terminal, Codex, and Antigravity) capture full user-visible reasoning (`Thinking`), tool calls and results, subagent lifecycles, and compaction boundaries into `thread_items`, redacted at the storage boundary. A subagent that cannot be joined to a spawning call is kept under `agent:<id>` (`Partial::Unattributed`) and never dropped; any capture gap is recorded as `ItemBody::CaptureGap` (`Partial::Gap` or `Partial::SummaryOnly`). Terminal-only screen interactions stay in `terminal.read`.
+- **`post` replaces `comment` and `message { to: builder }`.** `post { to: task | spec | spec_item | file | lead, text, attachments, in_reply_to, mentions, question }` writes deliberate posts and carries zero state changes. `post { to: lead }` (including structured `question` cards) is restricted to the project lead. State-changing flags previously on `comment` (`request_review`, `no_evidence`, `evidence`, `stop`) were removed from `post`: review requests and report evidence belong to `report`, standalone evidence to `add_evidence`/`record_evidence`, and turn interruption to `agents.interrupt_turn` or `cancel_task`. Text-only `progress` notes on `update_task` (with `done: None` and no effort or spec changes) become a `post` on the task with zero state change.
+- **Upgraded `thread` tool, permissions, and reviewer isolation.** Both agents (`thread`) and the builder (`threads.search`) query `thread_items` and `thread_items_fts` directly, with `thread_kind` (`run`, `lead`, `task`, `spec`), `run` (`RunId`), `byte_budget` (default 8192, max 32768), and UTF-8-safe `continuation` cursor. Reading a task thread (and `read_task`) returns `BoundRun` links for authorized runs bound to that task. Authorization is enforced in SQL before rows, counts, or FTS snippets are produced:
+  - A direct child run may read its immediate `parent_run` (`thread: "parent"` or `run: <parent_run>`), never its grandparent (non-transitive).
+  - A `RunPurpose::Review` run and every descendant run or subagent spawned under it cannot read, search, count, or receive FTS snippets or bound-run links for author runs, even through a parent run that saw the author.
+- **Protocol and views.** `threads.read` and `threads.subscribe` take `ThreadAddress` (`Run(ThreadKey)` or `Named("lead" | "tsk_..." | spec)`) and stream rows straight from `thread_items`. `transcript.read`, `transcript.subscribe`, `Notice::TranscriptEntry`, and client-side `with_posts*` stitching are deleted. The app's `ThreadPane` (`x100-app/src/team/threads/mod.rs`) and the terminal's `ThreadUi` (`x100-tui/src/thread.rs`) follow `ThreadAddress::lead()` alongside the project lead's runs and enrich live question/report state from `ProjectState`.
 
 **proposed** Every fresh driver starts from a **start pack** the daemon builds from those records, split into
 two parts so the provider's prompt cache stays hot across agents and restarts (R17):
@@ -4297,8 +4207,9 @@ tests on the fake harness (a project run end to end, a held action that survives
 driver's screen). A change to the shape of a stored kind regenerates the fixtures in the same change and deletes
 the old directory.
 
-**proposed** SQLite per project for the event log and the agents' transcripts, under the project's id in the
-daemon's data directory. Attachments and generated files go in a content-addressed directory beside it.
+**proposed** SQLite per project for the event log, unified `thread_items` (with incremental `thread_items_fts`), and
+terminal chunks, under the project's id in the daemon's data directory. Attachments and generated files go in a
+content-addressed directory beside it.
 
 **proposed** What belongs to the daemon and not to a project (machines, harnesses and their cool-offs,
 credentials, the list of projects, and the jobs for the daemon's own routines) is in a daemon log of the same
@@ -4328,8 +4239,7 @@ close. On Windows the relay (see Protocol) starts it inside WSL in the same way.
   snapshot, `Client::awaiting` says which step the client is on (the connection, the handshake, the snapshot) and
   `Client::last_error` why the last try failed. After `session::SAY_WHY_AFTER` (3 s) the window says that, in
   the words of `x100_client::words::Connecting`.
-- An agent's transcript is too large for the event log. It is followed by a subscription of its own, opened when
-  its view is.
+- Thread items are too large for the event stream. Each thread (run, lead, task, or spec) is read with `threads.read` and followed with `threads.subscribe` (`ThreadAddress`), opened when its view is. `transcript.read`, `transcript.subscribe`, and `transcript.entry` have been removed.
 - The same protocol goes over a network transport later, for other devices.
 
 **decided (owner, 2026-11-14)** A client on Windows reaches a daemon inside WSL2 through a relay. The daemon,

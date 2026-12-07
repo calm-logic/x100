@@ -5,6 +5,32 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Build K3 (K3a + K3b), unified `thread_items` store, `post` and upgraded `thread` tools, permissions and clean-slate deletions (2026-12-07).**
+  K3a introduced `RunId` (`run_...`), `RunPurpose` (`Work`, `Review`, `Orchestrate`), unified `thread_items` with
+  incremental SQLite FTS5 (`thread_items_fts`) inside `ProjectStore`'s single write connection, and full capture
+  across all four harness adapters (Claude Code headless/terminal, Codex, Antigravity) with explicit capture gaps.
+  K3b completed the cutover:
+  - Projected task discussions (`kind = task`), specification discussions (`kind = spec`), lead chat (`kind = lead`),
+    and direct agent steering (`Route::Between` as `InputKind::Steer` on the recipient's run thread) into
+    `thread_items` atomically with event commit, enforcing owner decision 19.3 (run-private chatter never leaks into
+    task or lead threads).
+  - Replaced `comment` and `message { to: builder }` with `post { to: task | spec | spec_item | file | lead, text,
+    attachments, in_reply_to, mentions, question }`, carrying zero state changes. Deleted state-changing flags from
+    `comment`/`post`: `request_review` and `no_evidence` stay on `report`, `evidence` creation stays on `report` /
+    `add_evidence` / `record_evidence`, and `stop` was deleted (`agents.interrupt_turn` and `cancel_task` own turn
+    interruption). Text-only `progress` notes on `update_task` become a task `post` with no state change.
+  - Upgraded `thread` (and aligned `read_task` and builder MCP `thread`) with `byte_budget`, UTF-8-safe `continuation`
+    cursor, `RunId` addressing, authorized `BoundRun` links on task threads, and unattributed child items
+    (`Partial::Unattributed`, never dropped). Enforced immediate non-transitive `parent_run` grant and SQL-level
+    reviewer lineage isolation (`RunPurpose::Review` and its descendants never read, search, count, or get FTS
+    snippets or bound-run links for author runs, even via a parent that saw the author).
+  - Clean-slate deletions: removed `transcript.read`, `transcript.subscribe`, `Notice::TranscriptEntry` (updated
+    `crates/x100-proto/PROTOCOL.md` with passing sync tests), builder MCP `activity` and `comment` (replaced by
+    `thread` and `post`, preserving builder line-anchored merge diff comments), `with_posts*` client-side stitching
+    (replaced by `ThreadAddress::lead()` streaming), and legacy `Dir::ThreadSources` / `EventLog::thread_sources`.
+    Regenerated `crates/x100-store/tests/stored_logs/6e22371a/` and deleted old `f52f9c7f/`.
+  - Checked on Linux/WSL2 only; not verified on macOS or against real provider APIs.
+
 - **Test runner.** Install `cargo-nextest` 0.9.152 and build the workspace before testing.
   `scripts/test.sh` runs the default profile and workspace doctests. On Linux it uses a systemd
   user scope and `TMPDIR=/tmp`. `scripts/test.sh bench` plays the end-to-end benchmark and

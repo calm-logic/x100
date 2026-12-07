@@ -60,7 +60,7 @@ pub struct ThreadNotice {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchThreads {
     pub project: ProjectId,
-    pub filter: x100_core::thread_search::Query,
+    pub filter: Box<x100_core::thread_search::Query>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -191,7 +191,7 @@ async fn acted(client: &Client, project: ProjectId, driver: DriverId) {
         .unwrap();
     let until = std::time::Instant::now() + PATIENCE;
     loop {
-        let page = x100_client::thread_view::read_agent_items(&client, project, ceo)
+        let page = x100_client::thread_view::read_agent_items(client, project, ceo)
             .await
             .unwrap();
         let acted = page
