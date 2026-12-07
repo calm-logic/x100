@@ -133,7 +133,6 @@ pub struct ItemFilter {
 }
 
 pub type FollowThreadItems = UnboundedReceiver<ThreadItem>;
-pub type FollowAgentItems = UnboundedReceiver<(Pos, ThreadItem)>;
 
 #[derive(Clone)]
 pub struct ThreadStore {
@@ -158,7 +157,7 @@ impl ThreadStore {
         let hidden = sh.state.hidden_commands();
         let redactor = sh.redactor.clone();
         let mut local_next = HashMap::new();
-        let (outcome, rowid, stored) = {
+        let (outcome, stored) = {
             let Shared { conn, next_pos, .. } = &mut *sh;
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let out = upsert_in_tx(
@@ -177,7 +176,7 @@ impl ThreadStore {
             sh.next_pos.insert(thread, next);
         }
         if !matches!(outcome, UpsertOutcome::Duplicate(_)) {
-            sh.notify_item(rowid, &stored);
+            sh.notify_item(&stored);
         }
         Ok((outcome, stored))
     }
@@ -204,9 +203,9 @@ impl ThreadStore {
             tx.commit()?;
             item
         };
-        if let Some((rowid, item)) = updated {
+        if let Some((_, item)) = updated {
             let item = item?;
-            sh.notify_item(rowid, &item);
+            sh.notify_item(&item);
             return Ok(Some(item));
         }
         Ok(None)
@@ -265,16 +264,6 @@ impl ThreadStore {
         let mut out = collect_items(rows)?;
         out.reverse();
         Ok(out)
-    }
-
-    pub fn last_agent(&self, agent: AgentId) -> Result<Option<Pos>> {
-        let conn = self.log.reader();
-        let last: Option<i64> = conn.query_row(
-            "SELECT MAX(id) FROM thread_items WHERE agent_id = ?1 AND thread_kind = 'run'",
-            params![agent.to_string()],
-            |r| r.get(0),
-        )?;
-        Ok(last.map(|n| Pos(n as u64)))
     }
 
     pub fn list_threads(&self, agent: AgentId) -> Result<Vec<ThreadSummary>> {
@@ -347,24 +336,6 @@ impl ThreadStore {
         Ok(rx)
     }
 
-    pub fn follow_agent(&self, agent: AgentId, after: Option<Pos>) -> Result<FollowAgentItems> {
-        let mut sh = self.log.shared();
-        let (tx, rx) = unbounded_channel();
-        let mut from = after;
-        loop {
-            let page = read_agent_conn(&sh.conn, agent, from, 1000)?;
-            let Some(last) = page.last().map(|(p, _)| *p) else {
-                break;
-            };
-            from = Some(last);
-            for item in page {
-                let _ = tx.send(item);
-            }
-        }
-        sh.agent_followers.entry(agent).or_default().push(tx);
-        Ok(rx)
-    }
-
     pub fn search_items(
         &self,
         filter: &ItemFilter,
@@ -401,17 +372,6 @@ impl ThreadStore {
             out.push((item?, snippet));
         }
         Ok(out)
-    }
-
-    pub(crate) fn count_items_scoped(
-        &self,
-        filter: &ItemFilter,
-        scope: Option<&AuthScope>,
-    ) -> Result<u64> {
-        let conn = self.log.reader();
-        let (sql, bound) = build_count_query(filter, scope);
-        let count: i64 = conn.query_row(&sql, rusqlite::params_from_iter(bound), |r| r.get(0))?;
-        Ok(count.max(0) as u64)
     }
 
     pub(crate) fn thread_for_run(&self, run: RunId) -> Result<Option<String>> {
@@ -675,39 +635,6 @@ fn build_search_query(
     (sql, bound)
 }
 
-fn build_count_query(
-    filter: &ItemFilter,
-    scope: Option<&AuthScope>,
-) -> (String, Vec<rusqlite::types::Value>) {
-    let query = filter
-        .query
-        .as_deref()
-        .map(str::trim)
-        .filter(|q| !q.is_empty());
-    let mut sql = String::new();
-    let mut conds: Vec<String> = Vec::new();
-    let mut bound: Vec<rusqlite::types::Value> = Vec::new();
-    let mut push = |val: rusqlite::types::Value| -> usize {
-        bound.push(val);
-        bound.len()
-    };
-    if let Some(q) = query {
-        sql.push_str(
-            "SELECT COUNT(*) FROM thread_items_fts JOIN thread_items t ON t.id = thread_items_fts.rowid",
-        );
-        let idx = push(fts_expression(q).into());
-        conds.push(format!("thread_items_fts MATCH ?{idx}"));
-    } else {
-        sql.push_str("SELECT COUNT(*) FROM thread_items t");
-    }
-    push_filter_conds(filter, scope, &mut conds, &mut push);
-    if !conds.is_empty() {
-        sql.push_str(" WHERE ");
-        sql.push_str(&conds.join(" AND "));
-    }
-    (sql, bound)
-}
-
 fn clean_search_text(raw: &str, redactor: Option<&Redactor>, hidden: &[String]) -> String {
     if raw.is_empty() {
         return String::new();
@@ -745,7 +672,7 @@ pub(crate) fn upsert_in_tx(
     mode: UpsertMode,
     redactor: Option<&Redactor>,
     hidden: &[String],
-) -> Result<(UpsertOutcome, u64, ThreadItem)> {
+) -> Result<(UpsertOutcome, ThreadItem)> {
     let existing: Option<(i64, i64, i64)> = tx
         .query_row(
             "SELECT id, position, streaming FROM thread_items \
@@ -759,11 +686,10 @@ pub(crate) fn upsert_in_tx(
     let search_text = clean_search_text(&item.body.search_text(), redactor, hidden);
     if let Some((rowid, pos, was_streaming)) = existing {
         let pos = Pos(pos as u64);
-        let rowid = rowid as u64;
         if was_streaming == 0 && mode == UpsertMode::InsertOrFinalize {
             let sql = format!("SELECT {SELECT_COLS} FROM thread_items WHERE id = ?1");
-            let (_, stored) = tx.query_row(&sql, params![rowid as i64], decode_row)?;
-            return Ok((UpsertOutcome::Duplicate(pos), rowid, stored?));
+            let (_, stored) = tx.query_row(&sql, params![rowid], decode_row)?;
+            return Ok((UpsertOutcome::Duplicate(pos), stored?));
         }
         let next_streaming = if was_streaming == 0 {
             false
@@ -787,12 +713,12 @@ pub(crate) fn upsert_in_tx(
                 search_text,
                 updated_item.task_id.map(|t| t.to_string()),
                 updated_item.turn.map(i64::from),
-                rowid as i64,
+                rowid,
             ],
         )?;
         let sql = format!("SELECT {SELECT_COLS} FROM thread_items WHERE id = ?1");
-        let (_, stored) = tx.query_row(&sql, params![rowid as i64], decode_row)?;
-        return Ok((UpsertOutcome::Updated(pos), rowid, stored?));
+        let (_, stored) = tx.query_row(&sql, params![rowid], decode_row)?;
+        return Ok((UpsertOutcome::Updated(pos), stored?));
     }
     let pos = next_position(tx, cached_next, local_next, &item.thread)?;
     tx.execute(
@@ -821,11 +747,10 @@ pub(crate) fn upsert_in_tx(
             search_text,
         ],
     )?;
-    let rowid = tx.last_insert_rowid() as u64;
     local_next.insert(item.thread.clone(), pos + 1);
     let pos = Pos(pos);
     let stored = item.into_stored(pos);
-    Ok((UpsertOutcome::Inserted(pos), rowid, stored))
+    Ok((UpsertOutcome::Inserted(pos), stored))
 }
 
 fn next_position(

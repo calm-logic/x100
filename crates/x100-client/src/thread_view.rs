@@ -1127,10 +1127,10 @@ mod tests {
         );
         assert_eq!(
             call_line(&tool(
-                "mcp__x100__comment",
-                serde_json::json!({"to": "tsk_1", "body": "b"})
+                "mcp__x100__post",
+                serde_json::json!({"to": "tsk_1", "text": "b"})
             )),
-            "comment tsk_1"
+            "post tsk_1"
         );
     }
 

@@ -427,7 +427,7 @@ impl Tool {
                  Calling it on a task that is not reported yet, or already settled, tells you \
                  where it stands and who gets what next, and records nothing; the report reaches \
                  only its delegator's inbox. Anyone above a task in the tree can `wait` on it \
-                 with `observe`, read it and `comment` on it, but does not review it."
+                 with `observe`, read it and `post` on it, but does not review it."
             }
             Tool::ReadMergeRequest => {
                 "Managers only. Read the merge request of a task you delegated, or one under it, \
@@ -458,8 +458,8 @@ impl Tool {
                  report is refused while a task delegated under it is in progress, waits for \
                  your review or is still landing (a failed one always goes). Reporting again the \
                  same thing your report already says, as when an answer was lost, returns what \
-                 was recorded and does nothing twice; a different report of a task already \
-                 reported is how to `comment` instead, until it is sent back. Report failed only for a real blocker, \
+                 was recorded and does nothing twice; to add to a task already reported, `post` \
+                 on it instead, until it is sent back. Report failed only for a real blocker, \
                  never to put work off: tasks past what you may run at once wait in your queue \
                  and are not given to you until a slot frees. This ends your \
                  part in the turn. Returns the task's id."

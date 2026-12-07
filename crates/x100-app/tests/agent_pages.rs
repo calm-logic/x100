@@ -202,14 +202,31 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
         })
     });
     let pane = o.vcx.read(|cx| team.read(cx).threads()).unwrap();
-    pump_until(&mut o.vcx, "the thread shows the message", |vcx| {
-        vcx.read(|cx| {
-            pane.read(cx)
-                .items_shown(cx)
-                .iter()
-                .any(|i| i.kind == "message" && i.text == want)
-        })
-    });
+    pump_until(
+        &mut o.vcx,
+        "the thread shows the delivered message",
+        |vcx| {
+            vcx.read(|cx| {
+                pane.read(cx)
+                    .items_shown(cx)
+                    .iter()
+                    .any(|i| i.kind == "input" && i.text == "A message from the builder.")
+            })
+        },
+    );
+    let delivered = o
+        .run
+        .rt
+        .block_on(x100_client::thread_view::read_agent_items(
+            &client, project, agent,
+        ))
+        .unwrap();
+    assert!(
+        delivered.iter().any(|i| matches!(&i.body,
+            x100_core::thread::ItemBody::Input { text, .. }
+                if text.starts_with("A message from the builder.") && text.contains(want))),
+        "the message reached the agent's run thread once delivered: {delivered:#?}"
+    );
     assert_eq!(o.vcx.read(|cx| team.read(cx).draft(cx)), "");
 
     click(&mut o.vcx, "message-target");

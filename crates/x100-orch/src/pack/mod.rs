@@ -526,7 +526,7 @@ fn head_split(
             t.task.ask,
             items::attachments(state, &t.task.attachments)
         );
-        match &t.progress {
+        match history.progress.as_ref().or(t.progress.as_ref()) {
             Some(pr) => {
                 let done = pr
                     .done

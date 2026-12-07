@@ -1,7 +1,9 @@
 use x100_core::action::{ActionEvent, Request};
+use x100_core::comment::Target;
 use x100_core::event::{ProjectEvent, Seq};
 use x100_core::id::{ActionId, AgentId, TaskId};
-use x100_core::task::TaskEvent;
+use x100_core::party::{Actor, Party};
+use x100_core::task::{Progress, TaskEvent};
 use x100_core::tool::ToolCall;
 use x100_store::ProjectStore;
 
@@ -43,6 +45,29 @@ fn clip(s: &str, max: usize) -> String {
 #[derive(Default)]
 pub(crate) struct History {
     pub calls: Vec<Call>,
+    pub progress: Option<Progress>,
+}
+
+fn progress_of(
+    agent: AgentId,
+    task: TaskId,
+    by: Actor,
+    event: &ProjectEvent,
+    last: Option<&Progress>,
+) -> Option<Progress> {
+    match event {
+        ProjectEvent::Task {
+            task: t,
+            event: TaskEvent::ProgressNoted(p),
+        } if *t == task && by == Actor::Agent(agent) => Some(p.clone()),
+        ProjectEvent::Commented(c) if c.on == Target::Task(task) && c.by == Party::Agent(agent) => {
+            Some(Progress {
+                note: c.body.clone(),
+                done: last.and_then(|p| p.done),
+            })
+        }
+        _ => None,
+    }
 }
 
 pub(crate) fn history(store: &ProjectStore, agent: AgentId, task: TaskId) -> History {
@@ -65,7 +90,7 @@ pub(crate) fn history(store: &ProjectStore, agent: AgentId, task: TaskId) -> His
                 } => *t == task,
                 _ => false,
             };
-            events.push(e.event);
+            events.push((e.by, e.event));
             if began {
                 break 'back;
             }
@@ -74,7 +99,10 @@ pub(crate) fn history(store: &ProjectStore, agent: AgentId, task: TaskId) -> His
     events.reverse();
     let mut history = History::default();
     let mut open: Option<(ActionId, usize, Vec<ProjectEvent>)> = None;
-    for event in events {
+    for (by, event) in events {
+        if let Some(p) = progress_of(agent, task, by, &event, history.progress.as_ref()) {
+            history.progress = Some(p);
+        }
         match &event {
             ProjectEvent::ActionProposed(a) if a.agent == agent => {
                 if let Request::Tool { call, .. } = &a.request

@@ -738,7 +738,7 @@ fn two_stream_non_leakage_keeps_run_chatter_out_of_task_and_lead_threads() {
 }
 
 #[test]
-fn two_store_reviewer_isolation_hides_author_rows_counts_snippets_and_bound_runs() {
+fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
     let (_dir_a, store_a, f) = project(false);
     let (_dir_b, store_b, _fb) = project(false);
     let at = f.log.last().unwrap().at;
@@ -821,6 +821,11 @@ fn two_store_reviewer_isolation_hides_author_rows_counts_snippets_and_bound_runs
         }
     }
 
+    let author_run = store_b
+        .log
+        .with_state(|s| s.driver(f.backend_driver).map(|d| d.driver.run))
+        .expect("the author's driver has a run");
+    assert_ne!(author_run, RunId::from_driver(f.backend_driver));
     push_item(
         &store_b,
         f.backend,
@@ -876,7 +881,7 @@ fn two_store_reviewer_isolation_hides_author_rows_counts_snippets_and_bound_runs
         ..Default::default()
     };
     let direct_author_query = Query {
-        run: Some(RunId::from_driver(f.backend_driver)),
+        run: Some(author_run),
         limit: Some(50),
         ..Default::default()
     };
@@ -891,6 +896,22 @@ fn two_store_reviewer_isolation_hides_author_rows_counts_snippets_and_bound_runs
         ..Default::default()
     };
 
+    for store in [&store_a, &store_b] {
+        store
+            .threads
+            .upsert(NewThreadItem::for_task(
+                f.api,
+                "post:reviewer-visible",
+                Some(f.backend),
+                f.backend.to_string(),
+                at,
+                ItemBody::Text {
+                    text: "task_discussion_needle_777 shared with the reviewer".into(),
+                },
+            ))
+            .unwrap();
+    }
+
     assert_eq!(
         store_b
             .search_threads(author_reader, &fts_query, str::to_owned)
@@ -900,9 +921,94 @@ fn two_store_reviewer_isolation_hides_author_rows_counts_snippets_and_bound_runs
         2,
         "parent run itself can see the author's needle"
     );
+    let author_direct = store_b
+        .search_threads(author_reader, &direct_author_query, str::to_owned)
+        .unwrap();
+    assert!(
+        author_direct
+            .passages
+            .iter()
+            .any(|p| p.quote.contains("crimson_secret_needle_777")),
+        "the author's run id is real and readable by its own lineage: {:#?}",
+        author_direct.passages
+    );
+    let author_task = store_b
+        .search_threads(author_reader, &task_query, str::to_owned)
+        .unwrap();
+    assert!(
+        author_task.runs.iter().any(|r| r.run == author_run),
+        "the author's run is a bound run for its own lineage: {:#?}",
+        author_task.runs
+    );
+    let work_twin = Reader::Run {
+        run: RunId::from_driver(DriverId::from_u128(0xaa_1104)),
+        agent: f.tech,
+        driver: DriverId::from_u128(0xaa_1104),
+        task: Some(f.api),
+        purpose: RunPurpose::Work,
+        parent_run: Some(parent_run),
+    };
+    let twin_parent = store_b
+        .search_threads(work_twin, &parent_query, str::to_owned)
+        .unwrap();
+    assert!(
+        twin_parent
+            .passages
+            .iter()
+            .any(|p| p.quote.contains("crimson_secret_needle_777")),
+        "a Work run in the reviewer's place reads the parent that saw the author: {:#?}",
+        twin_parent.passages
+    );
 
-    for reader in [reviewer_reader, reviewer_child] {
-        for q in [&fts_query, &direct_author_query, &parent_query] {
+    push_item(
+        &store_b,
+        f.product,
+        child_driver,
+        Some(f.api),
+        None,
+        at,
+        "child:own",
+        ItemBody::Text {
+            text: "reviewer_child_needle_555 written under the review".into(),
+        },
+    );
+    let grandchild = Reader::Run {
+        run: RunId::from_driver(DriverId::from_u128(0xaa_1105)),
+        agent: f.frontend,
+        driver: DriverId::from_u128(0xaa_1105),
+        task: Some(f.api),
+        purpose: RunPurpose::Work,
+        parent_run: Some(child_run),
+    };
+    let up = store_b
+        .search_threads(grandchild, &parent_query, str::to_owned)
+        .unwrap();
+    assert!(
+        up.passages
+            .iter()
+            .any(|p| p.quote.contains("reviewer_child_needle_555")),
+        "a grandchild under a review reads its own Work parent: {:#?}",
+        up.passages
+    );
+    let reviewer_up = store_b
+        .search_threads(reviewer_reader, &parent_query, str::to_owned)
+        .unwrap();
+    assert!(
+        reviewer_up.passages.is_empty(),
+        "a review run never reads its parent"
+    );
+
+    for (reader, checks_parent) in [
+        (reviewer_reader, true),
+        (reviewer_child, true),
+        (grandchild, false),
+    ] {
+        let queries = if checks_parent {
+            vec![&fts_query, &direct_author_query, &parent_query]
+        } else {
+            vec![&fts_query, &direct_author_query]
+        };
+        for q in queries {
             let a = store_a.search_threads(reader, q, str::to_owned).unwrap();
             let b = store_b.search_threads(reader, q, str::to_owned).unwrap();
             assert_eq!(a.passages, b.passages, "identical passages across stores");
@@ -911,18 +1017,31 @@ fn two_store_reviewer_isolation_hides_author_rows_counts_snippets_and_bound_runs
                 "reviewer lineage sees zero author rows or snippets: {:#?}",
                 b.passages
             );
-            let count_a = store_a.count_threads(reader, q).unwrap();
-            let count_b = store_b.count_threads(reader, q).unwrap();
-            assert_eq!((count_a, count_b), (0, 0), "identical zero counts");
         }
         let task_b = store_b
             .search_threads(reader, &task_query, str::to_owned)
             .unwrap();
         assert!(
             task_b
+                .passages
+                .iter()
+                .any(|p| p.quote.contains("task_discussion_needle_777")),
+            "the reviewer lineage reads the task discussion: {:#?}",
+            task_b.passages
+        );
+        assert!(
+            task_b
+                .passages
+                .iter()
+                .all(|p| !p.quote.contains("crimson_secret_needle_777")),
+            "{:#?}",
+            task_b.passages
+        );
+        assert!(
+            task_b
                 .runs
                 .iter()
-                .all(|r| r.run != RunId::from_driver(f.backend_driver) && r.run != parent_run),
+                .all(|r| r.run != author_run && r.run != parent_run),
             "author runs omitted from task bound runs for reviewer lineage: {:#?}",
             task_b.runs
         );
@@ -1137,7 +1256,6 @@ fn immediate_parent_grant_is_non_transitive_across_grandparent_parent_child() {
             .is_empty(),
         "grandparent refused in FTS"
     );
-    assert_eq!(store.count_threads(child, &gp_fts).unwrap(), 0);
 }
 
 #[test]

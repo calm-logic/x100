@@ -1189,3 +1189,69 @@ fn start_pack_lists_on_demand_skills_within_limit_and_omits_memory_and_scratchpa
     assert!(pack_of(&s, f.ceo).contains("SKILL executive-summary"));
     assert!(!pack_of(&s, f.backend).contains("executive-summary"));
 }
+
+#[test]
+fn a_takeover_pack_shows_the_latest_text_progress_post_not_the_older_note() {
+    let f = fernleaf();
+    let dir = tempfile::tempdir().unwrap();
+    let clock = x100_core::time::FakeClock::new(f.log[0].at);
+    let store = ProjectStore::open(dir.path(), std::sync::Arc::new(clock.clone())).unwrap();
+    for e in &f.log {
+        clock.set(e.at).unwrap();
+        store.log.append(e.by, e.event.clone()).unwrap();
+    }
+    let state = store.log.state();
+    let task = state
+        .current_task(f.backend)
+        .expect("Backend holds a task")
+        .task
+        .id;
+    store
+        .log
+        .append(
+            Actor::Agent(f.backend),
+            ProjectEvent::Task {
+                task,
+                event: TaskEvent::ProgressNoted(x100_core::task::Progress {
+                    note: "OLDER-STRUCTURED-NOTE".into(),
+                    done: Some(x100_core::money::Percent::clamped(40.0)),
+                }),
+            },
+        )
+        .unwrap();
+    store
+        .log
+        .append(
+            Actor::Agent(f.backend),
+            ProjectEvent::Commented(Comment {
+                id: CommentId::from_u128(77_001),
+                on: Target::Task(task),
+                by: x100_core::party::Party::Agent(f.backend),
+                body: "NEWER-TEXT-PROGRESS".into(),
+                in_reply_to: None,
+                at: None,
+                mentions: vec![],
+                evidence: vec![],
+                attachments: vec![],
+            }),
+        )
+        .unwrap();
+    let state = store.log.state();
+    let history = history::history(&store, f.backend, task);
+    let for_ = Pack {
+        why: StartReason::Wake,
+        workspace: String::new(),
+        window_tokens: 200_000,
+        share_percent: 10,
+        driver_model: None,
+        allowed_drivers: String::new(),
+        cap: None,
+        task: Some(task),
+    };
+    let pack = head(&state, f.backend, &for_, None, &history);
+    assert!(
+        pack.contains("Progress note (40% done): NEWER-TEXT-PROGRESS"),
+        "{pack}"
+    );
+    assert!(!pack.contains("Progress note (40% done): OLDER-STRUCTURED-NOTE"));
+}

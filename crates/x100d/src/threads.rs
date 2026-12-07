@@ -41,7 +41,7 @@ pub fn list(
     if let Some(task) = task {
         out.retain(|t| t.task == Some(task));
     }
-    out.sort_by_key(|t| (t.started, t.key.clone()));
+    out.sort_by_key(|t| t.started);
     Ok(out)
 }
 

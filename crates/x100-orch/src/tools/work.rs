@@ -280,7 +280,7 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
     if assignment.delegator != Party::Agent(me) {
         return Err(format!(
             "you did not delegate task {task}: only its delegator reviews it ({}). Anyone above \
-             it in the tree can `wait` on it, read it and `comment` on it",
+             it in the tree can `wait` on it, read it and `post` on it",
             who(at.state, assignment.reviewer())
         ));
     }
@@ -405,9 +405,7 @@ fn early_review(at: &At, task: TaskId, state: &TaskState) -> Result<Plan, Refusa
         (true, TaskState::InReview(_, _, ReviewState::ChangesRequested(_))) => {
             " The next report will reach your inbox when it comes."
         }
-        (false, _) => {
-            " You are not its reviewer: you can `wait` on it, read it and `comment` on it."
-        }
+        (false, _) => " You are not its reviewer: you can `wait` on it, read it and `post` on it.",
         _ => "",
     };
     Ok(Plan {

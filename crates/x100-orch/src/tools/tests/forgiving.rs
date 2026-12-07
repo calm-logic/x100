@@ -260,7 +260,7 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
     for not_the_reviewer in [ceo, tech] {
         let why = s.refused(not_the_reviewer, &review(Verdict::Accept));
         assert!(why.contains("you did not delegate"), "{why}");
-        assert!(why.contains("`comment`"), "says what they may do: {why}");
+        assert!(why.contains("`post`"), "says what they may do: {why}");
     }
     let accept = s.call(platform, &review(Verdict::Accept)).unwrap();
     assert!(accept.merge.is_some());

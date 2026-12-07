@@ -493,3 +493,32 @@ fn actions_project_into_thread_items_atomically_with_events() {
     let _ = Seq(1);
     let _ = TurnEnd::Completed;
 }
+
+#[test]
+fn a_live_thread_follower_hears_an_item_told_twice_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, clock) = common::clock();
+    let store = ProjectStore::open(dir.path(), clock).unwrap();
+    let (agent, driver) = (AgentId::from_u128(3), DriverId::from_u128(3));
+    let thread = ThreadKey::driver(agent, driver).to_string();
+    let mut heard = store.threads.follow_thread(&thread, None).unwrap();
+    let said = |id: &str, text: &str| {
+        run_item(
+            agent,
+            driver,
+            id,
+            1_000,
+            ItemBody::Text { text: text.into() },
+        )
+    };
+    let (first, _) = store.threads.upsert(said("row-1", "once")).unwrap();
+    let (again, _) = store.threads.upsert(said("row-1", "once")).unwrap();
+    store.threads.upsert(said("row-2", "next")).unwrap();
+    assert!(matches!(first, UpsertOutcome::Inserted(_)), "{first:?}");
+    assert!(matches!(again, UpsertOutcome::Duplicate(_)), "{again:?}");
+    let mut ids = Vec::new();
+    while let Ok(item) = heard.try_recv() {
+        ids.push(item.item_id);
+    }
+    assert_eq!(ids, ["row-1", "row-2"]);
+}

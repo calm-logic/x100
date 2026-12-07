@@ -63,6 +63,24 @@ steps = [{{ text = "noted" }}]
     )
 }
 
+async fn tool_result_arrives(w: &World) {
+    let started = std::time::Instant::now();
+    while !w
+        .store
+        .threads
+        .read_agent(w.ceo, None, 1_000)
+        .unwrap()
+        .iter()
+        .any(|(_, i)| matches!(i.body, ItemBody::ToolResult { .. }))
+    {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "tool result arrived"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn steer_starts_unread_flips_read_on_confirmation_and_turn_one_logs_initial_context() {
     let dir = tempfile::tempdir().unwrap();
@@ -71,16 +89,8 @@ async fn steer_starts_unread_flips_read_on_confirmation_and_turn_one_logs_initia
     let mut setup = Setup::new(&script);
     setup.serial = false;
     let w = World::new(setup).await;
-    let mut follow = w.store.threads.follow_agent(w.ceo, None).unwrap();
     let task = w.send("Start: confirmed").await;
-    while let Some((_, item)) = tokio::time::timeout(Duration::from_secs(10), follow.recv())
-        .await
-        .expect("tool result arrived")
-    {
-        if matches!(item.body, ItemBody::ToolResult { .. }) {
-            break;
-        }
-    }
+    tool_result_arrives(&w).await;
 
     w.orch
         .comment(
@@ -137,16 +147,8 @@ async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
     let mut setup = Setup::new(&script);
     setup.serial = false;
     let w = World::new(setup).await;
-    let mut follow = w.store.threads.follow_agent(w.ceo, None).unwrap();
     let task = w.send("Start: crash-steer").await;
-    while let Some((_, item)) = tokio::time::timeout(Duration::from_secs(10), follow.recv())
-        .await
-        .expect("tool result arrived")
-    {
-        if matches!(item.body, ItemBody::ToolResult { .. }) {
-            break;
-        }
-    }
+    tool_result_arrives(&w).await;
 
     w.orch
         .comment(

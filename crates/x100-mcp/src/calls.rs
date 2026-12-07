@@ -1027,6 +1027,13 @@ async fn post(c: &Client, a: &Args) -> Result<String, String> {
             reply.message
         ));
     }
+    if !a.list("attachments").is_empty() {
+        return Err(
+            "`attachments` go with `to: lead` only; upload the file and name its id in \
+                    the text of a post anywhere else"
+                .into(),
+        );
+    }
     let on = read(c, a, |p, _| match to.parse::<Target>() {
         Ok(t) => Ok(t),
         Err(why) => task_id(p, to).map(Target::Task).map_err(|_| why),

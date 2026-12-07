@@ -82,10 +82,6 @@ fn driver_for_run(state: &ProjectState, run: RunId) -> Option<&DriverRecord> {
         .max_by_key(|d| d.started)
 }
 
-fn run_purpose(state: &ProjectState, run: RunId) -> Option<RunPurpose> {
-    driver_for_run(state, run).map(|d| d.driver.purpose)
-}
-
 fn is_review_lineage(state: &ProjectState, reader: Reader) -> bool {
     let Reader::Run {
         purpose,
@@ -175,13 +171,6 @@ fn allowed_subagent_calls(
 
 struct Scope {
     auth: Option<AuthScope>,
-    allow_lead: bool,
-    allowed_tasks: BTreeSet<TaskId>,
-    allowed_specs: BTreeSet<String>,
-    allowed_runs: BTreeSet<RunId>,
-    allowed_run_threads: BTreeSet<String>,
-    own_agent_task: Option<(AgentId, TaskId)>,
-    in_review: bool,
 }
 
 impl Scope {
@@ -195,16 +184,7 @@ impl Scope {
             parent_run,
         } = reader
         else {
-            return Ok(Self {
-                auth: None,
-                allow_lead: true,
-                allowed_tasks: BTreeSet::new(),
-                allowed_specs: BTreeSet::new(),
-                allowed_runs: BTreeSet::new(),
-                allowed_run_threads: BTreeSet::new(),
-                own_agent_task: None,
-                in_review: false,
-            });
+            return Ok(Self { auth: None });
         };
         let in_review = is_review_lineage(state, reader);
         let chief = state.project().map(|p| p.ceo);
@@ -267,23 +247,16 @@ impl Scope {
             }
         }
 
-        if let Some(parent) = parent_run {
-            let parent_allowed = if !in_review {
-                true
-            } else if purpose == RunPurpose::Review {
-                false
-            } else {
-                run_purpose(state, parent) == Some(RunPurpose::Review)
-            };
-            if parent_allowed {
-                allowed_runs.insert(parent);
-                for d in state.drivers().filter(|d| d.driver.run == parent) {
-                    allowed_run_threads
-                        .insert(ThreadKey::driver(d.driver.agent, d.driver.id).to_string());
-                }
-                if let Some(t) = store.threads.thread_for_run(parent)? {
-                    allowed_run_threads.insert(t);
-                }
+        if let Some(parent) = parent_run
+            && purpose != RunPurpose::Review
+        {
+            allowed_runs.insert(parent);
+            for d in state.drivers().filter(|d| d.driver.run == parent) {
+                allowed_run_threads
+                    .insert(ThreadKey::driver(d.driver.agent, d.driver.id).to_string());
+            }
+            if let Some(t) = store.threads.thread_for_run(parent)? {
+                allowed_run_threads.insert(t);
             }
         }
 
@@ -310,79 +283,33 @@ impl Scope {
             }
         }
 
-        let auth = AuthScope {
-            allow_lead,
-            allowed_tasks: allowed_tasks.iter().copied().collect(),
-            allowed_specs: allowed_specs.iter().cloned().collect(),
-            allowed_runs: allowed_runs.iter().copied().collect(),
-            allowed_run_threads: allowed_run_threads.iter().cloned().collect(),
-            own_agent_task,
-            excluded_runs,
-        };
         Ok(Self {
-            auth: Some(auth),
-            allow_lead,
-            allowed_tasks,
-            allowed_specs,
-            allowed_runs,
-            allowed_run_threads,
-            own_agent_task,
-            in_review,
+            auth: Some(AuthScope {
+                allow_lead,
+                allowed_tasks: allowed_tasks.into_iter().collect(),
+                allowed_specs: allowed_specs.into_iter().collect(),
+                allowed_runs: allowed_runs.into_iter().collect(),
+                allowed_run_threads: allowed_run_threads.into_iter().collect(),
+                own_agent_task,
+                excluded_runs,
+            }),
         })
     }
 
-    fn allows_run_record(&self, rec: &DriverRecord) -> bool {
-        if self.auth.is_none() {
-            return true;
-        }
-        if self.allowed_runs.contains(&rec.driver.run) {
-            return true;
-        }
-        let thread = ThreadKey::driver(rec.driver.agent, rec.driver.id).to_string();
-        if self.allowed_run_threads.contains(&thread) {
-            return true;
-        }
-        if !self.in_review
-            && let Some((a, t)) = self.own_agent_task
-            && rec.driver.agent == a
-            && (rec.task == Some(t) || rec.driver.task == Some(t))
-            && rec.driver.purpose != RunPurpose::Review
-        {
-            return true;
-        }
-        false
+    fn reads_lead(&self) -> bool {
+        self.auth.as_ref().is_none_or(|a| a.allow_lead)
     }
 
-    fn allows_item(&self, item: &ThreadItem) -> bool {
-        if self.auth.is_none() {
-            return true;
-        }
-        match item.thread_kind {
-            ThreadKind::Lead => self.allow_lead,
-            ThreadKind::Task => item
-                .task_id
-                .is_some_and(|t| self.allowed_tasks.contains(&t)),
-            ThreadKind::Spec => self.allowed_specs.contains(&item.thread),
-            ThreadKind::Run => {
-                if let Some(r) = item.run_id
-                    && self.allowed_runs.contains(&r)
-                {
-                    return true;
-                }
-                if self.allowed_run_threads.contains(&item.thread) {
-                    return true;
-                }
-                if !self.in_review
-                    && item.parent_call.is_none()
-                    && let Some((a, t)) = self.own_agent_task
-                    && item.agent_id == Some(a)
-                    && item.task_id == Some(t)
-                {
-                    return true;
-                }
-                false
-            }
-        }
+    fn reads_task(&self, task: TaskId) -> bool {
+        self.auth
+            .as_ref()
+            .is_none_or(|a| a.allowed_tasks.contains(&task))
+    }
+
+    fn names_run(&self, run: RunId) -> bool {
+        self.auth
+            .as_ref()
+            .is_none_or(|a| a.allowed_runs.contains(&run))
     }
 }
 
@@ -395,7 +322,6 @@ struct ResolvedTarget {
 }
 
 fn resolve_target(
-    store: &ProjectStore,
     state: &ProjectState,
     reader: Reader,
     scope: &Scope,
@@ -430,7 +356,7 @@ fn resolve_target(
                 Reader::Run {
                     parent_run: Some(parent),
                     ..
-                } if scope.auth.is_none() || scope.allowed_runs.contains(&parent) => {
+                } if scope.names_run(parent) => {
                     run_id = Some(parent);
                     thread = None;
                     thread_kind = Some(ThreadKind::Run);
@@ -448,7 +374,7 @@ fn resolve_target(
         } else if trimmed == "lead" {
             thread = Some("lead".into());
             thread_kind = Some(ThreadKind::Lead);
-            if scope.auth.is_some() && !scope.allow_lead {
+            if !scope.reads_lead() {
                 return Ok(ResolvedTarget {
                     thread: None,
                     run_id: None,
@@ -471,24 +397,7 @@ fn resolve_target(
         }
     }
 
-    if let Some(rid) = run_id {
-        if scope.auth.is_some() {
-            let allowed = scope.allowed_runs.contains(&rid)
-                || store
-                    .threads
-                    .thread_for_run(rid)?
-                    .is_some_and(|t| scope.allowed_run_threads.contains(&t))
-                || driver_for_run(state, rid).is_some_and(|d| scope.allows_run_record(d));
-            if !allowed {
-                return Ok(ResolvedTarget {
-                    thread: None,
-                    run_id: None,
-                    thread_kind: None,
-                    task_for_runs: None,
-                    forbidden: true,
-                });
-            }
-        }
+    if run_id.is_some() {
         thread_kind = Some(ThreadKind::Run);
     }
 
@@ -502,8 +411,7 @@ fn resolve_target(
     }
 
     if let Some(tid) = task_for_runs
-        && scope.auth.is_some()
-        && !scope.allowed_tasks.contains(&tid)
+        && !scope.reads_task(tid)
     {
         if q.thread.is_some() {
             return Ok(ResolvedTarget {
@@ -538,10 +446,7 @@ fn delegated_subagents(state: &ProjectState, reader: Reader, scope: &Scope) -> V
         let Party::Agent(parent_agent) = assignment.delegator else {
             continue;
         };
-        if scope.auth.is_some()
-            && (!scope.allowed_tasks.contains(&child.task.id)
-                || !scope.allowed_tasks.contains(&parent))
-        {
+        if !scope.reads_task(child.task.id) || !scope.reads_task(parent) {
             continue;
         }
         if let Reader::Run { agent, task, .. } = reader
@@ -830,7 +735,7 @@ impl ProjectStore {
     pub fn authorized_task_runs(&self, reader: Reader, task: TaskId) -> Result<Vec<BoundRun>> {
         let state = self.log.state();
         let scope = Scope::build(self, &state, reader)?;
-        if scope.auth.is_some() && !scope.allowed_tasks.contains(&task) {
+        if !scope.reads_task(task) {
             return Ok(Vec::new());
         }
         let mut by_run: BTreeMap<RunId, BoundRun> = BTreeMap::new();
@@ -838,7 +743,16 @@ impl ProjectStore {
             .drivers()
             .filter(|d| d.task == Some(task) || d.driver.task == Some(task))
         {
-            if !scope.allows_run_record(d) {
+            let filter = ItemFilter {
+                thread_kind: Some(ThreadKind::Run),
+                run_id: Some(d.driver.run),
+                ..Default::default()
+            };
+            if self
+                .threads
+                .search_items_scoped(&filter, scope.auth.as_ref(), 1)?
+                .is_empty()
+            {
                 continue;
             }
             let thread = ThreadKey::driver(d.driver.agent, d.driver.id).to_string();
@@ -866,35 +780,6 @@ impl ProjectStore {
         Ok(out)
     }
 
-    pub fn count_threads(&self, reader: Reader, q: &Query) -> Result<u64> {
-        let state = self.log.state();
-        let scope = Scope::build(self, &state, reader)?;
-        let resolved = resolve_target(self, &state, reader, &scope, q)?;
-        if resolved.forbidden {
-            return Ok(0);
-        }
-        let filter = ItemFilter {
-            query: q
-                .query
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned),
-            thread_kind: resolved.thread_kind,
-            thread: resolved.thread,
-            run_id: resolved.run_id,
-            task_id: q.task,
-            agent_id: q.agent,
-            since: q.since,
-            until: q.until,
-            after_pos: q.after.map(x100_core::thread::Pos),
-            before_pos: q.before.map(x100_core::thread::Pos),
-            ..Default::default()
-        };
-        self.threads
-            .count_items_scoped(&filter, scope.auth.as_ref())
-    }
-
     pub fn search_threads(
         &self,
         reader: Reader,
@@ -903,7 +788,7 @@ impl ProjectStore {
     ) -> Result<SearchResult> {
         let state = self.log.state();
         let scope = Scope::build(self, &state, reader)?;
-        let resolved = resolve_target(self, &state, reader, &scope, q)?;
+        let resolved = resolve_target(&state, reader, &scope, q)?;
         if resolved.forbidden {
             return Ok(SearchResult::default());
         }
@@ -970,19 +855,22 @@ impl ProjectStore {
         }
         for parent_thread in need_parents {
             for kind in ["subagent_start", "subagent_end", "capture_gap"] {
-                for item in self.threads.read_thread_kind(&parent_thread, kind)? {
-                    if scope.allows_item(&item) {
-                        sub_items.push((item, None));
-                    }
-                }
+                let filter = ItemFilter {
+                    thread: Some(parent_thread.clone()),
+                    kind: Some(kind.into()),
+                    ..Default::default()
+                };
+                sub_items.extend(
+                    self.threads
+                        .search_items_scoped(&filter, scope.auth.as_ref(), 10_000)?
+                        .into_iter()
+                        .map(|(item, _)| (item, None)),
+                );
             }
         }
         sub_items.extend(matched);
 
         for (item, snippet) in sub_items {
-            if !scope.allows_item(&item) {
-                continue;
-            }
             if item.thread_kind != ThreadKind::Run {
                 let Some((kind, text)) = item_to_passage(&item, snippet) else {
                     continue;

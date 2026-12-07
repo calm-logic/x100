@@ -363,22 +363,17 @@ pub(super) fn execute(
         return Ok(Done::Reply(reply));
     }
     if let Some(reply) = plan.reply {
-        if let Some(task_id) = plan.read_task {
-            let reader =
-                w.read(|s| x100_store::thread_search::Reader::from_driver(s, agent, driver));
-            let runs = ctx
-                .store
-                .authorized_task_runs(reader, task_id)
-                .unwrap_or_default();
-            if let Ok(serde_json::Value::Object(mut obj)) = serde_json::from_str(&reply) {
-                obj.insert("runs".into(), serde_json::json!(runs));
-                reply_override = Some(serde_json::Value::Object(obj).to_string());
-            } else {
-                reply_override = Some(reply);
+        reply_override = Some(match plan.read_task {
+            None => reply,
+            Some(task_id) => {
+                let reader =
+                    w.read(|s| x100_store::thread_search::Reader::from_driver(s, agent, driver));
+                match ctx.store.authorized_task_runs(reader, task_id) {
+                    Ok(runs) => with_runs(reply, &runs),
+                    Err(e) => return fail(head, e.to_string()),
+                }
             }
-        } else {
-            reply_override = Some(reply);
-        }
+        });
     }
     let mut events = commit_events;
     events.extend(plan.events);
@@ -534,4 +529,12 @@ fn summarize_reports(git: &x100_store::Git, agent: x100_core::id::AgentId, event
             Err(e) => eprintln!("x100: the merge request of {task} was not summarized: {e}"),
         }
     }
+}
+
+fn with_runs(reply: String, runs: &[x100_core::thread_search::BoundRun]) -> String {
+    let Ok(serde_json::Value::Object(mut obj)) = serde_json::from_str(&reply) else {
+        return reply;
+    };
+    obj.insert("runs".into(), serde_json::json!(runs));
+    serde_json::Value::Object(obj).to_string()
 }

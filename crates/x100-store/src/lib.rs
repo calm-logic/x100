@@ -15,6 +15,5 @@ pub use log::{DaemonLog, EventLog, Folded, Follow, ProjectLog};
 pub use project::{DATABASE, ProjectStore, database_path, open_daemon_log, project_dir};
 pub use terminal::Terminals;
 pub use threads::{
-    FollowAgentItems, FollowThreadItems, ItemFilter, ThreadStore, ThreadSummary, UpsertMode,
-    UpsertOutcome,
+    FollowThreadItems, ItemFilter, ThreadStore, ThreadSummary, UpsertMode, UpsertOutcome,
 };

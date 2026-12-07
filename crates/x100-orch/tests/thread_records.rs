@@ -2,7 +2,7 @@ mod common;
 
 use common::*;
 use x100_core::id::CredentialRef;
-use x100_core::thread::{InputKind, ItemBody, Pos, SubEnd, ThreadItem, TurnEnd};
+use x100_core::thread::{InputKind, ItemBody, Pos, SubEnd, ThreadItem, ThreadKey, TurnEnd};
 use x100_vault::{Redactor, SecretValue};
 
 const SECRET: &str = "tok_live_SENTINEL_0123456789abcdef";
@@ -88,6 +88,21 @@ fn world_with_secret() -> (Setup<'static>, CredentialRef) {
 
 fn entries(w: &World) -> Vec<(Pos, ThreadItem)> {
     w.store.threads.read_agent(w.ceo, None, 10_000).unwrap()
+}
+
+async fn follow_ceo(w: &World) -> tokio::sync::mpsc::UnboundedReceiver<ThreadItem> {
+    w.until("the chief's driver starts", |s| {
+        s.drivers().any(|d| d.driver.agent == w.ceo)
+    })
+    .await;
+    let driver = w
+        .state()
+        .drivers()
+        .find(|d| d.driver.agent == w.ceo)
+        .map(|d| d.driver.id)
+        .unwrap();
+    let thread = ThreadKey::driver(w.ceo, driver).to_string();
+    w.store.threads.follow_thread(&thread, None).unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -285,8 +300,8 @@ async fn a_chief_turn_on_no_task_names_none_and_still_numbers_its_turn_and_recor
 async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once() {
     let (setup, _) = world_with_secret();
     let w = World::new(setup).await;
-    let mut heard = w.store.threads.follow_agent(w.ceo, None).unwrap();
     w.send("Start: charges").await;
+    let mut heard = follow_ceo(&w).await;
     w.settle().await;
     let all = entries(&w);
     let driver = all[0].1.driver_id.unwrap();
@@ -304,7 +319,7 @@ async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once()
         "charged once each"
     );
     let mut told = Vec::new();
-    while let Ok((_, e)) = heard.try_recv() {
+    while let Ok(e) = heard.try_recv() {
         if let ItemBody::Usage { usage } = e.body {
             told.push(usage.input);
         }
@@ -317,8 +332,8 @@ async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once()
 async fn a_call_and_its_result_told_twice_are_recorded_once_and_heard_once() {
     let (setup, _) = world_with_secret();
     let w = World::new(setup).await;
-    let mut heard = w.store.threads.follow_agent(w.ceo, None).unwrap();
     w.send("Start: replays").await;
+    let mut heard = follow_ceo(&w).await;
     w.settle().await;
     let all = entries(&w);
     let of = |what: fn(&ItemBody) -> bool| all.iter().filter(|(_, e)| what(&e.body)).count();
@@ -335,7 +350,7 @@ async fn a_call_and_its_result_told_twice_are_recorded_once_and_heard_once() {
         1
     );
     let mut calls = 0;
-    while let Ok((_, e)) = heard.try_recv() {
+    while let Ok(e) = heard.try_recv() {
         if matches!(&e.body, ItemBody::ToolCall { input, .. } if input["command"] == "echo once") {
             calls += 1;
         }

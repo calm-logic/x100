@@ -307,8 +307,24 @@ fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
     o.screen.press(KeyCode::Enter);
     o.screen
         .wait_for("the agent thread received the steering message", |s| {
-            s.contains("Prioritize the index scan")
+            s.contains("Input · A message from the builder.")
         });
+    let delivered = o
+        .run
+        .rt
+        .block_on(x100_client::thread_view::read_agent_items(
+            &o.run.client,
+            o.project,
+            o.optimizer,
+        ))
+        .unwrap();
+    assert!(
+        delivered.iter().any(|i| matches!(&i.body,
+            x100_core::thread::ItemBody::Input { text, .. }
+                if text.starts_with("A message from the builder.")
+                    && text.contains("Prioritize the index scan"))),
+        "{delivered:#?}"
+    );
     let chief = project.project().unwrap().ceo;
     o.screen.tui.app.open_agent(chief);
     let table = o

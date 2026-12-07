@@ -486,7 +486,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                  {}.\nTask: {task} \"{title}\"\nAgent: {agent}\nFailure: {}\nNothing about the \
                  work failed, and the task stays with it: the daemon tries it again, and after \
                  three failures in a row, again after a while, and the builder is shown it. You \
-                 may wait, `comment` on the task with what would help, or tell whoever gave you \
+                 may wait, `post` on the task with what would help, or tell whoever gave you \
                  the work if it cannot wait.",
                 party(state, Party::Agent(*agent)),
                 super::why::failure(failure),
@@ -720,18 +720,18 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
     text.push_str(if matches!(on, Target::SpecItem { .. } | Target::Spec(_)) {
         "\nReview this comment on the specification. If it changes the requirement, update the \
          spec (with `upsert_spec` or `write_spec` as project lead) and update any affected tasks or notify \
-         the relevant worker via task comments, then reply in this thread with `comment` and \
+         the relevant worker via task comments, then reply in this thread with `post` and \
          `in_reply_to` if a response is needed."
     } else if finished && state.comment_route(on.clone()) == chief {
-        "\nThat work is finished. Reply in its thread with `comment` and `in_reply_to` if a \
+        "\nThat work is finished. Reply in its thread with `post` and `in_reply_to` if a \
          response is needed. If the comment asks for a change, raise it with `raise_task` under \
          that task, take it up with `start_task` and delegate it, and say so in your reply."
     } else if finished {
-        "\nThat work is finished. Reply in its thread with `comment` and `in_reply_to` if a \
+        "\nThat work is finished. Reply in its thread with `post` and `in_reply_to` if a \
          response is needed. If the comment asks for a change, raise a follow-up (if you are a \
          manager) or mention your manager on the thread."
     } else {
-        "\nAct on it in your work, and reply in its thread with `comment` and `in_reply_to` if a \
+        "\nAct on it in your work, and reply in its thread with `post` and `in_reply_to` if a \
          response or clarification is needed (no need to post an acknowledgment-only reply if \
          nothing further is required)."
     });
@@ -780,7 +780,7 @@ fn line_comment_text(
         text.push_str(&format!("\nEarlier in its thread:\n{earlier}"));
     }
     text.push_str(
-        "\nAnswer in its thread with `comment` and `in_reply_to`. The merge stays held while the \
+        "\nAnswer in its thread with `post` and `in_reply_to`. The merge stays held while the \
          builder reviews it. If the builder sends it back, the task you wrote the line in comes \
          back to you with this comment: make the change then, and your report carries it up the \
          tree.",

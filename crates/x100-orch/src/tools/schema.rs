@@ -388,7 +388,14 @@ pub(crate) fn schema(tool: Tool) -> Value {
         Tool::UpdateTask => object(
             &[("task", id(TaskId::PREFIX, "A task you hold."))],
             &[
-                ("progress", progress()),
+                ("progress", {
+                    let mut p = progress();
+                    p["description"] = json!(
+                        "Your progress note on the task. With `done` it is the task's progress; \
+                         without `done` it is a `post` on the task and changes nothing else."
+                    );
+                    p
+                }),
                 (
                     "effort",
                     effort("Set only if the task needs a different effort."),

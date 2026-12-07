@@ -404,7 +404,7 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt(
                 "byte_budget",
                 Kind::Number,
-                "Maximum UTF-8 bytes of returned passages (default 8192, max 32768).",
+                "Maximum UTF-8 bytes of returned passages (default 32768, max 262144).",
             ),
             opt(
                 "continuation",
@@ -453,7 +453,7 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt(
                 "attachments",
                 Kind::List,
-                "File ids (fil_...) to attach when posting to `lead`.",
+                "File ids (fil_...) to attach; only with `lead`.",
             ),
             opt(
                 "in_reply_to",

@@ -212,7 +212,6 @@ impl Desk {
             }
             a.inbox
                 .waiting()
-                .filter(|i| !stops(s, a.items.get(i)))
                 .filter(|i| which == Take::Everything || is_steer(s, agent, a.items.get(i)))
                 .collect()
         };
@@ -310,10 +309,6 @@ impl Desk {
 enum Take {
     Everything,
     Steers,
-}
-
-fn stops(_s: &ProjectState, _item: Option<&InboxItem>) -> bool {
-    false
 }
 
 fn is_steer(s: &ProjectState, agent: AgentId, item: Option<&InboxItem>) -> bool {

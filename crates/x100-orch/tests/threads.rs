@@ -336,3 +336,86 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
     w.assert_log_folds();
     w.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_post_and_a_report_made_through_the_tools_land_in_task_streams_and_chatter_stays_in_runs()
+{
+    use x100_core::thread::{ItemBody, ThreadKind};
+    use x100_store::ItemFilter;
+
+    let w = World::new(Setup::new(SCRIPT)).await;
+    w.send("Build the waitlist").await;
+    w.settle().await;
+    let s = w.state();
+    let story = task(&s, "Waitlist form");
+    let form = task(&s, "Write the form");
+    let tech = w.agent("Tech");
+    w.orch
+        .comment(
+            w.project,
+            Target::Task(story),
+            "Ask for the email only, please.".into(),
+            None,
+            None,
+        )
+        .await
+        .expect("the comment is posted");
+    w.settle().await;
+
+    let rows = |kind: ThreadKind| {
+        let filter = ItemFilter {
+            thread_kind: Some(kind),
+            ..Default::default()
+        };
+        w.store
+            .threads
+            .search_items(&filter, 100_000)
+            .unwrap()
+            .into_iter()
+            .map(|(item, _)| item)
+            .collect::<Vec<_>>()
+    };
+    let (tasks, lead, runs) = (
+        rows(ThreadKind::Task),
+        rows(ThreadKind::Lead),
+        rows(ThreadKind::Run),
+    );
+    let reply = "That form is finished, so this is new work";
+    assert!(
+        tasks.iter().any(|i| i.thread == story.to_string()
+            && i.agent_id == Some(tech)
+            && matches!(&i.body, ItemBody::Post { text, .. } if text.starts_with(reply))),
+        "Tech's `post` is in the story's stream"
+    );
+    assert!(
+        tasks.iter().any(|i| i.thread == form.to_string()
+            && matches!(&i.body, ItemBody::Report { summary, .. }
+                if summary == "The form asks for a name and an email.")),
+        "the `report` is in its task's stream"
+    );
+    assert!(
+        runs.iter()
+            .all(|i| !matches!(&i.body, ItemBody::Post { .. } | ItemBody::Report { .. })),
+        "posts and reports are never written into a run thread"
+    );
+    assert!(
+        runs.iter().any(|i| i.agent_id == Some(tech)
+            && matches!(&i.body, ItemBody::ToolCall { name, input, .. }
+                if name.ends_with("post") && input.to_string().contains(reply))),
+        "Tech's run holds the `post` call its model made"
+    );
+    for item in tasks.iter().chain(&lead) {
+        assert!(
+            !matches!(
+                &item.body,
+                ItemBody::Text { .. }
+                    | ItemBody::Thinking { .. }
+                    | ItemBody::ToolCall { .. }
+                    | ItemBody::ToolResult { .. }
+                    | ItemBody::Input { .. }
+            ),
+            "run chatter leaked into {}: {item:?}",
+            item.thread
+        );
+    }
+}
