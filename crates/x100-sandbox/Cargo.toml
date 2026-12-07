@@ -15,7 +15,7 @@ name = "x100-sandbox"
 path = "src/bin/x100-sandbox.rs"
 
 [dependencies]
-x100-drivers = { path = "../x100-drivers" }
+x100-harness = { path = "../x100-harness" }
 x100-skills = { path = "../x100-skills" }
 async-trait = "0.1"
 nix = { version = "0.29", features = ["signal", "process", "user"] }

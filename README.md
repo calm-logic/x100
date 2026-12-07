@@ -251,7 +251,7 @@ of it, so every client shows the same state. The workspace has one crate per are
 | `x100-store`, `x100-proto` | The event store, and the protocol between daemon and clients |
 | `x100d`, `x100-client` | The daemon, and the library clients use to reach it |
 | `x100-orch` | Orchestration: agents, delegation, waiting and handoff |
-| `x100-drivers` | Drivers for agent harnesses, including terminal drivers on local logins |
+| `x100-harness` | Drivers for agent harnesses, including terminal drivers on local logins |
 | `x100-router` | Picks a driver for each task, keeps budgets and reuses drivers |
 | `x100-jobs` | The real clock, and scheduled jobs: scheduling, cancelling and firing them through the event log |
 | `x100-sandbox`, `x100-vault` | Sandboxes, and the vault and proxy that keep credentials out of them |

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use tokio::time::Instant;
-use x100_drivers::Entry;
+use x100_harness::Entry;
 
 pub(super) const STREAM_EVERY: Duration = Duration::from_millis(250);
 

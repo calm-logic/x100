@@ -7,9 +7,9 @@ use common::terminal::Watched;
 use common::*;
 use x100_core::effort::Effort;
 use x100_core::time::{FakeClock, Timestamp};
-use x100_drivers::claude::{ClaudeTerminal, ClaudeTerminalConfig};
-use x100_drivers::codex::{CodexTerminal, CodexTerminalConfig};
-use x100_drivers::{DriverOutput, Harness, TurnEnd, group_is_empty};
+use x100_harness::claude::{ClaudeTerminal, ClaudeTerminalConfig};
+use x100_harness::codex::{CodexTerminal, CodexTerminalConfig};
+use x100_harness::{DriverOutput, Harness, TurnEnd, group_is_empty};
 
 const EDIT: &str = "Create a file named hello.txt in the current directory containing exactly one \
                     line: hello from x100. Then reply with the single word DONE.";
@@ -38,7 +38,7 @@ async fn edit_and_recall(
     std::fs::create_dir(&work).unwrap();
     let mut spec = spec(1, &work, model, Effort::Low);
     spec.state = state.join(x100_core::id::DriverId::from_u128(1).to_string());
-    spec.login = Some(x100_drivers::LoginPlace::same(login));
+    spec.login = Some(x100_harness::LoginPlace::same(login));
     let handle = match harness.start(spec).await {
         Ok(handle) => handle,
         Err(e) => panic!("the driver did not start: {e}"),

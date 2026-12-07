@@ -16,10 +16,10 @@ use x100_core::effort::Effort;
 use x100_core::harness::ModelName;
 use x100_core::id::DriverId;
 use x100_core::time::{FakeClock, Timestamp};
-use x100_drivers::claude::{ClaudeCode, ClaudeCodeConfig};
-use x100_drivers::codex::{Codex, CodexConfig};
-use x100_drivers::testing::{FakeProvider, Reply};
-use x100_drivers::{
+use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig};
+use x100_harness::codex::{Codex, CodexConfig};
+use x100_harness::testing::{FakeProvider, Reply};
+use x100_harness::{
     CommandWrapper, DriverOutput, DriverSpec, Expose, Harness, Permissions, SpawnHook, StallPolicy,
     TurnEnd,
 };
@@ -253,7 +253,7 @@ impl Run {
     }
 }
 
-async fn one_turn(handle: &mut x100_drivers::DriverHandle) -> Vec<DriverOutput> {
+async fn one_turn(handle: &mut x100_harness::DriverHandle) -> Vec<DriverOutput> {
     handle.turn("Say done.").await.unwrap();
     let mut seen = Vec::new();
     loop {

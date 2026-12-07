@@ -7,7 +7,7 @@ use x100_core::id::AgentId;
 use x100_core::party::Actor;
 use x100_core::terminal::Chunk;
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ThreadKey};
-use x100_drivers::{DriverControl, DriverOutput, Entry, Spent, TurnEnd};
+use x100_harness::{DriverControl, DriverOutput, Entry, Spent, TurnEnd};
 use x100_store::UpsertOutcome;
 
 use crate::admit;

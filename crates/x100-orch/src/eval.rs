@@ -276,7 +276,7 @@ pub(crate) enum Ran {
 }
 
 pub(crate) async fn in_sandbox(c: Contained<'_>) -> Result<Ran, String> {
-    let line = c.eval_box.wrap.apply(x100_drivers::CommandLine {
+    let line = c.eval_box.wrap.apply(x100_harness::CommandLine {
         program: "/bin/sh".into(),
         args: vec!["-c".into(), c.command.to_owned().into()],
     });

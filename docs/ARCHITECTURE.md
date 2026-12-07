@@ -110,7 +110,7 @@ says it is a link (not "another daemon is running").
 | `x100-core` | Domain types, ids, the events, the functions that fold events into what each tab shows, the state machines, and the `Clock` trait with a fake clock for tests. No I/O. Everything else depends on it. |
 | `x100-store` | The event log and agents' transcripts in SQLite, stored once per source and read by thread. File storage. Git operations, including worktree checkpoints. |
 | `x100-proto` | The client protocol: requests, responses, event stream. Shared by daemon and clients. |
-| `x100-drivers` | The harness trait, running a driver and noticing when it fails, a scripted fake harness for tests that can crash or stall on cue, and one harness per supported agent program. |
+| `x100-harness` | The harness trait, running a driver and noticing when it fails, a scripted fake harness for tests that can crash or stall on cue, and one harness per supported agent program. |
 | `x100-router` | Finding and allocating drivers: effort ranges, allowed harnesses, cost table, cool-offs, machine caps, warm drivers, the ledger, budget enforcement. |
 | `x100-jobs` | The real clock, scheduled jobs, and firing them. |
 | `x100-sandbox` | Create, run in, and destroy an isolated workspace for one agent. |
@@ -138,7 +138,7 @@ and shown to sandboxes, not run by the builder.
 **proposed** Dependencies point one way:
 
 - `x100-core` is at the bottom. `x100-store` and `x100-proto` sit on it.
-- `x100-drivers`, `x100-jobs`, `x100-router`, `x100-sandbox`, `x100-vault`, `x100-gate`, `x100-skills` and
+- `x100-harness`, `x100-jobs`, `x100-router`, `x100-sandbox`, `x100-vault`, `x100-gate`, `x100-skills` and
   `x100-recorder` sit on `x100-core`, use `x100-store` where they persist anything, and do not depend on each other
   except `x100-sandbox` using `x100-skills` to mount read-only skill assets.
 - `x100-orch` sits on all of those, and `x100d` on everything. Reflection is carried out inside `x100-orch`.
@@ -148,7 +148,7 @@ and shown to sandboxes, not run by the builder.
 - `x100-orchestrate` depends on no other crate of the workspace, and none depends on it: the daemon copies its
   binary. Its tests use `x100-sandbox` and `x100-skills`.
 - `x100-bench` is a client of the daemon: it depends on `x100-client`, `x100-proto` and `x100-core`, and on
-  `x100-drivers`, `x100-sandbox`, `x100-vault` and `x100-gate` only for the solo arm, which runs one harness
+  `x100-harness`, `x100-sandbox`, `x100-vault` and `x100-gate` only for the solo arm, which runs one harness
   outside x100 as the daemon would run it, its key in a vault and its requests out through the proxy and the
   gate's rules. No crate depends on it.
 
@@ -567,7 +567,7 @@ the build output in it. The branch stays, with the task's own history.
 
 ## Harnesses
 
-**proposed** The harness interface, in `x100-drivers`:
+**proposed** The harness interface, in `x100-harness`:
 
 ```rust
 trait Harness {
@@ -1046,7 +1046,7 @@ fault, so it does not count toward the three failures that hold an agent while i
 model out. A report of the account's real usage replaces a hold. If the same pair is let back in before the
 reset its last limit named and stops on a limit again, the hold did not take: that limit counts toward the
 three and the pair is skipped, so a limit that does not hold cannot repeat without end. The window it names is recorded at 100% until the time the words name, read by
-`x100_drivers::limits::read_limit` ("11pm", "Nov 16, 11pm", "1:20pm (America/Chicago)", "try again in 2
+`x100_harness::limits::read_limit` ("11pm", "Nov 16, 11pm", "1:20pm (America/Chicago)", "try again in 2
 hours", and Antigravity's packed "Resets in 126h29m45s", "24m59s" or "45s"), from when the failure reached the
 daemon. A limit can also come as a turn's text rather than an error: Antigravity sends "⚠ Third-party quota
 reached. … Resets in …" as an ordinary answer in a turn that ends completed, and its driver fails that turn as a
@@ -1268,7 +1268,7 @@ every Working agent is taken over as above.
 - **A prompt too long (T-226).** A model that refuses the prompt as longer than its context window fails as
   `Failure::PromptTooLong`. Its words are Claude Code's "Prompt is too long", Codex's `contextWindowExceeded`
   ("Codex ran out of room in the model's context window") and Gemini's "The input token count (N) exceeds the
-  maximum number of tokens allowed (M)" (`x100_drivers::is_prompt_too_long`, checked before any provider
+  maximum number of tokens allowed (M)" (`x100_harness::is_prompt_too_long`, checked before any provider
   classification).
   - It holds no usage window and cools nothing off. It counts toward the three failures, and its pair is skipped.
   - The loop keeps the refused model's window and how much of the prompt x100 can shorten (`driver::TooLong`):
@@ -1504,7 +1504,7 @@ background, tells the model to keep working, and brings the answer in later outs
 project lead whose held `wait` was moved went on to report with its lead's work still open. So both Claude Code drivers
 also set `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0`, which turns that timer off, and
 `CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND=1`, which turns off moving a call aside when a message arrives (read
-in its code, not measured); `HELD` in `crates/x100-drivers/src/claude/mod.rs` lists them. Four minutes is also inside the providers'
+in its code, not measured); `HELD` in `crates/x100-harness/src/claude/mod.rs` lists them. Four minutes is also inside the providers'
 five-minute prompt cache and the warm period, so a `wait` called again reads its context from the cache, and far
 inside the stall limit while a tool runs. The hold answers early when its driver's desk is closed or its turn is
 over. A daemon that stops drops the open call; the wait stays recorded, and the next item starts a turn as
@@ -2547,7 +2547,7 @@ set minimum is refused, and a repeating job that wakes agents is an action the g
 
 **proposed** One clock in the daemon fires every job, so everything time-based in x100 takes one path: it is in
 the log, it survives a restart, and in tests it runs on a fake clock that the test moves by hand. The one timer
-that is not a job is stall detection on a running driver, which `x100-drivers` keeps on the same clock. A job
+that is not a job is stall detection on a running driver, which `x100-harness` keeps on the same clock. A job
 that fell due while the daemon was stopped fires once when it starts, however many times it was due. A job's
 `Fired` is appended under the same lock as the project's other writers hold while they read, decide and append
 (`Scheduler::writer`), so no job fires between a writer's read and its append. Without it, a driver's end, which
@@ -2688,7 +2688,7 @@ meters spend and collects the curve; the first task is the product build with a 
 - **The setup pause.** Once the project lead has set the project up, the runner pauses it (R8), sets the objective, puts
   the suite in the hidden directory and resumes, so no round ends before the suite is there and every arm's
   round 1 starts with the project lead holding the brief's task.
-- **Solo** runs one harness through `x100-drivers` in an `x100-sandbox` sandbox, and scores each turn's commit in
+- **Solo** runs one harness through `x100-harness` in an `x100-sandbox` sandbox, and scores each turn's commit in
   a sandbox of its own, as the daemon's eval would. **proposed (R4 round 2, 2026-11-19)** Its way out is built as
   an x100 driver's from the daemon's own pieces: the provider's key in a vault of the run's own and a reference in
   the agent's environment, the vault's proxy as the sandbox's only way out, and every request but the provider's
@@ -2809,7 +2809,7 @@ no slot can be written.
 **proposed (the builder's direction, 2026-11-28: the least a harness needs, read-only where possible, only the
 files it must write, never another harness's login, never other agents' session history)** A terminal driver's
 program needs its login to run, and rewrites it when the token refreshes, so the login cannot be read-only. Each
-harness names the files of its login directory its program needs (`Harness::login_files` in `x100-drivers`), and
+harness names the files of its login directory its program needs (`Harness::login_files` in `x100-harness`), and
 a sandbox shows those and nothing else of any login (`login_view` in `x100-orch/src/sandbox.rs`):
 
 - **One login, the driver's own.** A sandbox shows the login of the harness its agent's driver runs on, and

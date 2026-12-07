@@ -13,8 +13,8 @@ use x100_core::action::{Action, Request};
 use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, AgentId, DriverId};
 use x100_core::tool::ToolCall;
-use x100_drivers::ToolEndpoint;
-use x100_drivers::fake::{DaemonTools, Pending};
+use x100_harness::ToolEndpoint;
+use x100_harness::fake::{DaemonTools, Pending};
 use x100_integrations::Integrations;
 use x100_vault::Redactor;
 

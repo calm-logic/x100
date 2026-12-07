@@ -9,7 +9,7 @@ use x100_core::driver::Failure;
 use x100_core::harness::ProviderFailure;
 use x100_core::money::Percent;
 use x100_core::time::Clock;
-use x100_drivers::{DriverOutput, Harness, InputError, group_is_empty};
+use x100_harness::{DriverOutput, Harness, InputError, group_is_empty};
 
 #[tokio::test]
 async fn a_fake_told_to_crash_is_reported_failed_with_the_reason() {
@@ -201,7 +201,7 @@ async fn a_program_gone_from_where_it_was_found_is_told_apart_though_the_line_is
     let s = setup("[[turn]]\nsteps = [{ text = \"hi\" }]");
     let gone = s._dir.path().join("fake-harness");
     std::fs::copy(FAKE, &gone).unwrap();
-    let harness = x100_drivers::fake::FakeHarness::new(
+    let harness = x100_harness::fake::FakeHarness::new(
         &gone,
         s._dir.path().join("script.toml"),
         std::sync::Arc::new(s.clock.clone()),
@@ -210,7 +210,7 @@ async fn a_program_gone_from_where_it_was_found_is_told_apart_though_the_line_is
     .unwrap();
     std::fs::remove_file(&gone).unwrap();
     let mut spec = spec_in(&s.work);
-    spec.wrap = x100_drivers::CommandWrapper::new(|line| x100_drivers::CommandLine {
+    spec.wrap = x100_harness::CommandWrapper::new(|line| x100_harness::CommandLine {
         program: "/bin/sh".into(),
         args: vec![
             "-c".into(),
@@ -219,7 +219,7 @@ async fn a_program_gone_from_where_it_was_found_is_told_apart_though_the_line_is
         ],
     });
     match harness.start(spec).await {
-        Err(x100_drivers::StartError::Spawn(e)) => {
+        Err(x100_harness::StartError::Spawn(e)) => {
             assert_eq!(e.kind(), std::io::ErrorKind::NotFound, "{e}")
         }
         Err(other) => panic!("not told apart: {other}"),

@@ -6,7 +6,7 @@ use x100_core::driver::{Driver, DriverEvent, Failure, RunPurpose, StartReason, V
 use x100_core::id::RunId;
 use x100_core::inbox::InboxItem;
 use x100_core::thread::{InputKind, ItemBody};
-use x100_drivers::{DriverControl, DriverOutput, Entry};
+use x100_harness::{DriverControl, DriverOutput, Entry};
 
 use crate::Shared;
 use crate::branches;

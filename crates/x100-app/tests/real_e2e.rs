@@ -20,7 +20,7 @@ use x100_core::id::{ProjectId, TaskId};
 use x100_core::message::Route;
 use x100_core::spec::SpecKind;
 use x100_core::task::{Outcome, TaskState};
-use x100_drivers::testing::{FakeProvider, Reply};
+use x100_harness::testing::{FakeProvider, Reply};
 
 const BRIEF: &str = "Create a todo app as a proof of concept, with a small backend API that \
                      stores the todos and a UI that uses it. The API is server.js, run with \

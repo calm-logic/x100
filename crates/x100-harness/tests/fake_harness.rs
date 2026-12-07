@@ -12,8 +12,8 @@ use x100_core::harness::HarnessKind;
 use x100_core::id::DriverId;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Usage};
-use x100_drivers::fake::FakeHarness;
-use x100_drivers::{
+use x100_harness::fake::FakeHarness;
+use x100_harness::{
     Decision, DriverOutput, Harness, InputError, Permissions, Spent, StartError, TurnEnd,
 };
 
@@ -349,7 +349,7 @@ async fn a_permission_request_waits_for_the_daemons_answer() {
     }));
     assert_eq!(
         control.answer(request.id, Decision::Allow).await,
-        Err(InputError::NoSuchRequest(x100_drivers::PermissionId(
+        Err(InputError::NoSuchRequest(x100_harness::PermissionId(
             "ask-2".into()
         )))
     );
@@ -446,7 +446,7 @@ async fn the_spawn_hook_is_called_with_a_live_pid_before_start_returns() {
     let s = setup(REPLAY);
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut spec = spec_in(&s.work);
-    spec.on_spawn = x100_drivers::SpawnHook::new({
+    spec.on_spawn = x100_harness::SpawnHook::new({
         let seen = Arc::clone(&seen);
         move |pid| seen.lock().unwrap().push(pid)
     });

@@ -11,7 +11,7 @@ use std::time::Duration;
 use x100_core::effort::Effort;
 use x100_core::harness::ModelName;
 use x100_core::id::DriverId;
-use x100_drivers::{
+use x100_harness::{
     CommandWrapper, DriverHandle, DriverOutput, DriverSpec, Expose, Permissions, SpawnHook,
     StallPolicy, ToolEndpoint,
 };

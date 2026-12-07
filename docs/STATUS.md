@@ -49,7 +49,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     start that never shows the prompt fails with its screen.
   - A follower reads its backlog on the read-only connection and hands over to live delivery through a per-thread
     `revision`, with no gap and no repeat.
-  - One conversion from harness output to thread items (`x100-drivers/src/entry.rs`), used by the daemon and the
+  - One conversion from harness output to thread items (`x100-harness/src/entry.rs`), used by the daemon and the
     replay tests. A driver's start (`driver_started`) is apart from a harness's model change (`model_change`).
   - Removed: `historical`, `RunPurpose::is_execution`, `ItemBody::ToolOutput`, `UpsertMode`, `explain_query_plan`,
     `index_threads`, the forwarding `ProjectStore::commit_with_items` and `AlreadyStored`. The fault hooks are
@@ -321,7 +321,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `parent_tool_use_id`. The store stores a source once and reads threads through expression indexes. `threads.list`,
   `threads.read` and `threads.subscribe` read and follow a thread over one cursor into the transcript and the project's
   log; the MCP has `thread`, and `task` lists a task's threads. Checked: recorded Claude Code 2.1.333 sessions replayed
-  (`x100-drivers` `claude::terminal::replay_tests`, `claude::stream::tests`) and a live run of the real program against
+  (`x100-harness` `claude::terminal::replay_tests`, `claude::stream::tests`) and a live run of the real program against
   the fake provider (`--test claude_terminal` `claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it`);
   `x100-store --test transcript`, `x100-orch --test thread_records`, `x100d --test threads`, `x100-mcp --test builder`
   `a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_its_threads`; old transcripts read as
@@ -970,7 +970,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - New tests, each failing without its fix: x100-orch `pack::bounds_tests` (9; the diff test failed on
     main's own pack sources, the rest under a mutation of their fix, except
     `a_task_that_merges_into_main_names_no_branch`, which guards the skip and fails only when the skip is
-    removed), and x100-drivers `claude_4_models_have_a_200k_window_and_claude_5_models_a_million`.
+    removed), and x100-harness `claude_4_models_have_a_200k_window_and_claude_5_models_a_million`.
   - On Linux (WSL2) at 8854515d, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test
     --workspace --no-fail-fast` passed 1610 with 18 ignored and none failed. Not verified on macOS.
   - With `compact_at_context` also at 50%, a warm driver past half its window between tasks was retired
@@ -1263,7 +1263,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   progress (`turns::unfinished`). New x100d `done_on_main` checks by commit that a Done builder task's work is on
   main; it fails on 4a9dd5f3. The worker's real_e2e fake-provider runs: 3 of 3 idle, 2 of 2 under load, up to and
   including the main check; the headless-Chromium step after it was SKIPPED (no `/snap/bin/chromium` in
-  sandboxes). Tech's rerun after the merge (`X100_SKIP=browser,containers`, nice'd): x100-drivers lib 48 and
+  sandboxes). Tech's rerun after the merge (`X100_SKIP=browser,containers`, nice'd): x100-harness lib 48 and
   `claude_terminal` 8, x100-orch 271, x100d `done_on_main` 1, `keep_session` 6, `handoff` 4, `review` 8 and
   `beginning` 1 pass, real_e2e as above with its browser step SKIPPED; clippy on drivers, orch and x100d and fmt
   clean. Not checked here: real_e2e's browser step and x100d `dogfood` (needs a network), both for the builder's
@@ -1282,7 +1282,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `the_network_is_there_only_when_asked_for`, `a_served_port_is_reachable_on_the_hosts_loopback_only` at
   contract.rs:945), 20 container tests SKIPPED and not checked; x100d `sandbox` 1 and `daemon_socket` 2 pass. Not
   verified on a real Docker or Podman runtime, nor on macOS: the builder's run is `cargo test -p x100-sandbox --test
-  contract container::` and `--test container_stop`. A driver in a container is still stopped on x100-drivers'
+  contract container::` and `--test container_stop`. A driver in a container is still stopped on x100-harness'
   own grace, which may be shorter than the runtime needs (follow-up raised).
 - **A limit nothing gives a reset for backs off instead of holding the account an hour (owner, 2026-11-28, built,
   reviewed by Tech). Touches drivers and logins (how long a spent account is held).** A Gemini key's
@@ -1347,13 +1347,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Load flakes, part two (2026-11-28, built, reviewed by Tech).** The x100d `beginning` restart test read the chat
   by message id, and ids made in the same millisecond do not sort by time, so the answer could come first; it now
   reads the chat's order and waits with `until` (under 96 busy loops on 32 cores, base 78 of 80, fixed 40 of 40).
-  A product fix in x100-drivers Antigravity: a tool call agy reports already completed, with no update after, now
+  A product fix in x100-harness Antigravity: a tool call agy reports already completed, with no update after, now
   has its result, where the turn had a call and no result (unit test
   `a_tool_call_that_comes_already_completed_has_its_result`; base 5 of 12, fixed 12 of 12 under load). The x100-app
   window test opens the project lead's terminal once its leads are listed (base 4 of 10, fixed 10 of 10 under load).
   x100-bench `climb` and the x100-orch objective round-at-budget test did not reproduce; a failure now names the
   rounds' failed scenarios and the events around the round's end. The bench's wall-clock scoring limits are
-  unchanged. Tech's rerun on the merge (`X100_SKIP=browser,containers`, none skipped): x100-drivers lib 48,
+  unchanged. Tech's rerun on the merge (`X100_SKIP=browser,containers`, none skipped): x100-harness lib 48,
   `beginning` 1, app `window` 3, `objective` 12, all pass. Still to do: the objective sandbox-probe wait; a
   whole-workspace run. Not verified on macOS.
 
@@ -1427,7 +1427,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   is recorded with its reset, and its Log line names the account, the words and the time. `UsageWindow` has an
   optional `models` scope, checked by round trips through serde, a store reopen and the orchestrator's stored
   report; fixtures from this build come with the driver-pin change. Failure texts with their
-  sources are in `crates/x100-drivers/fixtures/failures/`: the Antigravity one is the builder's recording, the
+  sources are in `crates/x100-harness/fixtures/failures/`: the Antigravity one is the builder's recording, the
   Codex one was recorded against x100's fake provider, and the Gemini one is the shape in docs/HARNESSES.md, not a
   recording. Not verified on macOS; no real Antigravity, Gemini or Codex provider call.
 - **The bench's run tests pass from an agent's worktree (2026-11-28, built, not yet reviewed).** x100-bench's
@@ -1615,7 +1615,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **A test that cannot run here fails, unless the run asks to skip it (2026-11-28).** At the builder's request, a
   test that needs what the machine lacks (a sandbox, a browser, a session bus, an installed program) fails and
   names what is missing, by one rule, `missing` in `crates/x100-sandbox/tests/common/available.rs`, which the
-  tests of x100-sandbox, x100d, x100-app, x100-tui, x100-mcp, x100-bench, x100-recorder, x100-drivers, x100-orch
+  tests of x100-sandbox, x100d, x100-app, x100-tui, x100-mcp, x100-bench, x100-recorder, x100-harness, x100-orch
   and x100-vault include by path. A run that knows its machine lacks something lists it in `X100_SKIP` (for
   example `X100_SKIP=browser,claude`), and the tests that need only that print "SKIPPED, as X100_SKIP asks" and
   return. `X100_REQUIRE_SANDBOX`, `X100_REQUIRE_BROWSER` and `X100_REQUIRE_SESSION_BUS` are gone, since failing
@@ -1688,7 +1688,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     Logins are now looked for first, and a program with none is asked in `probe-home` under the data directory.
   - Codex 0.171 deprecates `[features].multi_agent`, warns about it on every start, and offered the model
     `spawn_agent` and its other sub-agent tools with it off. The driver writes `[agents] enabled = false` and
-    `multi_agent_v2 = false` instead, and `x100-drivers --test codex` asserts that no request offers
+    `multi_agent_v2 = false` instead, and `x100-harness --test codex` asserts that no request offers
     `spawn_agent`; it failed on the old configuration.
   - With every model a harness reports open to a project, the project lead in the daemon's real-program tests ran on
     gpt-5.5, which Codex gives `tool_search` and no free-form `exec`, so the scripted `exec` call was refused
@@ -1784,7 +1784,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     rating` 8/8, `--test terminal` 4/4, `--test integrations` archive/delete; `x100-app --test agent_terminal` 3/3,
     `--test looks` 3/3, `--test objective` 2/2, `--test output` 4/4, `--test reflection` 1/1, `--test roadmap` 7/7,
     `--test window` 3/3; `x100-tui --test objective --test pty --test session` 4/4). Observed pre-existing local CLI
-    failure outside this change: `x100-drivers --test codex` (`[features].multi_agent` deprecation warning from local
+    failure outside this change: `x100-harness --test codex` (`[features].multi_agent` deprecation warning from local
     `codex` CLI).
 - **Remote repository toggle, Homebox upsert, and JEV decision-model addins (2026-11-26).**
   - Added per-project `remote_repo: bool` setting (default `false` for stored-log compatibility), controllable by
@@ -1808,8 +1808,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `TMPDIR=/tmp cargo test --workspace --no-fail-fast` (1,265 passed in the full pass plus individual re-runs of
     the 3 timing-sensitive tests `x100-app --test window`, `x100-orch --test reflection`, and `x100d --test
     access`, and `x100-tui --test integrations` after fixing the test for the `remote_repo` prerequisite). Observed
-    pre-existing local CLI failures outside this change: `x100-drivers --test codex` (`[features].multi_agent`
-    deprecation warning from local `codex` CLI) and `x100-drivers --test antigravity` (missing `ToolResult` event
+    pre-existing local CLI failures outside this change: `x100-harness --test codex` (`[features].multi_agent`
+    deprecation warning from local `codex` CLI) and `x100-harness --test antigravity` (missing `ToolResult` event
     for `write_file` from local `antigravity` CLI).
 - **Architecture alignment (20 entities, 8 rules, 2026-11-26).** Aligned the workspace with the 20-entity
   organisation model and its 8 rules:
@@ -1837,7 +1837,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     Local/Homebox environments in Preview.
   - Verified on Linux (WSL2; not verified on macOS): `cargo build --workspace`, `cargo clippy --workspace
     --all-targets -- -D warnings`, `cargo fmt --check`, `cargo test -p x100-store --test stored_logs`, and full
-    workspace test suite. Observed outside this change: `x100-drivers --test codex` fails against the locally
+    workspace test suite. Observed outside this change: `x100-harness --test codex` fails against the locally
     installed `codex` CLI due to its `[features].multi_agent` deprecation warning, and `x100-bench --test suite`
     passes with `TMPDIR=/tmp` (long sandbox `TMPDIR` exceeds Linux `UNIX_PATH_MAX` for Chromium's singleton
     socket).
@@ -1962,7 +1962,7 @@ In the order they were accepted.
   recent tasks; a provider failure cools the model off. `agents.set_budget`, `agents.set_effort`,
   `machines.set_cap` and `harnesses.rescan` are real. Until M13, what the agent read in handled messages and
   accepted reports was lost on retiring.
-- **M3T, terminal drivers on local logins.** 53 tests in `x100-drivers`. Against the fake provider, the real
+- **M3T, terminal drivers on local logins.** 53 tests in `x100-harness`. Against the fake provider, the real
   `claude` and `codex`, each in a pseudo-terminal: a one-file edit, a daemon tool call with the bearer token, a
   second turn that kept context, an interrupt, compaction, a held command, each provider error as the right
   failure, and a stop with nothing left running, a background command in its own session included. A recording
@@ -2461,7 +2461,7 @@ In the order they were accepted.
     recover, found by the 50 ms recheck the test sets.
   - The real case the coordinator saw on 2026-11-17, three builders on one login stopped at once by "You've hit
     your 5-hour limit · resets 1:20pm (America/Chicago)" as a 429 of type `rate_limit`, is a test of the
-    classifier (`x100-drivers/src/failure.rs`), of the reading of its time in the zone it names
+    classifier (`x100-harness/src/failure.rs`), of the reading of its time in the zone it names
     (`limits.rs`), of the orchestrator, and of the daemon
     (`a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_it_names`, whose Log line reads
     "Queued Dev's next turn, expected to start at 11 Nov 19:20:00: the fake-subscription account has used up its
@@ -2598,7 +2598,7 @@ In the order they were accepted.
     build exit 0; 797 passed, 3 failed, 15 ignored; clippy and fmt clean. One failure was real: the example
     of `projects.set_objective` in `PROTOCOL.md` lacked `network`, fixed in `662fe58` (the protocol tests then
     24 passed). The other two passed alone after, at a load average near 20: `x100-app/tests/evidence.rs`
-    (four runs) and `x100-drivers/tests/codex_terminal.rs` (once). After the last change (`932641a`, in the
+    (four runs) and `x100-harness/tests/codex_terminal.rs` (once). After the last change (`932641a`, in the
     orchestrator) the orchestrator's, daemon's, router's and core's tests ran again: 336 passed, 0 failed.
 - **R6a. The task tree, its threads and their rules, 2026-11-17.** Built by a subagent on branch
   `r6a-task-tree`, first on `95ed103`, then rebased by another subagent onto R9 (`524e236`), and by the
@@ -3005,7 +3005,7 @@ In the order they were accepted.
     macOS: `notify-rust` builds there only in hosted CI.
   - Not built or not shown: no run produces a merge to review through R7's review; a stopped task is handed to
     someone else only by its delegator delegating the work anew; a harness process that itself ignores SIGTERM
-    is the supervisor's escalation (`x100-drivers`), not shown here; the per-connection order of requests means
+    is the supervisor's escalation (`x100-harness`), not shown here; the per-connection order of requests means
     a stop waits behind a slow request on the same connection.
   - First verification, the verifier subagent's run at `86055f1`: FAIL on three must-fixes, with most of the
     check shown by tests its mutations broke. A harness the builder disallowed put `NothingAllowed` in every
@@ -3032,7 +3032,7 @@ In the order they were accepted.
     both harnesses through to the project lead reading the message, three crashes), `x100-jobs/tests/fake_clock.rs`,
     `x100-app/tests/screenshots.rs`, the project in front in `x100-app/tests/needs.rs`, P and S in
     `x100-tui/tests/needs.rs`, the branch head in `x100d/tests/control.rs`, the overlapping stop and the project lead's
-    stop in `x100-orch`'s `control` tests, a missing program in `x100-drivers/tests/fake_failures.rs` and
+    stop in `x100-orch`'s `control` tests, a missing program in `x100-harness/tests/fake_failures.rs` and
     `x100-orch`'s driver tests. Fixtures saved from `14176b5`. Nineteen mutations by the round-2 builder, each
     restored, each failed the test named for it. Its run of the whole workspace at `66951b8`, browser and sandbox
     tests forced on, no `CHROME`: build exit 0; 909 passed, 0 failed, 15 ignored; clippy and fmt clean.
@@ -3081,7 +3081,7 @@ In the order they were accepted.
     - The whole workspace at `914b507`, browser and sandbox tests forced on, no `CHROME`, another agent's build
       beside it at a load average of 9 to 13: build exit 0; 962 passed, 3 failed, 15 ignored; clippy and fmt
       clean. One failure was real, `capture-reflection.sh` above. The other two passed three times of three
-      alone: `x100-drivers/tests/codex_terminal.rs`
+      alone: `x100-harness/tests/codex_terminal.rs`
       `codex_in_a_terminal_reports_each_provider_error_as_the_right_failure` ("codex app-server did not open
       .../app.sock") and `x100d/tests/sandbox_real.rs` `a_claude_code_driver_is_contained_and_its_server_outlives_it`
       (line 178), both now in the flaky list. The run on the branch's last commit is in this subagent's report.
@@ -4354,7 +4354,7 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   says (R7), and a check that could not run is listed too. A stopped task is
   started again by the same agents; handing it to someone else is its delegator's, by delegating the work anew,
   and the stopped task stays listed until it is started again. A harness process that itself ignores SIGTERM
-  is ended by the supervisor's SIGKILL in `x100-drivers`; R8's tests show a command that ignores SIGTERM ending,
+  is ended by the supervisor's SIGKILL in `x100-harness`; R8's tests show a command that ignores SIGTERM ending,
   not a harness. Requests on one connection are answered in order, so a stop sent behind a slow request on the
   same connection waits for it. The list is worked out again for a project on each of its events, a pass over
   its actions, chat, agents and tasks; not measured with many busy projects. A program gone from where the daemon
@@ -4590,7 +4590,7 @@ Each failed under heavy load and passed alone.
   from the host's own range and freed it, so a driver's route could be given that port and mapped inside before
   the server listened there, and the server could not start. The test now holds a port below that range, as
   `sandbox.rs` does; see "A driver's addresses stayed mapped" under [Resolved incidents](#resolved-incidents).
-- `x100-drivers/tests/codex_terminal.rs`, `codex_in_a_terminal_reports_each_provider_error_as_the_right_failure`:
+- `x100-harness/tests/codex_terminal.rs`, `codex_in_a_terminal_reports_each_provider_error_as_the_right_failure`:
   "codex app-server did not open .../app.sock". Once in the same run, and once in R1's round 2 run; three passes
   alone after.
 - `x100d/tests/memory.rs`, `remember_and_load_skill_round_trip_through_the_files_and_each_is_a_commit_and_an_event`:

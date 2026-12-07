@@ -1,6 +1,6 @@
 use tokio::sync::oneshot;
 use x100_core::id::{AgentId, DriverId, TaskId};
-use x100_drivers::terminal::Size;
+use x100_harness::terminal::Size;
 
 use crate::driver::{Cmd, How};
 

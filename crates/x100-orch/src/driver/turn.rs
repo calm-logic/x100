@@ -9,7 +9,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ThreadKey, TurnEnd as Ended};
-use x100_drivers::{DriverControl, Entry};
+use x100_harness::{DriverControl, Entry};
 
 use crate::branches::Ready;
 use crate::pack;

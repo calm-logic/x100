@@ -22,8 +22,8 @@ use x100_core::id::{AgentId, DriverId, InboxItemId, RunId, TaskId};
 use x100_core::party::Actor;
 use x100_core::thread::ItemBody;
 use x100_core::time::Timestamp;
-use x100_drivers::StartError;
-use x100_drivers::terminal::Size;
+use x100_harness::StartError;
+use x100_harness::terminal::Size;
 use x100_router::Choice;
 
 use crate::Shared;

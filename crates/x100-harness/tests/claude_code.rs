@@ -5,31 +5,33 @@ use std::sync::Arc;
 
 use common::*;
 use serde_json::json;
-use x100_core::driver::{ContextFill, Failure};
+use x100_core::driver::Failure;
 use x100_core::effort::Effort;
 use x100_core::harness::ProviderFailure;
 use x100_core::ledger::CostBasis;
-use x100_core::money::{Money, Usage};
+use x100_core::money::Usage;
 use x100_core::time::{FakeClock, Timestamp};
-use x100_drivers::codex::{Codex, CodexConfig, models};
-use x100_drivers::testing::{FakeProvider, REPLY_CACHE_READ, REPLY_INPUT, REPLY_OUTPUT, Reply};
-use x100_drivers::{
+use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig, models};
+use x100_harness::testing::{
+    FakeProvider, REPLY_CACHE_READ, REPLY_CACHE_WRITE, REPLY_INPUT, REPLY_OUTPUT, Reply,
+};
+use x100_harness::{
     Decision, DriverHandle, DriverOutput, DriverSpec, Harness, Permissions, TurnEnd, group_is_empty,
 };
 
-const KEY: &str = "sk-x100-fake-openai-key";
-const MODEL: &str = "gpt-6-luna";
+const KEY: &str = "sk-ant-x100-fake-key";
+const MODEL: &str = "claude-haiku-5-5";
 
 struct Setup {
     _dir: tempfile::TempDir,
     work: PathBuf,
     home: PathBuf,
     provider: FakeProvider,
-    harness: Codex,
+    harness: ClaudeCode,
 }
 
 async fn setup() -> Option<Setup> {
-    let program = installed("codex")?;
+    let program = installed("claude")?;
     let dir = tempfile::tempdir().unwrap();
     let work = dir.path().join("work");
     let home = dir.path().join("home");
@@ -37,9 +39,9 @@ async fn setup() -> Option<Setup> {
         std::fs::create_dir(d).unwrap();
     }
     let provider = FakeProvider::start().await.unwrap();
-    let mut config = CodexConfig::new();
+    let mut config = ClaudeCodeConfig::new();
     config.program = program;
-    config.base_url = format!("{}/v1", provider.url());
+    config.base_url = Some(provider.url());
     config.inherit_env = vec!["PATH".into()];
     let clock = FakeClock::new(Timestamp::from_millis(1));
     Some(Setup {
@@ -47,7 +49,7 @@ async fn setup() -> Option<Setup> {
         work,
         home,
         provider,
-        harness: Codex::new(config, Arc::new(clock)),
+        harness: ClaudeCode::new(config, Arc::new(clock)),
     })
 }
 
@@ -56,7 +58,7 @@ impl Setup {
         let mut spec = spec(n, &self.work, MODEL, Effort::Low);
         spec.env = vec![
             ("HOME".into(), self.home.display().to_string()),
-            ("OPENAI_API_KEY".into(), KEY.into()),
+            ("ANTHROPIC_API_KEY".into(), KEY.into()),
             ("HTTPS_PROXY".into(), self.provider.url()),
             ("HTTP_PROXY".into(), self.provider.url()),
             ("NO_PROXY".into(), "127.0.0.1,localhost".into()),
@@ -81,27 +83,24 @@ impl Setup {
     }
 }
 
-fn patch(name: &str, line: &str) -> Reply {
-    Reply::Freeform {
-        name: "apply_patch".into(),
-        input: format!("*** Begin Patch\n*** Add File: {name}\n+{line}\n*** End Patch\n"),
-    }
-}
-
-fn warnings(outputs: &[DriverOutput]) -> Vec<&String> {
+fn spent(outputs: &[DriverOutput]) -> Vec<x100_harness::Spent> {
     outputs
         .iter()
-        .filter_map(|o| match o {
-            DriverOutput::Warning(w) => Some(w),
+        .filter_map(|o| match unplaced(o) {
+            DriverOutput::Spent(s) => Some(*s),
             _ => None,
         })
         .collect()
 }
 
 #[tokio::test]
-async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
+async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
     let Some(s) = setup().await else { return };
-    s.provider.reply(patch("hello.txt", "hello from x100"));
+    let file = s.work.join("hello.txt");
+    s.provider.reply(Reply::Tool {
+        name: "Edit".into(),
+        input: json!({ "file_path": file, "old_string": "", "new_string": "hello from x100\n" }),
+    });
     s.provider.reply(Reply::Text("Edited.".into()));
     let mut spec = s.spec(1);
     spec.start_pack = "You are the x100 test agent. START-PACK-MARKER".into();
@@ -113,92 +112,113 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
         .await
         .unwrap();
     let first = until_end(&mut handle).await;
-    assert!(warnings(&first).is_empty(), "{first:#?}");
-    assert_eq!(
-        std::fs::read_to_string(s.work.join("hello.txt")).unwrap(),
-        "hello from x100\n"
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "hello from x100\n");
+    assert!(
+        first.iter().any(|o| matches!(
+            unplaced(o),
+            DriverOutput::InputConfirmed(text) if text.contains("FIRST-TURN-MARKER")
+        )),
+        "{first:#?}"
     );
-    let file_changes: Vec<_> = first
+    let edit_pos = first
+        .iter()
+        .position(|o| matches!(unplaced(o), DriverOutput::ToolCall { name, .. } if name == "Edit"))
+        .unwrap_or_else(|| panic!("missing Edit call: {first:#?}"));
+    let result_pos = first
+        .iter()
+        .position(|o| {
+            matches!(
+                unplaced(o),
+                DriverOutput::ToolResult {
+                    is_error: false,
+                    ..
+                }
+            )
+        })
+        .unwrap_or_else(|| panic!("missing ToolResult: {first:#?}"));
+    let text_pos = first
+        .iter()
+        .position(|o| {
+            matches!(
+                o,
+                DriverOutput::Placed {
+                    streaming: false,
+                    output,
+                    ..
+                } if **output == DriverOutput::Text("Edited.".into())
+            )
+        })
+        .unwrap_or_else(|| panic!("missing final Edited. text: {first:#?}"));
+    assert!(edit_pos < result_pos && result_pos < text_pos, "{first:#?}");
+    let edited_sources: Vec<_> = first
         .iter()
         .filter_map(|o| match o {
-            DriverOutput::Placed {
-                streaming, output, ..
-            } => match &**output {
-                DriverOutput::FileChange {
-                    status, is_error, ..
-                } => Some((*streaming, status.clone(), *is_error)),
-                _ => None,
-            },
+            DriverOutput::Placed { source, output, .. }
+                if **output == DriverOutput::Text("Edited.".into()) =>
+            {
+                Some(source.as_deref())
+            }
             _ => None,
         })
         .collect();
-    assert_eq!(
-        file_changes,
-        [
-            (true, None, false),
-            (false, Some("completed".into()), false)
-        ],
-        "one file change, shown as it starts and then as it succeeds: {first:#?}"
+    assert!(!edited_sources.is_empty(), "{first:#?}");
+    assert!(
+        edited_sources
+            .iter()
+            .all(|s| *s == edited_sources[0] && s.is_some()),
+        "all Edited. updates must share one source id: {edited_sources:#?}"
     );
-    assert!(plain(&first).contains(&DriverOutput::Text("Edited.".into())));
-    let request = Usage {
-        input: REPLY_INPUT,
-        output: REPLY_OUTPUT,
-        cache_read: REPLY_CACHE_READ,
-        ..Usage::default()
+    assert!(
+        matches!(first[first.len() - 2], DriverOutput::Context(c) if c.window == 1_000_000 && c.used > 0)
+    );
+    assert_eq!(
+        first.last(),
+        Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
+    );
+    let usage = Usage {
+        input: 2 * REPLY_INPUT,
+        output: 2 * REPLY_OUTPUT,
+        cache_read: 2 * REPLY_CACHE_READ,
+        cache_write_short: 2 * REPLY_CACHE_WRITE,
+        cache_write_long: 0,
     };
-    let price = models()
+    let turn_spent = spent(&first);
+    assert_eq!(turn_spent.len(), 1);
+    assert_eq!(turn_spent[0].usage, usage);
+    assert_eq!(turn_spent[0].basis, CostBasis::Reported);
+    let listed = models()
         .into_iter()
         .find(|m| m.model.0 == MODEL)
         .unwrap()
         .levels[0]
         .1;
-    let mut usage = request;
-    usage += request;
-    let spent: Vec<_> = first
-        .iter()
-        .filter_map(|o| match unplaced(o) {
-            DriverOutput::Spent(s) => Some(*s),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(spent.len(), 1);
-    assert_eq!(spent[0].usage, usage);
-    assert_eq!(spent[0].cost, price.cost(&request) + price.cost(&request));
-    assert!(spent[0].cost > Money::ZERO);
-    assert_eq!(spent[0].basis, CostBasis::Listed);
-    assert!(first.contains(&DriverOutput::Context(ContextFill {
-        used: REPLY_INPUT + REPLY_CACHE_READ + REPLY_OUTPUT,
-        window: 258_400,
-    })));
-    assert_eq!(
-        first.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
-    );
+    assert_eq!(turn_spent[0].cost, listed.cost(&usage));
 
     let requests = s.provider.requests();
-    assert_eq!(
-        requests[0].header("authorization"),
-        Some(format!("Bearer {KEY}").as_str())
-    );
-    assert_eq!(requests[0].body["reasoning"]["effort"], "low");
     assert!(
-        !requests[0]
-            .body
-            .to_string()
-            .contains(r#""name":"spawn_agent""#),
-        "Codex offered the model a tool that starts agents of its own"
+        !requests[0].body["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "Agent")
     );
+    assert_eq!(requests[0].header("x-api-key"), Some(KEY));
     assert!(
-        requests[0].body["input"]
+        requests[0].body["system"]
             .to_string()
             .contains("START-PACK-MARKER")
     );
+    assert!(
+        s.provider
+            .mcp_calls()
+            .iter()
+            .any(|c| c.method == "initialize"
+                && c.authorization.as_deref() == Some("Bearer drv-token-123"))
+    );
 
-    s.provider.reply(Reply::Freeform {
-        name: "exec".into(),
-        input: "const r = await tools.mcp__x100__ping({ msg: \"hi\" }); text(JSON.stringify(r));"
-            .into(),
+    s.provider.reply(Reply::Tool {
+        name: "mcp__x100__ping".into(),
+        input: json!({ "msg": "hi" }),
     });
     s.provider.reply(Reply::Text("Second turn.".into()));
     handle
@@ -208,12 +228,6 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
     let second = until_end(&mut handle).await;
     assert!(
         plain(&second).contains(&DriverOutput::Text("Second turn.".into())),
-        "{second:#?}"
-    );
-    assert!(
-        second
-            .iter()
-            .any(|o| matches!(unplaced(o), DriverOutput::ToolCall { name, .. } if name == "mcp__x100__ping")),
         "{second:#?}"
     );
     assert!(second.iter().any(|o| matches!(unplaced(o), DriverOutput::ToolResult { output, is_error: false, .. } if output == "pong")), "{second:#?}");
@@ -231,26 +245,41 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
             .any(|c| c.method == "tools/call"
                 && c.authorization.as_deref() == Some("Bearer drv-token-123"))
     );
+    assert!(
+        first
+            .iter()
+            .chain(&second)
+            .all(|o| !matches!(o, DriverOutput::PermissionRequest(_)))
+    );
 
     let pgid = handle.info().pid;
     handle.stop().await;
     assert_eq!(next(&mut handle).await, None);
-    eventually("Codex's process group to empty", || group_is_empty(pgid)).await;
+    eventually("Claude Code's process group to empty", || {
+        group_is_empty(pgid)
+    })
+    .await;
     assert_eq!(s.provider.unused(), 0);
     s.assert_nothing_left_the_machine();
 }
 
 #[tokio::test]
-async fn codex_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
+async fn claude_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
     let Some(s) = setup().await else { return };
     let ran = s.work.join("ran.txt");
     s.provider.reply(Reply::Tool {
-        name: "exec_command".into(),
-        input: json!({ "cmd": format!("touch {}", ran.display()) }),
+        name: "Bash".into(),
+        input: json!({ "command": format!("touch {}", ran.display()), "description": "touch" }),
     });
     s.provider.reply(Reply::Text("It was held.".into()));
+    s.provider.reply(Reply::Tool {
+        name: "mcp__x100__ping".into(),
+        input: json!({ "msg": "hi" }),
+    });
+    s.provider.reply(Reply::Text("Pinged.".into()));
     let mut spec = s.spec(2);
     spec.permissions = Permissions::AskDaemon;
+    spec.tools = Some(endpoint(&s.provider.mcp_url()));
     let mut handle = s.start(spec).await;
 
     handle.turn("Touch a file.").await.unwrap();
@@ -261,42 +290,39 @@ async fn codex_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
     let DriverOutput::PermissionRequest(request) = asked else {
         unreachable!()
     };
-    assert_eq!(request.tool, "command");
-    assert!(
-        request.input["command"].to_string().contains("touch"),
-        "{request:?}"
-    );
+    assert_eq!(request.tool, "Bash");
     handle
         .control()
         .answer(
             request.id,
             Decision::Deny {
-                reason: "held".into(),
+                reason: "held for the builder".into(),
             },
         )
         .await
         .unwrap();
     let rest = until_end(&mut handle).await;
-    assert!(
-        rest.iter().any(|o| matches!(
-            unplaced(o),
-            DriverOutput::Command { is_error: true, .. }
-                | DriverOutput::ToolResult { is_error: true, .. }
-        )),
-        "{rest:#?}"
-    );
+    assert!(rest.iter().any(|o| matches!(unplaced(o), DriverOutput::ToolResult { output, is_error: true, .. } if output.contains("held for the builder"))), "{rest:#?}");
     assert_eq!(
         rest.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Completed)),
-        "{rest:#?}"
+        Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
     );
     assert!(!ran.exists(), "a denied command must not run");
+
+    handle.turn("Ping the daemon.").await.unwrap();
+    let pinged = until_end(&mut handle).await;
+    assert!(
+        pinged
+            .iter()
+            .all(|o| !matches!(o, DriverOutput::PermissionRequest(_))),
+        "{pinged:#?}"
+    );
     handle.stop().await;
     s.assert_nothing_left_the_machine();
 }
 
 #[tokio::test]
-async fn codex_compacts_on_request() {
+async fn claude_compacts_on_request_and_reports_the_context_left() {
     let Some(s) = setup().await else { return };
     s.provider.reply(Reply::Text("Hello.".into()));
     s.provider
@@ -311,6 +337,12 @@ async fn codex_compacts_on_request() {
         Some(&DriverOutput::Compacted),
         "{compacted:#?}"
     );
+    assert!(
+        compacted
+            .iter()
+            .any(|o| matches!(o, DriverOutput::Context(_))),
+        "{compacted:#?}"
+    );
     let summary_request = s.provider.requests().last().unwrap().body.to_string();
     assert!(
         summary_request.contains("Say hello."),
@@ -321,21 +353,21 @@ async fn codex_compacts_on_request() {
 }
 
 #[tokio::test]
-async fn stopping_codex_mid_command_leaves_nothing_running() {
+async fn stopping_claude_mid_command_leaves_nothing_running() {
     let Some(s) = setup().await else { return };
     let pid_file = s.work.join("pid.txt");
     s.provider.reply(Reply::Tool {
-        name: "exec_command".into(),
-        input: json!({ "cmd": format!("echo $$ > {}; exec sleep 300", pid_file.display()) }),
+        name: "Bash".into(),
+        input: json!({
+            "command": format!("echo $$ > {}; exec sleep 300", pid_file.display()),
+            "description": "wait",
+        }),
     });
     let mut handle = s.start(s.spec(4)).await;
     let pgid = handle.info().pid;
     handle.turn("Wait a while.").await.unwrap();
     until(&mut handle, |o| {
-        matches!(
-            unplaced(o),
-            DriverOutput::Command { .. } | DriverOutput::ToolCall { .. }
-        )
+        matches!(unplaced(o), DriverOutput::ToolCall { .. })
     })
     .await;
     eventually("the command to start", || read_pid(&pid_file).is_some()).await;
@@ -343,8 +375,11 @@ async fn stopping_codex_mid_command_leaves_nothing_running() {
     assert!(process_alive(sleeper));
 
     handle.stop().await;
-    eventually("Codex's process group to empty", || group_is_empty(pgid)).await;
-    eventually("the command Codex started to end", || {
+    eventually("Claude Code's process group to empty", || {
+        group_is_empty(pgid)
+    })
+    .await;
+    eventually("the command Claude Code started to end", || {
         !process_alive(sleeper)
     })
     .await;
@@ -352,19 +387,16 @@ async fn stopping_codex_mid_command_leaves_nothing_running() {
 }
 
 #[tokio::test]
-async fn codex_interrupted_mid_command_ends_the_turn_as_interrupted() {
+async fn claude_interrupted_mid_command_ends_the_turn_as_interrupted() {
     let Some(s) = setup().await else { return };
     s.provider.reply(Reply::Tool {
-        name: "exec_command".into(),
-        input: json!({ "cmd": "sleep 300", "yield_time_ms": 600000 }),
+        name: "Bash".into(),
+        input: json!({ "command": "sleep 300", "description": "wait" }),
     });
     let mut handle = s.start(s.spec(5)).await;
     handle.turn("Wait a while.").await.unwrap();
     until(&mut handle, |o| {
-        matches!(
-            unplaced(o),
-            DriverOutput::Command { .. } | DriverOutput::ToolCall { .. }
-        )
+        matches!(unplaced(o), DriverOutput::ToolCall { .. })
     })
     .await;
     handle.control().interrupt().await.unwrap();
@@ -378,7 +410,7 @@ async fn codex_interrupted_mid_command_ends_the_turn_as_interrupted() {
 }
 
 #[tokio::test]
-async fn codex_reports_each_provider_error_as_the_right_provider_failure() {
+async fn claude_reports_each_provider_error_as_the_right_provider_failure() {
     type Expected = fn(&ProviderFailure) -> bool;
     let cases: [(u16, Expected); 4] = [
         (401, |f| *f == ProviderFailure::KeyRefused),
@@ -400,9 +432,7 @@ async fn codex_reports_each_provider_error_as_the_right_provider_failure() {
                 provider: Some(provider),
                 ..
             })) => assert!(expected(provider), "{status}: {provider:?}"),
-            other => {
-                panic!("{status}: expected a provider failure, got {seen:#?} ending {other:?}")
-            }
+            other => panic!("{status}: expected a provider failure, got {other:?}"),
         }
         eprintln!(
             "{status}: {} requests before failing",
@@ -417,85 +447,39 @@ async fn codex_reports_each_provider_error_as_the_right_provider_failure() {
 }
 
 #[tokio::test]
-async fn codex_without_its_code_mode_host_fails_as_a_missing_program() {
-    let Some(mut s) = setup().await else { return };
-    let real = std::fs::canonicalize(installed("codex").unwrap()).unwrap();
-    let bin = s.home.parent().unwrap().join("bin");
-    std::fs::create_dir(&bin).unwrap();
-    let copy = bin.join("codex");
-    if std::fs::hard_link(&real, &copy).is_err() {
-        std::fs::copy(&real, &copy).unwrap();
-    }
-    assert!(!bin.join("codex-code-mode-host").exists());
-    let mut config = CodexConfig::new();
-    config.program = copy;
-    config.base_url = format!("{}/v1", s.provider.url());
-    config.inherit_env = vec!["PATH".into()];
-    s.harness = Codex::new(config, Arc::new(FakeClock::new(Timestamp::from_millis(1))));
-    s.provider.reply(Reply::Text(
-        include_str!("../fixtures/failures/codex-code-mode-host-missing-model-text.txt")
-            .trim()
-            .into(),
-    ));
-    let mut spec = s.spec(1);
-    spec.tools = Some(endpoint(&s.provider.mcp_url()));
-    let mut handle = s.start(spec).await;
-    handle.turn("Do the task.").await.unwrap();
-    let out = until_end(&mut handle).await;
-    let failed = out.iter().find_map(|o| match o {
-        DriverOutput::Failed(f) => Some(f.clone()),
-        _ => None,
-    });
-    match failed {
-        Some(Failure::Unusable { why, detail }) => {
-            assert_eq!(why, x100_core::harness::Blocked::ProgramMissing);
-            assert!(
-                detail.contains("codex-code-mode-host") && detail.contains("not found"),
-                "{detail}"
-            );
-        }
-        other => panic!("expected a missing program, got {other:?} in {out:#?}"),
-    }
-    handle.stop().await;
-    s.assert_nothing_left_the_machine();
-}
-
-#[tokio::test]
-#[ignore = "by hand: holds a tool call open for many minutes to measure Codex's limit"]
-async fn how_long_codex_keeps_a_tool_call_open() {
+#[ignore = "by hand: holds a tool call open for many minutes to measure Claude Code's limit"]
+async fn how_long_claude_code_keeps_a_tool_call_open() {
     let Some(s) = setup().await else { return };
     let hold: u64 = std::env::var("X100_HOLD_SECS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(900);
-    s.provider.reply(Reply::Freeform {
-        name: "exec".into(),
-        input: format!(
-            "{}const r = await tools.mcp__x100__hold({{ secs: {hold} }}); text(JSON.stringify(r));",
-            std::env::var("X100_YIELD_MS")
-                .map(|ms| format!("// @exec: {{\"yield_time_ms\": {ms}}}\n"))
-                .unwrap_or_default()
-        ),
+    s.provider.reply(Reply::Tool {
+        name: "mcp__x100__hold".into(),
+        input: json!({ "secs": hold }),
     });
     s.provider.reply(Reply::Text("Done.".into()));
     let mut spec = s.spec(1);
     spec.tools = Some(endpoint(&s.provider.mcp_url()));
+    if let Ok(ms) = std::env::var("X100_MCP_TOOL_TIMEOUT") {
+        spec.env.push(("MCP_TOOL_TIMEOUT".into(), ms));
+    }
     let mut handle = s.start(spec).await;
     let began = std::time::Instant::now();
     handle.turn("Hold.").await.unwrap();
     let limit = std::time::Duration::from_secs(hold + 300);
     loop {
         let Ok(output) = tokio::time::timeout(limit, handle.next()).await else {
-            panic!("MEASURED codex: nothing after {} s", limit.as_secs());
+            panic!("MEASURED claude: nothing after {} s", limit.as_secs());
         };
         let Some(output) = output else {
             panic!(
-                "MEASURED codex: the driver ended after {} s",
+                "MEASURED claude: the driver ended after {} s",
                 began.elapsed().as_secs()
             );
         };
         eprintln!(
-            "OUTPUT codex at {} s: {}",
+            "OUTPUT claude at {} s: {}",
             began.elapsed().as_secs(),
             format!("{output:?}").chars().take(300).collect::<String>()
         );
@@ -504,7 +488,7 @@ async fn how_long_codex_keeps_a_tool_call_open() {
         } = unplaced(&output)
         {
             eprintln!(
-                "MEASURED codex: held {hold} s, the result came after {} s, is_error {is_error}: {}",
+                "MEASURED claude: held {hold} s, the result came after {} s, is_error {is_error}: {}",
                 began.elapsed().as_secs(),
                 output.chars().take(300).collect::<String>()
             );
@@ -512,16 +496,6 @@ async fn how_long_codex_keeps_a_tool_call_open() {
         if matches!(output, DriverOutput::TurnEnded(_)) {
             break;
         }
-    }
-    if let Some(last) = s.provider.requests().last() {
-        let outputs: Vec<_> = last.body["input"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|i| i["type"].as_str().is_some_and(|t| t.ends_with("_output")))
-            .map(|i| i.to_string().chars().take(400).collect::<String>())
-            .collect();
-        eprintln!("MEASURED codex: its model was given {outputs:?}");
     }
     handle.stop().await;
 }

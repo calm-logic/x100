@@ -7,9 +7,9 @@ use common::*;
 use x100_core::effort::Effort;
 use x100_core::money::Money;
 use x100_core::time::{FakeClock, Timestamp};
-use x100_drivers::claude::{ClaudeCode, ClaudeCodeConfig};
-use x100_drivers::codex::{Codex, CodexConfig};
-use x100_drivers::{DriverOutput, Harness, TurnEnd, group_is_empty};
+use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig};
+use x100_harness::codex::{Codex, CodexConfig};
+use x100_harness::{DriverOutput, Harness, TurnEnd, group_is_empty};
 
 fn opted_in(key_var: &str) -> String {
     available::opted_in("X100_REAL_PROVIDERS", "calls a paid provider");

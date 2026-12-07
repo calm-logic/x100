@@ -106,12 +106,12 @@ fn kill_group(pgid: u32) -> bool {
     let Ok(id) = i32::try_from(pgid) else {
         return false;
     };
-    if x100_drivers::group_is_empty(pgid) {
+    if x100_harness::group_is_empty(pgid) {
         return false;
     }
     let _ = killpg(Pid::from_raw(id), Signal::SIGKILL);
     let until = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < until && !x100_drivers::group_is_empty(pgid) {
+    while Instant::now() < until && !x100_harness::group_is_empty(pgid) {
         std::thread::sleep(Duration::from_millis(20));
     }
     true

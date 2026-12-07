@@ -456,7 +456,7 @@ const WINDOW_HEIGHT: Pixels = gpui::px(900.);
 pub const FAKE_RESOLVE: &str = "provider.x100.test=127.0.0.1";
 
 #[allow(dead_code)]
-pub fn fake_base(provider: &x100_drivers::testing::FakeProvider) -> String {
+pub fn fake_base(provider: &x100_harness::testing::FakeProvider) -> String {
     let port = provider
         .url()
         .rsplit(':')

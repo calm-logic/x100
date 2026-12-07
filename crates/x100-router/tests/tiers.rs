@@ -39,7 +39,7 @@ fn harness(id: HarnessId, kind: HarnessKind, models: Vec<ModelOffer>) -> Harness
 }
 
 fn daemon() -> DaemonState {
-    daemon_offering(x100_drivers::claude::models())
+    daemon_offering(x100_harness::claude::models())
 }
 
 fn daemon_offering(claude: Vec<ModelOffer>) -> DaemonState {
@@ -55,7 +55,7 @@ fn daemon_offering(claude: Vec<ModelOffer>) -> DaemonState {
         DaemonEvent::HarnessAdded(harness(
             CODEX,
             HarnessKind::Codex,
-            x100_drivers::codex::models(),
+            x100_harness::codex::models(),
         )),
     ])
 }
@@ -174,7 +174,7 @@ fn rated_on(harness: HarnessId, rated: Option<Difficulty>) -> (String, Effort) {
 }
 
 fn rated_offering(models: &[&str], rated: Option<Difficulty>) -> (String, Effort) {
-    let offered = x100_drivers::claude::models()
+    let offered = x100_harness::claude::models()
         .into_iter()
         .filter(|m| models.contains(&m.model.0.as_str()))
         .collect();
@@ -253,7 +253,7 @@ fn what_the_allowed_harness_offers_bounds_the_tier_and_never_stops_the_chief() {
 fn at_one_price_the_chief_gets_the_newest_model_of_its_tier() {
     let at_one_price = |models: &[(&str, Tier)]| -> Vec<ModelOffer> {
         let template = |tier| {
-            x100_drivers::claude::models()
+            x100_harness::claude::models()
                 .into_iter()
                 .find(|m| m.tier == tier)
                 .unwrap()

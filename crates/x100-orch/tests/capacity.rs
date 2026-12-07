@@ -115,7 +115,7 @@ fn done(s: &ProjectState, title: &str) -> bool {
 }
 
 fn spent_until(said: &str) -> x100_core::time::Timestamp {
-    x100_drivers::limits::read_limit(said, START)
+    x100_harness::limits::read_limit(said, START)
         .resets_at
         .expect("the words name a time")
 }
@@ -424,7 +424,7 @@ steps = [{{ fail = "usage_limit", detail = "{limit}" }}]
 #[tokio::test(flavor = "multi_thread")]
 async fn antigravitys_third_party_quota_moves_the_work_to_the_same_logins_gemini_model() {
     let recorded =
-        include_str!("../../x100-drivers/fixtures/failures/antigravity-third-party-quota.txt");
+        include_str!("../../x100-harness/fixtures/failures/antigravity-third-party-quota.txt");
     let said = recorded.lines().next().unwrap();
     let script = two_models_on_a_login(said);
     let key = format!("{KEY}{TURNS}");
@@ -498,7 +498,7 @@ async fn antigravitys_third_party_quota_moves_the_work_to_the_same_logins_gemini
 #[tokio::test(flavor = "multi_thread")]
 async fn a_spent_account_moves_the_work_off_every_model_on_it() {
     let shape =
-        include_str!("../../x100-drivers/fixtures/failures/antigravity-resource-exhausted.txt");
+        include_str!("../../x100-harness/fixtures/failures/antigravity-resource-exhausted.txt");
     let script = two_models_on_a_login(shape.trim());
     let key = format!("{KEY}{TURNS}");
     let providers = [key.as_str()];
@@ -527,7 +527,7 @@ async fn a_spent_account_moves_the_work_off_every_model_on_it() {
 
 fn gemini_key() -> String {
     let shape =
-        include_str!("../../x100-drivers/fixtures/failures/antigravity-resource-exhausted.txt");
+        include_str!("../../x100-harness/fixtures/failures/antigravity-resource-exhausted.txt");
     format!(
         r#"
 [harness]
@@ -616,7 +616,7 @@ async fn a_keys_limit_with_no_reset_cools_off_two_minutes_doubling_to_an_hour() 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_completed_on_the_key_starts_its_cool_off_again_from_two_minutes() {
     let shape =
-        include_str!("../../x100-drivers/fixtures/failures/antigravity-resource-exhausted.txt");
+        include_str!("../../x100-harness/fixtures/failures/antigravity-resource-exhausted.txt");
     let script = format!(
         r#"
 [harness]

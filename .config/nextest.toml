@@ -52,7 +52,7 @@ test-group = "browser"
 
 [[profile.default.overrides]]
 filter = """
-  (package(x100-drivers) & binary(/^(claude_code|claude_terminal|codex|codex_terminal|antigravity)$/)) |
+  (package(x100-harness) & binary(/^(claude_code|claude_terminal|codex|codex_terminal|antigravity)$/)) |
   (package(x100d) & binary(/^(terminal|sandbox_real|handoff_real)$/)) |
   (package(x100-app) & binary(=real_terminal)) |
   (package(x100-orch) & binary(=real_harnesses)) |

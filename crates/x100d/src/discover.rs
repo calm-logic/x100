@@ -9,12 +9,12 @@ use x100_core::harness::{
 use x100_core::id::{CredentialRef, HarnessId, MachineId};
 use x100_core::party::Actor;
 use x100_core::time::Clock;
-use x100_drivers::antigravity::{
+use x100_harness::antigravity::{
     Antigravity, AntigravityConfig, AntigravityLogin, AntigravityLoginConfig,
 };
-use x100_drivers::claude::{ClaudeCode, ClaudeCodeConfig, ClaudeTerminal, ClaudeTerminalConfig};
-use x100_drivers::codex::{Codex, CodexConfig, CodexTerminal, CodexTerminalConfig};
-use x100_drivers::fake::{DaemonTools, FakeHarness};
+use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig, ClaudeTerminal, ClaudeTerminalConfig};
+use x100_harness::codex::{Codex, CodexConfig, CodexTerminal, CodexTerminalConfig};
+use x100_harness::fake::{DaemonTools, FakeHarness};
 use x100_orch::new_id;
 use x100_store::DaemonLog;
 
@@ -22,14 +22,14 @@ use crate::config::Config;
 use crate::error::Error;
 
 pub struct Found {
-    pub harnesses: HashMap<HarnessId, Arc<dyn x100_drivers::Harness>>,
+    pub harnesses: HashMap<HarnessId, Arc<dyn x100_harness::Harness>>,
     pub machine: MachineId,
     pub programs: Vec<PathBuf>,
 }
 
 struct Candidate {
     id: Option<HarnessId>,
-    harness: Arc<dyn x100_drivers::Harness>,
+    harness: Arc<dyn x100_harness::Harness>,
     login: Option<Login>,
     label: Option<String>,
     credential: Option<CredentialRef>,
@@ -279,7 +279,7 @@ fn build_account(
                     why: format!("login directory {} does not exist", dir.0),
                 });
             }
-            let harness: Arc<dyn x100_drivers::Harness> = match account.provider {
+            let harness: Arc<dyn x100_harness::Harness> = match account.provider {
                 HarnessProvider::ClaudeCode => {
                     let mut c = ClaudeTerminalConfig::new();
                     c.program = program;
@@ -317,7 +317,7 @@ fn build_account(
             })
         }
         HarnessAuth::ApiKey(cred) => {
-            let harness: Arc<dyn x100_drivers::Harness> = match account.provider {
+            let harness: Arc<dyn x100_harness::Harness> = match account.provider {
                 HarnessProvider::ClaudeCode => {
                     let mut c = ClaudeCodeConfig::new();
                     c.program = program;
@@ -343,7 +343,7 @@ fn build_account(
                     c.program = program;
                     c.base_url = config.antigravity_base_url.clone();
                     if let Some(models) = provider_models {
-                        c.models = x100_drivers::catalog::filter_antigravity_api_models(models);
+                        c.models = x100_harness::catalog::filter_antigravity_api_models(models);
                     }
                     Arc::new(Antigravity::new(c, clock))
                 }
@@ -371,7 +371,7 @@ fn real(
             .iter()
             .any(|a| a.provider == provider && matches!(&a.auth, HarnessAuth::Login(l) if l == dir))
     };
-    let mut add = |harness: Arc<dyn x100_drivers::Harness>, login| {
+    let mut add = |harness: Arc<dyn x100_harness::Harness>, login| {
         out.push(Candidate {
             id: None,
             harness,
@@ -395,7 +395,7 @@ fn real(
         config.antigravity_login.as_deref(),
     );
     let probe_home = |logged_in: bool| (!logged_in).then(|| config.data_dir.join("probe-home"));
-    let mut to_probe: Vec<x100_drivers::catalog::Probe> = Vec::new();
+    let mut to_probe: Vec<x100_harness::catalog::Probe> = Vec::new();
     for (provider, bin, logged_in) in [
         (
             HarnessProvider::ClaudeCode,
@@ -406,7 +406,7 @@ fn real(
         (HarnessProvider::Antigravity, &agy_bin, agy_login.is_ok()),
     ] {
         if let Some(program) = bin {
-            to_probe.push(x100_drivers::catalog::Probe {
+            to_probe.push(x100_harness::catalog::Probe {
                 provider,
                 program: program.clone(),
                 home: probe_home(logged_in),
@@ -414,7 +414,7 @@ fn real(
         }
     }
     let cache_path = config.data_dir.join("model-cache.json");
-    let discovered = x100_drivers::catalog::discover_all(&cache_path, &to_probe, refresh_models);
+    let discovered = x100_harness::catalog::discover_all(&cache_path, &to_probe, refresh_models);
 
     if let Some(program) = claude_bin {
         let models = discovered.get(&HarnessProvider::ClaudeCode);
@@ -475,7 +475,7 @@ fn real(
         c.program = program.clone();
         c.base_url = config.antigravity_base_url.clone();
         if let Some(m) = models {
-            c.models = x100_drivers::catalog::filter_antigravity_api_models(m);
+            c.models = x100_harness::catalog::filter_antigravity_api_models(m);
         }
         add(Arc::new(Antigravity::new(c, Arc::clone(&clock))), None);
         match agy_login {

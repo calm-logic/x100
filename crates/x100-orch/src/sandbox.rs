@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId, TaskId};
 use x100_core::process::{Exposed, ProcessName};
 use x100_core::settings::DaemonSettings;
-use x100_drivers::{CommandLine, CommandWrapper, Expose, LoginPlace};
+use x100_harness::{CommandLine, CommandWrapper, Expose, LoginPlace};
 use x100_sandbox::toolchain::Node;
 use x100_sandbox::{
     Access, Backend, Exit, Mapping, Mount, ProcessId, Sandbox, SandboxSpec, Toolchain,
@@ -1220,9 +1220,9 @@ mod login_tests {
 
     use x100_core::id::HarnessId;
     use x100_core::time::{FakeClock, Timestamp};
-    use x100_drivers::Harness;
-    use x100_drivers::claude::{ClaudeTerminal, ClaudeTerminalConfig};
-    use x100_drivers::fake::FakeHarness;
+    use x100_harness::Harness;
+    use x100_harness::claude::{ClaudeTerminal, ClaudeTerminalConfig};
+    use x100_harness::fake::FakeHarness;
     use x100_sandbox::{Access, Mount, Source};
 
     use super::{Login, login_view, short};

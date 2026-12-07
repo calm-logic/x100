@@ -12,9 +12,9 @@ use x100_core::harness::ProviderFailure;
 use x100_core::ledger::CostBasis;
 use x100_core::money::Usage;
 use x100_core::time::{FakeClock, Timestamp};
-use x100_drivers::codex::{CodexTerminal, CodexTerminalConfig, models};
-use x100_drivers::testing::{FakeProvider, REPLY_CACHE_READ, REPLY_INPUT, REPLY_OUTPUT, Reply};
-use x100_drivers::{
+use x100_harness::codex::{CodexTerminal, CodexTerminalConfig, models};
+use x100_harness::testing::{FakeProvider, REPLY_CACHE_READ, REPLY_INPUT, REPLY_OUTPUT, Reply};
+use x100_harness::{
     Decision, DriverOutput, DriverSpec, Harness, Permissions, TurnEnd, group_is_empty,
 };
 
@@ -57,7 +57,7 @@ async fn setup() -> Option<Setup> {
 impl Setup {
     fn spec(&self, n: u128) -> DriverSpec {
         let mut spec = spec(n, &self.work, MODEL, Effort::Low);
-        spec.login = Some(x100_drivers::LoginPlace::same(&self.login));
+        spec.login = Some(x100_harness::LoginPlace::same(&self.login));
         spec.env = vec![
             ("HTTPS_PROXY".into(), self.provider.url()),
             ("HTTP_PROXY".into(), self.provider.url()),
@@ -207,7 +207,7 @@ async fn codex_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
     }
     w.handle
         .control()
-        .resize(x100_drivers::terminal::Size { cols: 90, rows: 30 })
+        .resize(x100_harness::terminal::Size { cols: 90, rows: 30 })
         .await
         .unwrap();
     w.until_screen_shows("Second turn.").await;
@@ -333,7 +333,7 @@ async fn stopping_codex_in_a_terminal_leaves_nothing_running() {
     });
     let spawned = Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut spec = s.spec(5);
-    spec.on_spawn = x100_drivers::SpawnHook::new({
+    spec.on_spawn = x100_harness::SpawnHook::new({
         let spawned = Arc::clone(&spawned);
         move |pid| spawned.lock().unwrap().push(pid)
     });
@@ -477,7 +477,7 @@ async fn codex_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one() 
     assert!(
         table.contains(&format!(
             "tool_timeout_sec = {}",
-            x100_drivers::MCP_TOOL_TIMEOUT_MS / 1000
+            x100_harness::MCP_TOOL_TIMEOUT_MS / 1000
         )),
         "{table}"
     );

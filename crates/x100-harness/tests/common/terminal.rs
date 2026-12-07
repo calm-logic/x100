@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use x100_core::terminal::{Chunk, ChunkKind};
-use x100_drivers::terminal::Emulator;
-use x100_drivers::{DriverHandle, DriverOutput};
+use x100_harness::terminal::Emulator;
+use x100_harness::{DriverHandle, DriverOutput};
 
 use super::{PATIENCE, next};
 

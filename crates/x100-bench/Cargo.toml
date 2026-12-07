@@ -21,7 +21,7 @@ x100-client = { path = "../x100-client" }
 x100-core = { path = "../x100-core" }
 x100-proto = { path = "../x100-proto" }
 # The solo arm runs one harness outside x100: the same drivers and the same sandbox the daemon uses.
-x100-drivers = { path = "../x100-drivers" }
+x100-harness = { path = "../x100-harness" }
 x100-sandbox = { path = "../x100-sandbox" }
 # The solo agent's way out is made as an x100 driver's: the vault's proxy, and the gate's rules.
 x100-gate = { path = "../x100-gate" }

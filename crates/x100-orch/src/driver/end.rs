@@ -12,7 +12,7 @@ use x100_core::job::JobEvent;
 use x100_core::party::Actor;
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, TurnEnd as Ended};
 use x100_core::time::Clock;
-use x100_drivers::{DriverControl, Entry};
+use x100_harness::{DriverControl, Entry};
 
 use super::{Actor_, How, Turn};
 use crate::ctx::{Events, ProjectCtx};

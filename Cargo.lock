@@ -8961,7 +8961,7 @@ dependencies = [
  "winsafe",
  "x100-client",
  "x100-core",
- "x100-drivers",
+ "x100-harness",
  "x100-preview",
  "x100-proto",
  "x100-recorder",
@@ -8983,8 +8983,8 @@ dependencies = [
  "toml 0.8.23",
  "x100-client",
  "x100-core",
- "x100-drivers",
  "x100-gate",
+ "x100-harness",
  "x100-proto",
  "x100-sandbox",
  "x100-vault",
@@ -9017,7 +9017,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "x100-drivers"
+name = "x100-gate"
+version = "0.1.0-dev"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "x100-core",
+]
+
+[[package]]
+name = "x100-harness"
 version = "0.1.0-dev"
 dependencies = [
  "alacritty_terminal",
@@ -9036,18 +9046,8 @@ dependencies = [
  "toml 0.8.23",
  "uuid",
  "x100-core",
- "x100-drivers",
+ "x100-harness",
  "x100-store",
-]
-
-[[package]]
-name = "x100-gate"
-version = "0.1.0-dev"
-dependencies = [
- "proptest",
- "serde",
- "serde_json",
- "x100-core",
 ]
 
 [[package]]
@@ -9118,8 +9118,8 @@ dependencies = [
  "ulid",
  "url",
  "x100-core",
- "x100-drivers",
  "x100-gate",
+ "x100-harness",
  "x100-integrations",
  "x100-jobs",
  "x100-orchestrate",
@@ -9201,7 +9201,7 @@ version = "0.1.0-dev"
 dependencies = [
  "proptest",
  "x100-core",
- "x100-drivers",
+ "x100-harness",
 ]
 
 [[package]]
@@ -9215,7 +9215,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "x100-core",
- "x100-drivers",
+ "x100-harness",
  "x100-skills",
  "x100-store",
 ]
@@ -9293,7 +9293,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "x100-core",
- "x100-drivers",
+ "x100-harness",
  "zbus-secret-service-keyring-store",
  "zeroize",
 ]
@@ -9321,8 +9321,8 @@ dependencies = [
  "ulid",
  "x100-client",
  "x100-core",
- "x100-drivers",
  "x100-gate",
+ "x100-harness",
  "x100-integrations",
  "x100-jobs",
  "x100-orch",

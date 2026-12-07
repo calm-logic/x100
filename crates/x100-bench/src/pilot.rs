@@ -40,7 +40,7 @@ pub fn private_suite(suite: &Path) -> Result<(), String> {
 
 pub fn plan(task: &Task, task_dir: &str, so_far: &[RunResult]) -> String {
     let p = &task.pilot;
-    let price = x100_drivers::claude::models()
+    let price = x100_harness::claude::models()
         .into_iter()
         .find(|m| m.model == ModelName(p.model.clone()))
         .and_then(|m| m.levels.first().map(|(_, price)| price.rates));

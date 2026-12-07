@@ -1,5 +1,5 @@
 [package]
-name = "x100-drivers"
+name = "x100-harness"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -35,6 +35,6 @@ jiff = { version = "0.2", default-features = false, features = ["std", "tz-syste
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-x100-drivers = { path = ".", features = ["testing"] }
+x100-harness = { path = ".", features = ["testing"] }
 x100-store = { path = "../x100-store" }
 tempfile = "3"

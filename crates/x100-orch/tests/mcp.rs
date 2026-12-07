@@ -8,8 +8,8 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::tool::ToolCall;
-use x100_drivers::ToolEndpoint;
-use x100_drivers::fake::DaemonTools;
+use x100_harness::ToolEndpoint;
+use x100_harness::fake::DaemonTools;
 
 const SCRIPT: &str = r#"
 [harness]

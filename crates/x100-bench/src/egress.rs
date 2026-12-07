@@ -7,8 +7,8 @@ use x100_core::credential::{Credential, CredentialScope, Projects, VaultScope};
 use x100_core::driver::RunPurpose;
 use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, AgentId, CredentialRef, DriverId, ProjectId};
-use x100_drivers::ApiKey;
 use x100_gate::{Asked, Ruling, Verdict};
+use x100_harness::ApiKey;
 use x100_vault::{
     Admission, Admit, NoKeychain, Proxy, ProxyConfig, Requester, Route, SecretValue, Vault,
 };

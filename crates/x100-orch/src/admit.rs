@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use x100_core::action::{Action, Request, RoutineEgress};
 use x100_core::id::{ActionId, AgentId, DriverId};
-use x100_drivers::{Decision, PermissionRequest};
 use x100_gate::{AllowedOnce, Asked, Pending, Ruling, Verdict};
+use x100_harness::{Decision, PermissionRequest};
 
 use crate::Shared;
 use crate::ctx::ProjectCtx;

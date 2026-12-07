@@ -1,4 +1,4 @@
-use x100_drivers::terminal::Size;
+use x100_harness::terminal::Size;
 use x100_orch::DriverError;
 use x100_proto::{
     CancelJob, DecideAction, Done, ErrorCode, Inbox, InboxEntry, InterruptTurn, ReadInbox,

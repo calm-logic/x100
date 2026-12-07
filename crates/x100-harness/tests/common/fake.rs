@@ -5,8 +5,8 @@ use x100_core::effort::Effort;
 use x100_core::id::DriverId;
 use x100_core::time::{FakeClock, Timestamp};
 use x100_core::tool::ToolCall;
-use x100_drivers::ToolEndpoint;
-use x100_drivers::fake::{DaemonTools, FakeHarness, Pending};
+use x100_harness::ToolEndpoint;
+use x100_harness::fake::{DaemonTools, FakeHarness, Pending};
 
 use super::spec;
 
@@ -78,6 +78,6 @@ pub fn setup(script: &str) -> Setup {
     }
 }
 
-pub fn spec_in(work: &Path) -> x100_drivers::DriverSpec {
+pub fn spec_in(work: &Path) -> x100_harness::DriverSpec {
     spec(1, work, "fake-small", Effort::Low)
 }

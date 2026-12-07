@@ -11,9 +11,9 @@ use x100_core::harness::ProviderFailure;
 use x100_core::ledger::CostBasis;
 use x100_core::money::Usage;
 use x100_core::time::{FakeClock, Timestamp};
-use x100_drivers::antigravity::{Antigravity, AntigravityConfig, models};
-use x100_drivers::testing::{FakeProvider, REPLY_CACHE_READ, REPLY_INPUT, REPLY_OUTPUT, Reply};
-use x100_drivers::{
+use x100_harness::antigravity::{Antigravity, AntigravityConfig, models};
+use x100_harness::testing::{FakeProvider, REPLY_CACHE_READ, REPLY_INPUT, REPLY_OUTPUT, Reply};
+use x100_harness::{
     Decision, DriverHandle, DriverOutput, DriverSpec, Harness, Permissions, TurnEnd, group_is_empty,
 };
 
@@ -75,7 +75,7 @@ impl Setup {
     }
 }
 
-fn spent(outputs: &[DriverOutput]) -> Vec<x100_drivers::Spent> {
+fn spent(outputs: &[DriverOutput]) -> Vec<x100_harness::Spent> {
     outputs
         .iter()
         .filter_map(|o| match unplaced(o) {

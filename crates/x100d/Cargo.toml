@@ -32,7 +32,7 @@ path = "src/bin/sandbox.rs"
 x100-core = { path = "../x100-core" }
 x100-store = { path = "../x100-store" }
 x100-proto = { path = "../x100-proto" }
-x100-drivers = { path = "../x100-drivers" }
+x100-harness = { path = "../x100-harness" }
 x100-jobs = { path = "../x100-jobs" }
 x100-orch = { path = "../x100-orch" }
 x100-skills = { path = "../x100-skills" }
@@ -52,7 +52,7 @@ ulid = "3"
 x100-client = { path = "../x100-client" }
 x100-gate = { path = "../x100-gate" }
 base64 = "0.22"
-x100-drivers = { path = "../x100-drivers", features = ["testing"] }
+x100-harness = { path = "../x100-harness", features = ["testing"] }
 x100-store = { path = "../x100-store" }
 x100-core = { path = "../x100-core", features = ["testing"] }
 nix = { version = "0.29", features = ["signal"] }

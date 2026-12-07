@@ -220,7 +220,7 @@ define.
 
 Solo runs outside x100, because x100's project lead always works through a lead (decided by the owner on
 2026-11-14), so no x100 project is one agent, and asking the project lead not to form a team would not be enforced.
-The runner drives one harness itself, through the same driver code (`x100-drivers`) and the same sandbox
+The runner drives one harness itself, through the same driver code (`x100-harness`) and the same sandbox
 (`x100-sandbox`) the daemon uses: the agent is told the brief once, and each round is one turn, "Round N.
 Improve the score.", with the best so far and the last round's public summary. A round's budget, or the run's,
 interrupts the turn, which is how x100's budgets stop new turns when a round is one turn. After each turn the

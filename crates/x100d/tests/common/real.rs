@@ -13,7 +13,7 @@ use x100_core::money::Money;
 use x100_core::project::{SettingChange, Settings};
 use x100_core::terminal::{Chunk, TermPos};
 use x100_core::time::Timestamp;
-use x100_drivers::testing::FakeProvider;
+use x100_harness::testing::FakeProvider;
 use x100_proto::{CreateProject, ReadTerminal};
 
 use super::{DaemonProc, STARTUP, WAIT};

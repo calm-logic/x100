@@ -15,8 +15,8 @@ use x100_core::message::Route;
 use x100_core::spec::SpecKind;
 use x100_core::task::{Outcome, TaskState};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
-use x100_drivers::terminal::{Emulator, Size};
-use x100_drivers::testing::Reply;
+use x100_harness::terminal::{Emulator, Size};
+use x100_harness::testing::Reply;
 use x100_proto::ErrorCode;
 
 const BRD: &str = "# A todo app\n\nAdd, tick off and remove todos in the browser.\n";

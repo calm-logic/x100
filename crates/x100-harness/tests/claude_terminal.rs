@@ -12,12 +12,12 @@ use x100_core::harness::ProviderFailure;
 use x100_core::ledger::CostBasis;
 use x100_core::money::Usage;
 use x100_core::time::{FakeClock, Timestamp};
-use x100_drivers::claude::{ClaudeTerminal, ClaudeTerminalConfig, models};
-use x100_drivers::terminal::Size;
-use x100_drivers::testing::{
+use x100_harness::claude::{ClaudeTerminal, ClaudeTerminalConfig, models};
+use x100_harness::terminal::Size;
+use x100_harness::testing::{
     FakeProvider, REPLY_CACHE_READ, REPLY_CACHE_WRITE, REPLY_INPUT, REPLY_OUTPUT, Reply,
 };
-use x100_drivers::{
+use x100_harness::{
     Decision, DriverOutput, DriverSpec, Harness, Permissions, TurnEnd, group_is_empty,
 };
 
@@ -70,7 +70,7 @@ async fn setup() -> Option<Setup> {
 impl Setup {
     fn spec(&self, n: u128) -> DriverSpec {
         let mut spec = spec(n, &self.work, MODEL, Effort::Low);
-        spec.login = Some(x100_drivers::LoginPlace::same(&self.login));
+        spec.login = Some(x100_harness::LoginPlace::same(&self.login));
         spec.env = vec![
             ("HTTPS_PROXY".into(), self.provider.url()),
             ("HTTP_PROXY".into(), self.provider.url()),
@@ -104,7 +104,7 @@ impl Setup {
     }
 }
 
-fn spent(outputs: &[DriverOutput]) -> Vec<x100_drivers::Spent> {
+fn spent(outputs: &[DriverOutput]) -> Vec<x100_harness::Spent> {
     outputs
         .iter()
         .filter_map(|o| match o {
@@ -571,12 +571,12 @@ async fn claude_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one()
     w.handle.stop().await;
     assert_eq!(
         std::fs::read_to_string(&seen).unwrap(),
-        format!("{} 0", x100_drivers::MCP_TOOL_TIMEOUT_MS)
+        format!("{} 0", x100_harness::MCP_TOOL_TIMEOUT_MS)
     );
 }
 
 async fn two_subagents(s: &Setup) {
-    use x100_drivers::testing::Block;
+    use x100_harness::testing::Block;
     let agent = |p: &str| Block::Tool {
         name: "Agent".into(),
         input: json!({ "description": "look around", "prompt": p, "subagent_type": "general-purpose" }),

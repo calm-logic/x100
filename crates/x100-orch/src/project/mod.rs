@@ -15,7 +15,7 @@ use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::task::{TaskEvent, Verdict};
 use x100_core::time::Timestamp;
-use x100_drivers::terminal::Size;
+use x100_harness::terminal::Size;
 
 use crate::Shared;
 use crate::ctx::ProjectCtx;

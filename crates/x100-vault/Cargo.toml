@@ -42,7 +42,7 @@ zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] 
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
 
 [dev-dependencies]
-x100-drivers = { path = "../x100-drivers", features = ["testing"] }
+x100-harness = { path = "../x100-harness", features = ["testing"] }
 proptest = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["full"] }

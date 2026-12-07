@@ -5,7 +5,7 @@ use http_body_util::{BodyExt, Full};
 use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
-use x100_drivers::ToolEndpoint;
+use x100_harness::ToolEndpoint;
 
 pub const PROTOCOL: &str = "2025-06-18";
 

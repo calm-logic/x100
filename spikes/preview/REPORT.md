@@ -100,7 +100,7 @@ Not built and not cross-compiled.
 - `crates/x100-client/src/manager.rs:112`: starting the daemon uses `process_group(0)`, which is Unix only. From Windows the daemon would be started through `wsl.exe`.
 - `crates/x100-client/src/lib.rs:108-119`: the default socket path comes from `HOME` or `XDG_DATA_HOME`.
 - `crates/x100-app/src/platform.rs:34`: `~` expansion reads `HOME`. The same file already has a `cfg!(windows)` branch for reduced motion and a non-Linux `application()`.
-- The app runs no PTY of its own and no bubblewrap. Terminals arrive as bytes from the daemon. `portable-pty` and bubblewrap are in the daemon's crates (`x100-drivers`, `x100-sandbox`), which would stay in WSL.
+- The app runs no PTY of its own and no bubblewrap. Terminals arrive as bytes from the daemon. `portable-pty` and bubblewrap are in the daemon's crates (`x100-harness`, `x100-sandbox`), which would stay in WSL.
 
 **What the daemon would need.** It listens on `x100d.sock` in its data directory (`crates/x100d/src/config.rs:162`, bound with `UnixListener` at `crates/x100d/src/lib.rs:204`). A Windows process cannot connect to a Unix socket inside the WSL2 virtual machine. There are two ways in:
 - **A loopback TCP listener.** WSL2 forwards it to Windows' `localhost` by default (not checked here). Any local process could then connect, where today only the socket file's permissions guard it. The `Hello` would need a secret the client reads from the data directory.

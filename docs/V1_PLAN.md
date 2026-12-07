@@ -64,8 +64,8 @@ inside the window joined v1 by the owner's decision of 2026-11-14; its helper's 
 | S1 | GPUI spike | `spikes/gpui`, thrown away after | M0 | Opus |
 | M1 | Domain, events and state machines | `x100-core` | M0 | Opus |
 | M2 | Store and protocol | `x100-store`, `x100-proto` | M1 | Sonnet |
-| M3 | Drivers and harnesses | `x100-drivers` | M1 | Opus |
-| M3T | Terminal drivers on local logins | `x100-drivers` | M3, M6 | Opus |
+| M3 | Drivers and harnesses | `x100-harness` | M1 | Opus |
+| M3T | Terminal drivers on local logins | `x100-harness` | M3, M6 | Opus |
 | M4 | Jobs and the clock | `x100-jobs` | M2 | Sonnet |
 | M5 | Daemon and client library | `x100d`, `x100-client`, the turn loop in `x100-orch` | M2, M3, M4 | Sonnet |
 | M6 | Orchestration: agents, delegation and waiting | `x100-orch` | M5 | Opus |
@@ -452,14 +452,14 @@ a real provider waits for the owner's yes.
 | R6 | Nested tasks and comments, in two parts | `x100-core`, `x100-orch`, then clients | R0 |
 | R7 | Review before merge | `x100-orch`, `x100-store`, clients | R6 |
 | R8 | What needs the builder, and stop and pause | `x100-orch`, `x100d`, clients | |
-| R9 | Capacity: usage windows and queueing | `x100-router`, `x100-drivers` | |
+| R9 | Capacity: usage windows and queueing | `x100-router`, `x100-harness` | |
 | R10 | Routing that uses recorded outcomes | `x100-router` | R2 |
 | R11 | The builder's own memory, across projects | `x100-memory`, `x100-orch` | R2 |
 | R12 | x100 builds x100 | all | R7, R8, R9 |
 | R13 | Benchmark tracks Operate and Learn | `x100-bench` | R4, R7, R8 |
 | R14 | Hardening and release (M17) | all | everything |
 | R16 | Access to the builder's files | `x100-core`, `x100-orch`, `x100d`, clients | R12's first part |
-| R17 | Continuous driver sessions and prompt caching | `x100-core`, `x100-drivers`, `x100-router`, `x100-orch`, clients, `x100-bench` | R9 |
+| R17 | Continuous driver sessions and prompt caching | `x100-core`, `x100-harness`, `x100-router`, `x100-orch`, clients, `x100-bench` | R9 |
 
 **R0. Saved logs replay, and builds that differ say so.** Check: a test folds logs saved from earlier builds
 and asserts facts of the folded state, and fails with the default taken off `Report.shown`. A client and a

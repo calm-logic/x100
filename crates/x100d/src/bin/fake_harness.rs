@@ -1,3 +1,3 @@
 fn main() {
-    x100_drivers::fake::child_main();
+    x100_harness::fake::child_main();
 }

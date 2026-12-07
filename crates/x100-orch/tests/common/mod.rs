@@ -21,8 +21,8 @@ use x100_core::party::Actor;
 use x100_core::project::Settings as ProjectSettings;
 use x100_core::settings::{DaemonSetting, DaemonSettings};
 use x100_core::time::{Clock, FakeClock, Timestamp};
-use x100_drivers::fake::{DaemonTools, FakeHarness};
-use x100_drivers::{DriverHandle, DriverSpec, Harness, StartError, ToolEndpoint};
+use x100_harness::fake::{DaemonTools, FakeHarness};
+use x100_harness::{DriverHandle, DriverSpec, Harness, StartError, ToolEndpoint};
 use x100_jobs::Scheduler;
 use x100_orch::{Config, Containment, Desk, Orchestrator, ProcessRegistry, ToolServer};
 use x100_store::{DaemonLog, ProjectStore};
@@ -214,8 +214,8 @@ struct Parts<'a> {
 }
 
 impl Parts<'_> {
-    fn harnesses(&self) -> HashMap<HarnessId, Arc<dyn x100_drivers::Harness>> {
-        let mut harnesses: HashMap<HarnessId, Arc<dyn x100_drivers::Harness>> = HashMap::new();
+    fn harnesses(&self) -> HashMap<HarnessId, Arc<dyn x100_harness::Harness>> {
+        let mut harnesses: HashMap<HarnessId, Arc<dyn x100_harness::Harness>> = HashMap::new();
         for n in 0..self.scripts {
             let path = self.dir.join(format!("script-{n}.toml"));
             let fake = FakeHarness::new(

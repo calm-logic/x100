@@ -26,7 +26,7 @@ pub use git::{GitPrivate, git_paths, repo_paths};
 pub use processes::{Exit, ProcessId, ProcessInfo};
 pub use programs::program_paths;
 pub use toolchain::Toolchain;
-pub use x100_drivers::{CommandLine, CommandWrapper};
+pub use x100_harness::{CommandLine, CommandWrapper};
 
 use processes::Processes;
 

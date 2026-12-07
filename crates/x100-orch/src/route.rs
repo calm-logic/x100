@@ -400,7 +400,7 @@ pub(crate) fn limit_reached(
     Option<x100_core::capacity::Backoff>,
 )> {
     let now = shared.clock.now();
-    let read = x100_drivers::limits::read_limit(&said, now);
+    let read = x100_harness::limits::read_limit(&said, now);
     let harness = of.harness;
     let window = shared.daemon.with_state(|d| {
         let account = d.harness(harness).map(Account::of)?;

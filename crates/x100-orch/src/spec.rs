@@ -4,7 +4,7 @@ use std::sync::Arc;
 use x100_core::credential::Projects;
 use x100_core::driver::RunPurpose;
 use x100_core::id::{AgentId, DriverId, HarnessId};
-use x100_drivers::{DriverSpec, Harness, Permissions, SpawnHook, StallPolicy};
+use x100_harness::{DriverSpec, Harness, Permissions, SpawnHook, StallPolicy};
 use x100_router::Choice;
 use x100_vault::Requester;
 
@@ -106,7 +106,7 @@ pub(crate) fn build(
     dir: PathBuf,
     start_pack: String,
     placed: &Placed,
-    tools: x100_drivers::ToolEndpoint,
+    tools: x100_harness::ToolEndpoint,
     session: SessionOpts,
 ) -> DriverSpec {
     let mut env = placed.env.clone();

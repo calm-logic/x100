@@ -9,9 +9,9 @@ use x100_core::harness::ModelName;
 use x100_core::money::Money;
 use x100_core::objective::read_output;
 use x100_core::time::{Clock, FakeClock, Timestamp};
-use x100_drivers::claude::{ClaudeCode, ClaudeCodeConfig};
-use x100_drivers::fake::FakeHarness;
-use x100_drivers::{
+use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig};
+use x100_harness::fake::FakeHarness;
+use x100_harness::{
     ApiKey, CommandLine, DriverOutput, DriverSpec, Expose, Harness, Permissions, SpawnHook,
     StallPolicy,
 };

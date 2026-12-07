@@ -22,7 +22,7 @@ use x100_core::project::{SettingChange, Settings};
 use x100_core::settings::DaemonSetting;
 use x100_core::task::TaskState;
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
-use x100_drivers::testing::{FakeProvider, Reply};
+use x100_harness::testing::{FakeProvider, Reply};
 use x100_proto::{CreateProject, ReadTerminal, SetDaemonSetting};
 
 const PATIENCE: Duration = Duration::from_secs(120);
