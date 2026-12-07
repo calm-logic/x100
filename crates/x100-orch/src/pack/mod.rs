@@ -1124,7 +1124,16 @@ fn entry_line(entry: &ThreadItem) -> Option<String> {
         | ItemBody::Compaction { .. }
         | ItemBody::Warning { .. }
         | ItemBody::Error { .. }
-        | ItemBody::CaptureGap { .. } => return None,
+        | ItemBody::CaptureGap { .. }
+        | ItemBody::Post { .. }
+        | ItemBody::LeadMessage { .. }
+        | ItemBody::LeadReport { .. }
+        | ItemBody::TaskOpened { .. }
+        | ItemBody::Report { .. }
+        | ItemBody::Review { .. }
+        | ItemBody::Progress { .. }
+        | ItemBody::Evidence { .. }
+        | ItemBody::TaskNote { .. } => return None,
     })
 }
 

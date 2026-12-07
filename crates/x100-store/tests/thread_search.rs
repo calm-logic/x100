@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use x100_core::comment::{Comment, Target};
+use x100_core::driver::RunPurpose;
 use x100_core::event::ProjectEvent;
 use x100_core::id::{AgentId, CommentId, DriverId, RunId, TaskId};
 use x100_core::party::{Actor, Party};
@@ -8,6 +9,17 @@ use x100_core::thread::{ItemBody, NewThreadItem, Partial, SubEnd, ThreadKey};
 use x100_core::thread_search::{BlockKind, Query, ThreadKind};
 use x100_core::time::{FakeClock, Timestamp};
 use x100_store::{ProjectStore, thread_search::Reader};
+
+fn run_reader(agent: AgentId, driver: DriverId, task: Option<TaskId>) -> Reader {
+    Reader::Run {
+        run: RunId::from_driver(driver),
+        agent,
+        driver,
+        task,
+        purpose: RunPurpose::Work,
+        parent_run: None,
+    }
+}
 
 fn project(before_schema_delegation: bool) -> (tempfile::TempDir, ProjectStore, Fernleaf) {
     let dir = tempfile::tempdir().unwrap();
@@ -54,11 +66,7 @@ fn push_item(
 #[test]
 fn a_run_lists_three_verified_children_by_latest_activity_and_reads_the_returned_thread() {
     let (_dir, store, f) = project(true);
-    let caller = Reader::Run {
-        agent: f.backend,
-        driver: f.backend_driver,
-        task: Some(f.api),
-    };
+    let caller = run_reader(f.backend, f.backend_driver, Some(f.api));
     let mut seq = 0u64;
     let mut write = |at: u64, parent: Option<String>, body: ItemBody| {
         seq += 1;
@@ -138,7 +146,8 @@ fn a_run_lists_three_verified_children_by_latest_activity_and_reads_the_returned
             },
             str::to_owned,
         )
-        .unwrap();
+        .unwrap()
+        .passages;
     assert_eq!(
         list.iter().map(|p| p.quote.as_str()).collect::<Vec<_>>(),
         ["prior task 1", "prior task 3", "prior task 2"]
@@ -157,6 +166,7 @@ fn a_run_lists_three_verified_children_by_latest_activity_and_reads_the_returned
                 str::to_owned,
             )
             .unwrap()
+            .passages
     };
     let child = read(list[0].child.clone().unwrap());
     assert_eq!(child.len(), 2);
@@ -167,15 +177,14 @@ fn a_run_lists_three_verified_children_by_latest_activity_and_reads_the_returned
 #[test]
 fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
     let (_dir, store, f) = project(false);
-    let caller = Reader::Run {
-        agent: f.backend,
-        driver: f.backend_driver,
-        task: Some(f.api),
-    };
+    let caller = run_reader(f.backend, f.backend_driver, Some(f.api));
     let reviewer = Reader::Run {
+        run: RunId::from_driver(f.takeover_driver),
         agent: f.tech,
         driver: f.takeover_driver,
         task: Some(f.api),
+        purpose: RunPurpose::Review,
+        parent_run: None,
     };
     let redact = |s: &str| s.replace("secretvalue", "[redacted]");
     store.index_threads(redact).unwrap();
@@ -230,13 +239,14 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
         store
             .search_threads(who, &q, |s| s.replace("secretvalue", "[redacted]"))
             .unwrap()
+            .passages
     };
     let q = Query {
         query: Some("marigold".into()),
         ..Default::default()
     };
     let index = rusqlite::Connection::open(store.dir.join(x100_store::DATABASE)).unwrap();
-    for (word, count) in [("hiddenevaluator", 0), ("secretvalue", 0), ("marigold", 1)] {
+    for (word, count) in [("hiddenevaluator", 0), ("secretvalue", 0), ("marigold", 2)] {
         assert_eq!(
             index
                 .query_row(
@@ -344,11 +354,7 @@ fn three_delegations_link_to_readable_task_evidence_without_granting_private_dri
     use x100_core::task::{Assignment, Opening};
     let (_dir, store, f) = project(true);
     let parent = f.api;
-    let caller = Reader::Run {
-        agent: f.backend,
-        driver: f.backend_driver,
-        task: Some(parent),
-    };
+    let caller = run_reader(f.backend, f.backend_driver, Some(parent));
     let template = store
         .log
         .with_state(|s| s.task(parent).unwrap().task.clone());
@@ -393,7 +399,7 @@ fn three_delegations_link_to_readable_task_evidence_without_granting_private_dri
     for (thread_kind, thread) in [
         (ThreadKind::Task, parent.to_string()),
         (
-            ThreadKind::Agent,
+            ThreadKind::Run,
             ThreadKey::driver(f.backend, f.backend_driver).to_string(),
         ),
     ] {
@@ -408,7 +414,8 @@ fn three_delegations_link_to_readable_task_evidence_without_granting_private_dri
                 },
                 str::to_owned,
             )
-            .unwrap();
+            .unwrap()
+            .passages;
         assert_eq!(
             hits.iter()
                 .map(|hit| hit.reference.task.unwrap())
@@ -424,7 +431,8 @@ fn three_delegations_link_to_readable_task_evidence_without_granting_private_dri
                 },
                 str::to_owned,
             )
-            .unwrap();
+            .unwrap()
+            .passages;
         assert!(read.iter().any(|p| p.quote.contains("public evidence 2")));
         assert!(
             read.iter()
@@ -440,18 +448,15 @@ fn three_delegations_link_to_readable_task_evidence_without_granting_private_dri
             },
             str::to_owned,
         )
-        .unwrap();
+        .unwrap()
+        .passages;
     assert!(private.is_empty());
 }
 
 #[test]
 fn a_run_finds_landed_done_work_of_other_agents_but_never_their_transcripts() {
     let (_dir, store, f) = project(false);
-    let caller = Reader::Run {
-        agent: f.backend,
-        driver: f.backend_driver,
-        task: Some(f.api),
-    };
+    let caller = run_reader(f.backend, f.backend_driver, Some(f.api));
     let state = store.log.state();
     let others: Vec<_> = state
         .tasks()
@@ -473,7 +478,10 @@ fn a_run_finds_landed_done_work_of_other_agents_but_never_their_transcripts() {
         landed: Some(true),
         ..Default::default()
     };
-    let hits = store.search_threads(caller, &done, str::to_owned).unwrap();
+    let hits = store
+        .search_threads(caller, &done, str::to_owned)
+        .unwrap()
+        .passages;
     assert!(
         hits.iter()
             .any(|p| p.reference.task.is_some_and(
@@ -509,7 +517,8 @@ fn a_run_finds_landed_done_work_of_other_agents_but_never_their_transcripts() {
             },
             str::to_owned,
         )
-        .unwrap();
+        .unwrap()
+        .passages;
     assert!(transcripts.is_empty(), "{transcripts:#?}");
 }
 
@@ -541,32 +550,35 @@ fn a_run_on_a_new_driver_reads_its_own_earlier_driver_on_the_same_task_only() {
             text: "quincefruit on another task".into(),
         },
     );
-    let resumed = Reader::Run {
-        agent: f.backend,
-        driver: f.backend_driver,
-        task: Some(f.api),
-    };
+    let resumed = run_reader(f.backend, f.backend_driver, Some(f.api));
     let reviewer = Reader::Run {
+        run: RunId::from_driver(f.takeover_driver),
         agent: f.tech,
         driver: f.takeover_driver,
         task: Some(f.api),
+        purpose: RunPurpose::Review,
+        parent_run: None,
     };
     let q = Query {
         query: Some("quincefruit".into()),
         ..Default::default()
     };
     store.index_threads(str::to_owned).unwrap();
-    let hits = store.search_threads(resumed, &q, str::to_owned).unwrap();
+    let hits = store
+        .search_threads(resumed, &q, str::to_owned)
+        .unwrap()
+        .passages;
     assert_eq!(
         hits.iter().map(|p| p.quote.as_str()).collect::<Vec<_>>(),
         ["quincefruit left off at the router"],
         "its earlier driver on this task, and not its work on another task"
     );
-    assert_eq!(hits[0].reference.run, Some(earlier));
+    assert_eq!(hits[0].reference.run, Some(RunId::from_driver(earlier)));
     assert!(
         store
             .search_threads(reviewer, &q, str::to_owned)
             .unwrap()
+            .passages
             .is_empty(),
         "another agent never reads it"
     );

@@ -7,13 +7,17 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use x100_core::action::{Action, Request};
+use x100_core::comment::Target;
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::evidence::EvidenceKind;
 use x100_core::fold::{DaemonState, FoldError, ProjectState};
 use x100_core::id::{AgentId, RunId, TaskId};
-use x100_core::party::Actor;
+use x100_core::message::Route;
+use x100_core::party::{Actor, Party};
+use x100_core::task::{Outcome, TaskEvent, TaskFailure};
 use x100_core::thread::{
-    ActionBrief, ActionStep, ItemBody, NewThreadItem, Pos, Step, ThreadItem, ThreadKey, Visibility,
+    ActionBrief, ActionStep, ItemBody, NewThreadItem, Pos, Step, ThreadItem, ThreadKey, ThreadKind,
+    Visibility,
 };
 use x100_core::time::Clock;
 
@@ -87,6 +91,21 @@ fn action_thread_target(
     Some((ThreadKey::driver(agent, driver), run, task))
 }
 
+fn actor_parts(actor: Actor) -> (Option<AgentId>, String) {
+    match actor {
+        Actor::Agent(a) => (Some(a), a.to_string()),
+        Actor::Builder => (None, "builder".into()),
+        Actor::Daemon => (None, "daemon".into()),
+    }
+}
+
+fn party_parts(party: Party) -> (Option<AgentId>, String) {
+    match party {
+        Party::Agent(a) => (Some(a), a.to_string()),
+        Party::Builder => (None, "builder".into()),
+    }
+}
+
 impl Folded for ProjectState {
     type Event = ProjectEvent;
 
@@ -99,49 +118,358 @@ impl Folded for ProjectState {
     }
 
     fn project_items(&self, envelope: &Envelope<ProjectEvent>, out: &mut Vec<NewThreadItem>) {
-        let (action, step) = match &envelope.event {
-            ProjectEvent::ActionProposed(a) => (a, Step::Proposed),
+        match &envelope.event {
+            ProjectEvent::ActionProposed(a) => {
+                if let Some((key, run_id, task_id)) = action_thread_target(self, a) {
+                    let mut item = NewThreadItem::for_run(
+                        &key,
+                        run_id,
+                        format!("action:{}:seq:{}", a.id, envelope.seq.0),
+                        envelope.at,
+                        ItemBody::Action {
+                            action: a.id,
+                            brief: ActionBrief::of(&a.request),
+                            steps: vec![ActionStep {
+                                at: envelope.at,
+                                step: Step::Proposed,
+                            }],
+                        },
+                    );
+                    item.task_id = task_id;
+                    item.author = "x100".into();
+                    item.visibility = Visibility::RunPrivate;
+                    out.push(item);
+                }
+            }
             ProjectEvent::Action { action, event } => {
-                let Some(rec) = self.action(*action) else {
-                    return;
-                };
-                (&rec.action, Step::of(event))
+                if let Some(rec) = self.action(*action)
+                    && let Some((key, run_id, task_id)) = action_thread_target(self, &rec.action)
+                {
+                    let mut item = NewThreadItem::for_run(
+                        &key,
+                        run_id,
+                        format!("action:{}:seq:{}", rec.action.id, envelope.seq.0),
+                        envelope.at,
+                        ItemBody::Action {
+                            action: rec.action.id,
+                            brief: ActionBrief::of(&rec.action.request),
+                            steps: vec![ActionStep {
+                                at: envelope.at,
+                                step: Step::of(event),
+                            }],
+                        },
+                    );
+                    item.task_id = task_id;
+                    item.author = "x100".into();
+                    item.visibility = Visibility::RunPrivate;
+                    out.push(item);
+                }
             }
             ProjectEvent::EvidenceRecorded(item) => {
-                let EvidenceKind::EnvironmentHttp(evidence) = &item.kind else {
-                    return;
-                };
-                let Some(rec) = self.action(evidence.operation_id) else {
-                    return;
-                };
-                (
-                    &rec.action,
-                    Step::EnvironmentHttp(Box::new(evidence.as_ref().clone())),
-                )
+                if let EvidenceKind::EnvironmentHttp(evidence) = &item.kind
+                    && let Some(rec) = self.action(evidence.operation_id)
+                    && let Some((key, run_id, task_id)) = action_thread_target(self, &rec.action)
+                {
+                    let mut action_item = NewThreadItem::for_run(
+                        &key,
+                        run_id,
+                        format!("action:{}:seq:{}", rec.action.id, envelope.seq.0),
+                        envelope.at,
+                        ItemBody::Action {
+                            action: rec.action.id,
+                            brief: ActionBrief::of(&rec.action.request),
+                            steps: vec![ActionStep {
+                                at: envelope.at,
+                                step: Step::EnvironmentHttp(Box::new(evidence.as_ref().clone())),
+                            }],
+                        },
+                    );
+                    action_item.task_id = task_id;
+                    action_item.author = "x100".into();
+                    action_item.visibility = Visibility::RunPrivate;
+                    out.push(action_item);
+                }
+                let (agent_id, author) = party_parts(item.by);
+                out.push(NewThreadItem::for_task(
+                    item.task,
+                    format!("evidence:{}", item.id),
+                    agent_id,
+                    author,
+                    envelope.at,
+                    ItemBody::Evidence {
+                        evidence: item.id,
+                        summary: item.summary.clone(),
+                        file: item.file,
+                    },
+                ));
             }
-            _ => return,
-        };
-        let Some((key, run_id, task_id)) = action_thread_target(self, action) else {
-            return;
-        };
-        let mut item = NewThreadItem::for_run(
-            &key,
-            run_id,
-            format!("action:{}:seq:{}", action.id, envelope.seq.0),
-            envelope.at,
-            ItemBody::Action {
-                action: action.id,
-                brief: ActionBrief::of(&action.request),
-                steps: vec![ActionStep {
-                    at: envelope.at,
-                    step,
-                }],
+            ProjectEvent::FileAdded(file) => {
+                if let Some(ev) = &file.evidence {
+                    let (agent_id, author) = actor_parts(envelope.by);
+                    out.push(NewThreadItem::for_task(
+                        ev.task,
+                        format!("evidence_file:{}", file.id),
+                        agent_id,
+                        author,
+                        envelope.at,
+                        ItemBody::TaskNote {
+                            kind: "evidence_file".into(),
+                            text: format!("{} ({})", file.name, file.id),
+                        },
+                    ));
+                }
+            }
+            ProjectEvent::TaskOpened { task, .. } => {
+                let (agent_id, author) = party_parts(task.raised_by);
+                out.push(NewThreadItem::for_task(
+                    task.id,
+                    format!("task_opened:{}", task.id),
+                    agent_id,
+                    author,
+                    envelope.at,
+                    ItemBody::TaskOpened {
+                        title: task.title.clone(),
+                        ask: task.ask.clone(),
+                        attachments: task.attachments.clone(),
+                    },
+                ));
+            }
+            ProjectEvent::Task { task, event } => {
+                let (agent_id, author) = actor_parts(envelope.by);
+                match event {
+                    TaskEvent::Reported(report) => {
+                        out.push(NewThreadItem::for_task(
+                            *task,
+                            format!("task:{task}:report:{}", envelope.seq.0),
+                            agent_id,
+                            author,
+                            envelope.at,
+                            ItemBody::Report {
+                                outcome: report.outcome.clone(),
+                                summary: report.summary.clone(),
+                                coverage: report.coverage.len(),
+                            },
+                        ));
+                        let automatic = matches!(
+                            report.outcome,
+                            Outcome::Failed(
+                                TaskFailure::DriverFailures(_) | TaskFailure::NoProgress { .. }
+                            )
+                        );
+                        if !automatic
+                            && self
+                                .task(*task)
+                                .and_then(|r| r.state.assignment())
+                                .is_some_and(|a| a.delegator == Party::Builder)
+                        {
+                            let chief = self.project().map(|p| p.ceo);
+                            let lead_author =
+                                chief.map_or_else(|| "lead".into(), |c| c.to_string());
+                            out.push(NewThreadItem::for_lead(
+                                format!("lead_report:{task}:seq:{}", envelope.seq.0),
+                                chief,
+                                Some(*task),
+                                lead_author,
+                                envelope.at,
+                                ItemBody::LeadReport {
+                                    task: *task,
+                                    seq: envelope.seq,
+                                    outcome: report.outcome.clone(),
+                                    summary: report.summary.clone(),
+                                },
+                            ));
+                        }
+                    }
+                    TaskEvent::Reviewed(verdict) => {
+                        out.push(NewThreadItem::for_task(
+                            *task,
+                            format!("task:{task}:review:{}", envelope.seq.0),
+                            agent_id,
+                            author,
+                            envelope.at,
+                            ItemBody::Review {
+                                verdict: verdict.clone(),
+                            },
+                        ));
+                    }
+                    TaskEvent::ProgressNoted(progress) => {
+                        out.push(NewThreadItem::for_task(
+                            *task,
+                            format!("task:{task}:progress:{}", envelope.seq.0),
+                            agent_id,
+                            author,
+                            envelope.at,
+                            ItemBody::Progress {
+                                note: progress.note.clone(),
+                                done: progress.done,
+                            },
+                        ));
+                    }
+                    TaskEvent::Cancelled { reason } => {
+                        out.push(NewThreadItem::for_task(
+                            *task,
+                            format!("task:{task}:cancelled:{}", envelope.seq.0),
+                            agent_id,
+                            author,
+                            envelope.at,
+                            ItemBody::TaskNote {
+                                kind: "cancelled".into(),
+                                text: reason.clone(),
+                            },
+                        ));
+                    }
+                    TaskEvent::MergeFailed { conflict, .. } => {
+                        out.push(NewThreadItem::for_task(
+                            *task,
+                            format!("task:{task}:merge_failed:{}", envelope.seq.0),
+                            agent_id,
+                            author,
+                            envelope.at,
+                            ItemBody::TaskNote {
+                                kind: "merge_failed".into(),
+                                text: conflict.clone(),
+                            },
+                        ));
+                    }
+                    TaskEvent::Merged { commit } => {
+                        out.push(NewThreadItem::for_task(
+                            *task,
+                            format!("task:{task}:merged:{}", envelope.seq.0),
+                            agent_id,
+                            author,
+                            envelope.at,
+                            ItemBody::TaskNote {
+                                kind: "merged".into(),
+                                text: commit.0.clone(),
+                            },
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+            ProjectEvent::Commented(c) => {
+                let (agent_id, author) = party_parts(c.by);
+                let item_id = format!("comment:{}", c.id);
+                let body = ItemBody::Post {
+                    comment: c.id,
+                    text: c.body.clone(),
+                    in_reply_to: c.in_reply_to,
+                    attachments: Vec::new(),
+                    mentions: c.mentions.clone(),
+                    evidence: c.evidence.clone(),
+                    line: c.at.clone(),
+                };
+                match &c.on {
+                    Target::Task(task) => {
+                        out.push(NewThreadItem::for_task(
+                            *task,
+                            item_id,
+                            agent_id,
+                            author,
+                            envelope.at,
+                            body,
+                        ));
+                    }
+                    Target::Spec(_) | Target::SpecItem { .. } => {
+                        out.push(NewThreadItem::for_spec(
+                            c.on.to_string(),
+                            item_id,
+                            agent_id,
+                            author,
+                            envelope.at,
+                            body,
+                        ));
+                    }
+                    Target::File(file) => {
+                        if let Some(ev) = self.file(*file).and_then(|f| f.file.evidence.as_ref()) {
+                            out.push(NewThreadItem::for_task(
+                                ev.task,
+                                item_id,
+                                agent_id,
+                                author,
+                                envelope.at,
+                                body,
+                            ));
+                        } else {
+                            out.push(NewThreadItem {
+                                thread: file.to_string(),
+                                thread_kind: ThreadKind::Task,
+                                item_id,
+                                run_id: None,
+                                driver_id: None,
+                                parent_call: None,
+                                agent_id,
+                                task_id: None,
+                                turn: None,
+                                author,
+                                at: envelope.at,
+                                visibility: Visibility::Shared,
+                                streaming: false,
+                                read_state: None,
+                                body,
+                            });
+                        }
+                    }
+                }
+            }
+            ProjectEvent::MessageSent(m) => match m.route {
+                Route::BuilderToCeo | Route::CeoToBuilder | Route::DaemonToBuilder => {
+                    let chief = self.project().map(|p| p.ceo);
+                    let (agent_id, author) = match m.route {
+                        Route::BuilderToCeo => (None, "builder".into()),
+                        Route::CeoToBuilder => (
+                            chief,
+                            chief.map_or_else(|| "lead".into(), |c| c.to_string()),
+                        ),
+                        Route::DaemonToBuilder => (None, "daemon".into()),
+                        _ => unreachable!(),
+                    };
+                    out.push(NewThreadItem::for_lead(
+                        format!("message:{}", m.id),
+                        agent_id,
+                        None,
+                        author,
+                        envelope.at,
+                        ItemBody::LeadMessage {
+                            message: m.id,
+                            route: m.route,
+                            text: m.body.clone(),
+                            attachments: m.attachments.clone(),
+                            in_reply_to: m.in_reply_to,
+                            question: m.question.clone(),
+                        },
+                    ));
+                }
+                Route::BuilderToAgent { to } => {
+                    if let Some(driver) = self
+                        .drivers()
+                        .filter(|d| d.driver.agent == to)
+                        .max_by_key(|d| (d.state.is_live(), d.started))
+                    {
+                        let key = ThreadKey::driver(to, driver.driver.id);
+                        let mut item = NewThreadItem::for_run(
+                            &key,
+                            driver.driver.run,
+                            format!("message:{}", m.id),
+                            envelope.at,
+                            ItemBody::LeadMessage {
+                                message: m.id,
+                                route: m.route,
+                                text: m.body.clone(),
+                                attachments: m.attachments.clone(),
+                                in_reply_to: m.in_reply_to,
+                                question: m.question.clone(),
+                            },
+                        );
+                        item.task_id = driver.task.or(driver.driver.task);
+                        item.author = "builder".into();
+                        out.push(item);
+                    }
+                }
+                Route::Between { .. } => {}
             },
-        );
-        item.task_id = task_id;
-        item.author = "x100".into();
-        item.visibility = Visibility::RunPrivate;
-        out.push(item);
+            _ => {}
+        }
     }
 
     fn hidden_command(event: &ProjectEvent) -> Option<&str> {
@@ -485,7 +813,8 @@ impl<S: Folded> Shared<S> {
         if let Some(fs) = self.thread_followers.get_mut(&item.thread) {
             fs.retain(|f| f.send(item.clone()).is_ok());
         }
-        if let Some(agent) = item.agent_id
+        if item.thread_kind == ThreadKind::Run
+            && let Some(agent) = item.agent_id
             && let Some(fs) = self.agent_followers.get_mut(&agent)
         {
             fs.retain(|f| f.send((Pos(rowid), item.clone())).is_ok());
@@ -494,7 +823,6 @@ impl<S: Folded> Shared<S> {
 }
 
 enum Dir {
-    ThreadSources(Option<Seq>),
     After(Option<Seq>),
     Before(Option<Seq>),
 }
@@ -505,12 +833,6 @@ fn read<E: DeserializeOwned>(
     limit: usize,
 ) -> Result<Vec<Envelope<E>>> {
     let (sql, bound) = match dir {
-        Dir::ThreadSources(after) => (
-            "SELECT seq,at,by,event FROM events WHERE seq > ?1 AND (json_type(event,'$.message_sent') IS NOT NULL
-             OR json_type(event,'$.commented') IS NOT NULL OR json_type(event,'$.objective_set') IS NOT NULL OR json_type(event,'$.task_opened') IS NOT NULL OR json_type(event,'$.task.event') IS NOT NULL)
-             ORDER BY seq LIMIT ?2",
-            after.map_or(0, |s| s.0) as i64,
-        ),
         Dir::After(a) => (
             "SELECT seq, at, by, event FROM events WHERE seq > ?1 ORDER BY seq ASC LIMIT ?2",
             a.map_or(0, |s| s.0) as i64,
@@ -559,15 +881,5 @@ fn fold_stored<S: Folded>(conn: &Connection) -> Result<S> {
         for e in &page {
             state.apply(e).map_err(|e| Error::Corrupt(Box::new(e)))?;
         }
-    }
-}
-
-impl EventLog<ProjectState> {
-    pub(crate) fn thread_sources(
-        &self,
-        after: Option<Seq>,
-        limit: usize,
-    ) -> Result<Vec<Envelope<ProjectEvent>>> {
-        read(&self.shared().conn, Dir::ThreadSources(after), limit)
     }
 }

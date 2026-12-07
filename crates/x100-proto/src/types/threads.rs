@@ -64,4 +64,8 @@ pub struct SearchThreads {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadMatches {
     pub passages: Vec<x100_core::thread_search::Passage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continuation: Option<x100_core::thread_search::Continuation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<x100_core::thread_search::BoundRun>,
 }

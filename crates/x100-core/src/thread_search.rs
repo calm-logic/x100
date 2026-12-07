@@ -1,17 +1,15 @@
 use serde::{Deserialize, Serialize};
 
-use crate::id::{AgentId, DriverId, TaskId};
+use crate::driver::RunPurpose;
+use crate::id::{AgentId, RunId, TaskId};
 use crate::task_search::TaskStatus;
+use crate::thread::{Capture, ThreadState};
 use crate::time::Timestamp;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ThreadKind {
-    Agent,
-    Lead,
-    Task,
-    Spec,
-}
+pub use crate::thread::ThreadKind;
+
+pub const DEFAULT_BYTE_BUDGET: u32 = 32_768;
+pub const MAX_BYTE_BUDGET: u32 = 262_144;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -26,13 +24,29 @@ pub enum BlockKind {
 pub struct Reference {
     pub thread_kind: ThreadKind,
     pub thread: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<String>,
     pub agent: Option<AgentId>,
     pub task: Option<TaskId>,
-    pub run: Option<DriverId>,
+    pub run: Option<RunId>,
     pub turn: Option<u32>,
     pub position: u64,
     pub author: String,
     pub time: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Continuation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_position: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<String>,
+    #[serde(default)]
+    pub text_offset: usize,
+    #[serde(default)]
+    pub skip: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -46,6 +60,8 @@ pub struct Query {
     pub kind: Option<BlockKind>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thread: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run: Option<RunId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentId>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -70,6 +86,10 @@ pub struct Query {
     pub before: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub byte_budget: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub continuation: Option<Continuation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,11 +106,35 @@ pub struct Passage {
     pub task_state: Option<TaskStatus>,
     pub landed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub capture: Option<crate::thread::Capture>,
+    pub capture: Option<Capture>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub child_state: Option<crate::thread::ThreadState>,
+    pub child_state: Option<ThreadState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_active: Option<Timestamp>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoundRun {
+    pub run: RunId,
+    pub thread: String,
+    pub agent: AgentId,
+    pub purpose: RunPurpose,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub state: ThreadState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Timestamp>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchResult {
+    pub passages: Vec<Passage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continuation: Option<Continuation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<BoundRun>,
 }

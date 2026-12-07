@@ -262,7 +262,7 @@ async fn the_builder_searches_threads_through_the_daemon_and_reads_a_window_arou
                 .unwrap()
         }
     };
-    let ThreadMatches { passages } = search(x100_core::thread_search::Query {
+    let ThreadMatches { passages, .. } = search(x100_core::thread_search::Query {
         query: Some("zucchini".into()),
         ..Default::default()
     })
@@ -271,8 +271,8 @@ async fn the_builder_searches_threads_through_the_daemon_and_reads_a_window_arou
     let hit = &passages[0];
     assert_eq!(hit.quote, "zucchini bread");
     assert_eq!(hit.reference.agent, Some(r.agent));
-    assert_eq!(hit.reference.run, Some(d));
-    let ThreadMatches { passages } = search(x100_core::thread_search::Query {
+    assert_eq!(hit.reference.run, Some(RunId::from_driver(d)));
+    let ThreadMatches { passages, .. } = search(x100_core::thread_search::Query {
         around: Some(hit.reference.clone()),
         ..Default::default()
     })
@@ -286,7 +286,7 @@ async fn the_builder_searches_threads_through_the_daemon_and_reads_a_window_arou
             .iter()
             .all(|p| p.reference.thread == hit.reference.thread)
     );
-    let ThreadMatches { passages } = search(x100_core::thread_search::Query {
+    let ThreadMatches { passages, .. } = search(x100_core::thread_search::Query {
         query: Some("rutabaga".into()),
         ..Default::default()
     })

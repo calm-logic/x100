@@ -1132,6 +1132,15 @@ pub fn activity(entries: &[PositionedEntry]) -> String {
                 Some(d) => format!("now on driver {d}"),
                 None => "model changed".into(),
             },
+            ItemBody::Post { text, .. }
+            | ItemBody::LeadMessage { text, .. }
+            | ItemBody::TaskNote { text, .. } => clip(text, 300),
+            ItemBody::LeadReport { summary, .. }
+            | ItemBody::Report { summary, .. }
+            | ItemBody::Evidence { summary, .. } => clip(summary, 300),
+            ItemBody::TaskOpened { title, .. } => clip(title, 300),
+            ItemBody::Review { .. } => "review".into(),
+            ItemBody::Progress { note, .. } => clip(note, 300),
         };
         let of = e
             .entry

@@ -171,14 +171,18 @@ pub async fn search_threads(
 ) -> Result<x100_proto::ThreadMatches, RpcError> {
     let store = project(hub, p.project)?;
     let redactor = hub.vault.redactor();
-    let passages = blocking(move || {
+    let found = blocking(move || {
         store.search_threads(x100_store::thread_search::Reader::Builder, &p.filter, |s| {
             redactor.redact_str(s)
         })
     })
     .await
     .map_err(|e| store_error(&e))?;
-    Ok(x100_proto::ThreadMatches { passages })
+    Ok(x100_proto::ThreadMatches {
+        passages: found.passages,
+        continuation: found.continuation,
+        runs: found.runs,
+    })
 }
 
 pub async fn read_thread(hub: &Hub, p: ReadThread) -> Result<ThreadPage, RpcError> {

@@ -333,17 +333,12 @@ pub(super) fn execute(
         }
     }
     if let Some(query) = &plan.thread {
-        let task = w.read(|s| s.driver(driver).and_then(|d| d.task));
-        let reader = x100_store::thread_search::Reader::Run {
-            agent,
-            driver,
-            task,
-        };
+        let reader = w.read(|s| x100_store::thread_search::Reader::from_driver(s, agent, driver));
         match ctx
             .store
             .search_threads(reader, query, |s| using.redactor.redact_str(s))
         {
-            Ok(rows) => reply_override = Some(serde_json::json!(rows).to_string()),
+            Ok(result) => reply_override = Some(serde_json::json!(result).to_string()),
             Err(e) => return fail(head, e.to_string()),
         }
     }

@@ -640,6 +640,65 @@ pub fn items(view: &View) -> Vec<Shown> {
                 },
                 out.len(),
             )),
+            Block::LeadMessage {
+                at,
+                message,
+                route,
+                text,
+                ..
+            } => {
+                let author = match route {
+                    x100_core::message::Route::BuilderToCeo
+                    | x100_core::message::Route::BuilderToAgent { .. } => "You",
+                    x100_core::message::Route::CeoToBuilder => "Lead",
+                    _ => "x100",
+                };
+                out.push(Shown {
+                    key: format!("message:{message}"),
+                    item: Item::Posted(Posted {
+                        author: author.into(),
+                        at: *at,
+                        text: text.clone(),
+                        files: Vec::new(),
+                        question: None,
+                        answered: false,
+                    }),
+                });
+            }
+            Block::LeadReport {
+                at,
+                task,
+                seq,
+                summary,
+                ..
+            } => out.push(Shown {
+                key: format!("report:{}", seq.0),
+                item: Item::Posted(Posted {
+                    author: format!("Project lead report on {task}"),
+                    at: *at,
+                    text: summary.clone(),
+                    files: Vec::new(),
+                    question: None,
+                    answered: false,
+                }),
+            }),
+            Block::Post {
+                at,
+                author,
+                comment,
+                text,
+                ..
+            } => out.push(Shown {
+                key: format!("comment:{comment}"),
+                item: Item::Posted(Posted {
+                    author: author.clone(),
+                    at: *at,
+                    text: text.clone(),
+                    files: Vec::new(),
+                    question: None,
+                    answered: false,
+                }),
+            }),
         }
     }
     out

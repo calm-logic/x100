@@ -5,9 +5,16 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use crate::action::{ActionEvent, Request, Risk};
+use crate::comment::Line;
 use crate::effort::Effort;
-use crate::id::{ActionId, AgentId, DriverId, HarnessId, InboxItemId, RunId, TaskId};
-use crate::money::Usage;
+use crate::event::Seq;
+use crate::id::{
+    ActionId, AgentId, CommentId, DriverId, EvidenceId, FileId, HarnessId, InboxItemId, MessageId,
+    RunId, TaskId,
+};
+use crate::message::{Question, Route};
+use crate::money::{Percent, Usage};
+use crate::task::{Outcome, Verdict};
 use crate::time::Timestamp;
 
 pub const UNATTRIBUTED_PREFIX: &str = "agent:";
@@ -24,6 +31,7 @@ pub enum ThreadKind {
     Lead,
     Run,
     Task,
+    Spec,
 }
 
 impl ThreadKind {
@@ -32,6 +40,7 @@ impl ThreadKind {
             ThreadKind::Lead => "lead",
             ThreadKind::Run => "run",
             ThreadKind::Task => "task",
+            ThreadKind::Spec => "spec",
         }
     }
 }
@@ -44,6 +53,7 @@ impl FromStr for ThreadKind {
             "lead" => Ok(ThreadKind::Lead),
             "run" => Ok(ThreadKind::Run),
             "task" => Ok(ThreadKind::Task),
+            "spec" => Ok(ThreadKind::Spec),
             other => Err(format!("unknown thread kind {other:?}")),
         }
     }
@@ -355,6 +365,67 @@ pub enum ItemBody {
     TurnEnded {
         how: TurnEnd,
     },
+    Post {
+        comment: CommentId,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        in_reply_to: Option<CommentId>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<FileId>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        mentions: Vec<AgentId>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        evidence: Vec<EvidenceId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<Box<Line>>,
+    },
+    LeadMessage {
+        message: MessageId,
+        route: Route,
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<FileId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        in_reply_to: Option<MessageId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        question: Option<Question>,
+    },
+    LeadReport {
+        task: TaskId,
+        seq: Seq,
+        outcome: Outcome,
+        summary: String,
+    },
+    TaskOpened {
+        title: String,
+        ask: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<FileId>,
+    },
+    Report {
+        outcome: Outcome,
+        summary: String,
+        #[serde(default)]
+        coverage: usize,
+    },
+    Review {
+        verdict: Verdict,
+    },
+    Progress {
+        note: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        done: Option<Percent>,
+    },
+    Evidence {
+        evidence: EvidenceId,
+        summary: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<FileId>,
+    },
+    TaskNote {
+        kind: String,
+        text: String,
+    },
 }
 
 impl ItemBody {
@@ -379,6 +450,15 @@ impl ItemBody {
             ItemBody::Usage { .. } => "usage",
             ItemBody::TurnStarted => "turn_started",
             ItemBody::TurnEnded { .. } => "turn_ended",
+            ItemBody::Post { .. } => "post",
+            ItemBody::LeadMessage { .. } => "lead_message",
+            ItemBody::LeadReport { .. } => "lead_report",
+            ItemBody::TaskOpened { .. } => "task_opened",
+            ItemBody::Report { .. } => "report",
+            ItemBody::Review { .. } => "review",
+            ItemBody::Progress { .. } => "progress",
+            ItemBody::Evidence { .. } => "evidence",
+            ItemBody::TaskNote { .. } => "task_note",
         }
     }
 
@@ -390,7 +470,21 @@ impl ItemBody {
             } => String::new(),
             ItemBody::Input { text, .. }
             | ItemBody::Text { text }
-            | ItemBody::Thinking { text } => text.clone(),
+            | ItemBody::Thinking { text }
+            | ItemBody::Post { text, .. }
+            | ItemBody::LeadMessage { text, .. }
+            | ItemBody::TaskNote { text, .. } => text.clone(),
+            ItemBody::LeadReport { summary, .. } | ItemBody::Report { summary, .. } => {
+                summary.clone()
+            }
+            ItemBody::TaskOpened { title, ask, .. } => format!("{title} {ask}"),
+            ItemBody::Review { verdict } => match verdict {
+                Verdict::Accept => "accepted".into(),
+                Verdict::SendBack { note, .. } => note.clone(),
+                Verdict::Discard { reason } => reason.clone(),
+            },
+            ItemBody::Progress { note, .. } => note.clone(),
+            ItemBody::Evidence { summary, .. } => summary.clone(),
             ItemBody::ToolCall { name, input, .. } => format!("{name} {input}"),
             ItemBody::ToolResult { output, .. } => output.clone(),
             ItemBody::Command {
@@ -479,6 +573,87 @@ impl NewThreadItem {
             author: key.agent.to_string(),
             at,
             visibility: Visibility::RunPrivate,
+            streaming: false,
+            read_state: None,
+            body,
+        }
+    }
+
+    pub fn for_task(
+        task: TaskId,
+        item_id: impl Into<String>,
+        agent_id: Option<AgentId>,
+        author: impl Into<String>,
+        at: Timestamp,
+        body: ItemBody,
+    ) -> Self {
+        Self {
+            thread: task.to_string(),
+            thread_kind: ThreadKind::Task,
+            item_id: item_id.into(),
+            run_id: None,
+            driver_id: None,
+            parent_call: None,
+            agent_id,
+            task_id: Some(task),
+            turn: None,
+            author: author.into(),
+            at,
+            visibility: Visibility::Shared,
+            streaming: false,
+            read_state: None,
+            body,
+        }
+    }
+
+    pub fn for_lead(
+        item_id: impl Into<String>,
+        agent_id: Option<AgentId>,
+        task_id: Option<TaskId>,
+        author: impl Into<String>,
+        at: Timestamp,
+        body: ItemBody,
+    ) -> Self {
+        Self {
+            thread: "lead".into(),
+            thread_kind: ThreadKind::Lead,
+            item_id: item_id.into(),
+            run_id: None,
+            driver_id: None,
+            parent_call: None,
+            agent_id,
+            task_id,
+            turn: None,
+            author: author.into(),
+            at,
+            visibility: Visibility::Shared,
+            streaming: false,
+            read_state: None,
+            body,
+        }
+    }
+
+    pub fn for_spec(
+        thread: impl Into<String>,
+        item_id: impl Into<String>,
+        agent_id: Option<AgentId>,
+        author: impl Into<String>,
+        at: Timestamp,
+        body: ItemBody,
+    ) -> Self {
+        Self {
+            thread: thread.into(),
+            thread_kind: ThreadKind::Spec,
+            item_id: item_id.into(),
+            run_id: None,
+            driver_id: None,
+            parent_call: None,
+            agent_id,
+            task_id: None,
+            turn: None,
+            author: author.into(),
+            at,
+            visibility: Visibility::Shared,
             streaming: false,
             read_state: None,
             body,
@@ -605,6 +780,52 @@ impl FromStr for ThreadKey {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ThreadAddress {
+    Run(ThreadKey),
+    Named(String),
+}
+
+impl ThreadAddress {
+    pub fn lead() -> Self {
+        Self::Named("lead".into())
+    }
+
+    pub fn task(id: TaskId) -> Self {
+        Self::Named(id.to_string())
+    }
+
+    pub fn run_key(&self) -> Option<&ThreadKey> {
+        match self {
+            Self::Run(k) => Some(k),
+            Self::Named(_) => None,
+        }
+    }
+
+    pub fn thread_name(&self) -> String {
+        match self {
+            Self::Run(k) => k.to_string(),
+            Self::Named(s) => s.clone(),
+        }
+    }
+}
+
+impl From<ThreadKey> for ThreadAddress {
+    fn from(key: ThreadKey) -> Self {
+        Self::Run(key)
+    }
+}
+
+impl fmt::Display for ThreadAddress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Run(k) => k.fmt(f),
+            Self::Named(s) => f.write_str(s),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Slice {
     pub rows: Vec<ThreadItem>,
@@ -696,6 +917,28 @@ pub enum Block {
     TurnStarted(Stamp),
     TurnEnded(Stamp, TurnEnd),
     DriverChanged(Stamp, Option<DriverId>),
+    LeadMessage {
+        at: Timestamp,
+        message: MessageId,
+        route: Route,
+        text: String,
+        attachments: Vec<FileId>,
+        question: Option<Question>,
+    },
+    LeadReport {
+        at: Timestamp,
+        task: TaskId,
+        seq: Seq,
+        outcome: Outcome,
+        summary: String,
+    },
+    Post {
+        at: Timestamp,
+        author: String,
+        comment: CommentId,
+        text: String,
+        attachments: Vec<FileId>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -945,6 +1188,81 @@ impl View {
             ItemBody::Usage { .. } => {}
             ItemBody::TurnStarted => self.upsert_block(key, Block::TurnStarted(stamp)),
             ItemBody::TurnEnded { how } => self.upsert_block(key, Block::TurnEnded(stamp, how)),
+            ItemBody::LeadMessage {
+                message,
+                route,
+                text,
+                attachments,
+                question,
+                ..
+            } => self.upsert_block(
+                key,
+                Block::LeadMessage {
+                    at: stamp.at,
+                    message,
+                    route,
+                    text,
+                    attachments,
+                    question,
+                },
+            ),
+            ItemBody::LeadReport {
+                task,
+                seq,
+                outcome,
+                summary,
+            } => self.upsert_block(
+                key,
+                Block::LeadReport {
+                    at: stamp.at,
+                    task,
+                    seq,
+                    outcome,
+                    summary,
+                },
+            ),
+            ItemBody::Post {
+                comment,
+                text,
+                attachments,
+                ..
+            } => self.upsert_block(
+                key,
+                Block::Post {
+                    at: stamp.at,
+                    author: row.author,
+                    comment,
+                    text,
+                    attachments,
+                },
+            ),
+            ItemBody::TaskOpened { title, ask, .. } => {
+                self.upsert_block(key, Block::Text(stamp, format!("{title}\n{ask}")));
+            }
+            ItemBody::Report { summary, .. } => {
+                self.upsert_block(key, Block::Text(stamp, summary));
+            }
+            ItemBody::Review { verdict } => {
+                let text = match verdict {
+                    Verdict::Accept => "Accepted".into(),
+                    Verdict::SendBack { note, .. } => format!("Sent back: {note}"),
+                    Verdict::Discard { reason } => format!("Discarded: {reason}"),
+                };
+                self.upsert_block(key, Block::Text(stamp, text));
+            }
+            ItemBody::Progress { note, done } => {
+                let text = match done {
+                    Some(p) => format!("Progress ({}%): {note}", p.value()),
+                    None => note,
+                };
+                self.upsert_block(key, Block::Text(stamp, text));
+            }
+            ItemBody::Evidence { summary, .. } => {
+                self.upsert_block(key, Block::Text(stamp, summary));
+            }
+            ItemBody::TaskNote { text, .. } => {
+                self.upsert_block(key, Block::Text(stamp, text));
+            }
         }
     }
 

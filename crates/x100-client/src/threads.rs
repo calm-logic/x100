@@ -216,6 +216,24 @@ pub fn page(
                     None => writeln!(out, "{} the agent's first driver", words::moment(at.at)),
                 };
             }
+            Block::LeadMessage { at, text, .. } => {
+                let _ = writeln!(out, "{} message: {}", words::moment(*at), clip(text, 800));
+            }
+            Block::LeadReport {
+                at, task, summary, ..
+            } => {
+                let _ = writeln!(
+                    out,
+                    "{} report {task}: {}",
+                    words::moment(*at),
+                    clip(summary, 800)
+                );
+            }
+            Block::Post {
+                at, author, text, ..
+            } => {
+                let _ = writeln!(out, "{} {author}: {}", words::moment(*at), clip(text, 800));
+            }
         }
     }
     let key = info.key.to_string();

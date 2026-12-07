@@ -252,7 +252,7 @@ impl ThreadStore {
         let conn = self.log.reader();
         let sql = format!(
             "SELECT {SELECT_COLS} FROM thread_items \
-             WHERE agent_id = ?1 ORDER BY id DESC LIMIT ?2"
+             WHERE agent_id = ?1 AND thread_kind = 'run' ORDER BY id DESC LIMIT ?2"
         );
         let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(params![agent.to_string(), limit as i64], decode_row)?;
@@ -264,7 +264,7 @@ impl ThreadStore {
     pub fn last_agent(&self, agent: AgentId) -> Result<Option<Pos>> {
         let conn = self.log.reader();
         let last: Option<i64> = conn.query_row(
-            "SELECT MAX(id) FROM thread_items WHERE agent_id = ?1",
+            "SELECT MAX(id) FROM thread_items WHERE agent_id = ?1 AND thread_kind = 'run'",
             params![agent.to_string()],
             |r| r.get(0),
         )?;
@@ -275,7 +275,7 @@ impl ThreadStore {
         let conn = self.log.reader();
         let mut stmt = conn.prepare_cached(
             "SELECT thread, driver_id, parent_call, COUNT(*), MIN(position), MAX(position) \
-             FROM thread_items WHERE agent_id = ?1 AND driver_id IS NOT NULL \
+             FROM thread_items WHERE agent_id = ?1 AND thread_kind = 'run' AND driver_id IS NOT NULL \
              GROUP BY thread, driver_id, parent_call ORDER BY MIN(at), MIN(id)",
         )?;
         let rows: Vec<(String, String, Option<String>, i64, i64, i64)> = stmt
@@ -364,8 +364,17 @@ impl ThreadStore {
         filter: &ItemFilter,
         limit: usize,
     ) -> Result<Vec<(ThreadItem, Option<String>)>> {
+        self.search_items_scoped(filter, None, limit)
+    }
+
+    pub(crate) fn search_items_scoped(
+        &self,
+        filter: &ItemFilter,
+        scope: Option<&AuthScope>,
+        limit: usize,
+    ) -> Result<Vec<(ThreadItem, Option<String>)>> {
         let conn = self.log.reader();
-        let (sql, bound) = build_search_query(filter, limit);
+        let (sql, bound) = build_search_query(filter, scope, limit);
         let has_snippet = filter
             .query
             .as_deref()
@@ -388,9 +397,51 @@ impl ThreadStore {
         Ok(out)
     }
 
+    pub(crate) fn count_items_scoped(
+        &self,
+        filter: &ItemFilter,
+        scope: Option<&AuthScope>,
+    ) -> Result<u64> {
+        let conn = self.log.reader();
+        let (sql, bound) = build_count_query(filter, scope);
+        let count: i64 = conn.query_row(&sql, rusqlite::params_from_iter(bound), |r| r.get(0))?;
+        Ok(count.max(0) as u64)
+    }
+
+    pub(crate) fn thread_for_run(&self, run: RunId) -> Result<Option<String>> {
+        let conn = self.log.reader();
+        let found: Option<String> = conn
+            .query_row(
+                "SELECT thread FROM thread_items WHERE run_id = ?1 AND thread_kind = 'run' LIMIT 1",
+                params![run.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(found)
+    }
+
+    pub(crate) fn run_threads_for_driver(
+        &self,
+        driver: DriverId,
+    ) -> Result<Vec<(String, Option<RunId>, Option<String>)>> {
+        let conn = self.log.reader();
+        let mut stmt = conn.prepare_cached(
+            "SELECT DISTINCT thread, run_id, parent_call FROM thread_items \
+             WHERE driver_id = ?1 AND thread_kind = 'run'",
+        )?;
+        let rows = stmt.query_map(params![driver.to_string()], |r| {
+            let thread: String = r.get(0)?;
+            let run: Option<String> = r.get(1)?;
+            let call: Option<String> = r.get(2)?;
+            Ok((thread, run.and_then(|s| s.parse().ok()), call))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
     pub fn explain_search_plan(&self, filter: &ItemFilter, limit: usize) -> Result<Vec<String>> {
         let conn = self.log.reader();
-        let (sql, bound) = build_search_query(filter, limit);
+        let (sql, bound) = build_search_query(filter, None, limit);
         let explain = format!("EXPLAIN QUERY PLAN {sql}");
         let mut stmt = conn.prepare(&explain)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(bound), |r| r.get::<_, String>(3))?;
@@ -423,36 +474,100 @@ pub(crate) fn fts_expression(query: &str) -> String {
         .join(" AND ")
 }
 
-fn build_search_query(filter: &ItemFilter, limit: usize) -> (String, Vec<rusqlite::types::Value>) {
-    let query = filter
-        .query
-        .as_deref()
-        .map(str::trim)
-        .filter(|q| !q.is_empty());
-    let mut sql = String::new();
-    let mut conds: Vec<String> = Vec::new();
-    let mut bound: Vec<rusqlite::types::Value> = Vec::new();
-    let mut push = |val: rusqlite::types::Value| -> usize {
-        bound.push(val);
-        bound.len()
-    };
-    if let Some(q) = query {
-        sql.push_str(
-            "SELECT t.id, t.thread, t.thread_kind, t.position, t.item_id, t.run_id, t.driver_id, \
-             t.parent_call, t.agent_id, t.task_id, t.turn, t.author, t.at, t.visibility, \
-             t.streaming, t.read_state, t.payload, \
-             snippet(thread_items_fts, 0, '', '', ' … ', 40) \
-             FROM thread_items_fts JOIN thread_items t ON t.id = thread_items_fts.rowid",
-        );
-        let idx = push(fts_expression(q).into());
-        conds.push(format!("thread_items_fts MATCH ?{idx}"));
-    } else {
-        sql.push_str(
-            "SELECT t.id, t.thread, t.thread_kind, t.position, t.item_id, t.run_id, t.driver_id, \
-             t.parent_call, t.agent_id, t.task_id, t.turn, t.author, t.at, t.visibility, \
-             t.streaming, t.read_state, t.payload FROM thread_items t",
-        );
+pub(crate) struct AuthScope {
+    pub allow_lead: bool,
+    pub allowed_tasks: Vec<TaskId>,
+    pub allowed_specs: Vec<String>,
+    pub allowed_runs: Vec<RunId>,
+    pub allowed_run_threads: Vec<String>,
+    pub own_agent_task: Option<(AgentId, TaskId)>,
+    pub excluded_runs: Vec<RunId>,
+}
+
+fn push_auth_cond(
+    scope: &AuthScope,
+    conds: &mut Vec<String>,
+    push: &mut impl FnMut(rusqlite::types::Value) -> usize,
+) {
+    let mut branches: Vec<String> = Vec::new();
+    if scope.allow_lead {
+        branches.push("t.thread_kind = 'lead'".into());
     }
+    if !scope.allowed_tasks.is_empty() {
+        let placeholders: Vec<String> = scope
+            .allowed_tasks
+            .iter()
+            .map(|id| format!("?{}", push(id.to_string().into())))
+            .collect();
+        branches.push(format!(
+            "(t.thread_kind = 'task' AND t.task_id IN ({}))",
+            placeholders.join(", ")
+        ));
+    }
+    if !scope.allowed_specs.is_empty() {
+        let placeholders: Vec<String> = scope
+            .allowed_specs
+            .iter()
+            .map(|s| format!("?{}", push(s.clone().into())))
+            .collect();
+        branches.push(format!(
+            "(t.thread_kind = 'spec' AND t.thread IN ({}))",
+            placeholders.join(", ")
+        ));
+    }
+    if !scope.allowed_runs.is_empty() {
+        let placeholders: Vec<String> = scope
+            .allowed_runs
+            .iter()
+            .map(|id| format!("?{}", push(id.to_string().into())))
+            .collect();
+        branches.push(format!(
+            "(t.thread_kind = 'run' AND t.run_id IN ({}))",
+            placeholders.join(", ")
+        ));
+    }
+    if !scope.allowed_run_threads.is_empty() {
+        let placeholders: Vec<String> = scope
+            .allowed_run_threads
+            .iter()
+            .map(|s| format!("?{}", push(s.clone().into())))
+            .collect();
+        branches.push(format!(
+            "(t.thread_kind = 'run' AND t.thread IN ({}))",
+            placeholders.join(", ")
+        ));
+    }
+    if let Some((agent, task)) = scope.own_agent_task {
+        let a = push(agent.to_string().into());
+        let t = push(task.to_string().into());
+        branches.push(format!(
+            "(t.thread_kind = 'run' AND t.agent_id = ?{a} AND t.task_id = ?{t} AND t.parent_call IS NULL)"
+        ));
+    }
+    if branches.is_empty() {
+        conds.push("0".into());
+    } else {
+        conds.push(format!("({})", branches.join(" OR ")));
+    }
+    if !scope.excluded_runs.is_empty() {
+        let placeholders: Vec<String> = scope
+            .excluded_runs
+            .iter()
+            .map(|id| format!("?{}", push(id.to_string().into())))
+            .collect();
+        conds.push(format!(
+            "(t.thread_kind != 'run' OR t.run_id IS NULL OR t.run_id NOT IN ({}))",
+            placeholders.join(", ")
+        ));
+    }
+}
+
+fn push_filter_conds(
+    filter: &ItemFilter,
+    scope: Option<&AuthScope>,
+    conds: &mut Vec<String>,
+    push: &mut impl FnMut(rusqlite::types::Value) -> usize,
+) {
     if let Some(tk) = filter.thread_kind {
         let idx = push(tk.as_str().to_owned().into());
         conds.push(format!("t.thread_kind = ?{idx}"));
@@ -497,6 +612,46 @@ fn build_search_query(filter: &ItemFilter, limit: usize) -> (String, Vec<rusqlit
         let idx = push((before.0 as i64).into());
         conds.push(format!("t.position < ?{idx}"));
     }
+    if let Some(scope) = scope {
+        push_auth_cond(scope, conds, push);
+    }
+}
+
+fn build_search_query(
+    filter: &ItemFilter,
+    scope: Option<&AuthScope>,
+    limit: usize,
+) -> (String, Vec<rusqlite::types::Value>) {
+    let query = filter
+        .query
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty());
+    let mut sql = String::new();
+    let mut conds: Vec<String> = Vec::new();
+    let mut bound: Vec<rusqlite::types::Value> = Vec::new();
+    let mut push = |val: rusqlite::types::Value| -> usize {
+        bound.push(val);
+        bound.len()
+    };
+    if let Some(q) = query {
+        sql.push_str(
+            "SELECT t.id, t.thread, t.thread_kind, t.position, t.item_id, t.run_id, t.driver_id, \
+             t.parent_call, t.agent_id, t.task_id, t.turn, t.author, t.at, t.visibility, \
+             t.streaming, t.read_state, t.payload, \
+             snippet(thread_items_fts, 0, '', '', ' … ', 40) \
+             FROM thread_items_fts JOIN thread_items t ON t.id = thread_items_fts.rowid",
+        );
+        let idx = push(fts_expression(q).into());
+        conds.push(format!("thread_items_fts MATCH ?{idx}"));
+    } else {
+        sql.push_str(
+            "SELECT t.id, t.thread, t.thread_kind, t.position, t.item_id, t.run_id, t.driver_id, \
+             t.parent_call, t.agent_id, t.task_id, t.turn, t.author, t.at, t.visibility, \
+             t.streaming, t.read_state, t.payload FROM thread_items t",
+        );
+    }
+    push_filter_conds(filter, scope, &mut conds, &mut push);
     if !conds.is_empty() {
         sql.push_str(" WHERE ");
         sql.push_str(&conds.join(" AND "));
@@ -510,6 +665,39 @@ fn build_search_query(filter: &ItemFilter, limit: usize) -> (String, Vec<rusqlit
     }
     let lim = push((limit as i64).into());
     sql.push_str(&format!(" LIMIT ?{lim}"));
+    (sql, bound)
+}
+
+fn build_count_query(
+    filter: &ItemFilter,
+    scope: Option<&AuthScope>,
+) -> (String, Vec<rusqlite::types::Value>) {
+    let query = filter
+        .query
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty());
+    let mut sql = String::new();
+    let mut conds: Vec<String> = Vec::new();
+    let mut bound: Vec<rusqlite::types::Value> = Vec::new();
+    let mut push = |val: rusqlite::types::Value| -> usize {
+        bound.push(val);
+        bound.len()
+    };
+    if let Some(q) = query {
+        sql.push_str(
+            "SELECT COUNT(*) FROM thread_items_fts JOIN thread_items t ON t.id = thread_items_fts.rowid",
+        );
+        let idx = push(fts_expression(q).into());
+        conds.push(format!("thread_items_fts MATCH ?{idx}"));
+    } else {
+        sql.push_str("SELECT COUNT(*) FROM thread_items t");
+    }
+    push_filter_conds(filter, scope, &mut conds, &mut push);
+    if !conds.is_empty() {
+        sql.push_str(" WHERE ");
+        sql.push_str(&conds.join(" AND "));
+    }
     (sql, bound)
 }
 
@@ -679,7 +867,7 @@ fn read_agent_conn(
 ) -> Result<Vec<(Pos, ThreadItem)>> {
     let sql = format!(
         "SELECT {SELECT_COLS} FROM thread_items \
-         WHERE agent_id = ?1 AND id > ?2 ORDER BY id ASC LIMIT ?3"
+         WHERE agent_id = ?1 AND thread_kind = 'run' AND id > ?2 ORDER BY id ASC LIMIT ?3"
     );
     let mut stmt = conn.prepare_cached(&sql)?;
     let rows = stmt.query_map(

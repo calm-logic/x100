@@ -273,7 +273,11 @@ pub fn samples() -> Vec<Sample> {
                 project: prj,
                 filter: Default::default(),
             },
-            ThreadMatches { passages: vec![] },
+            ThreadMatches {
+                passages: vec![],
+                continuation: None,
+                runs: vec![],
+            },
         ),
         s(
             ReadThread {
