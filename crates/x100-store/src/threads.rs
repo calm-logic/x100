@@ -4,7 +4,8 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use x100_core::id::{AgentId, DriverId, RunId, TaskId};
 use x100_core::thread::{
-    ItemBody, NewThreadItem, Pos, ReadState, ThreadItem, ThreadKind, Visibility,
+    ItemBody, NewThreadItem, Pos, ReadState, ThreadItem, ThreadKind, UNATTRIBUTED_PREFIX,
+    Visibility,
 };
 use x100_core::time::Timestamp;
 
@@ -42,6 +43,9 @@ CREATE TABLE IF NOT EXISTS thread_items (
     UNIQUE (thread, item_id)
 ) STRICT;
 
+CREATE UNIQUE INDEX IF NOT EXISTS thread_items_agent_item
+    ON thread_items (agent_id, item_id)
+    WHERE thread_kind = 'run' AND agent_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS thread_items_run_pos
     ON thread_items (run_id, position)
     WHERE run_id IS NOT NULL;
@@ -125,11 +129,54 @@ pub struct ItemFilter {
     pub task_id: Option<TaskId>,
     pub agent_id: Option<AgentId>,
     pub turn: Option<u32>,
-    pub kind: Option<String>,
+    pub kinds: Vec<&'static str>,
+    pub unattributed_children: bool,
     pub since: Option<Timestamp>,
     pub until: Option<Timestamp>,
     pub after_pos: Option<Pos>,
     pub before_pos: Option<Pos>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    Rank,
+    PositionAsc,
+    PositionDesc,
+    TimeAsc,
+    TimeDesc,
+}
+
+impl Order {
+    pub fn of(filter: &ItemFilter) -> Self {
+        if filter
+            .query
+            .as_deref()
+            .is_some_and(|q| !q.trim().is_empty())
+        {
+            Self::Rank
+        } else if filter.thread.is_some() {
+            Self::PositionAsc
+        } else {
+            Self::TimeAsc
+        }
+    }
+
+    fn sql(self, ranked: bool) -> &'static str {
+        match self {
+            Self::Rank if ranked => " ORDER BY rank, t.id",
+            Self::Rank | Self::TimeAsc => " ORDER BY t.at ASC, t.id ASC",
+            Self::TimeDesc => " ORDER BY t.at DESC, t.id DESC",
+            Self::PositionAsc => " ORDER BY t.position ASC, t.id ASC",
+            Self::PositionDesc => " ORDER BY t.position DESC, t.id DESC",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Page {
+    pub order: Order,
+    pub offset: usize,
+    pub limit: usize,
 }
 
 pub type FollowThreadItems = UnboundedReceiver<ThreadItem>;
@@ -257,7 +304,8 @@ impl ThreadStore {
         let conn = self.log.reader();
         let sql = format!(
             "SELECT {SELECT_COLS} FROM thread_items \
-             WHERE agent_id = ?1 AND thread_kind = 'run' ORDER BY id DESC LIMIT ?2"
+             WHERE agent_id = ?1 AND thread_kind = 'run' AND parent_call IS NULL \
+             ORDER BY id DESC LIMIT ?2"
         );
         let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(params![agent.to_string(), limit as i64], decode_row)?;
@@ -341,17 +389,22 @@ impl ThreadStore {
         filter: &ItemFilter,
         limit: usize,
     ) -> Result<Vec<(ThreadItem, Option<String>)>> {
-        self.search_items_scoped(filter, None, limit)
+        let page = Page {
+            order: Order::of(filter),
+            offset: 0,
+            limit,
+        };
+        self.search_items_scoped(filter, None, page)
     }
 
     pub(crate) fn search_items_scoped(
         &self,
         filter: &ItemFilter,
         scope: Option<&AuthScope>,
-        limit: usize,
+        page: Page,
     ) -> Result<Vec<(ThreadItem, Option<String>)>> {
         let conn = self.log.reader();
-        let (sql, bound) = build_search_query(filter, scope, limit);
+        let (sql, bound) = build_search_query(filter, scope, page);
         let has_snippet = filter
             .query
             .as_deref()
@@ -408,7 +461,12 @@ impl ThreadStore {
 
     pub fn explain_search_plan(&self, filter: &ItemFilter, limit: usize) -> Result<Vec<String>> {
         let conn = self.log.reader();
-        let (sql, bound) = build_search_query(filter, None, limit);
+        let page = Page {
+            order: Order::of(filter),
+            offset: 0,
+            limit,
+        };
+        let (sql, bound) = build_search_query(filter, None, page);
         let explain = format!("EXPLAIN QUERY PLAN {sql}");
         let mut stmt = conn.prepare(&explain)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(bound), |r| r.get::<_, String>(3))?;
@@ -559,9 +617,17 @@ fn push_filter_conds(
         let idx = push((turn as i64).into());
         conds.push(format!("t.turn = ?{idx}"));
     }
-    if let Some(kind) = &filter.kind {
-        let idx = push(kind.clone().into());
-        conds.push(format!("t.kind = ?{idx}"));
+    if !filter.kinds.is_empty() {
+        let placeholders: Vec<String> = filter
+            .kinds
+            .iter()
+            .map(|k| format!("?{}", push((*k).to_owned().into())))
+            .collect();
+        conds.push(format!("t.kind IN ({})", placeholders.join(", ")));
+    }
+    if filter.unattributed_children {
+        let idx = push(format!("{UNATTRIBUTED_PREFIX}%").into());
+        conds.push(format!("t.parent_call LIKE ?{idx}"));
     }
     if let Some(since) = filter.since {
         let idx = push((since.as_millis() as i64).into());
@@ -587,7 +653,7 @@ fn push_filter_conds(
 fn build_search_query(
     filter: &ItemFilter,
     scope: Option<&AuthScope>,
-    limit: usize,
+    page: Page,
 ) -> (String, Vec<rusqlite::types::Value>) {
     let query = filter
         .query
@@ -623,15 +689,10 @@ fn build_search_query(
         sql.push_str(" WHERE ");
         sql.push_str(&conds.join(" AND "));
     }
-    if query.is_some() {
-        sql.push_str(" ORDER BY rank, t.id");
-    } else if filter.thread.is_some() || filter.run_id.is_some() {
-        sql.push_str(" ORDER BY t.position ASC");
-    } else {
-        sql.push_str(" ORDER BY t.at ASC, t.id ASC");
-    }
-    let lim = push((limit as i64).into());
-    sql.push_str(&format!(" LIMIT ?{lim}"));
+    sql.push_str(page.order.sql(query.is_some()));
+    let lim = push((page.limit as i64).into());
+    let off = push((page.offset as i64).into());
+    sql.push_str(&format!(" LIMIT ?{lim} OFFSET ?{off}"));
     (sql, bound)
 }
 
@@ -673,14 +734,7 @@ pub(crate) fn upsert_in_tx(
     redactor: Option<&Redactor>,
     hidden: &[String],
 ) -> Result<(UpsertOutcome, ThreadItem)> {
-    let existing: Option<(i64, i64, i64)> = tx
-        .query_row(
-            "SELECT id, position, streaming FROM thread_items \
-             WHERE thread = ?1 AND item_id = ?2",
-            params![&item.thread, &item.item_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()?;
+    let existing = stored_twin(tx, &item)?;
     let payload = serde_json::to_string(&item.body).expect("thread item body serialises");
     let kind = item.body.kind_name();
     let search_text = clean_search_text(&item.body.search_text(), redactor, hidden);
@@ -751,6 +805,29 @@ pub(crate) fn upsert_in_tx(
     let pos = Pos(pos);
     let stored = item.into_stored(pos);
     Ok((UpsertOutcome::Inserted(pos), stored))
+}
+
+fn stored_twin(tx: &Connection, item: &NewThreadItem) -> Result<Option<(i64, i64, i64)>> {
+    let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
+    let found = match (item.thread_kind, item.agent_id) {
+        (ThreadKind::Run, Some(agent)) => tx
+            .query_row(
+                "SELECT id, position, streaming FROM thread_items \
+                 WHERE agent_id = ?1 AND item_id = ?2 AND thread_kind = 'run'",
+                params![agent.to_string(), &item.item_id],
+                row,
+            )
+            .optional()?,
+        _ => tx
+            .query_row(
+                "SELECT id, position, streaming FROM thread_items \
+                 WHERE thread = ?1 AND item_id = ?2",
+                params![&item.thread, &item.item_id],
+                row,
+            )
+            .optional()?,
+    };
+    Ok(found)
 }
 
 fn next_position(

@@ -433,6 +433,7 @@ impl Harness for ClaudeTerminal {
         wire.add_child(child);
         let protocol = protocol::ClaudeTerminal::new(
             protocol::Setup {
+                driver: spec.driver,
                 version,
                 warnings: warning.into_iter().collect(),
                 session,

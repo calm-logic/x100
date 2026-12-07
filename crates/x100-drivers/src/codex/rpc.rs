@@ -14,6 +14,7 @@ use crate::harness::{DriverSpec, Permissions};
 use crate::limits::{self, window_of_minutes};
 use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, Input, Protocol, Ready};
+use crate::source::Sources;
 use crate::terminal::{Reported, Status};
 
 const CODE_MODE_UNAVAILABLE: &str = "Code Mode is unavailable because";
@@ -56,7 +57,7 @@ pub(crate) struct CodexRpc {
     thread: Option<String>,
     turn: Option<String>,
     turn_seq: u64,
-    event_seq: u64,
+    sources: Sources,
     phase: Option<Phase>,
     interrupt_waiting: bool,
     spent: Spent,
@@ -154,7 +155,7 @@ impl CodexRpc {
             thread: None,
             turn: None,
             turn_seq: 0,
-            event_seq: 0,
+            sources: Sources::new(spec.driver),
             phase: None,
             interrupt_waiting: false,
             spent: nothing_spent(),
@@ -178,8 +179,8 @@ impl CodexRpc {
     }
 
     fn next_source(&mut self, tag: &str) -> String {
-        self.event_seq += 1;
-        format!("{}:{tag}:{}", self.scope(), self.event_seq)
+        let scope = self.scope();
+        self.sources.next(&scope, tag)
     }
 
     fn request(&mut self, kind: Request, method: &str, params: Value, fx: &mut Effects) {

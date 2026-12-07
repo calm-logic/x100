@@ -276,3 +276,99 @@ async fn delegation_records_parent_run_on_assignment_and_lead_uses_lead_purpose(
     assert_ne!(worker_driver.driver.run, ceo_driver.driver.run);
     w.finish().await;
 }
+
+const REPLAYING_RESUME: &str = r#"
+[harness]
+name = "fake-resume"
+
+[[model]]
+model = "small"
+context_window = 200000
+cache_lifetime_secs = 300
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0, cache_read = 0.1 }
+
+[[turn]]
+when = { system_pack_contains = "ROLE: Lead\n", input_contains = "Start: ", resumed = false }
+steps = [
+  { text = "FIRST-DRIVER-ANSWER", source = "claude:s:text:u-1" },
+  { usage = { input = 1000, output = 100 }, source = "claude:s:usage:msg_1" },
+  { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Dev.", done = 10 } } } },
+]
+
+[[turn]]
+when = { system_pack_contains = "ROLE: Lead\n", input_contains = "Report on: ", resumed = true }
+repeat = true
+steps = [
+  { text = "FIRST-DRIVER-ANSWER", source = "claude:s:text:u-1" },
+  { usage = { input = 1000, output = 100 }, source = "claude:s:usage:msg_1" },
+  { usage = { input = 100, output = 50 }, source = "claude:s:usage:msg_2" },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Built." } } },
+]
+
+[[turn]]
+when = { system_pack_contains = "ROLE: Dev\n" }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built." } } },
+]
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_session_replayed_from_its_top_is_stored_and_charged_once() {
+    use x100_core::driver::StartReason;
+    use x100_core::event::DaemonEvent;
+    use x100_core::party::Actor;
+    use x100_core::task::TaskState;
+
+    let w = World::new(Setup::new(REPLAYING_RESUME)).await;
+    w.daemon
+        .append(
+            Actor::Builder,
+            DaemonEvent::MachineCapSet {
+                machine: MACHINE,
+                cap: 1,
+            },
+        )
+        .unwrap();
+    w.send("Start: first").await;
+    w.until("the first task is done", |s| {
+        s.tasks()
+            .any(|t| t.task.title == "first" && matches!(t.state, TaskState::Done(..)))
+    })
+    .await;
+    w.settle().await;
+
+    let s = w.state();
+    let chief = s.agent(w.ceo).unwrap();
+    let drivers: Vec<_> = chief.drivers.iter().filter_map(|d| s.driver(*d)).collect();
+    assert_eq!(drivers.len(), 2, "the chief was evicted and resumed");
+    assert_eq!(
+        drivers[1].driver.why,
+        StartReason::Resumed {
+            from: drivers[0].driver.id
+        }
+    );
+    assert_eq!(
+        chief.spent.usage.input, 1100,
+        "the replayed request is not charged again"
+    );
+    let items = w.store.threads.read_agent(w.ceo, None, 1_000).unwrap();
+    let answers = items
+        .iter()
+        .filter(
+            |(_, i)| matches!(&i.body, ItemBody::Text { text } if text == "FIRST-DRIVER-ANSWER"),
+        )
+        .count();
+    assert_eq!(answers, 1, "the replayed answer is stored once: {items:#?}");
+    let usages = items
+        .iter()
+        .filter(|(_, i)| matches!(i.body, ItemBody::Usage { .. }))
+        .count();
+    assert_eq!(usages, 2, "two requests, two usage items");
+    assert_eq!(drivers[1].spent.usage.input, 100);
+    w.finish().await;
+}

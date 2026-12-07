@@ -368,7 +368,7 @@ fn large_fixture_uses_indexes_has_zero_fts_rebuild_on_reopen_and_stays_fast() {
         (
             "by_kind_and_time",
             ItemFilter {
-                kind: Some("thinking".into()),
+                kinds: vec!["thinking"],
                 since: Some(Timestamp::from_millis(5_000)),
                 until: Some(Timestamp::from_millis(6_000)),
                 ..Default::default()
@@ -521,4 +521,89 @@ fn a_live_thread_follower_hears_an_item_told_twice_once() {
         ids.push(item.item_id);
     }
     assert_eq!(ids, ["row-1", "row-2"]);
+}
+
+#[test]
+fn a_resumed_session_replayed_by_a_later_driver_of_the_agent_is_stored_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, clock) = common::clock();
+    let agent = AgentId::from_u128(1);
+    let (first, resumed, other_task) = (
+        DriverId::from_u128(1),
+        DriverId::from_u128(2),
+        DriverId::from_u128(3),
+    );
+    let run = RunId::from_driver(first);
+    let session = |driver: DriverId, run: RunId| {
+        let key = ThreadKey::driver(agent, driver);
+        ["claude:s:text:u-1", "claude:s:usage:msg_1"].map(|source| {
+            NewThreadItem::for_run(
+                &key,
+                run,
+                source,
+                Timestamp::from_millis(10),
+                ItemBody::Text {
+                    text: format!("said in {source}"),
+                },
+            )
+        })
+    };
+    {
+        let store = ProjectStore::open(dir.path(), clock.clone()).unwrap();
+        for item in session(first, run) {
+            assert!(matches!(
+                store.threads.upsert(item).unwrap().0,
+                UpsertOutcome::Inserted(_)
+            ));
+        }
+    }
+    let store = ProjectStore::open(dir.path(), clock).unwrap();
+    for item in session(resumed, run) {
+        assert!(
+            matches!(
+                store.threads.upsert(item).unwrap().0,
+                UpsertOutcome::Duplicate(_)
+            ),
+            "a later driver of the same run replays the session"
+        );
+    }
+    for item in session(other_task, RunId::from_driver(other_task)) {
+        assert!(
+            matches!(
+                store.threads.upsert(item).unwrap().0,
+                UpsertOutcome::Duplicate(_)
+            ),
+            "a resume that moved to another task replays the session too"
+        );
+    }
+    let key = ThreadKey::driver(agent, resumed);
+    let fresh = NewThreadItem::for_run(
+        &key,
+        run,
+        "claude:s:text:u-2",
+        Timestamp::from_millis(20),
+        ItemBody::Text {
+            text: "new after the resume".into(),
+        },
+    );
+    assert_eq!(
+        store.threads.upsert(fresh).unwrap().0,
+        UpsertOutcome::Inserted(Pos(1))
+    );
+    let all = store.threads.read_agent(agent, None, 100).unwrap();
+    assert_eq!(all.len(), 3, "{all:#?}");
+    let other = AgentId::from_u128(2);
+    let theirs = NewThreadItem::for_run(
+        &ThreadKey::driver(other, DriverId::from_u128(9)),
+        RunId::from_driver(DriverId::from_u128(9)),
+        "claude:s:text:u-1",
+        Timestamp::from_millis(30),
+        ItemBody::Text {
+            text: "another agent".into(),
+        },
+    );
+    assert_eq!(
+        store.threads.upsert(theirs).unwrap().0,
+        UpsertOutcome::Inserted(Pos(1))
+    );
 }

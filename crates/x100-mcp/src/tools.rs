@@ -394,11 +394,15 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt("since", Kind::Number, "Earliest UTC millisecond."),
             opt("until", Kind::Number, "Latest UTC millisecond."),
             opt("around", Kind::Object, "A reference returned by this tool."),
-            opt("after", Kind::Number, "Positions after this one."),
+            opt(
+                "after",
+                Kind::Number,
+                "Positions after this one in `thread`.",
+            ),
             opt(
                 "before",
                 Kind::Number,
-                "Positions before this one, newest first.",
+                "Positions before this one in `thread`, newest first.",
             ),
             opt("limit", Kind::Number, "Maximum results, up to 100."),
             opt(

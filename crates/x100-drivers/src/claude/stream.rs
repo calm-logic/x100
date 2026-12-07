@@ -2,6 +2,7 @@ use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};
 use x100_core::driver::{ContextFill, Failure};
+use x100_core::id::DriverId;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Usage};
 use x100_core::thread::{SubEnd, SubEvent};
@@ -12,6 +13,7 @@ use crate::failure::classify_claude;
 use crate::handle::InputError;
 use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, Input, Protocol, Ready};
+use crate::source::Sources;
 
 const INIT: &str = "x100-init";
 
@@ -49,7 +51,7 @@ pub(crate) struct ClaudeStream {
     usage_so_far: Usage,
     mcp_checked: bool,
     turn_seq: u64,
-    event_seq: u64,
+    sources: Sources,
     stream_msg: HashMap<Option<String>, String>,
     stream_blocks: HashMap<(Option<String>, u64), ActiveBlock>,
     streamed_sources: StreamedSources,
@@ -63,6 +65,7 @@ impl ClaudeStream {
         initial_context: String,
         expects_tools: bool,
         session: Option<String>,
+        driver: DriverId,
     ) -> Self {
         Self {
             start_pack,
@@ -80,7 +83,7 @@ impl ClaudeStream {
             usage_so_far: Usage::default(),
             mcp_checked: false,
             turn_seq: 0,
-            event_seq: 0,
+            sources: Sources::new(driver),
             stream_msg: HashMap::new(),
             stream_blocks: HashMap::new(),
             streamed_sources: HashMap::new(),
@@ -106,8 +109,7 @@ impl ClaudeStream {
         if let Some(uuid) = message["uuid"].as_str().filter(|u| !u.is_empty()) {
             format!("{scope}:{tag}:{uuid}")
         } else {
-            self.event_seq += 1;
-            format!("{scope}:{tag}:{}", self.event_seq)
+            self.sources.next(&scope, tag)
         }
     }
 
@@ -641,7 +643,13 @@ mod tests {
     #[test]
     fn a_result_refusing_the_prompt_as_too_long_is_its_own_failure() {
         let said = include_str!("../../fixtures/failures/claude-prompt-too-long.txt").trim();
-        let mut claude = ClaudeStream::new(String::new(), String::new(), false, None);
+        let mut claude = ClaudeStream::new(
+            String::new(),
+            String::new(),
+            false,
+            None,
+            DriverId::from_u128(1),
+        );
         let mut fx = Effects::default();
         claude.line(
             &json!({ "type": "result", "is_error": true, "result": said,
@@ -661,7 +669,13 @@ mod tests {
     fn a_subagents_messages_are_its_own_under_the_call_that_spawned_it() {
         let lines =
             include_str!("../../tests/fixtures/claude-2.1.333-stream-subagents/stream.jsonl");
-        let mut claude = ClaudeStream::new(String::new(), String::new(), false, Some("s".into()));
+        let mut claude = ClaudeStream::new(
+            String::new(),
+            String::new(),
+            false,
+            Some("s".into()),
+            DriverId::from_u128(1),
+        );
         let mut fx = Effects::default();
         for line in lines.lines() {
             claude.line(line, &mut fx);
@@ -779,7 +793,13 @@ mod tests {
             "message": { "content": [{ "type": "tool_result", "tool_use_id": "toolu_9",
                 "content": "a b" }] } })
         .to_string();
-        let mut claude = ClaudeStream::new(String::new(), String::new(), false, Some("s".into()));
+        let mut claude = ClaudeStream::new(
+            String::new(),
+            String::new(),
+            false,
+            Some("s".into()),
+            DriverId::from_u128(1),
+        );
         let (mut first, mut again) = (Effects::default(), Effects::default());
         for line in [&call, &result] {
             claude.line(line, &mut first);
@@ -800,8 +820,13 @@ mod tests {
     #[test]
     fn stream_deltas_share_source_id_with_final_assistant_row_and_system_events_emit_structured_outputs()
      {
-        let mut claude =
-            ClaudeStream::new(String::new(), String::new(), false, Some("sess-1".into()));
+        let mut claude = ClaudeStream::new(
+            String::new(),
+            String::new(),
+            false,
+            Some("sess-1".into()),
+            DriverId::from_u128(1),
+        );
         let mut fx = Effects::default();
         let events = [
             json!({ "type": "user", "uuid": "u-in", "session_id": "sess-1", "parent_tool_use_id": null,
@@ -908,8 +933,13 @@ mod tests {
 
     #[test]
     fn assistant_before_content_block_stop_keeps_stream_source_and_requesting_status_is_ignored() {
-        let mut claude =
-            ClaudeStream::new(String::new(), String::new(), false, Some("sess-2".into()));
+        let mut claude = ClaudeStream::new(
+            String::new(),
+            String::new(),
+            false,
+            Some("sess-2".into()),
+            DriverId::from_u128(1),
+        );
         let mut fx = Effects::default();
         let events = [
             json!({ "type": "system", "subtype": "status", "uuid": "u-st1", "session_id": "sess-2",

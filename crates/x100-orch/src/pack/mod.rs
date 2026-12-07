@@ -1013,31 +1013,32 @@ pub(crate) fn recorded(store: &ProjectStore, driver: DriverId) -> Option<String>
 }
 
 fn transcript_tail(store: &ProjectStore, agent: AgentId, room: usize) -> String {
-    let Ok(entries) = store
-        .threads
-        .read_agent_tail(agent, TRANSCRIPT_ENTRIES as usize)
-    else {
+    let wanted = TRANSCRIPT_ENTRIES as usize;
+    let Ok(mut entries) = store.threads.read_agent_tail(agent, wanted + 1) else {
         return String::new();
     };
+    let earlier = (entries.len() > wanted).then(|| entries.remove(0));
     if entries.is_empty() {
         return String::new();
     }
-    let earlier_pos = entries
-        .first()
-        .and_then(|e| (e.position.0 > 1).then_some(e.position.0));
-    let (mut out, stopped) = lines_back(&entries, room.saturating_sub(EARLIER.len() + 20));
-    if let Some(before) = stopped.or(earlier_pos) {
+    let (mut out, stopped) = lines_back(&entries, room.saturating_sub(EARLIER.len() + 120));
+    if let Some(from) = stopped.or(earlier.as_ref()) {
         if !out.is_empty() {
             out.push('\n');
         }
-        let _ = write!(out, "{EARLIER}{before}]");
+        let _ = write!(
+            out,
+            "{EARLIER}thread = {}, before = {}]",
+            from.thread,
+            from.position.0 + 1
+        );
     }
     out
 }
 
-const EARLIER: &str = "[earlier entries: read them with `thread`, before = ";
+const EARLIER: &str = "[earlier entries: read them with `thread`, ";
 
-fn lines_back(entries: &[ThreadItem], room: usize) -> (String, Option<u64>) {
+fn lines_back(entries: &[ThreadItem], room: usize) -> (String, Option<&ThreadItem>) {
     let mut lines: Vec<String> = Vec::new();
     let mut used = 0;
     let mut stopped = None;
@@ -1046,7 +1047,7 @@ fn lines_back(entries: &[ThreadItem], room: usize) -> (String, Option<u64>) {
             continue;
         };
         if used + line.len() + 1 > room {
-            stopped = Some(entry.position.0 + 1);
+            stopped = Some(entry);
             break;
         }
         used += line.len() + 1;
@@ -1073,9 +1074,6 @@ pub(super) fn cut(s: &str, max: usize) -> &str {
 }
 
 fn entry_line(entry: &ThreadItem) -> Option<String> {
-    if entry.parent_call.is_some() {
-        return None;
-    }
     let clip = |s: &str, max: usize| {
         let kept = cut(s, max);
         if kept.len() < s.len() {

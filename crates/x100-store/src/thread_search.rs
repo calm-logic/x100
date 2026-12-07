@@ -8,16 +8,17 @@ use x100_core::party::Party;
 use x100_core::task::Verdict;
 use x100_core::task_search::{self, TaskStatus};
 use x100_core::thread::{
-    Capture, InputKind, ItemBody, Partial, SubEnd, ThreadItem, ThreadKey, ThreadKind, ThreadState,
-    UNATTRIBUTED_PREFIX,
+    Capture, InputKind, ItemBody, Partial, Pos, SubEnd, ThreadItem, ThreadKey, ThreadKind,
+    ThreadState, UNATTRIBUTED_PREFIX,
 };
 use x100_core::thread_search::{
     BlockKind, BoundRun, Continuation, DEFAULT_BYTE_BUDGET, MAX_BYTE_BUDGET, Passage, Query,
     Reference, SearchResult,
 };
+use x100_core::time::Timestamp;
 
-use crate::threads::{AuthScope, ItemFilter};
-use crate::{ProjectStore, Result};
+use crate::threads::{AuthScope, ItemFilter, Order, Page};
+use crate::{Error, ProjectStore, Result};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Reader {
@@ -731,6 +732,308 @@ fn apply_budget_and_continuation(
     (out, None)
 }
 
+const PAGE: usize = 256;
+
+const MESSAGE_KINDS: [&str; 11] = [
+    "input",
+    "text",
+    "post",
+    "lead_message",
+    "task_note",
+    "lead_report",
+    "report",
+    "task_opened",
+    "review",
+    "progress",
+    "evidence",
+];
+
+const TOOL_KINDS: [&str; 4] = ["tool_call", "tool_result", "command", "file_change"];
+
+fn passage_kinds(kind: Option<BlockKind>) -> Vec<&'static str> {
+    match kind {
+        Some(BlockKind::Message) => MESSAGE_KINDS.to_vec(),
+        Some(BlockKind::Thinking) => vec!["thinking"],
+        Some(BlockKind::Tool) => TOOL_KINDS.to_vec(),
+        Some(BlockKind::Subagent) => vec!["subagent_start"],
+        None => MESSAGE_KINDS
+            .iter()
+            .chain(&TOOL_KINDS)
+            .copied()
+            .chain(["thinking", "subagent_start"])
+            .collect(),
+    }
+}
+
+#[derive(Default)]
+struct ParentLinks {
+    started: BTreeSet<String>,
+    ended: BTreeMap<String, (Timestamp, SubEnd)>,
+    gaps: BTreeMap<String, Vec<(Timestamp, Partial)>>,
+}
+
+struct Links<'a> {
+    store: &'a ProjectStore,
+    auth: Option<&'a AuthScope>,
+    parents: BTreeMap<String, ParentLinks>,
+    synthesized: BTreeSet<String>,
+}
+
+impl<'a> Links<'a> {
+    fn new(store: &'a ProjectStore, auth: Option<&'a AuthScope>) -> Self {
+        Self {
+            store,
+            auth,
+            parents: BTreeMap::new(),
+            synthesized: BTreeSet::new(),
+        }
+    }
+
+    fn all(&self, filter: &ItemFilter, order: Order) -> Result<Vec<ThreadItem>> {
+        let mut out = Vec::new();
+        loop {
+            let page = Page {
+                order,
+                offset: out.len(),
+                limit: PAGE,
+            };
+            let batch = self
+                .store
+                .threads
+                .search_items_scoped(filter, self.auth, page)?;
+            let done = batch.len() < PAGE;
+            out.extend(batch.into_iter().map(|(item, _)| item));
+            if done {
+                return Ok(out);
+            }
+        }
+    }
+
+    fn parent(&mut self, thread: &str) -> Result<&ParentLinks> {
+        if !self.parents.contains_key(thread) {
+            let filter = ItemFilter {
+                thread: Some(thread.to_owned()),
+                kinds: vec!["subagent_start", "subagent_end", "capture_gap"],
+                ..Default::default()
+            };
+            let mut links = ParentLinks::default();
+            for item in self.all(&filter, Order::PositionAsc)? {
+                match item.body {
+                    ItemBody::SubagentStart { call, .. } => {
+                        links.started.insert(call);
+                    }
+                    ItemBody::SubagentEnd { call, how } => {
+                        links.ended.insert(call, (item.at, how));
+                    }
+                    ItemBody::CaptureGap {
+                        call: Some(call),
+                        why,
+                    } => links.gaps.entry(call).or_default().push((item.at, why)),
+                    _ => {}
+                }
+            }
+            self.parents.insert(thread.to_owned(), links);
+        }
+        Ok(&self.parents[thread])
+    }
+
+    fn newest(&self, thread: &str, kinds: Vec<&'static str>) -> Result<Option<ThreadItem>> {
+        let filter = ItemFilter {
+            thread: Some(thread.to_owned()),
+            kinds,
+            ..Default::default()
+        };
+        let page = Page {
+            order: Order::PositionDesc,
+            offset: 0,
+            limit: 1,
+        };
+        let mut found = self
+            .store
+            .threads
+            .search_items_scoped(&filter, self.auth, page)?;
+        Ok(found.pop().map(|(item, _)| item))
+    }
+
+    fn link(&mut self, parent: &ThreadKey, child: &ThreadKey, mut row: Passage) -> Result<Passage> {
+        let call = child.call.clone().unwrap_or_default();
+        let child_thread = child.to_string();
+        let mut last = row.reference.time;
+        row.child = Some(child_thread.clone());
+        row.capture = Some(if child.is_unattributed() {
+            Capture::Partial {
+                why: vec![Partial::Unattributed],
+            }
+        } else {
+            Capture::Whole
+        });
+        row.child_state = Some(ThreadState::Running);
+        let links = self.parent(&parent.to_string())?;
+        if let Some((at, how)) = links.ended.get(&call) {
+            last = last.max(*at);
+            row.child_state = Some(match how {
+                SubEnd::Completed { .. } => ThreadState::Ended,
+                SubEnd::Failed { .. } => ThreadState::Failed,
+            });
+            row.outcome = Some(match how {
+                SubEnd::Completed { summary } => {
+                    summary.clone().unwrap_or_else(|| "completed".into())
+                }
+                SubEnd::Failed { detail } => detail.clone(),
+            });
+        }
+        for (at, why) in links.gaps.get(&call).into_iter().flatten() {
+            last = last.max(*at);
+            match &mut row.capture {
+                Some(Capture::Partial { why: reasons }) => reasons.push(why.clone()),
+                other => {
+                    *other = Some(Capture::Partial {
+                        why: vec![why.clone()],
+                    })
+                }
+            }
+        }
+        if let Some(newest) = self.newest(&child_thread, Vec::new())? {
+            last = last.max(newest.at);
+        }
+        if let Some(ItemBody::Usage { usage }) =
+            self.newest(&child_thread, vec!["usage"])?.map(|i| i.body)
+        {
+            row.context_tokens = Some(usage.all_input());
+        }
+        row.last_active = Some(last);
+        Ok(row)
+    }
+
+    fn unattributed(&mut self, item: &ThreadItem, key: &ThreadKey) -> Result<Option<Passage>> {
+        if !self.synthesized.insert(key.to_string()) {
+            return Ok(None);
+        }
+        let parent = key.parent();
+        let row = passage(
+            Reference {
+                thread_kind: ThreadKind::Run,
+                thread: parent.to_string(),
+                item_id: Some(format!("unattributed:{key}")),
+                agent: item.agent_id,
+                task: item.task_id,
+                run: item.run_id,
+                turn: item.turn,
+                position: item.position.0,
+                author: item.author.clone(),
+                time: item.at,
+            },
+            BlockKind::Subagent,
+            "Unattributed subagent".into(),
+        );
+        let mut row = self.link(&parent, key, row)?;
+        row.child_state = Some(ThreadState::Unknown);
+        Ok(Some(row))
+    }
+
+    fn passages(
+        &mut self,
+        item: ThreadItem,
+        snippet: Option<String>,
+        listing: bool,
+    ) -> Result<Vec<Passage>> {
+        if item.thread_kind != ThreadKind::Run {
+            let Some((kind, text)) = item_to_passage(&item, snippet) else {
+                return Ok(Vec::new());
+            };
+            let reference = Reference {
+                thread_kind: item.thread_kind,
+                thread: item.thread.clone(),
+                item_id: Some(item.item_id.clone()),
+                agent: item.agent_id,
+                task: item.task_id,
+                run: item.run_id,
+                turn: item.turn,
+                position: item.position.0,
+                author: item.author.clone(),
+                time: item.at,
+            };
+            return Ok(vec![passage(reference, kind, text)]);
+        }
+        let (Some(driver), Some(agent)) = (item.driver_id, item.agent_id) else {
+            return Ok(Vec::new());
+        };
+        let parent = ThreadKey::driver(agent, driver);
+        let key = item
+            .parent_call
+            .as_ref()
+            .map_or_else(|| parent.clone(), |c| parent.child(c));
+        let reference = Reference {
+            thread_kind: ThreadKind::Run,
+            thread: key.to_string(),
+            item_id: Some(item.item_id.clone()),
+            agent: Some(agent),
+            task: item.task_id,
+            run: item.run_id.or_else(|| Some(RunId::from_driver(driver))),
+            turn: item.turn,
+            position: item.position.0,
+            author: match &item.body {
+                ItemBody::Input { .. } => "inbox".into(),
+                _ => item.author.clone(),
+            },
+            time: item.at,
+        };
+        if let ItemBody::SubagentStart {
+            call,
+            child_run,
+            description,
+            model,
+            ..
+        } = &item.body
+        {
+            if key.is_child() {
+                return Ok(Vec::new());
+            }
+            let mut row = passage(
+                reference,
+                BlockKind::Subagent,
+                description.clone().unwrap_or_default(),
+            );
+            row.reference.run = (*child_run).or(row.reference.run);
+            row.model = model.clone();
+            return Ok(vec![self.link(&parent, &parent.child(call), row)?]);
+        }
+        let mut out = Vec::new();
+        if key.is_child() {
+            let call = key.call.clone().unwrap_or_default();
+            let started = self.parent(&parent.to_string())?.started.contains(&call);
+            if !started && !key.is_unattributed() {
+                return Ok(Vec::new());
+            }
+            if !started && listing {
+                out.extend(self.unattributed(&item, &key)?);
+            }
+        }
+        let Some((kind, text)) = item_to_passage(&item, snippet) else {
+            return Ok(out);
+        };
+        let mut p = passage(reference, kind, text);
+        if key.is_unattributed() {
+            p.capture = Some(Capture::Partial {
+                why: vec![Partial::Unattributed],
+            });
+        }
+        out.push(p);
+        Ok(out)
+    }
+}
+
+fn wanted(rows: &[Passage], limit: usize, continuation: Option<&Continuation>) -> bool {
+    match continuation {
+        Some(c) if c.item_id.is_some() => rows
+            .iter()
+            .position(|p| p.reference.item_id == c.item_id)
+            .is_some_and(|i| rows.len() > i + limit),
+        Some(c) => rows.len() > c.skip + limit,
+        None => rows.len() > limit,
+    }
+}
+
 impl ProjectStore {
     pub fn authorized_task_runs(&self, reader: Reader, task: TaskId) -> Result<Vec<BoundRun>> {
         let state = self.log.state();
@@ -748,9 +1051,14 @@ impl ProjectStore {
                 run_id: Some(d.driver.run),
                 ..Default::default()
             };
+            let page = Page {
+                order: Order::TimeAsc,
+                offset: 0,
+                limit: 1,
+            };
             if self
                 .threads
-                .search_items_scoped(&filter, scope.auth.as_ref(), 1)?
+                .search_items_scoped(&filter, scope.auth.as_ref(), page)?
                 .is_empty()
             {
                 continue;
@@ -792,276 +1100,32 @@ impl ProjectStore {
         if resolved.forbidden {
             return Ok(SearchResult::default());
         }
+        if (q.before.is_some() || q.after.is_some())
+            && q.around.is_none()
+            && resolved.thread.is_none()
+        {
+            return Err(Error::BadQuery(
+                "`before` and `after` are positions within one thread: pass `thread` with them"
+                    .into(),
+            ));
+        }
         let hidden: Vec<String> = state
             .objective()
             .map(|o| o.objective.command.clone())
             .filter(|c| !c.is_empty())
             .into_iter()
             .collect();
-        let query_text = q.query.as_deref().map(str::trim).filter(|s| !s.is_empty());
-        let use_fts = query_text.is_some() && q.kind != Some(BlockKind::Subagent);
-        let filter = ItemFilter {
-            query: use_fts.then(|| query_text.unwrap().to_owned()),
-            thread_kind: if q.kind == Some(BlockKind::Subagent) {
-                None
-            } else {
-                resolved.thread_kind
-            },
-            thread: if q.kind == Some(BlockKind::Subagent) {
-                None
-            } else {
-                resolved.thread.clone()
-            },
-            run_id: if q.kind == Some(BlockKind::Subagent) {
-                None
-            } else {
-                resolved.run_id
-            },
-            task_id: if q.kind == Some(BlockKind::Subagent) {
-                None
-            } else {
-                q.task
-            },
-            agent_id: q.agent,
-            since: q.since,
-            until: q.until,
-            after_pos: q.after.map(x100_core::thread::Pos),
-            before_pos: q.before.map(x100_core::thread::Pos),
-            ..Default::default()
-        };
-        let matched = self
-            .threads
-            .search_items_scoped(&filter, scope.auth.as_ref(), 10_000)?;
-
-        let mut rows: Vec<Passage> = Vec::new();
-        if q.kind == Some(BlockKind::Subagent) {
-            rows.extend(delegated_subagents(&state, reader, &scope));
-        }
-
-        let mut children: BTreeMap<ThreadKey, Passage> = BTreeMap::new();
-        let mut child_rows: Vec<(ThreadKey, Passage)> = Vec::new();
-        let mut sub_items: Vec<(ThreadItem, Option<String>)> = Vec::new();
-        let mut need_parents = BTreeSet::new();
-        for (item, _) in &matched {
-            if item.thread_kind == ThreadKind::Run
-                && let (Some(agent), Some(driver)) = (item.agent_id, item.driver_id)
-                && item.parent_call.is_some()
-            {
-                let parent_thread = ThreadKey::driver(agent, driver).to_string();
-                if use_fts || resolved.thread.as_deref() != Some(parent_thread.as_str()) {
-                    need_parents.insert(parent_thread);
-                }
-            }
-        }
-        for parent_thread in need_parents {
-            for kind in ["subagent_start", "subagent_end", "capture_gap"] {
-                let filter = ItemFilter {
-                    thread: Some(parent_thread.clone()),
-                    kind: Some(kind.into()),
-                    ..Default::default()
-                };
-                sub_items.extend(
-                    self.threads
-                        .search_items_scoped(&filter, scope.auth.as_ref(), 10_000)?
-                        .into_iter()
-                        .map(|(item, _)| (item, None)),
-                );
-            }
-        }
-        sub_items.extend(matched);
-
-        for (item, snippet) in sub_items {
-            if item.thread_kind != ThreadKind::Run {
-                let Some((kind, text)) = item_to_passage(&item, snippet) else {
-                    continue;
-                };
-                let reference = Reference {
-                    thread_kind: item.thread_kind,
-                    thread: item.thread.clone(),
-                    item_id: Some(item.item_id.clone()),
-                    agent: item.agent_id,
-                    task: item.task_id,
-                    run: item.run_id,
-                    turn: item.turn,
-                    position: item.position.0,
-                    author: item.author.clone(),
-                    time: item.at,
-                };
-                rows.push(passage(reference, kind, text));
-                continue;
-            }
-
-            let Some(driver) = item.driver_id else {
-                continue;
-            };
-            let Some(agent) = item.agent_id else {
-                continue;
-            };
-            let parent = ThreadKey::driver(agent, driver);
-            let key = item
-                .parent_call
-                .as_ref()
-                .map_or_else(|| parent.clone(), |c| parent.child(c));
-            let reference = Reference {
-                thread_kind: ThreadKind::Run,
-                thread: key.to_string(),
-                item_id: Some(item.item_id.clone()),
-                agent: Some(agent),
-                task: item.task_id,
-                run: item.run_id.or_else(|| Some(RunId::from_driver(driver))),
-                turn: item.turn,
-                position: item.position.0,
-                author: match &item.body {
-                    ItemBody::Input { .. } => "inbox".into(),
-                    _ => item.author.clone(),
-                },
-                time: item.at,
-            };
-            match &item.body {
-                ItemBody::SubagentStart {
-                    call,
-                    child_run,
-                    description,
-                    model,
-                    ..
-                } if !key.is_child() => {
-                    let child = parent.child(call);
-                    let mut row = passage(
-                        reference,
-                        BlockKind::Subagent,
-                        description.clone().unwrap_or_default(),
-                    );
-                    row.reference.run = (*child_run).or(row.reference.run);
-                    row.model = model.clone();
-                    row.child = Some(child.to_string());
-                    row.capture = Some(if child.is_unattributed() {
-                        Capture::Partial {
-                            why: vec![Partial::Unattributed],
-                        }
-                    } else {
-                        Capture::Whole
-                    });
-                    row.child_state = Some(ThreadState::Running);
-                    row.last_active = Some(row.reference.time);
-                    children.insert(child, row);
-                }
-                ItemBody::SubagentEnd { call, how } if !key.is_child() => {
-                    let child = parent.child(call);
-                    if let Some(row) = children.get_mut(&child) {
-                        row.last_active = Some(
-                            row.last_active
-                                .unwrap_or(reference.time)
-                                .max(reference.time),
-                        );
-                        row.child_state = Some(match how {
-                            SubEnd::Completed { .. } => ThreadState::Ended,
-                            SubEnd::Failed { .. } => ThreadState::Failed,
-                        });
-                        row.outcome = Some(match how {
-                            SubEnd::Completed { summary } => {
-                                summary.clone().unwrap_or_else(|| "completed".into())
-                            }
-                            SubEnd::Failed { detail } => detail.clone(),
-                        });
-                    }
-                }
-                ItemBody::CaptureGap {
-                    call: Some(call),
-                    why,
-                } if !key.is_child() => {
-                    let child = parent.child(call);
-                    if let Some(row) = children.get_mut(&child) {
-                        row.last_active = Some(
-                            row.last_active
-                                .unwrap_or(reference.time)
-                                .max(reference.time),
-                        );
-                        match &mut row.capture {
-                            Some(Capture::Partial { why: reasons }) => reasons.push(why.clone()),
-                            other => {
-                                *other = Some(Capture::Partial {
-                                    why: vec![why.clone()],
-                                })
-                            }
-                        }
-                    }
-                }
-                ItemBody::Usage { usage } if key.is_child() => {
-                    if let Some(row) = children.get_mut(&key) {
-                        row.context_tokens = Some(usage.all_input());
-                        row.last_active = Some(
-                            row.last_active
-                                .unwrap_or(reference.time)
-                                .max(reference.time),
-                        );
-                    }
-                }
-                _ => {
-                    let Some((kind, text)) = item_to_passage(&item, snippet) else {
-                        continue;
-                    };
-                    let mut p = passage(reference, kind, text);
-                    if key.is_unattributed() {
-                        p.capture = Some(Capture::Partial {
-                            why: vec![Partial::Unattributed],
-                        });
-                    }
-                    child_rows.push((key, p));
-                }
-            }
-        }
-
-        for (key, row) in child_rows {
-            if key.is_child() {
-                if let Some(link) = children.get_mut(&key) {
-                    link.last_active = Some(
-                        link.last_active
-                            .unwrap_or(row.reference.time)
-                            .max(row.reference.time),
-                    );
-                } else if key.is_unattributed() {
-                    let parent = key.parent();
-                    let mut synth = passage(
-                        Reference {
-                            thread_kind: ThreadKind::Run,
-                            thread: parent.to_string(),
-                            item_id: Some(format!("unattributed:{}", key)),
-                            agent: row.reference.agent,
-                            task: row.reference.task,
-                            run: row.reference.run,
-                            turn: row.reference.turn,
-                            position: row.reference.position,
-                            author: row.reference.author.clone(),
-                            time: row.reference.time,
-                        },
-                        BlockKind::Subagent,
-                        "Unattributed subagent".into(),
-                    );
-                    synth.child = Some(key.to_string());
-                    synth.capture = Some(Capture::Partial {
-                        why: vec![Partial::Unattributed],
-                    });
-                    synth.child_state = Some(ThreadState::Unknown);
-                    synth.last_active = Some(row.reference.time);
-                    children.insert(key, synth);
-                } else {
-                    continue;
-                }
-            }
-            rows.push(row);
-        }
-        rows.extend(children.into_values());
-
         let clean = |source: &str| {
             let mut text = source.to_owned();
             for command in &hidden {
-                if !command.is_empty() {
-                    text = text.replace(command, "[redacted]");
-                }
+                text = text.replace(command, "[redacted]");
             }
             redact(&text)
         };
-        for p in &mut rows {
+        let query_text = q.query.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let listing_children = q.kind == Some(BlockKind::Subagent);
+        let limit = q.limit.unwrap_or(20).min(100) as usize;
+        let keep = |mut p: Passage| -> Option<Passage> {
             p.quote = clean(&p.quote);
             p.outcome = p
                 .outcome
@@ -1079,22 +1143,117 @@ impl ProjectStore {
                 p.task_state = Some(TaskStatus::of(&state, t));
                 p.landed = Some(t.merged.is_some());
             }
-        }
-        rows.retain(|p| {
-            visible(q, &resolved, p, &state, reader)
+            let shown = visible(q, &resolved, &p, &state, reader)
                 && clean(&p.reference.thread) == p.reference.thread
-                && p.child.as_ref().is_none_or(|id| clean(id) == *id)
-                && query_text.is_none_or(|qt| matches_words(&p.quote, qt))
-        });
+                && p.child.as_ref().is_none_or(|id| clean(id) == *id);
+            shown.then_some(p)
+        };
+        let mut links = Links::new(self, scope.auth.as_ref());
+        let mut filter = ItemFilter {
+            query: query_text.map(str::to_owned),
+            thread_kind: resolved.thread_kind,
+            thread: resolved.thread.clone(),
+            run_id: resolved.run_id,
+            task_id: q.task,
+            agent_id: q.agent,
+            kinds: passage_kinds(q.kind),
+            since: q.since,
+            until: q.until,
+            after_pos: q.after.map(Pos),
+            before_pos: q.before.map(Pos),
+            ..Default::default()
+        };
 
-        if let Some(anchor) = &q.around
-            && !rows.iter().any(|p| &p.reference == anchor)
-        {
-            return Ok(SearchResult::default());
-        }
-
-        let limit = q.limit.unwrap_or(20).min(100) as usize;
-        if let Some(anchor) = &q.around {
+        let mut rows: Vec<Passage> = Vec::new();
+        if listing_children {
+            filter.thread_kind = None;
+            filter.thread = None;
+            filter.run_id = None;
+            filter.task_id = None;
+            for item in links.all(&filter, Order::TimeDesc)? {
+                for p in links.passages(item, None, true)? {
+                    rows.extend(keep(p));
+                }
+            }
+            filter.query = None;
+            filter.kinds = Vec::new();
+            filter.unattributed_children = true;
+            for item in links.all(&filter, Order::TimeDesc)? {
+                let (Some(agent), Some(driver), Some(call)) =
+                    (item.agent_id, item.driver_id, item.parent_call.clone())
+                else {
+                    continue;
+                };
+                let key = ThreadKey::driver(agent, driver).child(call);
+                rows.extend(links.unattributed(&item, &key)?.and_then(&keep));
+            }
+            rows.extend(
+                delegated_subagents(&state, reader, &scope)
+                    .into_iter()
+                    .filter(|p| query_text.is_none_or(|qt| matches_words(&p.quote, qt)))
+                    .filter_map(&keep),
+            );
+            rows.sort_by_key(|p| {
+                std::cmp::Reverse((
+                    p.last_active.unwrap_or(p.reference.time),
+                    p.reference.position,
+                ))
+            });
+        } else if let Some(anchor) = &q.around {
+            filter.thread_kind = Some(anchor.thread_kind);
+            filter.thread = Some(anchor.thread.clone());
+            filter.after_pos = None;
+            filter.before_pos = Some(Pos(anchor.position + 1));
+            let mut earlier = Vec::new();
+            let mut offset = 0;
+            while earlier.len() < limit {
+                let page = Page {
+                    order: Order::PositionDesc,
+                    offset,
+                    limit: PAGE,
+                };
+                let batch = self
+                    .threads
+                    .search_items_scoped(&filter, scope.auth.as_ref(), page)?;
+                offset += batch.len();
+                let done = batch.len() < PAGE;
+                for (item, snippet) in batch {
+                    for p in links.passages(item, snippet, true)? {
+                        earlier.extend(keep(p));
+                    }
+                }
+                if done {
+                    break;
+                }
+            }
+            if earlier.first().is_none_or(|p| &p.reference != anchor) {
+                return Ok(SearchResult::default());
+            }
+            filter.before_pos = None;
+            filter.after_pos = Some(Pos(anchor.position));
+            let mut later = Vec::new();
+            let mut offset = 0;
+            while later.len() < limit {
+                let page = Page {
+                    order: Order::PositionAsc,
+                    offset,
+                    limit: PAGE,
+                };
+                let batch = self
+                    .threads
+                    .search_items_scoped(&filter, scope.auth.as_ref(), page)?;
+                offset += batch.len();
+                let done = batch.len() < PAGE;
+                for (item, snippet) in batch {
+                    for p in links.passages(item, snippet, true)? {
+                        later.extend(keep(p));
+                    }
+                }
+                if done {
+                    break;
+                }
+            }
+            rows = earlier.into_iter().chain(later).collect();
             rows.sort_by_key(|p| {
                 (
                     p.reference.position.abs_diff(anchor.position),
@@ -1103,19 +1262,42 @@ impl ProjectStore {
             });
             rows.truncate(limit);
             rows.sort_by_key(|p| p.reference.position);
-        } else if q.kind == Some(BlockKind::Subagent)
-            || (resolved.thread.is_none() && resolved.run_id.is_none())
-        {
-            rows.sort_by_key(|p| {
-                std::cmp::Reverse((
-                    p.last_active.unwrap_or(p.reference.time),
-                    p.reference.position,
-                ))
-            });
         } else {
-            rows.sort_by_key(|p| p.reference.position);
-            if q.before.is_some() {
-                rows.reverse();
+            let order = match (query_text, &resolved.thread, q.before) {
+                (Some(_), _, _) => Order::Rank,
+                (None, Some(_), Some(_)) => Order::PositionDesc,
+                (None, Some(_), None) => Order::PositionAsc,
+                (None, None, _) if resolved.run_id.is_some() => Order::TimeAsc,
+                (None, None, _) => Order::TimeDesc,
+            };
+            let mut offset = 0;
+            loop {
+                let page = Page {
+                    order,
+                    offset,
+                    limit: PAGE,
+                };
+                let batch = self
+                    .threads
+                    .search_items_scoped(&filter, scope.auth.as_ref(), page)?;
+                offset += batch.len();
+                let done = batch.len() < PAGE;
+                for (item, snippet) in batch {
+                    for p in links.passages(item, snippet, query_text.is_none())? {
+                        rows.extend(keep(p));
+                    }
+                }
+                if done || wanted(&rows, limit, q.continuation.as_ref()) {
+                    break;
+                }
+            }
+            if order == Order::TimeDesc {
+                rows.sort_by_key(|p| {
+                    std::cmp::Reverse((
+                        p.last_active.unwrap_or(p.reference.time),
+                        p.reference.position,
+                    ))
+                });
             }
         }
 

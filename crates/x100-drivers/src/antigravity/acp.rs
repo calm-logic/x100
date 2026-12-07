@@ -14,6 +14,7 @@ use crate::harness::{DriverSpec, ToolEndpoint};
 use crate::limits::quota_notice;
 use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, Input, Protocol, Ready};
+use crate::source::Sources;
 
 fn failed(detail: String) -> Failure {
     if is_prompt_too_long(&detail) {
@@ -83,7 +84,7 @@ pub(crate) struct AntigravityAcp {
     phase: Option<Phase>,
     turn_seq: u64,
     seg_seq: u64,
-    event_seq: u64,
+    sources: Sources,
     last_context: Option<ContextFill>,
     turn_error: Option<String>,
     turn_text: String,
@@ -117,7 +118,7 @@ impl AntigravityAcp {
             phase: None,
             turn_seq: 0,
             seg_seq: 0,
-            event_seq: 0,
+            sources: Sources::new(spec.driver),
             last_context: None,
             turn_error: None,
             turn_text: String::new(),
@@ -135,8 +136,8 @@ impl AntigravityAcp {
     }
 
     fn next_source(&mut self, tag: &str) -> String {
-        self.event_seq += 1;
-        format!("{}:{tag}:{}", self.scope(), self.event_seq)
+        let scope = self.scope();
+        self.sources.next(&scope, tag)
     }
 
     fn request(&mut self, kind: Request, method: &str, params: Value, fx: &mut Effects) {
@@ -366,7 +367,10 @@ impl AntigravityAcp {
         let phase = self.phase.take();
         let usage = extract_usage(&result["usage"]);
         let cost = self.price.cost(&usage);
-        let usage_source = Some(format!("{}:usage:t{}", self.scope(), self.turn_seq));
+        let usage_source = Some(
+            self.sources
+                .of_driver(&self.scope(), &format!("usage:t{}", self.turn_seq)),
+        );
         fx.emit(
             DriverOutput::Spent(Spent {
                 usage,
@@ -1335,7 +1339,10 @@ mod tests {
                 cost: price().cost(&expected_usage),
                 basis: CostBasis::Listed,
             })
-            .placed(None, Some("acp:sess-1:usage:t1".into()))
+            .placed(
+                None,
+                Some(format!("acp:sess-1:{}:usage:t1", DriverId::from_u128(1)))
+            )
         );
         assert_eq!(
             fx.emit[5],

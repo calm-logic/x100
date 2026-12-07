@@ -549,11 +549,11 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 (
                     "after",
-                    json!({"type":"integer","description":"Positions after this one."}),
+                    json!({"type":"integer","description":"Positions after this one in `thread`."}),
                 ),
                 (
                     "before",
-                    json!({"type":"integer","description":"Positions before this one, newest first."}),
+                    json!({"type":"integer","description":"Positions before this one in `thread`, newest first."}),
                 ),
                 (
                     "limit",

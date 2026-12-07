@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use x100_core::event::ProjectEvent;
 use x100_core::git::CommitId;
-use x100_core::id::RunId;
+use x100_core::id::{DriverId, RunId};
 use x100_core::party::Actor;
 use x100_core::task::{Progress, TaskEvent};
 use x100_core::testing::{Fernleaf, fernleaf};
@@ -155,11 +155,14 @@ fn the_transcript_tail_stays_within_its_cap_on_a_million_token_window() {
     let f = fernleaf();
     let (_store_dir, store) = store_of(&f);
     let mut first_pos = None;
+    let mut thread = None;
     for i in 0..2_000 {
         let text = format!("tail entry {i:04} {}", "z".repeat(480));
         let (_, item) = store.threads.upsert(said(&f, i, text)).unwrap();
         first_pos.get_or_insert(item.position.0);
+        thread.get_or_insert(item.thread);
     }
+    let thread = thread.unwrap();
     let first_pos = first_pos.unwrap();
     let split = build_split(&store, None, None, f.backend, &million(&f, None));
     const HEADING: &str = "YOUR TRANSCRIPT, LATEST LAST:\n";
@@ -177,7 +180,7 @@ fn the_transcript_tail_stays_within_its_cap_on_a_million_token_window() {
     assert_eq!(
         last,
         format!(
-            "[earlier entries: read them with `thread`, before = {}]",
+            "[earlier entries: read them with `thread`, thread = {thread}, before = {}]",
             first_pos + oldest
         )
     );
@@ -327,4 +330,42 @@ fn a_turns_input_has_an_absolute_cap() {
     assert_eq!(turn_budget(200_000, None), 60_000);
     assert_eq!(turn_budget(50_000, None), 50_000);
     assert_eq!(turn_budget(1_000_000, Some(30_000)), 30_000);
+}
+
+#[test]
+fn the_earlier_entries_hint_names_the_thread_of_an_earlier_driver() {
+    let f = fernleaf();
+    let (_store_dir, store) = store_of(&f);
+    let earlier = DriverId::from_u128(77_001);
+    let earlier_thread = ThreadKey::driver(f.backend, earlier);
+    for i in 0..3 {
+        store
+            .threads
+            .upsert(NewThreadItem::for_run(
+                &earlier_thread,
+                RunId::from_driver(earlier),
+                format!("earlier-{i}"),
+                f.log.last().unwrap().at,
+                ItemBody::Text {
+                    text: format!("earlier entry {i}"),
+                },
+            ))
+            .unwrap();
+    }
+    for i in 0..TRANSCRIPT_ENTRIES as usize {
+        store
+            .threads
+            .upsert(said(&f, i, format!("short {i}")))
+            .unwrap();
+    }
+    let split = build_split(&store, None, None, f.backend, &million(&f, None));
+    let last = split.initial.lines().last().unwrap_or_default().to_owned();
+    assert_eq!(
+        last,
+        format!(
+            "[earlier entries: read them with `thread`, thread = {earlier_thread}, before = 4]"
+        ),
+        "{}",
+        split.initial
+    );
 }

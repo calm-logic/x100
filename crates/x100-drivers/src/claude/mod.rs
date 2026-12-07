@@ -329,6 +329,7 @@ impl Harness for ClaudeCode {
             spec.initial_context.clone(),
             spec.tools.is_some(),
             persist.then_some(session_id),
+            spec.driver,
         );
         let launch = Launch {
             support: self.supports(),

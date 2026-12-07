@@ -210,7 +210,13 @@ fn claude_stream_replay_upserts_deltas_in_place_and_deduplicates_on_reconnect() 
     ];
 
     for _pass in 0..2 {
-        let mut p = ClaudeStream::new(String::new(), String::new(), false, Some("s1".into()));
+        let mut p = ClaudeStream::new(
+            String::new(),
+            String::new(),
+            false,
+            Some("s1".into()),
+            DriverId::from_u128(1),
+        );
         let mut fx = Effects::default();
         for l in &lines {
             p.line(&l.to_string(), &mut fx);
@@ -262,6 +268,7 @@ fn claude_terminal_replay_captures_thinking_hooks_compaction_and_capture_gap_wit
 
     for _pass in 0..2 {
         let setup = Setup {
+            driver: DriverId::from_u128(10),
             version: "2.1.337".into(),
             warnings: Vec::new(),
             session: "s-term".into(),

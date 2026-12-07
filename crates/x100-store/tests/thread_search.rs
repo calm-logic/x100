@@ -1393,3 +1393,164 @@ fn byte_budget_continuation_utf8_bound_runs_and_unattributed_children_work() {
         "unattributed child marked partial"
     );
 }
+
+#[test]
+fn latest_before_and_around_reads_reach_past_ten_thousand_items_of_one_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = FakeClock::new(Timestamp::from_millis(1_000));
+    let store = ProjectStore::open(dir.path(), Arc::new(clock)).unwrap();
+    let (agent, driver) = (AgentId::from_u128(1), DriverId::from_u128(1));
+    let key = ThreadKey::driver(agent, driver);
+    let total = 12_000u64;
+    let mut batch = Vec::new();
+    for n in 1..=total {
+        batch.push(NewThreadItem::for_run(
+            &key,
+            RunId::from_driver(driver),
+            format!("row:{n}"),
+            Timestamp::from_millis(1_000 + n),
+            ItemBody::Text {
+                text: format!("line {n}"),
+            },
+        ));
+        if batch.len() == 1_000 {
+            store
+                .commit_with_items(Vec::new(), std::mem::take(&mut batch))
+                .unwrap();
+        }
+    }
+    let positions = |q: Query| -> Vec<u64> {
+        store
+            .search_threads(Reader::Builder, &q, str::to_owned)
+            .unwrap()
+            .passages
+            .iter()
+            .map(|p| p.reference.position)
+            .collect()
+    };
+
+    let latest = positions(Query {
+        limit: Some(3),
+        ..Default::default()
+    });
+    assert_eq!(latest, [12_000, 11_999, 11_998], "the newest items first");
+
+    let before = positions(Query {
+        thread: Some(key.to_string()),
+        before: Some(11_500),
+        limit: Some(3),
+        ..Default::default()
+    });
+    assert_eq!(before, [11_499, 11_498, 11_497]);
+
+    let after = positions(Query {
+        thread: Some(key.to_string()),
+        after: Some(11_000),
+        limit: Some(2),
+        ..Default::default()
+    });
+    assert_eq!(after, [11_001, 11_002]);
+
+    let anchor = store
+        .search_threads(
+            Reader::Builder,
+            &Query {
+                thread: Some(key.to_string()),
+                before: Some(11_001),
+                limit: Some(1),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap()
+        .passages
+        .remove(0)
+        .reference;
+    assert_eq!(anchor.position, 11_000);
+    let around = positions(Query {
+        around: Some(anchor),
+        limit: Some(5),
+        ..Default::default()
+    });
+    assert_eq!(around, [10_998, 10_999, 11_000, 11_001, 11_002]);
+
+    let found = positions(Query {
+        query: Some("11999".into()),
+        ..Default::default()
+    });
+    assert_eq!(found, [11_999]);
+}
+
+#[test]
+fn full_text_hits_keep_their_rank_and_are_not_dropped_by_their_snippet() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = FakeClock::new(Timestamp::from_millis(1_000));
+    let store = ProjectStore::open(dir.path(), Arc::new(clock)).unwrap();
+    let (agent, driver) = (AgentId::from_u128(1), DriverId::from_u128(1));
+    let key = ThreadKey::driver(agent, driver);
+    let filler = "ordinary words about the build ".repeat(60);
+    let bodies = [
+        ItemBody::Text {
+            text: "zephyr zephyr zephyr".into(),
+        },
+        ItemBody::Text {
+            text: format!("{filler} zephyr {filler}"),
+        },
+        ItemBody::ToolResult {
+            call: "c1".into(),
+            output: format!("deadlock found first. {filler} and at the very end sqlite"),
+            is_error: false,
+        },
+        ItemBody::Text {
+            text: "a café au lait".into(),
+        },
+    ];
+    for (n, body) in bodies.into_iter().enumerate() {
+        store
+            .threads
+            .upsert(NewThreadItem::for_run(
+                &key,
+                RunId::from_driver(driver),
+                format!("row:{n}"),
+                Timestamp::from_millis(2_000 + n as u64),
+                body,
+            ))
+            .unwrap();
+    }
+    let hits = |query: &str| -> Vec<u64> {
+        store
+            .search_threads(
+                Reader::Builder,
+                &Query {
+                    query: Some(query.into()),
+                    ..Default::default()
+                },
+                str::to_owned,
+            )
+            .unwrap()
+            .passages
+            .iter()
+            .map(|p| p.reference.position)
+            .collect()
+    };
+    assert_eq!(hits("zephyr"), [1, 2], "the denser, older hit ranks first");
+    assert_eq!(hits("deadlock sqlite"), [3], "words far apart in one item");
+    assert_eq!(hits("cafe"), [4], "diacritics fold as the index folds them");
+}
+
+#[test]
+fn before_and_after_without_a_thread_are_refused() {
+    let (_dir, store, f) = project(false);
+    let refused = store
+        .search_threads(
+            Reader::Builder,
+            &Query {
+                run: Some(RunId::from_driver(f.backend_driver)),
+                before: Some(5),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap_err();
+    assert!(refused.to_string().contains("pass `thread`"), "{refused}");
+}
