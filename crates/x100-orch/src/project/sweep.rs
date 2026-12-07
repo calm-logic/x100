@@ -70,10 +70,11 @@ impl Loop {
         .await;
         for (agent, task) in done {
             let slot: Slot = (agent, Some(task));
-            if self.live.contains_key(&slot) || self.running.values().any(|s| *s == slot) {
+            if self.pool.live.contains_key(&slot) || self.pool.running.values().any(|s| *s == slot)
+            {
                 continue;
             }
-            self.resumable.remove(&slot);
+            self.pool.resumable.remove(&slot);
             self.shared
                 .sandboxes
                 .destroy_slot(self.ctx.id, agent, Some(task))

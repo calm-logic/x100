@@ -55,21 +55,21 @@ impl Loop {
             Exit::Failed {
                 failure, in_flight, ..
             } => {
-                self.resumable.remove(&slot);
+                self.pool.resumable.remove(&slot);
                 (
                     HandoffCause::Takeover(TakeoverCause::Failed(failure.clone())),
                     in_flight.clone(),
                 )
             }
             Exit::Stopped { why, in_flight } => {
-                self.resumable.remove(&slot);
+                self.pool.resumable.remove(&slot);
                 (
                     HandoffCause::Takeover(TakeoverCause::Stopped(*why)),
                     in_flight.clone(),
                 )
             }
             Exit::HandedOff(reason) => {
-                self.resumable.remove(&slot);
+                self.pool.resumable.remove(&slot);
                 (HandoffCause::Planned(*reason), InFlight::Nothing)
             }
         };

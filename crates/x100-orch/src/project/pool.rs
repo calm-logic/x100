@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use tokio::sync::{mpsc, oneshot};
@@ -14,6 +14,13 @@ use crate::route;
 use crate::store::blocking;
 
 use super::{Loop, Slot};
+
+#[derive(Default)]
+pub(super) struct Pool {
+    pub(super) live: HashMap<Slot, Live>,
+    pub(super) running: HashMap<DriverId, Slot>,
+    pub(super) resumable: HashMap<Slot, Resumable>,
+}
 
 pub(super) struct Live {
     pub(super) driver: DriverId,
@@ -37,14 +44,14 @@ pub(super) enum LiveState {
 }
 
 pub(super) struct Resumable {
-    pub(super) driver: DriverId,
-    pub(super) choice: x100_router::Choice,
-    pub(super) session: String,
-    pub(super) dir: Option<std::path::PathBuf>,
-    pub(super) task: Option<TaskId>,
-    pub(super) expires_at: Timestamp,
-    pub(super) carried: BTreeSet<TaskId>,
-    pub(super) accepted: bool,
+    driver: DriverId,
+    choice: x100_router::Choice,
+    session: String,
+    dir: Option<std::path::PathBuf>,
+    task: Option<TaskId>,
+    expires_at: Timestamp,
+    carried: BTreeSet<TaskId>,
+    accepted: bool,
 }
 
 impl Live {
@@ -88,6 +95,7 @@ impl Live {
 impl Loop {
     pub(super) fn idle(&mut self, slot: Slot, driver: DriverId, until: Option<Timestamp>) {
         if let Some(l) = self
+            .pool
             .live
             .get_mut(&slot)
             .filter(|l| l.driver == driver && l.state != LiveState::Ending)
@@ -102,7 +110,7 @@ impl Loop {
     }
 
     pub(super) fn accepted(&mut self, task: TaskId) {
-        for l in self.live.values_mut() {
+        for l in self.pool.live.values_mut() {
             if l.carried.contains(&task) {
                 l.accepted = true;
             }
@@ -110,7 +118,7 @@ impl Loop {
     }
 
     pub(super) async fn end(&mut self, slot: Slot, why: RetireReason, over: Option<OverShare>) {
-        let Some(live) = self.live.remove(&slot) else {
+        let Some(live) = self.pool.live.remove(&slot) else {
             return;
         };
         let share = (self.shared.settings)().retire_at_context;
@@ -130,10 +138,10 @@ impl Loop {
             .filter(|_| keep_session)
         {
             Some(r) => {
-                self.resumable.insert(slot, r);
+                self.pool.resumable.insert(slot, r);
             }
             None => {
-                self.resumable.remove(&slot);
+                self.pool.resumable.remove(&slot);
             }
         }
         let (ack, done) = oneshot::channel();
@@ -160,7 +168,8 @@ impl Loop {
             (s.project().map(|p| p.ceo), managers)
         });
         let spare_managers = login_blocked && exclude.iter().all(|s| !managers.contains(&s.0));
-        self.live
+        self.pool
+            .live
             .iter()
             .filter(|(s, l)| !exclude.contains(s) && l.state == LiveState::Warm)
             .filter(|(s, _)| !(spare_managers && managers.contains(&s.0)))
@@ -183,10 +192,10 @@ impl Loop {
 
     pub(super) async fn take_back(&mut self) {
         let mut stopping = Vec::new();
-        let mut slots: Vec<Slot> = self.live.keys().copied().collect();
+        let mut slots: Vec<Slot> = self.pool.live.keys().copied().collect();
         slots.sort();
         for slot in slots {
-            match self.live.get_mut(&slot) {
+            match self.pool.live.get_mut(&slot) {
                 Some(live) if live.state != LiveState::Warm => {
                     if let Some(ended) = live.stop(How::TakenBack) {
                         stopping.push(ended);
@@ -215,7 +224,7 @@ impl Loop {
         self.measures.abort_all();
         self.cleaners.abort_all();
         let mut stopped = Vec::new();
-        for live in self.live.values() {
+        for live in self.pool.live.values() {
             let (done, rx) = oneshot::channel();
             if live.cmds.send(Cmd::Stop(How::Shutdown, done)).is_ok() {
                 stopped.push(rx);
@@ -228,16 +237,17 @@ impl Loop {
     }
 
     pub(super) async fn tidy(&mut self) {
-        if self.shared.serial && self.live.values().any(|l| l.state != LiveState::Warm) {
+        if self.shared.serial && self.pool.live.values().any(|l| l.state != LiveState::Warm) {
             return;
         }
         if !std::mem::take(&mut self.tidy) {
             return;
         }
-        let mut slots: Vec<Slot> = self.live.keys().copied().collect();
+        let mut slots: Vec<Slot> = self.pool.live.keys().copied().collect();
         slots.sort();
         for slot in slots {
             let Some(w) = self
+                .pool
                 .live
                 .get(&slot)
                 .filter(|l| l.state == LiveState::Warm)
@@ -253,7 +263,7 @@ impl Loop {
     }
 
     pub(super) async fn moving_on(&mut self, from: Slot, task: Option<TaskId>) -> Option<Slot> {
-        let live = self.live.get(&from)?;
+        let live = self.pool.live.get(&from)?;
         let fresh = task.is_some_and(|t| {
             self.ctx.store.log.with_state(|s| {
                 s.task(t)
@@ -283,7 +293,7 @@ impl Loop {
         items: Vec<InboxItemId>,
         task: Option<TaskId>,
     ) -> bool {
-        let Some(live) = self.live.get(&from) else {
+        let Some(live) = self.pool.live.get(&from) else {
             return false;
         };
         let (old, choice) = (live.driver, live.choice.clone());
@@ -296,7 +306,7 @@ impl Loop {
         }
         self.end(from, RetireReason::NextTask(NextTask::Carried), None)
             .await;
-        self.resumable.extend(session.map(|r| (to, r)));
+        self.pool.resumable.extend(session.map(|r| (to, r)));
         self.start(to, driver, choice, items, task);
         true
     }
@@ -323,14 +333,14 @@ impl Loop {
                 .is_some_and(|h| h.support.session_resume)
         });
         let resumed = if handoff.is_none() && can_resume {
-            self.resumable.remove(&slot).filter(|r| {
+            self.pool.resumable.remove(&slot).filter(|r| {
                 r.choice.harness == choice.harness
                     && r.choice.model == choice.model
                     && r.choice.machine == choice.machine
                     && now < r.expires_at
             })
         } else {
-            self.resumable.remove(&slot);
+            self.pool.resumable.remove(&slot);
             None
         };
         let (resume, mut carried, accepted) = match resumed {
@@ -347,8 +357,8 @@ impl Loop {
             None => (None, BTreeSet::new(), false),
         };
         carried.extend(task);
-        self.running.insert(driver, slot);
-        self.live.insert(
+        self.pool.running.insert(driver, slot);
+        self.pool.live.insert(
             slot,
             Live {
                 driver,

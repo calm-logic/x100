@@ -68,7 +68,8 @@ impl Loop {
 
     pub(super) fn publish_busy(&self) {
         self.gate.publish(
-            self.live
+            self.pool
+                .live
                 .iter()
                 .filter(|(_, l)| l.state != LiveState::Warm)
                 .map(|(slot, _)| slot.0)
@@ -88,6 +89,7 @@ impl Loop {
             return;
         }
         let busy: HashSet<AgentId> = self
+            .pool
             .live
             .iter()
             .filter(|(_, l)| l.state != LiveState::Warm)

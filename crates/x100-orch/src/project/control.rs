@@ -9,6 +9,7 @@ use super::{LiveState, Loop};
 impl Loop {
     pub(super) fn stop(&mut self, driver: DriverId, ack: oneshot::Sender<bool>) {
         let Some(stopped) = self
+            .pool
             .live
             .values_mut()
             .find(|l| l.driver == driver)
@@ -24,7 +25,7 @@ impl Loop {
 
     pub(super) fn halt(&mut self, agents: Option<&[AgentId]>, ack: oneshot::Sender<()>) {
         let mut ending = Vec::new();
-        for ((agent, _), live) in &mut self.live {
+        for ((agent, _), live) in &mut self.pool.live {
             if agents.is_some_and(|a| !a.contains(agent)) {
                 continue;
             }
@@ -47,6 +48,7 @@ impl Loop {
         ack: oneshot::Sender<bool>,
     ) {
         let asked: Vec<_> = self
+            .pool
             .live
             .iter()
             .filter(|((a, slot), live)| {
@@ -69,7 +71,7 @@ impl Loop {
     }
 
     pub(super) fn resize(&self, driver: DriverId, size: Size, ack: oneshot::Sender<bool>) {
-        match self.live.values().find(|l| l.driver == driver) {
+        match self.pool.live.values().find(|l| l.driver == driver) {
             Some(live) => {
                 let _ = live.cmds.send(Cmd::Resize(size, ack));
             }

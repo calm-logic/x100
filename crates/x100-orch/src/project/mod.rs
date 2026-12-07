@@ -32,7 +32,7 @@ mod sweep;
 mod takeover;
 
 use dispatch::could_help;
-use pool::{Live, LiveState, Resumable};
+use pool::{Live, LiveState, Pool};
 
 pub(crate) enum Ctl {
     Stop {
@@ -104,9 +104,7 @@ pub(super) type Slot = (AgentId, Option<TaskId>);
 struct Loop {
     shared: Arc<Shared>,
     ctx: Arc<ProjectCtx>,
-    live: HashMap<Slot, Live>,
-    running: HashMap<DriverId, Slot>,
-    resumable: HashMap<Slot, Resumable>,
+    pool: Pool,
     no_driver: HashSet<AgentId>,
     refused: HashSet<AgentId>,
     room_wait: bool,
@@ -145,9 +143,7 @@ pub(crate) fn spawn(
     let lp = Loop {
         shared,
         ctx,
-        live: HashMap::new(),
-        running: HashMap::new(),
-        resumable: HashMap::new(),
+        pool: Pool::default(),
         no_driver: HashSet::new(),
         refused: HashSet::new(),
         room_wait: false,
@@ -287,7 +283,7 @@ impl Loop {
                 Ok(()) = self.changes.changed() => self.no_driver.clear(),
                 Some(msg) = msgs.recv() => match msg {
                     Msg::Session { agent, driver, task, session, dir } => {
-                        if let Some(l) = self.live.get_mut(&(agent, task)).filter(|l| l.driver == driver) {
+                        if let Some(l) = self.pool.live.get_mut(&(agent, task)).filter(|l| l.driver == driver) {
                             l.session = Some(session);
                             l.session_dir = dir;
                         }
@@ -306,12 +302,12 @@ impl Loop {
                                 self.idle(slot, driver, Some(until));
                             }
                             crate::turns::After::Retired => {
-                                if self.live.get(&slot).is_some_and(|l| {
+                                if self.pool.live.get(&slot).is_some_and(|l| {
                                     l.driver == driver && l.state != LiveState::Ending
                                 }) {
-                                    self.live.remove(&slot);
+                                    self.pool.live.remove(&slot);
                                 }
-                                self.resumable.remove(&slot);
+                                self.pool.resumable.remove(&slot);
                             }
                             crate::turns::After::HandOff(_) => {}
                         }
@@ -319,7 +315,7 @@ impl Loop {
                     Msg::TurnHeld { agent, driver, task } => self.idle((agent, task), driver, None),
                     Msg::Compacted { agent, driver, task } => {
                         let slot = (agent, task);
-                        if let Some(l) = self.live.get_mut(&slot).filter(|l| {
+                        if let Some(l) = self.pool.live.get_mut(&slot).filter(|l| {
                             l.driver == driver && l.state != LiveState::Ending
                         }) {
                             l.accepted = false;
@@ -332,9 +328,9 @@ impl Loop {
                             self.refused.remove(&agent);
                         }
                         let slot = (agent, task);
-                        self.running.remove(&driver);
-                        if self.live.get(&slot).is_some_and(|l| l.driver == driver) {
-                            self.live.remove(&slot);
+                        self.pool.running.remove(&driver);
+                        if self.pool.live.get(&slot).is_some_and(|l| l.driver == driver) {
+                            self.pool.live.remove(&slot);
                         }
                         self.exited(agent, task, driver, exit).await;
                         if task.is_some() {
@@ -381,7 +377,7 @@ impl Loop {
                         let _ = ack.send(self.drivers.len());
                     }
                     Ctl::InFlight(ack) => {
-                        let busy = self.live.values().filter(|l| l.state != LiveState::Warm);
+                        let busy = self.pool.live.values().filter(|l| l.state != LiveState::Warm);
                         let _ = ack.send(busy.count());
                     }
                     Ctl::Shutdown(ack) => {

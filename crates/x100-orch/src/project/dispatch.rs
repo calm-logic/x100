@@ -115,7 +115,7 @@ impl Loop {
         }
         let serial = self.shared.serial;
         let now = self.shared.clock.now();
-        if serial && self.live.values().any(|l| l.state != LiveState::Warm) {
+        if serial && self.pool.live.values().any(|l| l.state != LiveState::Warm) {
             return;
         }
         let skip: HashSet<AgentId> = self
@@ -128,13 +128,14 @@ impl Loop {
             .collect();
         let ctx = Arc::clone(&self.ctx);
         let warm: HashMap<Slot, Warm> = self
+            .pool
             .live
             .iter()
             .filter(|(_, l)| l.state == LiveState::Warm)
             .map(|(s, l)| (*s, l.warm()))
             .collect();
         let resuming: HashSet<AgentId> = self.handoffs.keys().map(|(a, _)| *a).collect();
-        let live: Vec<Slot> = self.live.keys().copied().collect();
+        let live: Vec<Slot> = self.pool.live.keys().copied().collect();
         let shared = Arc::clone(&self.shared);
         let (managers, mut waiting): (_, Vec<_>) = blocking(move || {
             ctx.store.log.with_state(|s| {
@@ -197,6 +198,7 @@ impl Loop {
                 continue;
             }
             if self
+                .pool
                 .live
                 .get(&slot)
                 .is_some_and(|l| l.state != LiveState::Warm)
@@ -204,10 +206,11 @@ impl Loop {
                 continue;
             }
             let mut moving_from = None;
-            if !self.live.contains_key(&slot) {
-                let active = self.live.keys().filter(|(a, _)| *a == slot.0).count();
+            if !self.pool.live.contains_key(&slot) {
+                let active = self.pool.live.keys().filter(|(a, _)| *a == slot.0).count();
                 if active >= max_c as usize {
                     let idle_same = self
+                        .pool
                         .live
                         .iter()
                         .filter(|((a, _), l)| *a == slot.0 && l.state == LiveState::Warm)
@@ -248,21 +251,21 @@ impl Loop {
                 return false;
             }
         }
-        if self.live.contains_key(&slot) && !self.sandbox_current(slot).await {
+        if self.pool.live.contains_key(&slot) && !self.sandbox_current(slot).await {
             self.end(slot, RetireReason::SandboxChanged, None).await;
         }
         let moving_from = match moving_from {
             Some(from) => self.moving_on(from, slot_task).await,
             None => None,
         };
-        let advisory_effort = if !rated && !self.live.contains_key(&slot) {
+        let advisory_effort = if !rated && !self.pool.live.contains_key(&slot) {
             crate::triage::route_turn(&self.shared, &self.ctx, agent, slot_task, &items).await
         } else {
             None
         };
         let warm = match moving_from {
-            Some(from) => self.live.get(&from).map(Live::moving_on),
-            None => self.live.get(&slot).map(Live::warm),
+            Some(from) => self.pool.live.get(&from).map(Live::moving_on),
+            None => self.pool.live.get(&slot).map(Live::warm),
         };
         let failed_on = self.failed_on.get(&agent).cloned();
         let too_long = self.too_long.get(&agent).copied();
@@ -322,7 +325,7 @@ impl Loop {
                 if !self.begin_turn(agent) {
                     return false;
                 }
-                if let Some(live) = self.live.get_mut(&moving_from.unwrap_or(slot)) {
+                if let Some(live) = self.pool.live.get_mut(&moving_from.unwrap_or(slot)) {
                     live.state = LiveState::Busy;
                     live.warm_since = None;
                     let over = match compact {
@@ -340,7 +343,7 @@ impl Loop {
                 if let Some(from) = moving_from {
                     return self.carry(from, slot, items, task).await;
                 }
-                if let Some(live) = self.live.get_mut(&slot) {
+                if let Some(live) = self.pool.live.get_mut(&slot) {
                     live.state = LiveState::Busy;
                     live.warm_since = None;
                     live.compacted = false;
@@ -360,17 +363,23 @@ impl Loop {
                 }
                 if let Some(from) = moving_from {
                     let (why, over) = ending
-                        .filter(|e| self.live.get(&from).is_some_and(|l| l.driver == e.driver))
+                        .filter(|e| {
+                            self.pool
+                                .live
+                                .get(&from)
+                                .is_some_and(|l| l.driver == e.driver)
+                        })
                         .map_or((RetireReason::NextTask(NextTask::Kept), None), |e| {
                             (e.why, e.over)
                         });
                     let session = self
+                        .pool
                         .live
                         .get(&from)
                         .and_then(|l| l.resumable(from.1, now))
                         .filter(|_| matches!(why, RetireReason::Unfit(_)));
                     self.end(from, why, over).await;
-                    self.resumable.extend(session.map(|r| (from, r)));
+                    self.pool.resumable.extend(session.map(|r| (from, r)));
                 } else if let Some(e) = ending {
                     if e.over.is_some() && task.is_some() {
                         self.handoffs.insert(

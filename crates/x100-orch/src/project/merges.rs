@@ -97,6 +97,7 @@ impl Loop {
         match job.does {
             ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { driver }) => {
                 let slot = self
+                    .pool
                     .live
                     .iter()
                     .find(|(_, l)| l.driver == driver && l.state == LiveState::Warm)
