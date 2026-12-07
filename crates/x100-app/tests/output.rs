@@ -207,7 +207,7 @@ fn research_carries_on_in_a_run_of_its_own_after_a_change_of_driver() {
     assert!(
         shown
             .iter()
-            .any(|i| i.kind == "separator" && i.text == "A new driver took over"),
+            .any(|i| i.kind == "separator" && i.text == "A new driver took over, on fake-brief"),
         "{shown:#?}"
     );
     assert!(
