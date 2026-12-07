@@ -80,7 +80,7 @@ fn action_thread_target(
     let run = rec.map_or_else(|| RunId::from_driver(driver), |r| r.driver.run);
     let task = rec
         .and_then(|r| r.task.or(r.driver.task))
-        .or_else(|| match &action.request {
+        .or(match &action.request {
             Request::Merge { task } => Some(*task),
             _ => None,
         });
