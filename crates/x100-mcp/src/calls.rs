@@ -16,7 +16,7 @@ use x100_core::id::{
 use x100_core::message::{ChatPick, Route};
 use x100_core::project::SettingChange;
 use x100_core::task_search::{self, TaskFilter};
-use x100_core::transcript::Pos;
+use x100_core::thread::Pos;
 use x100_proto::{
     ListThreads, PauseProject, ReadTranscript, ResumeProject, SearchThreads, SendChat, Snapshot,
     StartWorkAgain, StopWork,

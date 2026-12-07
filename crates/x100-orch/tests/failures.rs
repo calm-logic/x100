@@ -11,8 +11,8 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::Party;
 use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure, TaskState};
-use x100_core::time::{Clock, Timestamp};
 use x100_core::thread::ItemBody;
+use x100_core::time::{Clock, Timestamp};
 
 const SCRIPT: &str = r#"
 [harness]

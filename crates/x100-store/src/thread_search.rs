@@ -220,11 +220,7 @@ impl ProjectStore {
                     })
             }
         };
-        let query_text = q
-            .query
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
+        let query_text = q.query.as_deref().map(str::trim).filter(|s| !s.is_empty());
         let mut rows = Vec::new();
         let mut hidden = BTreeSet::new();
         let mut delegated = BTreeMap::new();
@@ -442,10 +438,8 @@ impl ProjectStore {
                     ItemBody::Input { text, .. } => {
                         let mut r = r;
                         r.author = "inbox".into();
-                        child_rows.push((
-                            key,
-                            passage(r, BlockKind::Message, snippet.unwrap_or(text)),
-                        ));
+                        child_rows
+                            .push((key, passage(r, BlockKind::Message, snippet.unwrap_or(text))));
                         continue;
                     }
                     ItemBody::Thinking { text } => (BlockKind::Thinking, snippet.unwrap_or(text)),
@@ -465,9 +459,10 @@ impl ProjectStore {
                             _ => command,
                         }),
                     ),
-                    ItemBody::FileChange { changes, .. } => {
-                        (BlockKind::Tool, snippet.unwrap_or_else(|| changes.to_string()))
-                    }
+                    ItemBody::FileChange { changes, .. } => (
+                        BlockKind::Tool,
+                        snippet.unwrap_or_else(|| changes.to_string()),
+                    ),
                     ItemBody::SubagentStart {
                         call,
                         description,

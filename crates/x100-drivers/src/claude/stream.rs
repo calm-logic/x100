@@ -52,8 +52,10 @@ pub(crate) struct ClaudeStream {
     event_seq: u64,
     stream_msg: HashMap<Option<String>, String>,
     stream_blocks: HashMap<(Option<String>, u64), ActiveBlock>,
-    streamed_sources: HashMap<(Option<String>, String), VecDeque<(StreamKind, String)>>,
+    streamed_sources: StreamedSources,
 }
+
+type StreamedSources = HashMap<(Option<String>, String), VecDeque<(StreamKind, String)>>;
 
 impl ClaudeStream {
     pub(crate) fn new(
@@ -273,7 +275,11 @@ impl ClaudeStream {
                         StreamKind::Text => DriverOutput::Text(active.buffer),
                         StreamKind::Thinking => DriverOutput::Thinking(active.buffer),
                     };
-                    fx.emit(out.placed_streaming(child.clone(), Some(active.source.clone()), false));
+                    fx.emit(out.placed_streaming(
+                        child.clone(),
+                        Some(active.source.clone()),
+                        false,
+                    ));
                     if let Some(msg_id) = self.stream_msg.get(&child).cloned() {
                         self.streamed_sources
                             .entry((child, msg_id))
@@ -296,9 +302,7 @@ impl ClaudeStream {
         {
             self.error_category = Some(category.to_owned());
         }
-        let msg_id = message["message"]["id"]
-            .as_str()
-            .filter(|s| !s.is_empty());
+        let msg_id = message["message"]["id"].as_str().filter(|s| !s.is_empty());
         let scope = self.scope(message);
         for block in blocks(message, &scope) {
             let source = match &block.said {
@@ -312,9 +316,7 @@ impl ClaudeStream {
             };
             match (&child, block.said) {
                 (Some(call), said) => fx.emit(rows::output(said, Some(call.clone()), source)),
-                (None, Said::Text(text)) => {
-                    fx.emit(DriverOutput::Text(text).placed(None, source))
-                }
+                (None, Said::Text(text)) => fx.emit(DriverOutput::Text(text).placed(None, source)),
                 (None, Said::Thinking(text)) => {
                     fx.emit(DriverOutput::Thinking(text).placed(None, source))
                 }
@@ -424,7 +426,9 @@ impl ClaudeStream {
             return;
         };
         let source = self.next_event_source(message, "status");
-        fx.emit(DriverOutput::Warning(format!("Claude status: {status}")).placed(None, Some(source)));
+        fx.emit(
+            DriverOutput::Warning(format!("Claude status: {status}")).placed(None, Some(source)),
+        );
     }
 
     fn on_rate_limit(&mut self, message: &Value, fx: &mut Effects) {
@@ -576,9 +580,7 @@ impl Protocol for ClaudeStream {
             Some("system") if message["subtype"] == "compact_boundary" => {
                 self.on_compact_boundary(&message, fx)
             }
-            Some("system") if message["subtype"] == "api_retry" => {
-                self.on_api_retry(&message, fx)
-            }
+            Some("system") if message["subtype"] == "api_retry" => self.on_api_retry(&message, fx),
             Some("system") if message["subtype"] == "status" => self.on_status(&message, fx),
             Some("system")
                 if matches!(
@@ -798,8 +800,10 @@ mod tests {
     }
 
     #[test]
-    fn stream_deltas_share_source_id_with_final_assistant_row_and_system_events_emit_structured_outputs() {
-        let mut claude = ClaudeStream::new(String::new(), String::new(), false, Some("sess-1".into()));
+    fn stream_deltas_share_source_id_with_final_assistant_row_and_system_events_emit_structured_outputs()
+     {
+        let mut claude =
+            ClaudeStream::new(String::new(), String::new(), false, Some("sess-1".into()));
         let mut fx = Effects::default();
         let events = [
             json!({ "type": "user", "uuid": "u-in", "session_id": "sess-1", "parent_tool_use_id": null,

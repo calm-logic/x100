@@ -129,7 +129,11 @@ mod tests {
             Err(Refusal::HostNotAllowed)
         );
         assert_eq!(
-            check(&none, &requester(RunPurpose::Work), &proxy("api.homebox.test")),
+            check(
+                &none,
+                &requester(RunPurpose::Work),
+                &proxy("api.homebox.test")
+            ),
             Err(Refusal::ProjectNotAllowed),
             "a credential with no project reaches no driver"
         );

@@ -26,6 +26,7 @@ fn project(before_schema_delegation: bool) -> (tempfile::TempDir, ProjectStore, 
     (dir, store, f)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_item(
     store: &ProjectStore,
     agent: AgentId,
@@ -474,9 +475,10 @@ fn a_run_finds_landed_done_work_of_other_agents_but_never_their_transcripts() {
     };
     let hits = store.search_threads(caller, &done, str::to_owned).unwrap();
     assert!(
-        hits.iter().any(|p| p.reference.task.is_some_and(
-            |t| others.contains(&t) && p.reference.thread_kind == ThreadKind::Task
-        )),
+        hits.iter()
+            .any(|p| p.reference.task.is_some_and(
+                |t| others.contains(&t) && p.reference.thread_kind == ThreadKind::Task
+            )),
         "landed work of another agent is found: {hits:#?}"
     );
     assert!(

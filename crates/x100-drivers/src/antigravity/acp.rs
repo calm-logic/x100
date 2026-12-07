@@ -430,8 +430,12 @@ impl AntigravityAcp {
                 {
                     if self.thought_seg.is_none() {
                         self.seg_seq += 1;
-                        let source =
-                            format!("{}:t{}:thought:{}", self.scope(), self.turn_seq, self.seg_seq);
+                        let source = format!(
+                            "{}:t{}:thought:{}",
+                            self.scope(),
+                            self.turn_seq,
+                            self.seg_seq
+                        );
                         self.thought_seg = Some(ActiveSegment {
                             source,
                             text: String::new(),
@@ -486,7 +490,9 @@ impl AntigravityAcp {
                     .or_else(|| update["text"].as_str());
                 if let Some(text) = text.filter(|t| !t.is_empty()) {
                     let source = self.next_source("input");
-                    fx.emit(DriverOutput::InputConfirmed(text.to_owned()).placed(None, Some(source)));
+                    fx.emit(
+                        DriverOutput::InputConfirmed(text.to_owned()).placed(None, Some(source)),
+                    );
                 }
             }
             Some("tool_call") => {
@@ -597,7 +603,10 @@ impl AntigravityAcp {
                     .map(str::to_owned)
                     .unwrap_or_else(|| update.to_string());
                 let source = self.next_source("warning");
-                fx.emit(DriverOutput::Warning(format!("Antigravity: {detail}")).placed(None, Some(source)));
+                fx.emit(
+                    DriverOutput::Warning(format!("Antigravity: {detail}"))
+                        .placed(None, Some(source)),
+                );
             }
             _ => {}
         }

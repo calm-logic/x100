@@ -12,8 +12,8 @@ use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::money::Percent;
 use x100_core::party::Actor;
 use x100_core::task::{Outcome, TaskEvent, TaskState};
-use x100_core::time::Clock;
 use x100_core::thread::{InputKind, ItemBody};
+use x100_core::time::Clock;
 
 const LOGIN: &str = "/home/builder/.claude";
 const REFUSED: &str = "Prompt is too long";

@@ -35,8 +35,7 @@ use x100_core::file::FileRef;
 use x100_core::fold::{Changes, DaemonPart, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, DriverId, FileId, MessageId, ProjectId};
 use x100_core::terminal::{Chunk, TermPos};
-use x100_core::thread::{Cursor as ThreadCursor, Row, ThreadKey};
-use x100_core::transcript::{Entry, Pos};
+use x100_core::thread::{Pos, ThreadItem, ThreadKey};
 use x100_proto::{
     Bytes, Call, CreateProject, Method, Mismatch, ReadFile, RpcError, SendChat, Snapshot,
     UploadFile,
@@ -180,7 +179,7 @@ pub(crate) enum Target {
         project: ProjectId,
         agent: AgentId,
         last: Option<Pos>,
-        items: mpsc::UnboundedSender<(Pos, Entry)>,
+        items: mpsc::UnboundedSender<(Pos, ThreadItem)>,
     },
     Terminal {
         project: ProjectId,
@@ -191,8 +190,8 @@ pub(crate) enum Target {
     Thread {
         project: ProjectId,
         thread: ThreadKey,
-        last: ThreadCursor,
-        items: mpsc::UnboundedSender<(ThreadCursor, Row)>,
+        last: Option<Pos>,
+        items: mpsc::UnboundedSender<(Option<Pos>, ThreadItem)>,
     },
 }
 
@@ -366,7 +365,7 @@ impl Client {
         &self,
         project: ProjectId,
         thread: ThreadKey,
-        after: ThreadCursor,
+        after: Option<Pos>,
     ) -> Result<ThreadStream, ClientError> {
         let (items, rx) = mpsc::unbounded_channel();
         let target = Target::Thread {

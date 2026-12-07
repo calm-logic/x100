@@ -342,7 +342,8 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
         }
         Item::Separator(at, what) => {
             let style = match what {
-                Separator::TurnEnded(x100_core::transcript::TurnEnd::Failed { .. }) => BAD,
+                Separator::TurnEnded(x100_core::thread::TurnEnd::Failed { .. })
+                | Separator::Error(_) => BAD,
                 _ => DIM,
             };
             page.styled(clip(&format!("── {} ──", what.words(at.turn)), w), style);

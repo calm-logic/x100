@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use common::available::skip_without_sandbox;
 use common::{DaemonProc, Env, WAIT, create_project};
 use x100_core::id::AgentId;
-use x100_core::transcript::Item;
+use x100_core::thread::{InputKind, ItemBody as Item};
 use x100_proto::ReadTranscript;
 use x100_sandbox::toolchain::PLAYWRIGHT;
 
@@ -171,8 +171,12 @@ async fn the_chiefs_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_
         .unwrap()
         .entries
         .into_iter()
-        .find_map(|e| match e.entry.item {
-            Item::StartPack { text } => Some(text),
+        .find_map(|e| match e.entry.body {
+            Item::Input {
+                kind: InputKind::StartPack,
+                text,
+                ..
+            } => Some(text),
             _ => None,
         })
         .expect("the chief's start pack");

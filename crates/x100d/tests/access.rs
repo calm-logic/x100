@@ -15,7 +15,7 @@ use x100_core::objective::{Direction, Objective, RoundNo};
 use x100_core::project::SettingChange;
 use x100_core::review::{CheckCommand, CheckOutcome, CheckRun};
 use x100_core::sandbox::SandboxSetup;
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody as Item;
 use x100_proto::{ChatSent, DecideAction, PostComment, ReadTranscript, SendChat};
 
 const SCRIPT: &str = r#"
@@ -221,7 +221,7 @@ impl Run {
             .unwrap()
             .entries
             .into_iter()
-            .filter_map(|e| match e.entry.item {
+            .filter_map(|e| match e.entry.body {
                 Item::ToolResult { output, .. } => Some(output),
                 _ => None,
             })

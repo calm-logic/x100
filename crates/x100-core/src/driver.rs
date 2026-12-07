@@ -88,7 +88,10 @@ pub enum RunPurpose {
 
 impl RunPurpose {
     pub fn is_execution(self) -> bool {
-        matches!(self, RunPurpose::Work | RunPurpose::Review | RunPurpose::Lead)
+        matches!(
+            self,
+            RunPurpose::Work | RunPurpose::Review | RunPurpose::Lead
+        )
     }
 }
 

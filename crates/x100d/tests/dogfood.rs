@@ -13,7 +13,7 @@ use x100_core::project::{Added, SettingChange};
 use x100_core::review::{CheckCommand, CheckOutcome, CheckRun};
 use x100_core::sandbox::SandboxSetup;
 use x100_core::task::TaskState;
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody as Item;
 use x100_proto::{CreateProject, ListProjects, ReadFile, ReadStartPack, ReadTranscript};
 
 const SCRIPT: &str = r#"
@@ -337,7 +337,7 @@ impl Run {
             .unwrap()
             .entries
             .into_iter()
-            .map(|e| e.entry.item)
+            .map(|e| e.entry.body)
             .collect()
     }
 

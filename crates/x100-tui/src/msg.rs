@@ -3,7 +3,7 @@ use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::file::FileRef;
 use x100_core::id::{AgentId, DriverId, ProjectId};
 use x100_core::terminal::Chunk;
-use x100_core::thread::{Row, ThreadInfo, ThreadKey};
+use x100_core::thread::{ThreadInfo, ThreadItem, ThreadKey};
 use x100_proto::Skills;
 
 use crate::logfeed::Read;
@@ -42,7 +42,7 @@ pub enum Msg {
     ThreadRow {
         token: u64,
         key: ThreadKey,
-        row: Row,
+        row: Box<ThreadItem>,
     },
     TerminalOpened {
         token: u64,

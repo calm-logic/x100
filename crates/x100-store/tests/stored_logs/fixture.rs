@@ -156,7 +156,9 @@ impl Table {
             }
             Table::Terminal => {
                 let mut stmt = conn
-                    .prepare("SELECT driver, pos, NULL, NULL, chunk FROM terminal ORDER BY driver, pos")
+                    .prepare(
+                        "SELECT driver, pos, NULL, NULL, chunk FROM terminal ORDER BY driver, pos",
+                    )
                     .expect("terminal table");
                 stmt.query_map([], |r| {
                     Ok(Row {
@@ -538,9 +540,7 @@ fn thread_item_facts(t: &ThreadStore, s: &ProjectState) -> x100_store::Result<Va
         }
         let mut kinds = BTreeMap::<String, u64>::new();
         for (_, item) in &entries {
-            *kinds
-                .entry(item.body.kind_name().to_owned())
-                .or_default() += 1;
+            *kinds.entry(item.body.kind_name().to_owned()).or_default() += 1;
         }
         out.insert(agent.to_string(), json!(kinds));
     }

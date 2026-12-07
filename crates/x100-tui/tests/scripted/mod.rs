@@ -9,10 +9,10 @@ use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{AgentId, DriverId};
 use x100_core::testing::{FERNLEAF, START, daemon_log, fernleaf};
 use x100_core::thread::{
-    Capture, Cursor, Origin, Row, RowItem, ThreadInfo, ThreadKey, ThreadState,
+    Capture, ItemBody as Item, Pos, ThreadInfo, ThreadItem as Row, ThreadKey, ThreadKind,
+    ThreadState, Visibility,
 };
 use x100_core::time::Timestamp;
-use x100_core::transcript::{Item, Pos};
 use x100_proto::{
     Call, ErrorCode, Id, Message, Notice, Response, RpcError, Snapshot, SubscriptionId, ThreadList,
     ThreadNotice, ThreadSubscribed,
@@ -35,13 +35,24 @@ pub struct World {
     pub push: broadcast::Sender<(ThreadKey, Row)>,
 }
 
-pub fn row(pos: u64, item: Item) -> Row {
+pub fn row(pos: u64, body: Item) -> Row {
     Row {
-        at: Timestamp::from_millis(START.as_millis() + pos),
-        origin: Origin::Transcript { pos: Pos(pos) },
-        after: None,
+        thread: "run:test".into(),
+        position: Pos(pos),
+        thread_kind: ThreadKind::Run,
+        run_id: None,
+        task_id: None,
+        agent_id: None,
+        driver_id: None,
+        parent_call: None,
         turn: Some(1),
-        item: RowItem::Entry { item },
+        author: "agent".into(),
+        at: Timestamp::from_millis(START.as_millis() + pos),
+        visibility: Visibility::RunPrivate,
+        item_id: format!("row-{pos}"),
+        streaming: false,
+        read_state: None,
+        body,
     }
 }
 
@@ -61,6 +72,7 @@ pub fn world(runs: usize) -> (World, Vec<ThreadKey>) {
         .enumerate()
         .map(|(i, key)| ThreadInfo {
             key: key.clone(),
+            run: None,
             task: None,
             harness: None,
             model: Some("fake-brief".into()),
@@ -103,20 +115,11 @@ fn ok(id: Id, result: serde_json::Value) -> String {
 }
 
 fn rows_notice(subscription: SubscriptionId, rows: Vec<Row>) -> String {
-    let last = rows
-        .iter()
-        .filter_map(|r| match r.origin {
-            Origin::Transcript { pos } => Some(pos),
-            Origin::Event { .. } => None,
-        })
-        .max();
+    let last = rows.iter().map(|r| r.position).max();
     Message::Notice(Notice::ThreadRows(ThreadNotice {
         subscription,
         rows,
-        cursor: Cursor {
-            transcript: last,
-            events: None,
-        },
+        cursor: last,
     }))
     .to_line()
 }
@@ -205,13 +208,13 @@ async fn serve(listener: UnixListener, w: Arc<World>) {
                         id,
                         serde_json::to_value(ThreadSubscribed { subscription, info }).unwrap(),
                     ));
-                    let after = s.after.transcript.map_or(0, |p| p.0);
+                    let after = s.after.map_or(0, |p| p.0);
                     let mut rows: Vec<Row> = w
                         .rows
                         .get(&s.thread)
                         .into_iter()
                         .flatten()
-                        .filter(|r| matches!(r.origin, Origin::Transcript { pos } if pos.0 > after))
+                        .filter(|r| r.position.0 > after)
                         .cloned()
                         .collect();
                     if let Plan::Cut(n) = plan {

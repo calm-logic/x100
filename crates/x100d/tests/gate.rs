@@ -17,7 +17,7 @@ use x100_core::fold::{ActionRecord, ProjectState};
 use x100_core::id::{ActionId, AgentId, DriverId, ProjectId};
 use x100_core::project::SettingChange;
 use x100_core::spec::SpecKind;
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody as Item;
 use x100_proto::{
     ChangeProjectSetting, DecideAction, ErrorCode, LogId, LogPage, Page, ReadLog, ReadTranscript,
     StopDriver,
@@ -265,8 +265,8 @@ async fn said(client: &Client, p: &Project, needle: &str) -> (DriverId, String) 
             .await
             .unwrap()
             .entries;
-        let hit = entries.into_iter().find_map(|e| match e.entry.item {
-            Item::Text { text } if text.contains(needle) => Some((e.entry.driver, text)),
+        let hit = entries.into_iter().find_map(|e| match e.entry.body {
+            Item::Text { text } if text.contains(needle) => Some((e.entry.driver_id?, text)),
             _ => None,
         });
         if let Some(hit) = hit {

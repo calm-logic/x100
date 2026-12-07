@@ -8,7 +8,7 @@ use serde_json::json;
 use x100_core::agent::AgentState;
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::process::ProcessName;
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody as Item;
 use x100_drivers::testing::Reply;
 use x100_proto::{ReadTranscript, StopDriver};
 
@@ -73,7 +73,7 @@ async fn transcript(
         .unwrap()
         .entries
         .into_iter()
-        .filter_map(|e| pick(e.entry.item))
+        .filter_map(|e| pick(e.entry.body))
         .collect::<Vec<_>>()
         .join("\n")
 }

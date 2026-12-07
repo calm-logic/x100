@@ -80,7 +80,9 @@ steps = [
             .read_agent(w.ceo, None, 1_000)
             .unwrap()
             .iter()
-            .any(|(_, e)| matches!(&e.body, ItemBody::Text { text } if text == "Noted the footer.")),
+            .any(
+                |(_, e)| matches!(&e.body, ItemBody::Text { text } if text == "Noted the footer.")
+            ),
         "the chief had a turn with the message"
     );
     assert_eq!(s.open_questions().count(), 1, "the question is still open");

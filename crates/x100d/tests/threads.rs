@@ -1,24 +1,25 @@
 mod common;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use common::*;
 use x100_client::{Client, Options};
 use x100_core::action::{
     Action, ActionEvent, ActionKind, Classification, ClassifiedBy, Request, Risk,
 };
-use x100_core::driver::{Driver, Purpose, StartReason, View};
+use x100_core::driver::{Driver, RunPurpose, StartReason, View};
 use x100_core::effort::Effort;
 use x100_core::event::{ProjectEvent, Seq};
 use x100_core::harness::ModelName;
-use x100_core::id::{ActionId, AgentId, DriverId, HarnessId, MachineId, ProjectId, TaskId};
+use x100_core::id::{ActionId, AgentId, DriverId, HarnessId, MachineId, ProjectId, RunId, TaskId};
 use x100_core::party::Actor;
 use x100_core::terminal::{Chunk, ChunkKind};
 use x100_core::thread::{
-    Cursor, Origin, Row, RowItem, Step, ThreadInfo, ThreadKey, ThreadState, View as ThreadView,
+    ItemBody, NewThreadItem, Partial, Pos, Step, SubEnd, ThreadInfo, ThreadItem, ThreadKey,
+    ThreadState, TurnEnd, View as ThreadView,
 };
 use x100_core::time::{FakeClock, Timestamp};
-use x100_core::transcript::{Entry, Item, Partial, Pos, SubEnd, SubEvent};
 use x100_proto::{ListThreads, ReadTerminal, ReadThread, SearchThreads, ThreadMatches, ThreadPage};
 use x100_store::ProjectStore;
 
@@ -32,6 +33,7 @@ struct Rig {
     project: ProjectId,
     store: ProjectStore,
     agent: AgentId,
+    next_id: AtomicU64,
     _env: Env,
 }
 
@@ -61,6 +63,7 @@ impl Rig {
             project,
             store,
             agent,
+            next_id: AtomicU64::new(1),
             _env: env,
         }
     }
@@ -74,14 +77,22 @@ impl Rig {
         self.clock.set(Timestamp::from_millis(T0 + ms)).unwrap();
     }
 
-    fn say(&self, driver: DriverId, ms: u64, item: Item) -> Pos {
-        let mut e = Entry::new(Timestamp::from_millis(T0 + ms), driver, item);
-        e.turn = Some(1);
-        self.store.transcripts.append(self.agent, e).unwrap()
+    fn say(&self, driver: DriverId, ms: u64, body: ItemBody) -> Pos {
+        let key = ThreadKey::driver(self.agent, driver);
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let mut item = NewThreadItem::for_run(
+            &key,
+            RunId::from_driver(driver),
+            format!("item-{id}"),
+            Timestamp::from_millis(T0 + ms),
+            body,
+        );
+        item.turn = Some(1);
+        self.store.threads.upsert(item).unwrap().1.position
     }
 
     fn text(&self, driver: DriverId, ms: u64, text: &str) -> Pos {
-        self.say(driver, ms, Item::Text { text: text.into() })
+        self.say(driver, ms, ItemBody::Text { text: text.into() })
     }
 
     fn propose(&self, driver: DriverId, n: u128, command: &str) -> ActionId {
@@ -120,7 +131,7 @@ impl Rig {
         })
     }
 
-    async fn read(&self, key: &ThreadKey, after: Cursor, limit: u32) -> ThreadPage {
+    async fn read(&self, key: &ThreadKey, after: Option<Pos>, limit: u32) -> ThreadPage {
         self.client
             .request(ReadThread {
                 project: self.project,
@@ -132,8 +143,8 @@ impl Rig {
             .unwrap()
     }
 
-    async fn pages(&self, key: &ThreadKey, limit: u32) -> Vec<Row> {
-        let (mut rows, mut after) = (Vec::new(), Cursor::default());
+    async fn pages(&self, key: &ThreadKey, limit: u32) -> Vec<ThreadItem> {
+        let (mut rows, mut after) = (Vec::new(), None);
         loop {
             let page = self.read(key, after, limit).await;
             assert!(page.slice.rows.len() <= limit as usize);
@@ -158,25 +169,23 @@ impl Rig {
     }
 }
 
-fn origins(rows: &[Row]) -> Vec<Origin> {
-    rows.iter().map(|r| r.origin).collect()
+fn positions(rows: &[ThreadItem]) -> Vec<Pos> {
+    rows.iter().map(|r| r.position).collect()
 }
 
-fn steps(rows: &[Row]) -> Vec<Step> {
+fn steps(rows: &[ThreadItem]) -> Vec<Step> {
     rows.iter()
-        .filter_map(|r| match &r.item {
-            RowItem::Action(a) => Some(a.step.clone()),
+        .filter_map(|r| match &r.body {
+            ItemBody::Action { steps, .. } => steps.last().map(|s| s.step.clone()),
             _ => None,
         })
         .collect()
 }
 
-fn said(rows: &[Row]) -> Vec<String> {
+fn said(rows: &[ThreadItem]) -> Vec<String> {
     rows.iter()
-        .filter_map(|r| match &r.item {
-            RowItem::Entry {
-                item: Item::Text { text },
-            } => Some(text.clone()),
+        .filter_map(|r| match &r.body {
+            ItemBody::Text { text } => Some(text.clone()),
             _ => None,
         })
         .collect()
@@ -189,15 +198,19 @@ async fn two_drivers_of_one_agent_on_two_tasks_are_two_threads_and_a_task_lists_
     let (task_a, task_b) = (TaskId::from_u128(21), TaskId::from_u128(22));
     for (i, ms) in (1..=3u64).zip([10, 20, 30]) {
         for (d, task, name) in [(a, task_a, "a"), (b, task_b, "b")] {
-            let mut e = Entry::new(
+            let key = ThreadKey::driver(r.agent, d);
+            let mut item = NewThreadItem::for_run(
+                &key,
+                RunId::from_driver(d),
+                format!("{name}-{i}"),
                 Timestamp::from_millis(T0 + ms),
-                d,
-                Item::Text {
+                ItemBody::Text {
                     text: format!("{name}{i}"),
                 },
             );
-            (e.task, e.turn) = (Some(task), Some(1));
-            r.store.transcripts.append(r.agent, e).unwrap();
+            item.task_id = Some(task);
+            item.turn = Some(1);
+            r.store.threads.upsert(item).unwrap();
         }
     }
     let threads = r.list(Some(r.agent), None).await;
@@ -217,7 +230,7 @@ async fn two_drivers_of_one_agent_on_two_tasks_are_two_threads_and_a_task_lists_
         .request(ReadThread {
             project: r.project,
             thread: ThreadKey::driver(r.agent, DriverId::from_u128(99)),
-            after: Cursor::default(),
+            after: None,
             limit: 10,
         })
         .await
@@ -303,11 +316,9 @@ async fn the_gates_steps_are_placed_where_they_happened_among_the_transcript_and
     let whole = r.pages(&key, 500).await;
     let shape: Vec<String> = whole
         .iter()
-        .map(|row| match &row.item {
-            RowItem::Entry {
-                item: Item::Text { text },
-            } => text.clone(),
-            RowItem::Action(a) => format!("{:?}", a.step)
+        .map(|row| match &row.body {
+            ItemBody::Text { text } => text.clone(),
+            ItemBody::Action { steps, .. } => format!("{:?}", steps.last().unwrap().step)
                 .split([' ', '{'])
                 .next()
                 .unwrap()
@@ -331,8 +342,8 @@ async fn the_gates_steps_are_placed_where_they_happened_among_the_transcript_and
     );
     for limit in [1, 2, 3, 5] {
         assert_eq!(
-            origins(&r.pages(&key, limit).await),
-            origins(&whole),
+            positions(&r.pages(&key, limit).await),
+            positions(&whole),
             "limit {limit}"
         );
     }
@@ -362,9 +373,9 @@ async fn rows_of_equal_time_are_in_one_order_across_every_page_boundary() {
     let whole = r.pages(&key, 500).await;
     let kinds: Vec<&str> = whole
         .iter()
-        .map(|row| match row.origin {
-            Origin::Transcript { .. } => "t",
-            Origin::Event { .. } => "e",
+        .map(|row| match row.body {
+            ItemBody::Action { .. } => "e",
+            _ => "t",
         })
         .collect();
     assert_eq!(
@@ -372,22 +383,15 @@ async fn rows_of_equal_time_are_in_one_order_across_every_page_boundary() {
         ["t", "t", "t", "t", "e", "e", "e", "e"],
         "{whole:#?}"
     );
-    let seqs: Vec<u64> = whole
-        .iter()
-        .filter_map(|r| match r.origin {
-            Origin::Event { seq } => Some(seq.0),
-            _ => None,
-        })
-        .collect();
-    assert!(seqs.windows(2).all(|w| w[0] < w[1]));
+    assert!(whole.windows(2).all(|w| w[0].position < w[1].position));
     for limit in [1, 2, 3, 4, 5, 7] {
         assert_eq!(
-            origins(&r.pages(&key, limit).await),
-            origins(&whole),
+            positions(&r.pages(&key, limit).await),
+            positions(&whole),
             "limit {limit}"
         );
     }
-    assert_eq!(origins(&r.pages(&key, 3).await), origins(&whole));
+    assert_eq!(positions(&r.pages(&key, 3).await), positions(&whole));
     r.finish().await;
 }
 
@@ -400,7 +404,7 @@ async fn a_ruling_that_comes_after_the_last_transcript_entry_reaches_a_follower(
     let key = ThreadKey::driver(r.agent, d);
     let mut follow = r
         .client
-        .follow_thread(r.project, key.clone(), Cursor::default())
+        .follow_thread(r.project, key.clone(), None)
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -425,7 +429,7 @@ async fn a_ruling_that_comes_after_the_last_transcript_entry_reaches_a_follower(
             .await
             .unwrap()
             .unwrap();
-        assert!(cursor.events.is_some());
+        assert!(cursor.is_some());
         later.push(row);
     }
     let got = steps(&later);
@@ -433,25 +437,18 @@ async fn a_ruling_that_comes_after_the_last_transcript_entry_reaches_a_follower(
     assert!(matches!(got[0], Step::Classified { .. }));
     assert_eq!(got[1..], [Step::Held, Step::Approved, Step::CarriedOut]);
     seen.extend(later);
-    assert_eq!(origins(&seen), origins(&r.pages(&key, 500).await));
-    let (cursor, _) = (
-        Cursor {
-            transcript: Some(Pos(1)),
-            events: Some(Seq(0)),
-        },
-        (),
-    );
+    assert_eq!(positions(&seen), positions(&r.pages(&key, 500).await));
     drop(follow);
     let mut again = r
         .client
-        .follow_thread(r.project, key, cursor)
+        .follow_thread(r.project, key, Some(Pos(1)))
         .await
         .unwrap();
     let (_, first) = tokio::time::timeout(WAIT, again.next())
         .await
         .unwrap()
         .unwrap();
-    assert!(matches!(first.origin, Origin::Event { .. }));
+    assert!(matches!(first.body, ItemBody::Action { .. }));
     r.finish().await;
 }
 
@@ -460,11 +457,11 @@ async fn a_subagent_is_a_thread_under_the_call_that_spawned_it_and_a_late_one_is
 {
     let r = Rig::start().await;
     let d = DriverId::from_u128(11);
-    r.say(d, 10, Item::TurnStarted);
+    r.say(d, 10, ItemBody::TurnStarted);
     r.say(
         d,
         20,
-        Item::ToolCall {
+        ItemBody::ToolCall {
             call: "toolu_a".into(),
             name: "Agent".into(),
             input: serde_json::json!({"description": "look"}),
@@ -473,43 +470,44 @@ async fn a_subagent_is_a_thread_under_the_call_that_spawned_it_and_a_late_one_is
     r.say(
         d,
         30,
-        Item::Subagent {
+        ItemBody::SubagentStart {
             call: "toolu_a".into(),
-            event: SubEvent::Started {
-                kind: Some("Explore".into()),
-                description: Some("look".into()),
-                model: Some("claude-haiku-5-5".into()),
-                agent: Some("a1".into()),
-            },
+            child_run: Some(RunId::subagent(RunId::from_driver(d), "toolu_a")),
+            kind: Some("Explore".into()),
+            description: Some("look".into()),
+            model: Some("claude-haiku-5-5".into()),
+            agent: Some("a1".into()),
         },
     );
     let child = |ms: u64, text: &str| {
-        let mut e = Entry::new(
+        let key = ThreadKey::driver(r.agent, d).child("toolu_a");
+        let id = r.next_id.fetch_add(1, Ordering::Relaxed);
+        let mut item = NewThreadItem::for_run(
+            &key,
+            RunId::subagent(RunId::from_driver(d), "toolu_a"),
+            format!("child-{id}"),
             Timestamp::from_millis(T0 + ms),
-            d,
-            Item::Text { text: text.into() },
+            ItemBody::Text { text: text.into() },
         );
-        (e.turn, e.parent) = (Some(1), Some("toolu_a".into()));
-        r.store.transcripts.append(r.agent, e).unwrap();
+        item.turn = Some(1);
+        r.store.threads.upsert(item).unwrap();
     };
     child(40, "the log is in x100-store");
     r.say(
         d,
         50,
-        Item::TurnEnded {
-            how: x100_core::transcript::TurnEnd::Completed,
+        ItemBody::TurnEnded {
+            how: TurnEnd::Completed,
         },
     );
     child(60, "and read in x100d");
     r.say(
         d,
         70,
-        Item::Subagent {
+        ItemBody::SubagentEnd {
             call: "toolu_a".into(),
-            event: SubEvent::Ended {
-                how: SubEnd::Completed {
-                    summary: Some("found it".into()),
-                },
+            how: SubEnd::Completed {
+                summary: Some("found it".into()),
             },
         },
     );
@@ -547,11 +545,9 @@ async fn a_subagent_whose_capture_is_partial_says_so_in_the_list_and_on_the_driv
     r.say(
         d,
         20,
-        Item::Subagent {
-            call: "agent:a9".to_owned(),
-            event: SubEvent::Partial {
-                why: Partial::Unattributed,
-            },
+        ItemBody::CaptureGap {
+            call: Some("agent:a9".to_owned()),
+            why: Partial::Unattributed,
         },
     );
     let threads = r.list(Some(r.agent), None).await;
@@ -571,12 +567,14 @@ async fn what_a_terminal_driver_showed_only_on_its_screen_is_not_in_the_thread_b
             Actor::Daemon,
             ProjectEvent::DriverStarted(Driver {
                 id: d,
+                run: RunId::from_driver(d),
+                parent_run: None,
                 agent: r.agent,
                 harness: HarnessId::from_u128(9),
                 model: ModelName("claude-sonnet-5-5".into()),
                 effort: Effort::Medium,
                 machine: MachineId::from_u128(1),
-                purpose: Purpose::Work,
+                purpose: RunPurpose::Work,
                 view: View::Terminal,
                 why: StartReason::Wake,
                 chosen: Default::default(),
@@ -599,7 +597,7 @@ async fn what_a_terminal_driver_showed_only_on_its_screen_is_not_in_the_thread_b
         )
         .unwrap();
     let key = ThreadKey::driver(r.agent, d);
-    let page = r.read(&key, Cursor::default(), 100).await;
+    let page = r.read(&key, None, 100).await;
     assert!(
         page.info.terminal,
         "the thread says its raw terminal is recorded"
@@ -631,7 +629,7 @@ async fn a_follower_and_a_later_reader_see_one_order_at_one_millisecond() {
     r.text(d, 0, "first");
     let mut follow = r
         .client
-        .follow_thread(r.project, key.clone(), Cursor::default())
+        .follow_thread(r.project, key.clone(), None)
         .await
         .unwrap();
     let action = r.propose(d, 31, "cargo test");
@@ -647,15 +645,15 @@ async fn a_follower_and_a_later_reader_see_one_order_at_one_millisecond() {
     }
     let read = r.pages(&key, 500).await;
     assert_eq!(
-        origins(&live),
-        origins(&read),
+        positions(&live),
+        positions(&read),
         "live {live:#?}\nread {read:#?}"
     );
     let kinds: Vec<&str> = read
         .iter()
-        .map(|row| match row.origin {
-            Origin::Transcript { .. } => "entry",
-            Origin::Event { .. } => "event",
+        .map(|row| match row.body {
+            ItemBody::Action { .. } => "event",
+            _ => "entry",
         })
         .collect();
     assert_eq!(kinds, ["entry", "event", "entry", "event"]);
@@ -667,30 +665,27 @@ async fn a_subagent_known_only_by_its_start_and_its_gap_is_still_a_thread_that_r
     let r = Rig::start().await;
     let d = DriverId::from_u128(11);
     r.text(d, 10, "starting");
-    for event in [
-        SubEvent::Started {
+    for body in [
+        ItemBody::SubagentStart {
+            call: "toolu_a".into(),
+            child_run: Some(RunId::subagent(RunId::from_driver(d), "toolu_a")),
             kind: Some("Explore".into()),
             description: Some("look".into()),
             model: None,
             agent: Some("a1".into()),
         },
-        SubEvent::Partial {
+        ItemBody::CaptureGap {
+            call: Some("toolu_a".into()),
             why: Partial::Gap {
                 detail: "its file never appeared".into(),
             },
         },
-        SubEvent::Ended {
+        ItemBody::SubagentEnd {
+            call: "toolu_a".into(),
             how: SubEnd::Completed { summary: None },
         },
     ] {
-        r.say(
-            d,
-            20,
-            Item::Subagent {
-                call: "toolu_a".into(),
-                event,
-            },
-        );
+        r.say(d, 20, body);
     }
     let threads = r.list(Some(r.agent), None).await;
     let child = threads
@@ -701,7 +696,7 @@ async fn a_subagent_known_only_by_its_start_and_its_gap_is_still_a_thread_that_r
     assert_eq!((child.entries, child.kind.as_deref()), (0, Some("Explore")));
     assert!(child.capture.is_partial(), "{child:#?}");
     assert_eq!(child.state, ThreadState::Ended);
-    let page = r.read(&child.key, Cursor::default(), 10).await;
+    let page = r.read(&child.key, None, 10).await;
     assert!(page.slice.rows.is_empty());
     assert_eq!(page.info.key, child.key);
     r.finish().await;

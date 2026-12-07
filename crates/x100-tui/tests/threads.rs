@@ -118,8 +118,8 @@ fn started() -> Open {
             let results: Vec<String> = page
                 .entries
                 .iter()
-                .filter_map(|e| match &e.entry.item {
-                    x100_core::transcript::Item::ToolResult { output, .. } => Some(output.clone()),
+                .filter_map(|e| match &e.entry.body {
+                    x100_core::thread::ItemBody::ToolResult { output, .. } => Some(output.clone()),
                     _ => None,
                 })
                 .collect();

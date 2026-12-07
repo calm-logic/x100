@@ -12,9 +12,7 @@ use x100_core::id::{ActionId, AgentId, DriverId, RunId, TaskId};
 use x100_core::money::Usage;
 use x100_core::party::Actor;
 use x100_core::testing::fernleaf;
-use x100_core::thread::{
-    InputKind, ItemBody, NewThreadItem, Pos, ReadState, ThreadKey, TurnEnd,
-};
+use x100_core::thread::{InputKind, ItemBody, NewThreadItem, Pos, ReadState, ThreadKey, TurnEnd};
 use x100_core::time::{FakeClock, Timestamp};
 use x100_store::{Error, ItemFilter, ProjectStore, UpsertOutcome};
 
@@ -49,9 +47,7 @@ fn streaming_deltas_upsert_in_place_with_stable_position_and_no_duplicates() {
         driver,
         "msg:1",
         10,
-        ItemBody::Text {
-            text: "Hel".into(),
-        },
+        ItemBody::Text { text: "Hel".into() },
     );
     d1.streaming = true;
     let (o1, s1) = store.threads.upsert(d1).unwrap();
@@ -184,7 +180,11 @@ fn crash_between_item_write_and_event_commit_leaves_neither_and_project_state_un
     let seq_before = store.log.last().unwrap();
     let key = ThreadKey::driver(f.backend, f.backend_driver);
     let thread = key.to_string();
-    let count_before = store.threads.read_thread(&thread, None, 1000).unwrap().len();
+    let count_before = store
+        .threads
+        .read_thread(&thread, None, 1000)
+        .unwrap()
+        .len();
 
     let (_, mut event_rx) = store.log.snapshot_and_follow();
     let mut thread_rx = store.threads.follow_thread(&thread, None).unwrap();
@@ -214,7 +214,11 @@ fn crash_between_item_write_and_event_commit_leaves_neither_and_project_state_un
     assert_eq!(store.log.state(), state_before);
     assert_eq!(store.log.last(), Some(seq_before));
     assert_eq!(
-        store.threads.read_thread(&thread, None, 1000).unwrap().len(),
+        store
+            .threads
+            .read_thread(&thread, None, 1000)
+            .unwrap()
+            .len(),
         count_before
     );
     assert!(
@@ -485,10 +489,7 @@ fn actions_project_into_thread_items_atomically_with_events() {
         .filter(|r| matches!(r.body, ItemBody::Action { action, .. } if action == action_id))
         .collect();
     assert_eq!(actions.len(), 3);
-    assert_eq!(
-        rows.last().unwrap().position,
-        Pos(rows.len() as u64)
-    );
+    assert_eq!(rows.last().unwrap().position, Pos(rows.len() as u64));
     let _ = Seq(1);
     let _ = TurnEnd::Completed;
 }

@@ -16,7 +16,7 @@ use x100_core::id::{AgentId, ProjectId};
 use x100_core::project::SettingChange;
 use x100_core::review::CheckCommand;
 use x100_core::task::TaskState;
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody as Item;
 use x100_proto::{
     ChangeProjectSetting, LogId, LogPage, Page, ReadLog, ReadTranscript, SetEffortRange,
 };
@@ -195,7 +195,7 @@ async fn saw_in_transcript(
             .await
             .unwrap()
             .entries;
-        if let Some(hit) = entries.into_iter().find_map(|e| match e.entry.item {
+        if let Some(hit) = entries.into_iter().find_map(|e| match e.entry.body {
             Item::Text { text } if text.contains(needle) => Some(text),
             Item::ToolResult { output, .. } if output.contains(needle) => Some(output),
             _ => None,

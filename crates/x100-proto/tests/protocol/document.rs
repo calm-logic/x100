@@ -2,11 +2,10 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use serde_json::Value;
-use x100_core::event::Seq;
-use x100_core::transcript::{self, Item, Pos};
+use x100_core::thread::{ActionBrief, ActionStep, ItemBody, Pos, Step};
 use x100_proto::*;
 
-use crate::samples::{id, samples};
+use crate::samples::{id, sample_item, samples};
 
 const DOCUMENT: &str = include_str!("../../PROTOCOL.md");
 
@@ -404,10 +403,13 @@ fn notice_sample(name: &str) -> Notice {
         "transcript.entry" => Notice::TranscriptEntry(TranscriptNotice {
             subscription: SubscriptionId(2),
             position: Pos(42),
-            entry: transcript::Entry::new(
-                crate::samples::at(30),
+            entry: sample_item(
+                id(x100_core::id::AgentId::new, 2),
                 id(x100_core::id::DriverId::new, 4),
-                Item::ToolCall {
+                Pos(42),
+                crate::samples::at(30),
+                "toolu_01",
+                ItemBody::ToolCall {
                     call: "toolu_01".into(),
                     name: "bash".into(),
                     input: serde_json::json!({"command": "cargo test"}),
@@ -426,24 +428,25 @@ fn notice_sample(name: &str) -> Notice {
         }),
         "threads.rows" => Notice::ThreadRows(ThreadNotice {
             subscription: SubscriptionId(4),
-            rows: vec![x100_core::thread::Row {
-                after: None,
-                at: crate::samples::at(32),
-                origin: x100_core::thread::Origin::Event { seq: Seq(57) },
-                turn: None,
-                item: x100_core::thread::RowItem::Action(x100_core::thread::ActionRow {
+            rows: vec![sample_item(
+                id(x100_core::id::AgentId::new, 2),
+                id(x100_core::id::DriverId::new, 4),
+                Pos(43),
+                crate::samples::at(32),
+                "action:57",
+                ItemBody::Action {
                     action: id(x100_core::id::ActionId::new, 6),
-                    brief: x100_core::thread::ActionBrief {
+                    brief: ActionBrief {
                         kind: "command".into(),
                         text: "cargo test".into(),
                     },
-                    step: x100_core::thread::Step::Held,
-                }),
-            }],
-            cursor: x100_core::thread::Cursor {
-                transcript: Some(Pos(42)),
-                events: Some(Seq(57)),
-            },
+                    steps: vec![ActionStep {
+                        at: crate::samples::at(32),
+                        step: Step::Held,
+                    }],
+                },
+            )],
+            cursor: Some(Pos(43)),
         }),
         "subscription.closed" => Notice::Closed(SubscriptionClosed {
             subscription: sub,

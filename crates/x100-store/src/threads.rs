@@ -366,7 +366,10 @@ impl ThreadStore {
     ) -> Result<Vec<(ThreadItem, Option<String>)>> {
         let sh = self.log.shared();
         let (sql, bound) = build_search_query(filter, limit);
-        let has_snippet = filter.query.as_deref().is_some_and(|q| !q.trim().is_empty());
+        let has_snippet = filter
+            .query
+            .as_deref()
+            .is_some_and(|q| !q.trim().is_empty());
         let mut stmt = sh.conn.prepare(&sql)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(bound), |r| {
             let (_, decoded) = decode_row(r)?;
@@ -390,9 +393,7 @@ impl ThreadStore {
         let (sql, bound) = build_search_query(filter, limit);
         let explain = format!("EXPLAIN QUERY PLAN {sql}");
         let mut stmt = sh.conn.prepare(&explain)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(bound), |r| {
-            r.get::<_, String>(3)
-        })?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(bound), |r| r.get::<_, String>(3))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
     }
@@ -436,21 +437,21 @@ fn build_search_query(filter: &ItemFilter, limit: usize) -> (String, Vec<rusqlit
         bound.len()
     };
     if let Some(q) = query {
-        sql.push_str(&format!(
+        sql.push_str(
             "SELECT t.id, t.thread, t.thread_kind, t.position, t.item_id, t.run_id, t.driver_id, \
              t.parent_call, t.agent_id, t.task_id, t.turn, t.author, t.at, t.visibility, \
              t.streaming, t.read_state, t.payload, \
              snippet(thread_items_fts, 0, '', '', ' … ', 40) \
-             FROM thread_items_fts JOIN thread_items t ON t.id = thread_items_fts.rowid"
-        ));
+             FROM thread_items_fts JOIN thread_items t ON t.id = thread_items_fts.rowid",
+        );
         let idx = push(fts_expression(q).into());
         conds.push(format!("thread_items_fts MATCH ?{idx}"));
     } else {
-        sql.push_str(&format!(
+        sql.push_str(
             "SELECT t.id, t.thread, t.thread_kind, t.position, t.item_id, t.run_id, t.driver_id, \
              t.parent_call, t.agent_id, t.task_id, t.turn, t.author, t.at, t.visibility, \
-             t.streaming, t.read_state, t.payload FROM thread_items t"
-        ));
+             t.streaming, t.read_state, t.payload FROM thread_items t",
+        );
     }
     if let Some(tk) = filter.thread_kind {
         let idx = push(tk.as_str().to_owned().into());
@@ -502,9 +503,7 @@ fn build_search_query(filter: &ItemFilter, limit: usize) -> (String, Vec<rusqlit
     }
     if query.is_some() {
         sql.push_str(" ORDER BY rank, t.id");
-    } else if filter.thread.is_some() {
-        sql.push_str(" ORDER BY t.position ASC");
-    } else if filter.run_id.is_some() {
+    } else if filter.thread.is_some() || filter.run_id.is_some() {
         sql.push_str(" ORDER BY t.position ASC");
     } else {
         sql.push_str(" ORDER BY t.at ASC, t.id ASC");

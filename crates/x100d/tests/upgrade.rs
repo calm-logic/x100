@@ -577,7 +577,7 @@ async fn a_held_wait_ends_its_turn_when_the_daemon_drains() {
         .entries
         .into_iter()
         .any(|e| {
-            matches!(&e.entry.item, x100_core::transcript::Item::ToolResult { output, .. }
+            matches!(&e.entry.body, x100_core::thread::ItemBody::ToolResult { output, .. }
                 if output.contains("end the turn now"))
         });
     assert!(answered, "the held wait was told to end the turn");

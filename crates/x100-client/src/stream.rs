@@ -1,13 +1,12 @@
 use tokio::sync::mpsc;
 use x100_core::terminal::{Chunk, TermPos};
-use x100_core::thread::{Cursor, Row};
-use x100_core::transcript::{Entry, Pos};
+use x100_core::thread::{Pos, ThreadItem};
 
 use crate::Cmd;
 
-pub type TranscriptStream = Follow<Pos, Entry>;
+pub type TranscriptStream = Follow<Pos, ThreadItem>;
 
-pub type ThreadStream = Follow<Cursor, Row>;
+pub type ThreadStream = Follow<Option<Pos>, ThreadItem>;
 
 pub type TerminalStream = Follow<TermPos, Chunk>;
 

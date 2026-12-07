@@ -54,11 +54,15 @@ impl ProjectStore {
         Ok(())
     }
 
+    #[allow(clippy::type_complexity)]
     pub fn commit_with_items(
         &self,
         events: Vec<(Actor, ProjectEvent)>,
         items: Vec<NewThreadItem>,
-    ) -> Result<(Vec<Envelope<ProjectEvent>>, Vec<(UpsertOutcome, ThreadItem)>)> {
+    ) -> Result<(
+        Vec<Envelope<ProjectEvent>>,
+        Vec<(UpsertOutcome, ThreadItem)>,
+    )> {
         self.log.commit_with_items(events, items)
     }
 

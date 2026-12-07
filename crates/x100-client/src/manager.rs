@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::sync::{mpsc, oneshot};
-use x100_core::thread::Origin;
 use x100_proto::{
     BUILD, Call, ClosedBecause, ErrorCode, EventNotice, Hello, Id, Message, Method, Mismatch,
     Notice, PROTOCOL_VERSION, Request, Response, Subscribe, SubscribeTerminal, SubscribeThread,
@@ -564,19 +563,7 @@ impl Manager {
                     local.and_then(|l| self.followers.get_mut(l))
                 {
                     for row in t.rows {
-                        let fresh = match row.origin {
-                            Origin::Transcript { pos } => {
-                                last.transcript.is_none_or(|seen| pos > seen)
-                            }
-                            Origin::Event { seq } => last.events.is_none_or(|seen| seq > seen),
-                        };
-                        if !fresh {
-                            continue;
-                        }
-                        match row.origin {
-                            Origin::Transcript { pos } => last.transcript = Some(pos),
-                            Origin::Event { seq } => last.events = Some(seq),
-                        }
+                        *last = Some(last.map_or(row.position, |prev| prev.max(row.position)));
                         let _ = items.send((*last, row));
                     }
                 }

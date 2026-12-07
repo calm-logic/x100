@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use x100_core::action::{Action, AskMeAbout, Request};
 use x100_core::credential::{Credential, CredentialScope, Projects, VaultScope};
-use x100_core::driver::Purpose;
+use x100_core::driver::RunPurpose;
 use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, AgentId, CredentialRef, DriverId, ProjectId};
 use x100_drivers::ApiKey;
@@ -21,7 +21,7 @@ pub fn requester() -> Requester {
         project: ProjectId::from_u128(1),
         agent: AgentId::from_u128(1),
         driver: DriverId::from_u128(1),
-        purpose: Purpose::Work,
+        purpose: RunPurpose::Work,
     }
 }
 

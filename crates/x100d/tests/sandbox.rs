@@ -11,7 +11,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::id::{AgentId, MessageId, ProjectId};
 use x100_core::process::{ProcessEnd, ProcessName};
 use x100_core::task::TaskState;
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody as Item;
 use x100_proto::{LogId, LogPage, Page, ReadLog, ReadTranscript, StopDriver};
 
 const SCRIPT: &str = r#"
@@ -173,7 +173,7 @@ async fn transcript(client: &Client, project: ProjectId, agent: AgentId) -> Vec<
         .unwrap()
         .entries
         .into_iter()
-        .map(|e| e.entry.item)
+        .map(|e| e.entry.body)
         .collect()
 }
 

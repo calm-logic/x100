@@ -1,14 +1,13 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use x100_core::driver::{Purpose, StartReason};
+use x100_core::driver::{RunPurpose, StartReason};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::thread::{
-    ActionBlock, Block, Capture, Stamp, Step, Subagent, ThreadInfo, ThreadKey, ThreadState, Tool,
-    View,
+    ActionBlock, Block, Capture, Partial, Stamp, Step, SubEnd, Subagent, ThreadInfo, ThreadKey,
+    ThreadState, Tool, TurnEnd, View,
 };
 use x100_core::time::Timestamp;
-use x100_core::transcript::{Partial, SubEnd, TurnEnd};
 
 use crate::words;
 
@@ -50,6 +49,10 @@ pub enum Separator {
     TurnStarted,
     TurnEnded(TurnEnd),
     DriverChanged { first: bool },
+    Compaction(Option<String>),
+    Warning(String),
+    Error(String),
+    CaptureGap(Partial),
 }
 
 impl Separator {
@@ -64,6 +67,15 @@ impl Separator {
             Separator::TurnEnded(TurnEnd::Interrupted) => format!("Turn{n} interrupted"),
             Separator::DriverChanged { first: true } => "The agent's first driver".into(),
             Separator::DriverChanged { first: false } => "A new driver took over".into(),
+            Separator::Compaction(Some(detail)) => {
+                format!("Compacted: {}", one_line(detail, 160))
+            }
+            Separator::Compaction(None) => "Context compacted".into(),
+            Separator::Warning(text) => format!("Warning: {}", one_line(text, 160)),
+            Separator::Error(text) => format!("Error: {}", one_line(text, 160)),
+            Separator::CaptureGap(why) => {
+                format!("Capture gap: {}", partial_words(std::slice::from_ref(why)))
+            }
         }
     }
 }
@@ -529,7 +541,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                 key: format!("pack:{}", at.at.as_millis()),
                 item: Item::Pack(at.at, text.chars().count()),
             }),
-            Block::Input(at, text) => out.push(Shown {
+            Block::Input(at, _, text, _) => out.push(Shown {
                 key: format!("input:{}:{}", at.at.as_millis(), out.len()),
                 item: Item::Input {
                     at: at.at,
@@ -595,6 +607,22 @@ pub fn items(view: &View) -> Vec<Shown> {
                 key: format!("action:{}", a.action),
                 item: Item::Action(a.clone()),
             }),
+            Block::Compaction(at, detail) => {
+                out.push(separator(
+                    at,
+                    Separator::Compaction(detail.clone()),
+                    out.len(),
+                ));
+            }
+            Block::Warning(at, text) => {
+                out.push(separator(at, Separator::Warning(text.clone()), out.len()));
+            }
+            Block::Error(at, text) => {
+                out.push(separator(at, Separator::Error(text.clone()), out.len()));
+            }
+            Block::CaptureGap(at, why) => {
+                out.push(separator(at, Separator::CaptureGap(why.clone()), out.len()));
+            }
             Block::TurnStarted(at) => out.push(separator(at, Separator::TurnStarted, out.len())),
             Block::TurnEnded(at, TurnEnd::Completed)
                 if matches!(out.last().map(|row| &row.item),
@@ -751,7 +779,7 @@ pub fn run_state(info: &ThreadInfo) -> &'static str {
 
 pub fn is_work(p: &ProjectState, key: &ThreadKey) -> bool {
     p.driver(key.driver)
-        .is_none_or(|d| d.driver.purpose == Purpose::Work)
+        .is_none_or(|d| matches!(d.driver.purpose, RunPurpose::Work | RunPurpose::Lead))
 }
 
 pub fn number(p: &ProjectState, key: &ThreadKey, all: &[ThreadInfo]) -> usize {
@@ -761,8 +789,9 @@ pub fn number(p: &ProjectState, key: &ThreadKey, all: &[ThreadInfo]) -> usize {
             a.drivers
                 .iter()
                 .filter(|d| {
-                    p.driver(**d)
-                        .is_some_and(|r| r.driver.purpose == Purpose::Work)
+                    p.driver(**d).is_some_and(|r| {
+                        matches!(r.driver.purpose, RunPurpose::Work | RunPurpose::Lead)
+                    })
                 })
                 .position(|d| *d == key.driver)
         })
@@ -907,38 +936,45 @@ pub(crate) fn model_line(info: &ThreadInfo, harness: Option<String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use x100_core::thread::Capture;
-    use x100_core::thread::{Row, RowItem};
+    use x100_core::thread::{Capture, ItemBody, Pos, ThreadItem, ThreadKind, Visibility};
     use x100_core::time::Timestamp;
-    use x100_core::transcript::{Item as Entry, Pos, SubEvent};
 
-    fn view(items: Vec<Entry>) -> View {
+    fn view(items: Vec<ItemBody>) -> View {
         let mut v = View::default();
-        for (i, item) in items.into_iter().enumerate() {
+        for (i, body) in items.into_iter().enumerate() {
             let at = Timestamp::from_millis(1_000 + i as u64);
-            v.push(Row {
-                at,
-                origin: x100_core::thread::Origin::Transcript {
-                    pos: Pos(i as u64 + 1),
-                },
-                after: None,
+            v.push(ThreadItem {
+                thread: "run:test".into(),
+                position: Pos(i as u64 + 1),
+                thread_kind: ThreadKind::Run,
+                run_id: None,
+                task_id: None,
+                agent_id: None,
+                driver_id: None,
+                parent_call: None,
                 turn: Some(1),
-                item: RowItem::Entry { item },
+                author: "agent".into(),
+                at,
+                visibility: Visibility::RunPrivate,
+                item_id: format!("i-{i}"),
+                streaming: false,
+                read_state: None,
+                body,
             });
         }
         v
     }
 
-    fn call(id: &str, name: &str, input: Value) -> Entry {
-        Entry::ToolCall {
+    fn call(id: &str, name: &str, input: Value) -> ItemBody {
+        ItemBody::ToolCall {
             call: id.into(),
             name: name.into(),
             input,
         }
     }
 
-    fn result(id: &str) -> Entry {
-        Entry::ToolResult {
+    fn result(id: &str) -> ItemBody {
+        ItemBody::ToolResult {
             call: id.into(),
             output: "ok".into(),
             is_error: false,
@@ -948,7 +984,7 @@ mod tests {
     #[test]
     fn work_between_messages_folds_into_one_summary_row_and_a_message_breaks_it() {
         let v = view(vec![
-            Entry::Text {
+            ItemBody::Text {
                 text: "Starting.".into(),
             },
             call(
@@ -965,7 +1001,7 @@ mod tests {
             result("b"),
             call("c", "Bash", serde_json::json!({"command": "cargo test"})),
             result("c"),
-            Entry::Text {
+            ItemBody::Text {
                 text: "Done.".into(),
             },
             call("d", "Bash", serde_json::json!({"command": "git status"})),
@@ -1041,14 +1077,13 @@ mod tests {
                 "Agent",
                 serde_json::json!({"description": "look"}),
             ),
-            Entry::Subagent {
+            ItemBody::SubagentStart {
                 call: "toolu_a".into(),
-                event: SubEvent::Started {
-                    kind: Some("Explore".into()),
-                    description: Some("look".into()),
-                    model: None,
-                    agent: None,
-                },
+                child_run: None,
+                kind: Some("Explore".into()),
+                description: Some("look".into()),
+                model: None,
+                agent: None,
             },
             call(
                 "toolu_b",
@@ -1077,6 +1112,7 @@ mod tests {
                 x100_core::id::AgentId::from_u128(1),
                 x100_core::id::DriverId::from_u128(driver),
             ),
+            run: None,
             task: None,
             harness: None,
             model: None,
@@ -1154,29 +1190,25 @@ mod tests {
     #[test]
     fn the_foot_says_what_a_live_thread_waits_on_and_counts_the_agents_in_it() {
         let v = view(vec![
-            Entry::Subagent {
+            ItemBody::SubagentStart {
                 call: "a".into(),
-                event: SubEvent::Started {
-                    kind: None,
-                    description: Some("one".into()),
-                    model: None,
-                    agent: None,
-                },
+                child_run: None,
+                kind: None,
+                description: Some("one".into()),
+                model: None,
+                agent: None,
             },
-            Entry::Subagent {
+            ItemBody::SubagentStart {
                 call: "b".into(),
-                event: SubEvent::Started {
-                    kind: None,
-                    description: Some("two".into()),
-                    model: None,
-                    agent: None,
-                },
+                child_run: None,
+                kind: None,
+                description: Some("two".into()),
+                model: None,
+                agent: None,
             },
-            Entry::Subagent {
+            ItemBody::SubagentEnd {
                 call: "b".into(),
-                event: SubEvent::Ended {
-                    how: SubEnd::Completed { summary: None },
-                },
+                how: SubEnd::Completed { summary: None },
             },
         ]);
         let live = foot(&info(1, ThreadState::Running, 0), &v);
@@ -1201,14 +1233,13 @@ mod empty_turn_tests {
             at: Timestamp::from_millis(1),
             turn: Some(1),
         };
-        let view = View {
-            blocks: vec![
-                Block::TurnStarted(stamp.clone()),
-                Block::TurnEnded(stamp.clone(), TurnEnd::Completed),
-                Block::TurnStarted(stamp.clone()),
-                Block::TurnEnded(stamp, TurnEnd::Interrupted),
-            ],
-        };
+        let mut view = View::default();
+        view.blocks = vec![
+            Block::TurnStarted(stamp.clone()),
+            Block::TurnEnded(stamp.clone(), TurnEnd::Completed),
+            Block::TurnStarted(stamp.clone()),
+            Block::TurnEnded(stamp, TurnEnd::Interrupted),
+        ];
         let shown = items(&view);
         assert_eq!(shown.len(), 2);
         assert!(matches!(

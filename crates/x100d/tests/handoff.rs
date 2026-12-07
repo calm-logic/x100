@@ -16,8 +16,8 @@ use x100_core::driver::{
 use x100_core::event::ProjectEvent;
 use x100_core::job::ProjectJob;
 use x100_core::task::{Outcome, TaskState};
+use x100_core::thread::{InputKind, ItemBody as Item};
 use x100_core::tool::ToolCall;
-use x100_core::transcript::Item;
 use x100_proto::{ErrorCode, ReplaceDriver};
 
 fn finished_after_takeover(word: &str) -> String {
@@ -200,22 +200,37 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
     let transcript = rig.transcript(ceo).await;
     let mut seen = vec![];
     for e in &transcript {
-        if seen.last() != Some(&e.driver) {
-            seen.push(e.driver);
+        if let Some(driver) = e.driver_id
+            && seen.last() != Some(&driver)
+        {
+            seen.push(driver);
         }
     }
     assert!(
         seen.ends_with(&[first, new.driver.id]),
         "one record, the first driver's entries and then the second's: {seen:?}"
     );
-    assert!(
-        transcript
-            .iter()
-            .any(|e| e.driver == new.driver.id
-                && e.item == Item::DriverChanged { from: Some(first) })
-    );
-    assert!(transcript.iter().any(|e| e.driver == new.driver.id
-        && matches!(&e.item, Item::StartPack { text } if text.contains("You take over"))));
+    assert!(transcript.iter().any(|e| {
+        e.driver_id == Some(new.driver.id)
+            && matches!(
+                e.body,
+                Item::ModelChange {
+                    from: Some(prev),
+                    ..
+                } if prev == first
+            )
+    }));
+    assert!(transcript.iter().any(|e| {
+        e.driver_id == Some(new.driver.id)
+            && matches!(
+                &e.body,
+                Item::Input {
+                    kind: InputKind::StartPack | InputKind::InitialContext,
+                    text,
+                    ..
+                } if text.contains("You take over")
+            )
+    }));
     rig.finish().await;
 }
 

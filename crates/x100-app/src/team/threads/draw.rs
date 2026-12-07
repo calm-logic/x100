@@ -586,9 +586,8 @@ impl ThreadPane {
             Item::RunBoundary { title: text, .. } => separator(text, theme::dim()),
             Item::Separator(at, what) => {
                 let colour = match &what {
-                    Separator::TurnEnded(x100_core::transcript::TurnEnd::Failed { .. }) => {
-                        theme::error()
-                    }
+                    Separator::TurnEnded(x100_core::thread::TurnEnd::Failed { .. })
+                    | Separator::Error(_) => theme::error(),
                     _ => theme::dim(),
                 };
                 separator(what.words(at.turn), colour)

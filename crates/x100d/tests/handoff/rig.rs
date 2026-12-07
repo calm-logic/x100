@@ -10,8 +10,8 @@ use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{DriverRecord, ProjectState};
 use x100_core::id::{AgentId, DriverId, ProjectId, TaskId};
 use x100_core::settings::DaemonSetting;
+use x100_core::thread::{ItemBody as Item, ThreadItem as Entry};
 use x100_core::time::Timestamp;
-use x100_core::transcript::{Entry, Item};
 use x100_proto::{
     CreateProject, LogId, LogPage, Page, ReadLog, ReadStartPack, ReadTranscript, SetClock,
     SetDaemonSetting,
@@ -231,14 +231,14 @@ impl Rig {
         self.recorded(
             agent,
             &format!("{agent} begins {name}"),
-            |e| matches!(&e.item, Item::ToolCall { name: n, .. } if n == name),
+            |e| matches!(&e.body, Item::ToolCall { name: n, .. } if n == name),
         )
         .await
     }
 
     pub async fn wrote(&self, agent: AgentId, item: &Item) -> DriverId {
         self.recorded(agent, &format!("{agent} writes {item:?}"), |e| {
-            e.item == *item
+            e.body == *item
         })
         .await
     }
@@ -246,8 +246,10 @@ impl Rig {
     async fn recorded(&self, agent: AgentId, what: &str, f: impl Fn(&Entry) -> bool) -> DriverId {
         let until = std::time::Instant::now() + WAIT;
         loop {
-            if let Some(e) = self.transcript(agent).await.iter().find(|e| f(e)) {
-                return e.driver;
+            if let Some(e) = self.transcript(agent).await.iter().find(|e| f(e))
+                && let Some(driver) = e.driver_id
+            {
+                return driver;
             }
             assert!(std::time::Instant::now() < until, "timed out: {what}");
             tokio::time::sleep(Duration::from_millis(50)).await;

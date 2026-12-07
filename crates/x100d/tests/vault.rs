@@ -13,7 +13,7 @@ use x100_client::Client;
 use x100_core::credential::{CredentialScope, Projects, Refusal, UseOutcome, VaultScope, Via};
 use x100_core::event::ProjectEvent;
 use x100_core::id::{CredentialRef, ProjectId};
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody as Item;
 use x100_proto::{
     AddCredential, LogId, LogPage, Page, ReadLog, ReadTranscript, RemoveCredential, Secret,
 };
@@ -311,7 +311,7 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
         .unwrap()
         .entries
         .into_iter()
-        .map(|e| e.entry.item)
+        .map(|e| e.entry.body)
         .collect();
     let echoed = items.iter().any(|i| {
         matches!(i, Item::ToolResult { output, .. }

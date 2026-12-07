@@ -25,11 +25,10 @@ use x100_core::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::fernleaf;
 use x100_core::thread::{
-    ActionBrief, ActionRow, Capture, Cursor as ThreadCursor, Origin, Row, RowItem, Slice, Step,
-    ThreadInfo, ThreadKey, ThreadState,
+    ActionBrief, ActionStep, Capture, ItemBody, Pos, Slice, Step, ThreadInfo, ThreadItem,
+    ThreadKey, ThreadKind, ThreadState, Visibility,
 };
 use x100_core::time::Timestamp;
-use x100_core::transcript::{Entry, Item, Pos};
 use x100_core::wait::Wait;
 use x100_proto::*;
 
@@ -236,10 +235,13 @@ pub fn samples() -> Vec<Sample> {
             TranscriptPage {
                 entries: vec![PositionedEntry {
                     position: Pos(41),
-                    entry: Entry::new(
-                        at(30),
+                    entry: sample_item(
+                        agt,
                         drv,
-                        Item::Text {
+                        Pos(41),
+                        at(30),
+                        "msg_41",
+                        ItemBody::Text {
                             text: "Reading the migration.".into(),
                         },
                     ),
@@ -277,45 +279,43 @@ pub fn samples() -> Vec<Sample> {
             ReadThread {
                 project: prj,
                 thread: ThreadKey::driver(agt, drv),
-                after: ThreadCursor {
-                    transcript: Some(Pos(40)),
-                    events: None,
-                },
+                after: Some(Pos(40)),
                 limit: 100,
             },
             ThreadPage {
                 info: thread_info(false),
                 slice: Slice {
                     rows: vec![
-                        Row::of_entry(
+                        sample_item(
+                            agt,
+                            drv,
                             Pos(41),
-                            &Entry::new(
-                                at(30),
-                                drv,
-                                Item::Thinking {
-                                    text: "Reading the migration first.".into(),
-                                },
-                            ),
+                            at(30),
+                            "msg_41",
+                            ItemBody::Thinking {
+                                text: "Reading the migration first.".into(),
+                            },
                         ),
-                        Row {
-                            after: None,
-                            at: at(31),
-                            origin: Origin::Event { seq: Seq(57) },
-                            turn: None,
-                            item: RowItem::Action(ActionRow {
+                        sample_item(
+                            agt,
+                            drv,
+                            Pos(42),
+                            at(31),
+                            "action:57",
+                            ItemBody::Action {
                                 action: id(ActionId::new, 6),
                                 brief: ActionBrief {
                                     kind: "command".into(),
                                     text: "cargo test".into(),
                                 },
-                                step: Step::Held,
-                            }),
-                        },
+                                steps: vec![ActionStep {
+                                    at: at(31),
+                                    step: Step::Held,
+                                }],
+                            },
+                        ),
                     ],
-                    cursor: ThreadCursor {
-                        transcript: Some(Pos(41)),
-                        events: Some(Seq(57)),
-                    },
+                    cursor: Some(Pos(42)),
                     more: false,
                 },
             },
@@ -324,7 +324,7 @@ pub fn samples() -> Vec<Sample> {
             SubscribeThread {
                 project: prj,
                 thread: ThreadKey::driver(agt, drv).child("toolu_01"),
-                after: ThreadCursor::default(),
+                after: None,
             },
             ThreadSubscribed {
                 subscription: SubscriptionId(4),
@@ -1183,11 +1183,46 @@ fn merge_diff(task: TaskId) -> x100_core::review::MergeDiff {
     }
 }
 
+pub fn sample_item(
+    agt: AgentId,
+    drv: DriverId,
+    position: Pos,
+    at: Timestamp,
+    item_id: &str,
+    body: ItemBody,
+) -> ThreadItem {
+    let key = ThreadKey::driver(agt, drv);
+    ThreadItem {
+        thread: key.to_string(),
+        position,
+        thread_kind: ThreadKind::Run,
+        run_id: Some(RunId::from_driver(drv)),
+        task_id: None,
+        agent_id: Some(agt),
+        driver_id: Some(drv),
+        parent_call: None,
+        turn: None,
+        author: agt.to_string(),
+        at,
+        visibility: Visibility::RunPrivate,
+        item_id: item_id.into(),
+        streaming: false,
+        read_state: None,
+        body,
+    }
+}
+
 fn thread_info(child: bool) -> ThreadInfo {
     let (agt, drv) = (id(AgentId::new, 2), id(DriverId::new, 4));
     let key = ThreadKey::driver(agt, drv);
+    let run = RunId::from_driver(drv);
     ThreadInfo {
         key: if child { key.child("toolu_01") } else { key },
+        run: Some(if child {
+            RunId::subagent(run, "toolu_01")
+        } else {
+            run
+        }),
         task: Some(id(TaskId::new, 5)),
         harness: Some(id(HarnessId::new, 3)),
         model: Some("claude-sonnet-5-5".into()),

@@ -212,11 +212,7 @@ pub fn bound_output(text: String) -> String {
     while end > 0 && !text.is_char_boundary(end) {
         end -= 1;
     }
-    format!(
-        "{}… [truncated {} bytes]",
-        &text[..end],
-        text.len() - end
-    )
+    format!("{}… [truncated {} bytes]", &text[..end], text.len() - end)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -392,9 +388,9 @@ impl ItemBody {
                 kind: InputKind::StartPack,
                 ..
             } => String::new(),
-            ItemBody::Input { text, .. } | ItemBody::Text { text } | ItemBody::Thinking { text } => {
-                text.clone()
-            }
+            ItemBody::Input { text, .. }
+            | ItemBody::Text { text }
+            | ItemBody::Thinking { text } => text.clone(),
             ItemBody::ToolCall { name, input, .. } => format!("{name} {input}"),
             ItemBody::ToolResult { output, .. } => output.clone(),
             ItemBody::Command {
@@ -403,14 +399,14 @@ impl ItemBody {
                 Some(out) if !out.is_empty() => format!("{command}\n{out}"),
                 _ => command.clone(),
             },
-            ItemBody::FileChange { changes, status, .. } => match status {
+            ItemBody::FileChange {
+                changes, status, ..
+            } => match status {
                 Some(s) => format!("{changes} {s}"),
                 None => changes.to_string(),
             },
             ItemBody::SubagentStart {
-                description,
-                kind,
-                ..
+                description, kind, ..
             } => description
                 .clone()
                 .or_else(|| kind.clone())
@@ -1046,7 +1042,13 @@ mod tests {
         let mut partial = item(1, "m1", ItemBody::Text { text: "Hel".into() });
         partial.streaming = true;
         view.push(partial);
-        view.push(item(1, "m1", ItemBody::Text { text: "Hello".into() }));
+        view.push(item(
+            1,
+            "m1",
+            ItemBody::Text {
+                text: "Hello".into(),
+            },
+        ));
         view.push(item(
             2,
             "c1",

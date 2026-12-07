@@ -4,9 +4,10 @@ use serde::Serialize;
 use serde_json::Value;
 use x100_core::driver::{DriverState, View};
 use x100_core::fold::DriverRecord;
-use x100_core::id::{AgentId, DriverId, TaskId};
-use x100_core::thread::{Capture, Cursor, Slice, ThreadInfo, ThreadKey, ThreadState, merge};
-use x100_core::transcript::{Entry, Item, Partial, SubEnd, SubEvent};
+use x100_core::id::{AgentId, DriverId, RunId, TaskId};
+use x100_core::thread::{
+    Capture, ItemBody, Partial, Pos, Slice, SubEnd, ThreadInfo, ThreadItem, ThreadKey, ThreadState,
+};
 use x100_proto::{ErrorCode, RpcError};
 use x100_store::{ProjectStore, ThreadSummary};
 
@@ -60,72 +61,75 @@ pub fn info(store: &ProjectStore, key: &ThreadKey) -> Result<ThreadInfo, RpcErro
 pub fn read(
     store: &ProjectStore,
     key: &ThreadKey,
-    after: Cursor,
+    after: Option<Pos>,
     limit: u32,
 ) -> Result<Slice, RpcError> {
     let limit = limit.clamp(1, MOST_ROWS) as usize;
-    let transcript = store
-        .transcripts
-        .read_thread(
-            key.agent,
-            key.driver,
-            key.call.as_deref(),
-            after.transcript,
-            limit,
-        )
+    let thread = key.to_string();
+    let mut rows = store
+        .threads
+        .read_thread(&thread, after, limit + 1)
         .map_err(|e| store_error(&e))?;
-    let actions = if key.is_child() {
-        Vec::new()
-    } else {
-        store.log.with_state(|s| {
-            let task = s.driver(key.driver).and_then(|d| d.task);
-            s.action_rows(key.driver, task, after.events, limit)
-        })
-    };
-    Ok(merge(after, transcript, actions, limit))
+    let more = rows.len() > limit;
+    rows.truncate(limit);
+    let cursor = rows.last().map(|r| r.position).or(after);
+    Ok(Slice { rows, cursor, more })
 }
 
 fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadInfo>> {
-    let summaries = store.transcripts.threads(agent)?;
-    let mut lifecycles: BTreeMap<DriverId, Vec<(String, Entry)>> = BTreeMap::new();
-    for driver in summaries
-        .iter()
-        .filter(|t| t.call.is_none())
-        .map(|t| t.driver)
-    {
-        let events = store
-            .transcripts
-            .read_kind(agent, driver, "subagent")?
-            .into_iter()
-            .filter_map(|(_, e)| match &e.item {
-                Item::Subagent { call, .. } => Some((call.clone(), e)),
-                _ => None,
-            })
-            .collect();
-        lifecycles.insert(driver, events);
+    let mut summaries = store.threads.list_threads(agent)?;
+    let mut lifecycles: BTreeMap<DriverId, Vec<ThreadItem>> = BTreeMap::new();
+    for summary in summaries.iter().filter(|t| t.call.is_none()) {
+        let mut events = store
+            .threads
+            .read_thread_kind(&summary.thread, "subagent_start")?;
+        events.extend(
+            store
+                .threads
+                .read_thread_kind(&summary.thread, "subagent_end")?,
+        );
+        events.extend(
+            store
+                .threads
+                .read_thread_kind(&summary.thread, "capture_gap")?,
+        );
+        events.sort_by_key(|i| i.position);
+        lifecycles.insert(summary.driver, events);
     }
-    let mut summaries = summaries;
     for (driver, events) in &lifecycles {
-        let mut calls: Vec<&String> = events.iter().map(|(c, _)| c).collect();
+        let mut calls: Vec<String> = events
+            .iter()
+            .filter_map(|e| subagent_call(&e.body).map(str::to_owned))
+            .collect();
+        calls.sort();
         calls.dedup();
         for call in calls {
             if summaries
                 .iter()
-                .any(|t| t.driver == *driver && t.call.as_ref() == Some(call))
+                .any(|t| t.driver == *driver && t.call.as_deref() == Some(call.as_str()))
             {
                 continue;
             }
-            let of: Vec<_> = events.iter().filter(|(c, _)| c == call).collect();
-            let (first, last) = (of[0].1.clone(), of[of.len() - 1].1.clone());
+            let of: Vec<&ThreadItem> = events
+                .iter()
+                .filter(|e| subagent_call(&e.body) == Some(call.as_str()))
+                .collect();
+            let (first, last) = (of[0], of[of.len() - 1]);
+            let child_run = of.iter().find_map(|e| match &e.body {
+                ItemBody::SubagentStart { child_run, .. } => *child_run,
+                _ => None,
+            });
             summaries.push(ThreadSummary {
+                thread: ThreadKey::driver(agent, *driver).child(&call).to_string(),
                 driver: *driver,
-                call: Some(call.clone()),
+                run: child_run,
+                call: Some(call),
                 entries: 0,
-                first: x100_core::transcript::Pos(0),
-                last: x100_core::transcript::Pos(0),
+                first: Pos(0),
+                last: Pos(0),
                 started: first.at,
                 latest: last.at,
-                task: first.task,
+                task: first.task_id,
                 historical: false,
             });
         }
@@ -150,19 +154,26 @@ fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadI
     Ok(out)
 }
 
+fn subagent_call(body: &ItemBody) -> Option<&str> {
+    match body {
+        ItemBody::SubagentStart { call, .. } | ItemBody::SubagentEnd { call, .. } => {
+            Some(call.as_str())
+        }
+        ItemBody::CaptureGap { call, .. } => call.as_deref(),
+        _ => None,
+    }
+}
+
 fn driver_thread(
     key: ThreadKey,
     summary: &ThreadSummary,
     record: Option<&DriverRecord>,
-    children: &[(String, Entry)],
+    lifecycle: &[ThreadItem],
 ) -> ThreadInfo {
-    let why: Vec<Partial> = children
+    let why: Vec<Partial> = lifecycle
         .iter()
-        .filter_map(|(_, e)| match &e.item {
-            Item::Subagent {
-                event: SubEvent::Partial { why },
-                ..
-            } => Some(why.clone()),
+        .filter_map(|e| match &e.body {
+            ItemBody::CaptureGap { why, .. } => Some(why.clone()),
             _ => None,
         })
         .fold(Vec::new(), |mut all, p| {
@@ -180,6 +191,7 @@ fn driver_thread(
     };
     ThreadInfo {
         key,
+        run: summary.run.or_else(|| record.map(|r| r.driver.run)),
         task: summary.task.or(record.and_then(|r| r.driver.task)),
         harness: record.map(|r| r.driver.harness),
         model: record.map(|r| r.driver.model.0.clone()),
@@ -206,10 +218,13 @@ fn child_thread(
     summary: &ThreadSummary,
     record: Option<&DriverRecord>,
     call: &str,
-    lifecycle: &[(String, Entry)],
+    lifecycle: &[ThreadItem],
 ) -> ThreadInfo {
     let mut info = ThreadInfo {
         key,
+        run: summary
+            .run
+            .or_else(|| record.map(|r| RunId::subagent(r.driver.run, call))),
         task: summary.task.or(record.and_then(|r| r.driver.task)),
         harness: record.map(|r| r.driver.harness),
         model: record.map(|r| r.driver.model.0.clone()),
@@ -226,25 +241,29 @@ fn child_thread(
         terminal: record.is_some_and(|r| r.driver.view == View::Terminal),
     };
     let mut why = Vec::new();
-    for (_, entry) in lifecycle.iter().filter(|(c, _)| c == call) {
-        let Item::Subagent { event, .. } = &entry.item else {
-            continue;
-        };
-        match event {
-            SubEvent::Started {
+    for entry in lifecycle
+        .iter()
+        .filter(|e| subagent_call(&e.body) == Some(call))
+    {
+        match &entry.body {
+            ItemBody::SubagentStart {
+                child_run,
                 kind,
                 description,
                 model,
                 ..
             } => {
                 info.started = Some(entry.at);
+                if child_run.is_some() {
+                    info.run = *child_run;
+                }
                 info.kind = kind.clone();
                 info.description = description.clone();
                 if model.is_some() {
                     info.model = model.clone();
                 }
             }
-            SubEvent::Ended { how } => {
+            ItemBody::SubagentEnd { how, .. } => {
                 info.ended = Some(entry.at);
                 match how {
                     SubEnd::Completed { .. } => {
@@ -257,8 +276,8 @@ fn child_thread(
                     }
                 }
             }
-            SubEvent::Partial { why: w } if !why.contains(w) => why.push(w.clone()),
-            SubEvent::Partial { .. } => {}
+            ItemBody::CaptureGap { why: w, .. } if !why.contains(w) => why.push(w.clone()),
+            _ => {}
         }
     }
     if !why.is_empty() {

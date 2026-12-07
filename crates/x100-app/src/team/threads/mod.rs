@@ -8,8 +8,7 @@ use x100_client::thread_view::{
 };
 use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, ProjectId};
-use x100_core::thread::{Cursor, Row, RowItem, ThreadInfo, ThreadKey, View};
-use x100_core::transcript::Item as Entry;
+use x100_core::thread::{ItemBody, Pos, ThreadInfo, ThreadItem, ThreadKey, View};
 use x100_proto::ListThreads;
 
 mod draw;
@@ -296,7 +295,7 @@ impl ThreadPane {
         let project = self.project;
         let followed = key.clone();
         let follow = cx.spawn(async move |this, cx| {
-            let mut after = Cursor::default();
+            let mut after: Option<Pos> = None;
             let mut tries = 0u32;
             loop {
                 let why = match client.follow_thread(project, followed.clone(), after).await {
@@ -374,7 +373,12 @@ impl ThreadPane {
             .is_some_and(|open| open.contains(key))
     }
 
-    fn rows(&mut self, key: &ThreadKey, rows: impl Iterator<Item = Row>, cx: &mut Context<Self>) {
+    fn rows(
+        &mut self,
+        key: &ThreadKey,
+        rows: impl Iterator<Item = ThreadItem>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(loaded) = self
             .loaded
             .as_mut()
@@ -386,10 +390,11 @@ impl ThreadPane {
         let mut stands = false;
         for row in rows {
             stands |= matches!(
-                &row.item,
-                RowItem::Entry {
-                    item: Entry::Subagent { .. } | Entry::TurnEnded { .. } | Entry::TurnStarted
-                }
+                &row.body,
+                ItemBody::SubagentStart { .. }
+                    | ItemBody::SubagentEnd { .. }
+                    | ItemBody::TurnEnded { .. }
+                    | ItemBody::TurnStarted
             );
             loaded.view.push(row);
         }

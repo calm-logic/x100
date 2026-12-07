@@ -182,9 +182,9 @@ async fn antigravity_edits_a_file_reports_usage_calls_mcp_and_keeps_context() {
         "hello from antigravity\n"
     );
     assert!(
-        first
-            .iter()
-            .any(|o| matches!(unplaced(o), DriverOutput::ToolCall { name, .. } if name == "write_file")),
+        first.iter().any(
+            |o| matches!(unplaced(o), DriverOutput::ToolCall { name, .. } if name == "write_file")
+        ),
         "{first:#?}"
     );
     assert!(

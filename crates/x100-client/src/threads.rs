@@ -2,9 +2,9 @@ use std::fmt::Write as _;
 
 use x100_core::id::AgentId;
 use x100_core::thread::{
-    ActionBlock, Block, Cursor, Row, Step, Subagent, ThreadInfo, ThreadKey, ThreadState, Tool, View,
+    ActionBlock, Block, InputKind, Partial, Pos, ReadState, Step, SubEnd, Subagent, ThreadInfo,
+    ThreadItem, ThreadKey, ThreadState, Tool, TurnEnd, View,
 };
-use x100_core::transcript::{Partial, SubEnd, TurnEnd};
 
 use crate::words;
 
@@ -23,13 +23,8 @@ impl Show {
     };
 }
 
-pub fn cursor_text(c: Cursor) -> String {
-    let n = |v: Option<u64>| v.map_or(String::new(), |n| n.to_string());
-    format!(
-        "{},{}",
-        n(c.transcript.map(|p| p.0)),
-        n(c.events.map(|s| s.0))
-    )
+pub fn cursor_text(c: Option<Pos>) -> String {
+    c.map_or(String::new(), |p| p.0.to_string())
 }
 
 fn clip(text: &str, max: usize) -> String {
@@ -118,8 +113,8 @@ pub fn list(threads: &[ThreadInfo], role: &dyn Fn(AgentId) -> String) -> String 
 
 pub fn page(
     info: &ThreadInfo,
-    rows: Vec<Row>,
-    next: Cursor,
+    rows: Vec<ThreadItem>,
+    next: Option<Pos>,
     more: bool,
     show: Show,
     role: &dyn Fn(AgentId) -> String,
@@ -140,10 +135,18 @@ pub fn page(
                     text.chars().count()
                 );
             }
-            Block::Input(at, text) => {
+            Block::Input(at, kind, text, read_state) => {
+                let tag = match (kind, read_state) {
+                    (InputKind::Steer, Some(ReadState::Unread)) => " steer [unread]",
+                    (InputKind::Steer, Some(ReadState::Read)) => " steer [read]",
+                    (InputKind::Steer, None) => " steer",
+                    (InputKind::InitialContext, _) => " initial context",
+                    (InputKind::WaitResult, _) => " wait result",
+                    _ => " input",
+                };
                 let _ = writeln!(
                     out,
-                    "{}{} input:\n    {}",
+                    "{}{}{tag}:\n    {}",
                     words::moment(at.at),
                     turn(at.turn),
                     indented(&clip(text, show.words))
@@ -168,6 +171,29 @@ pub fn page(
             Block::Tool(t) => tool(&mut out, t, &view, &info.key, show),
             Block::Subagent(s) => subagent(&mut out, s, &info.key),
             Block::Action(a) => action(&mut out, a),
+            Block::Compaction(at, detail) => {
+                let what = detail.as_deref().unwrap_or("context compacted");
+                let _ = writeln!(
+                    out,
+                    "{} compaction: {}",
+                    words::moment(at.at),
+                    clip(what, 300)
+                );
+            }
+            Block::Warning(at, text) => {
+                let _ = writeln!(out, "{} warning: {}", words::moment(at.at), clip(text, 300));
+            }
+            Block::Error(at, text) => {
+                let _ = writeln!(out, "{} error: {}", words::moment(at.at), clip(text, 300));
+            }
+            Block::CaptureGap(at, why) => {
+                let _ = writeln!(
+                    out,
+                    "{} capture gap: {}",
+                    words::moment(at.at),
+                    partial_words(std::slice::from_ref(why))
+                );
+            }
             Block::TurnStarted(at) => {
                 let _ = writeln!(
                     out,

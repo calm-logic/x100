@@ -72,6 +72,7 @@ fn reflect_on(state: &mut ProjectState, f: &Fernleaf, task: TaskId) -> Seq {
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,
+                parent_run: None,
                 fresh: false,
             }),
         },

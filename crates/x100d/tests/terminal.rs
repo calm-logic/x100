@@ -390,7 +390,7 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
         .await
         .unwrap();
     let printed = transcript.entries.iter().any(|e| {
-        matches!(&e.entry.item, x100_core::transcript::Item::ToolResult { output, .. }
+        matches!(&e.entry.body, x100_core::thread::ItemBody::ToolResult { output, .. }
             if output.contains("inside x100"))
     });
     assert!(printed, "the command's output is in the transcript");

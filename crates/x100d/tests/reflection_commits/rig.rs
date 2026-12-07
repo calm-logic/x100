@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use crate::common::*;
 use x100_client::Client;
-use x100_core::driver::Purpose;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::id::{AgentId, ProjectId, TaskId};
 use x100_core::task::TaskState;
@@ -147,7 +146,7 @@ impl Rig {
                 let busy = p.drivers().any(|d| {
                     d.state.is_live()
                         && (d.state == x100_core::driver::DriverState::Running
-                            || d.driver.purpose != Purpose::Work)
+                            || d.driver.purpose == x100_core::driver::RunPurpose::Review)
                 });
                 (ceo.inbox.is_empty() && !busy).then_some(())
             })

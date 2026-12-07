@@ -14,7 +14,7 @@ use x100_app::session::Session;
 use x100_app::team::{RawState, ThreadPane};
 use x100_app::term::{FONT, SETTLE, Size, screen_text};
 use x100_client::{Client, Options};
-use x100_core::driver::{Purpose, View};
+use x100_core::driver::{RunPurpose, View};
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::harness::HarnessKind;
@@ -22,10 +22,10 @@ use x100_core::id::{AgentId, DriverId};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::{FERNLEAF, START, daemon_log, fernleaf};
 use x100_core::thread::{
-    Capture, Cursor, Origin, Row, RowItem, ThreadInfo, ThreadKey, ThreadState,
+    Capture, InputKind, ItemBody as Item, Pos, SubEnd, ThreadInfo, ThreadItem as Row, ThreadKey,
+    ThreadKind, ThreadState, Visibility,
 };
 use x100_core::time::Timestamp;
-use x100_core::transcript::{Item, Pos, SubEnd, SubEvent};
 use x100_proto::{
     Bytes, Call, ErrorCode, Id, Message, Notice, Response, RpcError, Snapshot, SubscriptionId,
     TerminalNotice, ThreadList, ThreadNotice, ThreadSubscribed,
@@ -72,13 +72,24 @@ fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(START.as_millis() + ms)
 }
 
-fn row(pos: u64, ms: u64, item: Item) -> Row {
+fn row(pos: u64, ms: u64, body: Item) -> Row {
     Row {
-        at: at(ms),
-        origin: Origin::Transcript { pos: Pos(pos) },
-        after: None,
+        thread: "run:test".into(),
+        position: Pos(pos),
+        thread_kind: ThreadKind::Run,
+        run_id: None,
+        task_id: None,
+        agent_id: None,
+        driver_id: None,
+        parent_call: None,
         turn: Some(1),
-        item: RowItem::Entry { item },
+        author: "agent".into(),
+        at: at(ms),
+        visibility: Visibility::RunPrivate,
+        item_id: format!("row-{pos}-{ms}"),
+        streaming: false,
+        read_state: None,
+        body,
     }
 }
 
@@ -91,6 +102,7 @@ fn info(
 ) -> ThreadInfo {
     let record = w.driver(key.driver);
     ThreadInfo {
+        run: record.map(|d| d.driver.run),
         task: None,
         harness: record.map(|d| d.driver.harness),
         model: Some("fake-brief".into()),
@@ -130,25 +142,22 @@ fn second_run(call: &str) -> Vec<Row> {
         row(
             3,
             21,
-            Item::Subagent {
+            Item::SubagentStart {
                 call: call.into(),
-                event: SubEvent::Started {
-                    kind: Some("Explore".into()),
-                    description: Some("look around".into()),
-                    model: Some("fake-brief".into()),
-                    agent: Some("a1".into()),
-                },
+                child_run: None,
+                kind: Some("Explore".into()),
+                description: Some("look around".into()),
+                model: Some("fake-brief".into()),
+                agent: Some("a1".into()),
             },
         ),
         row(
             4,
             30,
-            Item::Subagent {
+            Item::SubagentEnd {
                 call: call.into(),
-                event: SubEvent::Ended {
-                    how: SubEnd::Completed {
-                        summary: Some("Found it.".into()),
-                    },
+                how: SubEnd::Completed {
+                    summary: Some("Found it.".into()),
                 },
             },
         ),
@@ -167,7 +176,7 @@ fn world() -> World {
     let folded = ProjectState::fold(&f.log).expect("the log folds");
     let live = folded
         .live_drivers()
-        .find(|d| d.driver.purpose == Purpose::Work)
+        .find(|d| matches!(d.driver.purpose, RunPurpose::Work | RunPurpose::Lead))
         .map(|d| (d.driver.agent, d.driver.id))
         .expect("a live driver at the end of the run");
     for e in &mut f.log {
@@ -224,6 +233,7 @@ fn world() -> World {
                     1,
                     0,
                     Item::Input {
+                        kind: InputKind::Delivery,
                         text: "Research the shops".into(),
                         inbox: vec![],
                     },
@@ -247,14 +257,13 @@ fn world() -> World {
                 row(
                     4,
                     3,
-                    Item::Subagent {
+                    Item::SubagentStart {
                         call: "toolu_b".into(),
-                        event: SubEvent::Started {
-                            kind: Some("Plan".into()),
-                            description: Some("list the shops".into()),
-                            model: None,
-                            agent: Some("a2".into()),
-                        },
+                        child_run: None,
+                        kind: Some("Plan".into()),
+                        description: Some("list the shops".into()),
+                        model: None,
+                        agent: Some("a2".into()),
                     },
                 ),
             ],
@@ -430,24 +439,18 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                         send(err(id, ErrorCode::NotFound, "no such thread"));
                         continue;
                     };
-                    let mut rows:Vec<_> = w.rows.get(&r.thread).into_iter().flatten().filter(|row| matches!(row.origin, Origin::Transcript{pos} if Some(pos)>r.after.transcript)).cloned().collect();
+                    let mut rows: Vec<_> = w
+                        .rows
+                        .get(&r.thread)
+                        .into_iter()
+                        .flatten()
+                        .filter(|row| Some(row.position) > r.after)
+                        .cloned()
+                        .collect();
                     let more = rows.len() > r.limit as usize;
                     rows.truncate(r.limit as usize);
-                    let transcript = rows
-                        .last()
-                        .and_then(|row| match row.origin {
-                            Origin::Transcript { pos } => Some(pos),
-                            _ => None,
-                        })
-                        .or(r.after.transcript);
-                    let slice = x100_core::thread::Slice {
-                        rows,
-                        cursor: Cursor {
-                            transcript,
-                            ..r.after
-                        },
-                        more,
-                    };
+                    let cursor = rows.last().map(|row| row.position).or(r.after);
+                    let slice = x100_core::thread::Slice { rows, cursor, more };
                     send(ok(
                         id,
                         serde_json::to_value(x100_proto::ThreadPage { info, slice }).unwrap(),
@@ -470,33 +473,24 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                         id,
                         serde_json::to_value(ThreadSubscribed { subscription, info }).unwrap(),
                     ));
-                    let after = s.after.transcript.map_or(0, |p| p.0);
+                    let after = s.after.map_or(0, |p| p.0);
                     let mut rows: Vec<Row> = w
                         .rows
                         .get(&s.thread)
                         .into_iter()
                         .flatten()
-                        .filter(|r| matches!(r.origin, Origin::Transcript { pos } if pos.0 > after))
+                        .filter(|r| r.position.0 > after)
                         .cloned()
                         .collect();
                     if let Some(Plan::Cut(n)) = plan {
                         rows.truncate(n);
                     }
-                    let last = rows
-                        .iter()
-                        .filter_map(|r| match r.origin {
-                            Origin::Transcript { pos } => Some(pos),
-                            Origin::Event { .. } => None,
-                        })
-                        .max();
+                    let last = rows.iter().map(|r| r.position).max();
                     send(
                         Message::Notice(Notice::ThreadRows(ThreadNotice {
                             subscription,
                             rows,
-                            cursor: Cursor {
-                                transcript: last,
-                                events: None,
-                            },
+                            cursor: last,
                         }))
                         .to_line(),
                     );

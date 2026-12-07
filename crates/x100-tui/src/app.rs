@@ -515,7 +515,7 @@ impl App {
             }
             Msg::ThreadRow { token, key, row } => {
                 if let Some((t, _)) = self.thread_mut(token) {
-                    t.row(&key, row);
+                    t.row(&key, *row);
                 }
             }
             Msg::TerminalOpened { token, driver } => {

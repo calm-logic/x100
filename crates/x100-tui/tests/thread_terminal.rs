@@ -16,10 +16,10 @@ use x100_core::id::DriverId;
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::{FERNLEAF, START, daemon_log, fernleaf};
 use x100_core::thread::{
-    Capture, Cursor, Origin, Row, RowItem, ThreadInfo, ThreadKey, ThreadState,
+    Capture, ItemBody as Item, Pos, ThreadInfo, ThreadItem as Row, ThreadKey, ThreadKind,
+    ThreadState, Visibility,
 };
 use x100_core::time::Timestamp;
-use x100_core::transcript::{Item, Pos};
 use x100_proto::{
     Bytes, Call, ErrorCode, Id, Message, Notice, Response, RpcError, Snapshot, SubscriptionId,
     TerminalNotice, ThreadList, ThreadNotice, ThreadSubscribed,
@@ -64,6 +64,7 @@ fn world() -> (World, x100_core::id::AgentId, DriverId) {
     let key = ThreadKey::driver(f.research, driver);
     let info = ThreadInfo {
         key,
+        run: project.driver(driver).map(|d| d.driver.run),
         task: None,
         harness: project.driver(driver).map(|d| d.driver.harness),
         model: Some("fake-brief".into()),
@@ -79,12 +80,23 @@ fn world() -> (World, x100_core::id::AgentId, DriverId) {
         historical: false,
         terminal: true,
     };
-    let row = |pos: u64, item: Item| Row {
-        at: Timestamp::from_millis(START.as_millis() + pos),
-        origin: Origin::Transcript { pos: Pos(pos) },
-        after: None,
+    let row = |pos: u64, body: Item| Row {
+        thread: "run:test".into(),
+        position: Pos(pos),
+        thread_kind: ThreadKind::Run,
+        run_id: None,
+        task_id: None,
+        agent_id: None,
+        driver_id: None,
+        parent_call: None,
         turn: Some(1),
-        item: RowItem::Entry { item },
+        author: "agent".into(),
+        at: Timestamp::from_millis(START.as_millis() + pos),
+        visibility: Visibility::RunPrivate,
+        item_id: format!("row-{pos}"),
+        streaming: false,
+        read_state: None,
+        body,
     };
     let rows = vec![
         row(1, Item::TurnStarted),
@@ -180,10 +192,7 @@ async fn serve(listener: UnixListener, w: Arc<World>) {
                         Message::Notice(Notice::ThreadRows(ThreadNotice {
                             subscription,
                             rows: w.rows.clone(),
-                            cursor: Cursor {
-                                transcript: Some(Pos(w.rows.len() as u64)),
-                                events: None,
-                            },
+                            cursor: Some(Pos(w.rows.len() as u64)),
                         }))
                         .to_line(),
                     );

@@ -4,7 +4,7 @@ use x100_core::action::{Action, Classification, ClassifiedBy, Decision, Request,
 use x100_core::agent::{AgentEvent, Position};
 use x100_core::comment::{Comment, Target};
 use x100_core::credential::{UseOutcome, Via};
-use x100_core::driver::{DriverWait, Purpose, StartReason};
+use x100_core::driver::{DriverWait, RunPurpose, StartReason};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{
@@ -369,10 +369,12 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 }
             };
             match d.purpose {
-                Purpose::Work => match rated_choice(n, d) {
-                    Some(tier) => format!("Chose {tier}: {what}{why}{chosen}"),
-                    None => format!("Chose {what}{why}{chosen}"),
-                },
+                RunPurpose::Work | RunPurpose::Review | RunPurpose::Lead => {
+                    match rated_choice(n, d) {
+                        Some(tier) => format!("Chose {tier}: {what}{why}{chosen}"),
+                        None => format!("Chose {what}{why}{chosen}"),
+                    }
+                }
             }
         }
         P::Driver { driver, event } => driver_event(n, *driver, event),

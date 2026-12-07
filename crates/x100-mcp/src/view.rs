@@ -12,7 +12,7 @@ use x100_core::id::{AgentId, FileId, ProjectId, SpecDocId, TaskId};
 use x100_core::message::Route;
 use x100_core::party::Party;
 use x100_core::task_search::{self, TaskStatus};
-use x100_core::transcript::{Item, TurnEnd};
+use x100_core::thread::{InputKind, ItemBody, Partial, SubEnd, TurnEnd};
 use x100_proto::{PositionedEntry, Snapshot};
 
 fn block(text: &str) -> String {
@@ -1026,33 +1026,116 @@ fn json<T: serde::Serialize>(v: &T) -> String {
 pub fn activity(entries: &[PositionedEntry]) -> String {
     let mut out = String::new();
     for e in entries {
-        let what = match &e.entry.item {
-            Item::StartPack { .. } | Item::Usage { .. } | Item::ToolOutput { .. } => continue,
-            Item::TurnStarted => "turn started".to_owned(),
-            Item::Input { text, .. } => format!("was given: {}", block(&clip_lines(text, 600))),
-            Item::Thinking { text } => format!("thinks: {}", block(&clip_lines(text, 600))),
-            Item::Subagent { call, event } => format!("subagent {call}: {}", sub_event(event)),
-            Item::Text { text } => format!("says: {}", block(&clip_lines(text, 1_500))),
-            Item::ToolCall { name, input, .. } => {
+        let what = match &e.entry.body {
+            ItemBody::Input {
+                kind: InputKind::StartPack | InputKind::InitialContext,
+                ..
+            }
+            | ItemBody::Usage { .. }
+            | ItemBody::ToolOutput { .. } => continue,
+            ItemBody::TurnStarted => "turn started".to_owned(),
+            ItemBody::Input { text, .. } => format!("was given: {}", block(&clip_lines(text, 600))),
+            ItemBody::Thinking { text } => format!("thinks: {}", block(&clip_lines(text, 600))),
+            ItemBody::SubagentStart {
+                call,
+                kind,
+                description,
+                ..
+            } => format!(
+                "subagent {call}: started{}{}",
+                kind.as_ref().map_or(String::new(), |k| format!(" ({k})")),
+                description
+                    .as_ref()
+                    .map_or(String::new(), |d| format!(": {}", clip(d, 200)))
+            ),
+            ItemBody::SubagentEnd {
+                call,
+                how: SubEnd::Completed { summary },
+            } => format!(
+                "subagent {call}: ended{}",
+                summary
+                    .as_ref()
+                    .map_or(String::new(), |s| format!(": {}", clip(s, 300)))
+            ),
+            ItemBody::SubagentEnd {
+                call,
+                how: SubEnd::Failed { detail },
+            } => format!("subagent {call}: failed: {}", clip(detail, 300)),
+            ItemBody::CaptureGap { call, why } => {
+                let reason = match why {
+                    Partial::SummaryOnly => "capture is the summary only".into(),
+                    Partial::Unattributed => {
+                        "its work is kept apart: no call could be joined to it".into()
+                    }
+                    Partial::Gap { detail } => {
+                        format!("capture has a gap: {}", clip(detail, 200))
+                    }
+                };
+                match call {
+                    Some(call) => format!("subagent {call}: {reason}"),
+                    None => reason,
+                }
+            }
+            ItemBody::Text { text } => format!("says: {}", block(&clip_lines(text, 1_500))),
+            ItemBody::ToolCall { name, input, .. } => {
                 format!("calls {name} {}", clip(&input.to_string(), 300))
             }
-            Item::ToolResult {
+            ItemBody::ToolResult {
                 output, is_error, ..
             } => format!(
                 "{}: {}",
                 if *is_error { "error" } else { "result" },
                 clip(output, 300)
             ),
-            Item::TurnEnded { how } => match how {
+            ItemBody::Command {
+                command,
+                output,
+                exit_code,
+                is_error,
+                ..
+            } => {
+                let mut s = format!("ran `{}`", clip(command, 200));
+                if let Some(code) = exit_code {
+                    let _ = write!(s, " (exit {code})");
+                } else if *is_error {
+                    s.push_str(" (error)");
+                }
+                if let Some(output) = output
+                    && !output.is_empty()
+                {
+                    let _ = write!(s, ": {}", clip(output, 200));
+                }
+                s
+            }
+            ItemBody::FileChange {
+                changes, status, ..
+            } => format!(
+                "file change ({}): {}",
+                status.as_deref().unwrap_or("done"),
+                clip(&changes.to_string(), 200)
+            ),
+            ItemBody::Action { brief, .. } => {
+                format!("action {}: {}", brief.kind, clip(&brief.text, 200))
+            }
+            ItemBody::Compaction { detail } => match detail {
+                Some(d) => format!("compacted: {}", clip(d, 200)),
+                None => "compacted".into(),
+            },
+            ItemBody::Warning { text } => format!("warning: {}", clip(text, 300)),
+            ItemBody::Error { detail } => format!("error: {}", clip(detail, 300)),
+            ItemBody::TurnEnded { how } => match how {
                 TurnEnd::Completed => "turn ended".to_owned(),
                 TurnEnd::Failed { detail } => format!("turn failed: {}", clip(detail, 300)),
                 TurnEnd::Interrupted => "turn interrupted".to_owned(),
             },
-            Item::DriverChanged { .. } => format!("now on driver {}", e.entry.driver),
+            ItemBody::ModelChange { .. } => match e.entry.driver_id {
+                Some(d) => format!("now on driver {d}"),
+                None => "model changed".into(),
+            },
         };
         let of = e
             .entry
-            .parent
+            .parent_call
             .as_deref()
             .map_or(String::new(), |call| format!("[subagent {call}] "));
         let _ = writeln!(
@@ -1066,37 +1149,6 @@ pub fn activity(entries: &[PositionedEntry]) -> String {
         out.push_str("No activity.\n");
     }
     out
-}
-
-fn sub_event(event: &x100_core::transcript::SubEvent) -> String {
-    use x100_core::transcript::{Partial, SubEnd, SubEvent};
-    match event {
-        SubEvent::Started {
-            kind, description, ..
-        } => format!(
-            "started{}{}",
-            kind.as_ref().map_or(String::new(), |k| format!(" ({k})")),
-            description
-                .as_ref()
-                .map_or(String::new(), |d| format!(": {}", clip(d, 200)))
-        ),
-        SubEvent::Ended {
-            how: SubEnd::Completed { summary },
-        } => format!(
-            "ended{}",
-            summary
-                .as_ref()
-                .map_or(String::new(), |s| format!(": {}", clip(s, 300)))
-        ),
-        SubEvent::Ended {
-            how: SubEnd::Failed { detail },
-        } => format!("failed: {}", clip(detail, 300)),
-        SubEvent::Partial { why } => match why {
-            Partial::SummaryOnly => "capture is the summary only".into(),
-            Partial::Unattributed => "its work is kept apart: no call could be joined to it".into(),
-            Partial::Gap { detail } => format!("capture has a gap: {}", clip(detail, 200)),
-        },
-    }
 }
 
 fn clip_lines(text: &str, max: usize) -> String {

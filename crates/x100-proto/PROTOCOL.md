@@ -392,12 +392,21 @@ Errors: not_found
   "entries": [
     {
       "entry": {
+        "agent_id": "agt_01M74XBRM00000000000000002",
         "at": 1794387630000,
-        "driver": "drv_01M74XBRM00000000000000004",
-        "item": {
+        "author": "agt_01M74XBRM00000000000000002",
+        "body": {
           "text": "Reading the migration.",
           "type": "text"
-        }
+        },
+        "driver_id": "drv_01M74XBRM00000000000000004",
+        "item_id": "msg_41",
+        "position": 41,
+        "run_id": "run_01M74XBRM00000000000000004",
+        "streaming": false,
+        "thread": "agt_01M74XBRM00000000000000002/drv_01M74XBRM00000000000000004",
+        "thread_kind": "run",
+        "visibility": "run_private"
       },
       "position": 41
     }
@@ -458,6 +467,7 @@ Errors: not_found
         "driver": "drv_01M74XBRM00000000000000004"
       },
       "model": "claude-sonnet-5-5",
+      "run": "run_01M74XBRM00000000000000004",
       "started": 1794387620000,
       "state": "running",
       "task": "tsk_01M74XBRM00000000000000005",
@@ -481,6 +491,7 @@ Errors: not_found
       },
       "kind": "Explore",
       "model": "claude-sonnet-5-5",
+      "run": "run_297R22BPBNZE150MX02NVQJWKT",
       "started": 1794387620000,
       "state": "ended",
       "task": "tsk_01M74XBRM00000000000000005",
@@ -513,7 +524,7 @@ Errors: not_found
 
 ### `threads.read`
 
-Reads a page of one thread after a cursor. The cursor holds a place in the agent's transcript and one in the project's log, which is where the gate's rulings and landings are, so a page may end between two project events. The rows come in time order, the transcript before the log where the milliseconds are equal. `more` says whether the thread held more than the page.
+Reads a page of one thread after a per-thread position cursor. Rows come from the unified `thread_items` table in position order, including gate actions and landings. `more` says whether the thread held more than the page.
 
 Params type `ReadThread`, result type `ThreadPage`.
 
@@ -521,9 +532,7 @@ Errors: not_found
 
 ```json params
 {
-  "after": {
-    "transcript": 40
-  },
+  "after": 40,
   "limit": 100,
   "project": "prj_01M74XBRM00000000000000001",
   "thread": {
@@ -548,49 +557,61 @@ Errors: not_found
       "driver": "drv_01M74XBRM00000000000000004"
     },
     "model": "claude-sonnet-5-5",
+    "run": "run_01M74XBRM00000000000000004",
     "started": 1794387620000,
     "state": "running",
     "task": "tsk_01M74XBRM00000000000000005",
     "terminal": true
   },
   "slice": {
-    "cursor": {
-      "events": 57,
-      "transcript": 41
-    },
+    "cursor": 42,
     "more": false,
     "rows": [
       {
+        "agent_id": "agt_01M74XBRM00000000000000002",
         "at": 1794387630000,
-        "item": {
-          "item": {
-            "text": "Reading the migration first.",
-            "type": "thinking"
-          },
-          "kind": "entry"
+        "author": "agt_01M74XBRM00000000000000002",
+        "body": {
+          "text": "Reading the migration first.",
+          "type": "thinking"
         },
-        "origin": {
-          "pos": 41,
-          "source": "transcript"
-        }
+        "driver_id": "drv_01M74XBRM00000000000000004",
+        "item_id": "msg_41",
+        "position": 41,
+        "run_id": "run_01M74XBRM00000000000000004",
+        "streaming": false,
+        "thread": "agt_01M74XBRM00000000000000002/drv_01M74XBRM00000000000000004",
+        "thread_kind": "run",
+        "visibility": "run_private"
       },
       {
+        "agent_id": "agt_01M74XBRM00000000000000002",
         "at": 1794387631000,
-        "item": {
+        "author": "agt_01M74XBRM00000000000000002",
+        "body": {
           "action": "act_01M74XBRM00000000000000006",
           "brief": {
             "kind": "command",
             "text": "cargo test"
           },
-          "kind": "action",
-          "step": {
-            "type": "held"
-          }
+          "steps": [
+            {
+              "at": 1794387631000,
+              "step": {
+                "type": "held"
+              }
+            }
+          ],
+          "type": "action"
         },
-        "origin": {
-          "seq": 57,
-          "source": "event"
-        }
+        "driver_id": "drv_01M74XBRM00000000000000004",
+        "item_id": "action:57",
+        "position": 42,
+        "run_id": "run_01M74XBRM00000000000000004",
+        "streaming": false,
+        "thread": "agt_01M74XBRM00000000000000002/drv_01M74XBRM00000000000000004",
+        "thread_kind": "run",
+        "visibility": "run_private"
       }
     ]
   }
@@ -599,7 +620,7 @@ Errors: not_found
 
 ### `threads.subscribe`
 
-Follows a thread: the rows after `after` are notified first, then new ones as the transcript or the project's log gains them, with none missed or repeated. A ruling or a landing that comes after the last transcript entry is notified too.
+Follows a thread: the rows after `after` are notified first, then new or updated rows as `thread_items` gains them, with none missed or repeated.
 
 Params type `SubscribeThread`, result type `ThreadSubscribed`.
 
@@ -607,7 +628,6 @@ Errors: not_found
 
 ```json params
 {
-  "after": {},
   "project": "prj_01M74XBRM00000000000000001",
   "thread": {
     "agent": "agt_01M74XBRM00000000000000002",
@@ -637,6 +657,7 @@ Errors: not_found
     },
     "kind": "Explore",
     "model": "claude-sonnet-5-5",
+    "run": "run_297R22BPBNZE150MX02NVQJWKT",
     "started": 1794387620000,
     "state": "ended",
     "task": "tsk_01M74XBRM00000000000000005",
@@ -2953,16 +2974,25 @@ One entry of an agent's transcript, on a transcript subscription.
 ```json notice
 {
   "entry": {
+    "agent_id": "agt_01M74XBRM00000000000000002",
     "at": 1794387630000,
-    "driver": "drv_01M74XBRM00000000000000004",
-    "item": {
+    "author": "agt_01M74XBRM00000000000000002",
+    "body": {
       "call": "toolu_01",
       "input": {
         "command": "cargo test"
       },
       "name": "bash",
       "type": "tool_call"
-    }
+    },
+    "driver_id": "drv_01M74XBRM00000000000000004",
+    "item_id": "toolu_01",
+    "position": 42,
+    "run_id": "run_01M74XBRM00000000000000004",
+    "streaming": false,
+    "thread": "agt_01M74XBRM00000000000000002/drv_01M74XBRM00000000000000004",
+    "thread_kind": "run",
+    "visibility": "run_private"
   },
   "position": 42,
   "subscription": 2
@@ -2975,28 +3005,36 @@ Rows of a followed thread, on a thread subscription.
 
 ```json notice
 {
-  "cursor": {
-    "events": 57,
-    "transcript": 42
-  },
+  "cursor": 43,
   "rows": [
     {
+      "agent_id": "agt_01M74XBRM00000000000000002",
       "at": 1794387632000,
-      "item": {
+      "author": "agt_01M74XBRM00000000000000002",
+      "body": {
         "action": "act_01M74XBRM00000000000000006",
         "brief": {
           "kind": "command",
           "text": "cargo test"
         },
-        "kind": "action",
-        "step": {
-          "type": "held"
-        }
+        "steps": [
+          {
+            "at": 1794387632000,
+            "step": {
+              "type": "held"
+            }
+          }
+        ],
+        "type": "action"
       },
-      "origin": {
-        "seq": 57,
-        "source": "event"
-      }
+      "driver_id": "drv_01M74XBRM00000000000000004",
+      "item_id": "action:57",
+      "position": 43,
+      "run_id": "run_01M74XBRM00000000000000004",
+      "streaming": false,
+      "thread": "agt_01M74XBRM00000000000000002/drv_01M74XBRM00000000000000004",
+      "thread_kind": "run",
+      "visibility": "run_private"
     }
   ],
   "subscription": 4
@@ -3075,7 +3113,7 @@ The builder opens an agent. The client follows its transcript from the start. Th
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","method":"transcript.entry","params":{"entry":{"at":1794387630000,"driver":"drv_01M74XBRM00000000000000004","item":{"call":"toolu_01","input":{"command":"cargo test"},"name":"bash","type":"tool_call"}},"position":42,"subscription":2}}
+{"jsonrpc":"2.0","method":"transcript.entry","params":{"entry":{"agent_id":"agt_01M74XBRM00000000000000002","at":1794387630000,"author":"agt_01M74XBRM00000000000000002","body":{"call":"toolu_01","input":{"command":"cargo test"},"name":"bash","type":"tool_call"},"driver_id":"drv_01M74XBRM00000000000000004","item_id":"toolu_01","position":42,"run_id":"run_01M74XBRM00000000000000004","streaming":false,"thread":"agt_01M74XBRM00000000000000002/drv_01M74XBRM00000000000000004","thread_kind":"run","visibility":"run_private"},"position":42,"subscription":2}}
 ```
 
 The builder denies an action that was already decided. The daemon answers with a typed error.

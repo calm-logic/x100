@@ -9,8 +9,7 @@ use common::*;
 use ratatui::crossterm::event::KeyCode;
 use scripted::{Plan, text, world};
 use x100_core::testing::FERNLEAF;
-use x100_core::thread::{Capture, ThreadInfo, ThreadKey, ThreadState};
-use x100_core::transcript::{Item, SubEnd, SubEvent};
+use x100_core::thread::{Capture, ItemBody as Item, SubEnd, ThreadInfo, ThreadKey, ThreadState};
 use x100_tui::app::Tab;
 use x100_tui::page::Target;
 use x100_tui::remember::Remember;
@@ -144,23 +143,20 @@ fn back_from_a_short_subagent_thread_is_the_place_left_in_the_long_run() {
     let mut rows: Vec<_> = (1..=20).map(|n| text(n, format!("early {n:02}"))).collect();
     rows.push(scripted::row(
         21,
-        Item::Subagent {
+        Item::SubagentStart {
             call: "toolu_x".into(),
-            event: SubEvent::Started {
-                kind: Some("Explore".into()),
-                description: Some("read the log".into()),
-                model: None,
-                agent: Some("a1".into()),
-            },
+            child_run: None,
+            kind: Some("Explore".into()),
+            description: Some("read the log".into()),
+            model: None,
+            agent: Some("a1".into()),
         },
     ));
     rows.push(scripted::row(
         22,
-        Item::Subagent {
+        Item::SubagentEnd {
             call: "toolu_x".into(),
-            event: SubEvent::Ended {
-                how: SubEnd::Completed { summary: None },
-            },
+            how: SubEnd::Completed { summary: None },
         },
     ));
     rows.extend((23..=60).map(|n| text(n, format!("late {n:02}"))));
@@ -168,6 +164,7 @@ fn back_from_a_short_subagent_thread_is_the_place_left_in_the_long_run() {
     let child = run.child("toolu_x");
     w.infos.push(ThreadInfo {
         key: child.clone(),
+        run: None,
         task: None,
         harness: None,
         model: None,

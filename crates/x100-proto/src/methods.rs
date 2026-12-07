@@ -126,15 +126,13 @@ methods! {
     /// Searches thread passages or reads a bounded window around a typed reference.
     SearchThreads, "threads.search", SearchThreads => ThreadMatches, [NotFound];
 
-    /// Reads a page of one thread after a cursor. The cursor holds a place in the agent's transcript
-    /// and one in the project's log, which is where the gate's rulings and landings are, so a page
-    /// may end between two project events. The rows come in time order, the transcript before the
-    /// log where the milliseconds are equal. `more` says whether the thread held more than the page.
+    /// Reads a page of one thread after a per-thread position cursor. Rows come from the unified
+    /// `thread_items` table in position order, including gate actions and landings. `more` says
+    /// whether the thread held more than the page.
     ReadThread, "threads.read", ReadThread => ThreadPage, [NotFound];
 
-    /// Follows a thread: the rows after `after` are notified first, then new ones as the
-    /// transcript or the project's log gains them, with none missed or repeated. A ruling or a
-    /// landing that comes after the last transcript entry is notified too.
+    /// Follows a thread: the rows after `after` are notified first, then new or updated rows as
+    /// `thread_items` gains them, with none missed or repeated.
     SubscribeThread, "threads.subscribe", SubscribeThread => ThreadSubscribed, [NotFound];
 
     /// Reads a page of a terminal driver's terminal, after a position.

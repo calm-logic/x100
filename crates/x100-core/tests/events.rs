@@ -14,8 +14,8 @@ use x100_core::credential::{
 };
 use x100_core::decision::{ConfiguredDecisionModel, DecisionProvider};
 use x100_core::driver::{
-    Driver, DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, RunPurpose,
-    RetireReason, StartReason, TakeoverCause, Unfit, View,
+    Driver, DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, RetireReason,
+    RunPurpose, StartReason, TakeoverCause, Unfit, View,
 };
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq, Upgrade};

@@ -194,6 +194,7 @@ async fn write_loop(mut write: OwnedWriteHalf, mut queue: mpsc::Receiver<Queued>
             Notice::Event(EventNotice::Daemon { subscription, .. })
             | Notice::Event(EventNotice::Project { subscription, .. })
             | Notice::TranscriptEntry(TranscriptNotice { subscription, .. })
+            | Notice::ThreadRows(ThreadNotice { subscription, .. })
             | Notice::TerminalChunk(TerminalNotice { subscription, .. }),
         ) = &message
             && !active.lock().expect("active lock").contains(subscription)
@@ -375,7 +376,7 @@ impl Conn {
             ));
         }
         let (agent, after) = (p.agent, p.after);
-        let mut entries = blocking(move || store.transcripts.follow(agent, after))
+        let mut entries = blocking(move || store.threads.follow_agent(agent, after))
             .await
             .map_err(|e| store_error(&e))?;
         let (id, gate) = self.new_subscription();
@@ -408,52 +409,37 @@ impl Conn {
     async fn subscribe_thread(&mut self, p: SubscribeThread) -> Result<Value, RpcError> {
         let store = methods::project(&self.hub, p.project)?;
         let (key, after) = (p.thread.clone(), p.after);
-        let (wake_transcript, wake_log) = {
-            let store = store.clone();
-            let agent = key.agent;
-            blocking(move || {
-                let t = store.transcripts.watch(agent);
-                let l = store.log.follow_after(store.log.last());
-                (t, l)
-            })
-            .await
-        };
-        let mut wake_log = wake_log.map_err(|e| store_error(&e))?;
-        let mut wake_transcript = wake_transcript;
         let first = {
             let (store, key) = (store.clone(), key.clone());
             blocking(move || crate::threads::info(&store, &key)).await?
         };
+        let thread = key.to_string();
+        let mut items = blocking(move || store.threads.follow_thread(&thread, after))
+            .await
+            .map_err(|e| store_error(&e))?;
         let (id, gate) = self.new_subscription();
         let (out, active) = (self.out.clone(), Arc::clone(&self.active));
         let task = tokio::spawn(async move {
             let (tx, rx) = mpsc::unbounded_channel();
             tokio::spawn(async move {
                 let mut cursor = after;
-                loop {
-                    loop {
-                        let (s, k) = (store.clone(), key.clone());
-                        let from = cursor;
-                        let slice = blocking(move || {
-                            crate::threads::read(&s, &k, from, crate::threads::MOST_ROWS)
-                        })
-                        .await;
-                        let Ok(slice) = slice else { return };
-                        cursor = slice.cursor;
-                        if !slice.rows.is_empty() && tx.send((slice.rows, slice.cursor)).is_err() {
-                            return;
-                        }
-                        if !slice.more {
-                            break;
+                while let Some(first_item) = items.recv().await {
+                    let mut batch = vec![first_item];
+                    while batch.len() < crate::threads::MOST_ROWS as usize {
+                        match items.try_recv() {
+                            Ok(next) => batch.push(next),
+                            Err(_) => break,
                         }
                     }
-                    tokio::select! {
-                        _ = tx.closed() => return,
-                        woke = wake_transcript.recv() => if woke.is_none() { return },
-                        woke = wake_log.recv() => if woke.is_none() { return },
+                    for item in &batch {
+                        cursor = Some(match cursor {
+                            Some(prev) => prev.max(item.position),
+                            None => item.position,
+                        });
                     }
-                    while wake_transcript.try_recv().is_ok() {}
-                    while wake_log.try_recv().is_ok() {}
+                    if tx.send((batch, cursor)).is_err() {
+                        return;
+                    }
                 }
             });
             forward(rx, gate, id, out, active, move |(rows, cursor)| {

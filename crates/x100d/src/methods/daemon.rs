@@ -200,7 +200,7 @@ pub async fn read_transcript(hub: &Hub, p: ReadTranscript) -> Result<TranscriptP
         ));
     }
     let limit = p.limit.min(MAX_PAGE) as usize;
-    let rows = blocking(move || store.transcripts.read(p.agent, p.after, limit))
+    let rows = blocking(move || store.threads.read_agent(p.agent, p.after, limit))
         .await
         .map_err(|e| store_error(&e))?;
     Ok(TranscriptPage {

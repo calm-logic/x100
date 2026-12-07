@@ -154,7 +154,10 @@ impl ClaudeTerminal {
             .map(Transcript::take_requests)
             .unwrap_or_default();
         if requests.is_empty() {
-            let source = Some(format!("claude:{}:usage:turn:{}", self.setup.session, self.turn));
+            let source = Some(format!(
+                "claude:{}:usage:turn:{}",
+                self.setup.session, self.turn
+            ));
             fx.emit(
                 DriverOutput::Spent(Spent {
                     usage: Usage::default(),
@@ -227,7 +230,10 @@ impl ClaudeTerminal {
             want.is_empty() || self.last_text.as_deref().is_some_and(|t| t.trim() == want);
         if written || tries >= ROWS_TRIES {
             if !written {
-                let source = Some(format!("claude:{}:gap:turn:{}", self.setup.session, self.turn));
+                let source = Some(format!(
+                    "claude:{}:gap:turn:{}",
+                    self.setup.session, self.turn
+                ));
                 fx.emit(
                     DriverOutput::CaptureGap(
                         "Claude Code's session file did not show the turn's last message; its \
@@ -448,9 +454,7 @@ impl Protocol for ClaudeTerminal {
             "PostCompact" => {
                 self.compact_seq += 1;
                 let trigger = body["trigger"].as_str().unwrap_or("auto");
-                let summary = body["compact_summary"]
-                    .as_str()
-                    .filter(|s| !s.is_empty());
+                let summary = body["compact_summary"].as_str().filter(|s| !s.is_empty());
                 let detail = match summary {
                     Some(s) => format!("compacted ({trigger}): {s}"),
                     None => format!("compacted ({trigger})"),
@@ -544,8 +548,10 @@ impl Protocol for ClaudeTerminal {
             Some(Waiting::Hook { turn, error }) if turn == self.turn && self.phase.is_some() => {
                 match error {
                     None => {
-                        let source =
-                            Some(format!("claude:{}:warn:no_stop:{}", self.setup.session, self.turn));
+                        let source = Some(format!(
+                            "claude:{}:warn:no_stop:{}",
+                            self.setup.session, self.turn
+                        ));
                         fx.emit(
                             DriverOutput::Warning(
                                 "Claude Code's Stop hook did not come; the turn was ended when \
@@ -706,7 +712,11 @@ mod tests {
         (claude, dir)
     }
 
-    fn stop_failure(claude: &mut ClaudeTerminal, error: Option<&str>, said: &str) -> Vec<DriverOutput> {
+    fn stop_failure(
+        claude: &mut ClaudeTerminal,
+        error: Option<&str>,
+        said: &str,
+    ) -> Vec<DriverOutput> {
         let mut fx = Effects::default();
         let stop = HookCall {
             event: "StopFailure".into(),

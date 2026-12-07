@@ -20,9 +20,8 @@ use x100_core::environment::http::{
     AuthHeaderTemplate, DigestCoverage, HttpCapability, HttpCredentialUse, HttpEvidence, HttpStatus,
 };
 use x100_core::id::{ActionId, EnvironmentId, ProjectId};
-use x100_core::thread::Step;
+use x100_core::thread::{ItemBody as Item, Step};
 use x100_core::time::Timestamp;
-use x100_core::transcript::Item;
 use x100_proto::{
     AddCredential, CreateProject, DecideAction, ReconcileEnvironmentHttp, Secret, SetClock,
     SetEnvironmentHttp,
@@ -248,7 +247,7 @@ async fn replied(client: &Client, project: ProjectId, id: ActionId, status: &str
                 .await
                 .unwrap();
             if page.entries.iter().any(|entry| {
-                let Item::ToolResult { output, .. } = &entry.entry.item else {
+                let Item::ToolResult { output, .. } = &entry.entry.body else {
                     return false;
                 };
                 serde_json::from_str::<Value>(output).is_ok_and(|reply| {
@@ -710,10 +709,13 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
         })
         .await
         .unwrap();
-    assert!(thread.slice.rows.iter().any(
-        |row| matches!(&row.item, x100_core::thread::RowItem::Action(row)
-            if matches!(&row.step, Step::EnvironmentHttp(ev) if ev.operation_id == first))
-    ));
+    assert!(thread.slice.rows.iter().any(|row| {
+        matches!(
+            &row.body,
+            Item::Action { steps, .. }
+                if steps.iter().any(|s| matches!(&s.step, Step::EnvironmentHttp(ev) if ev.operation_id == first))
+        )
+    }));
     let ceo = folded.project().unwrap().ceo;
     let entries = client
         .request(x100_proto::ReadTranscript {
@@ -727,7 +729,7 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
     let discovery = entries
         .entries
         .iter()
-        .find_map(|e| match &e.entry.item {
+        .find_map(|e| match &e.entry.body {
             Item::ToolResult { output, .. } if output.contains("\"capabilities\"") => Some(output),
             _ => None,
         })
@@ -740,7 +742,7 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
         .entries
         .iter()
         .filter_map(|entry| {
-            let Item::ToolResult { output, .. } = &entry.entry.item else {
+            let Item::ToolResult { output, .. } = &entry.entry.body else {
                 return None;
             };
             serde_json::from_str(output).ok()

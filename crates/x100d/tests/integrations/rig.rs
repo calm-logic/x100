@@ -7,8 +7,8 @@ use x100_core::action::{ActionState, AskMeAbout, Decision, Request};
 use x100_core::fold::{ActionRecord, ProjectState};
 use x100_core::id::{ActionId, AgentId, ProjectId};
 use x100_core::project::SettingChange;
+use x100_core::thread::ItemBody as Item;
 use x100_core::tool::ToolCall;
-use x100_core::transcript::Item;
 use x100_proto::{
     ChangeProjectSetting, DecideAction, ErrorCode, GetDaemon, LogId, LogPage, Page, ReadLog,
     ReadTranscript,
@@ -356,7 +356,7 @@ pub async fn ceo_saw(r: &Rig, p: &Project, needle: &str) -> String {
             .await
             .unwrap()
             .entries;
-        let hit = entries.into_iter().find_map(|e| match e.entry.item {
+        let hit = entries.into_iter().find_map(|e| match e.entry.body {
             Item::Text { text } if text.contains(needle) => Some(text),
             Item::ToolResult { output, .. } if output.contains(needle) => Some(output),
             _ => None,

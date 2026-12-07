@@ -110,8 +110,8 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     ask.model.clone_from(&need.pick.model);
     ask.effort = need.pick.effort;
     ask.wider_than = need.wider_than;
-    ask.manager =
-        matches!(need.purpose, RunPurpose::Work | RunPurpose::Lead) && rank.role >= crate::rank::Role::Lead;
+    ask.manager = matches!(need.purpose, RunPurpose::Work | RunPurpose::Lead)
+        && rank.role >= crate::rank::Role::Lead;
     let picked = need.pick.any();
     let list = assignment
         .filter(|_| !picked)

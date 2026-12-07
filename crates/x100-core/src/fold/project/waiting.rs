@@ -5,9 +5,7 @@ use crate::action::{ActionState, Request};
 use crate::after_merge::AfterMergeOutcome;
 use crate::agent::{AgentEvent, AgentState, Waiting as AgentWaiting};
 use crate::control::StopTarget;
-use crate::driver::{
-    DriverEvent, DriverWait, FAILURES_BEFORE_HOLDING, Failure, Incompatible,
-};
+use crate::driver::{DriverEvent, DriverWait, FAILURES_BEFORE_HOLDING, Failure, Incompatible};
 use crate::event::ProjectEvent;
 use crate::fold::records::ChatItem;
 use crate::fold::{Answer, DaemonState};

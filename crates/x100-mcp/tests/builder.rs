@@ -1578,8 +1578,14 @@ async fn a_file_sent_over_mcp_reaches_the_chief_with_its_id() {
         .expect("the transcript is read")
         .entries
         .into_iter()
-        .filter_map(|e| match e.entry.item {
-            x100_core::transcript::Item::StartPack { text } => Some(text),
+        .filter_map(|e| match e.entry.body {
+            x100_core::thread::ItemBody::Input {
+                kind:
+                    x100_core::thread::InputKind::StartPack
+                    | x100_core::thread::InputKind::InitialContext,
+                text,
+                ..
+            } => Some(text),
             _ => None,
         })
         .collect();

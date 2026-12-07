@@ -7,7 +7,7 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, FileId, ProjectId};
 use x100_core::message::Route;
 use x100_core::task::TaskState;
-use x100_core::transcript::Item;
+use x100_core::thread::{InputKind, ItemBody as Item};
 use x100_proto::{Bytes, PostComment, ReadTranscript, UploadFile};
 
 const SCRIPT: &str = r##"
@@ -100,8 +100,12 @@ async fn start_packs(
         .expect("the transcript is read")
         .entries
         .into_iter()
-        .filter_map(|e| match e.entry.item {
-            Item::StartPack { text } => Some(text),
+        .filter_map(|e| match e.entry.body {
+            Item::Input {
+                kind: InputKind::StartPack | InputKind::InitialContext,
+                text,
+                ..
+            } => Some(text),
             _ => None,
         })
         .collect()

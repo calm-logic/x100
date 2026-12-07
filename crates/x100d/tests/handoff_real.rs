@@ -15,7 +15,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::money::Money;
 use x100_core::project::{SettingChange, Settings};
 use x100_core::task::{Outcome, TaskState};
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody as Item;
 use x100_proto::{CreateProject, ReadTranscript};
 
 const PATIENCE: Duration = Duration::from_secs(30 * 60);
@@ -200,10 +200,9 @@ async fn acted(client: &Client, project: ProjectId, driver: DriverId) {
             })
             .await
             .unwrap();
-        let acted = page
-            .entries
-            .iter()
-            .any(|e| e.entry.driver == driver && matches!(e.entry.item, Item::ToolCall { .. }));
+        let acted = page.entries.iter().any(|e| {
+            e.entry.driver_id == Some(driver) && matches!(e.entry.body, Item::ToolCall { .. })
+        });
         if acted {
             return;
         }

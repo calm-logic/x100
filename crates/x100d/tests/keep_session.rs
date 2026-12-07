@@ -13,8 +13,8 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, DriverId, ProjectId, TaskId};
 use x100_core::message::{ChatPick, Route};
 use x100_core::task::{Progress, TaskEvent, TaskState};
+use x100_core::thread::ItemBody as Item;
 use x100_core::tool::ToolCall;
-use x100_core::transcript::Item;
 use x100_proto::{LogId, LogPage, Page, PostComment, ReadLog, ReadTranscript};
 
 const OPEN_TASK: &str = r##"  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nKeep the session." } } },
@@ -379,7 +379,7 @@ async fn tool_results(client: &Client, project: ProjectId, agent: AgentId) -> Ve
         .unwrap()
         .entries
         .into_iter()
-        .filter_map(|e| match e.entry.item {
+        .filter_map(|e| match e.entry.body {
             Item::ToolResult { output, .. } => Some(output),
             _ => None,
         })

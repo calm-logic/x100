@@ -5,7 +5,7 @@ use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{AgentId, DriverId, ProjectId};
 use x100_core::terminal::{Chunk, TermPos};
-use x100_core::transcript::{Entry, Pos};
+use x100_core::thread::{Pos, ThreadItem};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -90,7 +90,7 @@ pub struct ReadTranscript {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PositionedEntry {
     pub position: Pos,
-    pub entry: Entry,
+    pub entry: ThreadItem,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,7 +180,7 @@ pub enum EventNotice {
 pub struct TranscriptNotice {
     pub subscription: SubscriptionId,
     pub position: Pos,
-    pub entry: Entry,
+    pub entry: ThreadItem,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -199,8 +199,10 @@ fn input_kind_for(state: &ProjectState, agent: AgentId, items: &[InboxItemId]) -
             .message(*message)
             .is_some_and(|m| matches!(m.message.route, Route::BuilderToAgent { .. })),
         Some(InboxItem::Comment { on, comment }) => state.thread(on.clone()).is_some_and(|t| {
-            t.iter()
-                .any(|e| e.comment().is_some_and(|c| c.id == *comment && c.by == Party::Builder))
+            t.iter().any(|e| {
+                e.comment()
+                    .is_some_and(|c| c.id == *comment && c.by == Party::Builder)
+            })
         }),
         _ => false,
     });
@@ -371,9 +373,14 @@ impl Actor_ {
                             .into_iter()
                             .flat_map(|a| a.drivers.iter().rev())
                             .filter_map(|id| s.driver(*id))
-                            .find(|d| d.driver.purpose == RunPurpose::Lead && d.driver.task.is_none())
+                            .find(|d| {
+                                d.driver.purpose == RunPurpose::Lead && d.driver.task.is_none()
+                            })
                             .map(|d| d.driver.run);
-                        (existing_lead.unwrap_or_else(|| RunId::from_driver(driver)), None)
+                        (
+                            existing_lead.unwrap_or_else(|| RunId::from_driver(driver)),
+                            None,
+                        )
                     }
                     _ => (RunId::from_driver(driver), task_parent_run),
                 };
@@ -878,63 +885,65 @@ impl Actor_ {
         let (ctx, driver, refreshed) = (Arc::clone(&self.ctx), self.driver, ready.events);
         let given = items.clone();
         let started = blocking(move || {
-            ctx.commit_with_items(|s, clock| match turns::started(s, driver, given.clone(), refreshed) {
-                Some(events) => {
-                    let (current, limit) = s
-                        .agent(agent)
-                        .map_or((None, 1), |a| (a.open_tasks.last().copied(), a.max_concurrency));
-                    let acting = x100_core::driver::acts_for(limit, task, current);
-                    let key = ThreadKey::driver(agent, driver);
-                    let now = clock.now();
-                    let mut thread_items = Vec::new();
-                    let mut start_item = NewThreadItem::for_run(
-                        &key,
-                        run,
-                        format!("x100:{driver}:turn:{turn_num}:start"),
-                        now,
-                        ItemBody::TurnStarted,
-                    );
-                    start_item.task_id = acting;
-                    start_item.turn = Some(turn_num);
-                    thread_items.push(start_item);
-                    if let Some(init) = stored_initial {
-                        let mut init_item = NewThreadItem::for_run(
+            ctx.commit_with_items(|s, clock| {
+                match turns::started(s, driver, given.clone(), refreshed) {
+                    Some(events) => {
+                        let (current, limit) = s.agent(agent).map_or((None, 1), |a| {
+                            (a.open_tasks.last().copied(), a.max_concurrency)
+                        });
+                        let acting = x100_core::driver::acts_for(limit, task, current);
+                        let key = ThreadKey::driver(agent, driver);
+                        let now = clock.now();
+                        let mut thread_items = Vec::new();
+                        let mut start_item = NewThreadItem::for_run(
                             &key,
                             run,
-                            format!("x100:{driver}:turn:{turn_num}:initial_context"),
+                            format!("x100:{driver}:turn:{turn_num}:start"),
+                            now,
+                            ItemBody::TurnStarted,
+                        );
+                        start_item.task_id = acting;
+                        start_item.turn = Some(turn_num);
+                        thread_items.push(start_item);
+                        if let Some(init) = stored_initial {
+                            let mut init_item = NewThreadItem::for_run(
+                                &key,
+                                run,
+                                format!("x100:{driver}:turn:{turn_num}:initial_context"),
+                                now,
+                                ItemBody::Input {
+                                    kind: InputKind::InitialContext,
+                                    text: init,
+                                    inbox: Vec::new(),
+                                },
+                            );
+                            init_item.task_id = acting;
+                            init_item.turn = Some(turn_num);
+                            thread_items.push(init_item);
+                        }
+                        let mut input_item = NewThreadItem::for_run(
+                            &key,
+                            run,
+                            format!("x100:{driver}:turn:{turn_num}:input"),
                             now,
                             ItemBody::Input {
-                                kind: InputKind::InitialContext,
-                                text: init,
-                                inbox: Vec::new(),
+                                kind,
+                                text: stored_text,
+                                inbox: given,
                             },
                         );
-                        init_item.task_id = acting;
-                        init_item.turn = Some(turn_num);
-                        thread_items.push(init_item);
+                        input_item.task_id = acting;
+                        input_item.turn = Some(turn_num);
+                        input_item.author = if kind == InputKind::Builder {
+                            "builder".into()
+                        } else {
+                            "daemon".into()
+                        };
+                        thread_items.push(input_item);
+                        (events, thread_items, (true, acting))
                     }
-                    let mut input_item = NewThreadItem::for_run(
-                        &key,
-                        run,
-                        format!("x100:{driver}:turn:{turn_num}:input"),
-                        now,
-                        ItemBody::Input {
-                            kind,
-                            text: stored_text,
-                            inbox: given,
-                        },
-                    );
-                    input_item.task_id = acting;
-                    input_item.turn = Some(turn_num);
-                    input_item.author = if kind == InputKind::Builder {
-                        "builder".into()
-                    } else {
-                        "daemon".into()
-                    };
-                    thread_items.push(input_item);
-                    (events, thread_items, (true, acting))
+                    None => (Vec::new(), Vec::new(), (false, task)),
                 }
-                None => (Vec::new(), Vec::new(), (false, task)),
             })
         })
         .await
@@ -1325,8 +1334,10 @@ impl Actor_ {
                     exit_code,
                     is_error,
                 } => {
-                    self.commanded(id, command, cwd, output, exit_code, is_error, source, streaming)
-                        .await
+                    self.commanded(
+                        id, command, cwd, output, exit_code, is_error, source, streaming,
+                    )
+                    .await
                 }
                 DriverOutput::FileChange {
                     id,

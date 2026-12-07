@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use x100_core::id::{AgentId, ProjectId, TaskId};
-use x100_core::thread::{Cursor as ThreadCursor, Slice, ThreadInfo, ThreadKey};
+use x100_core::thread::{Pos, Slice, ThreadInfo, ThreadItem, ThreadKey};
 
 use super::SubscriptionId;
 
@@ -22,8 +22,8 @@ pub struct ThreadList {
 pub struct ReadThread {
     pub project: ProjectId,
     pub thread: ThreadKey,
-    #[serde(default)]
-    pub after: ThreadCursor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<Pos>,
     pub limit: u32,
 }
 
@@ -37,8 +37,8 @@ pub struct ThreadPage {
 pub struct SubscribeThread {
     pub project: ProjectId,
     pub thread: ThreadKey,
-    #[serde(default)]
-    pub after: ThreadCursor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<Pos>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,8 +50,9 @@ pub struct ThreadSubscribed {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadNotice {
     pub subscription: SubscriptionId,
-    pub rows: Vec<x100_core::thread::Row>,
-    pub cursor: ThreadCursor,
+    pub rows: Vec<ThreadItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<Pos>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

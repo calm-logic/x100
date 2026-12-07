@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use common::{Env, WAIT, create_project};
 use x100_core::driver::DriverState;
 use x100_core::settings::DaemonSetting;
-use x100_core::transcript::Item;
+use x100_core::thread::ItemBody as Item;
 use x100_proto::{ReadTranscript, SetDaemonSetting, StopDriver};
 
 const ROUNDS: usize = 15;
@@ -53,7 +53,7 @@ async fn a_brief_to_the_first_output_with_and_without_the_sandbox() {
             if page
                 .entries
                 .iter()
-                .any(|e| matches!(e.entry.item, Item::Text { .. }))
+                .any(|e| matches!(e.entry.body, Item::Text { .. }))
             {
                 break;
             }

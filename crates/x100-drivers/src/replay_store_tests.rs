@@ -13,7 +13,9 @@ use crate::antigravity::acp::AntigravityAcp;
 use crate::claude::stream::ClaudeStream;
 use crate::claude::terminal::protocol::{ClaudeTerminal, Setup};
 use crate::codex::rpc::CodexRpc;
-use crate::harness::{CommandWrapper, DriverSpec, Expose, LoginPlace, Permissions, SpawnHook, StallPolicy};
+use crate::harness::{
+    CommandWrapper, DriverSpec, Expose, LoginPlace, Permissions, SpawnHook, StallPolicy,
+};
 use crate::output::DriverOutput;
 use crate::protocol::{Effects, HookCall, Input, Protocol};
 use crate::terminal::Size;
@@ -161,13 +163,8 @@ fn ingest(
             DriverOutput::Spent(spent) => ItemBody::Usage { usage: spent.usage },
             _ => continue,
         };
-        let mut item = NewThreadItem::for_run(
-            &key,
-            run,
-            item_id,
-            Timestamp::from_millis(seq * 10),
-            body,
-        );
+        let mut item =
+            NewThreadItem::for_run(&key, run, item_id, Timestamp::from_millis(seq * 10), body);
         item.turn = Some(1);
         item.streaming = streaming;
         store.threads.upsert(item).unwrap();
@@ -329,12 +326,30 @@ fn claude_terminal_replay_captures_thinking_hooks_compaction_and_capture_gap_wit
     let serialized = format!("{rows:?}");
     assert!(!serialized.contains("SEALED"));
     assert!(!serialized.contains("IGNORED SCREEN"));
-    assert!(rows.iter().any(|r| r.body == ItemBody::Thinking { text: "Checking files".into() }));
-    assert!(rows.iter().any(|r| r.body == ItemBody::Text { text: "All set.".into() }));
-    assert!(rows.iter().any(|r| matches!(r.body, ItemBody::ToolCall { ref call, .. } if call == "call_1")));
-    assert!(rows.iter().any(|r| matches!(r.body, ItemBody::ToolResult { ref call, .. } if call == "call_1")));
-    assert!(rows.iter().any(|r| matches!(r.body, ItemBody::Compaction { .. })));
-    assert!(rows.iter().any(|r| matches!(r.body, ItemBody::CaptureGap { .. })));
+    assert!(rows.iter().any(|r| r.body
+        == ItemBody::Thinking {
+            text: "Checking files".into()
+        }));
+    assert!(rows.iter().any(|r| r.body
+        == ItemBody::Text {
+            text: "All set.".into()
+        }));
+    assert!(
+        rows.iter()
+            .any(|r| matches!(r.body, ItemBody::ToolCall { ref call, .. } if call == "call_1"))
+    );
+    assert!(
+        rows.iter()
+            .any(|r| matches!(r.body, ItemBody::ToolResult { ref call, .. } if call == "call_1"))
+    );
+    assert!(
+        rows.iter()
+            .any(|r| matches!(r.body, ItemBody::Compaction { .. }))
+    );
+    assert!(
+        rows.iter()
+            .any(|r| matches!(r.body, ItemBody::CaptureGap { .. }))
+    );
     assert_eq!(rows.len(), 7, "second replay must not duplicate: {rows:#?}");
 }
 
@@ -369,7 +384,11 @@ fn codex_replay_upserts_reasoning_text_command_file_change_and_deduplicates() {
     ];
 
     for _pass in 0..2 {
-        let mut p = CodexRpc::new(&spec("gpt-6-luna"), crate::codex::models()[3].levels[0].1, false);
+        let mut p = CodexRpc::new(
+            &spec("gpt-6-luna"),
+            crate::codex::models()[3].levels[0].1,
+            false,
+        );
         let mut fx = Effects::default();
         p.line(
             &json!({ "id": 1, "result": { "userAgent": "codex/0.171.0" } }).to_string(),
@@ -415,7 +434,13 @@ fn codex_replay_upserts_reasoning_text_command_file_change_and_deduplicates() {
         }
     ));
     assert!(!rows[2].streaming);
-    assert!(matches!(rows[3].body, ItemBody::FileChange { is_error: false, .. }));
+    assert!(matches!(
+        rows[3].body,
+        ItemBody::FileChange {
+            is_error: false,
+            ..
+        }
+    ));
     assert!(!rows[3].streaming);
     assert!(matches!(rows[4].body, ItemBody::Compaction { .. }));
     assert!(matches!(rows[5].body, ItemBody::Warning { .. }));
@@ -453,7 +478,11 @@ fn antigravity_acp_replay_upserts_chunks_without_per_chunk_rows_and_deduplicates
     ];
 
     for _pass in 0..2 {
-        let mut p = AntigravityAcp::new(&spec("gemini-3.8-flash"), crate::antigravity::models()[2].levels[0].1, false);
+        let mut p = AntigravityAcp::new(
+            &spec("gemini-3.8-flash"),
+            crate::antigravity::models()[2].levels[0].1,
+            false,
+        );
         let mut fx = Effects::default();
         p.input(Input::Turn("go".into()), &mut fx).unwrap();
         for u in &updates {
@@ -464,7 +493,11 @@ fn antigravity_acp_replay_upserts_chunks_without_per_chunk_rows_and_deduplicates
 
     let thread = ThreadKey::driver(agent, driver).to_string();
     let rows = store.threads.read_thread(&thread, None, 100).unwrap();
-    assert_eq!(rows.len(), 5, "zero per-chunk rows and zero duplicates: {rows:#?}");
+    assert_eq!(
+        rows.len(),
+        5,
+        "zero per-chunk rows and zero duplicates: {rows:#?}"
+    );
     assert_eq!(rows[0].position, Pos(1));
     assert!(!rows[0].streaming);
     assert_eq!(

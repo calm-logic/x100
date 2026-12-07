@@ -10,7 +10,7 @@ use x100_core::appearance::Appearance;
 use x100_core::capacity::Priority;
 use x100_core::comment::{Comment, Target};
 use x100_core::control::{Stop, StopTarget};
-use x100_core::driver::{Driver, DriverEvent, Failure, Purpose, StartReason, View};
+use x100_core::driver::{Driver, DriverEvent, Failure, RunPurpose, StartReason, View};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::{Evidence, Shown};
@@ -155,6 +155,7 @@ impl Log {
                     models: vec![],
                     parent_tier: None,
                     handed_from: None,
+                    parent_run: None,
                     fresh: false,
                 }),
                 None => Opening::Raised,
@@ -218,12 +219,14 @@ impl Log {
         let on = opus();
         self.push(ProjectEvent::DriverStarted(Driver {
             id,
+            run: x100_core::id::RunId::from_driver(id),
+            parent_run: None,
             agent,
             harness: on.harness,
             model: on.model,
             effort: Effort::Medium,
             machine: MACHINE,
-            purpose: Purpose::Work,
+            purpose: RunPurpose::Work,
             view: View::Headless,
             why: StartReason::Wake,
             chosen: Default::default(),
@@ -501,6 +504,7 @@ fn a_finished_branch_folds_once_everything_under_it_is_done_and_comes_back_with_
             models: vec![],
             parent_tier: None,
             handed_from: None,
+            parent_run: None,
             fresh: false,
         }),
     );
@@ -588,6 +592,7 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,
+                parent_run: None,
                 fresh: false,
             }),
         });
@@ -813,6 +818,7 @@ fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
             models: vec![],
             parent_tier: None,
             handed_from: None,
+            parent_run: None,
             fresh: false,
         }),
     });
@@ -1148,6 +1154,7 @@ fn queued(log: &mut Log) {
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,
+                parent_run: None,
                 fresh: false,
             }),
         });

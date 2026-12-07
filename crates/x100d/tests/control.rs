@@ -610,7 +610,7 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         .transcript(lead)
         .await
         .iter()
-        .filter(|e| matches!(&e.item, x100_core::transcript::Item::Text { text } if text == "woke on WAKE-NOTE"))
+        .filter(|e| matches!(&e.body, x100_core::thread::ItemBody::Text { text } if text == "woke on WAKE-NOTE"))
         .count();
     assert_eq!(woke, 1);
     let p = rig.state();

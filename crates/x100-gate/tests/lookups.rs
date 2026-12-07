@@ -253,6 +253,7 @@ impl Run {
             models: vec![],
             parent_tier: None,
             handed_from: None,
+            parent_run: None,
             fresh: false,
         });
         self.push(Actor::Builder, ProjectEvent::TaskOpened { task, opening });

@@ -361,7 +361,7 @@ async fn closing_every_client_does_not_stop_a_running_turn() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
-    use x100_core::transcript::{Item, TurnEnd};
+    use x100_core::thread::{InputKind, ItemBody, Pos, ThreadItem, TurnEnd};
     let env = Env::new();
     let mut daemon = env.spawn();
     let client = env.client().await;
@@ -370,8 +370,8 @@ async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
     let mut stream = client.follow_transcript(project, ceo, None).await.unwrap();
     client.request(say(project, "ping")).await.unwrap();
 
-    let mut got: Vec<(x100_core::transcript::Pos, x100_core::transcript::Entry)> = Vec::new();
-    while !matches!(got.last(), Some((_, e)) if matches!(e.item, Item::TurnEnded { .. })) {
+    let mut got: Vec<(Pos, ThreadItem)> = Vec::new();
+    while !matches!(got.last(), Some((_, e)) if matches!(e.body, ItemBody::TurnEnded { .. })) {
         let next = tokio::time::timeout(WAIT, stream.next())
             .await
             .expect("an entry")
@@ -379,30 +379,39 @@ async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
         got.push(next);
     }
     let positions: Vec<u64> = got.iter().map(|(p, _)| p.0).collect();
-    assert_eq!(positions, (1..=11).collect::<Vec<u64>>());
+    assert_eq!(positions, (1..=got.len() as u64).collect::<Vec<u64>>());
     let kinds: Vec<&str> = got
         .iter()
-        .map(|(_, e)| match &e.item {
-            Item::StartPack { text } => {
+        .filter_map(|(_, e)| match &e.body {
+            ItemBody::Input {
+                kind: InputKind::StartPack,
+                text,
+                ..
+            } => {
                 assert!(
                     text.starts_with("PROJECT:") && text.contains("ROLE: Lead\n"),
                     "{text}"
                 );
-                "start_pack"
+                Some("start_pack")
             }
-            Item::DriverChanged { from: None } => "driver_changed",
-            Item::TurnStarted => "turn_started",
-            Item::Input { text, .. } => {
+            ItemBody::Input {
+                kind: InputKind::InitialContext,
+                ..
+            } => Some("initial_context"),
+            ItemBody::ModelChange { from: None, .. } => Some("driver_changed"),
+            ItemBody::TurnStarted => Some("turn_started"),
+            ItemBody::Input { text, .. } => {
                 assert!(text.contains("ping"), "{text}");
-                "input"
+                Some("input")
             }
-            Item::Text { .. } => "text",
-            Item::ToolCall { .. } => "tool_call",
-            Item::ToolResult { .. } => "tool_result",
-            Item::Usage { .. } => "usage",
-            Item::TurnEnded {
+            ItemBody::Text { .. } => Some("text"),
+            ItemBody::ToolCall { .. } => Some("tool_call"),
+            ItemBody::ToolResult { .. } => Some("tool_result"),
+            ItemBody::Usage { .. } => Some("usage"),
+            ItemBody::Action { .. } => None,
+            ItemBody::TurnEnded {
                 how: TurnEnd::Completed,
-            } => "turn_ended",
+            } => Some("turn_ended"),
             other => panic!("unexpected {other:?}"),
         })
         .collect();
@@ -412,6 +421,7 @@ async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
             "start_pack",
             "driver_changed",
             "turn_started",
+            "initial_context",
             "input",
             "text",
             "tool_call",
@@ -431,7 +441,7 @@ async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
         })
         .await
         .unwrap();
-    assert_eq!(page.entries.len(), 11);
+    assert_eq!(page.entries.len(), got.len());
     daemon.terminate();
 }
 
@@ -539,9 +549,9 @@ async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept
         .unwrap();
     let last = page.entries.last().unwrap();
     assert!(matches!(
-        &last.entry.item,
-        x100_core::transcript::Item::TurnEnded {
-            how: x100_core::transcript::TurnEnd::Failed { .. }
+        &last.entry.body,
+        x100_core::thread::ItemBody::TurnEnded {
+            how: x100_core::thread::TurnEnd::Failed { .. }
         }
     ));
     daemon.terminate();
@@ -549,7 +559,7 @@ async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tool_call_from_a_driver_is_carried_out_and_recorded() {
-    use x100_core::transcript::Item;
+    use x100_core::thread::ItemBody as Item;
     let env = Env::new();
     let mut daemon = env.spawn();
     let client = env.client().await;
@@ -564,7 +574,7 @@ async fn a_tool_call_from_a_driver_is_carried_out_and_recorded() {
             .unwrap();
         if let Item::ToolResult {
             output, is_error, ..
-        } = entry.item
+        } = entry.body
         {
             assert!(!is_error, "{output}");
             assert!(output.contains("http://localhost:1"), "{output}");

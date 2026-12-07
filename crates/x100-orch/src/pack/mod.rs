@@ -1110,10 +1110,7 @@ fn entry_line(entry: &ThreadItem) -> Option<String> {
         ItemBody::ModelChange { .. } => {
             format!(
                 "[driver {}]",
-                entry
-                    .driver_id
-                    .map(|d| d.to_string())
-                    .unwrap_or_default()
+                entry.driver_id.map(|d| d.to_string()).unwrap_or_default()
             )
         }
         ItemBody::Input { .. }

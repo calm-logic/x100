@@ -8,7 +8,7 @@ use x100_core::capacity::Priority;
 use x100_core::codebase::BranchStatus;
 use x100_core::driver::{
     DriverEvent, Handoff, HandoffCause, InFlight, Incompatible, NextTask, OverShare, PlannedReason,
-    RunPurpose, RetireReason,
+    RetireReason, RunPurpose,
 };
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;

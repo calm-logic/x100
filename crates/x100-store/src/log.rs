@@ -57,21 +57,23 @@ fn action_thread_target(
         | Request::Command { driver, .. }
         | Request::Egress { driver, .. } => *driver,
         Request::EnvironmentHttp(op) => op.run,
-        Request::Merge { task } => state
-            .drivers()
-            .filter(|d| {
-                d.driver.agent == action.agent
-                    && (d.task == Some(*task) || d.driver.task == Some(*task))
-            })
-            .max_by_key(|d| d.started)
-            .or_else(|| {
-                state
-                    .drivers()
-                    .filter(|d| d.task == Some(*task) || d.driver.task == Some(*task))
-                    .max_by_key(|d| d.started)
-            })?
-            .driver
-            .id,
+        Request::Merge { task } => {
+            state
+                .drivers()
+                .filter(|d| {
+                    d.driver.agent == action.agent
+                        && (d.task == Some(*task) || d.driver.task == Some(*task))
+                })
+                .max_by_key(|d| d.started)
+                .or_else(|| {
+                    state
+                        .drivers()
+                        .filter(|d| d.task == Some(*task) || d.driver.task == Some(*task))
+                        .max_by_key(|d| d.started)
+                })?
+                .driver
+                .id
+        }
     };
     let rec = state.driver(driver);
     let run = rec.map_or_else(|| RunId::from_driver(driver), |r| r.driver.run);
@@ -263,6 +265,7 @@ impl<S: Folded> EventLog<S> {
         Ok(envelopes)
     }
 
+    #[allow(clippy::type_complexity)]
     pub(crate) fn commit_with_items(
         &self,
         events: Vec<(Actor, S::Event)>,

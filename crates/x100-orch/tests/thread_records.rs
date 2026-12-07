@@ -98,7 +98,10 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
     let task = w.send("Start: records").await;
     w.settle().await;
     let all = entries(&w);
-    let own: Vec<&(Pos, ThreadItem)> = all.iter().filter(|(_, e)| e.parent_call.is_none()).collect();
+    let own: Vec<&(Pos, ThreadItem)> = all
+        .iter()
+        .filter(|(_, e)| e.parent_call.is_none())
+        .collect();
     let driver = all[0].1.driver_id.unwrap();
 
     let turn_entries: Vec<_> = own
@@ -239,7 +242,9 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
     assert!(late_at > ended_at, "the subagent went on after the turn");
     let of_turn = |kind: &str| {
         all.iter()
-            .filter(|(_, e)| e.turn == Some(1) && e.parent_call.is_none() && e.body.kind_name() == kind)
+            .filter(|(_, e)| {
+                e.turn == Some(1) && e.parent_call.is_none() && e.body.kind_name() == kind
+            })
             .count()
     };
     assert_eq!(of_turn("turn_ended"), 1);
@@ -265,10 +270,9 @@ async fn a_chief_turn_on_no_task_names_none_and_still_numbers_its_turn_and_recor
         .map(|(_, e)| e)
         .filter(|e| e.turn == Some(1))
         .collect();
-    assert!(
-        turn.iter()
-            .any(|e| matches!(&e.body, ItemBody::Input { text, .. } if text.contains("Just chatting")))
-    );
+    assert!(turn.iter().any(
+        |e| matches!(&e.body, ItemBody::Input { text, .. } if text.contains("Just chatting"))
+    ));
     assert!(
         turn.iter()
             .any(|e| matches!(&e.body, ItemBody::Text { text } if text == "Hello."))
@@ -362,6 +366,10 @@ async fn a_subagent_that_ends_in_a_later_turn_has_its_end_in_the_turn_that_spawn
     assert!(started[0].1.parent_call.is_none());
     assert!(ended[0].1.parent_call.is_none());
     assert_eq!(started[0].1.turn, Some(1));
-    assert_eq!(ended[0].1.turn, Some(1), "the end came in a later turn: {ended:?}");
+    assert_eq!(
+        ended[0].1.turn,
+        Some(1),
+        "the end came in a later turn: {ended:?}"
+    );
     w.finish().await;
 }

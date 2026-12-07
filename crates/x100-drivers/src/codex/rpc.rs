@@ -412,7 +412,8 @@ impl CodexRpc {
             (Some("commandExecution"), false) => {
                 let command = command_text(&item["command"]);
                 let cwd = item["cwd"].as_str().map(str::to_owned);
-                self.commands.insert(id.clone(), (command.clone(), cwd.clone()));
+                self.commands
+                    .insert(id.clone(), (command.clone(), cwd.clone()));
                 let source = self.item_source("item", &id);
                 fx.emit(
                     DriverOutput::Command {
@@ -963,7 +964,10 @@ mod tests {
         );
         assert_eq!(
             fx.emit,
-            vec![DriverOutput::Text(words.trim().into()).placed(None, Some("codex:th-1:item:m".into()))]
+            vec![
+                DriverOutput::Text(words.trim().into())
+                    .placed(None, Some("codex:th-1:item:m".into()))
+            ]
         );
         let mut fx = Effects::default();
         rpc.line(

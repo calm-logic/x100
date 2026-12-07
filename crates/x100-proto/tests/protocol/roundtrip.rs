@@ -4,10 +4,10 @@ use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::money::Usage;
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::{daemon_log, fernleaf};
-use x100_core::transcript::{Entry, Item, Pos, TurnEnd};
+use x100_core::thread::{InputKind, ItemBody, Pos, TurnEnd};
 use x100_proto::*;
 
-use crate::samples::{at, id, samples};
+use crate::samples::{at, id, sample_item, samples};
 
 #[test]
 fn every_method_has_a_sample_and_every_sample_a_method() {
@@ -142,25 +142,25 @@ fn every_notification_round_trips() {
     let project_event = fernleaf().log.remove(0);
     let daemon_event = daemon_log(at(0)).remove(0);
     let items = vec![
-        Item::TurnStarted,
-        Item::Text {
+        ItemBody::TurnStarted,
+        ItemBody::Text {
             text: "hi\nthere".into(),
         },
-        Item::ToolCall {
+        ItemBody::ToolCall {
             call: "c1".into(),
             name: "bash".into(),
             input: json!({"command": "ls -la"}),
         },
-        Item::ToolOutput {
+        ItemBody::ToolOutput {
             call: "c1".into(),
             chunk: "total 0\r\n".into(),
         },
-        Item::ToolResult {
+        ItemBody::ToolResult {
             call: "c1".into(),
             output: "total 0\n".into(),
             is_error: false,
         },
-        Item::Usage {
+        ItemBody::Usage {
             usage: Usage {
                 input: 1,
                 output: 2,
@@ -169,23 +169,31 @@ fn every_notification_round_trips() {
                 cache_write_long: 5,
             },
         },
-        Item::TurnEnded {
+        ItemBody::TurnEnded {
             how: TurnEnd::Completed,
         },
-        Item::TurnEnded {
+        ItemBody::TurnEnded {
             how: TurnEnd::Failed {
                 detail: "boom".into(),
             },
         },
-        Item::TurnEnded {
+        ItemBody::TurnEnded {
             how: TurnEnd::Interrupted,
         },
-        Item::DriverChanged { from: None },
-        Item::DriverChanged {
-            from: Some(id(x100_core::id::DriverId::new, 2)),
+        ItemBody::ModelChange {
+            from: None,
+            model: None,
+            effort: None,
         },
-        Item::StartPack {
+        ItemBody::ModelChange {
+            from: Some(id(x100_core::id::DriverId::new, 2)),
+            model: None,
+            effort: None,
+        },
+        ItemBody::Input {
+            kind: InputKind::StartPack,
             text: "ROLE: Tech\nYour id: agt_2\n".into(),
+            inbox: vec![],
         },
     ];
     let mut notices = vec![
@@ -207,11 +215,14 @@ fn every_notification_round_trips() {
             because: ClosedBecause::Shutdown,
         }),
     ];
+    let agt = id(x100_core::id::AgentId::new, 2);
+    let drv = id(x100_core::id::DriverId::new, 2);
     for (i, item) in items.into_iter().enumerate() {
+        let pos = Pos(i as u64 + 1);
         notices.push(Notice::TranscriptEntry(TranscriptNotice {
             subscription: sub,
-            position: Pos(i as u64 + 1),
-            entry: Entry::new(at(i as u64), id(x100_core::id::DriverId::new, 2), item),
+            position: pos,
+            entry: sample_item(agt, drv, pos, at(i as u64), &format!("i-{i}"), item),
         }));
     }
     let all: Vec<u8> = (0..=255).collect();
@@ -231,20 +242,17 @@ fn every_notification_round_trips() {
     }
     notices.push(Notice::ThreadRows(ThreadNotice {
         subscription: sub,
-        rows: vec![x100_core::thread::Row::of_entry(
+        rows: vec![sample_item(
+            agt,
+            drv,
             Pos(9),
-            &Entry::new(
-                at(9),
-                id(x100_core::id::DriverId::new, 2),
-                Item::Thinking {
-                    text: "Weighing two designs.".into(),
-                },
-            ),
+            at(9),
+            "think-9",
+            ItemBody::Thinking {
+                text: "Weighing two designs.".into(),
+            },
         )],
-        cursor: x100_core::thread::Cursor {
-            transcript: Some(Pos(9)),
-            events: None,
-        },
+        cursor: Some(Pos(9)),
     }));
     for n in notices {
         assert_eq!(through_a_line(n.clone()), n);

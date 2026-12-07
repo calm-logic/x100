@@ -84,7 +84,8 @@ impl ProjectState {
                 self.first_message = FirstMessage::Due(m.id);
             }
             ProjectEvent::DriverStarted(d)
-                if d.agent == ceo && matches!(d.purpose, RunPurpose::Work | RunPurpose::Lead) => {
+                if d.agent == ceo && matches!(d.purpose, RunPurpose::Work | RunPurpose::Lead) =>
+            {
                 if matches!(self.first_message, FirstMessage::Due(_)) {
                     self.first_message = FirstMessage::Passed;
                 }

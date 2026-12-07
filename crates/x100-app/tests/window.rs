@@ -191,8 +191,14 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         .expect("the CEO's transcript")
         .entries
         .into_iter()
-        .filter_map(|e| match e.entry.item {
-            x100_core::transcript::Item::StartPack { text } => Some(text),
+        .filter_map(|e| match e.entry.body {
+            x100_core::thread::ItemBody::Input {
+                kind:
+                    x100_core::thread::InputKind::StartPack
+                    | x100_core::thread::InputKind::InitialContext,
+                text,
+                ..
+            } => Some(text),
             _ => None,
         })
         .collect();

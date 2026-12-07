@@ -151,6 +151,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
                     models: vec![],
                     parent_tier: None,
                     handed_from: None,
+                    parent_run: None,
                     fresh: false,
                 }),
             },
