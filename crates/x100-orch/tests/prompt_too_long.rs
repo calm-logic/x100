@@ -353,7 +353,7 @@ steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { run = "until [ -e '@GATE@' ]; do sleep 0.02; done" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "first", ask = "ASK", attachments = [] } }, effort = "low" } }, save = "one" },
-  { call = { comment = { on = "{{one.task}}", body = "Read this too. ASK" } } },
+  { call = { post = { to = "{{one.task}}", text = "Read this too. ASK" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Handed to Dev.", done = 10 } } } },
 ]
 

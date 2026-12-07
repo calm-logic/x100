@@ -524,10 +524,10 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
 
     let relink = ToolCall::UpdateTask {
         task: story,
-        progress: Progress {
+        progress: Some(Progress {
             note: "Now also covers checkout API".into(),
             done: Some(Percent::new(20).unwrap()),
-        },
+        }),
         effort: None,
         spec_links: Some(vec![
             SpecPart {
@@ -562,10 +562,10 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
 
     let clear_epic = ToolCall::UpdateTask {
         task: epic,
-        progress: Progress {
+        progress: Some(Progress {
             note: "Trying to clear links".into(),
             done: None,
-        },
+        }),
         effort: None,
         spec_links: Some(vec![]),
         spec_ids: None,

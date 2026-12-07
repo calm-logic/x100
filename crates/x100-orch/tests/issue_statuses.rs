@@ -67,7 +67,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Coder\n", input_contains = "Polish X." }
 steps = [
-  { call = { comment = { on = "{{input:Task}}", body = "Second note: polishing now." } } },
+  { call = { post = { to = "{{input:Task}}", text = "Second note: polishing now." } } },
   { write = "x.txt", content = "X, polished\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "X, second try." } } },
 ]

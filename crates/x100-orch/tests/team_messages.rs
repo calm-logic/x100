@@ -27,7 +27,7 @@ steps = [{ call = { message = { to = { agent = "{{input:From}}" }, body = "Recei
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Receipt confirmed." }
-steps = [{ call = { message = { to = "builder", body = "Both messages arrived.", attachments = [] } } }]
+steps = [{ call = { post = { to = "lead", text = "Both messages arrived.", attachments = [] } } }]
 "#;
 
 #[tokio::test(flavor = "multi_thread")]

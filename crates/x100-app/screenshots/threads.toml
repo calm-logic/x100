@@ -29,7 +29,7 @@ steps = [
   { run = "echo 'users: id (indexed), email (not indexed)'" },
   { write = "notes/comparison.md", content = "# Lookups\n\nAn index scan on id is fast; email needs an index first.\n" },
   { text = "The subagent found that only `id` is indexed, so a lookup by email scans every row. I wrote the comparison to `notes/comparison.md`." },
-  { call = { message = { to = "builder", body = "The comparison is written: only id is indexed.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "The comparison is written: only id is indexed.", attachments = [] } } },
   { call = { report = { task = "{{setup.task}}", outcome = "completed", summary = "Compared: only id is indexed." } } },
 ]
 

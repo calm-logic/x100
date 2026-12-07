@@ -635,15 +635,13 @@ fn a_task_comments_own_row_is_the_rated_outcome_even_across_pages() {
     let body = "Ready for another look.";
     let id = log.propose_tool(
         log.ceo,
-        ToolCall::Comment {
-            on: Target::Task(task),
-            body: format!(" {body}  "),
+        ToolCall::Post {
+            to: x100_core::comment::PostTarget::Task(task),
+            text: format!(" {body}  "),
+            attachments: vec![],
             in_reply_to: None,
             mentions: vec![],
-            evidence: vec![],
-            request_review: false,
-            no_evidence: None,
-            stop: false,
+            question: None,
         },
     );
     log.step(
@@ -670,7 +668,7 @@ fn a_task_comments_own_row_is_the_rated_outcome_even_across_pages() {
                 at: None,
                 mentions: vec![],
                 evidence: vec![],
-                stop: false,
+                attachments: vec![],
             }),
         );
     }

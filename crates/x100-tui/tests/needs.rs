@@ -133,7 +133,7 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nWait." } } },
   { call = { raise_task = { title = "KEYS", ask = "KEYS.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { message = { to = "builder", body = "Which one?", attachments = [] } }, save = "q" },
+  { call = { post = { to = "lead", text = "Which one?", attachments = [] } }, save = "q" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 

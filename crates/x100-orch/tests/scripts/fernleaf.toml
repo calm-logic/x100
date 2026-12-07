@@ -32,7 +32,7 @@ price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nLaunch Fernleaf" }
 steps = [
-  { call = { message = { to = "builder", body = "Fernleaf it is: a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "Fernleaf it is: a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Launch\n- BRD-1: A waitlist page for Fernleaf, a plant shop." } } },
   { call = { raise_task = { title = "Launch Fernleaf", ask = "Build a waitlist page for Fernleaf.", attachments = [], serves = { spec = "brd", section = "Launch" } } }, save = "launch" },
   { call = { start_task = { task = "{{launch.task}}" } } },
@@ -45,7 +45,7 @@ steps = [
     ] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "An Astro site with a waitlist.", attachments = [] } }, effort = "medium", size = 3 } }, save = "site" },
   { call = { delegate = { to = { child = "{{team.Product}}" }, task = { new = { title = "Write the PRD", ask = "From the BRD.", attachments = [] } }, effort = "low" } }, save = "prd" },
-  { call = { message = { to = "builder", body = "Forest greens or ocean blues?", attachments = [] } }, save = "question" },
+  { call = { post = { to = "lead", text = "Forest greens or ocean blues?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{launch.task}}", progress = { note = "BRD drafted, team formed. Waiting on the palette.", done = 15 } } } },
   { usage = { input = 4200, output = 900, cost_micros = 42000 } },
 ]
@@ -68,7 +68,7 @@ when = { start_pack_contains = "ROLE: Product\n", input_contains = "Write the PR
 steps = [
   { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Pick the stack", ask = "For the PRD.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { new_worker = { role = "Research", charter = "Research for the PRD." } }, task = { new = { title = "Research competitors", ask = "Three plant shops.", attachments = [] } }, effort = "low" } }, save = "competitors" },
-  { call = { comment = { on = "{{input:Current task}}", body = "@Tech Which framework is the site on?" } } },
+  { call = { post = { to = "{{input:Current task}}", text = "@Tech Which framework is the site on?" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Outline done; asked Tech for the stack.", done = 20 } } } },
   { usage = { input = 1200, output = 300, cost_micros = 12000 } },
 ]
@@ -115,7 +115,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Which framework is the site on?" }
 steps = [
-  { call = { comment = { on = "{{input:On}}", body = "Astro with Tailwind.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { post = { to = "{{input:On}}", text = "Astro with Tailwind.", in_reply_to = "{{input:Comment}}" } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { raise_task = { title = "Check the mobile layout", ask = "The grid breaks under 400px.", attachments = [], parent = "{{input:Current task}}", size = 1 } }, save = "idea" },
   { call = { delegate = { to = { child = "{{landing.agent}}" }, task = { raised = "{{idea.task}}" }, effort = "medium" } }, save = "mobile" },
@@ -269,4 +269,4 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nhi" }
 repeat = true
-steps = [{ call = { message = { to = "builder", body = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } }]
+steps = [{ call = { post = { to = "lead", text = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } }]

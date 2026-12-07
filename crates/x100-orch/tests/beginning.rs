@@ -20,7 +20,7 @@ price = { input = 1.0, output = 5.0 }
 
 [[turn]]
 when = { input_contains = "hi there" }
-steps = [{ call = { message = { to = "builder", body = "Hello!", attachments = [], in_reply_to = "{{input:Message}}" } } }]
+steps = [{ call = { post = { to = "lead", text = "Hello!", attachments = [], in_reply_to = "{{input:Message}}" } } }]
 "#;
 
 fn upload(w: &World) -> FileId {

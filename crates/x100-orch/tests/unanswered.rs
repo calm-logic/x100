@@ -59,7 +59,7 @@ steps = [{ text = "Thinking about a header." }]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "What colour is the button?" }
 steps = [
   { sleep_ms = 1500 },
-  { call = { message = { to = "builder", body = "Green.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "Green.", attachments = [], in_reply_to = "{{input:Message}}" } } },
 ]
 
 # Reminded about the banner, the chief answers. Listed first: the reminder quotes the message,
@@ -67,7 +67,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "- Add a banner" }
 steps = [
-  { call = { message = { to = "builder", body = "A banner is new work: I will open it when the form is done.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "A banner is new work: I will open it when the form is done.", attachments = [] } } },
 ]
 
 [[turn]]
@@ -78,7 +78,7 @@ steps = [{ text = "Thinking about a banner." }]
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Is the waitlist live?" }
 steps = [
-  { call = { comment = { on = "{{input:On}}", body = "Yes.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { post = { to = "{{input:On}}", text = "Yes.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 # Work under way: the chief hands it to Tech, Tech to a worker that takes its time.
@@ -109,7 +109,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Make the button green" }
 steps = [
-  { call = { comment = { on = "{{story.task}}", body = "The builder wants the button green." } } },
+  { call = { post = { to = "{{story.task}}", text = "The builder wants the button green." } } },
 ]
 
 [[turn]]
@@ -481,7 +481,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "has had no answer" }
 steps = [
-  { call = { message = { to = "builder", body = "Noted: a chart comes after the climb.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Noted: a chart comes after the climb.", attachments = [] } } },
   { call = { report = { task = "{{input:Current task}}", outcome = { failed = { reason = "Not now." } }, summary = "Stopping." } } },
 ]
 

@@ -156,7 +156,6 @@ fn a_message_shows_its_reply_only_to_a_party_of_the_reply() {
         body: "How is it going?".into(),
         attachments: vec![],
         in_reply_to: None,
-        question: None,
     };
     s.state = s.settles(tech, &ask);
     let asked = s
@@ -177,7 +176,6 @@ fn a_message_shows_its_reply_only_to_a_party_of_the_reply() {
         body: "Private aside.".into(),
         attachments: vec![],
         in_reply_to: Some(asked),
-        question: None,
     };
     s.state = s.settles(backend, &private);
     let after = json(
@@ -420,26 +418,15 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
     let new_reason = report(vec![draft("Tests pass.")], Some("A new reason."));
     let no_reason = report(vec![draft("Tests pass.")], None);
     let no_drafts = report(vec![], Some("Server code only."));
-    let as_comment = ToolCall::Comment {
-        on: CommentTarget::Task(task),
-        body: "Rate limits added.".into(),
-        in_reply_to: None,
-        mentions: vec![],
-        evidence: vec![draft("Tests pass.")],
-        request_review: true,
-        no_evidence: Some("Server code only.".into()),
-        stop: false,
-    };
     for (what, call) in [
         ("evidence", &corrected),
         ("reason", &new_reason),
         ("a missing reason", &no_reason),
         ("missing evidence", &no_drafts),
-        ("the operation", &as_comment),
     ] {
         let why = s.refused(backend, call);
         assert!(
-            why.contains("differs") && why.contains("`comment`"),
+            why.contains("differs") && why.contains("`post`"),
             "{what}: {why}"
         );
     }
@@ -452,40 +439,6 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
         coverage: Vec::new(),
     };
     assert!(s.refused(backend, &other_summary).contains("differs"));
-
-    let mut c = scene();
-    c.pages = vec!["index.html".into()];
-    c.state = c.settles(tech, &give);
-    let task = c
-        .state
-        .tasks()
-        .find(|t| t.task.title == "Add rate limits")
-        .unwrap()
-        .task
-        .id;
-    c.state = c.settles(backend, &ToolCall::StartTask { task });
-    let by_comment = ToolCall::Comment {
-        on: CommentTarget::Task(task),
-        body: "Rate limits added.".into(),
-        in_reply_to: None,
-        mentions: vec![],
-        evidence: vec![],
-        request_review: true,
-        no_evidence: Some("Server code only.".into()),
-        stop: false,
-    };
-    c.state = c.settles(backend, &by_comment);
-    let again = c.call(backend, &by_comment).unwrap();
-    assert!(again.events.is_empty() && again.merge.is_none());
-    let as_report = ToolCall::Report {
-        task,
-        outcome: AgentOutcome::Completed,
-        summary: "Rate limits added.".into(),
-        no_evidence: Some("Server code only.".into()),
-        evidence: vec![],
-        coverage: Vec::new(),
-    };
-    assert!(c.refused(backend, &as_report).contains("differs"));
 
     let schema = s.f.schema;
     let TaskState::Done(a, report) = &s.state.task(schema).unwrap().state else {
@@ -515,10 +468,10 @@ fn a_late_progress_note_becomes_the_callers_comment_and_changes_no_state() {
     let worker = a.assignee;
     let note = ToolCall::UpdateTask {
         task: landing,
-        progress: Progress {
+        progress: Some(Progress {
             note: "Polished the footer.".into(),
             done: None,
-        },
+        }),
         effort: None,
         spec_links: None,
         spec_ids: None,
@@ -734,7 +687,7 @@ fn a_spec_reference_is_exact_then_normalized_and_an_unresolved_one_is_kept_for_c
     assert!(why.contains("not linked to a spec yet"), "{why}");
     let link = ToolCall::UpdateTask {
         task: unlinked,
-        progress: progress(),
+        progress: Some(progress()),
         effort: None,
         spec_links: Some(vec![SpecPart {
             spec: SpecKind::Prd,

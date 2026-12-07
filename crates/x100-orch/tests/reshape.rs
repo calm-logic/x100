@@ -297,7 +297,7 @@ when = { input_contains = "Propose a fold." }
 repeat = true
 steps = [
   { call = { propose_change = { team = { changes = [{ fold = { lead = "{{input:Lead}}", into = "{{input:Into}}" } }], telemetry = "Asked.", team_toml = "" } } } },
-  { call = { message = { to = "builder", body = "Proposed.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Proposed.", attachments = [] } } },
 ]
 
 [[turn]]
@@ -305,7 +305,7 @@ when = { input_contains = "Propose a charter." }
 repeat = true
 steps = [
   { call = { propose_change = { team = { changes = [{ charter = { agent = "{{input:Agent}}", charter = "{{input:Charter}}" } }], telemetry = "Asked.", team_toml = "" } } } },
-  { call = { message = { to = "builder", body = "Proposed.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Proposed.", attachments = [] } } },
 ]
 
 [[turn]]
@@ -313,14 +313,14 @@ when = { input_contains = "Propose a retirement." }
 repeat = true
 steps = [
   { call = { propose_change = { team = { changes = [{ retire = { agent = "{{input:Agent}}" } }], telemetry = "Asked.", team_toml = "" } } } },
-  { call = { message = { to = "builder", body = "Proposed.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Proposed.", attachments = [] } } },
 ]
 
 [[turn]]
 when = { input_contains = "Propose Big." }
 steps = [
   { call = { propose_change = { team = { changes = [{ add_lead = { role = "Big", charter = "Takes what is left.", effort = { min = "low", max = "high" }, budget = 45000000 } }], telemetry = "Asked.", team_toml = "" } } } },
-  { call = { message = { to = "builder", body = "Proposed.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Proposed.", attachments = [] } } },
 ]
 
 [[turn]]
@@ -328,7 +328,7 @@ when = { input_contains = "Propose a lead." }
 repeat = true
 steps = [
   { call = { propose_change = { team = { changes = [{ add_lead = { role = "{{input:Role}}", charter = "Asked for.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "Asked.", team_toml = "" } } } },
-  { call = { message = { to = "builder", body = "Proposed.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Proposed.", attachments = [] } } },
 ]
 
 [[turn]]

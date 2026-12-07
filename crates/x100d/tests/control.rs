@@ -440,7 +440,7 @@ steps = [
 when = { input_contains = "WHILE PAUSED" }
 repeat = true
 steps = [
-  { call = { message = { to = "builder", body = "Heard you, after the pause.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Heard you, after the pause.", attachments = [] } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Answered.", done = 20 } } } },
 ]
 

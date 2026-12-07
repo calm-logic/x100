@@ -231,7 +231,7 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
                 at: None,
                 mentions: vec![],
                 evidence: vec![],
-                stop: false,
+                attachments: vec![],
             }),
         )
         .unwrap();

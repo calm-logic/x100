@@ -27,7 +27,7 @@ when = { input_contains = "LOAD_BRAND_KIT" }
 repeat = true
 steps = [
   { call = { load_skill = { name = "brand-kit" } }, save = "skill" },
-  { call = { message = { to = "builder", body = "loaded: {{skill}}", attachments = [] } } },
+  { call = { post = { to = "lead", text = "loaded: {{skill}}", attachments = [] } } },
 ]
 
 [[turn]]
@@ -35,7 +35,7 @@ when = { input_contains = "LOAD_ORCH_PLAN" }
 repeat = true
 steps = [
   { call = { load_skill = { name = "orchestrate-plan" } }, save = "skill" },
-  { call = { message = { to = "builder", body = "loaded: {{skill}}", attachments = [] } } },
+  { call = { post = { to = "lead", text = "loaded: {{skill}}", attachments = [] } } },
 ]
 
 [[turn]]
@@ -43,7 +43,7 @@ when = { input_contains = "LOAD_ORCH" }
 repeat = true
 steps = [
   { call = { load_skill = { name = "orchestrate" } }, save = "skill" },
-  { call = { message = { to = "builder", body = "loaded: {{skill}}", attachments = [] } } },
+  { call = { post = { to = "lead", text = "loaded: {{skill}}", attachments = [] } } },
 ]
 
 [[turn]]
@@ -51,7 +51,7 @@ when = { input_contains = "LOAD_DEPLOY" }
 repeat = true
 steps = [
   { call = { load_skill = { name = "deploy" } }, save = "skill" },
-  { call = { message = { to = "builder", body = "loaded: {{skill}}", attachments = [] } } },
+  { call = { post = { to = "lead", text = "loaded: {{skill}}", attachments = [] } } },
 ]
 
 [[turn]]
@@ -59,7 +59,7 @@ when = { input_contains = "LOAD_DESIGN" }
 repeat = true
 steps = [
   { call = { load_skill = { name = "design" } }, save = "skill" },
-  { call = { message = { to = "builder", body = "loaded: {{skill}}", attachments = [] } } },
+  { call = { post = { to = "lead", text = "loaded: {{skill}}", attachments = [] } } },
 ]
 
 [[turn]]
@@ -67,7 +67,7 @@ when = { input_contains = "STEP-FINDTHREAD" }
 repeat = true
 steps = [
   { call = { thread = { query = "orange tractor", thread_kind = "lead" } }, save = "f" },
-  { call = { message = { to = "builder", body = "thread: {{f}}", attachments = [] } } },
+  { call = { post = { to = "lead", text = "thread: {{f}}", attachments = [] } } },
 ]
 
 [[turn]]
@@ -75,7 +75,7 @@ when = { input_contains = "STEP-SEARCHLOG" }
 repeat = true
 steps = [
   { call = { search_log = { query = "wheelbarrow" } }, save = "f" },
-  { call = { message = { to = "builder", body = "search: {{f}}", attachments = [] } } },
+  { call = { post = { to = "lead", text = "search: {{f}}", attachments = [] } } },
 ]
 
 [[turn]]
@@ -83,7 +83,7 @@ when = { input_contains = "STEP-SEARCHMISS" }
 repeat = true
 steps = [
   { call = { search_log = { query = "orange tractor" } }, save = "f" },
-  { call = { message = { to = "builder", body = "search: {{f}}", attachments = [] } } },
+  { call = { post = { to = "lead", text = "search: {{f}}", attachments = [] } } },
 ]
 
 [[turn]]
@@ -91,20 +91,20 @@ when = { input_contains = "STEP-READLOG" }
 repeat = true
 steps = [
   { call = { read_log = { from = 1, to = 1000 } }, save = "f" },
-  { call = { message = { to = "builder", body = "read: {{f}}", attachments = [] } } },
+  { call = { post = { to = "lead", text = "read: {{f}}", attachments = [] } } },
 ]
 
 [[turn]]
 when = { input_contains = "PING" }
 repeat = true
 steps = [
-  { call = { message = { to = "builder", body = "pong", attachments = [] } } },
+  { call = { post = { to = "lead", text = "pong", attachments = [] } } },
 ]
 
 [[turn]]
 repeat = true
 steps = [
-  { call = { message = { to = "builder", body = "heard", attachments = [] } } },
+  { call = { post = { to = "lead", text = "heard", attachments = [] } } },
 ]
 "#;
 

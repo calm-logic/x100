@@ -24,14 +24,14 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA page for the farm." } } },
   { call = { raise_task = { title = "Set up the farm", ask = "Set up the farm.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { message = { to = "builder", body = "Set up.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Set up.", attachments = [] } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Set up." } } },
 ]
 
 [[turn]]
 when = { input_contains = "ping" }
 repeat = true
-steps = [{ call = { message = { to = "builder", body = "Pong.", attachments = [] } } }]
+steps = [{ call = { post = { to = "lead", text = "Pong.", attachments = [] } } }]
 
 [[turn]]
 repeat = true

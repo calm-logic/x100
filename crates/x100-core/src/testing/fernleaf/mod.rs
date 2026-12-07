@@ -28,7 +28,7 @@ use crate::project::SettingChange;
 use crate::skill::SkillName;
 use crate::task::{Opening as TaskOpening, Task};
 use crate::time::Timestamp;
-use crate::tool::{Recipient, ToolCall};
+use crate::tool::ToolCall;
 
 pub struct Fernleaf {
     pub log: Vec<Envelope<ProjectEvent>>,
@@ -371,12 +371,7 @@ pub fn fernleaf() -> Fernleaf {
     b.turn(dc, 60_000, |b| {
         let merge = b.accept(dc, smoke);
         b.merge(merge, smoke, None);
-        budget_question = b.message(
-            dc,
-            Recipient::Builder,
-            "Marketing hit its $5. Raise it?",
-            None,
-        );
+        budget_question = b.post_lead(dc, "Marketing hit its $5. Raise it?", None);
         b.wait(dc, brief, "Copy in review; Marketing at its budget.", 60);
     });
 

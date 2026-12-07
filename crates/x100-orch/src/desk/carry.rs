@@ -108,11 +108,6 @@ pub(super) fn plan(
             task,
             outcome: AgentOutcome::Completed,
             ..
-        }
-        | ToolCall::Comment {
-            on: x100_core::comment::Target::Task(task),
-            request_review: true,
-            ..
         } => match w.read(git_of) {
             Some(git) => branches::pages(&git, action.agent, Some(*task))?,
             None => Vec::new(),
@@ -368,7 +363,22 @@ pub(super) fn execute(
         return Ok(Done::Reply(reply));
     }
     if let Some(reply) = plan.reply {
-        reply_override = Some(reply);
+        if let Some(task_id) = plan.read_task {
+            let reader =
+                w.read(|s| x100_store::thread_search::Reader::from_driver(s, agent, driver));
+            let runs = ctx
+                .store
+                .authorized_task_runs(reader, task_id)
+                .unwrap_or_default();
+            if let Ok(serde_json::Value::Object(mut obj)) = serde_json::from_str(&reply) {
+                obj.insert("runs".into(), serde_json::json!(runs));
+                reply_override = Some(serde_json::Value::Object(obj).to_string());
+            } else {
+                reply_override = Some(reply);
+            }
+        } else {
+            reply_override = Some(reply);
+        }
     }
     let mut events = commit_events;
     events.extend(plan.events);
@@ -459,14 +469,7 @@ fn with_note(reply: &str, note: &str) -> String {
 
 fn answer(call: &ToolCall, events: &[ProjectEvent]) -> String {
     let reply = tools::reply(call, events);
-    let ends_report = matches!(
-        call,
-        ToolCall::Report { .. }
-            | ToolCall::Comment {
-                request_review: true,
-                ..
-            }
-    );
+    let ends_report = matches!(call, ToolCall::Report { .. });
     let on_main = ends_report
         && events.iter().any(|e| {
             matches!(

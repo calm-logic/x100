@@ -184,7 +184,7 @@ mod tests {
                 at: None,
                 mentions: vec![],
                 evidence: vec![],
-                stop: false,
+                attachments: vec![],
             }),
         })
         .expect("the comment folds");

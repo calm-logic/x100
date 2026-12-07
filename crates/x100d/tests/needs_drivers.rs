@@ -27,7 +27,7 @@ const ANSWER: &str = r#"
 when = { input_contains = "A message from the builder." }
 repeat = true
 steps = [
-  { call = { message = { to = "builder", body = "Heard.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Heard.", attachments = [] } } },
 ]
 "#;
 
@@ -149,7 +149,7 @@ when = { input_contains = "A message from the builder." }
 repeat = true
 steps = [
   { windows = [{ name = "5-hour", used = 98, resets_in_secs = 3600 }] },
-  { call = { message = { to = "builder", body = "Heard.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Heard.", attachments = [] } } },
 ]
 "#,
     );
@@ -197,7 +197,7 @@ steps = [
 when = { input_contains = "A message from the builder." }
 repeat = true
 steps = [
-  { call = { message = { to = "builder", body = "Heard.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Heard.", attachments = [] } } },
 ]
 "#;
 

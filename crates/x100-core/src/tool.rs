@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::capacity::Priority;
-use crate::comment::Target as CommentTarget;
+use crate::comment::{PostTarget, ReplyId};
 use crate::effort::{Effort, EffortRange};
 use crate::environment::{EnvironmentKind, EnvironmentPurpose, EnvironmentStatus};
 use crate::event::Seq;
@@ -9,8 +9,7 @@ use crate::evidence::{EvidenceDraft, EvidenceKind, Step, Target};
 use crate::file::ContentHash;
 use crate::harness::ModelChoice;
 use crate::id::{
-    AgentId, CodebaseId, CommentId, EnvironmentId, FileId, JobId, MessageId, SpecDocId, SpecId,
-    TaskId,
+    AgentId, CodebaseId, EnvironmentId, FileId, JobId, MessageId, SpecDocId, SpecId, TaskId,
 };
 use crate::job::Schedule;
 use crate::money::Money;
@@ -71,10 +70,10 @@ pub enum ToolCall {
     Message {
         to: Recipient,
         body: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<FileId>,
-        in_reply_to: Option<MessageId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        question: Option<crate::message::Question>,
+        in_reply_to: Option<MessageId>,
     },
     Wait {
         deadline: Option<Timestamp>,
@@ -131,25 +130,23 @@ pub enum ToolCall {
     StartTask {
         task: TaskId,
     },
-    Comment {
-        on: CommentTarget,
-        body: String,
-        #[serde(default)]
-        in_reply_to: Option<CommentId>,
+    Post {
+        to: PostTarget,
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<FileId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        in_reply_to: Option<ReplyId>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         mentions: Vec<AgentId>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        evidence: Vec<EvidenceDraft>,
-        #[serde(default, skip_serializing_if = "is_false")]
-        request_review: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        no_evidence: Option<String>,
-        #[serde(default, skip_serializing_if = "is_false")]
-        stop: bool,
+        question: Option<crate::message::Question>,
     },
     UpdateTask {
         task: TaskId,
-        progress: Progress,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        progress: Option<Progress>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<Effort>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         spec_links: Option<Vec<SpecPart>>,
@@ -393,7 +390,6 @@ pub enum Subject {
 #[serde(rename_all = "snake_case")]
 pub enum Recipient {
     Agent(AgentId),
-    Builder,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

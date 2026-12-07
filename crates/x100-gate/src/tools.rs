@@ -124,7 +124,7 @@ pub fn rule(
         | T::CancelTask { .. }
         | T::ReassignTask { .. }
         | T::StartTask { .. }
-        | T::Comment { .. }
+        | T::Post { .. }
         | T::UpdateTask { .. }
         | T::SetTaskSize { .. }
         | T::WriteSpec { .. }

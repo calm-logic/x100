@@ -64,14 +64,14 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Why only an email?" }
 steps = [
-  { call = { comment = { on = "{{input:On}}", body = "UI has left the team, so I answer: the BRD asks for an email only.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { post = { to = "{{input:On}}", text = "UI has left the team, so I answer: the BRD asks for an email only.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 # The builder's upload is on no task, so a comment on it reaches the chief.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Use this logo" }
 steps = [
-  { call = { comment = { on = "{{input:On}}", body = "Noted: the logo goes in with the next change to the page.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { post = { to = "{{input:On}}", text = "Noted: the logo goes in with the next change to the page.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 # Woken because the builder's request has had no answer, the chief opens it as work and takes it

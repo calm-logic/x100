@@ -174,10 +174,8 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             format!("Report {}: {}", title(state, *task), shorten(summary, 200))
         }
         T::Message { to, body, .. } => {
-            let to = match to {
-                Recipient::Builder => "the builder".to_owned(),
-                Recipient::Agent(a) => agent(state, *a),
-            };
+            let Recipient::Agent(a) = to;
+            let to = agent(state, *a);
             format!("Send {to} a message: {}", shorten(body, 200))
         }
         T::Wait { task, .. } => format!("Waiting on inbox, in {}", title(state, *task)),
@@ -225,19 +223,20 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             format!("Give {} to {to}", title(state, *task))
         }
         T::StartTask { task } => format!("Start {}", title(state, *task)),
-        T::Comment { on, body, .. } => {
-            let on = match on {
-                x100_core::comment::Target::Task(t) => title(state, *t),
-                x100_core::comment::Target::File(f) => format!("the file {f}"),
-                x100_core::comment::Target::SpecItem { spec, item } => {
+        T::Post { to, text, .. } => {
+            let on = match to {
+                x100_core::comment::PostTarget::Task(t) => title(state, *t),
+                x100_core::comment::PostTarget::File(f) => format!("the file {f}"),
+                x100_core::comment::PostTarget::SpecItem { spec, item } => {
                     format!("{spec:?} item \"{item}\"")
                 }
-                x100_core::comment::Target::Spec(s) => state.spec_entity(*s).map_or_else(
+                x100_core::comment::PostTarget::Spec(s) => state.spec_entity(*s).map_or_else(
                     || format!("specification {s}"),
                     |spec| format!("specification \"{}\"", shorten(&spec.spec.title, 120)),
                 ),
+                x100_core::comment::PostTarget::Lead => "the lead chat".to_owned(),
             };
-            format!("Comment on {on}: {}", shorten(body, 200))
+            format!("Post on {on}: {}", shorten(text, 200))
         }
         T::UpdateTask { task, .. } => format!("Update the progress of {}", title(state, *task)),
         T::SetTaskSize { task, size, why } => format!(

@@ -468,7 +468,7 @@ fn project_events() -> Vec<ProjectEvent> {
             at: None,
             mentions: vec![],
             evidence: vec![],
-            stop: false,
+            attachments: vec![],
         }),
         P::Commented(Comment {
             id: CommentId::from_u128(2),
@@ -479,7 +479,7 @@ fn project_events() -> Vec<ProjectEvent> {
             at: None,
             mentions: vec![],
             evidence: vec![],
-            stop: false,
+            attachments: vec![],
         }),
         P::Task {
             task: TaskId::from_u128(1),
@@ -870,7 +870,7 @@ fn project_events() -> Vec<ProjectEvent> {
             in_reply_to: None,
             mentions: vec![],
             evidence: vec![],
-            stop: false,
+            attachments: vec![],
             at: Some(Box::new(x100_core::comment::Line {
                 file: "src/site.html".into(),
                 line: 12,

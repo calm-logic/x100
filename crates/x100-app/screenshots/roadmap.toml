@@ -80,7 +80,7 @@ when = { start_pack_contains = "ROLE: Lead\n", input_contains = "No copy yet." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { to = { child = "{{pack:Team lead Ops}}" }, task = { new = { title = "Deploy", ask = "Put the shop online.", attachments = [] } }, effort = "low" } } },
-  { call = { message = { to = "builder", body = "Forest greens or ocean blues for the shop?", attachments = [] } }, save = "question" },
+  { call = { post = { to = "lead", text = "Forest greens or ocean blues for the shop?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Deploy with Ops; waiting on the palette.", done = 50 } } } },
 ]
 
@@ -128,7 +128,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Site\n", input_contains = "Make the hero bigger" }
 steps = [
-  { call = { comment = { on = "{{input:On}}", body = "The story is finished, so a bigger hero is new work: the project lead will hand it out.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { post = { to = "{{input:On}}", text = "The story is finished, so a bigger hero is new work: the project lead will hand it out.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 
@@ -158,20 +158,20 @@ steps = [
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The todo feature is built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { message = { to = "builder", body = "The todo page is built and recorded. Anything to change?", attachments = [] } }, save = "question" },
+  { call = { post = { to = "lead", text = "The todo page is built and recorded. Anything to change?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on the builder.", done = 90 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Pages\n", input_contains = "Can the button say Add todo?" }
 steps = [
-  { call = { comment = { on = "{{input:On}}", body = "It can: the button will say Add todo once the chief hands that change out.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { post = { to = "{{input:On}}", text = "It can: the button will say Add todo once the chief hands that change out.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Pages\n", input_contains = "Is this the final copy?" }
 steps = [
-  { call = { comment = { on = "{{input:On}}", body = "Yes: the recording shows the page as it ships.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { post = { to = "{{input:On}}", text = "Yes: the recording shows the page as it ships.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 # A turn that only noted something is nudged, and the chief waits again on its inbox.

@@ -430,30 +430,30 @@ fn only_the_ceo_sets_effort_and_budgets_and_budgets_stay_inside_the_total() {
 }
 
 #[test]
-fn agents_message_their_manager_and_descendants_and_the_chief_messages_the_builder() {
+fn agents_message_their_manager_and_descendants_and_the_chief_posts_to_lead() {
     let s = scene();
-    let to_builder = ToolCall::Message {
-        to: Recipient::Builder,
-        body: "Hello".into(),
+    let to_lead = ToolCall::Post {
+        to: x100_core::comment::PostTarget::Lead,
+        text: "Hello".into(),
         attachments: vec![],
         in_reply_to: None,
+        mentions: vec![],
         question: None,
     };
     assert!(
-        s.refused(s.f.tech, &to_builder)
-            .contains("only the project lead messages the builder")
-    );
-    assert!(
-        s.refused(s.f.research, &to_builder)
+        s.refused(s.f.tech, &to_lead)
             .contains("only the project lead")
     );
-    s.folds(s.f.ceo, &to_builder);
+    assert!(
+        s.refused(s.f.research, &to_lead)
+            .contains("only the project lead")
+    );
+    s.folds(s.f.ceo, &to_lead);
     let message = |agent| ToolCall::Message {
         to: Recipient::Agent(agent),
         body: "Which framework?".into(),
         attachments: vec![],
         in_reply_to: None,
-        question: None,
     };
     s.folds(s.f.ceo, &message(s.f.backend));
     s.folds(s.f.backend, &message(s.f.tech));
@@ -472,7 +472,6 @@ fn a_message_is_refused_to_another_branch_a_grandparent_or_oneself_and_a_reply_n
         body: "Hello".into(),
         attachments: vec![],
         in_reply_to: reply,
-        question: None,
     };
     for (from, to) in [
         (s.f.product, s.f.backend),
@@ -799,7 +798,7 @@ fn only_the_assignee_reports_updates_or_waits_on_its_task() {
     ));
     let update = ToolCall::UpdateTask {
         task: s.f.api,
-        progress: progress(),
+        progress: Some(progress()),
         effort: None,
         spec_links: None,
         spec_ids: None,
@@ -1184,7 +1183,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         ceo,
         &ToolCall::UpdateTask {
             task: epic,
-            progress: progress(),
+            progress: Some(progress()),
             effort: None,
             spec_links: None,
             spec_ids: None,
@@ -1437,18 +1436,16 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
     let comment_plan = s
         .call(
             s.f.backend,
-            &ToolCall::Comment {
-                on: x100_core::comment::Target::Spec(spec_a),
-                body: "@Tech should we compress snapshots?".into(),
+            &ToolCall::Post {
+                to: x100_core::comment::PostTarget::Spec(spec_a),
+                text: "@Tech should we compress snapshots?".into(),
+                attachments: vec![],
                 in_reply_to: None,
                 mentions: vec![],
-                evidence: vec![],
-                request_review: false,
-                no_evidence: None,
-                stop: false,
+                question: None,
             },
         )
-        .expect("worker can comment on spec");
+        .expect("worker can post on spec");
     let delivered: Vec<_> = comment_plan
         .events
         .iter()
@@ -1633,35 +1630,26 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
 }
 
 #[test]
-fn only_the_assignees_supervisor_stops_its_turn() {
+fn post_never_interrupts_or_changes_task_state() {
     let s = scene();
-    let stop = |on| ToolCall::Comment {
-        on: x100_core::comment::Target::Task(on),
-        body: "Stop now.".into(),
+    let post = ToolCall::Post {
+        to: x100_core::comment::PostTarget::Task(s.f.api),
+        text: "Check the edge case.".into(),
+        attachments: vec![],
         in_reply_to: None,
         mentions: vec![],
-        evidence: vec![],
-        request_review: false,
-        no_evidence: None,
-        stop: true,
+        question: None,
     };
     let plan = s
-        .call(s.f.tech, &stop(s.f.api))
-        .expect("Tech stops Backend's turn");
-    assert_eq!(plan.interrupt, Some(s.f.backend));
-    let stopping = plan.events.iter().any(|(_, e)| {
-        matches!(e, x100_core::event::ProjectEvent::Commented(c) if c.stop && c.body == "Stop now.")
-    });
-    assert!(stopping, "the comment records that it stopped the turn");
-    for who in [s.f.product, s.f.backend, s.f.ceo] {
-        let refused = s.refused(who, &stop(s.f.api));
-        assert!(refused.contains("only the supervisor"), "{who}: {refused}");
-    }
-    let mut plain = stop(s.f.api);
-    if let ToolCall::Comment { stop, .. } = &mut plain {
-        *stop = false;
-    }
-    assert_eq!(s.call(s.f.product, &plain).unwrap().interrupt, None);
+        .call(s.f.tech, &post)
+        .expect("Tech posts on Backend's task");
+    assert_eq!(plan.interrupt, None);
+    assert!(
+        plan.events
+            .iter()
+            .all(|(_, e)| !matches!(e, x100_core::event::ProjectEvent::Task { .. }))
+    );
+    assert_eq!(s.call(s.f.product, &post).unwrap().interrupt, None);
 }
 
 #[test]
@@ -1802,7 +1790,10 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         migrations,
         &ToolCall::UpdateTask {
             task: story,
-            progress: note("Migrations: half done."),
+            progress: Some(Progress {
+                note: "Migrations: half done.".into(),
+                done: Some(Percent::new(50).unwrap()),
+            }),
             effort: None,
             spec_links: None,
             spec_ids: None,

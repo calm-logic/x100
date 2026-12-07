@@ -37,7 +37,7 @@ fn a_document_rewrite_keeps_an_individually_curated_body_and_its_thread() {
             at: None,
             mentions: Vec::new(),
             evidence: Vec::new(),
-            stop: false,
+            attachments: Vec::new(),
         }),
     );
     let thread = state.spec_entity(id).unwrap().thread.clone();
@@ -275,7 +275,7 @@ fn a_rewrite_that_omits_a_curated_discussed_or_linked_item_keeps_it() {
             at: None,
             mentions: Vec::new(),
             evidence: Vec::new(),
-            stop: false,
+            attachments: Vec::new(),
         }),
     );
     push(&mut state, write(3, "- BRD-3 Something else.\n"));
@@ -354,7 +354,7 @@ fn comment(id: u128, on: Target) -> ProjectEvent {
         at: None,
         mentions: Vec::new(),
         evidence: Vec::new(),
-        stop: false,
+        attachments: Vec::new(),
     })
 }
 

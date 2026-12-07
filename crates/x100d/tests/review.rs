@@ -34,7 +34,7 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "A comment from the builder on line" }
 repeat = true
 steps = [
-  { call = { comment = { on = "{{input:On}}", body = "I will name the farm in full.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { post = { to = "{{input:On}}", text = "I will name the farm in full.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 [[turn]]
@@ -82,7 +82,7 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA farm's site." } } },
   { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { message = { to = "builder", body = "set up", attachments = [] } } },
+  { call = { post = { to = "lead", text = "set up", attachments = [] } } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
@@ -513,7 +513,7 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA farm's site." } } },
   { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { message = { to = "builder", body = "set up", attachments = [] } } },
+  { call = { post = { to = "lead", text = "set up", attachments = [] } } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The site is with Tech.", done = 10 } } } },

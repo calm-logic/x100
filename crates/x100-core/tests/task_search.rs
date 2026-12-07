@@ -145,7 +145,7 @@ impl Log {
             at: None,
             mentions: vec![],
             evidence: vec![],
-            stop: false,
+            attachments: vec![],
         }));
     }
 }

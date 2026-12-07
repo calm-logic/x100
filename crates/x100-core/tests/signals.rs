@@ -346,12 +346,7 @@ fn the_builders_message_mid_task_steers_it_unless_it_answers_the_chief() {
     let dc = p.dc;
     let mut question = None;
     p.b.turn(dc, 1_000, |b| {
-        let q = b.message(
-            dc,
-            x100_core::tool::Recipient::Builder,
-            "Which payment provider?",
-            None,
-        );
+        let q = b.post_lead(dc, "Which payment provider?", None);
         b.wait(dc, task, "Asked about payments.", 10);
         question = Some(q);
     });
@@ -372,7 +367,7 @@ fn a_wait_after_a_status_makes_no_question_and_leaves_the_steer_alone() {
     let body = "The old checkout task is discarded.";
     let mut status = None;
     p.b.turn(driver, 1_000, |b| {
-        let message = b.message(driver, x100_core::tool::Recipient::Builder, body, None);
+        let message = b.post_lead(driver, body, None);
         b.wait(driver, task, "Discarded the old task.", 10);
         status = Some(message);
     });
@@ -799,7 +794,7 @@ fn comment(p: &mut P, id: u128, on: Target, by: Party, reply: Option<u128>, body
             at: None,
             mentions: vec![],
             evidence: vec![],
-            stop: false,
+            attachments: vec![],
         }),
     );
 }

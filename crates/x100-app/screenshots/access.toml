@@ -17,7 +17,7 @@ repeat = true
 steps = [
   { run = "ls %HOME%/photos; ls {{input:Folder}} 2>&1" },
   { call = { request_access = { path = "{{input:Folder}}", access = "read_write", reason = "You wrote this folder in your message, and the resized photos go there." } } },
-  { call = { message = { to = "builder", body = "I can see the photos you named. I asked for the folder you wrote, which waits for you.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "I can see the photos you named. I asked for the folder you wrote, which waits for you.", attachments = [] } } },
 ]
 
 [[turn]]
@@ -25,7 +25,7 @@ when = { input_contains = "held action was Approved" }
 repeat = true
 steps = [
   { run = "ls %HOME%/projects/foo" },
-  { call = { message = { to = "builder", body = "Thanks: the folder is in my sandbox now.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Thanks: the folder is in my sandbox now.", attachments = [] } } },
 ]
 
 [[turn]]

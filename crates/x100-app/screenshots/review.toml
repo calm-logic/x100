@@ -29,7 +29,7 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA farm's site." } } },
   { call = { raise_task = { title = "Ship the Fernleaf site", ask = "Ship the Fernleaf site: one page and its styles.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { message = { to = "builder", body = "Fernleaf is set up. Are the merge review and check settings ready? Choose them in Settings, then say Go ahead.", attachments = [] } }, save = "question" },
+  { call = { post = { to = "lead", text = "Fernleaf is set up. Are the merge review and check settings ready? Choose them in Settings, then say Go ahead.", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting for go.", done = 5 } } } },
 ]
 
@@ -37,14 +37,14 @@ steps = [
 when = { input_contains = "A comment from the builder on the removed line" }
 repeat = true
 steps = [
-  { call = { comment = { on = "{{input:On}}", body = "The page says it now, so the README need not.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { post = { to = "{{input:On}}", text = "The page says it now, so the README need not.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 [[turn]]
 when = { input_contains = "A comment from the builder on line" }
 repeat = true
 steps = [
-  { call = { comment = { on = "{{input:On}}", body = "Agreed: I will name the farm in full.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { post = { to = "{{input:On}}", text = "Agreed: I will name the farm in full.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 [[turn]]

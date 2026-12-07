@@ -160,12 +160,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     let mut leads = Vec::new();
     let (mut site, mut prd, mut question) = (brief, brief, brief_message);
     b.turn(dc, 420_000, |b| {
-        b.message(
-            dc,
-            Recipient::Builder,
-            "On it: BRD first, then a team.",
-            None,
-        );
+        b.post_lead(dc, "On it: BRD first, then a team.", None);
         b.write_spec(
             dc,
             SpecKind::Brd,
@@ -212,12 +207,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             Effort::Medium,
         );
         prd = b.delegate(dc, leads[1], "Write the PRD", "From the BRD.", Effort::Low);
-        question = b.message(
-            dc,
-            Recipient::Builder,
-            "Forest greens or ocean blues?",
-            None,
-        );
+        question = b.post_lead(dc, "Forest greens or ocean blues?", None);
         b.wait(
             dc,
             brief,

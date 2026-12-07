@@ -72,9 +72,11 @@ pub(super) fn read(at: &At, reference: &str) -> Result<Plan, Refusal> {
         "spec_links": task.task.spec_links(),
         "attachments": task.task.attachments,
         "merged": task.merged,
+        "thread_ref": task.task.id.to_string(),
         "thread": task.thread,
     });
     Ok(Plan {
+        read_task: Some(task.task.id),
         reply: Some(record.to_string()),
         ..Plan::default()
     })

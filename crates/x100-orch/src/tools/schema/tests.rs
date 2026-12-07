@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use x100_core::capacity::Priority;
-use x100_core::comment::Target as CommentTarget;
+use x100_core::comment::{PostTarget, ReplyId};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::Seq;
 use x100_core::evidence::{Step, Target};
@@ -202,18 +202,16 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         ],
         Tool::Message => vec![
             ToolCall::Message {
-                to: Recipient::Builder,
+                to: Recipient::Agent(agent(2)),
                 body: "Hello.".into(),
                 attachments: vec![],
                 in_reply_to: Some(MessageId::from_u128(4)),
-                question: None,
             },
             ToolCall::Message {
-                to: Recipient::Builder,
+                to: Recipient::Agent(agent(2)),
                 body: "Hello.".into(),
                 attachments: vec![FileId::from_u128(3)],
                 in_reply_to: None,
-                question: None,
             },
         ],
         Tool::Wait => vec![
@@ -364,74 +362,55 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             },
         ],
         Tool::StartTask => vec![ToolCall::StartTask { task }],
-        Tool::Comment => vec![
-            ToolCall::Comment {
-                on: CommentTarget::Task(task),
-                body: "Why two steps?".into(),
+        Tool::Post => vec![
+            ToolCall::Post {
+                to: PostTarget::Task(task),
+                text: "Why two steps?".into(),
+                attachments: vec![],
                 in_reply_to: None,
                 mentions: vec![],
-                evidence: vec![],
-                request_review: false,
-                no_evidence: None,
-                stop: false,
+                question: None,
             },
-            ToolCall::Comment {
-                on: CommentTarget::File(FileId::from_u128(3)),
-                body: "One now.".into(),
-                in_reply_to: Some(CommentId::from_u128(1)),
+            ToolCall::Post {
+                to: PostTarget::File(FileId::from_u128(3)),
+                text: "One now.".into(),
+                attachments: vec![FileId::from_u128(4)],
+                in_reply_to: Some(ReplyId::Comment(CommentId::from_u128(1))),
                 mentions: vec![agent(2)],
-                evidence: vec![],
-                request_review: false,
-                no_evidence: None,
-                stop: false,
+                question: None,
             },
-            ToolCall::Comment {
-                on: CommentTarget::SpecItem {
+            ToolCall::Post {
+                to: PostTarget::SpecItem {
                     spec: SpecKind::Prd,
                     item: "PRD-1".into(),
                 },
-                body: "Updated the PRD item.".into(),
-                in_reply_to: Some(CommentId::from_u128(2)),
+                text: "Updated the PRD item.".into(),
+                attachments: vec![],
+                in_reply_to: Some(ReplyId::Comment(CommentId::from_u128(2))),
                 mentions: vec![],
-                evidence: vec![],
-                request_review: false,
-                no_evidence: None,
-                stop: false,
+                question: None,
             },
-            ToolCall::Comment {
-                on: CommentTarget::Spec(x100_core::id::SpecId::from_u128(11)),
-                body: "Clarified acceptance criteria.".into(),
+            ToolCall::Post {
+                to: PostTarget::Spec(x100_core::id::SpecId::from_u128(11)),
+                text: "Clarified acceptance criteria.".into(),
+                attachments: vec![],
                 in_reply_to: None,
                 mentions: vec![agent(2)],
-                evidence: vec![],
-                request_review: false,
-                no_evidence: None,
-                stop: false,
+                question: None,
             },
-            ToolCall::Comment {
-                on: CommentTarget::Task(task),
-                body: "Ready for review with test evidence.".into(),
-                in_reply_to: None,
+            ToolCall::Post {
+                to: PostTarget::Lead,
+                text: "Forest greens or ocean blues?".into(),
+                attachments: vec![FileId::from_u128(3)],
+                in_reply_to: Some(ReplyId::Message(MessageId::from_u128(4))),
                 mentions: vec![],
-                evidence: vec![x100_core::evidence::EvidenceDraft {
-                    kind: x100_core::evidence::EvidenceKind::Metric {
-                        name: "tests_passed".into(),
-                        value: "12".into(),
-                        unit: None,
-                    },
-                    summary: "All tests pass".into(),
-                    file: None,
-                    captured_on: None,
-                }],
-                request_review: true,
-                no_evidence: None,
-                stop: false,
+                question: None,
             },
         ],
         Tool::UpdateTask => vec![
             ToolCall::UpdateTask {
                 task,
-                progress: progress(Some(60)),
+                progress: Some(progress(Some(60))),
                 effort: Some(Effort::High),
                 spec_links: Some(vec![SpecPart {
                     spec: SpecKind::Brd,
@@ -444,8 +423,15 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             },
             ToolCall::UpdateTask {
                 task,
-                progress: progress(None),
+                progress: Some(progress(None)),
                 effort: None,
+                spec_links: None,
+                spec_ids: None,
+            },
+            ToolCall::UpdateTask {
+                task,
+                progress: None,
+                effort: Some(Effort::Low),
                 spec_links: None,
                 spec_ids: None,
             },
@@ -942,11 +928,13 @@ fn every_tool_accepts_a_client_injected_top_level_wrapper_property() {
 }
 
 #[test]
-fn message_accepts_an_agent_or_the_builder() {
+fn message_accepts_an_agent_and_post_accepts_lead() {
     let valid = validator(Tool::Message);
     let to = |to: Value| json!({ "to": to, "body": "Hello.", "attachments": [] });
-    assert!(valid.is_valid(&to(json!("builder"))));
+    assert!(!valid.is_valid(&to(json!("builder"))));
     assert!(valid.is_valid(&to(json!({ "agent": agent(2).to_string() }))));
+    let post = validator(Tool::Post);
+    assert!(post.is_valid(&json!({ "to": "lead", "text": "Hello." })));
 }
 
 #[test]

@@ -12,7 +12,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, DriverId, ProjectId, TaskId};
 use x100_core::message::{ChatPick, Route};
-use x100_core::task::{Progress, TaskEvent, TaskState};
+use x100_core::task::{TaskEvent, TaskState};
 use x100_core::thread::ItemBody as Item;
 use x100_core::tool::ToolCall;
 use x100_proto::{LogId, LogPage, Page, PostComment, ReadLog, ReadTranscript};
@@ -45,7 +45,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
 repeat = true
 steps = [
-  { call = { message = { to = "builder", body = "HANDLED IN THE SAME TURN", attachments = [] } } },
+  { call = { post = { to = "lead", text = "HANDLED IN THE SAME TURN", attachments = [] } } },
 ]
 
 [[turn]]
@@ -67,14 +67,14 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "READY FOR A STEER" }
 steps = [
-  { call = { comment = { on = "{{story.task}}", body = "STEER THIS WAY" } } },
+  { call = { post = { to = "{{story.task}}", text = "STEER THIS WAY" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Steered Tech.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Steer me" }
 steps = [
-  { call = { comment = { on = "{{input:Task}}", body = "READY FOR A STEER" } } },
+  { call = { post = { to = "{{input:Task}}", text = "READY FOR A STEER" } } },
   { sleep_ms = 3000 },
   { call = { update_task = { task = "{{input:Task}}", progress = { note = "Working.", done = 50 } } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Steered." } } },
@@ -100,42 +100,10 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Message me" }
 steps = [
-  { call = { comment = { on = "{{input:Task}}", body = "READY FOR A MESSAGE" } } },
+  { call = { post = { to = "{{input:Task}}", text = "READY FOR A MESSAGE" } } },
   { sleep_ms = 3000 },
   { call = { update_task = { task = "{{input:Task}}", progress = { note = "Working.", done = 50 } } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Messaged." } } },
-]
-
-# 3. The chief stops Tech's turn, and Tech's next turn starts with the comment.
-[[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nScenario: STOP" }
-steps = [
-  # Open the scenario task.
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Stop me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
-  { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "READY TO BE STOPPED" }
-steps = [
-  { call = { comment = { on = "{{story.task}}", body = "STOP NOW", stop = true } } },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Stopped Tech.", done = 20 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Stop me" }
-steps = [
-  { call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { comment = { on = "{{input:Task}}", body = "READY TO BE STOPPED" } } },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting.", done = 30 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "STOP NOW" }
-steps = [
-  { call = { update_task = { task = "{{input:Current task}}", progress = { note = "RESTARTED AFTER STOP", done = 60 } } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Stopped and done." } } },
 ]
 
 # 4. Tech's wait outlasts the bound, resumes, and takes the builder's comment.
@@ -529,46 +497,6 @@ async fn a_managers_direct_message_reaches_a_busy_worker_on_its_next_tool_result
         "{:?}",
         given_kinds(&log, driver)
     );
-    drop(r.daemon);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_supervisors_stop_ends_the_turn_and_the_comment_starts_the_next() {
-    let r = Rig::start().await;
-    let (project, _) = r.brief("STOP").await;
-    let tech = r
-        .until(project, "Tech exists", |p| agent_named(p, "Tech"))
-        .await;
-    let task = r
-        .until(project, "the task exists", |p| task_titled(p, "Stop me"))
-        .await;
-    r.until(project, "Tech reports after its stop", |p| {
-        reported(p, task).then_some(())
-    })
-    .await;
-
-    let log = events(&r.client, project).await;
-    let drivers = drivers_of(&log, tech);
-    assert_eq!(drivers.len(), 1, "the stop kept Tech's driver");
-    let driver = drivers[0];
-    assert_eq!(
-        count(&log, driver, |e| matches!(e, DriverEvent::TurnInterrupted)),
-        1,
-        "the turn was stopped"
-    );
-    assert_eq!(
-        count(&log, driver, |e| matches!(
-            e,
-            DriverEvent::TurnStarted { .. }
-        )),
-        2,
-        "the comment started the next turn"
-    );
-    let restarted = log.iter().any(|e| {
-        matches!(e, ProjectEvent::Task { task: t, event: TaskEvent::ProgressNoted(Progress { note, .. }) }
-            if *t == task && note == "RESTARTED AFTER STOP")
-    });
-    assert!(restarted, "the next turn played the stop's comment");
     drop(r.daemon);
 }
 

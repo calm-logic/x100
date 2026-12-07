@@ -77,11 +77,10 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ),
         (
             ToolCall::Message {
-                to: Recipient::Builder,
+                to: Recipient::Agent(f.backend),
                 body: "b".into(),
                 attachments: vec![],
                 in_reply_to: None,
-                question: None,
             },
             "tool.routine",
         ),
@@ -129,22 +128,20 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ),
         (ToolCall::StartTask { task: t }, "tool.routine"),
         (
-            ToolCall::Comment {
-                on: x100_core::comment::Target::Task(t),
-                body: "Done.".into(),
+            ToolCall::Post {
+                to: x100_core::comment::PostTarget::Task(t),
+                text: "Done.".into(),
+                attachments: vec![],
                 in_reply_to: None,
                 mentions: vec![],
-                evidence: vec![],
-                request_review: false,
-                no_evidence: None,
-                stop: false,
+                question: None,
             },
             "tool.routine",
         ),
         (
             ToolCall::UpdateTask {
                 task: t,
-                progress: progress(),
+                progress: Some(progress()),
                 effort: None,
                 spec_links: None,
                 spec_ids: None,
@@ -520,7 +517,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::SearchLog { .. } => 25,
         ToolCall::RecordEvidence { .. } => 26,
         ToolCall::StartTask { .. } => 27,
-        ToolCall::Comment { .. } => 28,
+        ToolCall::Post { .. } => 28,
         ToolCall::RequestAccess { .. } => 29,
         ToolCall::ReadSpec { .. } => 30,
         ToolCall::CreateWorker { .. } => 31,

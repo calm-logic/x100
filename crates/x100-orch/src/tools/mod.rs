@@ -70,6 +70,7 @@ pub(crate) struct Plan {
     pub process: Option<ProcessPlan>,
     pub recall: Option<RecallPlan>,
     pub thread: Option<Box<x100_core::thread_search::Query>>,
+    pub read_task: Option<TaskId>,
     pub reply: Option<String>,
     pub deploy: Option<DeployJob>,
     pub remote_repo: Option<RemoteRepoJob>,
@@ -77,27 +78,6 @@ pub(crate) struct Plan {
     pub record: Option<RecordJob>,
     pub classify_batch: Option<ClassifyBatchJob>,
     pub interrupt: Option<AgentId>,
-}
-
-fn stop_target(at: &At, on: &x100_core::comment::Target) -> Result<AgentId, Refusal> {
-    let x100_core::comment::Target::Task(task) = on else {
-        return Err(
-            "`stop` is for a comment on a task (`tsk_...`): it stops its assignee's turn".into(),
-        );
-    };
-    let assignee = at
-        .state
-        .task(*task)
-        .and_then(|t| t.state.assignment())
-        .map(|a| a.assignee)
-        .ok_or_else(|| format!("task {task} has no assignee whose turn could stop"))?;
-    let supervisor = at.state.project().and_then(|p| p.team.parent(assignee));
-    if supervisor != Some(at.id()) {
-        return Err(format!(
-            "only the supervisor of task {task}'s assignee stops its turn: you are not"
-        ));
-    }
-    Ok(assignee)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,7 +151,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         if tool == Tool::WriteSpec {
             return Err(
                 "only the project lead updates the specs with `write_spec`: propose new specs or spec \
-                 updates to the project lead by commenting on a task or spec thread (`comment`) or in \
+                 updates to the project lead by posting on a task or spec thread (`post`) or in \
                  your `report`"
                     .into(),
             );
@@ -181,9 +161,9 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
     if tool.manager_only() && !at.is_manager() {
         if tool == Tool::RaiseTask {
             return Err(
-                "only managers (the project lead, team leads and manager workers) raise tasks: note steps of \
-                 your own work with `update_task`, or comment on your task thread (or report) so \
-                 your manager can raise a follow-up"
+                "only managers (the project lead, team leads and manager workers) raise tasks: post \
+                 notes on your task thread with `post` (or update structured fields with \
+                 `update_task`, or include follow-ups in `report`)"
                     .into(),
             );
         }
@@ -259,65 +239,49 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ToolCall::CancelTask { task, reason } => curate::cancel(&at, *task, reason),
         ToolCall::ReassignTask { task, to } => curate::reassign(&at, *task, *to),
         ToolCall::StartTask { task } => work::start(&at, *task),
-        ToolCall::Comment {
-            on,
-            body,
+        ToolCall::Post {
+            to,
+            text,
+            attachments,
             in_reply_to,
             mentions,
-            evidence,
-            request_review,
-            no_evidence,
-            stop,
-        } => {
-            let stops = if *stop {
-                if *request_review {
-                    return Err("`stop` and `request_review` do not go together".into());
+            question,
+        } => match to.clone().into_comment_target() {
+            None => talk::post_to_lead(&at, text, attachments, *in_reply_to, mentions, question),
+            Some(target) => {
+                if question.is_some() {
+                    return Err("question cards are only for posts to `lead`".into());
                 }
-                Some(stop_target(&at, on)?)
-            } else {
-                None
-            };
-            let suppress = ctx.suppress_comment_wake && stops.is_none();
-            if *request_review {
-                work::comment_and_request_review(
-                    &at,
-                    on,
-                    body,
-                    *in_reply_to,
-                    mentions,
-                    evidence,
-                    no_evidence.as_deref(),
-                )
-            } else {
+                let reply_comment = match in_reply_to {
+                    None => None,
+                    Some(x100_core::comment::ReplyId::Comment(c)) => Some(*c),
+                    Some(x100_core::comment::ReplyId::Message(m)) => {
+                        return Err(format!(
+                            "message {m} is not a comment in the thread of {target}: pass a \
+                             comment id (`cmt_...`)"
+                        ));
+                    }
+                };
                 crate::comments::post_with_options(
                     state,
                     ctx.clock,
                     Party::Agent(ctx.agent),
-                    on.clone(),
-                    body,
-                    *in_reply_to,
+                    target,
+                    text,
+                    reply_comment,
                     None,
+                    attachments,
                     mentions,
-                    evidence,
-                    suppress,
+                    &[],
+                    ctx.suppress_comment_wake,
                     None,
                 )
-                .map(|(_, _, mut events)| {
-                    if stops.is_some() {
-                        for (_, e) in &mut events {
-                            if let ProjectEvent::Commented(c) = e {
-                                c.stop = true;
-                            }
-                        }
-                    }
-                    Plan {
-                        events,
-                        interrupt: stops,
-                        ..Plan::default()
-                    }
+                .map(|(_, _, events)| Plan {
+                    events,
+                    ..Plan::default()
                 })
             }
-        }
+        },
         ToolCall::UpdateTask {
             task,
             progress,
@@ -327,7 +291,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         } => work::update(
             &at,
             *task,
-            progress,
+            progress.as_ref(),
             *effort,
             spec_links.as_deref(),
             spec_ids.as_deref(),
@@ -337,8 +301,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             body,
             attachments,
             in_reply_to,
-            question,
-        } => talk::message(&at, *to, body, attachments, *in_reply_to, question),
+        } => talk::message(&at, *to, body, attachments, *in_reply_to),
         ToolCall::Wait {
             deadline,
             task,
@@ -708,32 +671,30 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
         }
         ToolCall::ReassignTask { task, to } => json!({ "task": task, "agent": to }),
         ToolCall::StartTask { task } => json!({ "task": task }),
-        ToolCall::Comment { request_review, .. } => {
+        ToolCall::Post { to, .. } => match to {
+            x100_core::comment::PostTarget::Lead => json!({
+                "message": events.iter().find_map(|e| match e {
+                    ProjectEvent::MessageSent(m) => Some(m.id),
+                    _ => None,
+                })
+            }),
+            _ => json!({
+                "comment": events.iter().find_map(|e| match e {
+                    ProjectEvent::Commented(c) => Some(c.id),
+                    _ => None,
+                })
+            }),
+        },
+        ToolCall::UpdateTask { task, .. } => {
             let comment = events.iter().find_map(|e| match e {
                 ProjectEvent::Commented(c) => Some(c.id),
                 _ => None,
             });
-            let evidence: Vec<_> = events
-                .iter()
-                .filter_map(|e| match e {
-                    ProjectEvent::EvidenceRecorded(item) => Some(item.id),
-                    _ => None,
-                })
-                .collect();
-            let mut m = serde_json::Map::new();
-            m.insert("comment".into(), json!(comment));
-            if !evidence.is_empty() {
-                m.insert("evidence".into(), json!(evidence));
+            match comment {
+                Some(c) => json!({ "task": task, "comment": c }),
+                None => json!({ "task": task }),
             }
-            if *request_review {
-                if let Some(t) = task() {
-                    m.insert("task".into(), json!(t));
-                }
-                m.insert("review_requested".into(), json!(true));
-            }
-            Value::Object(m)
         }
-        ToolCall::UpdateTask { task, .. } => json!({ "task": task }),
         ToolCall::SetTaskSize { task, size, .. } => json!({ "task": task, "size": size.get() }),
         ToolCall::Message { .. } => json!({
             "message": events.iter().find_map(|e| match e {

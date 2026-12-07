@@ -23,7 +23,7 @@ when = { input_contains = "Prepare for incoming issues" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } } },
   { sleep_ms = 1800 },
-  { call = { message = { to = "builder",body = "Ready.",attachments = [] } } }
+  { call = { post = { to = "lead", text = "Ready.",attachments = [] } } }
 ]
 
 [[turn]]
@@ -31,7 +31,7 @@ when = { input_contains = "Dispatch these issues" }
 steps = [
   { call = { delegate = { to = { child = "{{input:Lead}}" }, task = { raised = "{{input:Person}}" }, effort = "low" } } },
   { call = { delegate = { to = { child = "{{input:Lead}}" }, task = { raised = "{{input:Open}}" }, effort = "low" } } },
-  { call = { message = { to = "builder",body = "Sent to Tech.",attachments = [] } } }
+  { call = { post = { to = "lead", text = "Sent to Tech.",attachments = [] } } }
 ]
 
 [[turn]]

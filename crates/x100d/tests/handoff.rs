@@ -50,7 +50,7 @@ steps = [
   { write = "first.txt", content = "written by the first driver" },
   { call = { form_team = { leads = [{ role = "Helper", charter = "Helps.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Helper}}" }, task = { new = { title = "Help", ask = "Help out.", attachments = [] } }, effort = "low" } } },
-  { call = { message = { to = "builder", body = "KILL-MESSAGE", attachments = [] } } },
+  { call = { post = { to = "lead", text = "KILL-MESSAGE", attachments = [] } } },
   { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "KILL-JOB" } } } } },
   { call = { update_task = { task = "{{input:Task}}", progress = { note = "KILL-NOTE: wrote first.txt, delegated, told the builder, scheduled a job.", done = 50 } } } },
   { run = "sleep 600" },
@@ -238,7 +238,7 @@ const INFLIGHT: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO INFLIGHT" }
 steps = [
-  { call = { message = { to = "builder", body = "INFLIGHT-MESSAGE", attachments = [] } }, crash = 9 },
+  { call = { post = { to = "lead", text = "INFLIGHT-MESSAGE", attachments = [] } }, crash = 9 },
 ]
 "#;
 

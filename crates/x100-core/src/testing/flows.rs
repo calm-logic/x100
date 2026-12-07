@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use crate::action::{ActionEvent, ActionKind, ClassifiedBy, Request, Risk};
 use crate::agent::{Agent, AgentEvent, Position};
+use crate::comment::{PostTarget, ReplyId};
 use crate::driver::DriverEvent;
 use crate::effort::Effort;
 use crate::event::ProjectEvent;
@@ -26,7 +27,7 @@ impl LogBuilder {
         };
         let call = ToolCall::UpdateTask {
             task,
-            progress: progress.clone(),
+            progress: Some(progress.clone()),
             effort: None,
             spec_links: None,
             spec_ids: None,
@@ -53,13 +54,10 @@ impl LogBuilder {
             body: body.into(),
             attachments: vec![],
             in_reply_to,
-            question: None,
         };
         let id = self.id(MessageId::new);
-        let route = match to {
-            Recipient::Agent(to) => Route::Between { from, to },
-            Recipient::Builder => Route::CeoToBuilder,
-        };
+        let Recipient::Agent(to) = to;
+        let route = Route::Between { from, to };
         self.tool(driver, call, |b| {
             let m = Message {
                 id,
@@ -71,9 +69,37 @@ impl LogBuilder {
             };
             b.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
         });
-        if let Recipient::Agent(to) = to {
-            self.deliver(to, InboxItem::Message { message: id });
-        }
+        self.deliver(to, InboxItem::Message { message: id });
+        id
+    }
+
+    pub fn post_lead(
+        &mut self,
+        driver: DriverId,
+        body: &str,
+        in_reply_to: Option<MessageId>,
+    ) -> MessageId {
+        let from = self.agent_of(driver);
+        let call = ToolCall::Post {
+            to: PostTarget::Lead,
+            text: body.into(),
+            attachments: vec![],
+            in_reply_to: in_reply_to.map(ReplyId::Message),
+            mentions: vec![],
+            question: None,
+        };
+        let id = self.id(MessageId::new);
+        self.tool(driver, call, |b| {
+            let m = Message {
+                id,
+                route: Route::CeoToBuilder,
+                body: body.into(),
+                attachments: vec![],
+                in_reply_to,
+                question: None,
+            };
+            b.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
+        });
         id
     }
 

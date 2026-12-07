@@ -346,7 +346,7 @@ price = {{ input = 1.0, output = 5.0 }}
 when = {{ start_pack_contains = "ROLE: Lead\n" }}
 repeat = true
 steps = [
-{says}  {{ call = {{ message = {{ to = "builder", body = "ok", attachments = [] }} }} }},
+{says}  {{ call = {{ post = {{ to = "lead", text = "ok", attachments = [] }} }} }},
 ]
 "#
     );

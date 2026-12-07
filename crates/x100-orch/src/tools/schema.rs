@@ -6,7 +6,7 @@ use x100_core::effort::Effort;
 use x100_core::environment::EnvironmentPurpose;
 use x100_core::id::{
     AgentId, CodebaseId, CommentId, EnvironmentId, FileId, HarnessId, JobId, MachineId, MessageId,
-    SpecDocId, SpecId, TaskId,
+    RunId, SpecDocId, SpecId, TaskId,
 };
 use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::task::Level;
@@ -115,32 +115,12 @@ pub(crate) fn schema(tool: Tool) -> Value {
             ],
         ),
         Tool::Message => object(
+            &[("to", recipient()), ("body", text("The message."))],
             &[
-                ("to", recipient()),
-                ("body", text("The message.")),
                 ("attachments", files()),
-            ],
-            &[
                 (
                     "in_reply_to",
                     id(MessageId::PREFIX, "The message this answers, if any."),
-                ),
-                (
-                    "question",
-                    object(
-                        &[
-                            ("header", text("A short decision header.")),
-                            (
-                                "options",
-                                json!({"type":"array", "minItems":2, "maxItems":4,
-                        "items": object(&[
-                            ("label", text("Short answer label.")),
-                            ("description", text("One line explaining the effect or cost.")),
-                        ], &[("recommended", json!({"type":"boolean"}))])}),
-                            ),
-                        ],
-                        &[],
-                    ),
                 ),
             ],
         ),
@@ -337,75 +317,78 @@ pub(crate) fn schema(tool: Tool) -> Value {
             )],
             &[],
         ),
-        Tool::Comment => object(
+        Tool::Post => object(
             &[
                 (
-                    "on",
+                    "to",
                     json!({
                         "type": "string",
                         "pattern": format!(
-                            "^({}|{}|{})_[0-9A-HJKMNP-TV-Z]{{26}}$|^spec:(brd|prd|add):.+$",
+                            "^lead$|^({}|{}|{})_[0-9A-HJKMNP-TV-Z]{{26}}$|^spec:(brd|prd|add):.+$",
                             TaskId::PREFIX,
                             FileId::PREFIX,
                             SpecId::PREFIX
                         ),
-                        "description": "What the comment is on: a task id (`tsk_...`, evidence \
-                                        files share their task's thread), a first-class \
-                                        specification id (`spc_...`), or a legacy spec item \
+                        "description": "Where to post: `lead` (project lead only, for the builder), \
+                                        a task id (`tsk_...`), a specification id (`spc_...`), a \
+                                        file id (`fil_...`), or a legacy spec item \
                                         (`spec:<brd|prd|add>:<item>`).",
                     }),
                 ),
                 (
-                    "body",
-                    text("What you say. You may @mention workers by @Role or @agt_... id."),
+                    "text",
+                    text(
+                        "What to post. On task or spec threads you may @mention workers by @Role or @agt_... id.",
+                    ),
                 ),
             ],
             &[
+                ("attachments", files()),
                 (
                     "in_reply_to",
-                    id(CommentId::PREFIX, "The comment in that thread you answer."),
+                    json!({
+                        "type": "string",
+                        "pattern": format!(
+                            "^({}|{})_[0-9A-HJKMNP-TV-Z]{{26}}$",
+                            CommentId::PREFIX,
+                            MessageId::PREFIX
+                        ),
+                        "description": "The comment (`cmt_...`) or lead message (`msg_...`) this answers.",
+                    }),
                 ),
                 (
                     "mentions",
                     array(
-                        id(AgentId::PREFIX, "A worker to alert about this comment."),
-                        "Optional explicit list of worker ids to alert in addition to any \
-                         @mentions in `body`.",
+                        id(AgentId::PREFIX, "A worker to alert about this post."),
+                        "Optional explicit list of worker ids to alert on task or spec threads.",
                     ),
                 ),
                 (
-                    "evidence",
-                    array(
-                        evidence_draft(),
-                        "Optional evidence items created and linked directly to this comment in \
-                         one atomic call (task threads only).",
-                    ),
-                ),
-                (
-                    "request_review",
-                    json!({
-                        "type": "boolean",
-                        "description": "When true on a task thread, also reports the task as \
-                                        completed for review in the same atomic call so the task \
-                                        owner receives one notification with comment and evidence \
-                                        already attached.",
-                    }),
-                ),
-                (
-                    "no_evidence",
-                    text(
-                        "Only when `request_review` is true and completed work that changed pages \
-                         cannot be recorded: why, in a sentence.",
+                    "question",
+                    object(
+                        &[
+                            (
+                                "header",
+                                text("A short decision header (only when `to` is `lead`)."),
+                            ),
+                            (
+                                "options",
+                                json!({"type":"array", "minItems":2, "maxItems":4,
+                                    "items": object(&[
+                                        ("label", text("Short answer label.")),
+                                        ("description", text("One line explaining the effect or cost.")),
+                                    ], &[("recommended", json!({"type":"boolean"}))])}),
+                            ),
+                        ],
+                        &[],
                     ),
                 ),
             ],
         ),
         Tool::UpdateTask => object(
+            &[("task", id(TaskId::PREFIX, "A task you hold."))],
             &[
-                ("task", id(TaskId::PREFIX, "A task you hold.")),
                 ("progress", progress()),
-            ],
-            &[
                 (
                     "effort",
                     effort("Set only if the task needs a different effort."),
@@ -519,7 +502,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 (
                     "thread_kind",
-                    json!({"type":"string","description":"agent, lead, task or spec."}),
+                    json!({"type":"string","description":"run, lead, task or spec."}),
                 ),
                 (
                     "kind",
@@ -527,8 +510,9 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 (
                     "thread",
-                    json!({"type":"string","description":"A returned thread id."}),
+                    json!({"type":"string","description":"A thread reference: self, parent, lead, run_..., tsk_..., T-..., spc_..., or agt_.../drv_...."}),
                 ),
+                ("run", id(RunId::PREFIX, "Run id to read directly.")),
                 ("agent", json!({"type":"string","description":"Agent id."})),
                 ("role", json!({"type":"string","description":"Agent role."})),
                 ("task", json!({"type":"string","description":"Task id."})),
@@ -567,6 +551,14 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 (
                     "limit",
                     json!({"type":"integer","description":"Maximum results, up to 100."}),
+                ),
+                (
+                    "byte_budget",
+                    json!({"type":"integer","description":"Maximum UTF-8 bytes of returned passages."}),
+                ),
+                (
+                    "continuation",
+                    json!({"type":"object","description":"Cursor returned by a previous call to continue reading."}),
                 ),
             ],
         ),
@@ -1268,14 +1260,14 @@ fn progress() -> Value {
 
 fn recipient() -> Value {
     one_of(
-        vec![
-            unit("builder", "The builder, reachable by the project lead."),
-            variant(
-                "agent",
-                id(AgentId::PREFIX, "Your manager or an agent below you."),
+        vec![variant(
+            "agent",
+            id(
+                AgentId::PREFIX,
+                "Your immediate manager or an agent below you.",
             ),
-        ],
-        "Who receives the message.",
+        )],
+        "Who receives the direct message.",
     )
 }
 

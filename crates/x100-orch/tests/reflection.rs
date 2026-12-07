@@ -320,7 +320,7 @@ const CHAT: &str = r#"
 [[turn]]
 when = { input_contains = "What is it called?" }
 steps = [
-  { call = { message = { to = "builder", body = "It is called Shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "It is called Shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
 ]
 
 [[turn]]

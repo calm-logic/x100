@@ -312,15 +312,8 @@ enum Take {
     Steers,
 }
 
-fn stops(s: &ProjectState, item: Option<&InboxItem>) -> bool {
-    let Some(InboxItem::Comment { on, comment }) = item else {
-        return false;
-    };
-    s.thread(on.clone()).is_some_and(|thread| {
-        thread
-            .iter()
-            .any(|e| e.comment().is_some_and(|c| c.id == *comment && c.stop))
-    })
+fn stops(_s: &ProjectState, _item: Option<&InboxItem>) -> bool {
+    false
 }
 
 fn is_steer(s: &ProjectState, agent: AgentId, item: Option<&InboxItem>) -> bool {

@@ -64,7 +64,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Ask for the email only" }
 steps = [
   { call = { raise_task = { title = "Email only", ask = "Drop the name field: ask for the email only.", attachments = [], parent = "{{input:On}}" } }, save = "change" },
-  { call = { comment = { on = "{{input:On}}", body = "That form is finished, so this is new work: raised as {{change.task}} for the chief.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { post = { to = "{{input:On}}", text = "That form is finished, so this is new work: raised as {{change.task}} for the chief.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 # The raised change reaches the chief, which takes it up for the builder and hands it to Tech.
@@ -115,7 +115,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Is this the final copy?" }
 steps = [
-  { call = { comment = { on = "{{input:On}}", body = "Yes, that is the final copy.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { post = { to = "{{input:On}}", text = "Yes, that is the final copy.", in_reply_to = "{{input:Comment}}" } } },
 ]
 "#;
 

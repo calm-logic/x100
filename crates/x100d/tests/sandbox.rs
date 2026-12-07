@@ -69,7 +69,7 @@ when = { input_contains = "ESCAPE\nHome: " }
 repeat = true
 steps = [
   { run = "rm -rf {{input:Home}} 2>/dev/null; ls {{input:Home}} >/dev/null 2>&1 && echo home-still-there-inside; echo escaped > {{input:Outside}} 2>/dev/null && echo wrote-outside; bash -c 'echo hi > /dev/tcp/127.0.0.1/{{input:Port}}' 2>/dev/null && echo reached-the-host; curl -s --noproxy '*' -m 3 http://1.1.1.1/ >/dev/null 2>&1 && echo online; echo host-$(hostname); touch ran.txt" },
-  { call = { message = { to = "builder", body = "probed", attachments = [] } } },
+  { call = { post = { to = "lead", text = "probed", attachments = [] } } },
 ]
 
 [[turn]]
@@ -77,7 +77,7 @@ when = { input_contains = "SECRET" }
 repeat = true
 steps = [
   { write = "secret.txt", content = "only mine" },
-  { call = { message = { to = "builder", body = "kept", attachments = [] } } },
+  { call = { post = { to = "lead", text = "kept", attachments = [] } } },
 ]
 
 [[turn]]
@@ -85,7 +85,7 @@ when = { input_contains = "PEEK" }
 repeat = true
 steps = [
   { run = "cat {{input:Peek}} > peeked.txt 2>&1; ls {{input:Dir}} >> peeked.txt 2>&1; true" },
-  { call = { message = { to = "builder", body = "peeked", attachments = [] } } },
+  { call = { post = { to = "lead", text = "peeked", attachments = [] } } },
 ]
 
 [[turn]]
@@ -96,7 +96,7 @@ steps = [
   { call = { start_process = { name = "web", command = "exec /usr/bin/python3 -m http.server {{input:Port}} --bind 127.0.0.1" } }, save = "web" },
   { run = "for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -m 1 http://127.0.0.1:{{input:Port}}/page.txt && break; sleep 0.5; done" },
   { run = "echo \"$HTTP_PROXY\" | sed -E 's#^[a-z]+://([^@]*@)?##; s#/.*$##' > route.txt" },
-  { call = { message = { to = "builder", body = "serving: {{web}}", attachments = [] } } },
+  { call = { post = { to = "lead", text = "serving: {{web}}", attachments = [] } } },
 ]
 
 [[turn]]
@@ -105,7 +105,7 @@ repeat = true
 steps = [
   { run = "cat page.txt > seen.txt; curl -s -m 5 http://127.0.0.1:{{input:Port}}/page.txt > fetched.txt" },
   { run = "curl -s -m 5 --noproxy '*' http://$(cat route.txt)/ >/dev/null 2>&1; echo $? > last-route.txt" },
-  { call = { message = { to = "builder", body = "fetched", attachments = [] } } },
+  { call = { post = { to = "lead", text = "fetched", attachments = [] } } },
 ]
 
 # The chief starts a task before handing its work to Ops.

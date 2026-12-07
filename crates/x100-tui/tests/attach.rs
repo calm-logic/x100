@@ -18,7 +18,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "A message from the builder" }
 repeat = true
-steps = [{ call = { message = { to = "builder", body = "{{input}}", attachments = [] } } }]
+steps = [{ call = { post = { to = "lead", text = "{{input}}", attachments = [] } } }]
 
 [[turn]]
 repeat = true

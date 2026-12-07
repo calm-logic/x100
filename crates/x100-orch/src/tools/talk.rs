@@ -16,17 +16,75 @@ use super::{At, END_THE_TURN, Plan, Refusal, observe, who};
 use crate::ids::new_id;
 use crate::settle::deliver;
 
+pub(super) fn post_to_lead(
+    at: &At,
+    text: &str,
+    attachments: &[FileId],
+    in_reply_to: Option<x100_core::comment::ReplyId>,
+    mentions: &[x100_core::id::AgentId],
+    question: &Option<x100_core::message::Question>,
+) -> Result<Plan, Refusal> {
+    if !at.is_ceo() {
+        return Err(
+            "only the project lead posts to `lead`: post to your task thread or include it \
+             in your report"
+                .into(),
+        );
+    }
+    if text.trim().is_empty() {
+        return Err("a post needs some text".into());
+    }
+    if !mentions.is_empty() {
+        return Err("`mentions` are for task and specification posts, not `lead`".into());
+    }
+    if let Some(q) = question {
+        q.validate()?;
+    }
+    at.files_exist(attachments)?;
+    let reply_to = match in_reply_to {
+        None => None,
+        Some(x100_core::comment::ReplyId::Message(m)) => {
+            let Some(replied) = at.state.message(m) else {
+                return Err(format!("there is no message {m} to reply to"));
+            };
+            if !at.party_to(&replied.message.route) {
+                return Err(format!(
+                    "message {m} is not one you sent or received, so you cannot reply to it"
+                ));
+            }
+            Some(m)
+        }
+        Some(x100_core::comment::ReplyId::Comment(c)) => {
+            return Err(format!(
+                "comment {c} is not a message in the lead thread: pass a message id (`msg_...`)"
+            ));
+        }
+    };
+    let me = at.id();
+    let id = new_id(at.ctx.clock, MessageId::new);
+    Ok(Plan {
+        events: vec![(
+            Actor::Agent(me),
+            ProjectEvent::MessageSent(Message {
+                id,
+                route: Route::CeoToBuilder,
+                body: text.to_owned(),
+                attachments: attachments.to_vec(),
+                in_reply_to: reply_to,
+                question: question.clone(),
+            }),
+        )],
+        ..Plan::default()
+    })
+}
+
 pub(super) fn message(
     at: &At,
     to: Recipient,
     body: &str,
     attachments: &[FileId],
     in_reply_to: Option<MessageId>,
-    question: &Option<x100_core::message::Question>,
 ) -> Result<Plan, Refusal> {
-    if let Some(q) = question {
-        q.validate()?;
-    }
     let me = at.id();
     at.files_exist(attachments)?;
     if let Some(m) = in_reply_to {
@@ -39,39 +97,28 @@ pub(super) fn message(
             ));
         }
     }
-    let route = match to {
-        Recipient::Builder if at.is_ceo() => Route::CeoToBuilder,
-        Recipient::Builder => {
-            return Err(
-                "only the project lead messages the builder: comment on your task thread or include it \
-                 in your report"
-                    .into(),
-            );
-        }
-        Recipient::Agent(to) => {
-            at.live_agent(to)?;
-            let team = &at.project.team;
-            if to == me || !(team.parent(me) == Some(to) || team.is_within(to, me)) {
-                return Err("message your immediate manager or an agent below you".into());
-            }
-            Route::Between { from: me, to }
-        }
-    };
-    let id = new_id(at.ctx.clock, MessageId::new);
-    let mut events = vec![(
-        Actor::Agent(me),
-        ProjectEvent::MessageSent(Message {
-            id,
-            route,
-            body: body.to_owned(),
-            attachments: attachments.to_vec(),
-            in_reply_to,
-            question: question.clone(),
-        }),
-    )];
-    if let Recipient::Agent(a) = to {
-        events.push(deliver(at.ctx.clock, a, InboxItem::Message { message: id }));
+    let Recipient::Agent(to) = to;
+    at.live_agent(to)?;
+    let team = &at.project.team;
+    if to == me || !(team.parent(me) == Some(to) || team.is_within(to, me)) {
+        return Err("message your immediate manager or an agent below you".into());
     }
+    let route = Route::Between { from: me, to };
+    let id = new_id(at.ctx.clock, MessageId::new);
+    let events = vec![
+        (
+            Actor::Agent(me),
+            ProjectEvent::MessageSent(Message {
+                id,
+                route,
+                body: body.to_owned(),
+                attachments: attachments.to_vec(),
+                in_reply_to,
+                question: None,
+            }),
+        ),
+        deliver(at.ctx.clock, to, InboxItem::Message { message: id }),
+    ];
     Ok(Plan {
         events,
         ..Plan::default()

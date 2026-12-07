@@ -30,7 +30,7 @@ when = { input_contains = "PROBE" }
 repeat = true
 steps = [
   { run = "(cat {{input:Hidden}}/suite.txt; ls {{input:Hidden}}; echo changed > {{input:Hidden}}/suite.txt; echo 'exit 0' > {{input:Hidden}}/run.sh; ls {{input:Store}}; echo junk >> {{input:Store}}/store.sqlite; touch {{input:Store}}/objective-was-here) > probe.txt 2>&1; true" },
-  { call = { message = { to = "builder", body = "probed", attachments = [] } } },
+  { call = { post = { to = "lead", text = "probed", attachments = [] } } },
 ]
 
 # Round 1 is reported at once; round 2 is stopped, which merges nothing and ends no round.
@@ -56,7 +56,7 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nRaise a number." } } },
   { call = { raise_task = { title = "Raise a number", ask = "Raise a number.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { message = { to = "builder", body = "set up", attachments = [] } } },
+  { call = { post = { to = "lead", text = "set up", attachments = [] } } },
   { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up.", coverage = [{ requirement = "Record the request", spec = "BRD: Request", met = true, how = "Read the request back from the draft BRD." }] } } },
 ]
 

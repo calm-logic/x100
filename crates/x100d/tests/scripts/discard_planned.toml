@@ -17,7 +17,7 @@ steps = [
   { call = { raise_task = { title = "Obsolete follow-up", ask = "Confirm the wording.", attachments = [], parent = "{{obsolete.task}}" } } },
   { call = { raise_task = { title = "Publish the plan", ask = "Write down the plan.", attachments = [], parent = "{{requested.task}}" } } },
   { call = { search_tasks = { status = ["open"] } }, save = "before" },
-  { call = { message = { to = "builder", body = "May I proceed with discarding the planned tasks? {{before}}", attachments = [] } }, save = "question" },
+  { call = { post = { to = "lead", text = "May I proceed with discarding the planned tasks? {{before}}", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The roadmap is ready for cleanup." } } } },
 ]
 
@@ -27,8 +27,8 @@ steps = [
   { call = { cancel_task = { task = "{{input:Obsolete task}}", reason = "The owner already answered." } } },
   { call = { search_tasks = { status = ["open"] } }, save = "after" },
   { call = { thread = { thread_kind = "task", task_state = "cancelled", query = "owner already answered" } }, save = "history" },
-  { call = { message = { to = "builder", body = "After discard: {{after}}", attachments = [] } } },
-  { call = { message = { to = "builder", body = "Discard history: {{history}}", attachments = [] } } },
+  { call = { post = { to = "lead", text = "After discard: {{after}}", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Discard history: {{history}}", attachments = [] } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Review the remaining plan." } } } }, save = "review" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The cleanup is recorded." } } } },
 ]

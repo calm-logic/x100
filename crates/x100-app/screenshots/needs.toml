@@ -21,7 +21,7 @@ steps = [
   { call = { raise_task = { title = "Alpha, a plant shop", ask = "Alpha, a plant shop.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { usage = { input = 10, output = 5, cost_micros = 60000000 } },
-  { call = { message = { to = "builder", body = "Forest greens or ocean blues for the shop?", attachments = [] } }, save = "question" },
+  { call = { post = { to = "lead", text = "Forest greens or ocean blues for the shop?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the palette.", done = 10 } } } },
 ]
 

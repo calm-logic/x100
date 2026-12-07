@@ -127,7 +127,7 @@ repeat = true
 steps = [
   { text = "thinking" },
   { sleep_ms = 700 },
-  { call = { message = { to = "builder", body = "done thinking", attachments = [] } } },
+  { call = { post = { to = "lead", text = "done thinking", attachments = [] } } },
 ]
 
 # The CEO answers with `message`, as a model must: the text it writes is not a reply.
@@ -136,7 +136,7 @@ when = { input_contains = "A message from the builder." }
 repeat = true
 steps = [
   { text = "reading the message" },
-  { call = { message = { to = "builder", body = "heard: {{input}}", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "heard: {{input}}", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { write = "notes/seen.md", content = "seen" },
   { usage = { input = 100, output = 20, cost_micros = 1234 } },
   { context = 5000 },
@@ -147,7 +147,7 @@ steps = [
 repeat = true
 steps = [
   { text = "reading the input" },
-  { call = { message = { to = "builder", body = "heard: {{input}}", attachments = [] } } },
+  { call = { post = { to = "lead", text = "heard: {{input}}", attachments = [] } } },
   { write = "notes/seen.md", content = "seen" },
   { usage = { input = 100, output = 20, cost_micros = 1234 } },
   { context = 5000 },

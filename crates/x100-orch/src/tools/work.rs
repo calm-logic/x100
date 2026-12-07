@@ -424,15 +424,8 @@ fn early_review(at: &At, task: TaskId, state: &TaskState) -> Result<Plan, Refusa
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Op {
-    Report,
-    Comment,
-}
-
 #[derive(Clone, PartialEq, Eq)]
 struct Said {
-    op: Op,
     outcome: AgentOutcome,
     summary: String,
     coverage: Vec<Covered>,
@@ -442,7 +435,6 @@ struct Said {
 
 impl Said {
     fn new(
-        op: Op,
         outcome: &AgentOutcome,
         summary: &str,
         coverage: &[Covered],
@@ -450,7 +442,6 @@ impl Said {
         evidence: &[EvidenceDraft],
     ) -> Said {
         Said {
-            op,
             outcome: outcome.clone(),
             summary: summary.trim().to_owned(),
             coverage: coverage.to_vec(),
@@ -472,25 +463,9 @@ impl Said {
                 evidence,
                 coverage,
             } if *t == task => Some(Said::new(
-                Op::Report,
                 outcome,
                 summary,
                 coverage,
-                no_evidence.as_deref(),
-                evidence,
-            )),
-            ToolCall::Comment {
-                on: CommentTarget::Task(t),
-                body,
-                evidence,
-                request_review: true,
-                no_evidence,
-                ..
-            } if *t == task => Some(Said::new(
-                Op::Comment,
-                &AgentOutcome::Completed,
-                body,
-                &[],
                 no_evidence.as_deref(),
                 evidence,
             )),
@@ -571,10 +546,10 @@ fn already_reported(at: &At, task: TaskId, said: Said) -> Option<Result<Plan, Re
         return None;
     }
     Some(Err(format!(
-        "task {task} is {state} with a report that differs from this one in its operation, \
-         outcome, summary, coverage, evidence or reason for none: the report you made stands for \
-         this round and nothing was changed. To add to it, `comment` on the task thread (your \
-         delegator is told), or wait for a review; if it is sent back, report again then"
+        "task {task} is {state} with a report that differs from this one in its outcome, summary, \
+         coverage, evidence or reason for none: the report you made stands for this round and \
+         nothing was changed. To add to it, `post` on the task thread (your delegator is told), \
+         or wait for a review; if it is sent back, report again then"
     )))
 }
 
@@ -604,14 +579,7 @@ pub(super) fn report(
     evidence: &[EvidenceDraft],
     coverage: &[Covered],
 ) -> Result<Plan, Refusal> {
-    let said = Said::new(
-        Op::Report,
-        outcome,
-        summary,
-        coverage,
-        no_evidence,
-        evidence,
-    );
+    let said = Said::new(outcome, summary, coverage, no_evidence, evidence);
     if let Some(done) = already_reported(at, task, said) {
         return done;
     }
@@ -643,6 +611,7 @@ pub(super) fn report(
             None,
             None,
             &[],
+            &[],
             evidence,
             false,
             exclude,
@@ -658,67 +627,6 @@ pub(super) fn report(
         &extra_files,
         coverage,
         pre_events,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn comment_and_request_review(
-    at: &At,
-    on: &CommentTarget,
-    body: &str,
-    in_reply_to: Option<x100_core::id::CommentId>,
-    mentions: &[AgentId],
-    evidence: &[EvidenceDraft],
-    no_evidence: Option<&str>,
-) -> Result<Plan, Refusal> {
-    let CommentTarget::Task(task) = on else {
-        return Err("`request_review` is only valid when commenting on a task (`tsk_...`)".into());
-    };
-    let said = Said::new(
-        Op::Comment,
-        &AgentOutcome::Completed,
-        body,
-        &[],
-        no_evidence,
-        evidence,
-    );
-    if let Some(done) = already_reported(at, *task, said) {
-        return done;
-    }
-    let delegator = match at.held_task(*task) {
-        Ok(a) => a.delegator,
-        Err(refusal) => match failed_builder_task(at, *task) {
-            Some(a) => a.delegator,
-            None => return Err(refusal),
-        },
-    };
-    let exclude = match delegator {
-        Party::Agent(d) => Some(d),
-        Party::Builder => None,
-    };
-    let (_, _, comment_events) = crate::comments::post_with_options(
-        at.state,
-        at.ctx.clock,
-        Party::Agent(at.id()),
-        CommentTarget::Task(*task),
-        body,
-        in_reply_to,
-        None,
-        mentions,
-        evidence,
-        false,
-        exclude,
-    )?;
-    let extra_files = recording_files(evidence);
-    report_with_prefix(
-        at,
-        *task,
-        &AgentOutcome::Completed,
-        body.trim(),
-        no_evidence,
-        &extra_files,
-        &[],
-        comment_events,
     )
 }
 
@@ -1254,10 +1162,11 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
 fn late_note(
     at: &At,
     task: TaskId,
-    progress: &Progress,
+    progress: Option<&Progress>,
     effort: Option<Effort>,
     relinks: bool,
 ) -> Option<Result<Plan, Refusal>> {
+    let progress = progress?;
     let rec = at.state.task(task)?;
     let a = rec.state.assignment()?;
     if failed_builder_task(at, task).is_some() {
@@ -1303,7 +1212,7 @@ fn late_note(
                     "comment": comment,
                     "note": format!(
                         "Task {task} is {}: you no longer hold it, so your note went on its \
-                         thread as a comment, and nothing about the task changed.",
+                         thread as a post, and nothing about the task changed.",
                         rec.state.name()
                     ),
                 })
@@ -1317,12 +1226,23 @@ fn late_note(
 pub(super) fn update(
     at: &At,
     task: TaskId,
-    progress: &Progress,
+    progress: Option<&Progress>,
     effort: Option<Effort>,
     spec_links: Option<&[SpecPart]>,
     spec_ids: Option<&[x100_core::tool::SpecRef]>,
 ) -> Result<Plan, Refusal> {
+    if progress.is_none() && effort.is_none() && spec_links.is_none() && spec_ids.is_none() {
+        return Err(
+            "nothing to update: set `progress` (with `done`), `effort`, `spec_links`, or \
+             `spec_ids`, or use `post` for a text note on the task"
+                .into(),
+        );
+    }
     let relinks = (spec_links.is_some() || spec_ids.is_some()) && effort.is_none();
+    let text_only = effort.is_none()
+        && spec_links.is_none()
+        && spec_ids.is_none()
+        && progress.is_some_and(|p| p.done.is_none());
     let (assignment, holder) = match at.held_task(task) {
         Ok(assignment) => (Some(assignment), true),
         Err(refusal) => {
@@ -1344,8 +1264,28 @@ pub(super) fn update(
             }
         }
     };
+    if text_only && let Some(p) = progress {
+        return crate::comments::post_with_options(
+            at.state,
+            at.ctx.clock,
+            Party::Agent(at.id()),
+            CommentTarget::Task(task),
+            &p.note,
+            None,
+            None,
+            &[],
+            &[],
+            &[],
+            at.ctx.suppress_comment_wake,
+            None,
+        )
+        .map(|(_, _, events)| Plan {
+            events,
+            ..Plan::default()
+        });
+    }
     let mut events = Vec::new();
-    if holder {
+    if holder && let Some(progress) = progress {
         events.push(task_event(
             Actor::Agent(at.id()),
             task,

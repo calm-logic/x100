@@ -20,7 +20,7 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nAsks and spends." } } },
   { call = { raise_task = { title = "ALPHA: the work", ask = "ALPHA: the work.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { message = { to = "builder", body = "Forest greens or ocean blues?", attachments = [] } }, save = "question" },
+  { call = { post = { to = "lead", text = "Forest greens or ocean blues?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the palette.", done = 10 } } } },
 ]
 
@@ -29,7 +29,7 @@ when = { input_contains = "\nSPEND" }
 repeat = true
 steps = [
   { usage = { input = 10, output = 5, cost_micros = 110000000 } },
-  { call = { message = { to = "builder", body = "Spent.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Spent.", attachments = [] } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Spent.", done = 20 } } } },
 ]
 
@@ -68,7 +68,7 @@ steps = [
 when = { input_contains = "\nWRITE" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\nHeld." } } },
-  { call = { message = { to = "builder", body = "Wrote it.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Wrote it.", attachments = [] } } },
 ]
 
 # The palette answer, and anything else the builder says, is answered.
@@ -76,7 +76,7 @@ steps = [
 when = { input_contains = "A message from the builder." }
 repeat = true
 steps = [
-  { call = { message = { to = "builder", body = "Heard.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Heard.", attachments = [] } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Heard.", done = 30 } } } },
 ]
 "##;

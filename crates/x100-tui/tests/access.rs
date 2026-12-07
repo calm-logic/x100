@@ -25,7 +25,7 @@ when = { input_contains = "PICKED" }
 repeat = true
 steps = [
   { run = "cat %ALBUM%/inside.txt > %ALBUM%/inner/seen.txt; echo tui >> %ALBUM%/inside.txt" },
-  { call = { message = { to = "builder", body = "picked", attachments = [] } } },
+  { call = { post = { to = "lead", text = "picked", attachments = [] } } },
 ]
 
 [[turn]]

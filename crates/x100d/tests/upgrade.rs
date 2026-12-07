@@ -40,7 +40,7 @@ repeat = true
 steps = [
   { text = "working" },
   { sleep_ms = 4000 },
-  { call = { message = { to = "builder", body = "LONG DONE", attachments = [] } } },
+  { call = { post = { to = "lead", text = "LONG DONE", attachments = [] } } },
 ]
 
 # A turn that never ends: a command that runs for ten minutes, which the driver's stall limit
@@ -60,14 +60,14 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nWaits." } } },
   { call = { raise_task = { title = "HOLD: the work", ask = "HOLD: the work.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { message = { to = "builder", body = "Which way?", attachments = [] } }, save = "question" },
+  { call = { post = { to = "lead", text = "Which way?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 
 [[turn]]
 repeat = true
 steps = [
-  { call = { message = { to = "builder", body = "heard: {{input}}", attachments = [] } } },
+  { call = { post = { to = "lead", text = "heard: {{input}}", attachments = [] } } },
 ]
 "#;
 

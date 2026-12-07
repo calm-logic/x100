@@ -138,7 +138,7 @@ fn delegate_and_update_take_a_spec_by_its_code() {
     let other = with_spec_code(&mut s, "ARCH-8");
     let update = ToolCall::UpdateTask {
         task,
-        progress: progress(),
+        progress: Some(progress()),
         effort: None,
         spec_links: None,
         spec_ids: Some(vec![SpecRef("arch-8".into())]),
@@ -208,13 +208,13 @@ fn a_manager_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progress
     );
     let note = Progress {
         note: "Frontend's own note.".into(),
-        done: None,
+        done: Some(x100_core::money::Percent::new(30).unwrap()),
     };
     s.state = s.folds(
         s.f.frontend,
         &ToolCall::UpdateTask {
             task,
-            progress: note.clone(),
+            progress: Some(note.clone()),
             effort: None,
             spec_links: None,
             spec_ids: None,
@@ -223,10 +223,10 @@ fn a_manager_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progress
 
     let relink = ToolCall::UpdateTask {
         task,
-        progress: Progress {
+        progress: Some(Progress {
             note: "Tech's note, not recorded.".into(),
             done: None,
-        },
+        }),
         effort: None,
         spec_links: None,
         spec_ids: Some(vec![SpecRef("ARCH-8".into())]),

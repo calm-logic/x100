@@ -66,7 +66,7 @@ price = {{ input = 5.0, output = 25.0 }}
 when = {{ input_contains = "A message from the builder." }}
 repeat = true
 steps = [
-  {{ call = {{ message = {{ to = "builder", body = "heard", attachments = [], in_reply_to = "{{{{input:Message}}}}" }} }} }},
+  {{ call = {{ post = {{ to = "lead", text = "heard", attachments = [], in_reply_to = "{{{{input:Message}}}}" }} }} }},
 ]
 
 [[turn]]
@@ -508,7 +508,7 @@ when = {{ input_contains = "{request}" }}
 steps = [
   {{ call = {{ raise_task = {{ title = "{title}", ask = "{request}", attachments = [], serves = {{ spec = "brd", section = "{section}" }} }} }}, save = "work" }},
   {{ call = {{ start_task = {{ task = "{{{{work.task}}}}" }} }} }},
-  {{ call = {{ message = {{ to = "builder", body = "{title}: where do I start?", attachments = [] }} }}, save = "question" }},
+  {{ call = {{ post = {{ to = "lead", text = "{title}: where do I start?", attachments = [] }} }}, save = "question" }},
   {{ call = {{ wait = {{ task = "{{{{work.task}}}}", progress = {{ note = "Asked where to start.", done = 10 }} }} }} }},
 ]
 "#

@@ -221,18 +221,12 @@ impl Desk {
         let call = crate::redact::value(&self.redactor, &call)
             .ok_or("the call could not be cleared of credential values, so it is refused")?;
         let mut using = self.using(&call).await;
-        if let ToolCall::Comment {
-            on,
-            body,
-            mentions,
-            evidence,
-            request_review,
-            ..
+        if let ToolCall::Post {
+            to, text, mentions, ..
         } = &call
+            && let Some(on) = to.clone().into_comment_target()
             && mentions.is_empty()
-            && evidence.is_empty()
-            && !*request_review
-            && !body.contains('@')
+            && !text.contains('@')
             && let Some(shared) = using.shared.as_ref()
         {
             let ctx = Arc::clone(&ticket.ctx);
@@ -243,8 +237,8 @@ impl Desk {
                     shared,
                     &ticket.ctx,
                     author,
-                    on,
-                    body,
+                    &on,
+                    text,
                 )
                 .await;
             }
@@ -253,9 +247,6 @@ impl Desk {
             call,
             ToolCall::Report {
                 outcome: x100_core::tool::AgentOutcome::Completed,
-                ..
-            } | ToolCall::Comment {
-                request_review: true,
                 ..
             }
         ) {

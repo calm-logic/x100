@@ -47,7 +47,7 @@ price = {{ input = 1.0, output = 5.0 }}
 when = {{ input_contains = "A comment from the builder on line" }}
 repeat = true
 steps = [
-  {{ call = {{ comment = {{ on = "{{{{input:On}}}}", body = "I will name the farm in full.", in_reply_to = "{{{{input:Comment}}}}" }} }} }},
+  {{ call = {{ post = {{ to = "{{{{input:On}}}}", text = "I will name the farm in full.", in_reply_to = "{{{{input:Comment}}}}" }} }} }},
 ]
 
 # Its task comes back with the builder's comments: it makes the change and reports again.

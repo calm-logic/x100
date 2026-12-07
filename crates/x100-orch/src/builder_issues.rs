@@ -173,7 +173,7 @@ fn notice(
         at: None,
         mentions: vec![],
         evidence: vec![],
-        stop: false,
+        attachments: vec![],
     };
     let item = InboxItem::Comment {
         on: target,

@@ -148,7 +148,7 @@ fn a_comment_on_a_file_removed_since_says_there_is_nothing_to_answer() {
             at: None,
             mentions: vec![],
             evidence: vec![],
-            stop: false,
+            attachments: vec![],
         }),
     );
     push(
@@ -254,7 +254,7 @@ fn a_reflection_is_given_the_builders_steering_comment() {
             at: None,
             mentions: vec![],
             evidence: vec![],
-            stop: false,
+            attachments: vec![],
         }),
     );
     let said = s.seq().unwrap();
@@ -740,7 +740,7 @@ fn call(n: u128, task: TaskId, note: String) -> history::Call {
         action: x100_core::id::ActionId::from_u128(n),
         call: x100_core::tool::ToolCall::UpdateTask {
             task,
-            progress: x100_core::task::Progress { note, done: None },
+            progress: Some(x100_core::task::Progress { note, done: None }),
             effort: None,
             spec_links: None,
             spec_ids: None,

@@ -53,7 +53,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Feature R" }
 steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes parts.", manager = false, max_concurrency = 3 } }, save = "c" },
-  { call = { comment = { on = "{{input:Task}}", body = "Coder is on it.\nCoder: {{c.agent}}" } } },
+  { call = { post = { to = "{{input:Task}}", text = "Coder is on it.\nCoder: {{c.agent}}" } } },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Part X", ask = "Build X.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Part Y", ask = "Build Y.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Part Z", ask = "Build Z.", attachments = [] } }, effort = "low" } }, save = "z" },
@@ -316,7 +316,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Ship it" }
 steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes code.", manager = false, max_concurrency = 1 } }, save = "c" },
-  { call = { comment = { on = "{{input:Task}}", body = "Coder: {{c.agent}}" } } },
+  { call = { post = { to = "{{input:Task}}", text = "Coder: {{c.agent}}" } } },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Add the list", ask = "Add list.txt.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder adds the list.", done = 20 } } } },
 ]

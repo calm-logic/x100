@@ -289,7 +289,7 @@ when = { system_pack_contains = "ROLE: Lead\n" }
 repeat = true
 steps = [
   { usage = { input = 500, output = 50, cache_write_long = 1000 } },
-  { call = { message = { to = "builder", body = "pong", attachments = [] } } },
+  { call = { post = { to = "lead", text = "pong", attachments = [] } } },
 ]
 "#;
     let w = World::new(Setup::new(script)).await;
@@ -353,7 +353,7 @@ steps = [
 when = { system_pack_contains = "ROLE: Lead\n", input_contains = "Auto ping" }
 repeat = true
 steps = [
-  { call = { message = { to = "builder", body = "Back on auto.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Back on auto.", attachments = [] } } },
 ]
 
 [[turn]]
@@ -611,7 +611,7 @@ async fn auto_keeps_the_picked_model_until_its_drivers_warm_period_ends() {
 when = { system_pack_contains = "ROLE: Lead\n", input_contains = "ping" }
 repeat = true
 steps = [
-  { call = { message = { to = "builder", body = "Pong.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Pong.", attachments = [] } } },
 ]
 "#;
     let model = |name: &str, price: &str| {

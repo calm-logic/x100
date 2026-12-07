@@ -365,7 +365,6 @@ mod tests {
     use std::time::Duration;
 
     use x100_core::testing::LogBuilder;
-    use x100_core::tool::Recipient;
 
     use super::question_answered;
 
@@ -383,7 +382,7 @@ mod tests {
         b.advance(Duration::from_secs(60));
         let mut newer = None;
         b.turn(chief, 1_000, |b| {
-            let q = b.message(chief, Recipient::Builder, "And the colour?", None);
+            let q = b.post_lead(chief, "And the colour?", None);
             b.wait(chief, f.brief, "Two questions open.", 60);
             newer = Some(q);
         });

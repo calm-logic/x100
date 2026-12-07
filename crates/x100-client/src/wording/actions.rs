@@ -40,10 +40,10 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             n.task(*task)
         ),
         ToolCall::Report { task, .. } => format!("report on {}", n.task(*task)),
-        ToolCall::Message { to, .. } => match to {
-            Recipient::Agent(a) => format!("message {}", n.agent(*a)),
-            Recipient::Builder => "message the builder".into(),
-        },
+        ToolCall::Message { to, .. } => {
+            let Recipient::Agent(a) = to;
+            format!("message {}", n.agent(*a))
+        }
         ToolCall::Wait { .. } => "wait on its inbox".into(),
         ToolCall::Schedule { .. } => "schedule a job".into(),
         ToolCall::CancelJob { job } => format!("cancel {}", n.job(*job)),
@@ -58,17 +58,18 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             format!("give {} to {}", n.task(*task), n.agent(*to))
         }
         ToolCall::StartTask { task } => format!("start {}", n.task(*task)),
-        ToolCall::Comment { on, .. } => match on {
-            x100_core::comment::Target::Task(t) => format!("comment on {}", n.task(*t)),
-            x100_core::comment::Target::File(f) => format!("comment on {}", n.file(*f)),
-            x100_core::comment::Target::SpecItem { spec, item } => format!(
-                "comment on {} item {}",
+        ToolCall::Post { to, .. } => match to {
+            x100_core::comment::PostTarget::Task(t) => format!("post on {}", n.task(*t)),
+            x100_core::comment::PostTarget::File(f) => format!("post on {}", n.file(*f)),
+            x100_core::comment::PostTarget::SpecItem { spec, item } => format!(
+                "post on {} item {}",
                 words::spec_abbreviation(*spec),
                 quote(item)
             ),
-            x100_core::comment::Target::Spec(s) => {
-                format!("comment on specification {}", n.spec_entity(*s))
+            x100_core::comment::PostTarget::Spec(s) => {
+                format!("post on specification {}", n.spec_entity(*s))
             }
+            x100_core::comment::PostTarget::Lead => "post to the builder".into(),
         },
         ToolCall::UpdateTask { task, .. } => format!("update {}", n.task(*task)),
         ToolCall::SetTaskSize { task, size, .. } => {

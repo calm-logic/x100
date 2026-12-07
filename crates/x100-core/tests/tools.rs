@@ -77,11 +77,10 @@ fn every_tool_call_round_trips_inside_an_action() {
             coverage: Vec::new(),
         },
         ToolCall::Message {
-            to: Recipient::Builder,
+            to: Recipient::Agent(agent(2)),
             body: "Which?".into(),
             attachments: vec![],
             in_reply_to: None,
-            question: None,
         },
         ToolCall::Wait {
             deadline: None,
@@ -122,19 +121,19 @@ fn every_tool_call_round_trips_inside_an_action() {
         ToolCall::StartTask {
             task: TaskId::from_u128(1),
         },
-        ToolCall::Comment {
-            on: Target::File(FileId::from_u128(2)),
-            body: "Replaced the screenshot.".into(),
-            in_reply_to: Some(CommentId::from_u128(1)),
+        ToolCall::Post {
+            to: x100_core::comment::PostTarget::File(FileId::from_u128(2)),
+            text: "Replaced the screenshot.".into(),
+            attachments: vec![],
+            in_reply_to: Some(x100_core::comment::ReplyId::Comment(CommentId::from_u128(
+                1,
+            ))),
             mentions: vec![],
-            evidence: vec![],
-            request_review: false,
-            no_evidence: None,
-            stop: false,
+            question: None,
         },
         ToolCall::UpdateTask {
             task: TaskId::from_u128(1),
-            progress,
+            progress: Some(progress),
             effort: Some(Effort::Max),
             spec_links: Some(vec![SpecPart {
                 spec: SpecKind::Brd,

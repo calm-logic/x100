@@ -54,7 +54,7 @@ steps = [
   {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nHand work between drivers." }} }} }},
   {{ call = {{ raise_task = {{ title = "SCENARIO {word}", ask = "{word}: the work.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
-  {{ call = {{ message = {{ to = "builder", body = "Ready for {word}?", attachments = [] }} }} }},
+  {{ call = {{ post = {{ to = "lead", text = "Ready for {word}?", attachments = [] }} }} }},
   {{ call = {{ wait = {{ task = "{{{{requested.task}}}}", progress = {{ note = "Waiting for the builder to begin.", done = 0 }} }} }} }},
 ]
 "#

@@ -354,7 +354,7 @@ impl Folded for ProjectState {
                     comment: c.id,
                     text: c.body.clone(),
                     in_reply_to: c.in_reply_to,
-                    attachments: Vec::new(),
+                    attachments: c.attachments.clone(),
                     mentions: c.mentions.clone(),
                     evidence: c.evidence.clone(),
                     line: c.at.clone(),

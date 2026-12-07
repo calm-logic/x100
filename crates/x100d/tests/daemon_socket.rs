@@ -237,7 +237,7 @@ when = {{ input_contains = "PROBE\n" }}
 repeat = true
 steps = [
   {{ run = "{{ {inside}; }} > probe.txt 2>&1" }},
-  {{ call = {{ message = {{ to = "builder", body = "probed", attachments = [] }} }} }},
+  {{ call = {{ post = {{ to = "lead", text = "probed", attachments = [] }} }} }},
 ]
 
 [[turn]]
@@ -245,7 +245,7 @@ when = {{ input_contains = "UNPREVIEW\n" }}
 repeat = true
 steps = [
   {{ call = {{ stop_process = {{ name = "dev" }} }} }},
-  {{ call = {{ message = {{ to = "builder", body = "unpreviewed", attachments = [] }} }} }},
+  {{ call = {{ post = {{ to = "lead", text = "unpreviewed", attachments = [] }} }} }},
 ]
 
 [[turn]]
@@ -253,7 +253,7 @@ when = {{ input_contains = "PREVIEW\n" }}
 repeat = true
 steps = [
   {{ call = {{ start_process = {{ name = "dev", command = "python3 -m http.server {port} --bind 127.0.0.1 & {inside}; wait", port = {port} }} }} }},
-  {{ call = {{ message = {{ to = "builder", body = "previewing", attachments = [] }} }} }},
+  {{ call = {{ post = {{ to = "lead", text = "previewing", attachments = [] }} }} }},
 ]
 
 [[turn]]
@@ -270,7 +270,7 @@ steps = [
   {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nA farm's site." }} }} }},
   {{ call = {{ raise_task = {{ title = "One page", ask = "One page.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
-  {{ call = {{ message = {{ to = "builder", body = "set up", attachments = [] }} }} }},
+  {{ call = {{ post = {{ to = "lead", text = "set up", attachments = [] }} }} }},
   {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
   {{ call = {{ wait = {{ task = "{{{{requested.task}}}}", progress = {{ note = "The site is with Tech.", done = 10 }} }} }} }},

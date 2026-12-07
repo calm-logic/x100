@@ -451,14 +451,14 @@ steps = [
 when = { input_contains = "Cite these." }
 steps = [
   { call = { propose_change = { team = { changes = [{ add_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Given}}", "{{input:Old}}"] } } } },
-  { call = { message = { to = "builder", body = "Proposed.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Proposed.", attachments = [] } } },
 ]
 
 [[turn]]
 when = { input_contains = "Cite the given." }
 steps = [
   { call = { propose_change = { team = { changes = [{ add_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Given}}"] } } } },
-  { call = { message = { to = "builder", body = "Proposed.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Proposed.", attachments = [] } } },
 ]
 "#;
 

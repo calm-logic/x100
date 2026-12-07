@@ -33,7 +33,7 @@ steps = [
   { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
-  { call = { message = { to = "builder", body = "Should the page be green or blue?", attachments = [] } }, save = "q" },
+  { call = { post = { to = "lead", text = "Should the page be green or blue?", attachments = [] } }, save = "q" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 

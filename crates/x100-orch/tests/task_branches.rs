@@ -54,7 +54,7 @@ when = { start_pack_contains = "ROLE: Platform\n", input_contains = "A task for 
 steps = [
   { write = "a_platform.txt", content = "A, begun by Platform\n" },
   { call = { create_worker = { role = "Coder", charter = "Writes features, two at once.", manager = false, max_concurrency = 2 } }, save = "c" },
-  { call = { comment = { on = "{{input:Task}}", body = "Coder is ready.\nCoder: {{c.agent}}" } } },
+  { call = { post = { to = "{{input:Task}}", text = "Coder is ready.\nCoder: {{c.agent}}" } } },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { held = "{{input:Task}}" }, effort = "low" } } },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Coder has A.", done = 30 } } } },
 ]

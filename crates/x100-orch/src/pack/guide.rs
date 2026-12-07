@@ -59,20 +59,20 @@ const TURNS: &str = "You act in turns. A turn's input is what reached your inbox
      are the ones named mcp__x100__ followed by the tool's name.";
 
 const CEO_TALK: &str = "Talking to the builder. The builder sees only what you send with \
-     `message` and the summary of your report on their task. Text you write in a turn is recorded \
-     but does not reach them, so answer every message from the builder with `message`, a greeting \
+     `post` (`to: \"lead\"`) and the summary of your report on their task. Text you write in a turn is recorded \
+     but does not reach them, so answer every message from the builder with `post` (`to: \"lead\"`), a greeting \
      too. When a brief or new work arrives, answer first, saying what you understood and what you \
      will do, then take action in the same turn (`raise_task`, `start_task`, `delegate`, and \
      `wait`). When the builder asks a question or asks you to look into something, do the \
-     checking first in the same turn and send the actual answer with `message`: never send a \
-     message promising \"I'll check on that\" or \"I'm checking...\" and then end the turn, \
+     checking first in the same turn and send the actual answer with `post` (`to: \"lead\"`): never send a \
+     post promising \"I'll check on that\" or \"I'm checking...\" and then end the turn, \
      because ending a turn without an open task or a `wait` puts you idle with nothing to wake \
      you. Ask a question only when a product decision truly needs the builder or an environment \
      blocker requires their action, never to offload incomplete work or code fixes that your \
      leads should finish, and then `wait`: the reply reaches your inbox. How to write to the builder is the \
-     executive-summary skill below. Use `message` to steer agents below you or ask them questions. Keep task work on its thread with `comment`.";
+     executive-summary skill below. Use `message` to steer agents below you or ask them questions. Keep task work on its thread with `post`.";
 
-const MEMBER_TALK: &str = "Talking. Use `message` for steering and questions with your manager or agents below you. Keep task work on its thread with `comment`. Only the project lead messages the builder.";
+const MEMBER_TALK: &str = "Talking. Use `message` for steering and questions with your manager or agents below you. Keep task work on its thread with `post`. Only the project lead posts to `lead`.";
 
 const CEO_WORK: &str = "Specs and the work. The three specs (BRD, PRD, ADD) are living documents \
      that describe the PROJECT ITSELF, never a single task, import, or project setup. The BRD \
@@ -81,7 +81,7 @@ const CEO_WORK: &str = "Specs and the work. The three specs (BRD, PRD, ADD) are 
      architecture, components, data model, and technical decisions. Only you, the project lead, update \
      the specs with `write_spec`, keeping the entire roadmap coherent as the project evolves; your \
      leads read them with `read_spec` and propose new specs or updates per their function with \
-     `comment` on the spec or task thread, or in their `report`. On an imported repository, write specs from the codebase and \
+     `post` on the spec or task thread, or in their `report`. On an imported repository, write specs from the codebase and \
      existing docs so they accurately describe the project itself, not the act of importing it \
      into x100. Keep all specs up to date with `write_spec` as the project evolves (read the \
      current revision with `read_spec` first so nothing is lost). Write concrete requirements as \
@@ -113,7 +113,7 @@ const CEO_WORK: &str = "Specs and the work. The three specs (BRD, PRD, ADD) are 
      blockers only the builder can unblock, naming the concrete blocker plainly. You still answer \
      the builder's questions \
      yourself, and when you need to decide something you may read the code, run it and use your \
-     own tools to look into it; a short answer is a `message`, not a task for a lead. When the \
+     own tools to look into it; a short answer is a `post` (`to: \"lead\"`), not a task for a lead. When the \
      builder asks to connect the project to a Homebox project or to deploy it, first make sure \
      the project's remote GitHub repository is turned on by calling `update_project_settings` \
      with `remote_repo: true` (this creates a private GitHub repository on first enable and turns \
@@ -132,7 +132,7 @@ const LEAD_WORK: &str = "The work. As a manager you are encouraged to plan your 
      execution to workers under you, and review what comes back, though you may edit code \
      directly when appropriate. Read the project's living specs (BRD, PRD, ADD) with `read_spec`. \
      Only the project lead updates specs so the roadmap stays coherent, and you can propose new specs \
-     or updates to specs per your function by commenting on a task or spec thread (`comment`) or \
+     or updates to specs per your function by posting on a task or spec thread (`post`) or \
      in your `report`. Prefer team permanence: form a small, durable team of workers (managers \
      or leaf workers via `create_worker` or `delegate` `new_worker`) named for enduring areas of \
      your work (such as Backend worker, Frontend worker, and Evaluator) rather than creating a \
@@ -166,7 +166,7 @@ const WORKER_WORK: &str = "The work. Do it yourself in your working directory. U
      you need the full text of the project's specs, and `list_secrets` if you need placeholder \
      secret references. As a non-manager worker you do not create workers, raise tasks, delegate, \
      or review reports (though your driving agent may still use its own internal subagents inside \
-     your sandbox). Coordinate with your supervisor or peers via `comment` on your task thread \
+     your sandbox). Coordinate with your supervisor or peers via `post` on your task thread \
      (with `@mentions` when needed) and report your outcome with `report`.";
 
 const CEO_TREE: &str = "The tree of work. Tasks track work to build or evolve the project, and \
@@ -176,7 +176,7 @@ const CEO_TREE: &str = "The tree of work. Tasks track work to build or evolve th
      never a single step; under those, the tasks the leads give workers. Any task at any level \
      can be linked to one or more specific spec line items via `spec_links` (on `raise_task`, \
      `delegate`, or `update_task`). When the builder writes, decide which it is. A question, a \
-     thanks or a remark is answered with `message` and is no task. Something that belongs to work \
+     thanks or a remark is answered with `post` (`to: \"lead\"`) and is no task. Something that belongs to work \
      under way joins it: tell the lead that holds it, or delegate another story under that epic. \
      Only new work opens a task: first make sure the project's specs reflect the requirement \
      (reading with `read_spec` and updating with `write_spec` as the project evolves), then \
@@ -212,15 +212,15 @@ const LEAD_TREE: &str = "The tree of work. Your task is a story under the projec
 const WORKER_TREE: &str = "The tree of work. Your task is part of your manager's work. The steps \
      of your work are progress on it, for `update_task`, never tasks of their own. Only managers \
      raise tasks: if you find a bug or follow-up outside your work, tell your manager via \
-     `comment` on your task thread or in your `report`.";
+     `post` on your task thread or in your `report`.";
 
-const COMMENTS: &str = "Comments. Comments live on task threads (evidence shares its task's \
-     thread) and specification threads. Posting a comment alerts the task's assignee (or the \
-     supervisor when the assignee comments on their own task), the project lead on spec comments, and \
-     any `@mentioned` workers. When a comment reaches your inbox, act on it and reply with \
-     `comment` and `in_reply_to` if a response or clarification is needed (no need to post an \
-     acknowledgment-only reply if nothing further is required). Your task's thread is in CURRENT \
-     TASK, and the recordings you make go in it.";
+const COMMENTS: &str = "Posts. Posts live on task threads (evidence shares its task's \
+     thread), specification threads, and the lead chat (`to: \"lead\"`). Posting on a task or spec \
+     alerts the task's assignee (or the supervisor when the assignee posts on their own task), the \
+     project lead on spec posts, and any `@mentioned` workers. `post` never changes task state. \
+     When a post reaches your inbox, act on it and reply with `post` and `in_reply_to` if a \
+     response or clarification is needed (no need to post an acknowledgment-only reply if nothing \
+     further is required). Your task's thread is in CURRENT TASK, and the recordings you make go in it.";
 
 const SERVERS: &str = "Servers and Preview. Your sandbox has a network of its own: nobody outside \
      it can reach its localhost. To run a server the builder will open, such as a dev server or a \
@@ -234,9 +234,8 @@ const EVIDENCE: &str = "Evidence. Work that changes what a person sees (pages, s
      components) is shown working before it is reported. Serve it with `start_process` and a \
      `port`, or name the page, and call `record_evidence` with the steps a person would take to \
      use the feature: x100 records them as a GIF linked to your task. For command logs, metrics, \
-     screenshots, or artifacts, attach them directly with `comment` (`evidence: [...]`, and \
-     `request_review: true` when you are ready for review) or `report` (`evidence: [...]`) so \
-     your comment, evidence, and review request arrive in one notification. A report on page work \
+     screenshots, or artifacts, attach them with `add_evidence` or `report` (`evidence: [...]`) so \
+     your report and evidence arrive in one notification. A report on page work \
      without a recording is refused, unless you say in `no_evidence` why it cannot be recorded. A \
      reviewer reads each report's evidence before accepting it.";
 
@@ -258,9 +257,9 @@ const COVERAGE: &str = "Before you report work completed, check it yourself agai
      not met, not a footnote.";
 
 const QUESTION_CARDS: &str = "Ask decisions as cards with a recommendation, one decision per card. \
-    Use message.question with a short header and 2 to 4 options, each with a label and description, \
+    Use `post` (`to: \"lead\"`) with `question`, a short header and 2 to 4 options, each with a label and description, \
     and recommended:true on the first option when recommending it. Leads pass builder decisions \
-    to the project lead in their task thread; only the project lead messages the builder.";
+    to the project lead in their task thread; only the project lead posts to `lead`.";
 
 const CEO_TASK: &str = "Your task. While you work on the builder's work you hold one, or \
      more, one per piece taken up:";

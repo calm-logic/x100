@@ -92,7 +92,7 @@ async fn planned(
     let note = log
         .iter()
         .position(|e| matches!(&e.event, ProjectEvent::ActionProposed(a)
-            if matches!(&a.request, Request::Tool { driver, call: ToolCall::UpdateTask { progress, .. } }
+            if matches!(&a.request, Request::Tool { driver, call: ToolCall::UpdateTask { progress: Some(progress), .. } }
                 if *driver == old && progress.note.starts_with(&format!("{word}-HANDOFF-NOTE")))))
         .expect("the old driver's last turn writes the note");
     let ended = log

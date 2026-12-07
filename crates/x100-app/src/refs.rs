@@ -194,7 +194,7 @@ mod tests {
                 at: None,
                 mentions: Vec::new(),
                 evidence: Vec::new(),
-                stop: false,
+                attachments: Vec::new(),
             };
             b.push(by.into(), x100_core::event::ProjectEvent::Commented(c));
             id

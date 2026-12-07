@@ -341,7 +341,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Runner\n", input_contains = "Run suite" }
 steps = [
-  { call = { comment = { on = "{{input:Task}}", body = "Verified unit tests pass.", evidence = [{ kind = { command_log = { command = "cargo test", exit_code = 0 } }, summary = "All 42 unit tests passed." }], request_review = true } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Verified unit tests pass.", evidence = [{ kind = { command_log = { command = "cargo test", exit_code = 0 } }, summary = "All 42 unit tests passed." }] } } },
 ]
 
 # Tech accepts only when the single report notification already carries both the comment body and the evidence summary.

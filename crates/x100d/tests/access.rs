@@ -878,7 +878,7 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA site." } } },
   { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { message = { to = "builder", body = "set up", attachments = [] } } },
+  { call = { post = { to = "lead", text = "set up", attachments = [] } } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
@@ -894,7 +894,7 @@ steps = [
 [[turn]]
 when = { input_contains = "\nClimb, with @" }
 steps = [
-  { call = { message = { to = "builder", body = "Ready to climb.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "Ready to climb.", attachments = [], in_reply_to = "{{input:Message}}" } } },
 ]
 
 [[turn]]

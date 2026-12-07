@@ -23,7 +23,7 @@ use crate::tools::Tool;
 
 fn note(call: &ToolCall) -> Option<&str> {
     match call {
-        ToolCall::UpdateTask { progress, .. } => Some(&progress.note),
+        ToolCall::UpdateTask { progress, .. } => progress.as_ref().map(|p| p.note.as_str()),
         _ => None,
     }
 }
@@ -55,10 +55,10 @@ async fn a_close_waits_for_a_call_admitted_before_it_which_takes_effect_once() {
     let token = desk.issue(driver, Arc::clone(&ctx)).token;
     let update = |text: &str| ToolCall::UpdateTask {
         task: f.api,
-        progress: Progress {
+        progress: Some(Progress {
             note: text.into(),
             done: Some(Percent::new(90).unwrap()),
-        },
+        }),
         effort: None,
         spec_links: None,
         spec_ids: None,

@@ -36,7 +36,6 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built.", evidence = [{ kind = { command_log = { command = "cargo test", exit_code = 0 } }, summary = "Tests pass." }] } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built.", evidence = [{ kind = { command_log = { command = "cargo test", exit_code = 0 } }, summary = "Tests pass, corrected." }] } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built.", no_evidence = "A new reason.", evidence = [{ kind = { command_log = { command = "cargo test", exit_code = 0 } }, summary = "Tests pass." }] } } },
-  { call = { comment = { on = "{{input:Task}}", body = "Built.", request_review = true, evidence = [{ kind = { command_log = { command = "cargo test", exit_code = 0 } }, summary = "Tests pass." }] } } },
 ]
 
 [[turn]]
@@ -45,7 +44,7 @@ steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Far." } } } }, save = "j" },
   { call = { cancel_job = { job = "{{j.job}}" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Looking.", done = 10 }, observe = { job = "{{j.job}}" } } } },
-  { call = { message = { to = "builder", body = "AFTER OBSERVE", attachments = [] } } },
+  { call = { post = { to = "lead", text = "AFTER OBSERVE", attachments = [] } } },
 ]
 
 [[turn]]
@@ -111,12 +110,12 @@ async fn a_retry_of_a_report_repeats_nothing_and_a_different_one_is_refused() {
         .filter(|r| r.action.agent == tech)
         .filter(|r| {
             matches!(&r.action.request, x100_core::action::Request::Tool { call, .. }
-                if matches!(call, x100_core::tool::ToolCall::Report { .. } | x100_core::tool::ToolCall::Comment { .. }))
+                if matches!(call, x100_core::tool::ToolCall::Report { .. }))
         })
         .map(|r| format!("{:?}", r.state))
         .collect();
     states.sort();
-    assert_eq!(states.len(), 5, "{states:?}");
+    assert_eq!(states.len(), 4, "{states:?}");
     assert_eq!(
         states.iter().filter(|s| *s == "CarriedOut").count(),
         2,

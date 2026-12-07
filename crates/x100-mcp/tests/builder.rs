@@ -33,7 +33,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the MCP demo" }
 steps = [
   { text = "The builder wants a demo." },
-  { call = { message = { to = "builder", body = "A demo it is. Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "A demo it is. Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA demo for the builder's MCP server." } } },
   { call = { raise_task = { title = "Build the MCP demo", ask = "Build the MCP demo.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
@@ -41,15 +41,15 @@ steps = [
   { call = { upsert_spec = { doc = "sdc_00000000000000000000000001", code = "BRD-4", title = "Who approves a release", body = "The builder reviews the release.", category = "Demo", status = "approved" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- **BRD-1** The builder follows the work over MCP.\n- BRD-4: Read the [release guide](https://example.org/guide).\n" } } },
   { call = { raise_task = { title = "Demo page", ask = "One page that says hello.", attachments = [], serves = { spec = "brd", section = "Demo" }, size = 3 } }, save = "page" },
-  { call = { comment = { on = "{{page.task}}", body = "Start with the header." } } },
-  { call = { message = { to = "builder", body = "Blue or green?", attachments = [] } }, save = "question" },
+  { call = { post = { to = "{{page.task}}", text = "Start with the header." } } },
+  { call = { post = { to = "lead", text = "Blue or green?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Green." }
 steps = [
-  { call = { message = { to = "builder", body = "Green it is.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Green it is.", attachments = [] } } },
 ]
 
 [[turn]]
@@ -1317,15 +1317,15 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ask me three things" }
 steps = [
-  { call = { message = { to = "builder", body = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nThree questions." } } },
   { call = { raise_task = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { message = { to = "builder", body = "Which revoke case comes first?", attachments = [] } } },
-  { call = { message = { to = "builder", body = "The header is in.", attachments = [] } } },
-  { call = { message = { to = "builder", body = "Is the disk alert still on?", attachments = [] } } },
-  { call = { message = { to = "builder", body = "Shall I add a footer too? No reply needed: I will unless you say.", attachments = [] } } },
-  { call = { message = { to = "builder", body = "Restart on current main?", attachments = [] } }, save = "restart" },
+  { call = { post = { to = "lead", text = "Which revoke case comes first?", attachments = [] } } },
+  { call = { post = { to = "lead", text = "The header is in.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Is the disk alert still on?", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Shall I add a footer too? No reply needed: I will unless you say.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Restart on current main?", attachments = [] } }, save = "restart" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked three things.", done = 10 } } } },
 ]
 
@@ -1509,7 +1509,7 @@ price = { input = 1.0, output = 5.0 }
 
 [[turn]]
 when = { input_contains = "A message from the builder" }
-steps = [{ call = { message = { to = "builder", body = "{{input}}", attachments = [] } } }]
+steps = [{ call = { post = { to = "lead", text = "{{input}}", attachments = [] } } }]
 
 [[turn]]
 repeat = true
@@ -1866,8 +1866,8 @@ async fn three_decision_cards_keep_their_options_and_answers_reach_the_chief() {
 #[tokio::test(flavor = "multi_thread")]
 async fn wait_until_inbox_returns_when_a_new_decision_card_arrives() {
     let script = SCRIPT.replace(
-        "body = \"Blue or green?\", attachments",
-        "body = \"Blue or green?\", question = { header = \"Colour\", options = [ { label = \"Green\", description = \"Use forest colours\", recommended = true }, { label = \"Blue\", description = \"Use cool colours\" } ] }, attachments",
+        "text = \"Blue or green?\", attachments",
+        "text = \"Blue or green?\", question = { header = \"Colour\", options = [ { label = \"Green\", description = \"Use forest colours\", recommended = true }, { label = \"Blue\", description = \"Use cool colours\" } ] }, attachments",
     );
     let Session {
         daemon: _daemon,
@@ -2220,7 +2220,7 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nShow a thread." } } },
   { call = { raise_task = { title = "Show a thread", ask = "Show a thread.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { message = { to = "builder", body = "Ready to inspect the task.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Ready to inspect the task.", attachments = [] } } },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting for the inspection request.", done = 5 } } } },
 ]
 

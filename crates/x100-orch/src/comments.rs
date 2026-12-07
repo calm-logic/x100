@@ -4,7 +4,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::evidence::{EvidenceDraft, EvidenceItem};
 use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, CommentId, EnvironmentId, EvidenceId, TaskId};
+use x100_core::id::{AgentId, CommentId, EnvironmentId, EvidenceId, FileId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::Party;
 use x100_core::time::Clock;
@@ -110,6 +110,7 @@ pub(crate) fn post(
         body,
         in_reply_to,
         at,
+        &[],
         explicit_mentions,
         evidence,
         false,
@@ -126,6 +127,7 @@ pub(crate) fn post_with_options(
     body: &str,
     in_reply_to: Option<CommentId>,
     at: Option<Line>,
+    attachments: &[FileId],
     explicit_mentions: &[AgentId],
     evidence: &[EvidenceDraft],
     suppress_wake: bool,
@@ -133,7 +135,10 @@ pub(crate) fn post_with_options(
 ) -> Result<(CommentId, Vec<EvidenceId>, Events), String> {
     let body = body.trim();
     if body.is_empty() {
-        return Err("a comment needs some text".into());
+        return Err("a post needs some text".into());
+    }
+    if let Some(missing) = attachments.iter().find(|f| state.file(**f).is_none()) {
+        return Err(format!("there is no file {missing}"));
     }
     let on = match on {
         Target::File(f) => match state.file(f) {
@@ -239,9 +244,9 @@ pub(crate) fn post_with_options(
         body: body.to_owned(),
         in_reply_to,
         at: at.map(Box::new),
+        attachments: attachments.to_vec(),
         mentions: mentions.clone(),
         evidence: evidence_ids.clone(),
-        stop: false,
     };
     let mut recipients: Vec<AgentId> = Vec::new();
     let mut notify = |target: AgentId| {
