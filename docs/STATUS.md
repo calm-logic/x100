@@ -28,8 +28,36 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - The protocol has `threads.*` and no `transcript.*`; the builder's MCP has `thread` and `post` (with
     line-anchored merge comments). The lead chat's interleave of the lead stream with the project lead's runs stays
     in the client (`merge_lead_view`) as an accepted exception until K6 rebuilds the chat.
-  - Fixtures in `crates/x100-store/tests/stored_logs/6e22371a/`.
+  - Its fixtures were replaced by K3c's (below).
   - Checked on Linux/WSL2 only; not verified on macOS or against real provider APIs.
+
+- **K3a, as checked (2026-12-07).** K3a landed in 85365778, f52f9c7f, 9493e9d3, 70b80c2b and f9686561 with no
+  entry here. An independent review accepted it with fixes: two blockers (a resumed session stored and charged
+  twice, and thread reads filtered in Rust after a 10,000-row cap) and nine should-fix findings. K3b fixed none of
+  them; K3c below does.
+
+- **K3c, the K3a review's fixes (2026-12-07).**
+  - A resumed session replayed by a later driver of the same run is stored and charged once: counted sources carry
+    the driver, and a run item is matched by agent and item id across the run's drivers.
+  - Thread, position and limit filtering run in SQL, so latest, `before`, `after` and around reads reach any
+    position of a thread of any length. `before` and `after` need `thread`. Full-text hits keep their rank and are
+    no longer dropped when their words fall outside the snippet. The start pack's hint names the thread and the
+    position to read before.
+  - Streaming writes are coalesced: written at their first delta, then at most every 250 ms, then when final. Codex
+    shows a growing item at most every 250 ms instead of copying its whole output on each delta.
+  - Claude Code's usage-limit notice on the screen is read again (only a line that begins as its notice), and a
+    start that never shows the prompt fails with its screen.
+  - A follower reads its backlog on the read-only connection and hands over to live delivery through a per-thread
+    `revision`, with no gap and no repeat.
+  - One conversion from harness output to thread items (`x100-drivers/src/entry.rs`), used by the daemon and the
+    replay tests. A driver's start (`driver_started`) is apart from a harness's model change (`model_change`).
+  - Removed: `historical`, `RunPurpose::is_execution`, `ItemBody::ToolOutput`, `UpsertMode`, `explain_query_plan`,
+    `index_threads`, the forwarding `ProjectStore::commit_with_items` and `AlreadyStored`. The fault hooks are
+    behind x100-store's `testing` feature.
+  - Fixtures in `crates/x100-store/tests/stored_logs/1526de91/`.
+  - Checked on Linux/WSL2 with targeted runs (x100-store, -core, -drivers, -client, -proto, -mcp, -orch, the
+    touched app and terminal tests, and x100d's threads, handoff, terminal, process and protocol tests), clippy and
+    fmt. Not verified on macOS or against real provider APIs. The full suite is the orchestrator's.
 
 - **Test runner.** Install `cargo-nextest` 0.9.152 and build the workspace before testing.
   `scripts/test.sh` runs the default profile and workspace doctests. On Linux it uses a systemd

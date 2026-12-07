@@ -4,7 +4,7 @@
     "credentials": {},
     "events": 4,
     "harnesses": {
-      "hns_01M74XBRM04BTQKSJDBBA13TJZ": {
+      "hns_01M74XBRM0G2J168SZXQQFPNHX": {
         "kind": {
           "custom": {
             "name": "fake-fernleaf"
@@ -22,14 +22,14 @@
     },
     "jobs": {},
     "machines": {
-      "mch_01M74XBRM0578KXE9DFYS3WH46": {
+      "mch_01M74XBRM0PW5736AEX1814TNQ": {
         "cap": 16,
         "harnesses": 1,
         "name": "local"
       }
     },
     "projects": [
-      "prj_01M74XBRM0GE5JQGK5GPP5486S"
+      "prj_01M74XBRM0YC1HGGBC29Q4B41Q"
     ],
     "settings": {
       "accounts": [],
@@ -107,469 +107,469 @@
     }
   },
   "projects": {
-    "prj_01M74XBRM0GE5JQGK5GPP5486S": {
+    "prj_01M74XBRM0YC1HGGBC29Q4B41Q": {
       "actions": {
-        "act_01M74XBRM025MDW7ANQV9KH321": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
+        "act_01M74XBRM00BWPZMC4FC74029P": {
+          "agent": "agt_01M74XBRM0KJVR5EK737ZP1CSA",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM02W6FNFSQTBQRC3PG": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
+        "act_01M74XBRM00D9K0JN6P00334HX": {
+          "agent": "agt_01M74XBRM0NQVX5Z50BAJ2Y43N",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM02XFB15DX2HE68GF4": {
-          "agent": "agt_01M74XBRM00HBDWA1V93AHTJEN",
-          "error": "Tech (agt_01M74XBRM0862T6A5FRKX3X8FZ) is not one of your workers: delegate to your own workers or start a new worker; coordinate with peers via comments on a task thread",
+        "act_01M74XBRM021XX3KGVS4FBYW10": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM02D8TGNYR0TQZEEJ2": {
+          "agent": "agt_01M74XBRM0KBXHFH7T6KDRZ04K",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM02QSYBDFMTAW5X41N": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM03G72963KAT3Y9Q3G": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM03WJ98RZ2HJRDBY1Z": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM044FFFBA9M993MK8F": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM04AE3J5MAKDHNTG9N": {
+          "agent": "agt_01M74XBRM08A7MQ2DW7TJ1S01D",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM04JZWQAFDGXWCZBZC": {
+          "agent": "agt_01M74XBRM08GX1VSFR5GQ2TYRG",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM055EWFXR27FFPG92R": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM05E6Y2B82VEFWEHRA": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM069Y8BQQRRNDX6R1Q": {
+          "agent": "agt_01M74XBRM0KJVR5EK737ZP1CSA",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM086FVGAQBHXDRYQZF": {
+          "agent": "agt_01M74XBRM08GX1VSFR5GQ2TYRG",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM088W47HRJ2EZHX93M": {
+          "agent": "agt_01M74XBRM08A7MQ2DW7TJ1S01D",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM08J9SA9FQXR0G3C8V": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM09B16AHY5JKP6PZZP": {
+          "agent": "agt_01M74XBRM0EQ8NNMWQJEY2J87A",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0ADQD1M8HRB3B2K72": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0AJF070XECEC0CX6Q": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0CK43FGH9T1JAAP48": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0E4XM9RNSTSK4MN4B": {
+          "agent": "agt_01M74XBRM0KJVR5EK737ZP1CSA",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0F6NYFES3BB5XKZQ1": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0FN2DZ6HXTR6Q64MS": {
+          "agent": "agt_01M74XBRM08A7MQ2DW7TJ1S01D",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0FPG78NCJZSFTKTAB": {
+          "agent": "agt_01M74XBRM08A7MQ2DW7TJ1S01D",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0H54VZWT0T0KJF95Q": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0HAVG5V4DEKFKA77B": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0J045TF5JQKTWXRR2": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0JGZSH60ZVPK9PYMS": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0JHVTPW364CVGGA23": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0JW7V9AZ15Q5002FZ": {
+          "agent": "agt_01M74XBRM0EQ8NNMWQJEY2J87A",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0KB3KKN3X2WS95P2C": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0KPNRAQPYS4NYX2W7": {
+          "agent": "agt_01M74XBRM0J5VGZDQANBVKASJ1",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0KV21W3E601HB8D8B": {
+          "agent": "agt_01M74XBRM08GX1VSFR5GQ2TYRG",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0KZWXQQHBRSWDFF14": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0M2FARRKH2390XFWN": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0M6ZH119NA2XNMK2A": {
+          "agent": "agt_01M74XBRM08GX1VSFR5GQ2TYRG",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0N2AATTEJH0BX8ZZR": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0N438XBG82N2430H7": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0N62048BR52GCB1ZF": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0P47G5ZZJRY943F55": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0P4KFA805NR4GRE3Z": {
+          "agent": "agt_01M74XBRM0NQVX5Z50BAJ2Y43N",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0PGHPXPNXMZZ77EDX": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0PWKJJ0CYD6NTV8G5": {
+          "agent": "agt_01M74XBRM08A7MQ2DW7TJ1S01D",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0QRJJKQ2E3968QNZ1": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0R8QWERN0M4PQJT95": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0TC8SMWHHM4FMMVV1": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0VBTA6RFAQBSKVMPM": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0VG00GC4K0B5KVNE1": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0VJ1SJ5P0RDMM6A0S": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0WKV04NFKGYVAJGBD": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0X21Y8Z06XJA1P6WY": {
+          "agent": "agt_01M74XBRM08GX1VSFR5GQ2TYRG",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0X94VSRJ49CVXYPD3": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0XW7JNRNGYZRRZ18H": {
+          "agent": "agt_01M74XBRM0KJVR5EK737ZP1CSA",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0Y9J5N3089N6DSQ2G": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0YD0VP7D4SKA2K7P4": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0ZH31EJYTM6KMD4GE": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0ZX9EB5G70JN4TFJW": {
+          "agent": "agt_01M74XBRM0KJVR5EK737ZP1CSA",
+          "error": "Tech (agt_01M74XBRM0HA6WHXGF6D2TMBHE) is not one of your workers: delegate to your own workers or start a new worker; coordinate with peers via comments on a task thread",
           "request": "tool",
           "state": "Failed"
         },
-        "act_01M74XBRM032CERTXVQPA6446G": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
+        "act_01M750SM803N3V2KEK4WGMG26K": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM03H010W9YMFW6ZS1M": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM046KV2V7G0A2V2NNB": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM04EDC7BJKQMJX8C9Y": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0574W17KW8AC8J13V": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM05CWE3FXGMED7R3JC": {
-          "agent": "agt_01M74XBRM00HBDWA1V93AHTJEN",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM05D2E6J2D9BQJGAJF": {
-          "agent": "agt_01M74XBRM01K07C6HJRFSWJG4Q",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM05H5867VHM5G7X0MV": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM05KDBDRTZKSZE7KGR": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
+        "act_01M750SM803ZZ4QQ7G1XN3D18E": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "error": null,
           "request": "merge",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM06PDYK0RZ1PW0PSC1": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
+        "act_01M750SM8074X5S3XK9R0NC98N": {
+          "agent": "agt_01M74XBRM0NQVX5Z50BAJ2Y43N",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM06SMK6AQ6JH0RDATR": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0738G4SB40WYVSY5B": {
-          "agent": "agt_01M74XBRM00HBDWA1V93AHTJEN",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM07CFW1HMVWV9292VR": {
-          "agent": "agt_01M74XBRM0AYAVWT6VA6ZFF7ST",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM07Q3HF47YWJPF1P82": {
-          "agent": "agt_01M74XBRM0SMA80AHWRB4YXCZR",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM07VQQAZVH0GQKM01J": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM08WT38W92ZZP5VMZ6": {
-          "agent": "agt_01M74XBRM00HBDWA1V93AHTJEN",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM09MRF3F668M999CDE": {
-          "agent": "agt_01M74XBRM0SMA80AHWRB4YXCZR",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0A79HJ23WSAZXK4M4": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0AB4ZJ9GPZB9QSNVG": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
+        "act_01M750SM80C1Q8RH9DNDZ28XF4": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "error": null,
           "request": "merge",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM0AT3G46MB4RD4H5ME": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
+        "act_01M750SM80CC6KNEZ8T1ZDAMA5": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM0B7DAZC7HS2YPHEC7": {
-          "agent": "agt_01M74XBRM0AYAVWT6VA6ZFF7ST",
+        "act_01M750SM80PRHTTNHBF021QVAM": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM0BSECXYJX1B8F9DE5": {
-          "agent": "agt_01M74XBRM0AYAVWT6VA6ZFF7ST",
+        "act_01M750SM80R4Z5A0J1C3KYND28": {
+          "agent": "agt_01M74XBRM0KJVR5EK737ZP1CSA",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM0C458M9RRFHD4J9SW": {
-          "agent": "agt_01M74XBRM0AYAVWT6VA6ZFF7ST",
+        "act_01M750SM80TV0C492ZJMFFH4PZ": {
+          "agent": "agt_01M74XBRM0KJVR5EK737ZP1CSA",
           "error": null,
           "request": "merge",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM0CW6MY8KQ32JE4561": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
+        "act_01M750SM80W6YB8CC2DGT6AWSF": {
+          "agent": "agt_01M74XBRM0KJVR5EK737ZP1CSA",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM0DKASG4G0DKVRN27S": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
+        "act_01M7547FW059HD2Y34YH1AATPV": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM0EGRB0HY39GRSP8S9": {
-          "agent": "agt_01M74XBRM01K07C6HJRFSWJG4Q",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0EJV5WCSM1WNB9XEP": {
-          "agent": "agt_01M74XBRM08C8A4CVXAEGY7079",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0ENE2Z70XK7AM5CQ0": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0ENKKZ5MW2Q538TJ2": {
-          "agent": "agt_01M74XBRM00HBDWA1V93AHTJEN",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0F5V6SD1T3ZE74B38": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
+        "act_01M7547FW0HW574VTS7NQ3JSRX": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "error": null,
           "request": "merge",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM0FE3K6QXF8CV3S5ZB": {
-          "agent": "agt_01M74XBRM0H0HFHAAJTQVA2GFK",
+        "act_01M7547FW0P90T90CFVVRVMB6E": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM0G56Z40TXCB34NJZ5": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
+        "act_01M77PM6W09VNN33XXF5ZFYZ3J": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM0G8MZ9EFFB0QJSQ90": {
-          "agent": "agt_01M74XBRM0H0HFHAAJTQVA2GFK",
+        "act_01M77PM6W0D58NHMPPD3KGH10T": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M74XBRM0GS9S9CNW46B47MA4": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
+        "act_01M77PM6W0N355KMRS9W5MFARD": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "error": null,
           "request": "merge",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0HAQW1AHV60DN1BRQ": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0JR56RS6MNQGWWBXG": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0K4VE3JJ4VGAJ32F3": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "error": null,
-          "request": "merge",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0KSC567NG6ZV09FVY": {
-          "agent": "agt_01M74XBRM0SMA80AHWRB4YXCZR",
-          "error": null,
-          "request": "merge",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0M1SQD0MZY091MNZG": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0M6NA10JN29DVCE09": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0MYB06TN7X98WQNXE": {
-          "agent": "agt_01M74XBRM0SMA80AHWRB4YXCZR",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0NP4ADRZMZ8JRE5VP": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0NRJYEFSRN3TFK959": {
-          "agent": "agt_01M74XBRM0SMA80AHWRB4YXCZR",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0PJSSTAMCTVQ5SZ8X": {
-          "agent": "agt_01M74XBRM0AYAVWT6VA6ZFF7ST",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0QRGYPFRRFSA305FD": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0R2MSB05AAVJ32KF2": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0SZ8678CQ20708HA8": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0T8DDJ8B3Y7KNE33A": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0TFNV6VSVZ396BPRG": {
-          "agent": "agt_01M74XBRM0TNKYNTNTY30B54N5",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0VHKNH4JKDHP8TSJ0": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0W90MDBVQN4WHWXVN": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0X5BD513P8GBZEE1S": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0XM5SDZKWJVGGPQBN": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0Y1CPPC36XEF23KN8": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M750SM801KJDAZBW59MV2RR2": {
-          "agent": "agt_01M74XBRM0H0HFHAAJTQVA2GFK",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M750SM804D86NGDXR2C8AANW": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "merge",
-          "state": "CarriedOut"
-        },
-        "act_01M750SM80721009EV2HVF8AQB": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M750SM807KZ5K9HZ80YPYVZJ": {
-          "agent": "agt_01M74XBRM00HBDWA1V93AHTJEN",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M750SM80CCJEY8XYNF6844WJ": {
-          "agent": "agt_01M74XBRM00HBDWA1V93AHTJEN",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M750SM80KWN1QXTS39VWJSJY": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M750SM80P5KRJMN0K6FSQFH8": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "merge",
-          "state": "CarriedOut"
-        },
-        "act_01M750SM80Q8TZM954HYFQ04XJ": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M750SM80Y6VKR4NWENWMYGYQ": {
-          "agent": "agt_01M74XBRM00HBDWA1V93AHTJEN",
-          "error": null,
-          "request": "merge",
-          "state": "CarriedOut"
-        },
-        "act_01M7547FW03MW4BW0YSW7MQX47": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "merge",
-          "state": "CarriedOut"
-        },
-        "act_01M7547FW05NMF4ZWP2WS1RMWJ": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M7547FW0PF0SRCZGETBYC1EF": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M77PM6W00C36E2YG3FP2G5VZ": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M77PM6W06WAJAJGFJ36R5WA1": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "merge",
-          "state": "CarriedOut"
-        },
-        "act_01M77PM6W0ZXMH2G7WJQ0ACX4A": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "error": null,
-          "request": "tool",
           "state": "CarriedOut"
         }
       },
       "agents": {
-        "agt_01M74XBRM00HBDWA1V93AHTJEN": {
-          "cost": 29000,
-          "drivers": 2,
+        "agt_01M74XBRM08A7MQ2DW7TJ1S01D": {
+          "cost": 22000,
+          "drivers": 1,
           "open_tasks": 0,
-          "parent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "position": "lead",
-          "processes": [],
-          "retired": false,
-          "role": "Product",
-          "skills": 0,
-          "state": "Idle",
-          "waits": 0
-        },
-        "agt_01M74XBRM01K07C6HJRFSWJG4Q": {
-          "cost": 26000,
-          "drivers": 2,
-          "open_tasks": 0,
-          "parent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
+          "parent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
           "position": "worker",
           "processes": [],
           "retired": false,
-          "role": "Frontend",
+          "role": "Backend",
           "skills": 0,
           "state": "Idle",
           "waits": 0
         },
-        "agt_01M74XBRM03845TE9BJ7ZKP144": {
+        "agt_01M74XBRM08GX1VSFR5GQ2TYRG": {
+          "cost": 2500,
+          "drivers": 1,
+          "open_tasks": 0,
+          "parent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "position": "lead",
+          "processes": [],
+          "retired": false,
+          "role": "Marketing",
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        },
+        "agt_01M74XBRM0CFPXJMFW9VVMSANF": {
           "cost": 96500,
           "drivers": 4,
           "open_tasks": 0,
@@ -582,11 +582,24 @@
           "state": "Idle",
           "waits": 0
         },
-        "agt_01M74XBRM0862T6A5FRKX3X8FZ": {
+        "agt_01M74XBRM0EQ8NNMWQJEY2J87A": {
+          "cost": 26000,
+          "drivers": 2,
+          "open_tasks": 0,
+          "parent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "position": "worker",
+          "processes": [],
+          "retired": false,
+          "role": "Frontend",
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        },
+        "agt_01M74XBRM0HA6WHXGF6D2TMBHE": {
           "cost": 69000,
           "drivers": 3,
           "open_tasks": 0,
-          "parent": "agt_01M74XBRM03845TE9BJ7ZKP144",
+          "parent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "position": "lead",
           "processes": [],
           "retired": false,
@@ -595,11 +608,24 @@
           "state": "Idle",
           "waits": 0
         },
-        "agt_01M74XBRM08C8A4CVXAEGY7079": {
+        "agt_01M74XBRM0J5VGZDQANBVKASJ1": {
+          "cost": 2000,
+          "drivers": 1,
+          "open_tasks": 0,
+          "parent": "agt_01M74XBRM08GX1VSFR5GQ2TYRG",
+          "position": "worker",
+          "processes": [],
+          "retired": false,
+          "role": "Copywriter",
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        },
+        "agt_01M74XBRM0KBXHFH7T6KDRZ04K": {
           "cost": 3000,
           "drivers": 1,
           "open_tasks": 0,
-          "parent": "agt_01M74XBRM0AYAVWT6VA6ZFF7ST",
+          "parent": "agt_01M74XBRM08A7MQ2DW7TJ1S01D",
           "position": "worker",
           "processes": [],
           "retired": false,
@@ -608,54 +634,28 @@
           "state": "Idle",
           "waits": 0
         },
-        "agt_01M74XBRM0AYAVWT6VA6ZFF7ST": {
-          "cost": 22000,
-          "drivers": 1,
+        "agt_01M74XBRM0KJVR5EK737ZP1CSA": {
+          "cost": 29000,
+          "drivers": 2,
           "open_tasks": 0,
-          "parent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "position": "worker",
+          "parent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "position": "lead",
           "processes": [],
           "retired": false,
-          "role": "Backend",
+          "role": "Product",
           "skills": 0,
           "state": "Idle",
           "waits": 0
         },
-        "agt_01M74XBRM0H0HFHAAJTQVA2GFK": {
+        "agt_01M74XBRM0NQVX5Z50BAJ2Y43N": {
           "cost": 7000,
           "drivers": 2,
           "open_tasks": 0,
-          "parent": "agt_01M74XBRM00HBDWA1V93AHTJEN",
+          "parent": "agt_01M74XBRM0KJVR5EK737ZP1CSA",
           "position": "worker",
           "processes": [],
           "retired": false,
           "role": "Research",
-          "skills": 0,
-          "state": "Idle",
-          "waits": 0
-        },
-        "agt_01M74XBRM0SMA80AHWRB4YXCZR": {
-          "cost": 2500,
-          "drivers": 1,
-          "open_tasks": 0,
-          "parent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "position": "lead",
-          "processes": [],
-          "retired": false,
-          "role": "Marketing",
-          "skills": 0,
-          "state": "Idle",
-          "waits": 0
-        },
-        "agt_01M74XBRM0TNKYNTNTY30B54N5": {
-          "cost": 2000,
-          "drivers": 1,
-          "open_tasks": 0,
-          "parent": "agt_01M74XBRM0SMA80AHWRB4YXCZR",
-          "position": "worker",
-          "processes": [],
-          "retired": false,
-          "role": "Copywriter",
           "skills": 0,
           "state": "Idle",
           "waits": 0
@@ -670,193 +670,193 @@
       ],
       "chief_rating": {
         "effort": null,
-        "message": "msg_01M74XBRM0ATMT7B66WBN147H9",
+        "message": "msg_01M74XBRM0N8K04VX2RP8BNHMX",
         "rated": "not_connected",
         "tier": "mid"
       },
       "code_dir": "/work/test/projects/fernleaf",
       "drivers": {
-        "drv_01M74XBRM05YG7S14VE635G2EK": {
-          "agent": "agt_01M74XBRM01K07C6HJRFSWJG4Q",
-          "cost": 6000,
+        "drv_01M74XBRM03F9Y5T6FQSFT0CZK": {
+          "agent": "agt_01M74XBRM0NQVX5Z50BAJ2Y43N",
+          "cost": 4000,
           "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
           "model": "fake-brief",
           "purpose": "work",
           "state": "Ended",
           "turns": 1,
-          "why": "resumed"
+          "why": "new_task"
         },
-        "drv_01M74XBRM09VQ7EJG6BERCGNWX": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
+        "drv_01M74XBRM0502SYZHJPA0R1460": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
           "cost": 65000,
           "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
           "model": "fake-brief",
           "purpose": "work",
           "state": "Ended",
           "turns": 3,
           "why": "new_task"
         },
-        "drv_01M74XBRM0D1GK5CYK4RXKB6KR": {
-          "agent": "agt_01M74XBRM01K07C6HJRFSWJG4Q",
+        "drv_01M74XBRM05PWGHC5663CR9K8V": {
+          "agent": "agt_01M74XBRM0EQ8NNMWQJEY2J87A",
           "cost": 20000,
           "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
           "model": "fake-brief",
           "purpose": "work",
           "state": "Ended",
           "turns": 1,
           "why": "new_task"
         },
-        "drv_01M74XBRM0F389AK0X71HGZNYJ": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "cost": 42000,
-          "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
-          "model": "fake-brief",
-          "purpose": "lead",
-          "state": "Ended",
-          "turns": 1,
-          "why": "wake"
-        },
-        "drv_01M74XBRM0K1PG4TY35EF7K5T3": {
-          "agent": "agt_01M74XBRM0SMA80AHWRB4YXCZR",
-          "cost": 2500,
-          "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
-          "model": "fake-brief",
-          "purpose": "work",
-          "state": "Ended",
-          "turns": 2,
-          "why": "new_task"
-        },
-        "drv_01M74XBRM0R9T5H4Q4Q6JH5YTY": {
-          "agent": "agt_01M74XBRM00HBDWA1V93AHTJEN",
+        "drv_01M74XBRM099SBPP0QE2C3BRJF": {
+          "agent": "agt_01M74XBRM0KJVR5EK737ZP1CSA",
           "cost": 21000,
           "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
           "model": "fake-brief",
           "purpose": "work",
           "state": "Ended",
           "turns": 2,
           "why": "new_task"
         },
-        "drv_01M74XBRM0SRPJRP8H74YYZ9C7": {
-          "agent": "agt_01M74XBRM0H0HFHAAJTQVA2GFK",
-          "cost": 4000,
+        "drv_01M74XBRM09ZMW9KNPZPGCHVAP": {
+          "agent": "agt_01M74XBRM0KBXHFH7T6KDRZ04K",
+          "cost": 3000,
           "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
           "model": "fake-brief",
           "purpose": "work",
           "state": "Ended",
           "turns": 1,
           "why": "new_task"
         },
-        "drv_01M74XBRM0Y0HGMVMBMV2A0J52": {
-          "agent": "agt_01M74XBRM0TNKYNTNTY30B54N5",
-          "cost": 2000,
-          "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
-          "model": "fake-brief",
-          "purpose": "work",
-          "state": "Ended",
-          "turns": 1,
-          "why": "new_task"
-        },
-        "drv_01M74XBRM0Y2R1PKYA5N4FC937": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
+        "drv_01M74XBRM0BPKSEQ3GVSB87RX1": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "cost": 52500,
           "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
           "model": "fake-brief",
           "purpose": "lead",
           "state": "Ended",
           "turns": 5,
           "why": "wake"
         },
-        "drv_01M74XBRM0YPPJRDSCNEJHCKRS": {
-          "agent": "agt_01M74XBRM0AYAVWT6VA6ZFF7ST",
+        "drv_01M74XBRM0P5WQF155J3GHFZKB": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "cost": 42000,
+          "ended": true,
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
+          "model": "fake-brief",
+          "purpose": "lead",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M74XBRM0P8H2NR0EB3JCFKFH": {
+          "agent": "agt_01M74XBRM0J5VGZDQANBVKASJ1",
+          "cost": 2000,
+          "ended": true,
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
+          "model": "fake-brief",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "new_task"
+        },
+        "drv_01M74XBRM0PBHW00NEYGSA5Z53": {
+          "agent": "agt_01M74XBRM08A7MQ2DW7TJ1S01D",
           "cost": 22000,
           "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
           "model": "fake-brief",
           "purpose": "work",
           "state": "Ended",
           "turns": 2,
           "why": "new_task"
         },
-        "drv_01M74XBRM0YVGTE7N35AX713GY": {
-          "agent": "agt_01M74XBRM08C8A4CVXAEGY7079",
-          "cost": 3000,
+        "drv_01M74XBRM0PWJ1101J2HX6WT5P": {
+          "agent": "agt_01M74XBRM08GX1VSFR5GQ2TYRG",
+          "cost": 2500,
           "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
+          "model": "fake-brief",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 2,
+          "why": "new_task"
+        },
+        "drv_01M74XBRM0X1JYE71M4Q4J4KP6": {
+          "agent": "agt_01M74XBRM0EQ8NNMWQJEY2J87A",
+          "cost": 6000,
+          "ended": true,
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
           "model": "fake-brief",
           "purpose": "work",
           "state": "Ended",
           "turns": 1,
-          "why": "new_task"
+          "why": "resumed"
         },
-        "drv_01M750SM808N3TM73QDXSG6V88": {
-          "agent": "agt_01M74XBRM00HBDWA1V93AHTJEN",
+        "drv_01M750SM808PK6G52R0CAZFDFE": {
+          "agent": "agt_01M74XBRM0KJVR5EK737ZP1CSA",
           "cost": 8000,
           "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
           "model": "fake-brief",
           "purpose": "work",
           "state": "Ended",
           "turns": 1,
           "why": "wake"
         },
-        "drv_01M750SM80Q9GX5RTGZPDTAGR0": {
-          "agent": "agt_01M74XBRM0H0HFHAAJTQVA2GFK",
+        "drv_01M750SM80BHJQ4KZA801GE0P1": {
+          "agent": "agt_01M74XBRM0NQVX5Z50BAJ2Y43N",
           "cost": 3000,
           "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
           "model": "fake-brief",
           "purpose": "work",
           "state": "Ended",
           "turns": 1,
           "why": "wake"
         },
-        "drv_01M7547FW0QY7MAAW3BQRWW84Z": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "cost": 1000,
-          "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
-          "model": "fake-brief",
-          "purpose": "lead",
-          "state": "Ended",
-          "turns": 1,
-          "why": "wake"
-        },
-        "drv_01M7547FW0WHCAVPNJ8CQKAV2X": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
+        "drv_01M7547FW00P4NNGSNVGS1F45F": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
           "cost": 2000,
           "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
           "model": "fake-brief",
           "purpose": "work",
           "state": "Ended",
           "turns": 1,
           "why": "new_task"
         },
-        "drv_01M77PM6W0KVM7DMBQ175N8VMS": {
-          "agent": "agt_01M74XBRM03845TE9BJ7ZKP144",
+        "drv_01M7547FW0219C2DBH713E8319": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "cost": 1000,
           "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
           "model": "fake-brief",
           "purpose": "lead",
           "state": "Ended",
           "turns": 1,
           "why": "wake"
         },
-        "drv_01M77PM6W0ZFBX5VCN8QJC6PK8": {
-          "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
+        "drv_01M77PM6W0VGCGA12YA14WA3DC": {
+          "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "cost": 1000,
+          "ended": true,
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
+          "model": "fake-brief",
+          "purpose": "lead",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M77PM6W0VRXBHAHN3GV7K2ZH": {
+          "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
           "cost": 2000,
           "ended": true,
-          "harness": "hns_01M74XBRM04BTQKSJDBBA13TJZ",
+          "harness": "hns_01M74XBRM0G2J168SZXQQFPNHX",
           "model": "fake-brief",
           "purpose": "work",
           "state": "Ended",
@@ -870,291 +870,291 @@
       "homebox": false,
       "intent": "",
       "jobs": {
-        "job_01M74XBRM007AK2J554PS6PY6H": {
+        "job_01M74XBRM00VMBVGC7QXM90JQE": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM00A739A7MQZ0FREG7": {
+        "job_01M74XBRM012PA1ASP2PVG34NT": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM00XMYJA4T2PNNV6D4": {
+        "job_01M74XBRM02B5PF61F3EF56N0P": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM02TNZ1J51BEYCEVEC": {
+        "job_01M74XBRM02HC4XC60GT3MXH01": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM03CNNAXX3JDY1Y02C": {
+        "job_01M74XBRM036ZAWXYN4RRRHCDC": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM03WKBF7B61ZJ2FBDS": {
+        "job_01M74XBRM03XFTNJRHYW85SN9J": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM045HZYHPDHP3TS974": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M74XBRM087BH063JRCBD3TJS": {
+        "job_01M74XBRM04R4PFTJ8G20S7FKB": {
           "does": "routine",
           "fired": 1,
           "state": "Done"
         },
-        "job_01M74XBRM08V78SVV5T9HJ2ZGQ": {
-          "does": "delegate",
-          "fired": 2,
-          "state": "Cancelled"
-        },
-        "job_01M74XBRM0954YX3XBD0F1CAEX": {
+        "job_01M74XBRM056RH8DBWZ3FWVQP9": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM09C6S23AN220H18VP": {
-          "does": "routine",
-          "fired": 1,
-          "state": "Done"
-        },
-        "job_01M74XBRM0A0SFV8BSEBCE4FWW": {
-          "does": "routine",
-          "fired": 1,
-          "state": "Done"
-        },
-        "job_01M74XBRM0A8MWXEM72SJP1G6J": {
+        "job_01M74XBRM05DEMMZQZS4YA3H0T": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM0B7CHTHW4FNM0EPGS": {
+        "job_01M74XBRM05VM1Y6388A0GTPTB": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0745YTRFEQ2Y39955": {
+          "does": "routine",
+          "fired": 1,
+          "state": "Done"
+        },
+        "job_01M74XBRM08CZXC5578VHEWSD2": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0CK6AP7BBXDFCYK39": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0CZK9V62MH37R8YDA": {
+          "does": "routine",
+          "fired": 1,
+          "state": "Done"
+        },
+        "job_01M74XBRM0DN945WQFC5QECM9A": {
+          "does": "routine",
+          "fired": 1,
+          "state": "Done"
+        },
+        "job_01M74XBRM0F4DE10JTS4QGJ641": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0FJD3Y67EYESVRBX1": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0FJHZM4WPJTY5DX5V": {
+          "does": "routine",
+          "fired": 1,
+          "state": "Done"
+        },
+        "job_01M74XBRM0G181MF4FKTCBDS9A": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0GCCKS9BZRNDNA1FG": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0HMBE7MNHRP2HTT8H": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0JE8E6H4ZN61EM68N": {
           "does": "wake",
           "fired": 1,
           "state": "Done"
         },
-        "job_01M74XBRM0BBPVRZ6K4773GHXV": {
+        "job_01M74XBRM0JPJ3BBWPNFAYH00X": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM0C9AVQ79B3PMKNC2V": {
+        "job_01M74XBRM0K5PERRS2512B62VS": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0KDGJY9GT4GA8GZ11": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0KE6NSWY6FWA3NWEK": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0KKPTWJ2KXKNF4ME9": {
           "does": "routine",
           "fired": 1,
           "state": "Done"
         },
-        "job_01M74XBRM0DEP0B4FERR3QDDX2": {
+        "job_01M74XBRM0KZRMJXDAJ5EFQYYK": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0NHARFF61J7P7J80V": {
           "does": "routine",
           "fired": 1,
           "state": "Done"
         },
-        "job_01M74XBRM0DV13PQESFTX5ZYZB": {
+        "job_01M74XBRM0PYC1K8BE96QH505R": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM0F9PR46FBHA30V1Y6": {
+        "job_01M74XBRM0QM7P9XAS5KCX6F31": {
+          "does": "delegate",
+          "fired": 2,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0R1S6XN2XT1KZS0C4": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM0FWJ8T8N29THN1P0T": {
+        "job_01M74XBRM0SR86FFBZTT0SCZ4N": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM0G4X93N6QVKYEJPD5": {
+        "job_01M74XBRM0VHZNJEY98Q7KJMV2": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0VQYEBDC1RXWKD5CK": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0W601ENCVR2RDV4VS": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0WJ1FEBKNP8VJC534": {
           "does": "routine",
           "fired": 1,
           "state": "Done"
         },
-        "job_01M74XBRM0GFS5MAW97CKQ1DKJ": {
+        "job_01M74XBRM0WRC3YJATPHN29SG0": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM0GXPBEZ0CGT4GE6VJ": {
+        "job_01M74XBRM0Z6263EH9EF5BBZGZ": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM0GYTRC6R049S4JXA1": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M74XBRM0HZ09TTYGRD675R86": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M74XBRM0JCFJVSP6PD31X00A": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M74XBRM0KVZYCDX04WEHR44N": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M74XBRM0NAXM2BCSCTA5APXW": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M74XBRM0PQ3Q7SMGW8FJXQP1": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M74XBRM0Q76YWBXFT8KVMFYZ": {
+        "job_01M74XBRM0ZZGAHQCFBG3AWGJH": {
           "does": "routine",
           "fired": 1,
           "state": "Done"
         },
-        "job_01M74XBRM0QQERK99YRQ4HPAFD": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M74XBRM0SZD5RCRX20XXYZZA": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M74XBRM0T8QM9SFZJAG6T5JJ": {
+        "job_01M750SM8007XAZ3D01HAGPR9W": {
           "does": "routine",
           "fired": 1,
           "state": "Done"
         },
-        "job_01M74XBRM0TZFXYPW8402YJ8A9": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M74XBRM0VHE15SS9HB0V2BPQ": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M74XBRM0VPXQ8WP7FTQ1MTFP": {
+        "job_01M750SM801HJMR0AJ10NPQ9P5": {
           "does": "routine",
           "fired": 1,
           "state": "Done"
         },
-        "job_01M74XBRM0X05YQAT6FK2C7TAZ": {
+        "job_01M750SM8039M5Z65360W9A60K": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M74XBRM0YC4PRZXR5H74PGQA": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M74XBRM0YEBGVN515YCYMTXA": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M74XBRM0ZYJWKQ56YNEKNEDN": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M750SM80C5J57DZ9PG3QKGAA": {
+        "job_01M750SM80E5F5S2SRJ6SGMAJH": {
           "does": "routine",
           "fired": 1,
           "state": "Done"
         },
-        "job_01M750SM80MY6Q8WY7DE3VNACA": {
+        "job_01M750SM80XJM1BPVCE6P6SWHM": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M750SM80PH9SBD2KDJZ2J020": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M750SM80RA8XXD1PDPZYT3RQ": {
+        "job_01M7547FW07DWF2BWEBAYK5AD4": {
           "does": "routine",
           "fired": 1,
           "state": "Done"
         },
-        "job_01M750SM80RQR1Q86V3TY26F0J": {
+        "job_01M7547FW0CM4GX98RZZ21F2WY": {
           "does": "routine",
           "fired": 1,
           "state": "Done"
         },
-        "job_01M7547FW09E25PJ8K3C5W01XT": {
-          "does": "routine",
-          "fired": 1,
-          "state": "Done"
-        },
-        "job_01M7547FW0ADT8P4WQKF63959Q": {
-          "does": "routine",
-          "fired": 1,
-          "state": "Done"
-        },
-        "job_01M7547FW0PMY1YRMPG033WQ54": {
+        "job_01M7547FW0JF0ZQGGYNAY3D8CD": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M77PM6W075XBMYM4XN1YJ76K": {
+        "job_01M77PM6W0MENMGW5GNMGC72VA": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M77PM6W0J03N4ANV8SQSBN3M": {
+        "job_01M77PM6W0Q83BY953K0BWMFWB": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M77PM6W0RMJVZSYQ0AGMQ7AV": {
+        "job_01M77PM6W0X88488NS510TWK3N": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         }
       },
-      "lead": "agt_01M74XBRM03845TE9BJ7ZKP144",
+      "lead": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
       "messages": {
-        "msg_01M74XBRM0ATMT7B66WBN147H9": {
+        "msg_01M74XBRM02ASXQJ60DQJJWYVF": {
+          "attachments": 0,
+          "body": "Forest greens.",
+          "in_reply_to": "msg_01M74XBRM0XM1TG3DGPNCYVK6D",
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM0CZK46W19HK4DTGM4": {
+          "attachments": 0,
+          "body": "Fernleaf it is: a waitlist page for a plant shop.",
+          "in_reply_to": "msg_01M74XBRM0N8K04VX2RP8BNHMX",
+          "reply": null,
+          "route": "ceo_to_builder"
+        },
+        "msg_01M74XBRM0N8K04VX2RP8BNHMX": {
           "attachments": 0,
           "body": "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.",
           "in_reply_to": null,
-          "reply": "msg_01M74XBRM0DW35J9R76V9D2R7W",
+          "reply": "msg_01M74XBRM0CZK46W19HK4DTGM4",
           "route": "builder_to_ceo"
         },
-        "msg_01M74XBRM0D5QW8ACTHG55R38W": {
+        "msg_01M74XBRM0XM1TG3DGPNCYVK6D": {
           "attachments": 0,
           "body": "Forest greens or ocean blues?",
           "in_reply_to": null,
-          "reply": "msg_01M74XBRM0ZT97S0R9PG9JGXD0",
+          "reply": "msg_01M74XBRM02ASXQJ60DQJJWYVF",
           "route": "ceo_to_builder"
-        },
-        "msg_01M74XBRM0DW35J9R76V9D2R7W": {
-          "attachments": 0,
-          "body": "Fernleaf it is: a waitlist page for a plant shop.",
-          "in_reply_to": "msg_01M74XBRM0ATMT7B66WBN147H9",
-          "reply": null,
-          "route": "ceo_to_builder"
-        },
-        "msg_01M74XBRM0ZT97S0R9PG9JGXD0": {
-          "attachments": 0,
-          "body": "Forest greens.",
-          "in_reply_to": "msg_01M74XBRM0D5QW8ACTHG55R38W",
-          "reply": null,
-          "route": "builder_to_ceo"
         }
       },
       "name": "Fernleaf",
@@ -1164,7 +1164,7 @@
       "repository": null,
       "settings": {
         "allowed": [
-          "hns_01M74XBRM04BTQKSJDBBA13TJZ"
+          "hns_01M74XBRM0G2J168SZXQQFPNHX"
         ],
         "ask_me_about": "high_risk_only",
         "budget": 50000000,
@@ -1193,184 +1193,34 @@
       "skills": [],
       "specs": {
         "\"add\"": {
-          "author": "agt_01M74XBRM03845TE9BJ7ZKP144",
+          "author": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "revision": 1,
           "status": "draft"
         },
         "\"brd\"": {
-          "author": "agt_01M74XBRM03845TE9BJ7ZKP144",
+          "author": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "revision": 2,
           "status": "approved"
         },
         "\"prd\"": {
-          "author": "agt_01M74XBRM03845TE9BJ7ZKP144",
+          "author": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
           "revision": 2,
           "status": "approved"
         }
       },
       "tasks": {
-        "tsk_01M74XBRM07JRCDQ3MEZCM9BMG": {
-          "ask": "The grid breaks under 400px.",
-          "assignee": "agt_01M74XBRM01K07C6HJRFSWJG4Q",
-          "delegator": {
-            "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ"
-          },
-          "merged": true,
-          "outcome": "completed",
-          "parent": "tsk_01M74XBRM0T3CRYS5QP2WT14Y6",
-          "progress": false,
-          "raised_by": {
-            "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ"
-          },
-          "serves": null,
-          "state": "Done",
-          "summary": "Mobile layout fixed.",
-          "thread": 2,
-          "title": "Check the mobile layout"
-        },
-        "tsk_01M74XBRM091MCBSZTHSP8MBNW": {
-          "ask": "Build a waitlist page for Fernleaf.",
-          "assignee": "agt_01M74XBRM03845TE9BJ7ZKP144",
-          "delegator": "builder",
-          "merged": true,
-          "outcome": "completed",
-          "parent": null,
-          "progress": true,
-          "raised_by": {
-            "agent": "agt_01M74XBRM03845TE9BJ7ZKP144"
-          },
-          "serves": "BRD: Launch",
-          "state": "Done",
-          "summary": "Fernleaf is ready: the site, the copy and the PRD are in.",
-          "thread": 1,
-          "title": "Launch Fernleaf"
-        },
-        "tsk_01M74XBRM0AEQFRYNKZCAPQ90X": {
-          "ask": "The waitlist table.",
-          "assignee": "agt_01M74XBRM08C8A4CVXAEGY7079",
-          "delegator": {
-            "agent": "agt_01M74XBRM0AYAVWT6VA6ZFF7ST"
-          },
-          "merged": true,
-          "outcome": "completed",
-          "parent": "tsk_01M74XBRM0WWDCJT3VYVN6D6EF",
-          "progress": false,
-          "raised_by": {
-            "agent": "agt_01M74XBRM0AYAVWT6VA6ZFF7ST"
-          },
-          "serves": null,
-          "state": "Done",
-          "summary": "One table, one key.",
-          "thread": 1,
-          "title": "Write the schema migrations"
-        },
-        "tsk_01M74XBRM0BH871XB0Q3KN2JKA": {
-          "ask": "From the BRD.",
-          "assignee": "agt_01M74XBRM00HBDWA1V93AHTJEN",
-          "delegator": {
-            "agent": "agt_01M74XBRM03845TE9BJ7ZKP144"
-          },
-          "merged": true,
-          "outcome": "completed",
-          "parent": "tsk_01M74XBRM091MCBSZTHSP8MBNW",
-          "progress": true,
-          "raised_by": {
-            "agent": "agt_01M74XBRM03845TE9BJ7ZKP144"
-          },
-          "serves": null,
-          "state": "Done",
-          "summary": "PRD proposed for approval: waitlist and plant grid.",
-          "thread": 3,
-          "title": "Write the PRD"
-        },
-        "tsk_01M74XBRM0MSTPYPQPCGEXX1XJ": {
-          "ask": "Three plant shops.",
-          "assignee": "agt_01M74XBRM0H0HFHAAJTQVA2GFK",
-          "delegator": {
-            "agent": "agt_01M74XBRM00HBDWA1V93AHTJEN"
-          },
-          "merged": true,
-          "outcome": "completed",
-          "parent": "tsk_01M74XBRM0BH871XB0Q3KN2JKA",
-          "progress": true,
-          "raised_by": {
-            "agent": "agt_01M74XBRM00HBDWA1V93AHTJEN"
-          },
-          "serves": null,
-          "state": "Done",
-          "summary": "Two of three price per seat.",
-          "thread": 1,
-          "title": "Research competitors"
-        },
-        "tsk_01M74XBRM0MSVSTM5WXNTYSDMR": {
-          "ask": "From the sketch.",
-          "assignee": "agt_01M74XBRM01K07C6HJRFSWJG4Q",
-          "delegator": {
-            "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ"
-          },
-          "merged": true,
-          "outcome": "completed",
-          "parent": "tsk_01M74XBRM0T3CRYS5QP2WT14Y6",
-          "progress": false,
-          "raised_by": {
-            "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ"
-          },
-          "serves": null,
-          "state": "Done",
-          "summary": "Landing page built. Found a mobile layout bug under 400px.",
-          "thread": 1,
-          "title": "Build the landing page"
-        },
-        "tsk_01M74XBRM0T3CRYS5QP2WT14Y6": {
-          "ask": "An Astro site with a waitlist.",
-          "assignee": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
-          "delegator": {
-            "agent": "agt_01M74XBRM03845TE9BJ7ZKP144"
-          },
-          "merged": true,
-          "outcome": "completed",
-          "parent": "tsk_01M74XBRM091MCBSZTHSP8MBNW",
-          "progress": true,
-          "raised_by": {
-            "agent": "agt_01M74XBRM03845TE9BJ7ZKP144"
-          },
-          "serves": null,
-          "state": "Done",
-          "summary": "The site is built.",
-          "thread": 2,
-          "title": "Build the site"
-        },
-        "tsk_01M74XBRM0TXK7AD0Z8501FC9F": {
-          "ask": "Two warm lines.",
-          "assignee": "agt_01M74XBRM0TNKYNTNTY30B54N5",
-          "delegator": {
-            "agent": "agt_01M74XBRM0SMA80AHWRB4YXCZR"
-          },
-          "merged": true,
-          "outcome": "completed",
-          "parent": "tsk_01M74XBRM0ZT2P7J173G7G7T3T",
-          "progress": false,
-          "raised_by": {
-            "agent": "agt_01M74XBRM0SMA80AHWRB4YXCZR"
-          },
-          "serves": null,
-          "state": "Done",
-          "summary": "Two lines drafted.",
-          "thread": 1,
-          "title": "Draft the launch copy"
-        },
-        "tsk_01M74XBRM0WWDCJT3VYVN6D6EF": {
+        "tsk_01M74XBRM02139A6HS07HAXTEV": {
           "ask": "The waitlist API.",
-          "assignee": "agt_01M74XBRM0AYAVWT6VA6ZFF7ST",
+          "assignee": "agt_01M74XBRM08A7MQ2DW7TJ1S01D",
           "delegator": {
-            "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ"
+            "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE"
           },
           "merged": true,
           "outcome": "completed",
-          "parent": "tsk_01M74XBRM0T3CRYS5QP2WT14Y6",
+          "parent": "tsk_01M74XBRM0JRCE4DJBBTEJKGPR",
           "progress": true,
           "raised_by": {
-            "agent": "agt_01M74XBRM0862T6A5FRKX3X8FZ"
+            "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE"
           },
           "serves": null,
           "state": "Done",
@@ -1378,18 +1228,18 @@
           "thread": 1,
           "title": "Build the API"
         },
-        "tsk_01M74XBRM0ZT2P7J173G7G7T3T": {
+        "tsk_01M74XBRM07610SWB64K49EVD8": {
           "ask": "Short and warm.",
-          "assignee": "agt_01M74XBRM0SMA80AHWRB4YXCZR",
+          "assignee": "agt_01M74XBRM08GX1VSFR5GQ2TYRG",
           "delegator": {
-            "agent": "agt_01M74XBRM03845TE9BJ7ZKP144"
+            "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF"
           },
           "merged": true,
           "outcome": "completed",
-          "parent": "tsk_01M74XBRM091MCBSZTHSP8MBNW",
+          "parent": "tsk_01M74XBRM0W00AVJ40CT4T8QGY",
           "progress": true,
           "raised_by": {
-            "agent": "agt_01M74XBRM03845TE9BJ7ZKP144"
+            "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF"
           },
           "serves": null,
           "state": "Done",
@@ -1397,18 +1247,168 @@
           "thread": 1,
           "title": "Write the launch copy"
         },
-        "tsk_01M7547FW07PWW4QCKW932BBPM": {
-          "ask": "Every morning.",
-          "assignee": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
+        "tsk_01M74XBRM0DYCMEP225SQ2RZYJ": {
+          "ask": "From the BRD.",
+          "assignee": "agt_01M74XBRM0KJVR5EK737ZP1CSA",
           "delegator": {
-            "agent": "agt_01M74XBRM03845TE9BJ7ZKP144"
+            "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF"
           },
           "merged": true,
           "outcome": "completed",
-          "parent": "tsk_01M74XBRM091MCBSZTHSP8MBNW",
+          "parent": "tsk_01M74XBRM0W00AVJ40CT4T8QGY",
+          "progress": true,
+          "raised_by": {
+            "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "PRD proposed for approval: waitlist and plant grid.",
+          "thread": 3,
+          "title": "Write the PRD"
+        },
+        "tsk_01M74XBRM0F2SS4DJ60DMZBR2X": {
+          "ask": "The grid breaks under 400px.",
+          "assignee": "agt_01M74XBRM0EQ8NNMWQJEY2J87A",
+          "delegator": {
+            "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M74XBRM0JRCE4DJBBTEJKGPR",
           "progress": false,
           "raised_by": {
-            "agent": "agt_01M74XBRM03845TE9BJ7ZKP144"
+            "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "Mobile layout fixed.",
+          "thread": 2,
+          "title": "Check the mobile layout"
+        },
+        "tsk_01M74XBRM0H5BVP1HJ7YXYD9G0": {
+          "ask": "Two warm lines.",
+          "assignee": "agt_01M74XBRM0J5VGZDQANBVKASJ1",
+          "delegator": {
+            "agent": "agt_01M74XBRM08GX1VSFR5GQ2TYRG"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M74XBRM07610SWB64K49EVD8",
+          "progress": false,
+          "raised_by": {
+            "agent": "agt_01M74XBRM08GX1VSFR5GQ2TYRG"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "Two lines drafted.",
+          "thread": 1,
+          "title": "Draft the launch copy"
+        },
+        "tsk_01M74XBRM0JRCE4DJBBTEJKGPR": {
+          "ask": "An Astro site with a waitlist.",
+          "assignee": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "delegator": {
+            "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M74XBRM0W00AVJ40CT4T8QGY",
+          "progress": true,
+          "raised_by": {
+            "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "The site is built.",
+          "thread": 2,
+          "title": "Build the site"
+        },
+        "tsk_01M74XBRM0NXCZ2CZPTQAADZ8D": {
+          "ask": "The waitlist table.",
+          "assignee": "agt_01M74XBRM0KBXHFH7T6KDRZ04K",
+          "delegator": {
+            "agent": "agt_01M74XBRM08A7MQ2DW7TJ1S01D"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M74XBRM02139A6HS07HAXTEV",
+          "progress": false,
+          "raised_by": {
+            "agent": "agt_01M74XBRM08A7MQ2DW7TJ1S01D"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "One table, one key.",
+          "thread": 1,
+          "title": "Write the schema migrations"
+        },
+        "tsk_01M74XBRM0PP702XRQG7C7RTA0": {
+          "ask": "Three plant shops.",
+          "assignee": "agt_01M74XBRM0NQVX5Z50BAJ2Y43N",
+          "delegator": {
+            "agent": "agt_01M74XBRM0KJVR5EK737ZP1CSA"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M74XBRM0DYCMEP225SQ2RZYJ",
+          "progress": true,
+          "raised_by": {
+            "agent": "agt_01M74XBRM0KJVR5EK737ZP1CSA"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "Two of three price per seat.",
+          "thread": 1,
+          "title": "Research competitors"
+        },
+        "tsk_01M74XBRM0W00AVJ40CT4T8QGY": {
+          "ask": "Build a waitlist page for Fernleaf.",
+          "assignee": "agt_01M74XBRM0CFPXJMFW9VVMSANF",
+          "delegator": "builder",
+          "merged": true,
+          "outcome": "completed",
+          "parent": null,
+          "progress": true,
+          "raised_by": {
+            "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF"
+          },
+          "serves": "BRD: Launch",
+          "state": "Done",
+          "summary": "Fernleaf is ready: the site, the copy and the PRD are in.",
+          "thread": 1,
+          "title": "Launch Fernleaf"
+        },
+        "tsk_01M74XBRM0YD72NCTFW33P3GMP": {
+          "ask": "From the sketch.",
+          "assignee": "agt_01M74XBRM0EQ8NNMWQJEY2J87A",
+          "delegator": {
+            "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M74XBRM0JRCE4DJBBTEJKGPR",
+          "progress": false,
+          "raised_by": {
+            "agent": "agt_01M74XBRM0HA6WHXGF6D2TMBHE"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "Landing page built. Found a mobile layout bug under 400px.",
+          "thread": 1,
+          "title": "Build the landing page"
+        },
+        "tsk_01M7547FW034T0TYQPG6FAJ9K7": {
+          "ask": "Every morning.",
+          "assignee": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
+          "delegator": {
+            "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M74XBRM0W00AVJ40CT4T8QGY",
+          "progress": false,
+          "raised_by": {
+            "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF"
           },
           "serves": null,
           "state": "Done",
@@ -1416,18 +1416,18 @@
           "thread": 1,
           "title": "Run the smoke tests"
         },
-        "tsk_01M77PM6W0DB8JENCFWEG08Y6D": {
+        "tsk_01M77PM6W0A86NP7RS8H08H029": {
           "ask": "Every morning.",
-          "assignee": "agt_01M74XBRM0862T6A5FRKX3X8FZ",
+          "assignee": "agt_01M74XBRM0HA6WHXGF6D2TMBHE",
           "delegator": {
-            "agent": "agt_01M74XBRM03845TE9BJ7ZKP144"
+            "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF"
           },
           "merged": true,
           "outcome": "completed",
-          "parent": "tsk_01M74XBRM091MCBSZTHSP8MBNW",
+          "parent": "tsk_01M74XBRM0W00AVJ40CT4T8QGY",
           "progress": false,
           "raised_by": {
-            "agent": "agt_01M74XBRM03845TE9BJ7ZKP144"
+            "agent": "agt_01M74XBRM0CFPXJMFW9VVMSANF"
           },
           "serves": null,
           "state": "Done",
@@ -1438,30 +1438,30 @@
       },
       "terminals": {},
       "thread_items": {
-        "agt_01M74XBRM00HBDWA1V93AHTJEN": {
-          "action": 32,
-          "input": 7,
-          "model_change": 2,
-          "tool_call": 7,
-          "tool_result": 7,
-          "turn_ended": 3,
-          "turn_started": 3,
-          "usage": 3
+        "agt_01M74XBRM08A7MQ2DW7TJ1S01D": {
+          "action": 20,
+          "driver_started": 1,
+          "input": 4,
+          "tool_call": 5,
+          "tool_result": 5,
+          "turn_ended": 2,
+          "turn_started": 2,
+          "usage": 2
         },
-        "agt_01M74XBRM01K07C6HJRFSWJG4Q": {
-          "action": 16,
-          "input": 6,
-          "model_change": 2,
+        "agt_01M74XBRM08GX1VSFR5GQ2TYRG": {
+          "action": 20,
+          "driver_started": 1,
+          "input": 4,
           "tool_call": 4,
           "tool_result": 4,
           "turn_ended": 2,
           "turn_started": 2,
           "usage": 2
         },
-        "agt_01M74XBRM03845TE9BJ7ZKP144": {
+        "agt_01M74XBRM0CFPXJMFW9VVMSANF": {
           "action": 104,
+          "driver_started": 4,
           "input": 16,
-          "model_change": 4,
           "text": 2,
           "tool_call": 25,
           "tool_result": 25,
@@ -1469,65 +1469,65 @@
           "turn_started": 8,
           "usage": 8
         },
-        "agt_01M74XBRM0862T6A5FRKX3X8FZ": {
-          "action": 64,
-          "input": 11,
-          "model_change": 3,
-          "tool_call": 13,
-          "tool_result": 13,
-          "turn_ended": 5,
-          "turn_started": 5,
-          "usage": 5
-        },
-        "agt_01M74XBRM08C8A4CVXAEGY7079": {
-          "action": 8,
-          "input": 3,
-          "model_change": 1,
-          "tool_call": 2,
-          "tool_result": 2,
-          "turn_ended": 1,
-          "turn_started": 1,
-          "usage": 1
-        },
-        "agt_01M74XBRM0AYAVWT6VA6ZFF7ST": {
-          "action": 20,
-          "input": 4,
-          "model_change": 1,
-          "tool_call": 5,
-          "tool_result": 5,
-          "turn_ended": 2,
-          "turn_started": 2,
-          "usage": 2
-        },
-        "agt_01M74XBRM0H0HFHAAJTQVA2GFK": {
+        "agt_01M74XBRM0EQ8NNMWQJEY2J87A": {
           "action": 16,
+          "driver_started": 2,
           "input": 6,
-          "model_change": 2,
-          "tool_call": 3,
-          "tool_result": 3,
-          "turn_ended": 2,
-          "turn_started": 2,
-          "usage": 2
-        },
-        "agt_01M74XBRM0SMA80AHWRB4YXCZR": {
-          "action": 20,
-          "input": 4,
-          "model_change": 1,
           "tool_call": 4,
           "tool_result": 4,
           "turn_ended": 2,
           "turn_started": 2,
           "usage": 2
         },
-        "agt_01M74XBRM0TNKYNTNTY30B54N5": {
+        "agt_01M74XBRM0HA6WHXGF6D2TMBHE": {
+          "action": 64,
+          "driver_started": 3,
+          "input": 11,
+          "tool_call": 13,
+          "tool_result": 13,
+          "turn_ended": 5,
+          "turn_started": 5,
+          "usage": 5
+        },
+        "agt_01M74XBRM0J5VGZDQANBVKASJ1": {
           "action": 8,
+          "driver_started": 1,
           "input": 3,
-          "model_change": 1,
           "tool_call": 2,
           "tool_result": 2,
           "turn_ended": 1,
           "turn_started": 1,
           "usage": 1
+        },
+        "agt_01M74XBRM0KBXHFH7T6KDRZ04K": {
+          "action": 8,
+          "driver_started": 1,
+          "input": 3,
+          "tool_call": 2,
+          "tool_result": 2,
+          "turn_ended": 1,
+          "turn_started": 1,
+          "usage": 1
+        },
+        "agt_01M74XBRM0KJVR5EK737ZP1CSA": {
+          "action": 32,
+          "driver_started": 2,
+          "input": 7,
+          "tool_call": 7,
+          "tool_result": 7,
+          "turn_ended": 3,
+          "turn_started": 3,
+          "usage": 3
+        },
+        "agt_01M74XBRM0NQVX5Z50BAJ2Y43N": {
+          "action": 16,
+          "driver_started": 2,
+          "input": 6,
+          "tool_call": 3,
+          "tool_result": 3,
+          "turn_ended": 2,
+          "turn_started": 2,
+          "usage": 2
         }
       }
     }
