@@ -1,0 +1,305 @@
+use std::sync::Arc;
+
+use tokio::sync::mpsc;
+use x100_core::driver::{DriverEvent, OverShare};
+use x100_core::event::ProjectEvent;
+use x100_core::fold::ProjectState;
+use x100_core::id::{AgentId, InboxItemId};
+use x100_core::inbox::InboxItem;
+use x100_core::message::Route;
+use x100_core::party::{Actor, Party};
+use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ThreadKey, TurnEnd as Ended};
+use x100_drivers::{DriverControl, Entry};
+
+use crate::branches::Ready;
+use crate::pack;
+use crate::project::Msg;
+use crate::route;
+use crate::store::blocking;
+use crate::turns;
+
+use super::{Actor_, Turn, end};
+
+fn input_kind_for(state: &ProjectState, agent: AgentId, items: &[InboxItemId]) -> InputKind {
+    if items.is_empty() {
+        return InputKind::Delivery;
+    }
+    let Some(a) = state.agent(agent) else {
+        return InputKind::Delivery;
+    };
+    let all_builder = items.iter().all(|id| match a.items.get(id) {
+        Some(InboxItem::Message { message }) => state
+            .message(*message)
+            .is_some_and(|m| matches!(m.message.route, Route::BuilderToAgent { .. })),
+        Some(InboxItem::Comment { on, comment }) => state.thread(on.clone()).is_some_and(|t| {
+            t.iter().any(|e| {
+                e.comment()
+                    .is_some_and(|c| c.id == *comment && c.by == Party::Builder)
+            })
+        }),
+        _ => false,
+    });
+    if all_builder {
+        InputKind::Builder
+    } else {
+        InputKind::Delivery
+    }
+}
+
+impl Actor_ {
+    pub(super) async fn begin_turn(
+        &mut self,
+        control: &DriverControl,
+        items: Vec<InboxItemId>,
+        ready: Ready,
+        msgs: &mpsc::UnboundedSender<Msg>,
+    ) -> Result<(), String> {
+        let (agent, driver, task, mut notes) = (self.agent, self.driver, self.task, ready.notes);
+        let build_cap = (self.shared.settings)().build_output_cap;
+        let measured = self
+            .read(move |s| {
+                s.agent(agent)
+                    .and_then(|a| a.build_output.clone())
+                    .filter(|o| o.over(build_cap).is_some())
+            })
+            .await;
+        if let Some(mut output) = measured {
+            let note = blocking(move || {
+                output
+                    .dirs
+                    .retain(|d| crate::buildout::is_cargo_target(&d.path));
+                output.over(build_cap)
+            })
+            .await;
+            notes.extend(note);
+        }
+        let window = self.window();
+        let cap = self.too_long.and_then(|t| t.caps(window)).map(|c| c.turns);
+        let budget = pack::turn_budget(window, cap);
+        let (text, items, waits_before, kind) = self
+            .read(move |s| {
+                let (text, given) = pack::turn_input_within(s, agent, task, &items, &notes, budget);
+                let kind = input_kind_for(s, agent, &given);
+                (text, given, turns::waits_opened(s, driver), kind)
+            })
+            .await;
+        self.prompt.turns += text.len();
+        let turn_num = self.turns + 1;
+        let run = self.run;
+        let pending_initial = self.pending_initial.clone();
+        let stored_text = self.shared.redactor.redact_str(&text);
+        let stored_initial = pending_initial
+            .as_deref()
+            .map(|i| self.shared.redactor.redact_str(i));
+        let (ctx, driver, refreshed) = (Arc::clone(&self.ctx), self.driver, ready.events);
+        let given = items.clone();
+        let started = blocking(move || {
+            ctx.commit_with_items(|s, clock| {
+                match turns::started(s, driver, given.clone(), refreshed) {
+                    Some(events) => {
+                        let (current, limit) = s.agent(agent).map_or((None, 1), |a| {
+                            (a.open_tasks.last().copied(), a.max_concurrency)
+                        });
+                        let acting = x100_core::driver::acts_for(limit, task, current);
+                        let key = ThreadKey::driver(agent, driver);
+                        let now = clock.now();
+                        let mut thread_items = Vec::new();
+                        let mut start_item = NewThreadItem::for_run(
+                            &key,
+                            run,
+                            format!("x100:{driver}:turn:{turn_num}:start"),
+                            now,
+                            ItemBody::TurnStarted,
+                        );
+                        start_item.task_id = acting;
+                        start_item.turn = Some(turn_num);
+                        thread_items.push(start_item);
+                        if let Some(init) = stored_initial {
+                            let mut init_item = NewThreadItem::for_run(
+                                &key,
+                                run,
+                                format!("x100:{driver}:turn:{turn_num}:initial_context"),
+                                now,
+                                ItemBody::Input {
+                                    kind: InputKind::InitialContext,
+                                    text: init,
+                                    inbox: Vec::new(),
+                                },
+                            );
+                            init_item.task_id = acting;
+                            init_item.turn = Some(turn_num);
+                            thread_items.push(init_item);
+                        }
+                        let mut input_item = NewThreadItem::for_run(
+                            &key,
+                            run,
+                            format!("x100:{driver}:turn:{turn_num}:input"),
+                            now,
+                            ItemBody::Input {
+                                kind,
+                                text: stored_text,
+                                inbox: given,
+                            },
+                        );
+                        input_item.task_id = acting;
+                        input_item.turn = Some(turn_num);
+                        input_item.author = if kind == InputKind::Builder {
+                            "builder".into()
+                        } else {
+                            "daemon".into()
+                        };
+                        thread_items.push(input_item);
+                        (events, thread_items, (true, acting))
+                    }
+                    None => (Vec::new(), Vec::new(), (false, task)),
+                }
+            })
+        })
+        .await
+        .map_err(|e| format!("the log refused the start of a turn: {e}"))?;
+        if !started.0 {
+            let _ = msgs.send(Msg::TurnHeld {
+                agent: self.agent,
+                driver,
+                task: self.task,
+            });
+            return Ok(());
+        }
+        self.pending_initial = None;
+        self.turn = Some(Turn {
+            given: items,
+            waits_before,
+            last_text: None,
+        });
+        self.turns = turn_num;
+        self.acting = started.1;
+        let _ = control.turn(text).await;
+        Ok(())
+    }
+
+    pub(super) async fn turn_interrupted(
+        &mut self,
+        msgs: &mpsc::UnboundedSender<Msg>,
+    ) -> Result<(), String> {
+        if self.turn.take().is_none() {
+            return Ok(());
+        }
+        let ended_item = self.build_item(Entry::of(ItemBody::TurnEnded {
+            how: Ended::Interrupted,
+        }));
+        let (ctx, driver) = (Arc::clone(&self.ctx), self.driver);
+        let lifetime = self
+            .observed_cache_ttl
+            .map_or(x100_router::DEFAULT_WARM, |o| {
+                x100_router::DEFAULT_WARM.max(o)
+            });
+        let until = blocking(move || {
+            ctx.commit_with_items(|_, clock| {
+                let until = clock.now() + lifetime;
+                let job = x100_core::job::Job {
+                    id: crate::ids::new_id(clock, x100_core::id::JobId::new),
+                    when: x100_core::job::Schedule::Once { at: until },
+                    does: x100_core::job::ProjectJob::Routine(
+                        x100_core::job::ProjectRoutine::EndWarmPeriod { driver },
+                    ),
+                };
+                let events = vec![
+                    (
+                        Actor::Daemon,
+                        ProjectEvent::Driver {
+                            driver,
+                            event: DriverEvent::TurnInterrupted,
+                        },
+                    ),
+                    (Actor::Daemon, ProjectEvent::JobScheduled(job)),
+                ];
+                (events, ended_item.into_iter().collect(), until)
+            })
+        })
+        .await
+        .map_err(|e| format!("the log refused the stop of a turn: {e}"))?;
+        let _ = msgs.send(Msg::TurnEnded {
+            agent: self.agent,
+            driver: self.driver,
+            task: self.task,
+            after: turns::After::Warm { until },
+        });
+        Ok(())
+    }
+
+    pub(super) async fn compact(
+        &mut self,
+        control: &DriverControl,
+        over: Option<OverShare>,
+    ) -> Result<(), String> {
+        let driver = self.driver;
+        let events = over
+            .map(DriverEvent::OverShare)
+            .into_iter()
+            .chain([DriverEvent::CompactionStarted])
+            .map(|event| (Actor::Daemon, ProjectEvent::Driver { driver, event }))
+            .collect();
+        self.append(events).await?;
+        control
+            .compact()
+            .await
+            .map_err(|e| format!("the driver would not compact: {e}"))
+    }
+
+    pub(super) async fn finish_turn(
+        &mut self,
+        control: &DriverControl,
+        msgs: &mpsc::UnboundedSender<Msg>,
+    ) -> Result<(), String> {
+        let Some(turn) = self.turn.take() else {
+            return Ok(());
+        };
+        let ended_item = self.build_item(Entry::of(ItemBody::TurnEnded {
+            how: Ended::Completed,
+        }));
+        let (ctx, agent, driver, task) =
+            (Arc::clone(&self.ctx), self.agent, self.driver, self.task);
+        let shared = Arc::clone(&self.shared);
+        let mut close = turns::Close {
+            agent,
+            driver,
+            record: self.record.clone(),
+            carried: self.carried.clone(),
+            given: turn.given,
+            waits_before: turn.waits_before,
+            last_text: turn.last_text,
+            checkpoint: None,
+            limit: (self.shared.settings)().turns_without_progress,
+            observed_cache_ttl: self.observed_cache_ttl,
+        };
+        let harness = self.record.as_ref().map(|r| r.harness);
+        let after = blocking(move || {
+            if let Some(harness) = harness {
+                route::turn_completed(&shared, harness);
+            }
+            close.given = ctx.store.log.with_state(|s| {
+                s.agent(agent)
+                    .map(|a| a.inbox.held_by(driver).collect())
+                    .unwrap_or_default()
+            });
+            close.checkpoint = end::checkpoint(&ctx, agent, task);
+            ctx.commit_with_items(|s, clock| {
+                let (events, after) = turns::close(&shared, s, clock, close);
+                (events, ended_item.into_iter().collect(), after)
+            })
+        })
+        .await
+        .map_err(|e| format!("the log refused the end of a turn: {e}"))?;
+        self.ended = after == turns::After::Retired;
+        let _ = msgs.send(Msg::TurnEnded {
+            agent,
+            driver,
+            task: self.task,
+            after,
+        });
+        if let turns::After::HandOff(reason) = after {
+            self.last_turn(control, reason).await;
+        }
+        Ok(())
+    }
+}
