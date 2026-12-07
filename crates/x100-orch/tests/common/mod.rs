@@ -22,7 +22,7 @@ use x100_core::project::Settings as ProjectSettings;
 use x100_core::settings::{DaemonSetting, DaemonSettings};
 use x100_core::time::{Clock, FakeClock, Timestamp};
 use x100_harness::fake::{DaemonTools, FakeHarness};
-use x100_harness::{DriverHandle, DriverSpec, Harness, StartError, ToolEndpoint};
+use x100_harness::{ConnectionHandle, ConnectionSpec, Harness, StartError, ToolEndpoint};
 use x100_jobs::Scheduler;
 use x100_orch::{Config, Containment, Desk, Orchestrator, ProcessRegistry, ToolServer};
 use x100_store::{DaemonLog, ProjectStore};
@@ -880,7 +880,7 @@ impl Harness for Recording {
         self.inner.supports()
     }
 
-    async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
+    async fn start(&self, spec: ConnectionSpec) -> Result<ConnectionHandle, StartError> {
         if let Some(endpoint) = &spec.tools {
             self.endpoints
                 .lock()

@@ -9,7 +9,7 @@ use x100_core::thread::{Partial, SubEnd, SubEvent, UNATTRIBUTED_PREFIX, spawns_s
 
 use super::transcript::Tail;
 use crate::claude::rows::{Said, blocks, output};
-use crate::output::DriverOutput;
+use crate::output::ConnectionOutput;
 
 const GIVE_UP_AFTER: Duration = Duration::from_secs(10);
 const CONFIRM_AFTER: Duration = Duration::from_secs(2);
@@ -179,7 +179,7 @@ impl Children {
         }))
     }
 
-    pub fn poll(&mut self) -> Vec<DriverOutput> {
+    pub fn poll(&mut self) -> Vec<ConnectionOutput> {
         let Some(dir) = self.dir.clone() else {
             return Vec::new();
         };
@@ -237,7 +237,7 @@ impl Child {
         asked: &HashMap<String, Asked>,
         within: Option<&Path>,
         now: Duration,
-        out: &mut Vec<DriverOutput>,
+        out: &mut Vec<ConnectionOutput>,
     ) {
         if !self.meta.finished
             && let Some(meta) = read_meta(&self.meta_path, within)
@@ -276,7 +276,7 @@ impl Child {
             if let (Some(other), false) = (other, self.disagreed) {
                 self.disagreed = true;
                 out.push(
-                    DriverOutput::Subagent {
+                    ConnectionOutput::Subagent {
                         call: key.clone(),
                         event: SubEvent::Partial {
                             why: Partial::Gap {
@@ -355,7 +355,7 @@ impl Child {
         };
         if let Some(detail) = gap {
             out.push(
-                DriverOutput::Subagent {
+                ConnectionOutput::Subagent {
                     call: key.clone(),
                     event: SubEvent::Partial {
                         why: Partial::Gap {
@@ -377,7 +377,7 @@ impl Child {
                 },
             };
             out.push(
-                DriverOutput::Subagent {
+                ConnectionOutput::Subagent {
                     call: key,
                     event: SubEvent::Ended { how },
                 }
@@ -399,7 +399,7 @@ impl Child {
         scope: &str,
         asked: &HashMap<String, Asked>,
         partial: Vec<Partial>,
-        out: &mut Vec<DriverOutput>,
+        out: &mut Vec<ConnectionOutput>,
     ) {
         if self.announced {
             return;
@@ -407,7 +407,7 @@ impl Child {
         self.announced = true;
         let asked = asked.get(key).cloned().unwrap_or_default();
         out.push(
-            DriverOutput::Subagent {
+            ConnectionOutput::Subagent {
                 call: key.to_owned(),
                 event: SubEvent::Started {
                     kind: self
@@ -425,7 +425,7 @@ impl Child {
         );
         for (i, why) in partial.into_iter().enumerate() {
             out.push(
-                DriverOutput::Subagent {
+                ConnectionOutput::Subagent {
                     call: key.to_owned(),
                     event: SubEvent::Partial { why },
                 }
@@ -434,7 +434,7 @@ impl Child {
         }
         if self.dropped > 0 {
             out.push(
-                DriverOutput::Subagent {
+                ConnectionOutput::Subagent {
                     call: key.to_owned(),
                     event: SubEvent::Partial {
                         why: Partial::Gap {

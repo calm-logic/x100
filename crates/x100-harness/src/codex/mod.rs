@@ -13,9 +13,9 @@ use x100_core::harness::{HarnessKind, ModelName, ModelOffer, Support, Tier};
 use x100_core::money::{LongContext, Money, Price, Rates};
 use x100_core::time::Clock;
 
-use crate::handle::DriverHandle;
+use crate::handle::ConnectionHandle;
 use crate::harness::{
-    ApiKey, CommandLine, DEFAULT_INHERITED_ENV, DriverSpec, Harness, StartError, check_offered,
+    ApiKey, CommandLine, ConnectionSpec, DEFAULT_INHERITED_ENV, Harness, StartError, check_offered,
     url_host,
 };
 use crate::supervisor::Launch;
@@ -137,7 +137,7 @@ pub(crate) enum Provider<'a> {
     },
 }
 
-pub(crate) fn config_toml(provider: &Provider, spec: &DriverSpec) -> String {
+pub(crate) fn config_toml(provider: &Provider, spec: &ConnectionSpec) -> String {
     let mut toml = format!(
         "model = {model}\n\
          model_reasoning_summary = \"detailed\"\n\
@@ -250,7 +250,7 @@ impl Harness for Codex {
         })
     }
 
-    async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
+    async fn start(&self, spec: ConnectionSpec) -> Result<ConnectionHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
         let price = self
             .config

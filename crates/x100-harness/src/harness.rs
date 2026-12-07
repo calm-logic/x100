@@ -14,7 +14,7 @@ use x100_core::harness::{HarnessKind, ModelName, ModelOffer, Support};
 use x100_core::id::DriverId;
 use x100_core::settings::DaemonSettings;
 
-use crate::handle::DriverHandle;
+use crate::handle::ConnectionHandle;
 
 #[async_trait]
 pub trait Harness: Send + Sync {
@@ -36,7 +36,7 @@ pub trait Harness: Send + Sync {
     fn api_key(&self) -> Option<ApiKey> {
         None
     }
-    async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError>;
+    async fn start(&self, spec: ConnectionSpec) -> Result<ConnectionHandle, StartError>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,7 +63,7 @@ impl LoginPlace {
 }
 
 #[derive(Debug, Clone)]
-pub struct DriverSpec {
+pub struct ConnectionSpec {
     pub driver: DriverId,
     pub model: ModelName,
     pub effort: Effort,
@@ -273,7 +273,7 @@ pub enum StartError {
 pub(crate) fn check_offered(
     kind: HarnessKind,
     models: &[ModelOffer],
-    spec: &DriverSpec,
+    spec: &ConnectionSpec,
     support: Support,
 ) -> Result<(), StartError> {
     let offered = models
@@ -297,8 +297,8 @@ pub const DEFAULT_INHERITED_ENV: &[&str] = &[
 ];
 
 #[cfg(test)]
-pub(crate) fn test_spec() -> DriverSpec {
-    DriverSpec {
+pub(crate) fn test_spec() -> ConnectionSpec {
+    ConnectionSpec {
         driver: x100_core::id::DriverId::from_u128(1),
         model: x100_core::harness::ModelName("m".into()),
         effort: x100_core::effort::Effort::Low,

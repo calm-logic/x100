@@ -78,6 +78,6 @@ pub fn setup(script: &str) -> Setup {
     }
 }
 
-pub fn spec_in(work: &Path) -> x100_harness::DriverSpec {
+pub fn spec_in(work: &Path) -> x100_harness::ConnectionSpec {
     spec(1, work, "fake-small", Effort::Low)
 }

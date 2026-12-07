@@ -573,11 +573,11 @@ the build output in it. The branch stays, with the task's own history.
 trait Harness {
     fn models(&self) -> Vec<ModelInfo>;     // each model, its tier, the effort levels it can run at, and the price
     fn supports(&self) -> Support;          // further turns, compaction, context fill, permission hook
-    async fn start(&self, spec: DriverSpec) -> Result<DriverHandle>;
+    async fn start(&self, spec: ConnectionSpec) -> Result<ConnectionHandle>;
 }
-// DriverSpec: the model, the effort level, the sandbox to run in, the start pack, and this driver's own
+// ConnectionSpec: the model, the effort level, the sandbox to run in, the start pack, and this driver's own
 // address for the daemon's tools.
-// A DriverHandle yields a stream of DriverEvent (text, tool call, tool result, usage, turn ended, failed)
+// A ConnectionHandle yields a stream of DriverEvent (text, tool call, tool result, usage, turn ended, failed)
 // and accepts input (a turn's input, an approval, stop).
 // Where the harness supports it, the handle also takes further turns, reports how full the context is, and
 // compacts.
@@ -3039,7 +3039,7 @@ fold enforces, set with `SettingChange::Sandbox`:
   `sandbox_programs`: each agent's sandbox, the check command's and the objective's. An agent's sandbox made
   before a change is made again at its next turn, on a new driver (R16, which also adds the paths the builder
   grants: [The builder's paths outside the project](#the-builders-paths-outside-the-project)).
-- `env`: variables given to every command there: each harness's driver (through `DriverSpec.env`, which every
+- `env`: variables given to every command there: each harness's driver (through `ConnectionSpec.env`, which every
   harness puts last), a `start_process` process, the check command and the objective's command.
 - `build_room`: below, under Disk.
 

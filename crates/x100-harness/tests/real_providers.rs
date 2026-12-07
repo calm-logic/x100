@@ -9,7 +9,7 @@ use x100_core::money::Money;
 use x100_core::time::{FakeClock, Timestamp};
 use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig};
 use x100_harness::codex::{Codex, CodexConfig};
-use x100_harness::{DriverOutput, Harness, TurnEnd, group_is_empty};
+use x100_harness::{ConnectionOutput, Harness, TurnEnd, group_is_empty};
 
 fn opted_in(key_var: &str) -> String {
     available::opted_in("X100_REAL_PROVIDERS", "calls a paid provider");
@@ -43,7 +43,7 @@ async fn edit_and_recall(
     let first = until_end(&mut handle).await;
     assert_eq!(
         first.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Completed)),
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed)),
         "{first:#?}"
     );
     let written = std::fs::read_to_string(work.join("hello.txt")).unwrap();
@@ -51,7 +51,7 @@ async fn edit_and_recall(
     let spent: Vec<_> = first
         .iter()
         .filter_map(|o| match o {
-            DriverOutput::Spent(s) => Some(*s),
+            ConnectionOutput::Spent(s) => Some(*s),
             _ => None,
         })
         .collect();
@@ -68,7 +68,7 @@ async fn edit_and_recall(
     let said: String = second
         .iter()
         .filter_map(|o| match o {
-            DriverOutput::Text(t) => Some(t.as_str()),
+            ConnectionOutput::Text(t) => Some(t.as_str()),
             _ => None,
         })
         .collect();

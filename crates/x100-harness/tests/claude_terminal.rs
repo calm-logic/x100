@@ -18,7 +18,7 @@ use x100_harness::testing::{
     FakeProvider, REPLY_CACHE_READ, REPLY_CACHE_WRITE, REPLY_INPUT, REPLY_OUTPUT, Reply,
 };
 use x100_harness::{
-    Decision, DriverOutput, DriverSpec, Harness, Permissions, TurnEnd, group_is_empty,
+    ConnectionOutput, ConnectionSpec, Decision, Harness, Permissions, TurnEnd, group_is_empty,
 };
 
 const MODEL: &str = "claude-haiku-5-5";
@@ -68,7 +68,7 @@ async fn setup() -> Option<Setup> {
 }
 
 impl Setup {
-    fn spec(&self, n: u128) -> DriverSpec {
+    fn spec(&self, n: u128) -> ConnectionSpec {
         let mut spec = spec(n, &self.work, MODEL, Effort::Low);
         spec.login = Some(x100_harness::LoginPlace::same(&self.login));
         spec.env = vec![
@@ -79,7 +79,7 @@ impl Setup {
         spec
     }
 
-    async fn start(&self, spec: DriverSpec) -> Watched {
+    async fn start(&self, spec: ConnectionSpec) -> Watched {
         let handle = self.harness.start(spec).await.unwrap();
         let other: Vec<_> = handle
             .info()
@@ -104,18 +104,18 @@ impl Setup {
     }
 }
 
-fn spent(outputs: &[DriverOutput]) -> Vec<x100_harness::Spent> {
+fn spent(outputs: &[ConnectionOutput]) -> Vec<x100_harness::Spent> {
     outputs
         .iter()
         .filter_map(|o| match o {
-            DriverOutput::Spent(s) => Some(*s),
-            DriverOutput::Placed {
+            ConnectionOutput::Spent(s) => Some(*s),
+            ConnectionOutput::Placed {
                 parent: None,
                 source: Some(source),
                 output,
                 ..
             } => match &**output {
-                DriverOutput::Spent(s) => {
+                ConnectionOutput::Spent(s) => {
                     assert!(source.contains(":usage:"), "{source}");
                     Some(*s)
                 }
@@ -151,7 +151,9 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
         .await
         .unwrap();
     let first = w
-        .until(|o| matches!(unplaced(o), DriverOutput::ToolCall { name, .. } if name == "Write"))
+        .until(
+            |o| matches!(unplaced(o), ConnectionOutput::ToolCall { name, .. } if name == "Write"),
+        )
         .await;
     let chunks_at_call = w.chunks.len();
     let mut first = [first, w.until_end().await].concat();
@@ -163,26 +165,26 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
     let calls: Vec<_> = first
         .iter()
         .filter_map(|o| match unplaced(o) {
-            DriverOutput::ToolCall { name, .. } => Some(name.as_str()),
+            ConnectionOutput::ToolCall { name, .. } => Some(name.as_str()),
             _ => None,
         })
         .collect();
     assert_eq!(calls, ["Write", "mcp__x100__ping"], "{first:#?}");
     assert!(
-        first.iter().any(|o| matches!(unplaced(o), DriverOutput::ToolResult { output, is_error: false, .. } if output.contains("pong"))),
+        first.iter().any(|o| matches!(unplaced(o), ConnectionOutput::ToolResult { output, is_error: false, .. } if output.contains("pong"))),
         "{first:#?}"
     );
     assert!(
-        plain(&first).contains(&DriverOutput::Text("Done one.".into())),
+        plain(&first).contains(&ConnectionOutput::Text("Done one.".into())),
         "{first:#?}"
     );
     assert!(
-        matches!(first[first.len() - 2], DriverOutput::Context(c) if c.window == 1_000_000 && c.used > 0),
+        matches!(first[first.len() - 2], ConnectionOutput::Context(c) if c.window == 1_000_000 && c.used > 0),
         "{first:#?}"
     );
     assert_eq!(
         first.pop(),
-        Some(DriverOutput::TurnEnded(TurnEnd::Completed))
+        Some(ConnectionOutput::TurnEnded(TurnEnd::Completed))
     );
     let usage = Usage {
         input: 3 * REPLY_INPUT,
@@ -252,12 +254,12 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
         .unwrap();
     let second = w.until_end().await;
     assert!(
-        plain(&second).contains(&DriverOutput::Text("Second turn.".into())),
+        plain(&second).contains(&ConnectionOutput::Text("Second turn.".into())),
         "{second:#?}"
     );
     assert_eq!(
         second.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed))
     );
     let last = s.provider.requests().last().unwrap().body.to_string();
     for earlier in ["FIRST-TURN-MARKER", "Done one.", "SECOND-TURN-MARKER"] {
@@ -303,9 +305,9 @@ async fn claude_in_a_terminal_holds_a_command_for_the_daemon() {
 
     w.handle.turn("Touch a file.").await.unwrap();
     let seen = w
-        .until(|o| matches!(o, DriverOutput::PermissionRequest(_)))
+        .until(|o| matches!(o, ConnectionOutput::PermissionRequest(_)))
         .await;
-    let Some(DriverOutput::PermissionRequest(request)) = seen.last().cloned() else {
+    let Some(ConnectionOutput::PermissionRequest(request)) = seen.last().cloned() else {
         unreachable!()
     };
     assert_eq!(request.tool, "Bash");
@@ -324,7 +326,7 @@ async fn claude_in_a_terminal_holds_a_command_for_the_daemon() {
     let rest = w.until_end().await;
     assert_eq!(
         rest.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Completed)),
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed)),
         "{rest:#?}"
     );
     assert!(!ran.exists(), "a denied command must not run");
@@ -351,7 +353,7 @@ async fn claude_in_a_terminal_compacts_on_request() {
     let compacted = w.until_end().await;
     assert_eq!(
         compacted.last(),
-        Some(&DriverOutput::Compacted),
+        Some(&ConnectionOutput::Compacted),
         "{compacted:#?}"
     );
     let summary_request = s.provider.requests().last().unwrap().body.to_string();
@@ -372,13 +374,13 @@ async fn claude_in_a_terminal_interrupted_mid_command_ends_the_turn() {
     });
     let mut w = s.start(s.spec(4)).await;
     w.handle.turn("Wait a while.").await.unwrap();
-    w.until(|o| matches!(unplaced(o), DriverOutput::ToolCall { .. }))
+    w.until(|o| matches!(unplaced(o), ConnectionOutput::ToolCall { .. }))
         .await;
     w.handle.control().interrupt().await.unwrap();
     let rest = w.until_end().await;
     assert_eq!(
         rest.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Interrupted)),
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Interrupted)),
         "{rest:#?}"
     );
     w.handle.stop().await;
@@ -434,7 +436,7 @@ async fn claude_in_a_terminal_reports_each_provider_error_as_the_right_failure()
         w.handle.turn("Say hello.").await.unwrap();
         let seen = w.until_end().await;
         match seen.last() {
-            Some(DriverOutput::Failed(Failure::Error {
+            Some(ConnectionOutput::Failed(Failure::Error {
                 provider: Some(provider),
                 ..
             })) => assert!(expected(provider), "{status}: {provider:?}"),
@@ -625,14 +627,14 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
     let mut w = s.start(spec).await;
     w.handle.turn("Spawn two helpers.").await.unwrap();
     let mut seen = w.until_end().await;
-    let ended = |seen: &[DriverOutput]| {
+    let ended = |seen: &[ConnectionOutput]| {
         seen.iter()
             .filter(|o| {
                 matches!(
                     placed(o),
                     Some((
                         None,
-                        DriverOutput::Subagent {
+                        ConnectionOutput::Subagent {
                             event: SubEvent::Ended { .. },
                             ..
                         }
@@ -647,11 +649,16 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
 
     let ends: Vec<_> = seen
         .iter()
-        .filter(|o| matches!(o, DriverOutput::TurnEnded(_) | DriverOutput::Failed(_)))
+        .filter(|o| {
+            matches!(
+                o,
+                ConnectionOutput::TurnEnded(_) | ConnectionOutput::Failed(_)
+            )
+        })
         .collect();
     assert_eq!(
         ends,
-        [&DriverOutput::TurnEnded(TurnEnd::Completed)],
+        [&ConnectionOutput::TurnEnded(TurnEnd::Completed)],
         "{seen:#?}"
     );
     let turn_spent = spent(&seen);
@@ -664,7 +671,7 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
     let own_calls: Vec<(String, String)> = seen
         .iter()
         .filter_map(|o| match unplaced(o) {
-            DriverOutput::ToolCall { id, name, input } => {
+            ConnectionOutput::ToolCall { id, name, input } => {
                 Some((id.clone(), format!("{name} {}", input["prompt"])))
             }
             _ => None,
@@ -682,7 +689,7 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
     let (a, b) = (call_for("CHILD-A-PROMPT"), call_for("CHILD-B-PROMPT"));
     assert_ne!(a, b);
 
-    let under = |call: &str| -> Vec<DriverOutput> {
+    let under = |call: &str| -> Vec<ConnectionOutput> {
         seen.iter()
             .filter_map(|o| match placed(o) {
                 Some((Some(p), inner)) if p == call => Some(inner.clone()),
@@ -692,20 +699,20 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
     };
     let (of_a, of_b) = (under(&a), under(&b));
     assert!(
-        of_a.contains(&DriverOutput::Input("CHILD-A-PROMPT".into())),
+        of_a.contains(&ConnectionOutput::Input("CHILD-A-PROMPT".into())),
         "{of_a:#?}"
     );
-    assert!(of_a.contains(&DriverOutput::Text("child A says ANSWER-A".into())));
-    assert!(of_a.contains(&DriverOutput::Thinking("CHILD-A-THOUGHT".into())));
+    assert!(of_a.contains(&ConnectionOutput::Text("child A says ANSWER-A".into())));
+    assert!(of_a.contains(&ConnectionOutput::Thinking("CHILD-A-THOUGHT".into())));
     assert!(
         of_a.iter()
-            .any(|o| matches!(o, DriverOutput::ToolCall { name, .. } if name == "Bash"))
+            .any(|o| matches!(o, ConnectionOutput::ToolCall { name, .. } if name == "Bash"))
     );
     assert!(
         of_a.iter()
-            .any(|o| matches!(o,DriverOutput::ToolCall{name,..} if name=="mcp__x100__ping"))
+            .any(|o| matches!(o,ConnectionOutput::ToolCall{name,..} if name=="mcp__x100__ping"))
     );
-    assert!(of_a.iter().any(|o|matches!(o,DriverOutput::ToolResult{output,is_error:false,..} if output.contains("pong"))));
+    assert!(of_a.iter().any(|o|matches!(o,ConnectionOutput::ToolResult{output,is_error:false,..} if output.contains("pong"))));
     assert!(
         s.provider
             .mcp_calls()
@@ -714,22 +721,22 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
                 && c.authorization.as_deref() == Some("Bearer drv-token-123"))
     );
     assert!(of_a.iter().any(
-        |o| matches!(o, DriverOutput::ToolResult { output, .. } if output.contains("CHILD-BASH"))
+        |o| matches!(o, ConnectionOutput::ToolResult { output, .. } if output.contains("CHILD-BASH"))
     ));
     assert!(
-        of_b.contains(&DriverOutput::Input("CHILD-B-PROMPT".into())),
+        of_b.contains(&ConnectionOutput::Input("CHILD-B-PROMPT".into())),
         "{of_b:#?}"
     );
-    assert!(of_b.contains(&DriverOutput::Text("child B says ANSWER-B".into())));
+    assert!(of_b.contains(&ConnectionOutput::Text("child B says ANSWER-B".into())));
     assert!(
         !of_b
             .iter()
-            .any(|o| matches!(o, DriverOutput::ToolCall { .. }))
+            .any(|o| matches!(o, ConnectionOutput::ToolCall { .. }))
     );
     let lifecycle = |call: &str| -> Vec<SubEvent> {
         seen.iter()
             .filter_map(|o| match placed(o) {
-                Some((None, DriverOutput::Subagent { call: c, event })) if c == call => {
+                Some((None, ConnectionOutput::Subagent { call: c, event })) if c == call => {
                     Some(event.clone())
                 }
                 _ => None,
@@ -754,7 +761,7 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
     }
 
     assert!(seen.iter().any(|o| matches!(placed(o),
-        Some((None, DriverOutput::Thinking(t))) if t == "PARENT-THOUGHT-SUMMARY")));
+        Some((None, ConnectionOutput::Thinking(t))) if t == "PARENT-THOUGHT-SUMMARY")));
     let everything = format!("{seen:?}");
     for hidden in ["SEALED-DATA-xyz", "signature"] {
         assert!(
@@ -764,9 +771,9 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
     }
 }
 
-fn placed(o: &DriverOutput) -> Option<(Option<String>, &DriverOutput)> {
+fn placed(o: &ConnectionOutput) -> Option<(Option<String>, &ConnectionOutput)> {
     match o {
-        DriverOutput::Placed { parent, output, .. } => Some((parent.clone(), output)),
+        ConnectionOutput::Placed { parent, output, .. } => Some((parent.clone(), output)),
         _ => None,
     }
 }

@@ -19,7 +19,7 @@ use crate::failure::{classify_claude, is_prompt_too_long};
 use crate::handle::InputError;
 use crate::harness::LoginPlace;
 use crate::limits::{self, looks_like_usage_limit, window_name};
-use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
+use crate::output::{ConnectionOutput, Decision, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, HookCall, Input, Key, Protocol, Ready};
 use crate::source::Sources;
 use crate::terminal::pty::Screen;
@@ -137,9 +137,9 @@ impl ClaudeTerminal {
             let output = match block.said {
                 Said::Text(text) => {
                     self.last_text = Some(text.clone());
-                    DriverOutput::Text(text)
+                    ConnectionOutput::Text(text)
                 }
-                Said::Thinking(text) => DriverOutput::Thinking(text),
+                Said::Thinking(text) => ConnectionOutput::Thinking(text),
                 _ => continue,
             };
             fx.emit(output.placed(None, block.source));
@@ -168,7 +168,7 @@ impl ClaudeTerminal {
         if requests.is_empty() {
             let source = self.own_source(&format!("usage:turn:{}", self.turn));
             fx.emit(
-                DriverOutput::Spent(Spent {
+                ConnectionOutput::Spent(Spent {
                     usage: Usage::default(),
                     cost: Money::ZERO,
                     basis: CostBasis::Listed,
@@ -184,7 +184,7 @@ impl ClaudeTerminal {
                 cost: self.setup.price.cost(usage),
                 basis: CostBasis::Listed,
             };
-            fx.emit(DriverOutput::Spent(spent).placed(None, source));
+            fx.emit(ConnectionOutput::Spent(spent).placed(None, source));
         }
         requests.last().map(|(_, r)| ContextFill {
             used: r.all_input() + r.output,
@@ -214,7 +214,7 @@ impl ClaudeTerminal {
             })
             .collect();
         if !windows.is_empty() {
-            fx.emit(DriverOutput::Usage(windows));
+            fx.emit(ConnectionOutput::Usage(windows));
         }
     }
 
@@ -224,9 +224,9 @@ impl ClaudeTerminal {
         self.phase = None;
         self.waiting = None;
         if let Some(context) = self.spent(fx) {
-            fx.emit(DriverOutput::Context(context));
+            fx.emit(ConnectionOutput::Context(context));
         }
-        fx.emit(DriverOutput::TurnEnded(if interrupted {
+        fx.emit(ConnectionOutput::TurnEnded(if interrupted {
             TurnEnd::Interrupted
         } else {
             TurnEnd::Completed
@@ -241,7 +241,7 @@ impl ClaudeTerminal {
             if !written {
                 let source = self.own_source(&format!("gap:turn:{}", self.turn));
                 fx.emit(
-                    DriverOutput::CaptureGap(
+                    ConnectionOutput::CaptureGap(
                         "Claude Code's session file did not show the turn's last message; its \
                          usage may be short"
                             .into(),
@@ -266,7 +266,7 @@ impl ClaudeTerminal {
         self.phase = None;
         self.waiting = None;
         self.spent(fx);
-        fx.emit(DriverOutput::Failed(failure));
+        fx.emit(ConnectionOutput::Failed(failure));
     }
 
     fn failure(&self, category: Option<&str>, detail: String) -> Failure {
@@ -386,7 +386,7 @@ impl Protocol for ClaudeTerminal {
                 let source = (!call_id.is_empty())
                     .then(|| format!("claude:{}:call:{call_id}", self.setup.session));
                 fx.emit(
-                    DriverOutput::ToolCall {
+                    ConnectionOutput::ToolCall {
                         id: call_id.to_owned(),
                         name: tool.to_owned(),
                         input: body["tool_input"].clone(),
@@ -405,7 +405,7 @@ impl Protocol for ClaudeTerminal {
                 let source = (!call_id.is_empty())
                     .then(|| format!("claude:{}:result:{call_id}", self.setup.session));
                 fx.emit(
-                    DriverOutput::ToolResult {
+                    ConnectionOutput::ToolResult {
                         id: call_id.to_owned(),
                         output,
                         is_error,
@@ -420,7 +420,7 @@ impl Protocol for ClaudeTerminal {
                 self.next_ask += 1;
                 let id = format!("hook-{}", self.next_ask);
                 self.asked.insert(id.clone(), reply);
-                fx.emit(DriverOutput::PermissionRequest(PermissionRequest {
+                fx.emit(ConnectionOutput::PermissionRequest(PermissionRequest {
                     id: PermissionId(id),
                     tool: body["tool_name"].as_str().unwrap_or_default().to_owned(),
                     input: body["tool_input"].clone(),
@@ -447,7 +447,7 @@ impl Protocol for ClaudeTerminal {
                 self.phase = None;
                 self.waiting = None;
                 self.spent(fx);
-                fx.emit(DriverOutput::Compacted);
+                fx.emit(ConnectionOutput::Compacted);
             }
             "PostCompact" => {
                 self.compact_seq += 1;
@@ -458,7 +458,7 @@ impl Protocol for ClaudeTerminal {
                     None => format!("compacted ({trigger})"),
                 };
                 let source = self.own_source(&format!("compact:{}", self.compact_seq));
-                fx.emit(DriverOutput::CompactionBoundary(detail).placed(None, source));
+                fx.emit(ConnectionOutput::CompactionBoundary(detail).placed(None, source));
             }
             _ => {}
         }
@@ -507,7 +507,7 @@ impl Protocol for ClaudeTerminal {
             Status::Blocked(kind) => {
                 let source = self.own_source(&format!("blocked:{}:{kind}", self.turn));
                 fx.emit(
-                    DriverOutput::Warning(format!(
+                    ConnectionOutput::Warning(format!(
                         "Claude Code is waiting on its terminal for a {kind}: {}",
                         message.as_deref().unwrap_or_default()
                     ))
@@ -526,7 +526,7 @@ impl Protocol for ClaudeTerminal {
                     "Claude Code did not show its prompt within {START_LIMIT:?}; its screen:\n{}",
                     self.screen.text()
                 );
-                fx.emit(DriverOutput::Failed(self.failure(None, detail)));
+                fx.emit(ConnectionOutput::Failed(self.failure(None, detail)));
             }
             Some(Waiting::Rows { want, tries }) if self.phase == Some(Phase::Turn) => {
                 self.end_when_written(want, tries, fx);
@@ -536,7 +536,7 @@ impl Protocol for ClaudeTerminal {
                     None => {
                         let source = self.own_source(&format!("warn:no_stop:{}", self.turn));
                         fx.emit(
-                            DriverOutput::Warning(
+                            ConnectionOutput::Warning(
                                 "Claude Code's Stop hook did not come; the turn was ended when \
                                  its terminal reported it done"
                                     .into(),
@@ -647,12 +647,12 @@ mod tests {
             claude.hook(stop, &mut fx);
             assert_eq!(
                 fx.emit.last(),
-                Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
+                Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed))
             );
             fx.emit
                 .into_iter()
                 .filter_map(|o| match o {
-                    DriverOutput::Usage(w) => Some(w),
+                    ConnectionOutput::Usage(w) => Some(w),
                     _ => None,
                 })
                 .collect::<Vec<_>>()
@@ -701,7 +701,7 @@ mod tests {
         claude: &mut ClaudeTerminal,
         error: Option<&str>,
         said: &str,
-    ) -> Vec<DriverOutput> {
+    ) -> Vec<ConnectionOutput> {
         let mut fx = Effects::default();
         let stop = HookCall {
             event: "StopFailure".into(),
@@ -723,7 +723,7 @@ mod tests {
             let out = stop_failure(&mut claude, category, said);
             assert_eq!(
                 out.last(),
-                Some(&DriverOutput::Failed(Failure::PromptTooLong {
+                Some(&ConnectionOutput::Failed(Failure::PromptTooLong {
                     detail: said.into()
                 })),
                 "{category:?}"
@@ -739,7 +739,7 @@ mod tests {
             assert!(
                 !matches!(
                     out.last(),
-                    Some(DriverOutput::Failed(Failure::Error {
+                    Some(ConnectionOutput::Failed(Failure::Error {
                         provider: Some(ProviderFailure::UsageLimit { .. }),
                         ..
                     }))
@@ -752,7 +752,7 @@ mod tests {
         let out = stop_failure(&mut claude, Some("rate_limit"), "the turn failed");
         assert_eq!(
             out.last(),
-            Some(&DriverOutput::Failed(Failure::Error {
+            Some(&ConnectionOutput::Failed(Failure::Error {
                 detail: "the turn failed".into(),
                 provider: Some(ProviderFailure::UsageLimit {
                     said: format!("\u{23bf}  {notice}"),
@@ -792,14 +792,15 @@ mod tests {
         let mut fx = Effects::default();
         claude.begin(&mut fx);
         claude.wake(&mut fx);
-        let Some(DriverOutput::Failed(Failure::Error { detail, .. })) = fx.emit.last() else {
+        let Some(ConnectionOutput::Failed(Failure::Error { detail, .. })) = fx.emit.last() else {
             panic!("a failed start: {:?}", fx.emit);
         };
         assert!(detail.contains(shown), "{detail}");
         assert!(
             fx.emit
                 .iter()
-                .all(|o| !format!("{o:?}").contains(shown) || matches!(o, DriverOutput::Failed(_))),
+                .all(|o| !format!("{o:?}").contains(shown)
+                    || matches!(o, ConnectionOutput::Failed(_))),
             "the screen is in the failure only: {:?}",
             fx.emit
         );
@@ -827,15 +828,15 @@ mod tests {
         let driver = DriverId::from_u128(1);
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { source: Some(s), output, .. }
+            ConnectionOutput::Placed { source: Some(s), output, .. }
                 if *s == format!("claude:s:{driver}:compact:1")
-                && matches!(**output, DriverOutput::CompactionBoundary(ref d) if d.contains("trimmed history"))
+                && matches!(**output, ConnectionOutput::CompactionBoundary(ref d) if d.contains("trimmed history"))
         )));
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { source: Some(s), output, .. }
+            ConnectionOutput::Placed { source: Some(s), output, .. }
                 if *s == format!("claude:s:{driver}:blocked:1:prompt")
-                && matches!(**output, DriverOutput::Warning(ref w) if w.contains("waiting"))
+                && matches!(**output, ConnectionOutput::Warning(ref w) if w.contains("waiting"))
         )));
     }
 
@@ -866,7 +867,7 @@ mod tests {
         claude.hook(stop, &mut fx);
         assert_eq!(
             fx.emit.last(),
-            Some(&DriverOutput::Failed(Failure::Error {
+            Some(&ConnectionOutput::Failed(Failure::Error {
                 detail: said.into(),
                 provider: Some(ProviderFailure::UsageLimit {
                     said: said.into(),

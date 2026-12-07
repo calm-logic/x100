@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use crate::output::DriverOutput;
+use crate::output::ConnectionOutput;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Said {
@@ -101,17 +101,21 @@ fn tool_result_text(content: &Value) -> String {
     }
 }
 
-pub(crate) fn output(said: Said, parent: Option<String>, source: Option<String>) -> DriverOutput {
+pub(crate) fn output(
+    said: Said,
+    parent: Option<String>,
+    source: Option<String>,
+) -> ConnectionOutput {
     let output = match said {
-        Said::Text(t) => DriverOutput::Text(t),
-        Said::Thinking(t) => DriverOutput::Thinking(t),
-        Said::Input(t) => DriverOutput::Input(t),
-        Said::Call { id, name, input } => DriverOutput::ToolCall { id, name, input },
+        Said::Text(t) => ConnectionOutput::Text(t),
+        Said::Thinking(t) => ConnectionOutput::Thinking(t),
+        Said::Input(t) => ConnectionOutput::Input(t),
+        Said::Call { id, name, input } => ConnectionOutput::ToolCall { id, name, input },
         Said::Result {
             id,
             output,
             is_error,
-        } => DriverOutput::ToolResult {
+        } => ConnectionOutput::ToolResult {
             id,
             output,
             is_error,

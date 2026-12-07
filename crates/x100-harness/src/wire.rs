@@ -11,7 +11,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use x100_core::terminal::TermPos;
 
-use crate::handle::DriverHandle;
+use crate::handle::ConnectionHandle;
 use crate::harness::{CommandLine, SpawnHook, StartError};
 use crate::process;
 use crate::protocol::{HookCall, Protocol};
@@ -100,7 +100,7 @@ pub(crate) async fn launch_piped(
     dir: &Path,
     on_spawn: &SpawnHook,
     protocol: Box<dyn Protocol>,
-) -> Result<DriverHandle, StartError> {
+) -> Result<ConnectionHandle, StartError> {
     let mut child = match process::spawn(line, env, dir) {
         Ok(child) => child,
         Err(e) => {

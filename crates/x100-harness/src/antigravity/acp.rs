@@ -10,9 +10,9 @@ use x100_core::thread::{Partial, SubEnd, SubEvent, spawns_subagent};
 use super::VERSIONS;
 use crate::failure::{classify_antigravity, is_prompt_too_long, login_not_saved};
 use crate::handle::InputError;
-use crate::harness::{DriverSpec, ToolEndpoint};
+use crate::harness::{ConnectionSpec, ToolEndpoint};
 use crate::limits::quota_notice;
-use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
+use crate::output::{ConnectionOutput, Decision, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, Input, Protocol, Ready};
 use crate::source::Sources;
 
@@ -97,7 +97,7 @@ pub(crate) struct AntigravityAcp {
 }
 
 impl AntigravityAcp {
-    pub(crate) fn new(spec: &DriverSpec, price: Price, api_key_auth: bool) -> Self {
+    pub(crate) fn new(spec: &ConnectionSpec, price: Price, api_key_auth: bool) -> Self {
         Self {
             start_pack: spec.start_pack.clone(),
             pending_initial: (!spec.initial_context.is_empty())
@@ -331,14 +331,16 @@ impl AntigravityAcp {
                     .as_str()
                     .map(str::to_owned)
                     .unwrap_or_else(|| error.to_string());
-                fx.emit(DriverOutput::Failed(failed(detail)));
+                fx.emit(ConnectionOutput::Failed(failed(detail)));
             }
             (Request::Prompt, None) => self.on_prompt_completed(result, fx),
             (Request::Other, Some(error)) => {
                 let source = self.next_source("rpc_error");
                 fx.emit(
-                    DriverOutput::Warning(format!("Antigravity answered with an error: {error}"))
-                        .placed(None, Some(source)),
+                    ConnectionOutput::Warning(format!(
+                        "Antigravity answered with an error: {error}"
+                    ))
+                    .placed(None, Some(source)),
                 );
             }
             (Request::Other, None) => {}
@@ -349,7 +351,7 @@ impl AntigravityAcp {
         if let Some(seg) = self.thought_seg.take()
             && !seg.text.trim().is_empty()
         {
-            fx.emit(DriverOutput::Thinking(seg.text).placed(None, Some(seg.source)));
+            fx.emit(ConnectionOutput::Thinking(seg.text).placed(None, Some(seg.source)));
         }
     }
 
@@ -357,7 +359,7 @@ impl AntigravityAcp {
         if let Some(seg) = self.text_seg.take()
             && !seg.text.is_empty()
         {
-            fx.emit(DriverOutput::Text(seg.text).placed(None, Some(seg.source)));
+            fx.emit(ConnectionOutput::Text(seg.text).placed(None, Some(seg.source)));
         }
     }
 
@@ -372,7 +374,7 @@ impl AntigravityAcp {
                 .of_driver(&self.scope(), &format!("usage:t{}", self.turn_seq)),
         );
         fx.emit(
-            DriverOutput::Spent(Spent {
+            ConnectionOutput::Spent(Spent {
                 usage,
                 cost,
                 basis: CostBasis::Listed,
@@ -380,13 +382,13 @@ impl AntigravityAcp {
             .placed(None, usage_source),
         );
         if let Some(detail) = self.turn_error.take() {
-            fx.emit(DriverOutput::Failed(failed(detail)));
+            fx.emit(ConnectionOutput::Failed(failed(detail)));
             return;
         }
         let said = std::mem::take(&mut self.turn_text);
         if quota_notice(&said) {
             let said = said.trim().to_owned();
-            fx.emit(DriverOutput::Failed(Failure::Error {
+            fx.emit(ConnectionOutput::Failed(Failure::Error {
                 detail: said.clone(),
                 provider: Some(x100_core::harness::ProviderFailure::UsageLimit {
                     said,
@@ -397,18 +399,18 @@ impl AntigravityAcp {
             return;
         }
         match result["stopReason"].as_str() {
-            Some("cancelled") => fx.emit(DriverOutput::TurnEnded(TurnEnd::Interrupted)),
+            Some("cancelled") => fx.emit(ConnectionOutput::TurnEnded(TurnEnd::Interrupted)),
             _ if phase == Some(Phase::Compaction) => {
                 if let Some(ctx) = self.last_context.take() {
-                    fx.emit(DriverOutput::Context(ctx));
+                    fx.emit(ConnectionOutput::Context(ctx));
                 }
-                fx.emit(DriverOutput::Compacted);
+                fx.emit(ConnectionOutput::Compacted);
             }
             _ => {
                 if let Some(ctx) = self.last_context.take() {
-                    fx.emit(DriverOutput::Context(ctx));
+                    fx.emit(ConnectionOutput::Context(ctx));
                 }
-                fx.emit(DriverOutput::TurnEnded(TurnEnd::Completed));
+                fx.emit(ConnectionOutput::TurnEnded(TurnEnd::Completed));
             }
         }
     }
@@ -448,11 +450,13 @@ impl AntigravityAcp {
                     let seg = self.thought_seg.as_mut().expect("set above");
                     seg.text.push_str(text);
                     if !seg.text.trim().is_empty() {
-                        fx.emit(DriverOutput::Thinking(seg.text.clone()).placed_streaming(
-                            None,
-                            Some(seg.source.clone()),
-                            true,
-                        ));
+                        fx.emit(
+                            ConnectionOutput::Thinking(seg.text.clone()).placed_streaming(
+                                None,
+                                Some(seg.source.clone()),
+                                true,
+                            ),
+                        );
                     }
                 }
             }
@@ -480,7 +484,7 @@ impl AntigravityAcp {
                         }
                         let seg = self.text_seg.as_mut().expect("set above");
                         seg.text.push_str(text);
-                        fx.emit(DriverOutput::Text(seg.text.clone()).placed_streaming(
+                        fx.emit(ConnectionOutput::Text(seg.text.clone()).placed_streaming(
                             None,
                             Some(seg.source.clone()),
                             true,
@@ -495,7 +499,8 @@ impl AntigravityAcp {
                 if let Some(text) = text.filter(|t| !t.is_empty()) {
                     let source = self.next_source("input");
                     fx.emit(
-                        DriverOutput::InputConfirmed(text.to_owned()).placed(None, Some(source)),
+                        ConnectionOutput::InputConfirmed(text.to_owned())
+                            .placed(None, Some(source)),
                     );
                 }
             }
@@ -508,7 +513,7 @@ impl AntigravityAcp {
                 let input = tool_input(update);
                 let source = (!id.is_empty()).then(|| format!("{}:call:{id}", self.scope()));
                 fx.emit(
-                    DriverOutput::ToolCall {
+                    ConnectionOutput::ToolCall {
                         id: id.clone(),
                         name: name.clone(),
                         input: input.clone(),
@@ -519,7 +524,7 @@ impl AntigravityAcp {
                     self.subagent_calls.insert(id.clone());
                     let scope = self.scope();
                     fx.emit(
-                        DriverOutput::Subagent {
+                        ConnectionOutput::Subagent {
                             call: id.clone(),
                             event: SubEvent::Started {
                                 kind: input["TypeName"]
@@ -540,7 +545,7 @@ impl AntigravityAcp {
                         .placed(None, Some(format!("{scope}:sub:{id}:started"))),
                     );
                     fx.emit(
-                        DriverOutput::Subagent {
+                        ConnectionOutput::Subagent {
                             call: id.clone(),
                             event: SubEvent::Partial {
                                 why: Partial::SummaryOnly,
@@ -567,7 +572,7 @@ impl AntigravityAcp {
                     .unwrap_or("context compacted")
                     .to_owned();
                 let source = self.next_source("compact");
-                fx.emit(DriverOutput::CompactionBoundary(detail).placed(None, Some(source)));
+                fx.emit(ConnectionOutput::CompactionBoundary(detail).placed(None, Some(source)));
             }
             Some("config_option_update" | "model_update") => {
                 let model = update["model"]
@@ -592,7 +597,7 @@ impl AntigravityAcp {
                     }
                     let source = self.next_source("model");
                     fx.emit(
-                        DriverOutput::ModelChanged {
+                        ConnectionOutput::ModelChanged {
                             model: model.unwrap_or_else(|| self.model.clone()),
                             effort,
                         }
@@ -608,7 +613,7 @@ impl AntigravityAcp {
                     .unwrap_or_else(|| update.to_string());
                 let source = self.next_source("warning");
                 fx.emit(
-                    DriverOutput::Warning(format!("Antigravity: {detail}"))
+                    ConnectionOutput::Warning(format!("Antigravity: {detail}"))
                         .placed(None, Some(source)),
                 );
             }
@@ -629,7 +634,7 @@ impl AntigravityAcp {
         let is_error = status == Some("failed");
         let source = (!id.is_empty()).then(|| format!("{}:result:{id}", self.scope()));
         fx.emit(
-            DriverOutput::ToolResult {
+            ConnectionOutput::ToolResult {
                 id: id.clone(),
                 output: output.clone(),
                 is_error,
@@ -646,7 +651,7 @@ impl AntigravityAcp {
             };
             let source = Some(format!("{}:sub:{id}:ended", self.scope()));
             fx.emit(
-                DriverOutput::Subagent {
+                ConnectionOutput::Subagent {
                     call: id,
                     event: SubEvent::Ended { how },
                 }
@@ -688,7 +693,7 @@ impl AntigravityAcp {
                 deny_option,
             },
         );
-        fx.emit(DriverOutput::PermissionRequest(PermissionRequest {
+        fx.emit(ConnectionOutput::PermissionRequest(PermissionRequest {
             id: PermissionId(ours),
             tool,
             input,
@@ -711,7 +716,7 @@ impl Protocol for AntigravityAcp {
 
     fn line(&mut self, line: &str, fx: &mut Effects) {
         let Ok(message) = serde_json::from_str::<Value>(line) else {
-            fx.emit(DriverOutput::Failed(Failure::StreamBroke));
+            fx.emit(ConnectionOutput::Failed(Failure::StreamBroke));
             return;
         };
         match (message.get("id").is_some(), message.get("method").is_some()) {
@@ -895,8 +900,8 @@ mod tests {
     use x100_core::harness::{ModelName, ProviderFailure};
     use x100_core::id::DriverId;
 
-    fn test_spec(effort: Effort) -> DriverSpec {
-        DriverSpec {
+    fn test_spec(effort: Effort) -> ConnectionSpec {
+        ConnectionSpec {
             driver: DriverId::from_u128(1),
             model: ModelName("gemini-3.8-flash".into()),
             effort,
@@ -1038,8 +1043,8 @@ mod tests {
                 .filter(|o| {
                     matches!(
                         o,
-                        DriverOutput::Placed { output, .. }
-                            if matches!(**output, DriverOutput::ToolResult { ref id, is_error: false, .. } if id == "call_1")
+                        ConnectionOutput::Placed { output, .. }
+                            if matches!(**output, ConnectionOutput::ToolResult { ref id, is_error: false, .. } if id == "call_1")
                     )
                 })
                 .count()
@@ -1060,9 +1065,9 @@ mod tests {
         assert!(
             matches!(
                 &fx.emit[0],
-                DriverOutput::Placed { source: Some(s), output, .. }
+                ConnectionOutput::Placed { source: Some(s), output, .. }
                     if s == "acp:sess-1:call:call_1"
-                    && matches!(**output, DriverOutput::ToolCall { ref id, ref name, .. } if id == "call_1" && name == "write_file")
+                    && matches!(**output, ConnectionOutput::ToolCall { ref id, ref name, .. } if id == "call_1" && name == "write_file")
             ),
             "{:?}",
             fx.emit
@@ -1097,12 +1102,12 @@ mod tests {
             .emit
             .iter()
             .filter_map(|o| match o {
-                DriverOutput::Placed {
+                ConnectionOutput::Placed {
                     source: Some(s),
                     streaming,
                     output,
                     ..
-                } if matches!(**output, DriverOutput::Thinking(_)) => {
+                } if matches!(**output, ConnectionOutput::Thinking(_)) => {
                     Some((s.clone(), *streaming, (**output).clone()))
                 }
                 _ => None,
@@ -1114,17 +1119,17 @@ mod tests {
                 (
                     "acp:sess-1:t1:thought:1".into(),
                     true,
-                    DriverOutput::Thinking("Check the ".into())
+                    ConnectionOutput::Thinking("Check the ".into())
                 ),
                 (
                     "acp:sess-1:t1:thought:1".into(),
                     true,
-                    DriverOutput::Thinking("Check the schema first.".into())
+                    ConnectionOutput::Thinking("Check the schema first.".into())
                 ),
                 (
                     "acp:sess-1:t1:thought:1".into(),
                     false,
-                    DriverOutput::Thinking("Check the schema first.".into())
+                    ConnectionOutput::Thinking("Check the schema first.".into())
                 ),
             ]
         );
@@ -1132,12 +1137,12 @@ mod tests {
             .emit
             .iter()
             .filter_map(|o| match o {
-                DriverOutput::Placed {
+                ConnectionOutput::Placed {
                     source: Some(s),
                     streaming,
                     output,
                     ..
-                } if matches!(**output, DriverOutput::Text(_)) => {
+                } if matches!(**output, ConnectionOutput::Text(_)) => {
                     Some((s.clone(), *streaming, (**output).clone()))
                 }
                 _ => None,
@@ -1149,17 +1154,17 @@ mod tests {
                 (
                     "acp:sess-1:t1:text:2".into(),
                     true,
-                    DriverOutput::Text("All ".into())
+                    ConnectionOutput::Text("All ".into())
                 ),
                 (
                     "acp:sess-1:t1:text:2".into(),
                     true,
-                    DriverOutput::Text("All done.".into())
+                    ConnectionOutput::Text("All done.".into())
                 ),
                 (
                     "acp:sess-1:t1:text:2".into(),
                     false,
-                    DriverOutput::Text("All done.".into())
+                    ConnectionOutput::Text("All done.".into())
                 ),
             ]
         );
@@ -1194,33 +1199,33 @@ mod tests {
         }
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { output, .. }
-                if matches!(**output, DriverOutput::Subagent { ref call, event: SubEvent::Started { .. } } if call == "sub_1")
+            ConnectionOutput::Placed { output, .. }
+                if matches!(**output, ConnectionOutput::Subagent { ref call, event: SubEvent::Started { .. } } if call == "sub_1")
         )));
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { output, .. }
-                if matches!(**output, DriverOutput::Subagent { ref call, event: SubEvent::Partial { why: Partial::SummaryOnly } } if call == "sub_1")
+            ConnectionOutput::Placed { output, .. }
+                if matches!(**output, ConnectionOutput::Subagent { ref call, event: SubEvent::Partial { why: Partial::SummaryOnly } } if call == "sub_1")
         )));
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { output, .. }
-                if matches!(**output, DriverOutput::Subagent { ref call, event: SubEvent::Ended { how: SubEnd::Completed { summary: Some(ref s) } } } if call == "sub_1" && s == "found 3 files")
+            ConnectionOutput::Placed { output, .. }
+                if matches!(**output, ConnectionOutput::Subagent { ref call, event: SubEvent::Ended { how: SubEnd::Completed { summary: Some(ref s) } } } if call == "sub_1" && s == "found 3 files")
         )));
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { output, .. }
-                if matches!(**output, DriverOutput::CompactionBoundary(ref d) if d == "trimmed old turns")
+            ConnectionOutput::Placed { output, .. }
+                if matches!(**output, ConnectionOutput::CompactionBoundary(ref d) if d == "trimmed old turns")
         )));
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { output, .. }
-                if matches!(**output, DriverOutput::ModelChanged { ref model, .. } if model == "gemini-4-neon")
+            ConnectionOutput::Placed { output, .. }
+                if matches!(**output, ConnectionOutput::ModelChanged { ref model, .. } if model == "gemini-4-neon")
         )));
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { output, .. }
-                if matches!(**output, DriverOutput::Warning(ref w) if w.contains("slow response"))
+            ConnectionOutput::Placed { output, .. }
+                if matches!(**output, ConnectionOutput::Warning(ref w) if w.contains("slow response"))
         )));
     }
 
@@ -1307,23 +1312,23 @@ mod tests {
 
         assert!(matches!(
             &fx.emit[0],
-            DriverOutput::Placed { output, .. }
-                if matches!(**output, DriverOutput::ToolCall { ref name, .. } if name == "write_file")
+            ConnectionOutput::Placed { output, .. }
+                if matches!(**output, ConnectionOutput::ToolCall { ref name, .. } if name == "write_file")
         ));
         assert!(matches!(
             &fx.emit[1],
-            DriverOutput::Placed { output, .. }
-                if matches!(**output, DriverOutput::ToolResult { ref output, is_error: false, .. } if output == "wrote a.txt")
+            ConnectionOutput::Placed { output, .. }
+                if matches!(**output, ConnectionOutput::ToolResult { ref output, is_error: false, .. } if output == "wrote a.txt")
         ));
         assert!(matches!(
             &fx.emit[2],
-            DriverOutput::Placed { streaming: true, output, .. }
-                if **output == DriverOutput::Text("Done.".into())
+            ConnectionOutput::Placed { streaming: true, output, .. }
+                if **output == ConnectionOutput::Text("Done.".into())
         ));
         assert!(matches!(
             &fx.emit[3],
-            DriverOutput::Placed { streaming: false, output, .. }
-                if **output == DriverOutput::Text("Done.".into())
+            ConnectionOutput::Placed { streaming: false, output, .. }
+                if **output == ConnectionOutput::Text("Done.".into())
         ));
         let expected_usage = Usage {
             input: 100,
@@ -1334,7 +1339,7 @@ mod tests {
         };
         assert_eq!(
             fx.emit[4],
-            DriverOutput::Spent(Spent {
+            ConnectionOutput::Spent(Spent {
                 usage: expected_usage,
                 cost: price().cost(&expected_usage),
                 basis: CostBasis::Listed,
@@ -1346,12 +1351,12 @@ mod tests {
         );
         assert_eq!(
             fx.emit[5],
-            DriverOutput::Context(ContextFill {
+            ConnectionOutput::Context(ContextFill {
                 used: 1200,
                 window: 1_048_576,
             })
         );
-        assert_eq!(fx.emit[6], DriverOutput::TurnEnded(TurnEnd::Completed));
+        assert_eq!(fx.emit[6], ConnectionOutput::TurnEnded(TurnEnd::Completed));
 
         fx.emit.clear();
         fx.send.clear();
@@ -1375,14 +1380,14 @@ mod tests {
         );
         assert!(matches!(
             fx.emit.last(),
-            Some(DriverOutput::Failed(Failure::Error {
+            Some(ConnectionOutput::Failed(Failure::Error {
                 provider: Some(ProviderFailure::KeyRefused),
                 ..
             }))
         ));
     }
 
-    fn turn_of(p: &mut AntigravityAcp, chunks: &[&str]) -> Vec<DriverOutput> {
+    fn turn_of(p: &mut AntigravityAcp, chunks: &[&str]) -> Vec<ConnectionOutput> {
         let mut fx = Effects::default();
         p.input(Input::Turn("go".into()), &mut fx).unwrap();
         let id = sent_json(&fx)[0]["id"].clone();
@@ -1428,7 +1433,7 @@ mod tests {
             let out = turn_of(&mut p, &[&said]);
             assert_eq!(
                 out.last(),
-                Some(&DriverOutput::Failed(Failure::Error {
+                Some(&ConnectionOutput::Failed(Failure::Error {
                     detail: line.into(),
                     provider: Some(ProviderFailure::UsageLimit {
                         said: line.into(),
@@ -1441,7 +1446,7 @@ mod tests {
             let (a, b) = line.split_at(line.len() / 2);
             let out = turn_of(&mut p, &[a, b]);
             assert!(
-                matches!(out.last(), Some(DriverOutput::Failed(Failure::Error {
+                matches!(out.last(), Some(ConnectionOutput::Failed(Failure::Error {
                     provider: Some(ProviderFailure::UsageLimit { said, .. }), ..
                 })) if said == line),
                 "{out:#?}"
@@ -1452,7 +1457,7 @@ mod tests {
         let out = turn_of(&mut p, &["The staging quota reached its cap; I raised it."]);
         assert_eq!(
             out.last(),
-            Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
+            Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed))
         );
     }
 
@@ -1497,7 +1502,7 @@ mod tests {
             .to_string(),
             &mut fx,
         );
-        let DriverOutput::PermissionRequest(req) = &fx.emit[0] else {
+        let ConnectionOutput::PermissionRequest(req) = &fx.emit[0] else {
             panic!("expected permission request");
         };
         assert_eq!(req.tool, "run_command");
@@ -1547,6 +1552,6 @@ mod tests {
                 .to_string(),
             &mut fx,
         );
-        assert_eq!(fx.emit.last(), Some(&DriverOutput::Compacted));
+        assert_eq!(fx.emit.last(), Some(&ConnectionOutput::Compacted));
     }
 }

@@ -6,7 +6,7 @@ use x100_core::driver::{Driver, DriverEvent, Failure, RunPurpose, StartReason, V
 use x100_core::id::RunId;
 use x100_core::inbox::InboxItem;
 use x100_core::thread::{InputKind, ItemBody};
-use x100_harness::{DriverControl, DriverOutput, Entry};
+use x100_harness::{ConnectionControl, ConnectionOutput, Entry};
 
 use crate::Shared;
 use crate::branches;
@@ -383,7 +383,7 @@ impl Actor_ {
                     None => return self.stopped(How::Shutdown, &control).await,
                 },
                 out = handle.next() => match out {
-                    Some(DriverOutput::Failed(f)) => return self.fail(f).await,
+                    Some(ConnectionOutput::Failed(f)) => return self.fail(f).await,
                     Some(out) => {
                         match self.on_output(&control, out, msgs).await {
                             Err(detail) => return self.abort(&control, detail).await,
@@ -475,7 +475,7 @@ impl Actor_ {
         .await
     }
 
-    async fn abort(&mut self, control: &DriverControl, detail: String) -> Exit {
+    async fn abort(&mut self, control: &ConnectionControl, detail: String) -> Exit {
         let exit = self.fail(error(detail)).await;
         control.stop().await;
         exit

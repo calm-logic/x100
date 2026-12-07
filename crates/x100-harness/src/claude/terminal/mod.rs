@@ -17,9 +17,9 @@ use x100_core::harness::{HarnessKind, ModelOffer, Support};
 use x100_core::time::Clock;
 
 use super::{TOOLS_SERVER, effort_flag, models};
-use crate::handle::DriverHandle;
+use crate::handle::ConnectionHandle;
 use crate::harness::{
-    CommandLine, DEFAULT_INHERITED_ENV, DriverSpec, Harness, Permissions, StartError,
+    CommandLine, ConnectionSpec, DEFAULT_INHERITED_ENV, Harness, Permissions, StartError,
     check_offered, url_host,
 };
 use crate::supervisor::{self, Launch};
@@ -101,7 +101,7 @@ impl ClaudeTerminal {
 
     async fn version(
         &self,
-        spec: &DriverSpec,
+        spec: &ConnectionSpec,
         env: &[(String, String)],
     ) -> Result<String, StartError> {
         let line = spec.wrap.driver(CommandLine {
@@ -270,7 +270,7 @@ impl Harness for ClaudeTerminal {
         super::TELEMETRY
     }
 
-    async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
+    async fn start(&self, spec: ConnectionSpec) -> Result<ConnectionHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
         let login = spec.login.clone().ok_or(StartError::NoLogin)?;
         let offer = self

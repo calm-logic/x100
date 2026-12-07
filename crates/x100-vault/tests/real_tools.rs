@@ -20,8 +20,8 @@ use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig};
 use x100_harness::codex::{Codex, CodexConfig};
 use x100_harness::testing::{FakeProvider, Reply};
 use x100_harness::{
-    CommandWrapper, DriverOutput, DriverSpec, Expose, Harness, Permissions, SpawnHook, StallPolicy,
-    TurnEnd,
+    CommandWrapper, ConnectionOutput, ConnectionSpec, Expose, Harness, Permissions, SpawnHook,
+    StallPolicy, TurnEnd,
 };
 use x100_vault::{EgressOutcome, sandbox_env};
 
@@ -173,8 +173,8 @@ async fn tls_front(ca: &TestCa, provider: &FakeProvider) -> TlsFront {
     TlsFront { port, task }
 }
 
-fn spec(dir: &std::path::Path, model: &str, env: Vec<(String, String)>) -> DriverSpec {
-    DriverSpec {
+fn spec(dir: &std::path::Path, model: &str, env: Vec<(String, String)>) -> ConnectionSpec {
+    ConnectionSpec {
         driver: DriverId::from_u128(90),
         model: ModelName(model.to_owned()),
         effort: Effort::Low,
@@ -253,7 +253,7 @@ impl Run {
     }
 }
 
-async fn one_turn(handle: &mut x100_harness::DriverHandle) -> Vec<DriverOutput> {
+async fn one_turn(handle: &mut x100_harness::ConnectionHandle) -> Vec<ConnectionOutput> {
     handle.turn("Say done.").await.unwrap();
     let mut seen = Vec::new();
     loop {
@@ -261,7 +261,10 @@ async fn one_turn(handle: &mut x100_harness::DriverHandle) -> Vec<DriverOutput> 
             .await
             .expect("the driver said nothing for too long")
             .expect("the driver's stream ended");
-        let end = matches!(out, DriverOutput::TurnEnded(_) | DriverOutput::Failed(_));
+        let end = matches!(
+            out,
+            ConnectionOutput::TurnEnded(_) | ConnectionOutput::Failed(_)
+        );
         seen.push(out);
         if end {
             return seen;
@@ -305,18 +308,18 @@ async fn claude_code_with_a_reference_for_its_key_reaches_the_provider_with_the_
     assert!(
         matches!(
             outputs.last(),
-            Some(DriverOutput::TurnEnded(TurnEnd::Completed))
+            Some(ConnectionOutput::TurnEnded(TurnEnd::Completed))
         ),
         "{outputs:#?}"
     );
     assert!(
         outputs.iter().any(|o| match o {
-            DriverOutput::Text(t) => t == "done",
-            DriverOutput::Placed {
+            ConnectionOutput::Text(t) => t == "done",
+            ConnectionOutput::Placed {
                 parent: None,
                 output,
                 ..
-            } => **output == DriverOutput::Text("done".into()),
+            } => **output == ConnectionOutput::Text("done".into()),
             _ => false,
         }),
         "{outputs:#?}"
@@ -371,7 +374,7 @@ async fn codex_with_a_reference_for_its_key_reaches_the_provider_with_the_value(
     assert!(
         matches!(
             outputs.last(),
-            Some(DriverOutput::TurnEnded(TurnEnd::Completed))
+            Some(ConnectionOutput::TurnEnded(TurnEnd::Completed))
         ),
         "{outputs:#?}"
     );

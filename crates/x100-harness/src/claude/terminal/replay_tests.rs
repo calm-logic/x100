@@ -6,7 +6,7 @@ use x100_core::thread::{Partial, SubEnd, SubEvent};
 
 use super::protocol::{ClaudeTerminal, Setup};
 use crate::harness::LoginPlace;
-use crate::output::DriverOutput;
+use crate::output::ConnectionOutput;
 use crate::protocol::{Effects, HookCall, Input, Protocol};
 use crate::terminal::Size;
 use crate::terminal::pty::Screen;
@@ -27,7 +27,7 @@ struct Replay {
     claude: ClaudeTerminal,
     login: tempfile::TempDir,
     hooks: Vec<(String, Value)>,
-    out: Vec<DriverOutput>,
+    out: Vec<ConnectionOutput>,
 }
 
 fn setup(login: &Path) -> Setup {
@@ -146,11 +146,11 @@ impl Replay {
         }
     }
 
-    fn under(&self, key: &str) -> Vec<&DriverOutput> {
+    fn under(&self, key: &str) -> Vec<&ConnectionOutput> {
         self.out
             .iter()
             .filter_map(|o| match o {
-                DriverOutput::Placed {
+                ConnectionOutput::Placed {
                     parent: Some(p),
                     output,
                     ..
@@ -164,12 +164,12 @@ impl Replay {
         self.out
             .iter()
             .filter_map(|o| match o {
-                DriverOutput::Placed {
+                ConnectionOutput::Placed {
                     parent: None,
                     output,
                     ..
                 } => match &**output {
-                    DriverOutput::Subagent { call, event } if call == key => Some(event),
+                    ConnectionOutput::Subagent { call, event } if call == key => Some(event),
                     _ => None,
                 },
                 _ => None,
@@ -181,7 +181,7 @@ impl Replay {
         self.under(key)
             .into_iter()
             .filter_map(|o| match o {
-                DriverOutput::Text(t) => Some(t.clone()),
+                ConnectionOutput::Text(t) => Some(t.clone()),
                 _ => None,
             })
             .collect()
@@ -190,14 +190,14 @@ impl Replay {
     fn turn_ends(&self) -> usize {
         self.out
             .iter()
-            .filter(|o| matches!(o, DriverOutput::TurnEnded(_)))
+            .filter(|o| matches!(o, ConnectionOutput::TurnEnded(_)))
             .count()
     }
 
     fn failures(&self) -> usize {
         self.out
             .iter()
-            .filter(|o| matches!(o, DriverOutput::Failed(_)))
+            .filter(|o| matches!(o, ConnectionOutput::Failed(_)))
             .count()
     }
 }
@@ -290,13 +290,13 @@ fn two_subagents_with_one_description_are_joined_each_to_its_own_call_even_when_
     assert!(
         !r.out
             .iter()
-            .any(|o| matches!(o, DriverOutput::ToolCall { name, .. } if name == "Bash")),
+            .any(|o| matches!(o, ConnectionOutput::ToolCall { name, .. } if name == "Bash")),
         "a subagent's call is not the driver's"
     );
     assert!(
         r.under(CALL_A)
             .iter()
-            .any(|o| matches!(o, DriverOutput::ToolCall { name, .. } if name == "Bash"))
+            .any(|o| matches!(o, ConnectionOutput::ToolCall { name, .. } if name == "Bash"))
     );
 }
 
@@ -308,7 +308,7 @@ fn a_subagent_whose_meta_file_comes_late_is_held_and_then_placed_by_the_file() {
     r.polls(3);
     assert!(
         r.out.iter().all(
-            |o| !matches!(o, DriverOutput::Placed { .. } if format!("{o:?}").contains("ANSWER-A"))
+            |o| !matches!(o, ConnectionOutput::Placed { .. } if format!("{o:?}").contains("ANSWER-A"))
         ),
         "held, not placed under a guess: {:#?}",
         r.out
@@ -417,7 +417,7 @@ fn sources(r: &Replay) -> Vec<String> {
     r.out
         .iter()
         .filter_map(|o| match o {
-            DriverOutput::Placed {
+            ConnectionOutput::Placed {
                 source: Some(s), ..
             } => Some(s.clone()),
             _ => None,
@@ -488,7 +488,7 @@ fn a_subagents_file_is_read_as_it_is_written_row_by_row_even_when_a_row_is_half_
     assert!(
         r.under(CALL_A)
             .iter()
-            .any(|o| matches!(o, DriverOutput::ToolResult { .. })),
+            .any(|o| matches!(o, ConnectionOutput::ToolResult { .. })),
         "the rows before it are read"
     );
     use std::io::Write;
@@ -595,12 +595,12 @@ fn charges(r: &Replay) -> Vec<(String, u64)> {
     r.out
         .iter()
         .filter_map(|o| match o {
-            DriverOutput::Placed {
+            ConnectionOutput::Placed {
                 source: Some(source),
                 output,
                 ..
             } => match &**output {
-                DriverOutput::Spent(s) => Some((source.clone(), s.usage.output)),
+                ConnectionOutput::Spent(s) => Some((source.clone(), s.usage.output)),
                 _ => None,
             },
             _ => None,

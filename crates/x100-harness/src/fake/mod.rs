@@ -24,9 +24,11 @@ pub use child::main as child_main;
 use script::{FailKind, Script, ScriptError, UsageSpec};
 use wire::{ChildSaid, FromFake, ToFake};
 
-use crate::handle::{DriverHandle, InputError};
-use crate::harness::{CommandLine, DriverSpec, Harness, StartError, ToolEndpoint, check_offered};
-use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
+use crate::handle::{ConnectionHandle, InputError};
+use crate::harness::{
+    CommandLine, ConnectionSpec, Harness, StartError, ToolEndpoint, check_offered,
+};
+use crate::output::{ConnectionOutput, Decision, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, Input, Protocol, Ready};
 use crate::supervisor::{DaemonCall, Launch};
 
@@ -82,7 +84,7 @@ impl Harness for FakeHarness {
         self.script.support()
     }
 
-    async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
+    async fn start(&self, spec: ConnectionSpec) -> Result<ConnectionHandle, StartError> {
         let models = self.models();
         check_offered(self.kind(), &models, &spec, self.supports())?;
         let offer = models
@@ -163,7 +165,7 @@ impl Protocol for FakeProtocol {
 
     fn line(&mut self, line: &str, fx: &mut Effects) {
         let Ok(message) = serde_json::from_str::<FromFake>(line) else {
-            fx.emit(DriverOutput::Failed(Failure::StreamBroke));
+            fx.emit(ConnectionOutput::Failed(Failure::StreamBroke));
             return;
         };
         let (message, sourced) = match message {
@@ -181,15 +183,15 @@ impl Protocol for FakeProtocol {
             }
             FromFake::Sourced { .. } => unreachable!("taken off above"),
             FromFake::Text { text, source } => match source {
-                Some(source) => DriverOutput::Text(text).placed(None, Some(source)),
-                None => DriverOutput::Text(text),
+                Some(source) => ConnectionOutput::Text(text).placed(None, Some(source)),
+                None => ConnectionOutput::Text(text),
             },
             FromFake::Thinking { text, source } => match source {
-                Some(source) => DriverOutput::Thinking(text).placed(None, Some(source)),
-                None => DriverOutput::Thinking(text),
+                Some(source) => ConnectionOutput::Thinking(text).placed(None, Some(source)),
+                None => ConnectionOutput::Thinking(text),
             },
             FromFake::Child { call, what, source } => match what {
-                ChildSaid::Start { kind, description } => DriverOutput::Subagent {
+                ChildSaid::Start { kind, description } => ConnectionOutput::Subagent {
                     call,
                     event: SubEvent::Started {
                         kind: Some(kind),
@@ -199,7 +201,7 @@ impl Protocol for FakeProtocol {
                     },
                 }
                 .placed(None, source),
-                ChildSaid::End(summary) => DriverOutput::Subagent {
+                ChildSaid::End(summary) => ConnectionOutput::Subagent {
                     call,
                     event: SubEvent::Ended {
                         how: SubEnd::Completed {
@@ -208,8 +210,10 @@ impl Protocol for FakeProtocol {
                     },
                 }
                 .placed(None, source),
-                ChildSaid::Say(text) => DriverOutput::Text(text).placed(Some(call), source),
-                ChildSaid::Think(text) => DriverOutput::Thinking(text).placed(Some(call), source),
+                ChildSaid::Say(text) => ConnectionOutput::Text(text).placed(Some(call), source),
+                ChildSaid::Think(text) => {
+                    ConnectionOutput::Thinking(text).placed(Some(call), source)
+                }
             },
             FromFake::ToolCall {
                 id,
@@ -221,7 +225,7 @@ impl Protocol for FakeProtocol {
                     match ToolCall::from_model(input.clone()) {
                         Ok(call) => fx.daemon_calls.push((id.clone(), call)),
                         Err(e) => {
-                            fx.emit(DriverOutput::Failed(Failure::Error {
+                            fx.emit(ConnectionOutput::Failed(Failure::Error {
                                 detail: format!(
                                     "the script made a call that is not a daemon tool call: {e}"
                                 ),
@@ -231,35 +235,35 @@ impl Protocol for FakeProtocol {
                         }
                     }
                 }
-                DriverOutput::ToolCall { id, name, input }
+                ConnectionOutput::ToolCall { id, name, input }
             }
             FromFake::ToolResult {
                 id,
                 output,
                 is_error,
-            } => DriverOutput::ToolResult {
+            } => ConnectionOutput::ToolResult {
                 id,
                 output,
                 is_error,
             },
             FromFake::Permission { id, tool, input } => {
-                DriverOutput::PermissionRequest(PermissionRequest {
+                ConnectionOutput::PermissionRequest(PermissionRequest {
                     id: PermissionId(id),
                     tool,
                     input,
                 })
             }
-            FromFake::Usage(usage) => DriverOutput::Spent(self.spent(usage)),
+            FromFake::Usage(usage) => ConnectionOutput::Spent(self.spent(usage)),
             FromFake::UsageFrom { usage, source } => {
-                DriverOutput::Spent(self.spent(usage)).placed(None, Some(source))
+                ConnectionOutput::Spent(self.spent(usage)).placed(None, Some(source))
             }
-            FromFake::Context { used } => DriverOutput::Context(ContextFill {
+            FromFake::Context { used } => ConnectionOutput::Context(ContextFill {
                 used,
                 window: self.window,
             }),
             FromFake::Windows(windows) => {
                 let now = self.clock.now();
-                DriverOutput::Usage(
+                ConnectionOutput::Usage(
                     windows
                         .into_iter()
                         .map(|w| UsageWindow {
@@ -271,16 +275,16 @@ impl Protocol for FakeProtocol {
                         .collect(),
                 )
             }
-            FromFake::TurnEnded { interrupted } => DriverOutput::TurnEnded(if interrupted {
+            FromFake::TurnEnded { interrupted } => ConnectionOutput::TurnEnded(if interrupted {
                 TurnEnd::Interrupted
             } else {
                 TurnEnd::Completed
             }),
-            FromFake::Compacted => DriverOutput::Compacted,
+            FromFake::Compacted => ConnectionOutput::Compacted,
             FromFake::Error {
                 detail,
                 kind: FailKind::PromptTooLong,
-            } => DriverOutput::Failed(Failure::PromptTooLong { detail }),
+            } => ConnectionOutput::Failed(Failure::PromptTooLong { detail }),
             FromFake::Error { detail, kind } => {
                 let provider = match kind {
                     FailKind::Outage => Some(ProviderFailure::Outage {
@@ -297,13 +301,13 @@ impl Protocol for FakeProtocol {
                     }),
                     FailKind::Run | FailKind::PromptTooLong => None,
                 };
-                DriverOutput::Failed(Failure::Error { detail, provider })
+                ConnectionOutput::Failed(Failure::Error { detail, provider })
             }
         };
         fx.emit(match (sourced, out) {
             (
                 Some(source),
-                out @ (DriverOutput::ToolCall { .. } | DriverOutput::ToolResult { .. }),
+                out @ (ConnectionOutput::ToolCall { .. } | ConnectionOutput::ToolResult { .. }),
             ) => out.placed(None, Some(source)),
             (_, out) => out,
         });

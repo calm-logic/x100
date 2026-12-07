@@ -9,7 +9,7 @@ use x100_core::thread::SubEvent;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum DriverOutput {
+pub enum ConnectionOutput {
     Text(String),
     Thinking(String),
     Input(String),
@@ -23,7 +23,7 @@ pub enum DriverOutput {
         source: Option<String>,
         #[serde(default)]
         streaming: bool,
-        output: Box<DriverOutput>,
+        output: Box<ConnectionOutput>,
     },
     ToolCall {
         id: String,
@@ -105,8 +105,8 @@ pub enum Decision {
     Deny { reason: String },
 }
 
-impl DriverOutput {
-    pub fn placed(self, parent: Option<String>, source: Option<String>) -> DriverOutput {
+impl ConnectionOutput {
+    pub fn placed(self, parent: Option<String>, source: Option<String>) -> ConnectionOutput {
         self.placed_streaming(parent, source, false)
     }
 
@@ -115,8 +115,8 @@ impl DriverOutput {
         parent: Option<String>,
         source: Option<String>,
         streaming: bool,
-    ) -> DriverOutput {
-        DriverOutput::Placed {
+    ) -> ConnectionOutput {
+        ConnectionOutput::Placed {
             parent,
             source,
             streaming,

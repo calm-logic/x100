@@ -12,9 +12,10 @@ use x100_core::harness::{HarnessKind, ModelOffer, Support};
 use x100_core::time::Clock;
 
 use super::{Provider, TOKEN_VAR, config_toml, models, rpc};
-use crate::handle::DriverHandle;
+use crate::handle::ConnectionHandle;
 use crate::harness::{
-    CommandLine, DEFAULT_INHERITED_ENV, DriverSpec, Harness, StartError, check_offered, url_host,
+    CommandLine, ConnectionSpec, DEFAULT_INHERITED_ENV, Harness, StartError, check_offered,
+    url_host,
 };
 use crate::process;
 use crate::supervisor::{self, Launch};
@@ -76,7 +77,7 @@ impl CodexTerminal {
         &self,
         home: &Path,
         codex_home: &Path,
-        spec: &DriverSpec,
+        spec: &ConnectionSpec,
     ) -> Vec<(String, String)> {
         let mut env: Vec<(String, String)> = self
             .config
@@ -96,7 +97,7 @@ impl CodexTerminal {
         env
     }
 
-    fn prepare(&self, spec: &DriverSpec, dir: &Path, login: &Path) -> std::io::Result<()> {
+    fn prepare(&self, spec: &ConnectionSpec, dir: &Path, login: &Path) -> std::io::Result<()> {
         let codex_home = dir.join("codex-home");
         std::fs::create_dir_all(&codex_home)?;
         std::fs::create_dir_all(dir.join("home"))?;
@@ -233,7 +234,7 @@ impl Harness for CodexTerminal {
         &["auth.json"]
     }
 
-    async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
+    async fn start(&self, spec: ConnectionSpec) -> Result<ConnectionHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
         let login = spec.login.clone().ok_or(StartError::NoLogin)?.inside;
         let price = self

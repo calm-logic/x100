@@ -16,7 +16,8 @@ use x100_harness::testing::{
     FakeProvider, REPLY_CACHE_READ, REPLY_CACHE_WRITE, REPLY_INPUT, REPLY_OUTPUT, Reply,
 };
 use x100_harness::{
-    Decision, DriverHandle, DriverOutput, DriverSpec, Harness, Permissions, TurnEnd, group_is_empty,
+    ConnectionHandle, ConnectionOutput, ConnectionSpec, Decision, Harness, Permissions, TurnEnd,
+    group_is_empty,
 };
 
 const KEY: &str = "sk-ant-x100-fake-key";
@@ -54,7 +55,7 @@ async fn setup() -> Option<Setup> {
 }
 
 impl Setup {
-    fn spec(&self, n: u128) -> DriverSpec {
+    fn spec(&self, n: u128) -> ConnectionSpec {
         let mut spec = spec(n, &self.work, MODEL, Effort::Low);
         spec.env = vec![
             ("HOME".into(), self.home.display().to_string()),
@@ -66,7 +67,7 @@ impl Setup {
         spec
     }
 
-    async fn start(&self, spec: DriverSpec) -> DriverHandle {
+    async fn start(&self, spec: ConnectionSpec) -> ConnectionHandle {
         let handle = self.harness.start(spec).await.unwrap();
         let other: Vec<_> = handle
             .info()
@@ -83,11 +84,11 @@ impl Setup {
     }
 }
 
-fn spent(outputs: &[DriverOutput]) -> Vec<x100_harness::Spent> {
+fn spent(outputs: &[ConnectionOutput]) -> Vec<x100_harness::Spent> {
     outputs
         .iter()
         .filter_map(|o| match unplaced(o) {
-            DriverOutput::Spent(s) => Some(*s),
+            ConnectionOutput::Spent(s) => Some(*s),
             _ => None,
         })
         .collect()
@@ -116,20 +117,22 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
     assert!(
         first.iter().any(|o| matches!(
             unplaced(o),
-            DriverOutput::InputConfirmed(text) if text.contains("FIRST-TURN-MARKER")
+            ConnectionOutput::InputConfirmed(text) if text.contains("FIRST-TURN-MARKER")
         )),
         "{first:#?}"
     );
     let edit_pos = first
         .iter()
-        .position(|o| matches!(unplaced(o), DriverOutput::ToolCall { name, .. } if name == "Edit"))
+        .position(
+            |o| matches!(unplaced(o), ConnectionOutput::ToolCall { name, .. } if name == "Edit"),
+        )
         .unwrap_or_else(|| panic!("missing Edit call: {first:#?}"));
     let result_pos = first
         .iter()
         .position(|o| {
             matches!(
                 unplaced(o),
-                DriverOutput::ToolResult {
+                ConnectionOutput::ToolResult {
                     is_error: false,
                     ..
                 }
@@ -141,11 +144,11 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
         .position(|o| {
             matches!(
                 o,
-                DriverOutput::Placed {
+                ConnectionOutput::Placed {
                     streaming: false,
                     output,
                     ..
-                } if **output == DriverOutput::Text("Edited.".into())
+                } if **output == ConnectionOutput::Text("Edited.".into())
             )
         })
         .unwrap_or_else(|| panic!("missing final Edited. text: {first:#?}"));
@@ -153,8 +156,8 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
     let edited_sources: Vec<_> = first
         .iter()
         .filter_map(|o| match o {
-            DriverOutput::Placed { source, output, .. }
-                if **output == DriverOutput::Text("Edited.".into()) =>
+            ConnectionOutput::Placed { source, output, .. }
+                if **output == ConnectionOutput::Text("Edited.".into()) =>
             {
                 Some(source.as_deref())
             }
@@ -169,11 +172,11 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
         "all Edited. updates must share one source id: {edited_sources:#?}"
     );
     assert!(
-        matches!(first[first.len() - 2], DriverOutput::Context(c) if c.window == 1_000_000 && c.used > 0)
+        matches!(first[first.len() - 2], ConnectionOutput::Context(c) if c.window == 1_000_000 && c.used > 0)
     );
     assert_eq!(
         first.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed))
     );
     let usage = Usage {
         input: 2 * REPLY_INPUT,
@@ -227,10 +230,10 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
         .unwrap();
     let second = until_end(&mut handle).await;
     assert!(
-        plain(&second).contains(&DriverOutput::Text("Second turn.".into())),
+        plain(&second).contains(&ConnectionOutput::Text("Second turn.".into())),
         "{second:#?}"
     );
-    assert!(second.iter().any(|o| matches!(unplaced(o), DriverOutput::ToolResult { output, is_error: false, .. } if output == "pong")), "{second:#?}");
+    assert!(second.iter().any(|o| matches!(unplaced(o), ConnectionOutput::ToolResult { output, is_error: false, .. } if output == "pong")), "{second:#?}");
     let last = s.provider.requests().last().unwrap().body.to_string();
     for earlier in ["FIRST-TURN-MARKER", "Edited.", "SECOND-TURN-MARKER"] {
         assert!(
@@ -249,7 +252,7 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
         first
             .iter()
             .chain(&second)
-            .all(|o| !matches!(o, DriverOutput::PermissionRequest(_)))
+            .all(|o| !matches!(o, ConnectionOutput::PermissionRequest(_)))
     );
 
     let pgid = handle.info().pid;
@@ -284,10 +287,10 @@ async fn claude_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
 
     handle.turn("Touch a file.").await.unwrap();
     let (_, asked) = until(&mut handle, |o| {
-        matches!(o, DriverOutput::PermissionRequest(_))
+        matches!(o, ConnectionOutput::PermissionRequest(_))
     })
     .await;
-    let DriverOutput::PermissionRequest(request) = asked else {
+    let ConnectionOutput::PermissionRequest(request) = asked else {
         unreachable!()
     };
     assert_eq!(request.tool, "Bash");
@@ -302,10 +305,10 @@ async fn claude_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
         .await
         .unwrap();
     let rest = until_end(&mut handle).await;
-    assert!(rest.iter().any(|o| matches!(unplaced(o), DriverOutput::ToolResult { output, is_error: true, .. } if output.contains("held for the builder"))), "{rest:#?}");
+    assert!(rest.iter().any(|o| matches!(unplaced(o), ConnectionOutput::ToolResult { output, is_error: true, .. } if output.contains("held for the builder"))), "{rest:#?}");
     assert_eq!(
         rest.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed))
     );
     assert!(!ran.exists(), "a denied command must not run");
 
@@ -314,7 +317,7 @@ async fn claude_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
     assert!(
         pinged
             .iter()
-            .all(|o| !matches!(o, DriverOutput::PermissionRequest(_))),
+            .all(|o| !matches!(o, ConnectionOutput::PermissionRequest(_))),
         "{pinged:#?}"
     );
     handle.stop().await;
@@ -334,13 +337,13 @@ async fn claude_compacts_on_request_and_reports_the_context_left() {
     let compacted = until_end(&mut handle).await;
     assert_eq!(
         compacted.last(),
-        Some(&DriverOutput::Compacted),
+        Some(&ConnectionOutput::Compacted),
         "{compacted:#?}"
     );
     assert!(
         compacted
             .iter()
-            .any(|o| matches!(o, DriverOutput::Context(_))),
+            .any(|o| matches!(o, ConnectionOutput::Context(_))),
         "{compacted:#?}"
     );
     let summary_request = s.provider.requests().last().unwrap().body.to_string();
@@ -367,7 +370,7 @@ async fn stopping_claude_mid_command_leaves_nothing_running() {
     let pgid = handle.info().pid;
     handle.turn("Wait a while.").await.unwrap();
     until(&mut handle, |o| {
-        matches!(unplaced(o), DriverOutput::ToolCall { .. })
+        matches!(unplaced(o), ConnectionOutput::ToolCall { .. })
     })
     .await;
     eventually("the command to start", || read_pid(&pid_file).is_some()).await;
@@ -396,14 +399,14 @@ async fn claude_interrupted_mid_command_ends_the_turn_as_interrupted() {
     let mut handle = s.start(s.spec(5)).await;
     handle.turn("Wait a while.").await.unwrap();
     until(&mut handle, |o| {
-        matches!(unplaced(o), DriverOutput::ToolCall { .. })
+        matches!(unplaced(o), ConnectionOutput::ToolCall { .. })
     })
     .await;
     handle.control().interrupt().await.unwrap();
     let rest = until_end(&mut handle).await;
     assert_eq!(
         rest.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Interrupted)),
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Interrupted)),
         "{rest:#?}"
     );
     handle.stop().await;
@@ -428,7 +431,7 @@ async fn claude_reports_each_provider_error_as_the_right_provider_failure() {
         handle.turn("Say hello.").await.unwrap();
         let seen = until_end(&mut handle).await;
         match seen.last() {
-            Some(DriverOutput::Failed(Failure::Error {
+            Some(ConnectionOutput::Failed(Failure::Error {
                 provider: Some(provider),
                 ..
             })) => assert!(expected(provider), "{status}: {provider:?}"),
@@ -483,7 +486,7 @@ async fn how_long_claude_code_keeps_a_tool_call_open() {
             began.elapsed().as_secs(),
             format!("{output:?}").chars().take(300).collect::<String>()
         );
-        if let DriverOutput::ToolResult {
+        if let ConnectionOutput::ToolResult {
             is_error, output, ..
         } = unplaced(&output)
         {
@@ -493,7 +496,7 @@ async fn how_long_claude_code_keeps_a_tool_call_open() {
                 output.chars().take(300).collect::<String>()
             );
         }
-        if matches!(output, DriverOutput::TurnEnded(_)) {
+        if matches!(output, ConnectionOutput::TurnEnded(_)) {
             break;
         }
     }

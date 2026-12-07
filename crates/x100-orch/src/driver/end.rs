@@ -12,7 +12,7 @@ use x100_core::job::JobEvent;
 use x100_core::party::Actor;
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, TurnEnd as Ended};
 use x100_core::time::Clock;
-use x100_harness::{DriverControl, Entry};
+use x100_harness::{ConnectionControl, Entry};
 
 use super::{Actor_, How, Turn};
 use crate::ctx::{Events, ProjectCtx};
@@ -132,7 +132,7 @@ impl Actor_ {
         }
     }
 
-    pub(super) async fn stopped(&mut self, how: How, control: &DriverControl) -> Exit {
+    pub(super) async fn stopped(&mut self, how: How, control: &ConnectionControl) -> Exit {
         let mid_turn = self.turn.take().is_some();
         let mut items = Vec::new();
         if mid_turn
@@ -169,7 +169,7 @@ impl Actor_ {
         }
     }
 
-    pub(super) async fn last_turn(&mut self, control: &DriverControl, reason: PlannedReason) {
+    pub(super) async fn last_turn(&mut self, control: &ConnectionControl, reason: PlannedReason) {
         let (agent, task) = (self.agent, self.task);
         let task = match task {
             Some(t) => Some(t),

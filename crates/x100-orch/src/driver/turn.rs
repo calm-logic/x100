@@ -9,7 +9,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ThreadKey, TurnEnd as Ended};
-use x100_harness::{DriverControl, Entry};
+use x100_harness::{ConnectionControl, Entry};
 
 use crate::branches::Ready;
 use crate::pack;
@@ -49,7 +49,7 @@ fn input_kind_for(state: &ProjectState, agent: AgentId, items: &[InboxItemId]) -
 impl Actor_ {
     pub(super) async fn begin_turn(
         &mut self,
-        control: &DriverControl,
+        control: &ConnectionControl,
         items: Vec<InboxItemId>,
         ready: Ready,
         msgs: &mpsc::UnboundedSender<Msg>,
@@ -229,7 +229,7 @@ impl Actor_ {
 
     pub(super) async fn compact(
         &mut self,
-        control: &DriverControl,
+        control: &ConnectionControl,
         over: Option<OverShare>,
     ) -> Result<(), String> {
         let driver = self.driver;
@@ -248,7 +248,7 @@ impl Actor_ {
 
     pub(super) async fn finish_turn(
         &mut self,
-        control: &DriverControl,
+        control: &ConnectionControl,
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<(), String> {
         let Some(turn) = self.turn.take() else {

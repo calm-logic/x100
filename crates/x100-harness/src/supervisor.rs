@@ -17,9 +17,9 @@ use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::time::{Clock, Timestamp};
 use x100_core::tool::ToolCall;
 
-use crate::handle::{Command, DriverControl, DriverHandle, DriverInfo, InputError};
+use crate::handle::{Command, ConnectionControl, ConnectionHandle, ConnectionInfo, InputError};
 use crate::harness::{Permissions, StallPolicy, StartError};
-use crate::output::{Decision, DriverOutput, PermissionId};
+use crate::output::{ConnectionOutput, Decision, PermissionId};
 use crate::process;
 use crate::protocol::{Effects, Input, Protocol, Ready};
 use crate::terminal::pty::Terminal;
@@ -72,7 +72,7 @@ struct Supervisor {
     terminal: Option<Terminal>,
     stderr: Tail,
     tasks: Vec<JoinHandle<()>>,
-    output: mpsc::UnboundedSender<DriverOutput>,
+    output: mpsc::UnboundedSender<ConnectionOutput>,
     started: Option<oneshot::Sender<StartOutcome>>,
     replies_tx: mpsc::UnboundedSender<(String, Result<String, String>)>,
     launch: Launch,
@@ -100,7 +100,7 @@ pub(crate) async fn launch(
     launch: Launch,
     protocol: Box<dyn Protocol>,
     wire: Wire,
-) -> Result<DriverHandle, StartError> {
+) -> Result<ConnectionHandle, StartError> {
     let Wire {
         children,
         tx,
@@ -143,12 +143,12 @@ pub(crate) async fn launch(
         chunks: 0,
     };
     tokio::spawn(supervisor.run(commands_rx, replies_rx));
-    let control = DriverControl {
+    let control = ConnectionControl {
         commands: commands_tx,
     };
     match started_rx.await {
-        Ok(StartOutcome::Ready(ready)) => Ok(DriverHandle {
-            info: DriverInfo {
+        Ok(StartOutcome::Ready(ready)) => Ok(ConnectionHandle {
+            info: ConnectionInfo {
                 version: ready.version,
                 warnings: ready.warnings,
                 pid,
@@ -208,7 +208,9 @@ impl Supervisor {
     fn chunk(&mut self, what: ChunkKind) {
         self.chunks += 1;
         let at = self.launch.clock.now();
-        let _ = self.output.send(DriverOutput::Terminal(Chunk { at, what }));
+        let _ = self
+            .output
+            .send(ConnectionOutput::Terminal(Chunk { at, what }));
     }
 
     fn on_message(&mut self, message: Incoming) -> Option<End> {
@@ -455,7 +457,7 @@ impl Supervisor {
             }
             for out in fx.emit {
                 let (inner, streaming, top_level) = match &out {
-                    DriverOutput::Placed {
+                    ConnectionOutput::Placed {
                         parent,
                         streaming,
                         output,
@@ -464,14 +466,15 @@ impl Supervisor {
                     other => (other, false, true),
                 };
                 match inner {
-                    DriverOutput::Failed(failure) => return Some(End::Failed(failure.clone())),
-                    DriverOutput::ToolCall { id, .. } if top_level => {
+                    ConnectionOutput::Failed(failure) => return Some(End::Failed(failure.clone())),
+                    ConnectionOutput::ToolCall { id, .. } if top_level => {
                         self.tools.insert(id.clone());
                     }
-                    DriverOutput::ToolResult { id, .. } if top_level => {
+                    ConnectionOutput::ToolResult { id, .. } if top_level => {
                         self.tools.remove(id);
                     }
-                    DriverOutput::Command { id, .. } | DriverOutput::FileChange { id, .. }
+                    ConnectionOutput::Command { id, .. }
+                    | ConnectionOutput::FileChange { id, .. }
                         if top_level =>
                     {
                         if streaming {
@@ -480,12 +483,12 @@ impl Supervisor {
                             self.tools.remove(id);
                         }
                     }
-                    DriverOutput::TurnEnded(_) | DriverOutput::Compacted => {
+                    ConnectionOutput::TurnEnded(_) | ConnectionOutput::Compacted => {
                         self.phase = Phase::Idle;
                         self.tools.clear();
                         self.pending.clear();
                     }
-                    DriverOutput::PermissionRequest(request) => {
+                    ConnectionOutput::PermissionRequest(request) => {
                         if self.launch.permissions == Permissions::AllowAll {
                             let mut more = Effects::default();
                             let input = Input::Answer(request.id.clone(), Decision::Allow);
@@ -586,11 +589,11 @@ impl Supervisor {
             return;
         }
         if !tail.is_empty() {
-            let _ = self.output.send(DriverOutput::Warning(format!(
+            let _ = self.output.send(ConnectionOutput::Warning(format!(
                 "last stderr: {}",
                 tail.join("\n")
             )));
         }
-        let _ = self.output.send(DriverOutput::Failed(failure));
+        let _ = self.output.send(ConnectionOutput::Failed(failure));
     }
 }

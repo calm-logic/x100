@@ -12,7 +12,7 @@ use x100_core::time::{Clock, FakeClock, Timestamp};
 use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig};
 use x100_harness::fake::FakeHarness;
 use x100_harness::{
-    ApiKey, CommandLine, DriverOutput, DriverSpec, Expose, Harness, Permissions, SpawnHook,
+    ApiKey, CommandLine, ConnectionOutput, ConnectionSpec, Expose, Harness, Permissions, SpawnHook,
     StallPolicy,
 };
 use x100_sandbox::{Backend, Bubblewrap, Mount, SandboxSpec};
@@ -116,7 +116,7 @@ pub async fn run(
         .await
         .map_err(|e| format!("the solo agent's sandbox could not be made: {e}"))?;
     let mut driver = harness
-        .start(DriverSpec {
+        .start(ConnectionSpec {
             driver: egress::requester().driver,
             model: ModelName(setup.model.clone()),
             effort: EFFORT,
@@ -173,7 +173,7 @@ pub async fn run(
         let mut by_round_budget = false;
         let failed = loop {
             match driver.next().await {
-                Some(DriverOutput::Spent(s)) => {
+                Some(ConnectionOutput::Spent(s)) => {
                     spent += s.cost;
                     round_spent += s.cost;
                     usage += s.usage;
@@ -184,8 +184,10 @@ pub async fn run(
                         let _ = control.interrupt().await;
                     }
                 }
-                Some(DriverOutput::TurnEnded(_)) => break None,
-                Some(DriverOutput::Failed(f)) => break Some(format!("the agent failed: {f:?}")),
+                Some(ConnectionOutput::TurnEnded(_)) => break None,
+                Some(ConnectionOutput::Failed(f)) => {
+                    break Some(format!("the agent failed: {f:?}"));
+                }
                 Some(_) => {}
                 None => break Some("the agent's driver went away".to_owned()),
             }

@@ -14,15 +14,15 @@ use crate::claude::stream::ClaudeStream;
 use crate::claude::terminal::protocol::{ClaudeTerminal, Setup};
 use crate::codex::rpc::CodexRpc;
 use crate::harness::{
-    CommandWrapper, DriverSpec, Expose, LoginPlace, Permissions, SpawnHook, StallPolicy,
+    CommandWrapper, ConnectionSpec, Expose, LoginPlace, Permissions, SpawnHook, StallPolicy,
 };
-use crate::output::DriverOutput;
+use crate::output::ConnectionOutput;
 use crate::protocol::{Effects, HookCall, Input, Protocol};
 use crate::terminal::Size;
 use crate::terminal::pty::Screen;
 
-fn spec(model: &str) -> DriverSpec {
-    DriverSpec {
+fn spec(model: &str) -> ConnectionSpec {
+    ConnectionSpec {
         driver: DriverId::from_u128(10),
         model: ModelName(model.into()),
         effort: Effort::Medium,
@@ -54,7 +54,7 @@ fn ingest(
     agent: AgentId,
     driver: DriverId,
     run: RunId,
-    outputs: &[DriverOutput],
+    outputs: &[ConnectionOutput],
 ) {
     for (n, out) in (1u64..).zip(outputs) {
         let Ok(entry) = out.clone().entry(run) else {

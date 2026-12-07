@@ -7,7 +7,7 @@ use x100_core::id::AgentId;
 use x100_core::party::Actor;
 use x100_core::terminal::Chunk;
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ThreadKey};
-use x100_harness::{DriverControl, DriverOutput, Entry, Spent, TurnEnd};
+use x100_harness::{ConnectionControl, ConnectionOutput, Entry, Spent, TurnEnd};
 use x100_store::UpsertOutcome;
 
 use crate::admit;
@@ -133,8 +133,8 @@ impl Actor_ {
 
     pub(super) async fn on_output(
         &mut self,
-        control: &DriverControl,
-        out: DriverOutput,
+        control: &ConnectionControl,
+        out: ConnectionOutput,
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<Option<Exit>, String> {
         let spent = out.spent();
@@ -149,23 +149,23 @@ impl Actor_ {
             Err(out) => out,
         };
         match out {
-            DriverOutput::InputConfirmed(text) => self.confirm_steers(&text).await,
-            DriverOutput::PermissionRequest(request) => {
+            ConnectionOutput::InputConfirmed(text) => self.confirm_steers(&text).await,
+            ConnectionOutput::PermissionRequest(request) => {
                 let at = (&self.shared, &self.ctx, self.agent, self.driver);
                 let decision = admit::hook(at, &request).await;
                 let _ = control.answer(request.id, decision).await;
             }
-            DriverOutput::Context(fill) => {
+            ConnectionOutput::Context(fill) => {
                 self.event(DriverEvent::ContextReported(fill)).await?;
             }
-            DriverOutput::Usage(windows) => {
+            ConnectionOutput::Usage(windows) => {
                 if let Some(harness) = self.record.as_ref().map(|r| r.harness) {
                     let shared = Arc::clone(&self.shared);
                     blocking(move || route::usage_heard(&shared, harness, windows, None, None))
                         .await;
                 }
             }
-            DriverOutput::TurnEnded(TurnEnd::Completed) => {
+            ConnectionOutput::TurnEnded(TurnEnd::Completed) => {
                 self.flush_streams().await;
                 self.open.clear();
                 if let Some((reason, _)) = self.handing_off {
@@ -173,16 +173,16 @@ impl Actor_ {
                 }
                 self.finish_turn(control, msgs).await?;
             }
-            DriverOutput::TurnEnded(TurnEnd::Interrupted) if self.interrupting => {
+            ConnectionOutput::TurnEnded(TurnEnd::Interrupted) if self.interrupting => {
                 self.flush_streams().await;
                 self.interrupting = false;
                 self.open.clear();
                 self.turn_interrupted(msgs).await?;
             }
-            DriverOutput::TurnEnded(TurnEnd::Interrupted) => {
+            ConnectionOutput::TurnEnded(TurnEnd::Interrupted) => {
                 return Err("a turn was interrupted that nobody asked to interrupt".into());
             }
-            DriverOutput::Compacted => {
+            ConnectionOutput::Compacted => {
                 let item = self.build_item(Entry::of(ItemBody::Compaction {
                     detail: Some("compacted".into()),
                 }));
@@ -207,12 +207,12 @@ impl Actor_ {
                     task: self.task,
                 });
             }
-            DriverOutput::Terminal(chunk) => {
+            ConnectionOutput::Terminal(chunk) => {
                 if let Some(chunk) = self.screen.chunk(chunk) {
                     self.record_chunk(chunk).await;
                 }
             }
-            DriverOutput::Input(_) | DriverOutput::Failed(_) => {}
+            ConnectionOutput::Input(_) | ConnectionOutput::Failed(_) => {}
             other => eprintln!("x100: an output of {other:?} has no place in a thread"),
         }
         Ok(None)

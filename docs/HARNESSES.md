@@ -159,7 +159,7 @@ Researched and verified against `agy 1.5.14` on the local fake provider (no mode
 - **Provider failures.** When Gemini returns an HTTP error (401, 403, 500, or exhausted 429 retries), `agy`
   emits an `agent_message_chunk` prefixed with `agent executor error:` carrying the HTTP status and RPC status
   (`UNAUTHENTICATED`, `PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, `INTERNAL`) before finishing `session/prompt`.
-  The driver detects that chunk and emits `DriverOutput::Failed` with `classify_antigravity`. In 1.5.14, 401,
+  The driver detects that chunk and emits `ConnectionOutput::Failed` with `classify_antigravity`. In 1.5.14, 401,
   403 and 500 fail promptly, while 429 uses internal backoff before giving up. A `RESOURCE_EXHAUSTED` that
   reaches the driver is a spent quota: it spends the account, since the next cheapest model is often on the
   same account (T-011). No raw line of a real one has been recorded; its fixture has the shape above and says

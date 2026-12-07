@@ -5,7 +5,7 @@ use tokio::sync::oneshot;
 use x100_core::tool::ToolCall;
 
 use crate::handle::InputError;
-use crate::output::{Decision, DriverOutput, PermissionId};
+use crate::output::{ConnectionOutput, Decision, PermissionId};
 use crate::terminal::Reported;
 
 #[derive(Debug, Clone)]
@@ -38,7 +38,7 @@ pub(crate) enum Key {
 
 #[derive(Debug, Default)]
 pub(crate) struct Effects {
-    pub emit: Vec<DriverOutput>,
+    pub emit: Vec<ConnectionOutput>,
     pub send: Vec<String>,
     pub started: Option<Result<Ready, String>>,
     pub daemon_calls: Vec<(String, ToolCall)>,
@@ -47,7 +47,7 @@ pub(crate) struct Effects {
 }
 
 impl Effects {
-    pub fn emit(&mut self, out: DriverOutput) {
+    pub fn emit(&mut self, out: ConnectionOutput) {
         self.emit.push(out);
     }
 

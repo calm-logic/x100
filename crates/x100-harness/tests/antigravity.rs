@@ -14,7 +14,8 @@ use x100_core::time::{FakeClock, Timestamp};
 use x100_harness::antigravity::{Antigravity, AntigravityConfig, models};
 use x100_harness::testing::{FakeProvider, REPLY_CACHE_READ, REPLY_INPUT, REPLY_OUTPUT, Reply};
 use x100_harness::{
-    Decision, DriverHandle, DriverOutput, DriverSpec, Harness, Permissions, TurnEnd, group_is_empty,
+    ConnectionHandle, ConnectionOutput, ConnectionSpec, Decision, Harness, Permissions, TurnEnd,
+    group_is_empty,
 };
 
 const KEY: &str = "AIza-x100-fake-gemini-key";
@@ -47,7 +48,7 @@ async fn setup() -> Option<Setup> {
 }
 
 impl Setup {
-    fn spec(&self, n: u128) -> DriverSpec {
+    fn spec(&self, n: u128) -> ConnectionSpec {
         let mut spec = spec(n, &self.work, MODEL, Effort::Low);
         spec.env = vec![
             ("GEMINI_API_KEY".into(), KEY.into()),
@@ -58,7 +59,7 @@ impl Setup {
         spec
     }
 
-    async fn start(&self, spec: DriverSpec) -> DriverHandle {
+    async fn start(&self, spec: ConnectionSpec) -> ConnectionHandle {
         let handle = self.harness.start(spec).await.unwrap();
         let other: Vec<_> = handle
             .info()
@@ -75,28 +76,28 @@ impl Setup {
     }
 }
 
-fn spent(outputs: &[DriverOutput]) -> Vec<x100_harness::Spent> {
+fn spent(outputs: &[ConnectionOutput]) -> Vec<x100_harness::Spent> {
     outputs
         .iter()
         .filter_map(|o| match unplaced(o) {
-            DriverOutput::Spent(s) => Some(*s),
+            ConnectionOutput::Spent(s) => Some(*s),
             _ => None,
         })
         .collect()
 }
 
-fn text_joined(outputs: &[DriverOutput]) -> String {
+fn text_joined(outputs: &[ConnectionOutput]) -> String {
     outputs
         .iter()
         .filter_map(|o| match o {
-            DriverOutput::Text(t) => Some(t.as_str()),
-            DriverOutput::Placed {
+            ConnectionOutput::Text(t) => Some(t.as_str()),
+            ConnectionOutput::Placed {
                 parent: None,
                 streaming: false,
                 output,
                 ..
             } => match &**output {
-                DriverOutput::Text(t) => Some(t.as_str()),
+                ConnectionOutput::Text(t) => Some(t.as_str()),
                 _ => None,
             },
             _ => None,
@@ -144,7 +145,7 @@ async fn antigravity_exposes_the_parent_run_mcp_to_a_native_child() {
     let feedback: Vec<_> = outputs
         .iter()
         .filter_map(|o| match unplaced(o) {
-            DriverOutput::ToolResult { output, .. } => Some(output),
+            ConnectionOutput::ToolResult { output, .. } => Some(output),
             _ => None,
         })
         .collect();
@@ -183,14 +184,14 @@ async fn antigravity_edits_a_file_reports_usage_calls_mcp_and_keeps_context() {
     );
     assert!(
         first.iter().any(
-            |o| matches!(unplaced(o), DriverOutput::ToolCall { name, .. } if name == "write_file")
+            |o| matches!(unplaced(o), ConnectionOutput::ToolCall { name, .. } if name == "write_file")
         ),
         "{first:#?}"
     );
     assert!(
         first.iter().any(|o| matches!(
             unplaced(o),
-            DriverOutput::ToolResult {
+            ConnectionOutput::ToolResult {
                 is_error: false,
                 ..
             }
@@ -200,7 +201,7 @@ async fn antigravity_edits_a_file_reports_usage_calls_mcp_and_keeps_context() {
     assert_eq!(text_joined(&first), "Wrote hello.txt.");
     assert_eq!(
         first.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed))
     );
 
     let usage = Usage {
@@ -276,13 +277,13 @@ async fn antigravity_edits_a_file_reports_usage_calls_mcp_and_keeps_context() {
     assert!(
         second
             .iter()
-            .any(|o| matches!(unplaced(o), DriverOutput::ToolCall { name, .. } if name == "mcp_x100_ping")),
+            .any(|o| matches!(unplaced(o), ConnectionOutput::ToolCall { name, .. } if name == "mcp_x100_ping")),
         "{second:#?}"
     );
     assert!(
         second.iter().any(|o| matches!(
             unplaced(o),
-            DriverOutput::ToolResult {
+            ConnectionOutput::ToolResult {
                 is_error: false,
                 ..
             }
@@ -312,7 +313,7 @@ async fn antigravity_edits_a_file_reports_usage_calls_mcp_and_keeps_context() {
         first
             .iter()
             .chain(&second)
-            .all(|o| !matches!(o, DriverOutput::PermissionRequest(_)))
+            .all(|o| !matches!(o, ConnectionOutput::PermissionRequest(_)))
     );
 
     let pgid = handle.info().pid;
@@ -351,10 +352,10 @@ async fn antigravity_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
 
     handle.turn("Touch a file.").await.unwrap();
     let (_, asked) = until(&mut handle, |o| {
-        matches!(o, DriverOutput::PermissionRequest(_))
+        matches!(o, ConnectionOutput::PermissionRequest(_))
     })
     .await;
-    let DriverOutput::PermissionRequest(request) = asked else {
+    let ConnectionOutput::PermissionRequest(request) = asked else {
         unreachable!()
     };
     handle
@@ -370,7 +371,7 @@ async fn antigravity_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
     let rest = until_end(&mut handle).await;
     assert_eq!(
         rest.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed))
     );
     assert!(!ran.exists(), "a denied command must not run");
 
@@ -379,7 +380,7 @@ async fn antigravity_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
     assert!(
         pinged
             .iter()
-            .all(|o| !matches!(o, DriverOutput::PermissionRequest(_))),
+            .all(|o| !matches!(o, ConnectionOutput::PermissionRequest(_))),
         "{pinged:#?}"
     );
     assert_eq!(text_joined(&pinged), "Pinged.");
@@ -407,7 +408,7 @@ async fn antigravity_compacts_and_resumes_a_session() {
     let compacted = until_end(&mut handle).await;
     assert_eq!(
         compacted.last(),
-        Some(&DriverOutput::Compacted),
+        Some(&ConnectionOutput::Compacted),
         "{compacted:#?}"
     );
     handle.stop().await;
@@ -422,7 +423,7 @@ async fn antigravity_compacts_and_resumes_a_session() {
     assert_eq!(text_joined(&out), "Resumed.");
     assert_eq!(
         out.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed))
     );
     resumed.stop().await;
     s.assert_nothing_left_the_machine();
@@ -459,7 +460,7 @@ async fn antigravity_classifies_provider_failures() {
         handle.turn("Trigger error.").await.unwrap();
         let out = until_end(&mut handle).await;
         let failed = out.iter().find_map(|o| match o {
-            DriverOutput::Failed(Failure::Error { provider, .. }) => Some(provider),
+            ConnectionOutput::Failed(Failure::Error { provider, .. }) => Some(provider),
             _ => None,
         });
         assert!(

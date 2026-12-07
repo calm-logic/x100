@@ -2,12 +2,12 @@ use tokio::process::Child;
 use tokio::sync::{mpsc, oneshot};
 use x100_core::terminal::TermPos;
 
-use crate::output::{Decision, DriverOutput, PermissionId};
+use crate::output::{ConnectionOutput, Decision, PermissionId};
 use crate::terminal::Size;
 use crate::terminal::pty::Terminal;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DriverInfo {
+pub struct ConnectionInfo {
     pub version: String,
     pub warnings: Vec<String>,
     pub pid: u32,
@@ -15,26 +15,26 @@ pub struct DriverInfo {
 }
 
 #[derive(Debug)]
-pub struct DriverHandle {
-    pub(crate) info: DriverInfo,
-    pub(crate) control: DriverControl,
-    pub(crate) output: mpsc::UnboundedReceiver<DriverOutput>,
+pub struct ConnectionHandle {
+    pub(crate) info: ConnectionInfo,
+    pub(crate) control: ConnectionControl,
+    pub(crate) output: mpsc::UnboundedReceiver<ConnectionOutput>,
 }
 
-impl DriverHandle {
-    pub fn info(&self) -> &DriverInfo {
+impl ConnectionHandle {
+    pub fn info(&self) -> &ConnectionInfo {
         &self.info
     }
 
-    pub async fn next(&mut self) -> Option<DriverOutput> {
+    pub async fn next(&mut self) -> Option<ConnectionOutput> {
         self.output.recv().await
     }
 
-    pub fn try_next(&mut self) -> Option<DriverOutput> {
+    pub fn try_next(&mut self) -> Option<ConnectionOutput> {
         self.output.try_recv().ok()
     }
 
-    pub fn control(&self) -> DriverControl {
+    pub fn control(&self) -> ConnectionControl {
         self.control.clone()
     }
 
@@ -48,7 +48,7 @@ impl DriverHandle {
 }
 
 #[derive(Debug, Clone)]
-pub struct DriverControl {
+pub struct ConnectionControl {
     pub(crate) commands: mpsc::UnboundedSender<Command>,
 }
 
@@ -83,7 +83,7 @@ pub(crate) enum Command {
     Stop(oneshot::Sender<()>),
 }
 
-impl DriverControl {
+impl ConnectionControl {
     async fn ask(
         &self,
         make: impl FnOnce(oneshot::Sender<Result<(), InputError>>) -> Command,

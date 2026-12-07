@@ -26,7 +26,7 @@ use x100_core::tool::ToolCall;
 use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig};
 use x100_harness::codex::{Codex, CodexConfig};
 use x100_harness::testing::{FakeProvider, Reply};
-use x100_harness::{DriverHandle, DriverSpec, Harness, StartError};
+use x100_harness::{ConnectionHandle, ConnectionSpec, Harness, StartError};
 use x100_jobs::Scheduler;
 use x100_orch::{Config, Desk, Orchestrator, ProcessRegistry, ToolServer};
 use x100_store::ProjectStore;
@@ -66,7 +66,7 @@ impl Harness for WithEnv {
         self.inner.supports()
     }
 
-    async fn start(&self, mut spec: DriverSpec) -> Result<DriverHandle, StartError> {
+    async fn start(&self, mut spec: ConnectionSpec) -> Result<ConnectionHandle, StartError> {
         spec.env.extend(self.env.iter().cloned());
         self.inner.start(spec).await
     }

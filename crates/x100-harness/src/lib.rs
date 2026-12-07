@@ -28,10 +28,10 @@ pub const AUTOCOMPACT_PCT: u8 = 75;
 
 pub use entry::Entry;
 pub use failure::{classify_antigravity, classify_claude, classify_codex, is_prompt_too_long};
-pub use handle::{DriverControl, DriverHandle, DriverInfo, InputError};
+pub use handle::{ConnectionControl, ConnectionHandle, ConnectionInfo, InputError};
 pub use harness::{
-    ApiKey, CommandLine, CommandWrapper, DriverSpec, Expose, Harness, LoginPlace, Permissions,
+    ApiKey, CommandLine, CommandWrapper, ConnectionSpec, Expose, Harness, LoginPlace, Permissions,
     SpawnHook, StallPolicy, StartError, ToolEndpoint,
 };
-pub use output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
+pub use output::{ConnectionOutput, Decision, PermissionId, PermissionRequest, Spent, TurnEnd};
 pub use process::group_is_empty;

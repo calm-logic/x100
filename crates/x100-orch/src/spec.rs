@@ -4,7 +4,7 @@ use std::sync::Arc;
 use x100_core::credential::Projects;
 use x100_core::driver::RunPurpose;
 use x100_core::id::{AgentId, DriverId, HarnessId};
-use x100_harness::{DriverSpec, Harness, Permissions, SpawnHook, StallPolicy};
+use x100_harness::{ConnectionSpec, Harness, Permissions, SpawnHook, StallPolicy};
 use x100_router::Choice;
 use x100_vault::Requester;
 
@@ -108,11 +108,11 @@ pub(crate) fn build(
     placed: &Placed,
     tools: x100_harness::ToolEndpoint,
     session: SessionOpts,
-) -> DriverSpec {
+) -> ConnectionSpec {
     let mut env = placed.env.clone();
     env.extend(ctx.sandbox_setup().vars());
     env.extend(api_key(shared, ctx, choice.harness, harness));
-    DriverSpec {
+    ConnectionSpec {
         driver,
         model: choice.model.clone(),
         effort: choice.effort,

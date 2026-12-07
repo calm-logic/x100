@@ -5,7 +5,7 @@ use x100_core::thread::{
 };
 use x100_core::time::Timestamp;
 
-use crate::output::{DriverOutput, Spent};
+use crate::output::{ConnectionOutput, Spent};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
@@ -61,10 +61,10 @@ fn bounded(mut body: ItemBody) -> ItemBody {
     body
 }
 
-impl DriverOutput {
-    pub fn entry(self, run: RunId) -> Result<Entry, DriverOutput> {
+impl ConnectionOutput {
+    pub fn entry(self, run: RunId) -> Result<Entry, ConnectionOutput> {
         let (parent, source, streaming, output) = match self {
-            DriverOutput::Placed {
+            ConnectionOutput::Placed {
                 parent,
                 source,
                 streaming,
@@ -73,23 +73,23 @@ impl DriverOutput {
             other => (None, None, false, other),
         };
         let describes = match &output {
-            DriverOutput::Subagent { call, .. } => Some(call.clone()),
+            ConnectionOutput::Subagent { call, .. } => Some(call.clone()),
             _ => None,
         };
         let body = match output {
-            DriverOutput::Input(text) if parent.is_some() => ItemBody::Input {
+            ConnectionOutput::Input(text) if parent.is_some() => ItemBody::Input {
                 kind: InputKind::Delivery,
                 text,
                 inbox: Vec::new(),
             },
-            DriverOutput::Text(text) => ItemBody::Text { text },
-            DriverOutput::Thinking(text) => ItemBody::Thinking { text },
-            DriverOutput::ToolCall { id, name, input } => ItemBody::ToolCall {
+            ConnectionOutput::Text(text) => ItemBody::Text { text },
+            ConnectionOutput::Thinking(text) => ItemBody::Thinking { text },
+            ConnectionOutput::ToolCall { id, name, input } => ItemBody::ToolCall {
                 call: id,
                 name,
                 input,
             },
-            DriverOutput::ToolResult {
+            ConnectionOutput::ToolResult {
                 id,
                 output,
                 is_error,
@@ -98,7 +98,7 @@ impl DriverOutput {
                 output,
                 is_error,
             },
-            DriverOutput::Command {
+            ConnectionOutput::Command {
                 id,
                 command,
                 cwd,
@@ -113,7 +113,7 @@ impl DriverOutput {
                 exit_code,
                 is_error,
             },
-            DriverOutput::FileChange {
+            ConnectionOutput::FileChange {
                 id,
                 changes,
                 status,
@@ -124,20 +124,20 @@ impl DriverOutput {
                 status,
                 is_error,
             },
-            DriverOutput::Subagent { call, event } => subagent(run, call, event),
-            DriverOutput::ModelChanged { model, effort } => ItemBody::ModelChange {
+            ConnectionOutput::Subagent { call, event } => subagent(run, call, event),
+            ConnectionOutput::ModelChanged { model, effort } => ItemBody::ModelChange {
                 model,
                 effort: effort.as_deref().and_then(effort_named),
             },
-            DriverOutput::CaptureGap(detail) => ItemBody::CaptureGap {
+            ConnectionOutput::CaptureGap(detail) => ItemBody::CaptureGap {
                 call: None,
                 why: Partial::Gap { detail },
             },
-            DriverOutput::CompactionBoundary(detail) => ItemBody::Compaction {
+            ConnectionOutput::CompactionBoundary(detail) => ItemBody::Compaction {
                 detail: Some(detail),
             },
-            DriverOutput::Warning(text) => ItemBody::Warning { text },
-            DriverOutput::Spent(spent) => ItemBody::Usage { usage: spent.usage },
+            ConnectionOutput::Warning(text) => ItemBody::Warning { text },
+            ConnectionOutput::Spent(spent) => ItemBody::Usage { usage: spent.usage },
             other => return Err(other),
         };
         Ok(Entry {
@@ -151,8 +151,8 @@ impl DriverOutput {
 
     pub fn spent(&self) -> Option<Spent> {
         match self {
-            DriverOutput::Spent(spent) => Some(*spent),
-            DriverOutput::Placed { output, .. } => output.spent(),
+            ConnectionOutput::Spent(spent) => Some(*spent),
+            ConnectionOutput::Placed { output, .. } => output.spent(),
             _ => None,
         }
     }

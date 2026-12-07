@@ -11,7 +11,7 @@ use super::rows::{self, Said, blocks};
 use super::{TOOLS_SERVER, VERSIONS};
 use crate::failure::classify_claude;
 use crate::handle::InputError;
-use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
+use crate::output::{ConnectionOutput, Decision, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, Input, Protocol, Ready};
 use crate::source::Sources;
 
@@ -42,7 +42,7 @@ pub(crate) struct ClaudeStream {
     session: Option<String>,
     phase: Option<Phase>,
     interrupting: bool,
-    held_end: Option<DriverOutput>,
+    held_end: Option<ConnectionOutput>,
     context_request: Option<String>,
     next_request: u64,
     asked: HashMap<String, Value>,
@@ -135,7 +135,7 @@ impl ClaudeStream {
             let used = body["totalTokens"].as_u64();
             let window = body["maxTokens"].as_u64();
             if let (true, Some(used), Some(window)) = (ok, used, window) {
-                fx.emit(DriverOutput::Context(ContextFill { used, window }));
+                fx.emit(ConnectionOutput::Context(ContextFill { used, window }));
             }
             if let Some(end) = self.held_end.take() {
                 fx.emit(end);
@@ -152,7 +152,7 @@ impl ClaudeStream {
         if request["subtype"] == "can_use_tool" {
             let input = request["input"].clone();
             self.asked.insert(id.clone(), input.clone());
-            fx.emit(DriverOutput::PermissionRequest(PermissionRequest {
+            fx.emit(ConnectionOutput::PermissionRequest(PermissionRequest {
                 id: PermissionId(id),
                 tool: request["tool_name"].as_str().unwrap_or_default().to_owned(),
                 input,
@@ -240,8 +240,8 @@ impl ClaudeStream {
                 };
                 if !active.buffer.is_empty() {
                     let out = match kind {
-                        StreamKind::Text => DriverOutput::Text(active.buffer.clone()),
-                        StreamKind::Thinking => DriverOutput::Thinking(active.buffer.clone()),
+                        StreamKind::Text => ConnectionOutput::Text(active.buffer.clone()),
+                        StreamKind::Thinking => ConnectionOutput::Thinking(active.buffer.clone()),
                     };
                     fx.emit(out.placed_streaming(child.clone(), Some(source), true));
                 }
@@ -265,8 +265,8 @@ impl ClaudeStream {
                 };
                 active.buffer.push_str(chunk);
                 let out = match active.kind {
-                    StreamKind::Text => DriverOutput::Text(active.buffer.clone()),
-                    StreamKind::Thinking => DriverOutput::Thinking(active.buffer.clone()),
+                    StreamKind::Text => ConnectionOutput::Text(active.buffer.clone()),
+                    StreamKind::Thinking => ConnectionOutput::Thinking(active.buffer.clone()),
                 };
                 fx.emit(out.placed_streaming(child, Some(active.source.clone()), true));
             }
@@ -279,8 +279,8 @@ impl ClaudeStream {
                 };
                 if !active.buffer.is_empty() {
                     let out = match active.kind {
-                        StreamKind::Text => DriverOutput::Text(active.buffer),
-                        StreamKind::Thinking => DriverOutput::Thinking(active.buffer),
+                        StreamKind::Text => ConnectionOutput::Text(active.buffer),
+                        StreamKind::Thinking => ConnectionOutput::Thinking(active.buffer),
                     };
                     fx.emit(out.placed_streaming(child, Some(active.source), false));
                 }
@@ -313,9 +313,11 @@ impl ClaudeStream {
             };
             match (&child, block.said) {
                 (Some(call), said) => fx.emit(rows::output(said, Some(call.clone()), source)),
-                (None, Said::Text(text)) => fx.emit(DriverOutput::Text(text).placed(None, source)),
+                (None, Said::Text(text)) => {
+                    fx.emit(ConnectionOutput::Text(text).placed(None, source))
+                }
                 (None, Said::Thinking(text)) => {
-                    fx.emit(DriverOutput::Thinking(text).placed(None, source))
+                    fx.emit(ConnectionOutput::Thinking(text).placed(None, source))
                 }
                 (None, said @ Said::Call { .. }) => fx.emit(rows::output(said, None, source)),
                 (None, _) => {}
@@ -343,7 +345,7 @@ impl ClaudeStream {
             match block.said {
                 Said::Result { .. } => fx.emit(rows::output(block.said, None, block.source)),
                 Said::Input(text) => {
-                    fx.emit(DriverOutput::InputConfirmed(text).placed(None, block.source))
+                    fx.emit(ConnectionOutput::InputConfirmed(text).placed(None, block.source))
                 }
                 _ => {}
             }
@@ -384,7 +386,7 @@ impl ClaudeStream {
             _ => return,
         };
         fx.emit(
-            DriverOutput::Subagent {
+            ConnectionOutput::Subagent {
                 call: call.to_owned(),
                 event,
             }
@@ -400,7 +402,7 @@ impl ClaudeStream {
             None => format!("compacted ({trigger})"),
         };
         let source = self.next_event_source(message, "compact");
-        fx.emit(DriverOutput::CompactionBoundary(detail).placed(None, Some(source)));
+        fx.emit(ConnectionOutput::CompactionBoundary(detail).placed(None, Some(source)));
     }
 
     fn on_api_retry(&mut self, message: &Value, fx: &mut Effects) {
@@ -415,7 +417,7 @@ impl ClaudeStream {
             None => format!("Claude API retry {attempt}: {error}"),
         };
         let source = self.next_event_source(message, "retry");
-        fx.emit(DriverOutput::Warning(detail).placed(None, Some(source)));
+        fx.emit(ConnectionOutput::Warning(detail).placed(None, Some(source)));
     }
 
     fn on_status(&mut self, message: &Value, fx: &mut Effects) {
@@ -427,7 +429,8 @@ impl ClaudeStream {
         };
         let source = self.next_event_source(message, "status");
         fx.emit(
-            DriverOutput::Warning(format!("Claude status: {status}")).placed(None, Some(source)),
+            ConnectionOutput::Warning(format!("Claude status: {status}"))
+                .placed(None, Some(source)),
         );
     }
 
@@ -440,7 +443,7 @@ impl ClaudeStream {
             None => format!("Claude rate limit ({kind}): {status}"),
         };
         let source = self.next_event_source(message, "rate_limit");
-        fx.emit(DriverOutput::Warning(detail).placed(None, Some(source)));
+        fx.emit(ConnectionOutput::Warning(detail).placed(None, Some(source)));
     }
 
     fn on_init(&mut self, message: &Value, fx: &mut Effects) {
@@ -456,7 +459,7 @@ impl ClaudeStream {
         if !connected {
             let source = self.next_event_source(message, "mcp");
             fx.emit(
-                DriverOutput::Warning(format!(
+                ConnectionOutput::Warning(format!(
                     "Claude Code could not reach the daemon's tools: {}",
                     message["mcp_servers"]
                 ))
@@ -525,9 +528,9 @@ impl ClaudeStream {
             let status = result["api_error_status"]
                 .as_u64()
                 .and_then(|s| u16::try_from(s).ok());
-            fx.emit(DriverOutput::Spent(spent).placed(None, Some(spent_source)));
+            fx.emit(ConnectionOutput::Spent(spent).placed(None, Some(spent_source)));
             if crate::failure::is_prompt_too_long(&detail) {
-                fx.emit(DriverOutput::Failed(Failure::PromptTooLong { detail }));
+                fx.emit(ConnectionOutput::Failed(Failure::PromptTooLong { detail }));
                 return;
             }
             let provider = if category.is_some() || result["terminal_reason"] == "api_error" {
@@ -535,14 +538,17 @@ impl ClaudeStream {
             } else {
                 None
             };
-            fx.emit(DriverOutput::Failed(Failure::Error { detail, provider }));
+            fx.emit(ConnectionOutput::Failed(Failure::Error {
+                detail,
+                provider,
+            }));
             return;
         }
-        fx.emit(DriverOutput::Spent(spent).placed(None, Some(spent_source)));
+        fx.emit(ConnectionOutput::Spent(spent).placed(None, Some(spent_source)));
         let end = match (phase, interrupted) {
-            (Some(Phase::Compaction), _) => DriverOutput::Compacted,
-            (_, true) => DriverOutput::TurnEnded(TurnEnd::Interrupted),
-            _ => DriverOutput::TurnEnded(TurnEnd::Completed),
+            (Some(Phase::Compaction), _) => ConnectionOutput::Compacted,
+            (_, true) => ConnectionOutput::TurnEnded(TurnEnd::Interrupted),
+            _ => ConnectionOutput::TurnEnded(TurnEnd::Completed),
         };
         let id = self.request_id("context");
         fx.send_json(&json!({
@@ -566,7 +572,7 @@ impl Protocol for ClaudeStream {
 
     fn line(&mut self, line: &str, fx: &mut Effects) {
         let Ok(message) = serde_json::from_str::<Value>(line) else {
-            fx.emit(DriverOutput::Failed(Failure::StreamBroke));
+            fx.emit(ConnectionOutput::Failed(Failure::StreamBroke));
             return;
         };
         match message["type"].as_str() {
@@ -659,7 +665,7 @@ mod tests {
         );
         assert_eq!(
             fx.emit.last(),
-            Some(&DriverOutput::Failed(Failure::PromptTooLong {
+            Some(&ConnectionOutput::Failed(Failure::PromptTooLong {
                 detail: said.into()
             }))
         );
@@ -680,11 +686,11 @@ mod tests {
         for line in lines.lines() {
             claude.line(line, &mut fx);
         }
-        let under = |call: &str| -> Vec<&DriverOutput> {
+        let under = |call: &str| -> Vec<&ConnectionOutput> {
             fx.emit
                 .iter()
                 .filter_map(|o| match o {
-                    DriverOutput::Placed {
+                    ConnectionOutput::Placed {
                         parent: Some(p),
                         output,
                         ..
@@ -695,26 +701,28 @@ mod tests {
         };
         let a = under("toolu_1_3");
         assert!(
-            a.contains(&&DriverOutput::Text("child A says ANSWER-A".into())),
+            a.contains(&&ConnectionOutput::Text("child A says ANSWER-A".into())),
             "{a:#?}"
         );
         assert!(
             a.iter()
-                .any(|o| matches!(o, DriverOutput::ToolCall { name, .. } if name == "Bash"))
+                .any(|o| matches!(o, ConnectionOutput::ToolCall { name, .. } if name == "Bash"))
         );
-        assert!(a.iter().any(|o| matches!(o, DriverOutput::ToolResult { output, .. } if output.contains("CHILD-BASH"))));
+        assert!(a.iter().any(|o| matches!(o, ConnectionOutput::ToolResult { output, .. } if output.contains("CHILD-BASH"))));
         let b = under("toolu_1_4");
-        assert_eq!(b, [&DriverOutput::Text("child B says ANSWER-B".into())]);
+        assert_eq!(b, [&ConnectionOutput::Text("child B says ANSWER-B".into())]);
         let own_calls: Vec<_> = fx
             .emit
             .iter()
             .filter_map(|o| match o {
-                DriverOutput::Placed {
+                ConnectionOutput::Placed {
                     parent: None,
                     output,
                     ..
                 } => match &**output {
-                    DriverOutput::ToolCall { id, name, .. } => Some((id.as_str(), name.as_str())),
+                    ConnectionOutput::ToolCall { id, name, .. } => {
+                        Some((id.as_str(), name.as_str()))
+                    }
                     _ => None,
                 },
                 _ => None,
@@ -723,8 +731,8 @@ mod tests {
         assert_eq!(own_calls, [("toolu_1_3", "Agent"), ("toolu_1_4", "Agent")]);
         let own = |text: &str| {
             fx.emit.iter().any(|o| {
-                matches!(o, DriverOutput::Placed { parent: None, output, .. }
-                if **output == DriverOutput::Text(text.into()))
+                matches!(o, ConnectionOutput::Placed { parent: None, output, .. }
+                if **output == ConnectionOutput::Text(text.into()))
             })
         };
         assert!(own("Both done."));
@@ -735,11 +743,11 @@ mod tests {
             .filter(|o| {
                 matches!(
                     o,
-                    DriverOutput::Placed {
+                    ConnectionOutput::Placed {
                         source: Some(s),
                         output,
                         ..
-                    } if s.contains(":usage:") && matches!(**output, DriverOutput::Spent(_))
+                    } if s.contains(":usage:") && matches!(**output, ConnectionOutput::Spent(_))
                 )
             })
             .count();
@@ -748,12 +756,12 @@ mod tests {
             fx.emit
                 .iter()
                 .filter_map(|o| match o {
-                    DriverOutput::Placed {
+                    ConnectionOutput::Placed {
                         parent: None,
                         output,
                         ..
                     } => match &**output {
-                        DriverOutput::Subagent { call: c, event } if c == call => {
+                        ConnectionOutput::Subagent { call: c, event } if c == call => {
                             Some(event.clone())
                         }
                         _ => None,
@@ -774,8 +782,8 @@ mod tests {
         assert!(
             fx.emit
                 .iter()
-                .any(|o| matches!(o, DriverOutput::Placed { output, .. }
-            if **output == DriverOutput::Thinking("PARENT-THOUGHT-SUMMARY".into())))
+                .any(|o| matches!(o, ConnectionOutput::Placed { output, .. }
+            if **output == ConnectionOutput::Thinking("PARENT-THOUGHT-SUMMARY".into())))
         );
         let everything = format!("{:?}", fx.emit);
         assert!(!everything.contains("SEALED-DATA") && !everything.contains("signature"));
@@ -811,7 +819,7 @@ mod tests {
         assert_eq!(first.emit, again.emit);
         for o in &first.emit {
             assert!(
-                matches!(o, DriverOutput::Placed { source: Some(s), parent: None, .. } if s.starts_with("claude:s:u-")),
+                matches!(o, ConnectionOutput::Placed { source: Some(s), parent: None, .. } if s.starts_with("claude:s:u-")),
                 "{o:?}"
             );
         }
@@ -865,18 +873,20 @@ mod tests {
         }
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { output, .. } if **output == DriverOutput::InputConfirmed("hello world".into())
+            ConnectionOutput::Placed { output, .. } if **output == ConnectionOutput::InputConfirmed("hello world".into())
         )));
         let thinking_sources: Vec<_> = fx
             .emit
             .iter()
             .filter_map(|o| match o {
-                DriverOutput::Placed {
+                ConnectionOutput::Placed {
                     source: Some(s),
                     streaming,
                     output,
                     ..
-                } if matches!(**output, DriverOutput::Thinking(_)) => Some((s.clone(), *streaming)),
+                } if matches!(**output, ConnectionOutput::Thinking(_)) => {
+                    Some((s.clone(), *streaming))
+                }
                 _ => None,
             })
             .collect();
@@ -893,12 +903,12 @@ mod tests {
             .emit
             .iter()
             .filter_map(|o| match o {
-                DriverOutput::Placed {
+                ConnectionOutput::Placed {
                     source: Some(s),
                     streaming,
                     output,
                     ..
-                } if matches!(**output, DriverOutput::Text(_)) => Some((s.clone(), *streaming)),
+                } if matches!(**output, ConnectionOutput::Text(_)) => Some((s.clone(), *streaming)),
                 _ => None,
             })
             .collect();
@@ -913,21 +923,21 @@ mod tests {
         );
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { source: Some(s), output, .. }
+            ConnectionOutput::Placed { source: Some(s), output, .. }
                 if s == "claude:sess-1:compact:u-cb"
-                && matches!(**output, DriverOutput::CompactionBoundary(ref d) if d.contains("90000"))
+                && matches!(**output, ConnectionOutput::CompactionBoundary(ref d) if d.contains("90000"))
         )));
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { source: Some(s), output, .. }
+            ConnectionOutput::Placed { source: Some(s), output, .. }
                 if s == "claude:sess-1:retry:u-rt"
-                && matches!(**output, DriverOutput::Warning(ref d) if d.contains("overloaded"))
+                && matches!(**output, ConnectionOutput::Warning(ref d) if d.contains("overloaded"))
         )));
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { source: Some(s), output, .. }
+            ConnectionOutput::Placed { source: Some(s), output, .. }
                 if s == "claude:sess-1:rate_limit:u-rl"
-                && matches!(**output, DriverOutput::Warning(ref d) if d.contains("five_hour"))
+                && matches!(**output, ConnectionOutput::Warning(ref d) if d.contains("five_hour"))
         )));
     }
 
@@ -964,8 +974,8 @@ mod tests {
             .emit
             .iter()
             .filter_map(|o| match o {
-                DriverOutput::Placed { output, .. } => match &**output {
-                    DriverOutput::Warning(w) => Some(w.as_str()),
+                ConnectionOutput::Placed { output, .. } => match &**output {
+                    ConnectionOutput::Warning(w) => Some(w.as_str()),
                     _ => None,
                 },
                 _ => None,
@@ -976,12 +986,12 @@ mod tests {
             .emit
             .iter()
             .filter_map(|o| match o {
-                DriverOutput::Placed {
+                ConnectionOutput::Placed {
                     source,
                     streaming,
                     output,
                     ..
-                } if **output == DriverOutput::Text("Edited.".into()) => {
+                } if **output == ConnectionOutput::Text("Edited.".into()) => {
                     Some((source.as_deref(), *streaming))
                 }
                 _ => None,

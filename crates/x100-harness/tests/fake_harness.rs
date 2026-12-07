@@ -14,7 +14,7 @@ use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Usage};
 use x100_harness::fake::FakeHarness;
 use x100_harness::{
-    Decision, DriverOutput, Harness, InputError, Permissions, Spent, StartError, TurnEnd,
+    ConnectionOutput, Decision, Harness, InputError, Permissions, Spent, StartError, TurnEnd,
 };
 
 const REPLAY: &str = r#"
@@ -37,7 +37,7 @@ steps = [
 ]
 "#;
 
-async fn replay_once() -> (Vec<DriverOutput>, String, usize) {
+async fn replay_once() -> (Vec<ConnectionOutput>, String, usize) {
     let s = setup(REPLAY);
     let mut spec = spec_in(&s.work);
     spec.tools = Some(endpoint("http://127.0.0.1:1/mcp"));
@@ -69,40 +69,40 @@ async fn replay_once() -> (Vec<DriverOutput>, String, usize) {
 async fn the_fake_replays_a_script_deterministically() {
     let (first, written, calls) = replay_once().await;
     let expected = vec![
-        DriverOutput::Text("Reading the brief: build it".into()),
-        DriverOutput::ToolCall {
+        ConnectionOutput::Text("Reading the brief: build it".into()),
+        ConnectionOutput::ToolCall {
             id: "call-1".into(),
             name: "set_preview".into(),
             input: json!({ "set_preview": { "url": "http://localhost:3000" } }),
         },
-        DriverOutput::ToolResult {
+        ConnectionOutput::ToolResult {
             id: "call-1".into(),
             output: "previewing".into(),
             is_error: false,
         },
-        DriverOutput::Text("Preview: previewing".into()),
-        DriverOutput::ToolCall {
+        ConnectionOutput::Text("Preview: previewing".into()),
+        ConnectionOutput::ToolCall {
             id: "call-2".into(),
             name: "load_skill".into(),
             input: json!({ "load_skill": { "name": "design" } }),
         },
-        DriverOutput::ToolResult {
+        ConnectionOutput::ToolResult {
             id: "call-2".into(),
             output: r#"{"n":7,"skill":"loaded"}"#.into(),
             is_error: false,
         },
-        DriverOutput::Text("Skill: loaded 7".into()),
-        DriverOutput::ToolCall {
+        ConnectionOutput::Text("Skill: loaded 7".into()),
+        ConnectionOutput::ToolCall {
             id: "write-3".into(),
             name: "write".into(),
             input: json!({ "path": "out/hello.txt" }),
         },
-        DriverOutput::ToolResult {
+        ConnectionOutput::ToolResult {
             id: "write-3".into(),
             output: "wrote 16 bytes to out/hello.txt".into(),
             is_error: false,
         },
-        DriverOutput::Spent(Spent {
+        ConnectionOutput::Spent(Spent {
             usage: Usage {
                 input: 1000,
                 output: 200,
@@ -112,13 +112,13 @@ async fn the_fake_replays_a_script_deterministically() {
             cost: Money::from_micros(2500),
             basis: CostBasis::Listed,
         }),
-        DriverOutput::Context(ContextFill {
+        ConnectionOutput::Context(ContextFill {
             used: 6200,
             window: 200_000,
         }),
-        DriverOutput::TurnEnded(TurnEnd::Completed),
-        DriverOutput::Text("second".into()),
-        DriverOutput::Spent(Spent {
+        ConnectionOutput::TurnEnded(TurnEnd::Completed),
+        ConnectionOutput::Text("second".into()),
+        ConnectionOutput::Spent(Spent {
             usage: Usage {
                 input: 10,
                 output: 5,
@@ -127,7 +127,7 @@ async fn the_fake_replays_a_script_deterministically() {
             cost: Money::from_micros(42),
             basis: CostBasis::Reported,
         }),
-        DriverOutput::TurnEnded(TurnEnd::Completed),
+        ConnectionOutput::TurnEnded(TurnEnd::Completed),
     ];
     assert_eq!(first, expected);
     assert_eq!(written, "hello previewing");
@@ -154,11 +154,11 @@ when = { input_contains = "report" }
 steps = [{ text = "a report arrived" }]
 "#;
 
-fn texts(outputs: &[DriverOutput]) -> Vec<String> {
+fn texts(outputs: &[ConnectionOutput]) -> Vec<String> {
     outputs
         .iter()
         .filter_map(|o| match o {
-            DriverOutput::Text(t) => Some(t.clone()),
+            ConnectionOutput::Text(t) => Some(t.clone()),
             _ => None,
         })
         .collect()
@@ -179,7 +179,7 @@ async fn a_script_branches_on_markers_in_the_start_pack_and_the_input() {
     );
     ceo.turn("another brief").await.unwrap();
     match until_end(&mut ceo).await.last() {
-        Some(DriverOutput::Failed(Failure::Error {
+        Some(ConnectionOutput::Failed(Failure::Error {
             detail,
             provider: None,
         })) => {
@@ -229,7 +229,7 @@ async fn a_script_reads_labelled_lines_of_its_input_and_start_pack() {
         matches!(&calls[0].2, x100_core::tool::ToolCall::SetPreview { url } if url == "http://localhost/tsk_3")
     );
     match seen.last() {
-        Some(DriverOutput::Failed(Failure::Error {
+        Some(ConnectionOutput::Failed(Failure::Error {
             detail,
             provider: None,
         })) => assert_eq!(
@@ -296,7 +296,7 @@ steps = [{ usage = { input = 1000, output = 1000 } }]
             .unwrap();
         handle.turn("go").await.unwrap();
         for out in until_end(&mut handle).await {
-            if let DriverOutput::Spent(spent) = out {
+            if let ConnectionOutput::Spent(spent) = out {
                 cost.push(spent.cost);
             }
         }
@@ -322,10 +322,10 @@ async fn a_permission_request_waits_for_the_daemons_answer() {
     let control = handle.control();
     handle.turn("go").await.unwrap();
     let (_, asked) = until(&mut handle, |o| {
-        matches!(o, DriverOutput::PermissionRequest(_))
+        matches!(o, ConnectionOutput::PermissionRequest(_))
     })
     .await;
-    let DriverOutput::PermissionRequest(request) = asked else {
+    let ConnectionOutput::PermissionRequest(request) = asked else {
         unreachable!()
     };
     assert_eq!(request.tool, "Bash");
@@ -342,7 +342,7 @@ async fn a_permission_request_waits_for_the_daemons_answer() {
         .await
         .unwrap();
     let rest = until_end(&mut handle).await;
-    assert!(rest.contains(&DriverOutput::ToolResult {
+    assert!(rest.contains(&ConnectionOutput::ToolResult {
         id: "tool-1".into(),
         output: "denied: held for the builder".into(),
         is_error: true,
@@ -363,11 +363,12 @@ async fn a_permission_request_waits_for_the_daemons_answer() {
     let seen = until_end(&mut handle).await;
     assert!(
         seen.iter()
-            .all(|o| !matches!(o, DriverOutput::PermissionRequest(_)))
+            .all(|o| !matches!(o, ConnectionOutput::PermissionRequest(_)))
     );
     assert!(
-        seen.iter()
-            .any(|o| matches!(o, DriverOutput::ToolResult { output, .. } if output == "allowed"))
+        seen.iter().any(
+            |o| matches!(o, ConnectionOutput::ToolResult { output, .. } if output == "allowed")
+        )
     );
 }
 
@@ -420,7 +421,7 @@ steps = [{ sleep_ms = 60000 }, { text = "never" }]"#,
     control.interrupt().await.unwrap();
     assert_eq!(
         until_end(&mut handle).await,
-        [DriverOutput::TurnEnded(TurnEnd::Interrupted)]
+        [ConnectionOutput::TurnEnded(TurnEnd::Interrupted)]
     );
 }
 
@@ -432,11 +433,11 @@ async fn compaction_reports_the_context_left() {
     assert_eq!(
         until_end(&mut handle).await,
         [
-            DriverOutput::Context(ContextFill {
+            ConnectionOutput::Context(ContextFill {
                 used: 3000,
                 window: 200_000
             }),
-            DriverOutput::Compacted
+            ConnectionOutput::Compacted
         ]
     );
 }

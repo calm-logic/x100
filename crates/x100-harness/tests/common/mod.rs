@@ -12,8 +12,8 @@ use x100_core::effort::Effort;
 use x100_core::harness::ModelName;
 use x100_core::id::DriverId;
 use x100_harness::{
-    CommandWrapper, DriverHandle, DriverOutput, DriverSpec, Expose, Permissions, SpawnHook,
-    StallPolicy, ToolEndpoint,
+    CommandWrapper, ConnectionHandle, ConnectionOutput, ConnectionSpec, Expose, Permissions,
+    SpawnHook, StallPolicy, ToolEndpoint,
 };
 
 pub const PATIENCE: Duration = Duration::from_secs(120);
@@ -26,8 +26,8 @@ pub fn stall_policy() -> StallPolicy {
     }
 }
 
-pub fn spec(n: u128, dir: &Path, model: &str, effort: Effort) -> DriverSpec {
-    DriverSpec {
+pub fn spec(n: u128, dir: &Path, model: &str, effort: Effort) -> ConnectionSpec {
+    ConnectionSpec {
         driver: DriverId::from_u128(n),
         model: ModelName(model.to_owned()),
         effort,
@@ -57,9 +57,9 @@ pub fn endpoint(url: &str) -> ToolEndpoint {
     }
 }
 
-pub fn unplaced(o: &DriverOutput) -> &DriverOutput {
+pub fn unplaced(o: &ConnectionOutput) -> &ConnectionOutput {
     match o {
-        DriverOutput::Placed {
+        ConnectionOutput::Placed {
             parent: None,
             output,
             ..
@@ -68,11 +68,11 @@ pub fn unplaced(o: &DriverOutput) -> &DriverOutput {
     }
 }
 
-pub fn plain(outputs: &[DriverOutput]) -> Vec<DriverOutput> {
+pub fn plain(outputs: &[ConnectionOutput]) -> Vec<ConnectionOutput> {
     outputs
         .iter()
         .map(|o| match o {
-            DriverOutput::Placed {
+            ConnectionOutput::Placed {
                 parent: None,
                 output,
                 ..
@@ -82,18 +82,20 @@ pub fn plain(outputs: &[DriverOutput]) -> Vec<DriverOutput> {
         .collect()
 }
 
-pub async fn next(handle: &mut DriverHandle) -> Option<DriverOutput> {
+pub async fn next(handle: &mut ConnectionHandle) -> Option<ConnectionOutput> {
     tokio::time::timeout(PATIENCE, handle.next())
         .await
         .expect("the driver said nothing for too long")
 }
 
-pub async fn until_end(handle: &mut DriverHandle) -> Vec<DriverOutput> {
+pub async fn until_end(handle: &mut ConnectionHandle) -> Vec<ConnectionOutput> {
     let mut seen = Vec::new();
     while let Some(out) = next(handle).await {
         let end = matches!(
             out,
-            DriverOutput::TurnEnded(_) | DriverOutput::Compacted | DriverOutput::Failed(_)
+            ConnectionOutput::TurnEnded(_)
+                | ConnectionOutput::Compacted
+                | ConnectionOutput::Failed(_)
         );
         seen.push(out);
         if end {
@@ -104,9 +106,9 @@ pub async fn until_end(handle: &mut DriverHandle) -> Vec<DriverOutput> {
 }
 
 pub async fn until(
-    handle: &mut DriverHandle,
-    wanted: impl Fn(&DriverOutput) -> bool,
-) -> (Vec<DriverOutput>, DriverOutput) {
+    handle: &mut ConnectionHandle,
+    wanted: impl Fn(&ConnectionOutput) -> bool,
+) -> (Vec<ConnectionOutput>, ConnectionOutput) {
     let mut seen = Vec::new();
     loop {
         let out = next(handle)

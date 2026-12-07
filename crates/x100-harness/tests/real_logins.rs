@@ -9,7 +9,7 @@ use x100_core::effort::Effort;
 use x100_core::time::{FakeClock, Timestamp};
 use x100_harness::claude::{ClaudeTerminal, ClaudeTerminalConfig};
 use x100_harness::codex::{CodexTerminal, CodexTerminalConfig};
-use x100_harness::{DriverOutput, Harness, TurnEnd, group_is_empty};
+use x100_harness::{ConnectionOutput, Harness, TurnEnd, group_is_empty};
 
 const EDIT: &str = "Create a file named hello.txt in the current directory containing exactly one \
                     line: hello from x100. Then reply with the single word DONE.";
@@ -51,7 +51,7 @@ async fn edit_and_recall(
     eprintln!("first turn: {first:#?}\nscreen:\n{}", w.replay());
     assert_eq!(
         first.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Completed)),
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed)),
         "{first:#?}"
     );
     let written = std::fs::read_to_string(work.join("hello.txt")).unwrap();
@@ -63,7 +63,7 @@ async fn edit_and_recall(
     let said: String = second
         .iter()
         .filter_map(|o| match o {
-            DriverOutput::Text(t) => Some(t.as_str()),
+            ConnectionOutput::Text(t) => Some(t.as_str()),
             _ => None,
         })
         .collect();
@@ -77,7 +77,7 @@ async fn edit_and_recall(
     let warnings: Vec<_> = first
         .iter()
         .chain(&second)
-        .filter(|o| matches!(o, DriverOutput::Warning(_)))
+        .filter(|o| matches!(o, ConnectionOutput::Warning(_)))
         .collect();
     eprintln!("warnings: {warnings:?}");
 

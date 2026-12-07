@@ -14,7 +14,8 @@ use x100_core::time::{FakeClock, Timestamp};
 use x100_harness::codex::{Codex, CodexConfig, models};
 use x100_harness::testing::{FakeProvider, REPLY_CACHE_READ, REPLY_INPUT, REPLY_OUTPUT, Reply};
 use x100_harness::{
-    Decision, DriverHandle, DriverOutput, DriverSpec, Harness, Permissions, TurnEnd, group_is_empty,
+    ConnectionHandle, ConnectionOutput, ConnectionSpec, Decision, Harness, Permissions, TurnEnd,
+    group_is_empty,
 };
 
 const KEY: &str = "sk-x100-fake-openai-key";
@@ -52,7 +53,7 @@ async fn setup() -> Option<Setup> {
 }
 
 impl Setup {
-    fn spec(&self, n: u128) -> DriverSpec {
+    fn spec(&self, n: u128) -> ConnectionSpec {
         let mut spec = spec(n, &self.work, MODEL, Effort::Low);
         spec.env = vec![
             ("HOME".into(), self.home.display().to_string()),
@@ -64,7 +65,7 @@ impl Setup {
         spec
     }
 
-    async fn start(&self, spec: DriverSpec) -> DriverHandle {
+    async fn start(&self, spec: ConnectionSpec) -> ConnectionHandle {
         let handle = self.harness.start(spec).await.unwrap();
         let other: Vec<_> = handle
             .info()
@@ -88,11 +89,11 @@ fn patch(name: &str, line: &str) -> Reply {
     }
 }
 
-fn warnings(outputs: &[DriverOutput]) -> Vec<&String> {
+fn warnings(outputs: &[ConnectionOutput]) -> Vec<&String> {
     outputs
         .iter()
         .filter_map(|o| match o {
-            DriverOutput::Warning(w) => Some(w),
+            ConnectionOutput::Warning(w) => Some(w),
             _ => None,
         })
         .collect()
@@ -121,10 +122,10 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
     let file_changes: Vec<_> = first
         .iter()
         .filter_map(|o| match o {
-            DriverOutput::Placed {
+            ConnectionOutput::Placed {
                 streaming, output, ..
             } => match &**output {
-                DriverOutput::FileChange {
+                ConnectionOutput::FileChange {
                     status, is_error, ..
                 } => Some((*streaming, status.clone(), *is_error)),
                 _ => None,
@@ -140,7 +141,7 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
         ],
         "one file change, shown as it starts and then as it succeeds: {first:#?}"
     );
-    assert!(plain(&first).contains(&DriverOutput::Text("Edited.".into())));
+    assert!(plain(&first).contains(&ConnectionOutput::Text("Edited.".into())));
     let request = Usage {
         input: REPLY_INPUT,
         output: REPLY_OUTPUT,
@@ -158,7 +159,7 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
     let spent: Vec<_> = first
         .iter()
         .filter_map(|o| match unplaced(o) {
-            DriverOutput::Spent(s) => Some(*s),
+            ConnectionOutput::Spent(s) => Some(*s),
             _ => None,
         })
         .collect();
@@ -167,13 +168,13 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
     assert_eq!(spent[0].cost, price.cost(&request) + price.cost(&request));
     assert!(spent[0].cost > Money::ZERO);
     assert_eq!(spent[0].basis, CostBasis::Listed);
-    assert!(first.contains(&DriverOutput::Context(ContextFill {
+    assert!(first.contains(&ConnectionOutput::Context(ContextFill {
         used: REPLY_INPUT + REPLY_CACHE_READ + REPLY_OUTPUT,
         window: 258_400,
     })));
     assert_eq!(
         first.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed))
     );
 
     let requests = s.provider.requests();
@@ -207,16 +208,16 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
         .unwrap();
     let second = until_end(&mut handle).await;
     assert!(
-        plain(&second).contains(&DriverOutput::Text("Second turn.".into())),
+        plain(&second).contains(&ConnectionOutput::Text("Second turn.".into())),
         "{second:#?}"
     );
     assert!(
         second
             .iter()
-            .any(|o| matches!(unplaced(o), DriverOutput::ToolCall { name, .. } if name == "mcp__x100__ping")),
+            .any(|o| matches!(unplaced(o), ConnectionOutput::ToolCall { name, .. } if name == "mcp__x100__ping")),
         "{second:#?}"
     );
-    assert!(second.iter().any(|o| matches!(unplaced(o), DriverOutput::ToolResult { output, is_error: false, .. } if output == "pong")), "{second:#?}");
+    assert!(second.iter().any(|o| matches!(unplaced(o), ConnectionOutput::ToolResult { output, is_error: false, .. } if output == "pong")), "{second:#?}");
     let last = s.provider.requests().last().unwrap().body.to_string();
     for earlier in ["FIRST-TURN-MARKER", "Edited.", "SECOND-TURN-MARKER"] {
         assert!(
@@ -255,10 +256,10 @@ async fn codex_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
 
     handle.turn("Touch a file.").await.unwrap();
     let (_, asked) = until(&mut handle, |o| {
-        matches!(o, DriverOutput::PermissionRequest(_))
+        matches!(o, ConnectionOutput::PermissionRequest(_))
     })
     .await;
-    let DriverOutput::PermissionRequest(request) = asked else {
+    let ConnectionOutput::PermissionRequest(request) = asked else {
         unreachable!()
     };
     assert_eq!(request.tool, "command");
@@ -280,14 +281,14 @@ async fn codex_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
     assert!(
         rest.iter().any(|o| matches!(
             unplaced(o),
-            DriverOutput::Command { is_error: true, .. }
-                | DriverOutput::ToolResult { is_error: true, .. }
+            ConnectionOutput::Command { is_error: true, .. }
+                | ConnectionOutput::ToolResult { is_error: true, .. }
         )),
         "{rest:#?}"
     );
     assert_eq!(
         rest.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Completed)),
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed)),
         "{rest:#?}"
     );
     assert!(!ran.exists(), "a denied command must not run");
@@ -308,7 +309,7 @@ async fn codex_compacts_on_request() {
     let compacted = until_end(&mut handle).await;
     assert_eq!(
         compacted.last(),
-        Some(&DriverOutput::Compacted),
+        Some(&ConnectionOutput::Compacted),
         "{compacted:#?}"
     );
     let summary_request = s.provider.requests().last().unwrap().body.to_string();
@@ -334,7 +335,7 @@ async fn stopping_codex_mid_command_leaves_nothing_running() {
     until(&mut handle, |o| {
         matches!(
             unplaced(o),
-            DriverOutput::Command { .. } | DriverOutput::ToolCall { .. }
+            ConnectionOutput::Command { .. } | ConnectionOutput::ToolCall { .. }
         )
     })
     .await;
@@ -363,7 +364,7 @@ async fn codex_interrupted_mid_command_ends_the_turn_as_interrupted() {
     until(&mut handle, |o| {
         matches!(
             unplaced(o),
-            DriverOutput::Command { .. } | DriverOutput::ToolCall { .. }
+            ConnectionOutput::Command { .. } | ConnectionOutput::ToolCall { .. }
         )
     })
     .await;
@@ -371,7 +372,7 @@ async fn codex_interrupted_mid_command_ends_the_turn_as_interrupted() {
     let rest = until_end(&mut handle).await;
     assert_eq!(
         rest.last(),
-        Some(&DriverOutput::TurnEnded(TurnEnd::Interrupted)),
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Interrupted)),
         "{rest:#?}"
     );
     handle.stop().await;
@@ -396,7 +397,7 @@ async fn codex_reports_each_provider_error_as_the_right_provider_failure() {
         handle.turn("Say hello.").await.unwrap();
         let seen = until_end(&mut handle).await;
         match seen.last() {
-            Some(DriverOutput::Failed(Failure::Error {
+            Some(ConnectionOutput::Failed(Failure::Error {
                 provider: Some(provider),
                 ..
             })) => assert!(expected(provider), "{status}: {provider:?}"),
@@ -443,7 +444,7 @@ async fn codex_without_its_code_mode_host_fails_as_a_missing_program() {
     handle.turn("Do the task.").await.unwrap();
     let out = until_end(&mut handle).await;
     let failed = out.iter().find_map(|o| match o {
-        DriverOutput::Failed(f) => Some(f.clone()),
+        ConnectionOutput::Failed(f) => Some(f.clone()),
         _ => None,
     });
     match failed {
@@ -499,7 +500,7 @@ async fn how_long_codex_keeps_a_tool_call_open() {
             began.elapsed().as_secs(),
             format!("{output:?}").chars().take(300).collect::<String>()
         );
-        if let DriverOutput::ToolResult {
+        if let ConnectionOutput::ToolResult {
             is_error, output, ..
         } = unplaced(&output)
         {
@@ -509,7 +510,7 @@ async fn how_long_codex_keeps_a_tool_call_open() {
                 output.chars().take(300).collect::<String>()
             );
         }
-        if matches!(output, DriverOutput::TurnEnded(_)) {
+        if matches!(output, ConnectionOutput::TurnEnded(_)) {
             break;
         }
     }

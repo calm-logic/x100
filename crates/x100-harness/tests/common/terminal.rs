@@ -2,38 +2,40 @@ use std::path::{Path, PathBuf};
 
 use x100_core::terminal::{Chunk, ChunkKind};
 use x100_harness::terminal::Emulator;
-use x100_harness::{DriverHandle, DriverOutput};
+use x100_harness::{ConnectionHandle, ConnectionOutput};
 
 use super::{PATIENCE, next};
 
 pub struct Watched {
-    pub handle: DriverHandle,
+    pub handle: ConnectionHandle,
     pub chunks: Vec<Chunk>,
 }
 
 impl Watched {
-    pub fn new(handle: DriverHandle) -> Self {
+    pub fn new(handle: ConnectionHandle) -> Self {
         Self {
             handle,
             chunks: Vec::new(),
         }
     }
 
-    pub async fn next(&mut self) -> Option<DriverOutput> {
+    pub async fn next(&mut self) -> Option<ConnectionOutput> {
         loop {
             match next(&mut self.handle).await? {
-                DriverOutput::Terminal(chunk) => self.chunks.push(chunk),
+                ConnectionOutput::Terminal(chunk) => self.chunks.push(chunk),
                 other => return Some(other),
             }
         }
     }
 
-    pub async fn until_end(&mut self) -> Vec<DriverOutput> {
+    pub async fn until_end(&mut self) -> Vec<ConnectionOutput> {
         let mut seen = Vec::new();
         while let Some(out) = self.next().await {
             let end = matches!(
                 out,
-                DriverOutput::TurnEnded(_) | DriverOutput::Compacted | DriverOutput::Failed(_)
+                ConnectionOutput::TurnEnded(_)
+                    | ConnectionOutput::Compacted
+                    | ConnectionOutput::Failed(_)
             );
             seen.push(out);
             if end {
@@ -43,7 +45,10 @@ impl Watched {
         seen
     }
 
-    pub async fn until(&mut self, wanted: impl Fn(&DriverOutput) -> bool) -> Vec<DriverOutput> {
+    pub async fn until(
+        &mut self,
+        wanted: impl Fn(&ConnectionOutput) -> bool,
+    ) -> Vec<ConnectionOutput> {
         let mut seen = Vec::new();
         loop {
             let out = self.next().await.unwrap_or_else(|| {
@@ -65,17 +70,17 @@ impl Watched {
                 .unwrap_or_else(|_| panic!("the screen never showed {text:?}:\n{}", self.replay()))
                 .expect("the stream ended");
             match out {
-                DriverOutput::Terminal(chunk) => self.chunks.push(chunk),
+                ConnectionOutput::Terminal(chunk) => self.chunks.push(chunk),
                 other => panic!("expected only terminal output while waiting, got {other:?}"),
             }
         }
     }
 
-    pub fn drain(&mut self) -> Vec<DriverOutput> {
+    pub fn drain(&mut self) -> Vec<ConnectionOutput> {
         let mut other = Vec::new();
         while let Some(out) = self.handle.try_next() {
             match out {
-                DriverOutput::Terminal(chunk) => self.chunks.push(chunk),
+                ConnectionOutput::Terminal(chunk) => self.chunks.push(chunk),
                 out => other.push(out),
             }
         }

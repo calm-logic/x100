@@ -11,9 +11,9 @@ use x100_core::money::{Money, Price, Usage};
 use super::{VERSIONS, effort_name};
 use crate::failure::{classify_codex, is_prompt_too_long, login_not_saved};
 use crate::handle::InputError;
-use crate::harness::{DriverSpec, Permissions};
+use crate::harness::{ConnectionSpec, Permissions};
 use crate::limits::{self, window_of_minutes};
-use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
+use crate::output::{ConnectionOutput, Decision, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, Input, Protocol, Ready};
 use crate::source::Sources;
 use crate::terminal::{Reported, Status};
@@ -146,7 +146,7 @@ fn user_message_text(item: &Value) -> Option<String> {
 }
 
 impl CodexRpc {
-    pub(crate) fn new(spec: &DriverSpec, price: Price, attached: bool) -> Self {
+    pub(crate) fn new(spec: &ConnectionSpec, price: Price, attached: bool) -> Self {
         Self {
             start_pack: spec.start_pack.clone(),
             pending_initial: (!spec.initial_context.is_empty())
@@ -299,7 +299,7 @@ impl CodexRpc {
             }
             (Request::TurnStart, Some(error)) => {
                 let detail = format!("Codex refused the turn: {error}");
-                fx.emit(DriverOutput::Failed(if is_prompt_too_long(&detail) {
+                fx.emit(ConnectionOutput::Failed(if is_prompt_too_long(&detail) {
                     Failure::PromptTooLong { detail }
                 } else {
                     Failure::Error {
@@ -311,7 +311,7 @@ impl CodexRpc {
             (Request::Other, Some(error)) => {
                 let source = self.next_source("rpc_error");
                 fx.emit(
-                    DriverOutput::Warning(format!("Codex answered with an error: {error}"))
+                    ConnectionOutput::Warning(format!("Codex answered with an error: {error}"))
                         .placed(None, Some(source)),
                 );
             }
@@ -351,7 +351,7 @@ impl CodexRpc {
         };
         let ours = format!("rpc-{id}");
         self.approvals.insert(ours.clone(), id);
-        fx.emit(DriverOutput::PermissionRequest(PermissionRequest {
+        fx.emit(ConnectionOutput::PermissionRequest(PermissionRequest {
             id: PermissionId(ours),
             tool: tool.to_owned(),
             input,
@@ -372,7 +372,7 @@ impl CodexRpc {
                     .unwrap_or_default();
                 if !text.is_empty() {
                     let source = self.item_source("item", &id);
-                    fx.emit(DriverOutput::Text(text).placed(None, source));
+                    fx.emit(ConnectionOutput::Text(text).placed(None, source));
                 }
             }
             (Some("reasoning"), true) => {
@@ -380,13 +380,13 @@ impl CodexRpc {
                 let text = collect_reasoning_text(item).or(streamed);
                 if let Some(text) = text.filter(|t| !t.trim().is_empty()) {
                     let source = self.item_source("item", &id);
-                    fx.emit(DriverOutput::Thinking(text).placed(None, source));
+                    fx.emit(ConnectionOutput::Thinking(text).placed(None, source));
                 }
             }
             (Some("userMessage"), true) => {
                 if let Some(text) = user_message_text(item) {
                     let source = self.item_source("item", &id);
-                    fx.emit(DriverOutput::InputConfirmed(text).placed(None, source));
+                    fx.emit(ConnectionOutput::InputConfirmed(text).placed(None, source));
                 }
             }
             (Some("contextCompaction" | "ContextCompaction"), true) => {
@@ -394,14 +394,14 @@ impl CodexRpc {
                     .item_source("item", &id)
                     .unwrap_or_else(|| self.next_source("compact"));
                 fx.emit(
-                    DriverOutput::CompactionBoundary("context compacted".into())
+                    ConnectionOutput::CompactionBoundary("context compacted".into())
                         .placed(None, Some(source)),
                 );
             }
             (Some("collabAgentToolCall"), false) => {
                 let source = self.item_source("call", &id);
                 fx.emit(
-                    DriverOutput::ToolCall {
+                    ConnectionOutput::ToolCall {
                         id,
                         name: item["tool"].as_str().unwrap_or("collab").to_owned(),
                         input: json!({
@@ -416,7 +416,7 @@ impl CodexRpc {
             (Some("collabAgentToolCall"), true) => {
                 let source = self.item_source("result", &id);
                 fx.emit(
-                    DriverOutput::ToolResult {
+                    ConnectionOutput::ToolResult {
                         id,
                         output: json!({ "status": status, "agents": item["agentsStates"] })
                             .to_string(),
@@ -432,7 +432,7 @@ impl CodexRpc {
                     .insert(id.clone(), (command.clone(), cwd.clone()));
                 let source = self.item_source("item", &id);
                 fx.emit(
-                    DriverOutput::Command {
+                    ConnectionOutput::Command {
                         id,
                         command,
                         cwd,
@@ -462,7 +462,7 @@ impl CodexRpc {
                     .unwrap_or_else(|| format!("{status}, exit code {exit:?}"));
                 let source = self.item_source("item", &id);
                 fx.emit(
-                    DriverOutput::Command {
+                    ConnectionOutput::Command {
                         id,
                         command,
                         cwd,
@@ -478,7 +478,7 @@ impl CodexRpc {
                 self.changes.insert(id.clone(), changes.clone());
                 let source = self.item_source("item", &id);
                 fx.emit(
-                    DriverOutput::FileChange {
+                    ConnectionOutput::FileChange {
                         id,
                         changes,
                         status: None,
@@ -495,7 +495,7 @@ impl CodexRpc {
                 };
                 let source = self.item_source("item", &id);
                 fx.emit(
-                    DriverOutput::FileChange {
+                    ConnectionOutput::FileChange {
                         id,
                         changes,
                         status: Some(status.to_owned()),
@@ -507,7 +507,7 @@ impl CodexRpc {
             (Some("mcpToolCall"), false) => {
                 let source = self.item_source("call", &id);
                 fx.emit(
-                    DriverOutput::ToolCall {
+                    ConnectionOutput::ToolCall {
                         id,
                         name: format!(
                             "mcp__{}__{}",
@@ -530,7 +530,7 @@ impl CodexRpc {
                 };
                 let source = self.item_source("result", &id);
                 fx.emit(
-                    DriverOutput::ToolResult {
+                    ConnectionOutput::ToolResult {
                         id,
                         output,
                         is_error: status != "completed",
@@ -573,11 +573,11 @@ impl CodexRpc {
         held.unshown = false;
         let text = held.text.clone();
         let output = match held.kind {
-            Streamed::Text => DriverOutput::Text(text),
-            Streamed::Reasoning => DriverOutput::Thinking(text),
+            Streamed::Text => ConnectionOutput::Text(text),
+            Streamed::Reasoning => ConnectionOutput::Thinking(text),
             Streamed::Output => {
                 let (command, cwd) = self.commands.get(&id).cloned().unwrap_or_default();
-                DriverOutput::Command {
+                ConnectionOutput::Command {
                     id,
                     command,
                     cwd,
@@ -628,7 +628,7 @@ impl CodexRpc {
         self.turn = None;
         let spent = std::mem::replace(&mut self.spent, nothing_spent());
         let spent_source = Some(format!("{}:usage:{turn_id}", self.scope()));
-        fx.emit(DriverOutput::Spent(spent).placed(None, spent_source));
+        fx.emit(ConnectionOutput::Spent(spent).placed(None, spent_source));
         match turn["status"].as_str() {
             Some("failed") => {
                 let error = &turn["error"];
@@ -637,7 +637,7 @@ impl CodexRpc {
                     .unwrap_or("the turn failed")
                     .to_owned();
                 if let Some(said) = login_not_saved("Codex", "codex login", &detail) {
-                    fx.emit(DriverOutput::Failed(Failure::Error {
+                    fx.emit(ConnectionOutput::Failed(Failure::Error {
                         detail: said,
                         provider: Some(ProviderFailure::KeyRefused),
                     }));
@@ -645,7 +645,7 @@ impl CodexRpc {
                 }
                 if error["codexErrorInfo"] == "contextWindowExceeded" || is_prompt_too_long(&detail)
                 {
-                    fx.emit(DriverOutput::Failed(Failure::PromptTooLong { detail }));
+                    fx.emit(ConnectionOutput::Failed(Failure::PromptTooLong { detail }));
                     return;
                 }
                 let provider = match classify_codex(&error["codexErrorInfo"], &detail) {
@@ -660,18 +660,21 @@ impl CodexRpc {
                     }),
                     other => other,
                 };
-                fx.emit(DriverOutput::Failed(Failure::Error { detail, provider }));
+                fx.emit(ConnectionOutput::Failed(Failure::Error {
+                    detail,
+                    provider,
+                }));
             }
-            Some("interrupted") => fx.emit(DriverOutput::TurnEnded(TurnEnd::Interrupted)),
+            Some("interrupted") => fx.emit(ConnectionOutput::TurnEnded(TurnEnd::Interrupted)),
             _ if phase == Some(Phase::Compaction) => {
                 self.last = None;
-                fx.emit(DriverOutput::Compacted);
+                fx.emit(ConnectionOutput::Compacted);
             }
             _ => {
                 if let Some((used, window)) = self.last {
-                    fx.emit(DriverOutput::Context(ContextFill { used, window }));
+                    fx.emit(ConnectionOutput::Context(ContextFill { used, window }));
                 }
-                fx.emit(DriverOutput::TurnEnded(TurnEnd::Completed));
+                fx.emit(ConnectionOutput::TurnEnded(TurnEnd::Completed));
             }
         }
     }
@@ -696,7 +699,7 @@ impl CodexRpc {
                     format!("{}:compact:{turn_id}", self.scope())
                 };
                 fx.emit(
-                    DriverOutput::CompactionBoundary("thread compacted".into())
+                    ConnectionOutput::CompactionBoundary("thread compacted".into())
                         .placed(None, Some(source)),
                 );
             }
@@ -707,7 +710,7 @@ impl CodexRpc {
             {
                 let source = self.next_source("mcp");
                 fx.emit(
-                    DriverOutput::Warning(format!(
+                    ConnectionOutput::Warning(format!(
                         "Codex could not reach the daemon's tools: {}",
                         params["error"]
                     ))
@@ -718,7 +721,7 @@ impl CodexRpc {
             Some("warning") => {
                 let message = params["message"].as_str().unwrap_or_default();
                 if message.contains(CODE_MODE_UNAVAILABLE) && message.contains(FAILS_CLOSED) {
-                    fx.emit(DriverOutput::Failed(Failure::Unusable {
+                    fx.emit(ConnectionOutput::Failed(Failure::Unusable {
                         why: Blocked::ProgramMissing,
                         detail: format!(
                             "Codex is blocked until you act: its code mode failed closed, so its \
@@ -728,7 +731,7 @@ impl CodexRpc {
                 } else if !message.is_empty() {
                     let source = self.next_source("warning");
                     fx.emit(
-                        DriverOutput::Warning(format!("Codex: {message}"))
+                        ConnectionOutput::Warning(format!("Codex: {message}"))
                             .placed(None, Some(source)),
                     );
                 }
@@ -736,8 +739,11 @@ impl CodexRpc {
             Some("configWarning") => {
                 let source = self.next_source("config_warning");
                 fx.emit(
-                    DriverOutput::Warning(format!("Codex configuration: {}", params["summary"]))
-                        .placed(None, Some(source)),
+                    ConnectionOutput::Warning(format!(
+                        "Codex configuration: {}",
+                        params["summary"]
+                    ))
+                    .placed(None, Some(source)),
                 );
             }
             _ => {}
@@ -759,7 +765,7 @@ impl CodexRpc {
             .collect();
         if !windows.is_empty() && windows != self.windows {
             self.windows = windows.clone();
-            fx.emit(DriverOutput::Usage(windows));
+            fx.emit(ConnectionOutput::Usage(windows));
         }
     }
 
@@ -785,7 +791,7 @@ impl Protocol for CodexRpc {
 
     fn line(&mut self, line: &str, fx: &mut Effects) {
         let Ok(message) = serde_json::from_str::<Value>(line) else {
-            fx.emit(DriverOutput::Failed(Failure::StreamBroke));
+            fx.emit(ConnectionOutput::Failed(Failure::StreamBroke));
             return;
         };
         match (message.get("id").is_some(), message.get("method").is_some()) {
@@ -817,7 +823,7 @@ impl Protocol for CodexRpc {
         } = report
             && kind == "auth"
         {
-            fx.emit(DriverOutput::Failed(Failure::Error {
+            fx.emit(ConnectionOutput::Failed(Failure::Error {
                 detail: message
                     .clone()
                     .unwrap_or_else(|| "Codex asks for a login".into()),
@@ -876,7 +882,7 @@ mod tests {
     use x100_core::id::DriverId;
 
     fn rpc() -> CodexRpc {
-        let spec = DriverSpec {
+        let spec = ConnectionSpec {
             driver: DriverId::from_u128(1),
             model: ModelName("gpt-6-luna".into()),
             effort: Effort::Low,
@@ -919,7 +925,7 @@ mod tests {
         fx.emit
             .iter()
             .filter_map(|o| match o {
-                DriverOutput::Usage(w) => Some(w.clone()),
+                ConnectionOutput::Usage(w) => Some(w.clone()),
                 _ => None,
             })
             .collect()
@@ -955,7 +961,7 @@ mod tests {
         let said = message["params"]["message"].as_str().unwrap();
         assert_eq!(
             fx.emit,
-            vec![DriverOutput::Failed(Failure::Unusable {
+            vec![ConnectionOutput::Failed(Failure::Unusable {
                 why: Blocked::ProgramMissing,
                 detail: format!(
                     "Codex is blocked until you act: its code mode failed closed, so its model \
@@ -977,7 +983,7 @@ mod tests {
         );
         assert!(matches!(
             &fx.emit[0],
-            DriverOutput::Placed { output, .. } if **output == DriverOutput::Warning(format!("Codex: {fallback}"))
+            ConnectionOutput::Placed { output, .. } if **output == ConnectionOutput::Warning(format!("Codex: {fallback}"))
         ));
         let words =
             include_str!("../../fixtures/failures/codex-code-mode-host-missing-model-text.txt");
@@ -990,7 +996,7 @@ mod tests {
         assert_eq!(
             fx.emit,
             vec![
-                DriverOutput::Text(words.trim().into())
+                ConnectionOutput::Text(words.trim().into())
                     .placed(None, Some("codex:th-1:item:m".into()))
             ]
         );
@@ -1001,7 +1007,7 @@ mod tests {
         );
         assert!(matches!(
             &fx.emit[0],
-            DriverOutput::Placed { output, .. } if **output == DriverOutput::Warning("Codex: Something else.".into())
+            ConnectionOutput::Placed { output, .. } if **output == ConnectionOutput::Warning("Codex: Something else.".into())
         ));
     }
 
@@ -1025,11 +1031,11 @@ mod tests {
         assert_eq!(
             fx.emit,
             vec![
-                DriverOutput::Thinking(
+                ConnectionOutput::Thinking(
                     "Looking at the schema.\n\nThen the writer.\n\nChecking index coverage.".into()
                 )
                 .placed(None, Some("codex:th-1:item:r1".into())),
-                DriverOutput::Thinking("Plain content only.".into())
+                ConnectionOutput::Thinking("Plain content only.".into())
                     .placed(None, Some("codex:th-1:item:r2".into())),
             ]
         );
@@ -1060,7 +1066,7 @@ mod tests {
             .emit
             .iter()
             .filter_map(|o| match o {
-                DriverOutput::Placed {
+                ConnectionOutput::Placed {
                     source: Some(s),
                     streaming,
                     output,
@@ -1072,33 +1078,33 @@ mod tests {
         assert_eq!(
             msg_states,
             vec![
-                (true, DriverOutput::Text("Hello ".into())),
-                (false, DriverOutput::Text("Hello world".into())),
+                (true, ConnectionOutput::Text("Hello ".into())),
+                (false, ConnectionOutput::Text("Hello world".into())),
             ]
         );
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { source: Some(s), streaming: false, output, .. }
+            ConnectionOutput::Placed { source: Some(s), streaming: false, output, .. }
                 if s == "codex:th-1:item:cmd1"
-                && matches!(**output, DriverOutput::Command { exit_code: Some(0), is_error: false, .. })
+                && matches!(**output, ConnectionOutput::Command { exit_code: Some(0), is_error: false, .. })
         )));
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { source: Some(s), streaming: false, output, .. }
+            ConnectionOutput::Placed { source: Some(s), streaming: false, output, .. }
                 if s == "codex:th-1:item:fc1"
-                && matches!(**output, DriverOutput::FileChange { is_error: false, .. })
+                && matches!(**output, ConnectionOutput::FileChange { is_error: false, .. })
         )));
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { source: Some(s), output, .. }
+            ConnectionOutput::Placed { source: Some(s), output, .. }
                 if s == "codex:th-1:compact:turn-1"
-                && matches!(**output, DriverOutput::CompactionBoundary(_))
+                && matches!(**output, ConnectionOutput::CompactionBoundary(_))
         )));
         assert!(fx.emit.iter().any(|o| matches!(
             o,
-            DriverOutput::Placed { source: Some(s), output, .. }
+            ConnectionOutput::Placed { source: Some(s), output, .. }
                 if s == "codex:th-1:item:u1"
-                && **output == DriverOutput::InputConfirmed("steer text".into())
+                && **output == ConnectionOutput::InputConfirmed("steer text".into())
         )));
     }
 
@@ -1117,16 +1123,16 @@ mod tests {
             let text = json!({ "method": "item/agentMessage/delta", "params": { "itemId": "m1", "delta": "x" } });
             rpc.line(&text.to_string(), &mut fx);
         }
-        let shown = |emit: &[DriverOutput]| -> Vec<(bool, String)> {
+        let shown = |emit: &[ConnectionOutput]| -> Vec<(bool, String)> {
             emit.iter()
                 .filter_map(|o| match o {
-                    DriverOutput::Placed {
+                    ConnectionOutput::Placed {
                         streaming, output, ..
                     } => match &**output {
-                        DriverOutput::Command {
+                        ConnectionOutput::Command {
                             output: Some(out), ..
                         } => Some((*streaming, out.clone())),
-                        DriverOutput::Text(text) => Some((*streaming, text.clone())),
+                        ConnectionOutput::Text(text) => Some((*streaming, text.clone())),
                         _ => None,
                     },
                     _ => None,
@@ -1170,15 +1176,15 @@ mod tests {
         rpc.on_item(&done, true, &mut fx);
         assert!(matches!(
             &fx.emit[0],
-            DriverOutput::Placed { source: Some(s), output, .. }
+            ConnectionOutput::Placed { source: Some(s), output, .. }
                 if s == "codex:th-1:call:c1"
-                && matches!(**output, DriverOutput::ToolCall { ref name, .. } if name == "spawnAgent")
+                && matches!(**output, ConnectionOutput::ToolCall { ref name, .. } if name == "spawnAgent")
         ));
         assert!(matches!(
             &fx.emit[1],
-            DriverOutput::Placed { source: Some(s), output, .. }
+            ConnectionOutput::Placed { source: Some(s), output, .. }
                 if s == "codex:th-1:result:c1"
-                && matches!(**output, DriverOutput::ToolResult { is_error: false, .. })
+                && matches!(**output, ConnectionOutput::ToolResult { is_error: false, .. })
         ));
         assert!(x100_core::thread::spawns_subagent("spawnAgent"));
     }
@@ -1195,7 +1201,7 @@ mod tests {
         rpc.on_turn_completed(&json!({ "status": "failed", "error": error }), &mut fx);
         assert_eq!(
             fx.emit.last(),
-            Some(&DriverOutput::Failed(Failure::PromptTooLong {
+            Some(&ConnectionOutput::Failed(Failure::PromptTooLong {
                 detail: error["message"].as_str().unwrap().into()
             }))
         );
@@ -1214,7 +1220,7 @@ mod tests {
             &mut fx,
         );
         let failed = fx.emit.iter().find_map(|o| match o {
-            DriverOutput::Failed(Failure::Error { provider, .. }) => provider.clone(),
+            ConnectionOutput::Failed(Failure::Error { provider, .. }) => provider.clone(),
             _ => None,
         });
         assert_eq!(

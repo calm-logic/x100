@@ -16,9 +16,9 @@ use x100_core::harness::{HarnessKind, ModelName, ModelOffer, Support, Tier};
 use x100_core::money::{LongContext, Money, Price, Rates};
 use x100_core::time::Clock;
 
-use crate::handle::DriverHandle;
+use crate::handle::ConnectionHandle;
 use crate::harness::{
-    ApiKey, CommandLine, DEFAULT_INHERITED_ENV, DriverSpec, Harness, Permissions, StartError,
+    ApiKey, CommandLine, ConnectionSpec, DEFAULT_INHERITED_ENV, Harness, Permissions, StartError,
     check_offered, url_host,
 };
 use crate::supervisor::Launch;
@@ -241,7 +241,7 @@ impl Harness for ClaudeCode {
         })
     }
 
-    async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
+    async fn start(&self, spec: ConnectionSpec) -> Result<ConnectionHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
         let driver_dir = spec.state.clone();
         let (config_dir, persist) = match &spec.session_dir {
