@@ -19,7 +19,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - What is deleted. Both old spec systems: the three fixed documents and their revisions, first-class spec
     documents and specifications, spec ids and codes on tasks, spec threads and spec comments (owner Q7), the
     spec write tools (nine agent tools, from 56 to 47 offered to the lead), the client spec models, the old
-    Specs pages in the app and the terminal, and the `.x100/specs` mirror.
+    Specs pages in the app and the terminal, and the copy of the old documents under `.x100`.
   - Tests and scripts. Every script that raised a top-level task now commits `specs/request.md` or
     `specs/brief.md` on main first. The deleted tests and the reason for each, and the list of rewritten scripts,
     are kept outside this repository with the build's tools (`k5a/deleted-tests.txt`, `k5a/rewritten-scripts.txt`).
@@ -28,9 +28,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     and the round trip passes on them.
   - Checked on Linux under WSL2, not verified on macOS. The brief's search for the old spec names over crates,
     docs, README.md, bench and scripts (leaving out V1_PLAN.md and the fixtures) returns nothing, and the same
-    search over the new fixtures returns nothing. The new tests in `x100-core/tests/spec_files.rs`,
-    `x100-orch/tests/spec_links.rs`, `x100d/tests/specs.rs`, `x100-orch/src/desk/tests.rs` and the two Specs tab
-    tests did not compile on the base. `cargo build --workspace --tests`, `cargo clippy --workspace --all-targets
+    search over the new fixtures returns nothing. The new tests (the spec file tests in x100-core, the link tests in
+    x100-orch, the `specs.list` and `specs.read` tests in x100d, the tool listing with specs off in the desk's tests
+    and the two Specs tab tests) did not compile on the base. `cargo build --workspace --tests`, `cargo clippy --workspace --all-targets
     -- -D warnings` and `cargo fmt --check` pass. Run with nextest by the builder: every crate but the two clients
     (1,725 passed, the store's round trip and three MCP tests failed before the fixtures and a matching `x100`
     build, then passed), x100-tui (91: 82 on the first run, the nine it
