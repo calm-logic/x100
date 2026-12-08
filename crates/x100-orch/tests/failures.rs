@@ -555,3 +555,71 @@ async fn settled_running(w: &World, expected: usize) -> Option<usize> {
     }
     running
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_is_crossed_off_the_process_list_before_its_end_is_logged() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::time::Duration;
+
+    let (entered, forgetting) = mpsc::channel::<String>();
+    let (go, held) = mpsc::channel::<()>();
+    let entered = Mutex::new(entered);
+    let held = Mutex::new(held);
+    let mut setup = Setup::new(SCRIPT);
+    setup.before_forget = Some(Arc::new(move |owner| {
+        entered.lock().unwrap().send(owner.into()).unwrap();
+        held.lock().unwrap().recv().unwrap();
+    }));
+    let w = World::new(setup).await;
+    let log = w.store.log.clone();
+    let done = Arc::new(AtomicBool::new(false));
+    let checker = {
+        let done = Arc::clone(&done);
+        std::thread::spawn(move || {
+            let mut first_sights = Vec::new();
+            let mut seen = std::collections::BTreeSet::new();
+            loop {
+                match forgetting.recv_timeout(Duration::from_millis(20)) {
+                    Ok(owner) => {
+                        if seen.insert(owner.clone()) {
+                            let lease: x100_core::run::Lease = owner.parse().unwrap();
+                            let state = log.with_state(|s| s.lease(lease).map(|d| d.state.clone()));
+                            first_sights.push((owner, state));
+                        }
+                        go.send(()).unwrap();
+                    }
+                    Err(_) if done.load(Ordering::SeqCst) => return first_sights,
+                    Err(_) => {}
+                }
+            }
+        })
+    };
+    let brief = w.send("Trouble: crash-once").await;
+    w.settle().await;
+    let s = w.state();
+    let (worker, _) = worker_task(&s);
+    let crashed = s.agent(worker).unwrap().leases[0];
+    assert!(matches!(
+        s.lease(crashed).unwrap().state,
+        LeaseState::Failed(_)
+    ));
+    assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
+    w.finish().await;
+    done.store(true, Ordering::SeqCst);
+    let first_sights = checker.join().unwrap();
+    assert!(
+        first_sights
+            .iter()
+            .any(|(owner, _)| *owner == crashed.to_string()),
+        "the crashed connection was crossed off: {first_sights:?}"
+    );
+    let early: Vec<_> = first_sights
+        .iter()
+        .filter(|(_, state)| matches!(state, Some(LeaseState::Failed(_) | LeaseState::Ended(_))))
+        .collect();
+    assert!(
+        early.is_empty(),
+        "crossed off only after its end was logged: {early:?}"
+    );
+}

@@ -79,6 +79,7 @@ pub struct Setup<'a> {
     pub start: Start,
     pub serial: bool,
     pub redactor: x100_vault::Redactor,
+    pub before_forget: Option<x100_orch::BeforeForget>,
 }
 
 impl<'a> Setup<'a> {
@@ -99,6 +100,7 @@ impl<'a> Setup<'a> {
             start: Start::Fernleaf,
             serial: true,
             redactor: x100_vault::Redactor::for_values(&[]),
+            before_forget: None,
         }
     }
 }
@@ -214,6 +216,7 @@ struct Parts<'a> {
     on_room: &'a OnRoom,
     serial: bool,
     redactor: &'a x100_vault::Redactor,
+    before_forget: Option<x100_orch::BeforeForget>,
 }
 
 impl Parts<'_> {
@@ -241,6 +244,9 @@ impl Parts<'_> {
     fn orchestrator(&self) -> Orchestrator {
         let (processes, _) =
             ProcessRegistry::open_and_reap(self.dir.join("connections.json")).expect("registry");
+        if let Some(hook) = &self.before_forget {
+            processes.before_forget(Arc::clone(hook));
+        }
         let room = Arc::clone(self.room);
         let room_takes = Arc::clone(self.room_takes);
         let on_room = Arc::clone(self.on_room);
@@ -376,6 +382,7 @@ impl World {
             on_room: &on_room,
             serial: setup.serial,
             redactor: &setup.redactor,
+            before_forget: setup.before_forget.clone(),
         };
         let logins: Vec<_> = setup
             .logins
@@ -454,6 +461,7 @@ impl World {
             on_room: &self.on_room,
             serial: true,
             redactor: &self.redactor,
+            before_forget: None,
         };
         self.orch = parts.orchestrator();
         self.scheduler = Scheduler::new(self.store.log.clone(), shared);

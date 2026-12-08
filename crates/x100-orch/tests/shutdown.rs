@@ -88,14 +88,14 @@ async fn shutdown_returns_only_once_every_connection_task_has_finished() {
 
     let orch = w.orch.clone();
     let mut shutdown = tokio::spawn(async move { orch.shutdown().await });
-    w.until("the connection's end is recorded", |s| {
-        !s.lease(lease).unwrap().state.is_live()
-    })
-    .await;
     let early = tokio::time::timeout(Duration::from_millis(500), &mut shutdown).await;
     assert!(
         early.is_err(),
         "shutdown returned while a connection's task was still writing its process list"
+    );
+    assert!(
+        w.state().lease(lease).unwrap().state.is_live(),
+        "the connection's end was recorded before its process was crossed off"
     );
 
     let (reader, mut written) = tokio::task::spawn_blocking(move || read_all(reader))
@@ -113,6 +113,7 @@ async fn shutdown_returns_only_once_every_connection_task_has_finished() {
         "{}",
         "the last process list names no connection"
     );
+    assert!(!w.state().lease(lease).unwrap().state.is_live());
     w.assert_log_folds();
 }
 

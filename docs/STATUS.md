@@ -63,6 +63,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     workspace build, clippy and fmt. `scripts/test.sh` for the whole workspace was left to the orchestrator. Not
     verified on macOS.
 
+- **Two load flakes fixed (2026-12-08).** A connection now stops its process and crosses it off the process list before its end is logged, so the next generation of a run can never start while the registry still names the old one (`x100-orch` `connection::end::reap`; `failures::a_connection_is_crossed_off_the_process_list_before_its_end_is_logged` holds the forget with `ProcessRegistry::before_forget` and fails without the change). `x100d::access` waits for the client to fold a grant after `send` and `revoke_access` instead of reading it at once, as the protocol gives no read-your-writes.
 - **K6-pre, thread and window polish (2026-12-08).** On k6-pre from c2299948 (K4b, not yet on main).
   - Threads: between two text blocks, tool calls, thinking and routine x100 outcomes are one closed work group
     with a summary ("Ran 1 command, used 1 tool and thought 2 times · 1 failed"). The client builds it

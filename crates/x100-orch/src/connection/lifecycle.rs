@@ -5,7 +5,7 @@ use tokio::sync::mpsc;
 use x100_core::inbox::InboxItem;
 use x100_core::run::{Failure, LeaseEvent, LeaseGrant, LeaseStart, Run, RunPurpose, View};
 use x100_core::thread::{InputKind, ItemBody};
-use x100_harness::{ConnectionControl, ConnectionOutput, Entry};
+use x100_harness::{ConnectionOutput, Entry};
 
 use crate::Shared;
 use crate::branches;
@@ -37,6 +37,7 @@ pub(crate) async fn run(
         lease,
         task,
         grant: None,
+        control: None,
         carried: start.carried.clone(),
         ended: false,
         offer: None,
@@ -61,10 +62,7 @@ pub(crate) async fn run(
     if let Some(rest) = actor.screen.finish(actor.ctx.clock.now()) {
         actor.record_chunk(rest).await;
     }
-    let processes = Arc::clone(&actor.shared.processes);
-    if let Err(e) = blocking(move || processes.forget(lease)).await {
-        eprintln!("x100: could not cross connection {lease}'s process off the list: {e}");
-    }
+    actor.forget_processes().await;
     actor.shared.fleet.release(lease);
     let _ = msgs.send(Msg::Exited {
         agent,
@@ -315,8 +313,9 @@ impl Actor_ {
             });
         }
         let control = handle.control();
+        self.control = Some(control.clone());
         if let Err(detail) = self.begin_turn(&control, first, ready, msgs).await {
-            return self.abort(&control, detail).await;
+            return self.fail(error(detail)).await;
         }
         let mut last_turn_check = tokio::time::interval(LAST_TURN_CHECK);
         loop {
@@ -326,14 +325,14 @@ impl Actor_ {
                         self.carried = carried;
                         let ready = match self.ready(&items).await {
                             Ok(r) => r,
-                            Err(detail) => return self.abort(&control, detail).await,
+                            Err(detail) => return self.fail(error(detail)).await,
                         };
                         if let Err(detail) = self.begin_turn(&control, items, ready, msgs).await {
-                            return self.abort(&control, detail).await;
+                            return self.fail(error(detail)).await;
                         }
                     }
                     Some(Cmd::Stop(how, ack)) => {
-                        let exit = self.stopped(how, &control).await;
+                        let exit = self.stopped(how).await;
                         let _ = ack.send(());
                         return exit;
                     }
@@ -341,13 +340,12 @@ impl Actor_ {
                         let over = over.map(LeaseEvent::OverShare);
                         let ending = over.into_iter().chain([LeaseEvent::Retired(why)]);
                         self.end(ending.collect(), Vec::new(), None).await;
-                        control.stop().await;
                         let _ = ack.send(());
                         return Exit::Quiet;
                     }
                     Some(Cmd::Compact(over)) => {
                         if let Err(detail) = self.compact(&control, over).await {
-                            return self.abort(&control, detail).await;
+                            return self.fail(error(detail)).await;
                         }
                     }
                     Some(Cmd::Resize(size, ack)) => {
@@ -358,13 +356,13 @@ impl Actor_ {
                         self.interrupting = running && control.interrupt().await.is_ok();
                         let _ = ack.send(self.interrupting);
                     }
-                    None => return self.stopped(How::Shutdown, &control).await,
+                    None => return self.stopped(How::Shutdown).await,
                 },
                 out = handle.next() => match out {
                     Some(ConnectionOutput::Failed(f)) => return self.fail(f).await,
                     Some(out) => {
                         match self.on_output(&control, out, msgs).await {
-                            Err(detail) => return self.abort(&control, detail).await,
+                            Err(detail) => return self.fail(error(detail)).await,
                             Ok(Some(exit)) => {
                                 control.stop().await;
                                 return exit;
@@ -382,9 +380,7 @@ impl Actor_ {
                     if self.streams.due().is_some() => self.flush_streams().await,
                 _ = last_turn_check.tick(), if self.handing_off.is_some() => {
                     if self.last_turn_overdue() {
-                        let exit = self.fail(Failure::LastTurnFailed).await;
-                        control.stop().await;
-                        return exit;
+                        return self.fail(Failure::LastTurnFailed).await;
                     }
                 }
             }
@@ -451,12 +447,6 @@ impl Actor_ {
             )
         })
         .await
-    }
-
-    async fn abort(&mut self, control: &ConnectionControl, detail: String) -> Exit {
-        let exit = self.fail(error(detail)).await;
-        control.stop().await;
-        exit
     }
 }
 
