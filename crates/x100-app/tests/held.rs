@@ -32,16 +32,43 @@ repeat = true
 steps = [{ text = "noted" }]
 "##;
 
+const MANY: &str = r##"
+[harness]
+name = "fake-many-held"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Launch Fernleaf" }
+steps = [
+  { call = { post = { to = "lead", text = "Note 1 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "Note 2 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "Note 3 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "Note 4 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "Note 5 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "Note 6 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "Note 7 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "Note 8 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "Note 9 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "Note 10 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"##;
+
 fn held_call(s: &ProjectState, f: impl Fn(&ToolCall) -> bool) -> Option<x100_core::id::ActionId> {
     s.held_actions()
         .find(|a| matches!(&a.action.request, Request::Tool { call, .. } if f(call)))
         .map(|a| a.action.id)
 }
 
-#[test]
-fn approve_and_deny_from_the_strip_reach_the_daemon() {
-    let mut run = Run::scripted(SCRIPT);
-    let client = run.client();
+fn asking_every_decision(run: &Run, client: &x100_client::Client) -> x100_core::id::ProjectId {
     let project = run
         .rt
         .block_on(async {
@@ -74,6 +101,14 @@ fn approve_and_deny_from_the_strip_reach_the_daemon() {
             None,
         ))
         .expect("the first message is sent");
+    project
+}
+
+#[test]
+fn approve_and_deny_from_the_strip_reach_the_daemon() {
+    let mut run = Run::scripted(SCRIPT);
+    let client = run.client();
+    let project = asking_every_decision(&run, &client);
     let (message, spec) = run
         .rt
         .block_on(client.wait_for(WAIT, |s| {
@@ -147,6 +182,67 @@ fn approve_and_deny_from_the_strip_reach_the_daemon() {
         None,
         "no error was shown"
     );
+}
+
+#[test]
+fn many_held_actions_scroll_inside_a_strip_that_keeps_its_share_of_the_chat() {
+    let mut run = Run::scripted(MANY);
+    let client = run.client();
+    let project = asking_every_decision(&run, &client);
+    run.rt
+        .block_on(client.wait_for(WAIT, |s| {
+            (s.projects.get(&project)?.held_actions().count() == 10).then_some(())
+        }))
+        .expect("ten calls are held");
+
+    let (window, mut vcx) = run.open(client.clone());
+    let held = vcx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .project(project)
+            .unwrap()
+            .chat
+            .read(cx)
+            .held()
+            .clone()
+    });
+    pump_until(&mut vcx, "all ten are in the strip", |vcx| {
+        vcx.read(|cx| held.read(cx).shown().len()) == 10 && bounds(vcx, "approve-9").is_some()
+    });
+    let strip = bounds(&mut vcx, "held-actions").expect("the strip is drawn");
+    let composer = bounds(&mut vcx, "composer-input").expect("the composer is drawn");
+    let window_height = gpui::px(900.);
+    assert!(
+        strip.size.height <= window_height * x100_app::held::HELD_SHARE,
+        "the strip takes {:?} of {window_height:?}",
+        strip.size.height
+    );
+    assert!(
+        composer.bottom() <= window_height && composer.top() >= strip.bottom(),
+        "the composer stays below the strip and inside the window: {composer:?} {strip:?}"
+    );
+    let last = bounds(&mut vcx, "approve-9").unwrap();
+    assert!(
+        last.top() > strip.bottom(),
+        "the last card starts below the strip's edge before scrolling: {last:?} {strip:?}"
+    );
+
+    for _ in 0..20 {
+        vcx.simulate_event(gpui::ScrollEvent {
+            position: strip.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-200.))),
+            ..Default::default()
+        });
+        pump(&mut vcx);
+    }
+    let last = bounds(&mut vcx, "approve-9").unwrap();
+    assert!(
+        last.bottom() <= strip.bottom() && last.top() >= strip.top(),
+        "scrolling the strip brings its last card into view: {last:?} {strip:?}"
+    );
+    assert_eq!(bounds(&mut vcx, "held-actions"), Some(strip));
+    assert_eq!(bounds(&mut vcx, "composer-input"), Some(composer));
 }
 
 fn leak(s: String) -> &'static str {

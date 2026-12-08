@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*, px};
+use crate::zoom::px;
+use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::action::{Decision, Risk};
 use x100_core::fold::{ProjectPart, ProjectState};
@@ -64,7 +65,10 @@ impl HeldModel {
     }
 }
 
+pub const HELD_SHARE: f32 = 0.4;
+
 pub struct HeldStrip {
+    scroll: gpui::ScrollHandle,
     session: Entity<Session>,
     project: ProjectId,
     held: Vec<HeldModel>,
@@ -89,6 +93,7 @@ impl HeldStrip {
             }
         });
         let mut view = Self {
+            scroll: gpui::ScrollHandle::new(),
             session,
             project,
             held: Vec::new(),
@@ -237,8 +242,12 @@ impl Render for HeldStrip {
             })
             .collect();
         div()
+            .id("held-actions")
             .debug_selector(|| "held-actions".into())
             .flex_none()
+            .max_h(gpui::relative(HELD_SHARE))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .flex()
             .flex_col()
             .gap(px(8.))
