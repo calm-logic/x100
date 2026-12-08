@@ -1,5 +1,4 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use x100_core::action::Decision;
 use x100_core::id::AgentId;
 
 use crate::app::{AgentMode, AgentUi, App, Prompt, TABS, Tab, Then, Where};
@@ -144,6 +143,12 @@ impl App {
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let chat = ui.tab == Tab::Chat;
+        if chat && self.stack_key(key) {
+            return;
+        }
+        let Where::Project(ui) = &mut self.at else {
+            return;
+        };
         let mentioning =
             chat && x100_client::paths::typed_mention(ui.input.before_cursor()).is_some();
         match key.code {
@@ -211,7 +216,6 @@ impl App {
                     return;
                 }
                 match tab {
-                    Tab::Held => self.key_held(key),
                     Tab::Team => self.key_team(key),
                     Tab::Specs => self.key_specs(key),
                     Tab::Tasks => self.key_tasks(key),
@@ -375,15 +379,18 @@ impl App {
         let project = ui.id;
         let unsent = body.clone();
         let has_attachments = !ui.attachments.is_empty();
+        let shown = self.shown_question();
         let snapshot = self.client.project(project);
         let (reply, body) = match snapshot {
-            Some(p) => match x100_client::questions::terminal_answer(&p, &body, has_attachments) {
-                Ok(answer) => answer,
-                Err(error) => {
-                    self.fail(error);
-                    return;
+            Some(p) => {
+                match x100_client::questions::terminal_answer(&p, shown, &body, has_attachments) {
+                    Ok(answer) => answer,
+                    Err(error) => {
+                        self.fail(error);
+                        return;
+                    }
                 }
-            },
+            }
             None => (None, body),
         };
         let Where::Project(ui) = &mut self.at else {
@@ -455,27 +462,6 @@ impl App {
                 self.info(format!("{}{more}", names.join("  ")));
             }
         }
-    }
-
-    fn key_held(&mut self, key: KeyEvent) {
-        let decision = match key.code {
-            KeyCode::Char('a') => Decision::Approved,
-            KeyCode::Char('d') => Decision::Denied,
-            _ => return,
-        };
-        let (Some(Target::Action(action)), Some(ui)) = (self.selected(), self.project_ui()) else {
-            return;
-        };
-        let (project, client) = (ui.id, self.client.clone());
-        let word = if decision == Decision::Approved {
-            "Approved"
-        } else {
-            "Denied"
-        };
-        self.spawn(async move {
-            client.decide_action(project, action, decision).await?;
-            Ok(word.into())
-        });
     }
 
     fn key_specs(&mut self, key: KeyEvent) {

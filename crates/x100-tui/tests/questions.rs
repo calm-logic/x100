@@ -33,7 +33,7 @@ fn cards_show_numbered_options_and_accept_number_then_text() {
     let original = run
         .rt
         .block_on(until::until(&run.client, project, "three cards", |p| {
-            let cards = x100_client::questions::cards(p);
+            let cards = in_stack_order(p);
             (cards.len() == 3).then_some(cards)
         }));
     let mut screen = run.tui_sized(Remember::none(), 120, 48);
@@ -62,5 +62,12 @@ fn cards_show_numbered_options_and_accept_number_then_text() {
         }
     }
     let shown = screen.wait_for("one card left", |t| t.contains("Decision · 1 of 1"));
-    assert!(shown.contains("Restart on current main?"), "{shown}");
+    assert!(shown.contains(&original[2].body), "{shown}");
+}
+
+fn in_stack_order(p: &x100_core::fold::ProjectState) -> Vec<x100_client::questions::Card> {
+    x100_client::stack::items(p, &Default::default())
+        .into_iter()
+        .filter_map(|i| i.question().cloned())
+        .collect()
 }

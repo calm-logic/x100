@@ -1,7 +1,6 @@
 pub mod agent;
 pub mod budget;
 pub mod chat;
-pub mod held;
 pub mod integrations;
 pub mod log;
 pub mod preview;
@@ -55,7 +54,6 @@ mod lead_tests {
         let pages = [
             ("chat", chat::page(&c, None)),
             ("team", team::page(&c)),
-            ("held", held::page(&c)),
             ("specs", specs::page(&c, x100_core::spec::SpecKind::Brd)),
             ("tasks", tasks::page(&c, &folding)),
             ("budget", budget::page(&c, None)),

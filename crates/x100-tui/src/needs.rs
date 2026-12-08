@@ -245,7 +245,7 @@ impl App {
         };
         self.open_project(project);
         let tab = match &item.waiting.kind {
-            WaitingKind::Held { .. } => Tab::Held,
+            WaitingKind::Held { .. } => Tab::Chat,
             WaitingKind::Merge { task, .. } | WaitingKind::Check { task, .. } => {
                 self.open_review(*task);
                 return;
@@ -264,6 +264,12 @@ impl App {
             WaitingKind::AfterMerge { .. } => Tab::Settings,
         };
         self.set_tab(tab);
+        if matches!(
+            item.waiting.kind,
+            WaitingKind::Held { .. } | WaitingKind::Question { .. }
+        ) {
+            self.show_in_stack(item.waiting.key());
+        }
         if let (Tab::Team, Some(agent)) = (tab, item.waiting.agent()) {
             self.open_agent(agent);
         }

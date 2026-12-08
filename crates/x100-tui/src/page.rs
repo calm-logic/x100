@@ -1,6 +1,6 @@
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use x100_core::id::{ActionId, AgentId, CredentialRef, TaskId};
+use x100_core::id::{AgentId, CredentialRef, TaskId};
 use x100_core::run::Lease;
 
 pub const DIM: Style = Style::new().fg(Color::DarkGray);
@@ -20,7 +20,6 @@ pub enum Target {
         spec: x100_core::spec::SpecKind,
         item: String,
     },
-    Action(ActionId),
     Lead(AgentId),
     Setting(Setting),
     DaemonSetting(x100_client::daemon_settings::Field),

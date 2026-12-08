@@ -18,7 +18,6 @@ use crate::thread::ThreadUi;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Tab {
     Chat,
-    Held,
     Team,
     Specs,
     Tasks,
@@ -28,9 +27,8 @@ pub enum Tab {
     Settings,
 }
 
-pub const TABS: [Tab; 9] = [
+pub const TABS: [Tab; 8] = [
     Tab::Chat,
-    Tab::Held,
     Tab::Team,
     Tab::Specs,
     Tab::Tasks,
@@ -44,7 +42,6 @@ impl Tab {
     pub fn name(self) -> &'static str {
         match self {
             Tab::Chat => "Chat",
-            Tab::Held => "Held",
             Tab::Team => "Team",
             Tab::Specs => "Specs",
             Tab::Tasks => "Tasks",
@@ -62,8 +59,7 @@ impl Tab {
     fn shows(self, part: ProjectPart) -> bool {
         matches!(
             (self, part),
-            (Tab::Chat, ProjectPart::Chat)
-                | (Tab::Held, ProjectPart::HeldActions)
+            (Tab::Chat, ProjectPart::Chat | ProjectPart::HeldActions)
                 | (Tab::Team, ProjectPart::Team)
                 | (Tab::Specs, ProjectPart::Specs)
                 | (Tab::Tasks, ProjectPart::Tasks | ProjectPart::Files)
@@ -137,6 +133,16 @@ pub enum Then {
     Daemon(crate::daemon_settings::Asked),
 }
 
+#[derive(Debug, Default)]
+pub struct StackUi {
+    pub shown: Option<x100_core::fold::Key>,
+    pub before: Vec<x100_core::fold::Key>,
+    pub appeared: Option<x100_core::time::Timestamp>,
+    pub scroll: usize,
+    pub visible: usize,
+    pub hint: Option<&'static str>,
+}
+
 pub struct ReviewUi {
     pub task: x100_core::id::TaskId,
     pub page: usize,
@@ -187,6 +193,7 @@ pub struct ProjectUi {
     pub prompt: Option<Prompt>,
     pub thread: Option<(Tab, x100_core::comment::Target)>,
     pub review: Option<ReviewUi>,
+    pub stack: StackUi,
 }
 
 impl ProjectUi {
@@ -214,6 +221,7 @@ impl ProjectUi {
             prompt: None,
             thread: None,
             review: None,
+            stack: StackUi::default(),
         }
     }
 
@@ -259,6 +267,7 @@ pub struct App {
     pub needs: crate::needs::Needs,
     pub roadmaps: HashMap<ProjectId, x100_client::roadmap::Folding>,
     pub copies: Vec<String>,
+    pub clock: std::sync::Arc<dyn x100_core::time::Clock>,
 }
 
 impl App {
@@ -286,6 +295,7 @@ impl App {
             needs: Default::default(),
             roadmaps: HashMap::new(),
             copies: Vec::new(),
+            clock: std::sync::Arc::new(crate::clock::WallClock),
         };
         app.refresh_needs();
         app.at = app.opening();

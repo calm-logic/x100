@@ -242,8 +242,12 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             }
             let snapshot = client.project(id);
             let (reply, body) = match snapshot {
-                Some(p) => x100_client::questions::terminal_answer(&p, &body, false)
-                    .map_err(Stop::Usage)?,
+                Some(p) => {
+                    let oldest =
+                        x100_client::waiting::question_answered(&p, None).map(|m| m.message.id);
+                    x100_client::questions::terminal_answer(&p, oldest, &body, false)
+                        .map_err(Stop::Usage)?
+                }
                 None => (None, body),
             };
             let sent = client.send_chat(id, body, vec![], reply).await?;

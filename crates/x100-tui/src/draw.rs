@@ -45,22 +45,23 @@ fn tab_bar(app: &App) -> Line<'static> {
     let Some(ui) = app.project_ui() else {
         return Line::default();
     };
-    let held = app
-        .client
-        .project(ui.id)
-        .map_or(0, |p| p.held_actions().count());
+    let waiting = app.client.with_state(|s| {
+        s.projects
+            .get(&ui.id)
+            .map_or(0, |p| p.held_actions().count() + p.open_questions().count())
+    });
     let mut spans = Vec::new();
     for (i, tab) in TABS.iter().enumerate() {
         let mut name = format!("{} {}", (i + 1) % 10, tab.name());
-        if *tab == Tab::Held && held > 0 {
-            name.push_str(&format!("({held})"));
+        if *tab == Tab::Chat && waiting > 0 {
+            name.push_str(&format!("({waiting})"));
         }
         if ui.dots.contains(tab) {
             name.push('•');
         }
         let style = if *tab == ui.tab {
             ACCENT.add_modifier(Modifier::BOLD | Modifier::REVERSED)
-        } else if ui.dots.contains(tab) || (*tab == Tab::Held && held > 0) {
+        } else if ui.dots.contains(tab) || (*tab == Tab::Chat && waiting > 0) {
             WARN
         } else {
             DIM
@@ -90,10 +91,16 @@ fn hints(app: &App) -> String {
                 crate::views::review::keys(model.as_ref(), r)
             });
             let tab = match ui.tab {
-                Tab::Chat => {
-                    "Enter sends · Ctrl-A attaches · Ctrl-Y copies a message · PgUp/PgDn scroll"
-                }
-                Tab::Held => "a approve · d deny",
+                Tab::Chat => match ui.stack.hint {
+                    Some(hint) => {
+                        return format!(
+                            "{hint} · Enter sends · Ctrl-A attaches · PgUp/PgDn scroll  ·  Tab next · p projects · q quits"
+                        );
+                    }
+                    None => {
+                        "Enter sends · Ctrl-A attaches · Ctrl-Y copies a message · PgUp/PgDn scroll"
+                    }
+                },
                 Tab::Team => match &ui.agent {
                     Some(a) if a.mode == crate::app::AgentMode::Skills => {
                         "Esc back · n new skill · e rewrite it · c h w m k g switch · l look"
@@ -221,11 +228,18 @@ impl App {
         } else {
             0
         };
+        let fixed = 3 + header.len() as u16 + input_height + prompt_height;
+        let dock = if chat {
+            self.dock_lines(width, area.height.saturating_sub(fixed) as usize)
+        } else {
+            Vec::new()
+        };
         let rows = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(header.len() as u16),
             Constraint::Min(2),
+            Constraint::Length(dock.len() as u16),
             Constraint::Length(input_height),
             Constraint::Length(prompt_height),
             Constraint::Length(1),
@@ -264,17 +278,18 @@ impl App {
         self.body = (body.width, body.height);
         self.draw_body(frame, body);
 
+        frame.render_widget(Paragraph::new(dock), rows[4]);
         let mut cursor = None;
         if chat {
-            cursor = Some(self.draw_input(frame, rows[4]));
+            cursor = Some(self.draw_input(frame, rows[5]));
         }
         if let Some(p) = self.project_ui().and_then(|u| u.prompt.as_ref()) {
-            cursor = Some(prompt_lines(frame, p, rows[5]));
+            cursor = Some(prompt_lines(frame, p, rows[6]));
         }
         if let Some(c) = cursor {
             frame.set_cursor_position(c);
         }
-        self.footer(frame, rows[6]);
+        self.footer(frame, rows[7]);
     }
 
     fn draw_body(&mut self, frame: &mut Frame, area: Rect) {
