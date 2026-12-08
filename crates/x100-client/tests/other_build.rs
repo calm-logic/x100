@@ -85,9 +85,10 @@ async fn refused_long(daemon: &Arc<Daemon>) -> (tempfile::TempDir, Client) {
         .expect("the right build answers first");
     daemon.right.store(false, Ordering::SeqCst);
     daemon.hang_up.notify_waiters();
-    until("the client has been refused long enough to back off", || {
-        daemon.refused.load(Ordering::SeqCst) >= 7
-    })
+    until(
+        "the client has been refused long enough to back off",
+        || daemon.refused.load(Ordering::SeqCst) >= 7,
+    )
     .await;
     assert!(
         matches!(client.stale(), Some(Stale::OtherBuild(_))),

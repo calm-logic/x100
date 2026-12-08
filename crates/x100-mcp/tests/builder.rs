@@ -1491,7 +1491,8 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
     let listed = loop {
         let (said, is_error) = try_call(&mcp, "projects", json!({})).await;
         assert!(
-            !said.contains("another build") && !said.contains("The connection to the daemon is lost"),
+            !said.contains("another build")
+                && !said.contains("The connection to the daemon is lost"),
             "the right daemon answers, yet the call said: {said}"
         );
         assert!(!is_error, "{said}");
