@@ -73,7 +73,7 @@ impl Resumable {
                 model: grant.model.clone(),
                 effort: grant.effort,
                 machine: grant.machine,
-                chosen: grant.chosen.clone(),
+                chosen: grant.chosen,
             },
             session: before.session.clone()?,
             dir: None,
