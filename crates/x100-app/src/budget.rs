@@ -352,17 +352,17 @@ fn prompt_cache(
     };
     out = out.child(all.render(open, cx));
     for r in &c.by_role {
-        if r.drivers == 0 && r.usage.all_input() == 0 {
+        if r.leases == 0 && r.usage.all_input() == 0 {
             continue;
         }
         let pct = r.hit_rate.map_or(0, |p| p.value());
         let value = r
             .hit_rate
             .map_or_else(|| "none".into(), |p| format!("{}%", p.value()));
-        let drivers = if r.resumed > 0 {
-            format!("{} drivers, {} resumed", r.drivers, r.resumed)
+        let leases = if r.resumed > 0 {
+            format!("{} connections, {} resumed", r.leases, r.resumed)
         } else {
-            format!("{} drivers", r.drivers)
+            format!("{} connections", r.leases)
         };
         let row = Row::new(
             format!("cache-{}", r.role.label()),
@@ -372,7 +372,7 @@ fn prompt_cache(
         )
         .details([
             format!("{} of {} turns warm", r.warm_turns, r.turns),
-            drivers,
+            leases,
         ]);
         out = out.child(row.render(open, cx));
     }
@@ -451,7 +451,7 @@ fn capacity(
         );
     }
     if let Some(m) = &c.machine {
-        let drivers = if m.cap == 0 {
+        let leases = if m.cap == 0 {
             0
         } else {
             (u64::from(m.live) * 100 / u64::from(m.cap)).min(100) as u8
@@ -477,12 +477,15 @@ fn capacity(
             .child(section("Machine"))
             .child(
                 Row::new(
-                    "machine-drivers",
-                    "Drivers",
-                    drivers,
+                    "machine-connections",
+                    "Connections",
+                    leases,
                     format!("{}/{}", m.live, m.cap),
                 )
-                .details([format!("{}: {} of {} drivers live", m.name, m.live, m.cap)])
+                .details([format!(
+                    "{}: {} of {} connections live",
+                    m.name, m.live, m.cap
+                )])
                 .render(open, cx),
             )
             .child(memory.render(open, cx))

@@ -71,7 +71,7 @@ struct ThreadItemLine<'a> {
 
 #[derive(Serialize, Deserialize)]
 struct TerminalLine<'a> {
-    driver: String,
+    lease: String,
     pos: i64,
     #[serde(borrow)]
     chunk: &'a RawValue,
@@ -159,7 +159,7 @@ impl Table {
             Table::Terminal => {
                 let mut stmt = conn
                     .prepare(
-                        "SELECT driver, pos, NULL, NULL, chunk FROM terminal ORDER BY driver, pos",
+                        "SELECT connection, pos, NULL, NULL, chunk FROM terminal ORDER BY connection, pos",
                     )
                     .expect("terminal table");
                 stmt.query_map([], |r| {
@@ -197,7 +197,7 @@ impl Table {
                 payload: &body,
             }),
             Table::Terminal => serde_json::to_string(&TerminalLine {
-                driver: row.key.clone().expect("a terminal row has its driver"),
+                lease: row.key.clone().expect("a terminal row has its connection"),
                 pos: row.pos,
                 chunk: &body,
             }),
@@ -249,8 +249,8 @@ impl Table {
             Table::Terminal => {
                 let l: TerminalLine = serde_json::from_str(line).expect("a terminal line");
                 conn.execute(
-                    "INSERT INTO terminal (driver, pos, chunk) VALUES (?1, ?2, ?3)",
-                    params![l.driver, l.pos, l.chunk.get()],
+                    "INSERT INTO terminal (connection, pos, chunk) VALUES (?1, ?2, ?3)",
+                    params![l.lease, l.pos, l.chunk.get()],
                 )
             }
         };
@@ -436,19 +436,19 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "parent": p.team.parent(a.id).map(|p| p.to_string()),
             "retired": p.team.is_retired(a.id),
             "state": a.state.name(),
-            "drivers": a.drivers.len(),
+            "connections": a.leases.len(),
             "open_tasks": a.open_tasks.len(),
             "waits": a.waits.len(),
             "skills": a.skills.len(),
             "processes": a.processes.keys().map(|n| n.0.clone()).collect::<Vec<_>>(),
             "cost": a.spent.cost,
         })))),
-        "drivers": keyed(s.drivers().map(|d| (d.driver.id.to_string(), json!({
-            "agent": d.driver.agent.to_string(),
-            "harness": d.driver.harness.to_string(),
-            "model": d.driver.model.0,
-            "purpose": name(&d.driver.purpose),
-            "why": name(&d.driver.why),
+        "connections": keyed(s.leases().map(|d| (d.lease.id.to_string(), json!({
+            "agent": d.lease.agent.to_string(),
+            "harness": d.lease.harness.to_string(),
+            "model": d.lease.model.0,
+            "purpose": name(&d.lease.purpose),
+            "why": name(&d.lease.why),
             "state": d.state.name(),
             "ended": d.ended.is_some(),
             "turns": d.turns,
@@ -551,12 +551,12 @@ fn thread_item_facts(t: &ThreadStore, s: &ProjectState) -> x100_store::Result<Va
 }
 
 fn terminal_facts(t: &Terminals, s: &ProjectState) -> x100_store::Result<Value> {
-    let drivers: Vec<DriverId> = s.drivers().map(|d| d.driver.id).collect();
+    let leases: Vec<DriverId> = s.leases().map(|d| d.lease.id).collect();
     let mut out = Map::new();
-    for driver in drivers {
-        let chunks = t.read(driver, None, usize::MAX)?;
+    for lease in leases {
+        let chunks = t.read(lease, None, usize::MAX)?;
         if !chunks.is_empty() {
-            out.insert(driver.to_string(), json!(chunks.len()));
+            out.insert(lease.to_string(), json!(chunks.len()));
         }
     }
     Ok(Value::Object(out))
@@ -589,7 +589,7 @@ fn is_record_map(at: &str) -> bool {
         last,
         "projects"
             | "agents"
-            | "drivers"
+            | "connections"
             | "tasks"
             | "messages"
             | "jobs"

@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use common::*;
 use http::Request;
 use x100_core::credential::{Projects, Refusal, UseOutcome};
-use x100_core::driver::RunPurpose;
 use x100_core::id::ProjectId;
+use x100_core::run::RunPurpose;
 use x100_vault::{EgressOutcome, UpstreamTrust};
 
 type Log = Arc<Mutex<Vec<String>>>;
@@ -698,7 +698,7 @@ async fn a_harnesss_telemetry_is_dropped_on_its_own_route_and_nowhere_else() {
         )
         .await
         .unwrap();
-    let other_driver = s
+    let other_lease = s
         .proxy
         .open_route(requester(RunPurpose::Work), &[], &[])
         .await
@@ -754,7 +754,7 @@ async fn a_harnesss_telemetry_is_dropped_on_its_own_route_and_nowhere_else() {
 
     s.admitted.refuse.lock().unwrap().push(ALLOWED.to_owned());
     let refused = https_via(
-        &other_driver,
+        &other_lease,
         &s.authority,
         ALLOWED,
         server.port,

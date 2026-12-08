@@ -119,7 +119,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
     let at = log.last().unwrap().at;
     let task = TaskId::from_u128(900);
     let action = ActionId::from_u128(900);
-    let driver = state.agent(f.ceo).unwrap().drivers.last().copied().unwrap();
+    let lease = state.agent(f.ceo).unwrap().leases.last().copied().unwrap();
     let report = Report {
         outcome: Outcome::Completed,
         summary: "Corrected Tech's note.".into(),
@@ -171,7 +171,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
                 id: action,
                 agent: f.ceo,
                 request: x100_core::action::Request::Tool {
-                    driver,
+                    lease,
                     call: ToolCall::ProposeChange(Proposal::Skill {
                         change: x100_core::skill::SkillChange::EditSkill {
                             name: x100_core::skill::SkillName("deploy".into()),
@@ -242,7 +242,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
 }
 
 #[test]
-fn the_project_leads_first_driver_after_its_rating_says_its_tier_and_why() {
+fn the_project_leads_first_connection_after_its_rating_says_its_tier_and_why() {
     use x100_core::effort::{Effort, EffortRange};
     use x100_core::id::{AgentId, MessageId, OneOffCallId};
     use x100_core::message::{Message, Route};
@@ -293,17 +293,15 @@ fn the_project_leads_first_driver_after_its_rating_says_its_tier_and_why() {
             Actor::Daemon,
             ProjectEvent::ChiefRated(ChiefRating::new(message, rated)),
         );
-        let first = b.start_driver(ceo, on.clone(), Effort::High, StartReason::Wake);
+        let first = b.grant_lease(ceo, on.clone(), Effort::High, StartReason::Wake);
         b.push(
             Actor::Daemon,
             ProjectEvent::Driver {
-                driver: first,
-                event: x100_core::driver::DriverEvent::Failed(
-                    x100_core::driver::Failure::StreamBroke,
-                ),
+                lease: first,
+                event: x100_core::run::LeaseEvent::Failed(x100_core::run::Failure::StreamBroke),
             },
         );
-        b.start_driver(ceo, on, Effort::High, StartReason::Wake);
+        b.grant_lease(ceo, on, Effort::High, StartReason::Wake);
         let state = b.state().clone();
         let names = Names {
             project: &state,
@@ -371,7 +369,7 @@ fn held_team_change_names_what_it_changes_and_its_details() {
         files: &files,
     };
     let req = Request::Tool {
-        driver: DriverId::from_u128(1),
+        lease: DriverId::from_u128(1),
         call: ToolCall::ProposeChange(Proposal::Team {
             changes: vec![TeamChange::AddLead(LeadSpec {
                 role: "Design".into(),
@@ -411,13 +409,13 @@ fn held_team_change_names_what_it_changes_and_its_details() {
 }
 
 #[test]
-fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
-    use x100_core::driver::{DriverEvent, Failure};
+fn a_connection_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
     use x100_core::effort::{Effort, EffortRange};
     use x100_core::harness::ProviderFailure;
     use x100_core::id::AgentId;
     use x100_core::money::Money;
     use x100_core::project::Settings;
+    use x100_core::run::{Failure, LeaseEvent};
     use x100_core::testing::{LogBuilder, START, opus};
 
     let daemon = DaemonState::fold(&daemon_log(START)).expect("folds");
@@ -447,12 +445,12 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
                 },
             },
         );
-        let driver = b.start_driver(ceo, opus(), Effort::High, StartReason::Wake);
+        let lease = b.grant_lease(ceo, opus(), Effort::High, StartReason::Wake);
         b.push(
             Actor::Daemon,
             ProjectEvent::Driver {
-                driver,
-                event: DriverEvent::Failed(Failure::Error {
+                lease,
+                event: LeaseEvent::Failed(Failure::Error {
                     detail: said.into(),
                     provider: Some(ProviderFailure::UsageLimit {
                         said: said.into(),
@@ -475,7 +473,7 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
     assert_eq!(
         text(Some(until), None),
         format!(
-            "Lead's driver stopped because the Claude Code account is out of usage, and it is \
+            "Lead's connection stopped because the Claude Code account is out of usage, and it is \
              skipped until {}: {said}",
             crate::words::moment(until)
         )
@@ -493,7 +491,7 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
     assert_eq!(
         text(Some(held), Some(backoff)),
         format!(
-            "Lead's driver stopped because the Claude Code account is out of usage, and it is \
+            "Lead's connection stopped because the Claude Code account is out of usage, and it is \
              skipped until {}, a cool-off of 8m, number 3 in a row with no reset given: {said}",
             crate::words::moment(held)
         )
@@ -501,14 +499,14 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
 }
 
 #[test]
-fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
-    use x100_core::driver::Chosen;
+fn the_log_says_what_chose_each_connections_model_and_when_the_pick_changes() {
     use x100_core::effort::{Effort, EffortRange};
     use x100_core::harness::ModelName;
     use x100_core::id::AgentId;
     use x100_core::message::ChatPick;
     use x100_core::money::Money;
     use x100_core::project::Settings;
+    use x100_core::run::Chosen;
     use x100_core::testing::{LogBuilder, START, opus};
 
     let daemon = DaemonState::fold(&daemon_log(START)).expect("folds");
@@ -545,7 +543,7 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
         })),
     );
     b.push(Actor::Builder, ProjectEvent::ChatPickSet(None));
-    let mut drivers = Vec::new();
+    let mut leases = Vec::new();
     for chosen in [
         Chosen::Pick,
         Chosen::List { entry: 1 },
@@ -557,15 +555,13 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
         },
         Chosen::Fixed,
     ] {
-        let d = b.start_driver(ceo, opus(), Effort::High, StartReason::Wake);
-        drivers.push((d, chosen));
+        let d = b.grant_lease(ceo, opus(), Effort::High, StartReason::Wake);
+        leases.push((d, chosen));
         b.push(
             Actor::Daemon,
             ProjectEvent::Driver {
-                driver: d,
-                event: x100_core::driver::DriverEvent::Failed(
-                    x100_core::driver::Failure::StreamBroke,
-                ),
+                lease: d,
+                event: x100_core::run::LeaseEvent::Failed(x100_core::run::Failure::StreamBroke),
             },
         );
     }
@@ -580,7 +576,7 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
     let mut log = b.finish();
     for e in log.iter_mut() {
         if let ProjectEvent::DriverStarted(d) = &mut e.event
-            && let Some((_, chosen)) = drivers.iter().find(|(id, _)| *id == d.id)
+            && let Some((_, chosen)) = leases.iter().find(|(id, _)| *id == d.id)
         {
             d.chosen = *chosen;
         }
@@ -664,11 +660,11 @@ fn each_step_of_an_upgrade_names_the_builds_and_what_waits() {
 }
 
 #[test]
-fn a_driver_given_up_for_its_own_agents_next_task_says_so() {
-    use x100_core::driver::{NextTask, RetireReason};
+fn a_connection_given_up_for_its_own_agents_next_task_says_so() {
+    use x100_core::run::{NextTask, RetireReason};
     assert_eq!(
-        drivers::retired(RetireReason::SlotNeeded),
-        "another agent needed its driver slot while it sat warm"
+        leases::retired(RetireReason::SlotNeeded),
+        "another agent needed its connection slot while it sat warm"
     );
     for next in [
         NextTask::Carried,
@@ -676,13 +672,13 @@ fn a_driver_given_up_for_its_own_agents_next_task_says_so() {
         NextTask::NoSession,
         NextTask::Kept,
     ] {
-        let said = drivers::retired(RetireReason::NextTask(next));
+        let said = leases::retired(RetireReason::NextTask(next));
         assert!(said.starts_with("its agent "), "{next:?}: {said}");
         assert!(!said.contains("another agent"), "{next:?}: {said}");
     }
     assert!(
-        drivers::retired(RetireReason::NextTask(NextTask::Carried))
+        leases::retired(RetireReason::NextTask(NextTask::Carried))
             .contains("its conversation goes on")
     );
-    assert!(drivers::retired(RetireReason::NextTask(NextTask::Fresh)).contains("fresh"));
+    assert!(leases::retired(RetireReason::NextTask(NextTask::Fresh)).contains("fresh"));
 }

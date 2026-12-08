@@ -11,11 +11,11 @@ use rig::*;
 use serde_json::json;
 use x100_core::action::{ActionState, Request};
 use x100_core::comment::PostTarget;
-use x100_core::driver::{
-    DriverState, Failure, HandoffCause, InFlight, StartReason, StopReason, TakeoverCause,
-};
 use x100_core::event::ProjectEvent;
 use x100_core::job::ProjectJob;
+use x100_core::run::{
+    Failure, HandoffCause, InFlight, LeaseState, StartReason, StopReason, TakeoverCause,
+};
 use x100_core::task::{Outcome, TaskState};
 use x100_core::thread::{InputKind, ItemBody as Item};
 use x100_core::tool::ToolCall;
@@ -28,7 +28,7 @@ fn finished_after_takeover(word: &str) -> String {
 when = {{ start_pack_contains = "You take over", input_contains = "A task for you: SCENARIO {word}" }}
 repeat = true
 steps = [
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "{word} finished after the takeover.", coverage = [{{ spec = "BRD: Request", requirement = "Hand work between drivers", met = true, how = "The work described by the task reached the reported state." }}] }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "{word} finished after the takeover.", coverage = [{{ spec = "BRD: Request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }}] }} }} }},
 ]
 "#
     )
@@ -40,7 +40,7 @@ when = { start_pack_contains = "You take over", input_contains = "Helped." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "KILL finished after the takeover.", coverage = [{ spec = "BRD: Request", requirement = "Hand work between drivers", met = true, how = "The work described by the task reached the reported state." }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "KILL finished after the takeover.", coverage = [{ spec = "BRD: Request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }] } } },
 ]
 "#;
 
@@ -48,7 +48,7 @@ const KILL: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO KILL" }
 steps = [
-  { write = "first.txt", content = "written by the first driver" },
+  { write = "first.txt", content = "written by the first connection" },
   { call = { form_team = { leads = [{ role = "Helper", charter = "Helps.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Helper}}" }, task = { new = { title = "Help", ask = "Help out.", attachments = [] } }, effort = "low" } } },
   { call = { post = { to = "lead", text = "KILL-MESSAGE", attachments = [] } } },
@@ -73,7 +73,7 @@ fn takeover_of(why: &StartReason) -> (HandoffCause, InFlight) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_task() {
+async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_the_task() {
     let turns = format!(
         "{}{HELPED}{}{KILL}",
         set_up("KILL"),
@@ -96,32 +96,29 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
     assert_eq!(report.outcome, Outcome::Completed);
     assert_eq!(report.summary, "KILL finished after the takeover.");
 
-    let drivers = rig.drivers_since(ceo, first);
-    assert_eq!(drivers.len(), 2, "one takeover: {drivers:#?}");
-    let (old, new) = (&drivers[0], &drivers[1]);
-    assert_eq!(old.driver.id, first);
+    let leases = rig.leases_since(ceo, first);
+    assert_eq!(leases.len(), 2, "one takeover: {leases:#?}");
+    let (old, new) = (&leases[0], &leases[1]);
+    assert_eq!(old.lease.id, first);
     assert!(
-        matches!(
-            old.state,
-            DriverState::Failed(Failure::ProcessExited { .. })
-        ),
+        matches!(old.state, LeaseState::Failed(Failure::ProcessExited { .. })),
         "{:?}",
         old.state
     );
-    assert_eq!(rig.provider(old.driver.id), CHEAP);
-    assert_eq!(rig.provider(new.driver.id), DEAR, "the other provider");
+    assert_eq!(rig.provider(old.lease.id), CHEAP);
+    assert_eq!(rig.provider(new.lease.id), DEAR, "the other provider");
     let s = rig.state();
     let range = s.project().unwrap().team.effort(ceo).unwrap();
     let needs = s.task(task).unwrap().state.assignment().unwrap().effort;
     assert!(
-        range.admits(new.driver.effort, needs),
+        range.admits(new.lease.effort, needs),
         "{:?} in {range:?} for {needs:?}",
-        new.driver.effort
+        new.lease.effort
     );
-    let StartReason::Handoff(h) = &new.driver.why else {
+    let StartReason::Handoff(h) = &new.lease.why else {
         panic!(
-            "the new driver's record names no handoff: {:?}",
-            new.driver.why
+            "the new connection's record names no handoff: {:?}",
+            new.lease.why
         )
     };
     assert_eq!(h.replaces, first);
@@ -139,18 +136,18 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
     let log = rig.log().await;
     let at = |f: &dyn Fn(&ProjectEvent) -> bool| log.iter().position(|e| f(&e.event));
     let failed = at(&|e| {
-        matches!(e, ProjectEvent::Driver { driver, event: x100_core::driver::DriverEvent::Failed(_) } if *driver == first)
+        matches!(e, ProjectEvent::Driver { lease, event: x100_core::run::LeaseEvent::Failed(_) } if *lease == first)
     })
     .expect("the failure is in the log");
-    let started = at(&|e| matches!(e, ProjectEvent::DriverStarted(d) if d.id == new.driver.id))
-        .expect("the new driver is in the log");
+    let started = at(&|e| matches!(e, ProjectEvent::DriverStarted(d) if d.id == new.lease.id))
+        .expect("the new connection is in the log");
     let checkpoint = log[failed..started]
         .iter()
         .find_map(|e| match &e.event {
             ProjectEvent::Checkpointed { agent, commit } if *agent == ceo => Some(commit.0.clone()),
             _ => None,
         })
-        .expect("the worktree is checkpointed between the failure and the new driver");
+        .expect("the worktree is checkpointed between the failure and the new connection");
     let kept = std::process::Command::new("git")
         .arg("-C")
         .arg(rig.worktree(ceo))
@@ -159,10 +156,10 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
         .unwrap();
     assert_eq!(
         String::from_utf8_lossy(&kept.stdout),
-        "written by the first driver"
+        "written by the first connection"
     );
 
-    let pack = rig.start_pack(new.driver.id).await;
+    let pack = rig.start_pack(new.lease.id).await;
     let calls = pack
         .split("DAEMON TOOL CALLS IN THIS TASK")
         .nth(1)
@@ -173,7 +170,7 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
     assert!(pack.contains("KILL-NOTE"), "{pack}");
     assert!(
         pack.contains(&format!(
-            "You take over the work of your previous driver, {first}"
+            "You take over the work of your previous connection, {first}"
         )),
         "{pack}"
     );
@@ -201,18 +198,18 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
     let transcript = rig.transcript(ceo).await;
     let mut seen = vec![];
     for e in &transcript {
-        if let Some(driver) = e.driver_id
-            && seen.last() != Some(&driver)
+        if let Some(lease) = e.driver_id
+            && seen.last() != Some(&lease)
         {
-            seen.push(driver);
+            seen.push(lease);
         }
     }
     assert!(
-        seen.ends_with(&[first, new.driver.id]),
-        "one record, the first driver's entries and then the second's: {seen:?}"
+        seen.ends_with(&[first, new.lease.id]),
+        "one record, the first connection's entries and then the second's: {seen:?}"
     );
     assert!(transcript.iter().any(|e| {
-        e.driver_id == Some(new.driver.id)
+        e.driver_id == Some(new.lease.id)
             && matches!(
                 e.body,
                 Item::DriverStarted {
@@ -222,7 +219,7 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
             )
     }));
     assert!(transcript.iter().any(|e| {
-        e.driver_id == Some(new.driver.id)
+        e.driver_id == Some(new.lease.id)
             && matches!(
                 &e.body,
                 Item::Input {
@@ -244,7 +241,7 @@ steps = [
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_daemon_call_in_flight_when_its_driver_dies_takes_effect_once() {
+async fn a_daemon_call_in_flight_when_its_connection_dies_takes_effect_once() {
     let turns = format!(
         "{}{}{INFLIGHT}",
         set_up("INFLIGHT"),
@@ -259,17 +256,17 @@ async fn a_daemon_call_in_flight_when_its_driver_dies_takes_effect_once() {
     .await;
 
     let crashed = rig
-        .drivers_of(ceo)
+        .leases_of(ceo)
         .into_iter()
-        .find(|d| matches!(d.state, DriverState::Failed(_)))
-        .expect("the driver that made the call is gone");
-    let drivers = rig.drivers_since(ceo, crashed.driver.id);
-    assert_eq!(drivers.len(), 2, "{drivers:#?}");
+        .find(|d| matches!(d.state, LeaseState::Failed(_)))
+        .expect("the connection that made the call is gone");
+    let leases = rig.leases_since(ceo, crashed.lease.id);
+    assert_eq!(leases.len(), 2, "{leases:#?}");
     assert_eq!(
-        drivers[0].state,
-        DriverState::Failed(Failure::ProcessExited { code: Some(9) })
+        leases[0].state,
+        LeaseState::Failed(Failure::ProcessExited { code: Some(9) })
     );
-    let (cause, in_flight) = takeover_of(&drivers[1].driver.why);
+    let (cause, in_flight) = takeover_of(&leases[1].lease.why);
     assert!(matches!(
         cause,
         HandoffCause::Takeover(TakeoverCause::Failed(Failure::ProcessExited {
@@ -283,7 +280,7 @@ async fn a_daemon_call_in_flight_when_its_driver_dies_takes_effect_once() {
     let record = s.action(action).expect("the call's action");
     assert_eq!(record.state, ActionState::CarriedOut);
     assert!(matches!(&record.action.request,
-        Request::Tool { driver, call: ToolCall::Post { to: PostTarget::Lead, text, .. } } if *driver == drivers[0].driver.id && text == "INFLIGHT-MESSAGE"));
+        Request::Tool { lease, call: ToolCall::Post { to: PostTarget::Lead, text, .. } } if *lease == leases[0].lease.id && text == "INFLIGHT-MESSAGE"));
 
     let log = rig.log().await;
     let sent: Vec<_> = log
@@ -294,7 +291,7 @@ async fn a_daemon_call_in_flight_when_its_driver_dies_takes_effect_once() {
         })
         .collect();
     assert_eq!(sent.len(), 1, "the call took effect once");
-    let pack = rig.start_pack(drivers[1].driver.id).await;
+    let pack = rig.start_pack(leases[1].lease.id).await;
     assert!(
         pack.contains("It was making a daemon tool call when it stopped, post"),
         "{pack}"
@@ -316,7 +313,7 @@ steps = [
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_call_from_a_replaced_driver_is_refused() {
+async fn a_call_from_a_replaced_connection_is_refused() {
     let turns = format!(
         "{}{}{REPLACED}",
         set_up("REPLACED"),
@@ -335,7 +332,7 @@ async fn a_call_from_a_replaced_driver_is_refused() {
             agent: ceo,
         })
         .await
-        .expect("the builder replaces the driver");
+        .expect("the builder replaces the connection");
     rig.until("the task is reported", |p| {
         (!matches!(p.task(task)?.state, TaskState::InProgress(_))).then_some(())
     })
@@ -359,14 +356,14 @@ async fn a_call_from_a_replaced_driver_is_refused() {
         "a refused call changes nothing"
     );
 
-    let drivers = rig.drivers_since(ceo, first);
+    let leases = rig.leases_since(ceo, first);
     assert_eq!(
-        drivers[0].state,
-        DriverState::Ended(x100_core::driver::EndReason::Stopped(
+        leases[0].state,
+        LeaseState::Ended(x100_core::run::EndReason::Stopped(
             StopReason::ReplacedByBuilder
         ))
     );
-    let (cause, in_flight) = takeover_of(&drivers[1].driver.why);
+    let (cause, in_flight) = takeover_of(&leases[1].lease.why);
     assert_eq!(
         cause,
         HandoffCause::Takeover(TakeoverCause::Stopped(StopReason::ReplacedByBuilder))
@@ -397,7 +394,7 @@ steps = [{ text = "going quiet" }, { stall = true }]
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stalled_driver_is_replaced_once_the_stall_timeout_passes() {
+async fn a_stalled_connection_is_replaced_once_the_stall_timeout_passes() {
     let turns = format!(
         "{}{}{STALL}",
         set_up("STALL"),
@@ -415,8 +412,8 @@ async fn a_stalled_driver_is_replaced_once_the_stall_timeout_passes() {
     rig.clock_to(START + timeout - Duration::from_secs(1)).await;
     tokio::time::sleep(Duration::from_millis(2500)).await;
     assert_eq!(
-        rig.state().driver(first).unwrap().state,
-        DriverState::Running,
+        rig.state().lease(first).unwrap().state,
+        LeaseState::Running,
         "not replaced before the timeout"
     );
 
@@ -425,20 +422,17 @@ async fn a_stalled_driver_is_replaced_once_the_stall_timeout_passes() {
         (!matches!(p.task(task)?.state, TaskState::InProgress(_))).then_some(())
     })
     .await;
-    let drivers = rig.drivers_since(ceo, first);
+    let leases = rig.leases_since(ceo, first);
     assert!(
-        matches!(
-            drivers[0].state,
-            DriverState::Failed(Failure::Stalled { .. })
-        ),
+        matches!(leases[0].state, LeaseState::Failed(Failure::Stalled { .. })),
         "{:?}",
-        drivers[0].state
+        leases[0].state
     );
-    let (cause, _) = takeover_of(&drivers[1].driver.why);
+    let (cause, _) = takeover_of(&leases[1].lease.why);
     assert!(matches!(
         cause,
         HandoffCause::Takeover(TakeoverCause::Failed(Failure::Stalled { .. }))
     ));
-    assert_eq!(rig.provider(drivers[1].driver.id), DEAR);
+    assert_eq!(rig.provider(leases[1].lease.id), DEAR);
     rig.finish().await;
 }

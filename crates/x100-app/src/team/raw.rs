@@ -9,7 +9,7 @@ use crate::term::TerminalView;
 pub const DEFAULT_SIZE: (usize, usize) = (100, 40);
 
 pub struct Raw {
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub view: Entity<TerminalView>,
     pub state: RawState,
     pub _follow: Task<()>,
@@ -25,7 +25,7 @@ pub enum RawState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawShown {
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub state: RawState,
     pub text: String,
     pub screen: Vec<String>,
@@ -36,7 +36,7 @@ impl Raw {
     pub fn shown(&self, cx: &gpui::App) -> RawShown {
         let view = self.view.read(cx);
         RawShown {
-            driver: self.driver,
+            lease: self.lease,
             state: self.state.clone(),
             text: view.grid().all_text(),
             screen: view.grid().screen_text(),

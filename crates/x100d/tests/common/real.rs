@@ -234,14 +234,14 @@ impl Real {
             .wait_for(PATIENCE, |s| f(s.projects.get(&project)?))
             .await
             .unwrap_or_else(|_| {
-                let drivers: Vec<_> = self
+                let leases: Vec<_> = self
                     .client
                     .project(project)
-                    .map(|p| p.drivers().map(|d| d.state.clone()).collect())
+                    .map(|p| p.leases().map(|d| d.state.clone()).collect())
                     .unwrap_or_default();
                 panic!(
-                    "timed out waiting until {what}; the model was asked {} times; drivers: \
-                     {drivers:?}",
+                    "timed out waiting until {what}; the model was asked {} times; connections: \
+                     {leases:?}",
                     self.provider.requests().len()
                 )
             })
@@ -306,7 +306,7 @@ async fn connect(data: &std::path::Path) -> Client {
 pub async fn read_all(
     client: &Client,
     project: ProjectId,
-    driver: DriverId,
+    lease: DriverId,
 ) -> Vec<(TermPos, Chunk)> {
     let mut out: Vec<(TermPos, Chunk)> = Vec::new();
     loop {
@@ -314,7 +314,7 @@ pub async fn read_all(
         let page = client
             .request(ReadTerminal {
                 project,
-                driver,
+                lease,
                 after,
                 limit: 1000,
             })

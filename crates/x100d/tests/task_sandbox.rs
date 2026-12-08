@@ -112,10 +112,10 @@ async fn a_sandbox_for_one_task_shows_nothing_of_the_workers_other_tasks_worktre
     let tasks: Vec<Option<TaskId>> = s
         .agent(coder)
         .unwrap()
-        .drivers
+        .leases
         .iter()
-        .filter_map(|d| s.driver(*d))
-        .map(|d| d.driver.task)
+        .filter_map(|d| s.lease(*d))
+        .map(|d| d.lease.task)
         .collect();
     assert_eq!(tasks, [Some(a), Some(b)]);
 }

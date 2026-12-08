@@ -53,7 +53,7 @@ fn creation_opens_a_ready_project_and_the_next_run_reopens_it() {
     first.press(KeyCode::Enter);
     first.wait_for("ready project", |s| s.contains("x100 · Fernleaf"));
     let id = first.tui.app.project_ui().unwrap().id;
-    assert_eq!(run.client.project(id).unwrap().drivers().count(), 0);
+    assert_eq!(run.client.project(id).unwrap().leases().count(), 0);
     type_brief(&mut first);
     first.press(KeyCode::Enter);
     let text = first.wait_for("the project is open on its chat", |s| {

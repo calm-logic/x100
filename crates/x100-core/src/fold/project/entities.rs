@@ -470,14 +470,14 @@ impl ProjectState {
             return Err("the environment operation expired");
         }
         let run = self
-            .driver(op.run)
+            .lease(op.run)
             .ok_or("the operation's run grant ended")?;
         if !run.state.is_live()
-            || run.driver.agent != op.actor
+            || run.lease.agent != op.actor
             || run.started != op.generation
-            || run.driver.machine != op.executor
+            || run.lease.machine != op.executor
             || run.task != Some(op.task)
-            || !self.acting_drivers(op.actor).contains(&op.run)
+            || !self.acting_leases(op.actor).contains(&op.run)
             || !self.task_allows_environment_http(op.actor, op.task)
         {
             return Err("the operation's task or run grant ended");

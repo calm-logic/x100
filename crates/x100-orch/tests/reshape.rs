@@ -754,7 +754,7 @@ async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reach
                     e.event,
                     ProjectEvent::DriverStarted(_)
                         | ProjectEvent::Driver {
-                            event: x100_core::driver::DriverEvent::TurnStarted { .. },
+                            event: x100_core::run::LeaseEvent::TurnStarted { .. },
                             ..
                         }
                 )
@@ -772,7 +772,7 @@ async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reach
         matches!(
             e.event,
             ProjectEvent::Driver {
-                event: x100_core::driver::DriverEvent::TurnStarted { ref given },
+                event: x100_core::run::LeaseEvent::TurnStarted { ref given },
                 ..
             } if given.contains(&told)
         )

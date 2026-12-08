@@ -31,8 +31,8 @@ fn million(_f: &Fernleaf, task: Option<TaskId>) -> Pack {
         workspace: String::new(),
         window_tokens: 1_000_000,
         share_percent: 50,
-        driver_model: None,
-        allowed_drivers: String::new(),
+        connection_model: None,
+        allowed_models: String::new(),
         cap: None,
         task,
     }
@@ -40,8 +40,8 @@ fn million(_f: &Fernleaf, task: Option<TaskId>) -> Pack {
 
 fn said(f: &Fernleaf, i: usize, text: String) -> NewThreadItem {
     NewThreadItem::for_run(
-        &ThreadKey::driver(f.backend, f.backend_driver),
-        RunId::from_driver(f.backend_driver),
+        &ThreadKey::lease(f.backend, f.backend_lease),
+        RunId::from_driver(f.backend_lease),
         format!("said-{i}"),
         f.log.last().unwrap().at,
         ItemBody::Text { text },
@@ -227,8 +227,8 @@ fn a_transcript_of_a_start_pack_alone_has_no_tail() {
     let f = fernleaf();
     let (_store_dir, store) = store_of(&f);
     let pack = NewThreadItem::for_run(
-        &ThreadKey::driver(f.backend, f.backend_driver),
-        RunId::from_driver(f.backend_driver),
+        &ThreadKey::lease(f.backend, f.backend_lease),
+        RunId::from_driver(f.backend_lease),
         "start-pack",
         f.log.last().unwrap().at,
         ItemBody::Input {
@@ -333,11 +333,11 @@ fn a_turns_input_has_an_absolute_cap() {
 }
 
 #[test]
-fn the_earlier_entries_hint_names_the_thread_of_an_earlier_driver() {
+fn the_earlier_entries_hint_names_the_thread_of_an_earlier_connection() {
     let f = fernleaf();
     let (_store_dir, store) = store_of(&f);
     let earlier = DriverId::from_u128(77_001);
-    let earlier_thread = ThreadKey::driver(f.backend, earlier);
+    let earlier_thread = ThreadKey::lease(f.backend, earlier);
     for i in 0..3 {
         store
             .threads

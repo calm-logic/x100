@@ -109,7 +109,7 @@ fn running_without_a_sandbox_asks_before_it_turns_on_from_the_page() {
     screen.press(KeyCode::Enter);
     let text = screen.text();
     assert!(
-        text.contains("Run every driver as you, with no sandbox?"),
+        text.contains("Run every connection as you, with no sandbox?"),
         "{text}"
     );
     screen.type_text("n");

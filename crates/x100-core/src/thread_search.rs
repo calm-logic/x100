@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::driver::RunPurpose;
 use crate::id::{AgentId, RunId, TaskId};
+use crate::run::RunPurpose;
 use crate::task_search::TaskStatus;
 use crate::thread::{Capture, ThreadState};
 use crate::time::Timestamp;

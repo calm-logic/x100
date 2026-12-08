@@ -3,10 +3,10 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use x100_core::capacity::UsageWindow;
-use x100_core::driver::{ContextFill, Failure};
 use x100_core::harness::{Blocked, ProviderFailure};
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
+use x100_core::run::{ContextFill, Failure};
 
 use super::{VERSIONS, effort_name};
 use crate::failure::{classify_codex, is_prompt_too_long, login_not_saved};
@@ -162,7 +162,7 @@ impl CodexRpc {
             attached,
             persist: attached || spec.session_dir.is_some(),
             resume: spec.resume.clone(),
-            name: format!("x100 driver {}", spec.driver),
+            name: format!("x100 connection {}", spec.lease),
             price,
             next_id: 0,
             requests: HashMap::new(),
@@ -171,7 +171,7 @@ impl CodexRpc {
             thread: None,
             turn: None,
             turn_seq: 0,
-            sources: Sources::new(spec.driver),
+            sources: Sources::new(spec.lease),
             phase: None,
             interrupt_waiting: false,
             spent: nothing_spent(),
@@ -883,7 +883,7 @@ mod tests {
 
     fn rpc() -> CodexRpc {
         let spec = ConnectionSpec {
-            driver: DriverId::from_u128(1),
+            lease: DriverId::from_u128(1),
             model: ModelName("gpt-6-luna".into()),
             effort: Effort::Low,
             dir: "/work".into(),

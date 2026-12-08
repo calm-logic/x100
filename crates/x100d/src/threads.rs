@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 use serde_json::Value;
-use x100_core::driver::{DriverState, View};
-use x100_core::fold::DriverRecord;
+use x100_core::fold::LeaseRecord;
 use x100_core::id::{AgentId, DriverId, RunId, TaskId};
+use x100_core::run::{LeaseState, View};
 use x100_core::thread::{
     Capture, ItemBody, Partial, Pos, Slice, SubEnd, ThreadAddress, ThreadInfo, ThreadItem,
     ThreadKey, ThreadState,
@@ -60,8 +60,8 @@ pub fn info(store: &ProjectStore, key: &ThreadKey) -> Result<ThreadInfo, RpcErro
         return Ok(found);
     }
     let record = store.log.with_state(|s| {
-        s.driver(key.driver)
-            .filter(|d| d.driver.agent == key.agent && key.call.is_none())
+        s.lease(key.lease)
+            .filter(|d| d.lease.agent == key.agent && key.call.is_none())
             .cloned()
     });
     let Some(record) = record else {
@@ -69,8 +69,8 @@ pub fn info(store: &ProjectStore, key: &ThreadKey) -> Result<ThreadInfo, RpcErro
     };
     let empty = ThreadSummary {
         thread: key.to_string(),
-        driver: key.driver,
-        run: Some(record.driver.run),
+        lease: key.lease,
+        run: Some(record.lease.run),
         call: None,
         entries: 0,
         first: Pos(0),
@@ -79,7 +79,7 @@ pub fn info(store: &ProjectStore, key: &ThreadKey) -> Result<ThreadInfo, RpcErro
         latest: record.started,
         task: None,
     };
-    Ok(driver_thread(key.clone(), &empty, Some(&record), &[]))
+    Ok(lease_thread(key.clone(), &empty, Some(&record), &[]))
 }
 
 pub fn address_info(
@@ -138,9 +138,9 @@ fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadI
                 .read_thread_kind(&summary.thread, "capture_gap")?,
         );
         events.sort_by_key(|i| i.position);
-        lifecycles.insert(summary.driver, events);
+        lifecycles.insert(summary.lease, events);
     }
-    for (driver, events) in &lifecycles {
+    for (lease, events) in &lifecycles {
         let mut calls: Vec<String> = events
             .iter()
             .filter_map(|e| subagent_call(&e.body).map(str::to_owned))
@@ -150,7 +150,7 @@ fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadI
         for call in calls {
             if summaries
                 .iter()
-                .any(|t| t.driver == *driver && t.call.as_deref() == Some(call.as_str()))
+                .any(|t| t.lease == *lease && t.call.as_deref() == Some(call.as_str()))
             {
                 continue;
             }
@@ -164,8 +164,8 @@ fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadI
                 _ => None,
             });
             summaries.push(ThreadSummary {
-                thread: ThreadKey::driver(agent, *driver).child(&call).to_string(),
-                driver: *driver,
+                thread: ThreadKey::lease(agent, *lease).child(&call).to_string(),
+                lease: *lease,
                 run: child_run,
                 call: Some(call),
                 entries: 0,
@@ -181,16 +181,16 @@ fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadI
     for summary in &summaries {
         let key = ThreadKey {
             agent,
-            driver: summary.driver,
+            lease: summary.lease,
             call: summary.call.clone(),
         };
-        let record = store.log.with_state(|s| s.driver(summary.driver).cloned());
+        let record = store.log.with_state(|s| s.lease(summary.lease).cloned());
         let own = lifecycles
-            .get(&summary.driver)
+            .get(&summary.lease)
             .map(Vec::as_slice)
             .unwrap_or_default();
         out.push(match &summary.call {
-            None => driver_thread(key, summary, record.as_ref(), own),
+            None => lease_thread(key, summary, record.as_ref(), own),
             Some(call) => child_thread(key, summary, record.as_ref(), call, own),
         });
     }
@@ -207,10 +207,10 @@ fn subagent_call(body: &ItemBody) -> Option<&str> {
     }
 }
 
-fn driver_thread(
+fn lease_thread(
     key: ThreadKey,
     summary: &ThreadSummary,
-    record: Option<&DriverRecord>,
+    record: Option<&LeaseRecord>,
     lifecycle: &[ThreadItem],
 ) -> ThreadInfo {
     let why: Vec<Partial> = lifecycle
@@ -227,18 +227,18 @@ fn driver_thread(
         });
     let (state, how) = match record.map(|r| &r.state) {
         None => (ThreadState::Unknown, None),
-        Some(DriverState::Warm) => (ThreadState::Idle, None),
-        Some(DriverState::Ended(reason)) => (ThreadState::Ended, Some(say(reason))),
-        Some(DriverState::Failed(failure)) => (ThreadState::Failed, Some(say(failure))),
+        Some(LeaseState::Warm) => (ThreadState::Idle, None),
+        Some(LeaseState::Ended(reason)) => (ThreadState::Ended, Some(say(reason))),
+        Some(LeaseState::Failed(failure)) => (ThreadState::Failed, Some(say(failure))),
         Some(_) => (ThreadState::Running, None),
     };
     ThreadInfo {
         key,
-        run: summary.run.or_else(|| record.map(|r| r.driver.run)),
-        task: summary.task.or(record.and_then(|r| r.driver.task)),
-        harness: record.map(|r| r.driver.harness),
-        model: record.map(|r| r.driver.model.0.clone()),
-        effort: record.map(|r| r.driver.effort),
+        run: summary.run.or_else(|| record.map(|r| r.lease.run)),
+        task: summary.task.or(record.and_then(|r| r.lease.task)),
+        harness: record.map(|r| r.lease.harness),
+        model: record.map(|r| r.lease.model.0.clone()),
+        effort: record.map(|r| r.lease.effort),
         started: Some(record.map_or(summary.started, |r| r.started)),
         ended: record.and_then(|r| r.ended),
         state,
@@ -251,14 +251,14 @@ fn driver_thread(
         },
         kind: None,
         description: None,
-        terminal: record.is_some_and(|r| r.driver.view == View::Terminal),
+        terminal: record.is_some_and(|r| r.lease.view == View::Terminal),
     }
 }
 
 fn child_thread(
     key: ThreadKey,
     summary: &ThreadSummary,
-    record: Option<&DriverRecord>,
+    record: Option<&LeaseRecord>,
     call: &str,
     lifecycle: &[ThreadItem],
 ) -> ThreadInfo {
@@ -266,10 +266,10 @@ fn child_thread(
         key,
         run: summary
             .run
-            .or_else(|| record.map(|r| RunId::subagent(r.driver.run, call))),
-        task: summary.task.or(record.and_then(|r| r.driver.task)),
-        harness: record.map(|r| r.driver.harness),
-        model: record.map(|r| r.driver.model.0.clone()),
+            .or_else(|| record.map(|r| RunId::subagent(r.lease.run, call))),
+        task: summary.task.or(record.and_then(|r| r.lease.task)),
+        harness: record.map(|r| r.lease.harness),
+        model: record.map(|r| r.lease.model.0.clone()),
         effort: None,
         started: Some(summary.started),
         ended: None,
@@ -279,7 +279,7 @@ fn child_thread(
         capture: Capture::Whole,
         kind: None,
         description: None,
-        terminal: record.is_some_and(|r| r.driver.view == View::Terminal),
+        terminal: record.is_some_and(|r| r.lease.view == View::Terminal),
     };
     let mut why = Vec::new();
     for entry in lifecycle

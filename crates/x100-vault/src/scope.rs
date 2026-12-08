@@ -1,12 +1,12 @@
 use x100_core::credential::{Credential, Refusal, Via};
-use x100_core::driver::RunPurpose;
 use x100_core::id::{AgentId, DriverId, ProjectId};
+use x100_core::run::RunPurpose;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Requester {
     pub project: ProjectId,
     pub agent: AgentId,
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub purpose: RunPurpose,
 }
 
@@ -77,7 +77,7 @@ mod tests {
         Requester {
             project: ProjectId::from_u128(7),
             agent: AgentId::from_u128(8),
-            driver: DriverId::from_u128(9),
+            lease: DriverId::from_u128(9),
             purpose,
         }
     }
@@ -135,7 +135,7 @@ mod tests {
                 &proxy("api.homebox.test")
             ),
             Err(Refusal::ProjectNotAllowed),
-            "a credential with no project reaches no driver"
+            "a credential with no project reaches no connection"
         );
     }
 }

@@ -547,7 +547,7 @@ mod tests {
             assert!(limit_notice(line), "a notice: {line}");
         }
         let others = [
-            "Waiting for driver: Login 7-day usage limit 100%, resets Dec 1, 1am",
+            "Waiting for connection: Login 7-day usage limit 100%, resets Dec 1, 1am",
             "- Usage instead of Budget: one optional project usage limit, reset weekly",
             "> the weekly limit resets on Monday, so hold new work",
             "fn looks_like_usage_limit(text: &str) -> bool {",

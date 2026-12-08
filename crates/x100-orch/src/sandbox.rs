@@ -155,11 +155,11 @@ pub fn ensure_slots(dir: &Path, n: u32) -> std::io::Result<()> {
     Ok(())
 }
 
-fn driver_dir(home: &Path, driver: DriverId) -> Result<PathBuf, String> {
+fn connection_dir(home: &Path, lease: DriverId) -> Result<PathBuf, String> {
     let d = real_dir(home, Path::new("d/x100-sessions"))
         .and_then(|_| real_dir(home, Path::new("d")))
         .map_err(|e| format!("making {}/d: {e}", home.display()))?;
-    let at = d.join(short(driver));
+    let at = d.join(short(lease));
     if std::fs::symlink_metadata(&at).is_ok_and(|m| !m.file_type().is_dir()) {
         std::fs::remove_file(&at).map_err(|e| format!("removing {}: {e}", at.display()))?;
     }
@@ -482,13 +482,13 @@ impl Sandboxes {
         provider: &[String],
         telemetry: &[(&str, &str, &str)],
     ) -> Result<Placed, String> {
-        let (agent, driver) = (requester.agent, requester.driver);
+        let (agent, lease) = (requester.agent, requester.lease);
         if settings.run_without_sandbox {
             eprintln!(
-                "x100: driver {driver} runs without a sandbox, as the daemon's \
+                "x100: connection {lease} runs without a sandbox, as the daemon's \
                  run_without_sandbox setting allows: it can do anything you can"
             );
-            let state = self.containment.dir.join("uncontained").join(short(driver));
+            let state = self.containment.dir.join("uncontained").join(short(lease));
             let (way, env) = self
                 .route(requester, login_hosts, provider, telemetry, None)
                 .await?;
@@ -508,8 +508,8 @@ impl Sandboxes {
         }
         let backend = self.containment.backend.as_ref().map_err(|why| {
             format!(
-                "no sandbox can be made on this machine ({why}), so no driver is started; the \
-                 daemon setting run_without_sandbox runs drivers uncontained, which is unsafe"
+                "no sandbox can be made on this machine ({why}), so no connection is started; the \
+                 daemon setting run_without_sandbox runs connections uncontained, which is unsafe"
             )
         })?;
         let (agent_box, ended) = self
@@ -534,7 +534,7 @@ impl Sandboxes {
         Ok(Placed {
             wrap: sandbox.wrap(),
             expose,
-            state: driver_dir(sandbox.home(), driver)?,
+            state: connection_dir(sandbox.home(), lease)?,
             tmp: Some(sandbox.tmp()),
             env,
             contained: true,
@@ -691,7 +691,7 @@ impl Sandboxes {
         };
         let Some(agent_box) = agent_box.filter(|b| b.sandbox.is_alive()) else {
             return Err(
-                "you have no sandbox to run a process in: this daemon runs drivers \
+                "you have no sandbox to run a process in: this daemon runs connections \
                         without one"
                     .into(),
             );
@@ -1318,7 +1318,7 @@ mod login_tests {
         assert!(shown.replaced(), "renamed over");
         assert!(
             !super::ShownLogin::now(login).replaced(),
-            "a new driver's is current"
+            "a new connection's is current"
         );
     }
 

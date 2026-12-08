@@ -353,9 +353,9 @@ fn waits(kind: &WaitingKind) -> Option<Waits> {
             BudgetReached::Lead(_) => Waits::LeadBudget,
         },
         WaitingKind::Stuck { why, .. } => match why {
-            Stuck::NoDriver(_) => Waits::NoDriver,
+            Stuck::NoRoom(_) => Waits::NoRoom,
             Stuck::WaitedTooLong { .. } => Waits::WaitedTooLong,
-            Stuck::DriversFailed { .. } => Waits::DriversFailed,
+            Stuck::ConnectionsFailed { .. } => Waits::ConnectionsFailed,
             Stuck::GaveUp { .. } => Waits::GaveUp,
             Stuck::Unanswered { .. } => Waits::Unanswered,
         },

@@ -68,9 +68,9 @@ impl LogLines {
 }
 
 fn housekeeping(event: &ProjectEvent, n: &Names) -> bool {
-    use x100_core::driver::DriverEvent;
     use x100_core::job::{JobEvent, ProjectJob, ProjectRoutine};
     use x100_core::ledger::{Charge, ChargeSource};
+    use x100_core::run::LeaseEvent;
     match event {
         ProjectEvent::JobScheduled(job) => matches!(
             job.does,
@@ -96,7 +96,7 @@ fn housekeeping(event: &ProjectEvent, n: &Names) -> bool {
         | ProjectEvent::BuildOutputMeasured { .. }
         | ProjectEvent::BranchRefreshed { .. }
         | ProjectEvent::Driver {
-            event: DriverEvent::ContextReported(_),
+            event: LeaseEvent::ContextReported(_),
             ..
         }
         | ProjectEvent::Charged(Charge {

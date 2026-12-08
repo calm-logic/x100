@@ -78,7 +78,7 @@ async fn transcript(
 async fn idle_on(r: &Real, ceo: AgentId, n: usize) {
     r.until("the CEO is idle", |p| {
         let a = p.agent(ceo)?;
-        (a.state == AgentState::Idle && a.drivers.len() == n).then_some(())
+        (a.state == AgentState::Idle && a.leases.len() == n).then_some(())
     })
     .await;
 }
@@ -267,11 +267,11 @@ async fn contained(program: Program) {
         "{said}"
     );
 
-    let first = *s.agent(ceo).unwrap().drivers.last().unwrap();
+    let first = *s.agent(ceo).unwrap().leases.last().unwrap();
     r.client
         .request(StopDriver {
             project,
-            driver: first,
+            lease: first,
         })
         .await
         .unwrap();
@@ -292,7 +292,7 @@ async fn contained(program: Program) {
     let said = results(&r, project, ceo).await;
     assert!(
         said.contains("fetched: served-by-the-first"),
-        "the next driver reached the server: {said}"
+        "the next connection reached the server: {said}"
     );
 
     let anchors: Vec<u32> = sandboxes(&r);
@@ -312,7 +312,7 @@ async fn contained(program: Program) {
 }
 
 fn sandboxes(r: &Real) -> Vec<u32> {
-    let text = std::fs::read_to_string(r.data.join("drivers.json")).unwrap();
+    let text = std::fs::read_to_string(r.data.join("connections.json")).unwrap();
     let map: std::collections::BTreeMap<String, Vec<serde_json::Value>> =
         serde_json::from_str(&text).unwrap();
     map.iter()
@@ -322,11 +322,11 @@ fn sandboxes(r: &Real) -> Vec<u32> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_claude_code_driver_is_contained_and_its_server_outlives_it() {
+async fn a_claude_code_connection_is_contained_and_its_server_outlives_it() {
     contained(Program::Claude).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_codex_driver_is_contained_and_its_server_outlives_it() {
+async fn a_codex_connection_is_contained_and_its_server_outlives_it() {
     contained(Program::Codex).await;
 }

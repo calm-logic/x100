@@ -1,12 +1,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::appearance::Appearance;
-use crate::driver::Incompatible;
 use crate::effort::EffortRange;
 use crate::id::{AgentId, InboxItemId, WaitId};
 use crate::inbox::InboxItem;
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Money;
+use crate::run::Incompatible;
 use crate::wait::{Wait, WaitEnd};
 
 fn is_false(b: &bool) -> bool {
@@ -75,7 +75,7 @@ pub enum AgentState {
 #[serde(rename_all = "snake_case")]
 pub enum Waiting {
     OnWaits,
-    ForDriver(Vec<Incompatible>),
+    ForRoom(Vec<Incompatible>),
 }
 
 impl AgentState {
@@ -86,7 +86,7 @@ impl AgentState {
             AgentState::Planned => "Planned",
             AgentState::Working => "Working",
             AgentState::Waiting(Waiting::OnWaits) => "Waiting(OnWaits)",
-            AgentState::Waiting(Waiting::ForDriver(_)) => "Waiting(ForDriver)",
+            AgentState::Waiting(Waiting::ForRoom(_)) => "Waiting(ForRoom)",
             AgentState::Idle => "Idle",
             AgentState::Retired => "Retired",
         }
@@ -105,8 +105,8 @@ pub enum AgentEvent {
         wait: WaitId,
         end: WaitEnd,
     },
-    NoDriver(Vec<Incompatible>),
-    DriverFound,
+    NoRoom(Vec<Incompatible>),
+    RoomFound,
     StillWaiting,
     WentIdle,
     Retired,
@@ -137,8 +137,8 @@ impl AgentEvent {
             AgentEvent::Delivered { .. } => "Delivered",
             AgentEvent::WaitOpened(_) => "WaitOpened",
             AgentEvent::WaitEnded { .. } => "WaitEnded",
-            AgentEvent::NoDriver(_) => "NoDriver",
-            AgentEvent::DriverFound => "DriverFound",
+            AgentEvent::NoRoom(_) => "NoRoom",
+            AgentEvent::RoomFound => "RoomFound",
             AgentEvent::StillWaiting => "StillWaiting",
             AgentEvent::WentIdle => "WentIdle",
             AgentEvent::Retired => "Retired",
@@ -165,11 +165,11 @@ pub fn next(state: &AgentState, event: &AgentEvent) -> Result<AgentState, Reject
         (S::Working | S::Waiting(Waiting::OnWaits), E::WaitOpened(_))
         | (S::Working, E::StillWaiting) => Some(S::Waiting(Waiting::OnWaits)),
         (S::Working | S::Waiting(_), E::WaitEnded { .. }) => Some(state.clone()),
-        (S::Working | S::Waiting(Waiting::ForDriver(_)), E::NoDriver(why)) => {
-            Some(S::Waiting(Waiting::ForDriver(why.clone())))
+        (S::Working | S::Waiting(Waiting::ForRoom(_)), E::NoRoom(why)) => {
+            Some(S::Waiting(Waiting::ForRoom(why.clone())))
         }
-        (S::Waiting(Waiting::ForDriver(_)), E::DriverFound) => Some(S::Working),
-        (S::Working | S::Waiting(Waiting::ForDriver(_)), E::WentIdle) => Some(S::Idle),
+        (S::Waiting(Waiting::ForRoom(_)), E::RoomFound) => Some(S::Working),
+        (S::Working | S::Waiting(Waiting::ForRoom(_)), E::WentIdle) => Some(S::Idle),
         (S::Planned | S::Idle, E::Retired) => Some(S::Retired),
         (
             _,

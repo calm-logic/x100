@@ -8,10 +8,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use x100_core::driver::{Failure, View};
 use x100_core::effort::Effort;
 use x100_core::harness::{HarnessKind, ModelName, ModelOffer, Support};
 use x100_core::id::DriverId;
+use x100_core::run::{Failure, View};
 use x100_core::settings::DaemonSettings;
 
 use crate::handle::ConnectionHandle;
@@ -64,7 +64,7 @@ impl LoginPlace {
 
 #[derive(Debug, Clone)]
 pub struct ConnectionSpec {
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub model: ModelName,
     pub effort: Effort,
     pub dir: PathBuf,
@@ -150,7 +150,7 @@ impl CommandWrapper {
         (self.0)(line)
     }
 
-    pub(crate) fn driver(&self, line: CommandLine) -> Result<CommandLine, StartError> {
+    pub(crate) fn connection(&self, line: CommandLine) -> Result<CommandLine, StartError> {
         if line.program.is_absolute() && !line.program.exists() {
             return Err(StartError::Spawn(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
@@ -258,7 +258,7 @@ pub enum StartError {
     },
     #[error("this harness cannot {0}")]
     Unsupported(&'static str),
-    #[error("could not prepare the driver: {0}")]
+    #[error("could not prepare the connection: {0}")]
     Prepare(#[source] std::io::Error),
     #[error("could not start the child process: {0}")]
     Spawn(#[source] std::io::Error),
@@ -266,7 +266,7 @@ pub enum StartError {
     Refused(String),
     #[error("this harness runs on the builder's own login, and no login directory was given")]
     NoLogin,
-    #[error("the driver failed while starting: {failure:?}; its last stderr: {stderr}")]
+    #[error("the connection failed while starting: {failure:?}; its last stderr: {stderr}")]
     Failed { failure: Failure, stderr: String },
 }
 
@@ -299,7 +299,7 @@ pub const DEFAULT_INHERITED_ENV: &[&str] = &[
 #[cfg(test)]
 pub(crate) fn test_spec() -> ConnectionSpec {
     ConnectionSpec {
-        driver: x100_core::id::DriverId::from_u128(1),
+        lease: x100_core::id::DriverId::from_u128(1),
         model: x100_core::harness::ModelName("m".into()),
         effort: x100_core::effort::Effort::Low,
         dir: "/work".into(),

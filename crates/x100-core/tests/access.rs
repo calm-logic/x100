@@ -102,7 +102,7 @@ impl Log {
             id,
             agent: CEO,
             request: Request::Tool {
-                driver: DriverId::from_u128(9),
+                lease: DriverId::from_u128(9),
                 call,
             },
         };

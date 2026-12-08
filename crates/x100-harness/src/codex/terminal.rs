@@ -7,8 +7,8 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
-use x100_core::driver::View;
 use x100_core::harness::{HarnessKind, ModelOffer, Support};
+use x100_core::run::View;
 use x100_core::time::Clock;
 
 use super::{Provider, TOKEN_VAR, config_toml, models, rpc};
@@ -255,7 +255,7 @@ impl Harness for CodexTerminal {
         let env = self.environment(&dir.join("home"), &dir.join("codex-home"), &spec);
         let address = format!("unix://{}", socket.display());
 
-        let server = spec.wrap.driver(CommandLine {
+        let server = spec.wrap.connection(CommandLine {
             program: self.config.program.clone(),
             args: ["app-server", "--listen", &address]
                 .iter()
@@ -317,7 +317,7 @@ impl Harness for CodexTerminal {
         let handle = supervisor::launch(launch, Box::new(protocol), wire).await?;
 
         let thread = handle.info().session.clone().unwrap_or_default();
-        let viewer = spec.wrap.driver(CommandLine {
+        let viewer = spec.wrap.connection(CommandLine {
             program: self.config.program.clone(),
             args: ["--remote", &address, "resume", &thread]
                 .iter()
@@ -331,7 +331,7 @@ impl Harness for CodexTerminal {
                     return Ok(handle);
                 }
                 Err(StartError::Refused(
-                    "the driver ended before its terminal attached".into(),
+                    "the connection ended before its terminal attached".into(),
                 ))
             }
             Err(e) => {

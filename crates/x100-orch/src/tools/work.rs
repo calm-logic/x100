@@ -102,12 +102,12 @@ pub(super) fn delegate(
     };
     let mut assignment = Assignment::new(Party::Agent(me), assignee, range.clamp(effort));
     assignment.models = super::team::validate_models(at, models, range)?;
-    assignment.parent_tier = at.driver_tier();
+    assignment.parent_tier = at.lease_tier();
     assignment.parent_run = at
         .ctx
-        .driver
-        .and_then(|d| at.state.driver(d))
-        .map(|r| r.driver.run);
+        .lease
+        .and_then(|d| at.state.lease(d))
+        .map(|r| r.lease.run);
     assignment.fresh = fresh;
     let given = TaskEvent::Delegated;
     let id = match task {
@@ -871,7 +871,7 @@ fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> 
         }
         return Ok(p);
     }
-    if let Some(t) = at.driver_task()
+    if let Some(t) = at.lease_task()
         && at.me.open_tasks.contains(&t)
         && at.state.reflection_of(t).is_none()
     {

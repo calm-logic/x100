@@ -6,10 +6,10 @@ use std::time::{Duration, SystemTime};
 
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
-use x100_core::driver::DriverState;
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::ProjectId;
+use x100_core::run::LeaseState;
 use x100_core::time::Clock;
 use x100_jobs::Scheduler;
 use x100_orch::{Desk, Orchestrator};
@@ -242,14 +242,14 @@ impl Hub {
                 .map(|store| {
                     store.log.with_state(|state| {
                         state
-                            .drivers()
+                            .leases()
                             .filter(|d| {
                                 matches!(
                                     d.state,
-                                    DriverState::Starting
-                                        | DriverState::Running
-                                        | DriverState::Compacting
-                                        | DriverState::HandingOff(_)
+                                    LeaseState::Starting
+                                        | LeaseState::Running
+                                        | LeaseState::Compacting
+                                        | LeaseState::HandingOff(_)
                                 )
                             })
                             .count()

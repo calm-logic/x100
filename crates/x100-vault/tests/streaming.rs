@@ -9,7 +9,7 @@ use http::{Request, Response};
 use http_body_util::BodyExt;
 use tokio::sync::{Notify, oneshot};
 use x100_core::credential::UseOutcome;
-use x100_core::driver::RunPurpose;
+use x100_core::run::RunPurpose;
 
 const CHUNK: usize = 64 * 1024;
 

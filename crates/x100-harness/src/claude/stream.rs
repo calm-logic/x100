@@ -1,10 +1,10 @@
 use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};
-use x100_core::driver::{ContextFill, Failure};
 use x100_core::id::DriverId;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Usage};
+use x100_core::run::{ContextFill, Failure};
 use x100_core::thread::{SubEnd, SubEvent};
 
 use super::rows::{self, Said, blocks};
@@ -65,7 +65,7 @@ impl ClaudeStream {
         initial_context: String,
         expects_tools: bool,
         session: Option<String>,
-        driver: DriverId,
+        lease: DriverId,
     ) -> Self {
         Self {
             start_pack,
@@ -83,7 +83,7 @@ impl ClaudeStream {
             usage_so_far: Usage::default(),
             mcp_checked: false,
             turn_seq: 0,
-            sources: Sources::new(driver),
+            sources: Sources::new(lease),
             stream_msg: HashMap::new(),
             stream_blocks: HashMap::new(),
             streamed_sources: HashMap::new(),

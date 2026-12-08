@@ -157,7 +157,7 @@ fn setup(script: &str) -> Setup<'_> {
     let mut setup = Setup::new(script);
     setup.settings.stuck_review_after = HOUR;
     setup.settings.stuck_queue_after = HOUR;
-    setup.settings.stuck_driver_after = HOUR;
+    setup.settings.stuck_connection_after = HOUR;
     setup.settings.stuck_renudge_after = RENUDGE;
     setup
 }

@@ -842,14 +842,14 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
             .task
             .map(|t| format!(" · on {}", task_named(p, t.task.id)))
             .unwrap_or_default();
-        let driver = match row.driver {
+        let lease = match row.lease {
             Some(dr) => format!(
-                " · driver {} ({}, {})",
-                dr.driver.id,
-                output_log::driver_label(d, &dr.driver),
-                words::driver_state(&dr.state)
+                " · connection {} ({}, {})",
+                dr.lease.id,
+                output_log::lease_label(d, &dr.lease),
+                words::lease_state(&dr.state)
             ),
-            None => " · no driver".into(),
+            None => " · no connection".into(),
         };
         let builds = words::builds(
             row.agent.build_output.as_ref(),
@@ -864,7 +864,7 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
         };
         let _ = writeln!(
             out,
-            "{}{} {} · {} · effort {}-{}{slots}{task}{driver}{builds}",
+            "{}{} {} · {} · effort {}-{}{slots}{task}{lease}{builds}",
             "  ".repeat(depth),
             row.agent.role,
             a,

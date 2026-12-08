@@ -62,8 +62,8 @@ impl EffortRange {
         needed.clamp(self.min, self.max)
     }
 
-    pub fn admits(self, driver: Effort, task_needs: Effort) -> bool {
-        self.contains(driver) && driver >= self.clamp(task_needs)
+    pub fn admits(self, lease: Effort, task_needs: Effort) -> bool {
+        self.contains(lease) && lease >= self.clamp(task_needs)
     }
 }
 
@@ -117,15 +117,15 @@ mod tests {
 
     proptest! {
         #[test]
-        fn an_admitted_driver_is_in_range_and_meets_the_clamped_need(
-            a in effort(), b in effort(), driver in effort(), need in effort()
+        fn an_admitted_connection_is_in_range_and_meets_the_clamped_need(
+            a in effort(), b in effort(), lease in effort(), need in effort()
         ) {
             let range = EffortRange::new(a.min(b), a.max(b)).unwrap();
-            let admitted = range.admits(driver, need);
-            prop_assert_eq!(admitted, range.contains(driver) && driver >= range.clamp(need));
+            let admitted = range.admits(lease, need);
+            prop_assert_eq!(admitted, range.contains(lease) && lease >= range.clamp(need));
             if admitted {
-                prop_assert!(range.min() <= driver && driver <= range.max());
-                prop_assert!(driver >= need || driver == range.max());
+                prop_assert!(range.min() <= lease && lease <= range.max());
+                prop_assert!(lease >= need || lease == range.max());
             }
             prop_assert!(range.admits(range.max(), need));
         }

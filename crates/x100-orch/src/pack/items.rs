@@ -365,8 +365,8 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                  not report your own task without it."
             )
         }
-        InboxItem::NoDriver { agent, why } => format!(
-            "{} is waiting for a driver: {why:?}\nAgent: {agent}",
+        InboxItem::NoRoom { agent, why } => format!(
+            "{} is waiting for a connection: {why:?}\nAgent: {agent}",
             who(state, Party::Agent(*agent))
         ),
         InboxItem::BudgetReached { lead } => format!(
@@ -421,7 +421,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 .unwrap_or_default();
             format!(
                 "The builder stopped a task you delegated: {title}\nTask: {task}\nAssignee: \
-                 {assignee}\nIts drivers have ended, and the work done so far stays on its \
+                 {assignee}\nIts connections have ended, and the work done so far stays on its \
                  assignee's branch and in its worktree. It stays stopped until the builder starts \
                  it again; you cannot. No report on it comes meanwhile: carry on with your \
                  other work. If the work must go on without it, tell your delegator, or for the \
@@ -482,7 +482,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
         } => {
             let title = state.task(*task).map_or("", |t| t.task.title.as_str());
             format!(
-                "A driver for {} could not start on a task you gave it, so no turn of its began: \
+                "A connection for {} could not start on a task you gave it, so no turn of its began: \
                  {}.\nTask: {task} \"{title}\"\nAgent: {agent}\nFailure: {}\nNothing about the \
                  work failed, and the task stays with it: the daemon tries it again, and after \
                  three failures in a row, again after a while, and the builder is shown it. You \
@@ -546,10 +546,10 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
                     order.join("; ")
                 )
             }
-            StuckWork::Driver {
+            StuckWork::Room {
                 agent, held: true, ..
             } => format!(
-                "{} has been held for {waited} after its drivers kept failing. Its work stays \
+                "{} has been held for {waited} after its connections kept failing. Its work stays \
                  with it and the daemon tries it again by itself; the builder is shown it. If the \
                  work cannot wait, tell whoever gave it to you.\nAgent: {agent}",
                 party(state, Party::Agent(*agent))
@@ -581,13 +581,13 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
                 },
                 task_line(*task)
             ),
-            StuckWork::Driver { agent, .. } => format!(
-                "{} has waited {waited} for a driver, longer than it was expected to: {}. Its \
-                 work stays with it and starts by itself once a driver can be found; the builder \
+            StuckWork::Room { agent, .. } => format!(
+                "{} has waited {waited} for a connection, longer than it was expected to: {}. Its \
+                 work stays with it and starts by itself once a connection can be found; the builder \
                  is shown it. If the work cannot wait, tell whoever gave it to you.\nAgent: \
                  {agent}",
                 party(state, Party::Agent(*agent)),
-                driver_wait(state, *agent)
+                room_wait(state, *agent)
             ),
         };
         text.push_str("\n- ");
@@ -596,20 +596,20 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
     text
 }
 
-fn driver_wait(state: &ProjectState, agent: AgentId) -> &'static str {
+fn room_wait(state: &ProjectState, agent: AgentId) -> &'static str {
     use x100_core::agent::{AgentState, Waiting};
-    use x100_core::driver::DriverWait;
+    use x100_core::run::RoomWait;
     match state.agent(agent).map(|a| &a.state) {
-        Some(AgentState::Waiting(Waiting::ForDriver(why))) => match DriverWait::of(why) {
-            DriverWait::Budget => "a budget stops it",
-            DriverWait::Queued { .. } => {
+        Some(AgentState::Waiting(Waiting::ForRoom(why))) => match RoomWait::of(why) {
+            RoomWait::Budget => "a budget stops it",
+            RoomWait::Queued { .. } => {
                 "it is queued for capacity: a usage window, the machine's room or a cap"
             }
-            DriverWait::RoundEnd => "the objective's round is over",
-            DriverWait::Harness => {
+            RoomWait::RoundEnd => "the objective's round is over",
+            RoomWait::Harness => {
                 "a harness it needs is blocked until the daemon's next try of it works"
             }
-            DriverWait::Setting => "nothing it may run on is allowed, or in its effort range",
+            RoomWait::Setting => "nothing it may run on is allowed, or in its effort range",
         },
         _ => "it no longer waits",
     }
@@ -861,8 +861,8 @@ pub(crate) fn party(state: &ProjectState, party: Party) -> String {
 pub(crate) fn failure(f: &TaskFailure) -> String {
     match f {
         TaskFailure::Assignee { reason } => reason.clone(),
-        TaskFailure::DriverFailures(fs) => {
-            format!("its drivers failed {} times in a row", fs.len())
+        TaskFailure::ConnectionFailures(fs) => {
+            format!("its connections failed {} times in a row", fs.len())
         }
         TaskFailure::NoProgress { turns } => {
             format!("{turns} turns in a row ended with it neither reported nor waited on")

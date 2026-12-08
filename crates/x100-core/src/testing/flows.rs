@@ -3,7 +3,6 @@ use std::time::Duration;
 use crate::action::{ActionEvent, ActionKind, ClassifiedBy, Request, Risk};
 use crate::agent::{Agent, AgentEvent, Position};
 use crate::comment::{PostTarget, ReplyId};
-use crate::driver::DriverEvent;
 use crate::effort::Effort;
 use crate::event::ProjectEvent;
 use crate::id::{ActionId, AgentId, DriverId, JobId, MessageId, TaskId};
@@ -12,6 +11,7 @@ use crate::job::{JobEvent, ProjectJob, ProjectRoutine, Schedule};
 use crate::message::{Message, Route};
 use crate::money::Percent;
 use crate::party::{Actor, Party};
+use crate::run::LeaseEvent;
 use crate::task::{
     Assignment, Opening as TaskOpening, Outcome, Progress, Report, Task, TaskEvent, Verdict,
 };
@@ -19,8 +19,8 @@ use crate::testing::{LogBuilder, commit};
 use crate::tool::{Delegated, Delegatee, Recipient, ToolCall};
 
 impl LogBuilder {
-    pub fn update(&mut self, driver: DriverId, task: TaskId, note: &str, done: u8) {
-        let agent = self.agent_of(driver);
+    pub fn update(&mut self, lease: DriverId, task: TaskId, note: &str, done: u8) {
+        let agent = self.agent_of(lease);
         let progress = Progress {
             note: note.into(),
             done: Some(Percent::new(done).expect("a percentage")),
@@ -32,7 +32,7 @@ impl LogBuilder {
             spec_links: None,
             spec_ids: None,
         };
-        self.tool(driver, call, |b| {
+        self.tool(lease, call, |b| {
             b.task_event(
                 Actor::Agent(agent),
                 task,
@@ -43,12 +43,12 @@ impl LogBuilder {
 
     pub fn message(
         &mut self,
-        driver: DriverId,
+        lease: DriverId,
         to: Recipient,
         body: &str,
         in_reply_to: Option<MessageId>,
     ) -> MessageId {
-        let from = self.agent_of(driver);
+        let from = self.agent_of(lease);
         let call = ToolCall::Message {
             to,
             body: body.into(),
@@ -58,7 +58,7 @@ impl LogBuilder {
         let id = self.id(MessageId::new);
         let Recipient::Agent(to) = to;
         let route = Route::Between { from, to };
-        self.tool(driver, call, |b| {
+        self.tool(lease, call, |b| {
             let m = Message {
                 id,
                 route,
@@ -75,11 +75,11 @@ impl LogBuilder {
 
     pub fn post_lead(
         &mut self,
-        driver: DriverId,
+        lease: DriverId,
         body: &str,
         in_reply_to: Option<MessageId>,
     ) -> MessageId {
-        let from = self.agent_of(driver);
+        let from = self.agent_of(lease);
         let call = ToolCall::Post {
             to: PostTarget::Lead,
             text: body.into(),
@@ -89,7 +89,7 @@ impl LogBuilder {
             question: None,
         };
         let id = self.id(MessageId::new);
-        self.tool(driver, call, |b| {
+        self.tool(lease, call, |b| {
             let m = Message {
                 id,
                 route: Route::CeoToBuilder,
@@ -121,16 +121,16 @@ impl LogBuilder {
 
     pub fn delegate(
         &mut self,
-        driver: DriverId,
+        lease: DriverId,
         to: AgentId,
         title: &str,
         ask: &str,
         effort: Effort,
     ) -> TaskId {
-        let from = self.agent_of(driver);
+        let from = self.agent_of(lease);
         let call = delegate_call(Delegatee::Child(to), title, ask, effort);
         let mut task = None;
-        self.tool(driver, call, |b| {
+        self.tool(lease, call, |b| {
             b.push(
                 Actor::Daemon,
                 ProjectEvent::BranchRefreshed {
@@ -146,13 +146,13 @@ impl LogBuilder {
 
     pub fn delegate_new(
         &mut self,
-        driver: DriverId,
+        lease: DriverId,
         role: &str,
         title: &str,
         ask: &str,
         effort: Effort,
     ) -> (TaskId, AgentId) {
-        let from = self.agent_of(driver);
+        let from = self.agent_of(lease);
         let charter = format!("{role} for {title}.");
         let to = Delegatee::NewWorker {
             role: role.into(),
@@ -163,7 +163,7 @@ impl LogBuilder {
         };
         let worker = self.id(AgentId::new);
         let mut task = None;
-        self.tool(driver, delegate_call(to, title, ask, effort), |b| {
+        self.tool(lease, delegate_call(to, title, ask, effort), |b| {
             let agent = Agent {
                 id: worker,
                 role: role.into(),
@@ -259,8 +259,8 @@ impl LogBuilder {
         id
     }
 
-    pub fn report(&mut self, driver: DriverId, task: TaskId, summary: &str) {
-        let agent = self.agent_of(driver);
+    pub fn report(&mut self, lease: DriverId, task: TaskId, summary: &str) {
+        let agent = self.agent_of(lease);
         let call = ToolCall::Report {
             task,
             outcome: crate::tool::AgentOutcome::Completed,
@@ -276,7 +276,7 @@ impl LogBuilder {
             change: None,
             coverage: Vec::new(),
         };
-        self.tool(driver, call, |b| {
+        self.tool(lease, call, |b| {
             b.task_event(Actor::Agent(agent), task, TaskEvent::Reported(report));
         });
         let delegator = self.delegator(task);
@@ -295,13 +295,13 @@ impl LogBuilder {
         t.state.assignment().expect("assigned").assignee
     }
 
-    pub fn accept(&mut self, driver: DriverId, task: TaskId) -> ActionId {
-        let agent = self.agent_of(driver);
+    pub fn accept(&mut self, lease: DriverId, task: TaskId) -> ActionId {
+        let agent = self.agent_of(lease);
         let call = ToolCall::Review {
             task,
             verdict: Verdict::Accept,
         };
-        self.tool(driver, call, |b| {
+        self.tool(lease, call, |b| {
             b.task_event(
                 Actor::Agent(agent),
                 task,
@@ -343,14 +343,8 @@ impl LogBuilder {
         }
     }
 
-    pub fn send_back(
-        &mut self,
-        driver: DriverId,
-        task: TaskId,
-        note: &str,
-        effort: Option<Effort>,
-    ) {
-        let agent = self.agent_of(driver);
+    pub fn send_back(&mut self, lease: DriverId, task: TaskId, note: &str, effort: Option<Effort>) {
+        let agent = self.agent_of(lease);
         let verdict = Verdict::SendBack {
             note: note.into(),
             effort,
@@ -359,7 +353,7 @@ impl LogBuilder {
             task,
             verdict: verdict.clone(),
         };
-        self.tool(driver, call, |b| {
+        self.tool(lease, call, |b| {
             b.task_event(Actor::Agent(agent), task, TaskEvent::Reviewed(verdict));
             if let Some(effort) = effort {
                 b.task_event(Actor::Daemon, task, TaskEvent::EffortChanged(effort));
@@ -400,17 +394,17 @@ impl LogBuilder {
         }
     }
 
-    pub(crate) fn warm_period_ends(&mut self, driver: DriverId, after: Duration) {
+    pub(crate) fn warm_period_ends(&mut self, lease: DriverId, after: Duration) {
         let job = self.schedule_routine(
             Schedule::Once {
                 at: self.now() + after,
             },
-            ProjectRoutine::EndWarmPeriod { driver },
+            ProjectRoutine::EndWarmPeriod { lease },
         );
         self.advance(after);
         self.fire(job);
-        let retired = DriverEvent::Retired(crate::driver::RetireReason::WarmTooLong);
-        self.driver_event(driver, retired);
+        let retired = LeaseEvent::Retired(crate::run::RetireReason::WarmTooLong);
+        self.lease_event(lease, retired);
     }
 
     pub(crate) fn went_idle(&mut self, agent: AgentId) {

@@ -17,7 +17,7 @@ struct Entry {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reaped {
-    pub driver: String,
+    pub lease: String,
     pub pid: u32,
 }
 
@@ -36,15 +36,15 @@ impl ProcessRegistry {
         let mut reaped = Vec::new();
         let old = old
             .into_iter()
-            .flat_map(|(driver, entries)| entries.into_iter().map(move |e| (driver.clone(), e)));
-        for (driver, entry) in old {
+            .flat_map(|(lease, entries)| entries.into_iter().map(move |e| (lease.clone(), e)));
+        for (lease, entry) in old {
             let ours = match start_time(entry.pid) {
                 None => true,
                 Some(started) => started == entry.started,
             };
             if ours && kill_group(entry.pid) {
                 reaped.push(Reaped {
-                    driver,
+                    lease,
                     pid: entry.pid,
                 });
             }
@@ -57,12 +57,12 @@ impl ProcessRegistry {
         Ok((registry, reaped))
     }
 
-    pub fn record(&self, driver: DriverId, pid: u32) -> std::io::Result<()> {
-        self.record_named(&driver.to_string(), pid)
+    pub fn record(&self, lease: DriverId, pid: u32) -> std::io::Result<()> {
+        self.record_named(&lease.to_string(), pid)
     }
 
-    pub fn forget(&self, driver: DriverId) -> std::io::Result<()> {
-        self.forget_named(&driver.to_string())
+    pub fn forget(&self, lease: DriverId) -> std::io::Result<()> {
+        self.forget_named(&lease.to_string())
     }
 
     pub(crate) fn record_named(&self, owner: &str, pid: u32) -> std::io::Result<()> {

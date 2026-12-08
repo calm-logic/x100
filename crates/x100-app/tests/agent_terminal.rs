@@ -14,11 +14,11 @@ use x100_app::session::Session;
 use x100_app::team::{RawState, ThreadPane};
 use x100_app::term::{FONT, SETTLE, Size, screen_text};
 use x100_client::{Client, Options};
-use x100_core::driver::{RunPurpose, View};
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, DriverId};
+use x100_core::run::{RunPurpose, View};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::{FERNLEAF, START, daemon_log, fernleaf};
 use x100_core::thread::{
@@ -38,7 +38,7 @@ const WAIT: Duration = Duration::from_secs(20);
 struct World {
     snapshot: Snapshot,
     research: AgentId,
-    drivers: [DriverId; 2],
+    leases: [DriverId; 2],
     live: (AgentId, DriverId),
     recording: Vec<Chunk>,
     infos: Vec<ThreadInfo>,
@@ -100,11 +100,11 @@ fn info(
     terminal: bool,
     w: &ProjectState,
 ) -> ThreadInfo {
-    let record = w.driver(key.driver);
+    let record = w.lease(key.lease);
     ThreadInfo {
-        run: record.map(|d| d.driver.run),
+        run: record.map(|d| d.lease.run),
         task: None,
-        harness: record.map(|d| d.driver.harness),
+        harness: record.map(|d| d.lease.harness),
         model: Some("fake-brief".into()),
         effort: None,
         started: Some(at(ms)),
@@ -174,10 +174,10 @@ fn world() -> World {
     let mut f = fernleaf();
     let folded = ProjectState::fold(&f.log).expect("the log folds");
     let live = folded
-        .live_drivers()
-        .find(|d| matches!(d.driver.purpose, RunPurpose::Work | RunPurpose::Lead))
-        .map(|d| (d.driver.agent, d.driver.id))
-        .expect("a live driver at the end of the run");
+        .live_leases()
+        .find(|d| matches!(d.lease.purpose, RunPurpose::Work | RunPurpose::Lead))
+        .map(|d| (d.lease.agent, d.lease.id))
+        .expect("a live connection at the end of the run");
     for e in &mut f.log {
         if let ProjectEvent::DriverStarted(d) = &mut e.event
             && (d.agent == f.research || d.id == live.1)
@@ -187,17 +187,17 @@ fn world() -> World {
     }
     let project = ProjectState::fold(&f.log).expect("the log folds");
     let daemon = DaemonState::fold(&daemon_log(START)).expect("the daemon's log folds");
-    let had = project.agent(f.research).unwrap().drivers.clone();
+    let had = project.agent(f.research).unwrap().leases.clone();
     assert!(had.len() >= 2, "{had:?}");
     assert!(
         had.iter()
-            .all(|d| !project.driver(*d).unwrap().state.is_live())
+            .all(|d| !project.lease(*d).unwrap().state.is_live())
     );
-    let drivers = [had[0], had[1]];
+    let leases = [had[0], had[1]];
     let hour = 3_600_000;
     let (run1, run2) = (
-        ThreadKey::driver(f.research, drivers[0]),
-        ThreadKey::driver(f.research, drivers[1]),
+        ThreadKey::lease(f.research, leases[0]),
+        ThreadKey::lease(f.research, leases[1]),
     );
     let child = run2.child("toolu_a");
     let child_b = run1.child("toolu_b");
@@ -213,7 +213,7 @@ fn world() -> World {
         ),
         info(child_b.clone(), 3, ThreadState::Running, false, &project),
         info(
-            ThreadKey::driver(live.0, live.1),
+            ThreadKey::lease(live.0, live.1),
             0,
             ThreadState::Running,
             true,
@@ -309,7 +309,7 @@ fn world() -> World {
             )],
         ),
         (
-            ThreadKey::driver(live.0, live.1),
+            ThreadKey::lease(live.0, live.1),
             vec![row(
                 1,
                 0,
@@ -325,7 +325,7 @@ fn world() -> World {
             projects: BTreeMap::from([(FERNLEAF, project)]),
         },
         research: f.research,
-        drivers,
+        leases,
         live,
         recording: chunks(),
         infos,
@@ -526,10 +526,10 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                         .resized
                         .lock()
                         .unwrap()
-                        .push((r.driver, r.cols, r.rows));
+                        .push((r.lease, r.cols, r.rows));
                     send(ok(id, serde_json::json!({})));
                 }
-                Call::SubscribeTerminal(s) if s.driver == w.drivers[0] || s.driver == w.live.1 => {
+                Call::SubscribeTerminal(s) if s.lease == w.leases[0] || s.lease == w.live.1 => {
                     send(ok(id, serde_json::json!({"subscription": 7})));
                     for (i, chunk) in w.recording.iter().cloned().enumerate() {
                         send(
@@ -545,7 +545,7 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                 Call::SubscribeTerminal(s) => send(err(
                     id,
                     ErrorCode::NotFound,
-                    &format!("driver {} runs headless and has no terminal", s.driver),
+                    &format!("connection {} runs headless and has no terminal", s.lease),
                 )),
                 Call::Unsubscribe(_) => send(ok(id, serde_json::json!({}))),
                 _ => send(err(id, ErrorCode::NotFound, "not scripted")),
@@ -627,9 +627,9 @@ impl Pane {
 fn live_on(kind: &HarnessKind, program: &str) -> World {
     let mut w = world();
     let harness = w.snapshot.projects[&FERNLEAF]
-        .driver(w.live.1)
+        .lease(w.live.1)
         .unwrap()
-        .driver
+        .lease
         .harness;
     let mut log = daemon_log(START);
     for e in &mut log {
@@ -652,8 +652,8 @@ fn live_on(kind: &HarnessKind, program: &str) -> World {
     w
 }
 
-fn key(w: &World, driver: usize) -> ThreadKey {
-    ThreadKey::driver(w.research, w.drivers[driver])
+fn key(w: &World, lease: usize) -> ThreadKey {
+    ThreadKey::lease(w.research, w.leases[lease])
 }
 
 impl Pane {
@@ -715,7 +715,7 @@ impl Pane {
 fn three_runs_are_drawn_in_order_in_one_agent_thread() {
     let mut cx = TestAppContext::single();
     let mut w = world();
-    let middle = ThreadKey::driver(w.research, w.live.1);
+    let middle = ThreadKey::lease(w.research, w.live.1);
     let project = &w.snapshot.projects[&FERNLEAF];
     w.infos.push(info(
         middle.clone(),
@@ -783,7 +783,7 @@ fn a_runs_raw_terminal_replays_and_one_the_daemon_will_not_show_says_so() {
         p.raw().is_some_and(|r| r.screen == want)
     });
     let raw = p.raw().unwrap();
-    assert_eq!(raw.driver, w.drivers[0]);
+    assert_eq!(raw.lease, w.leases[0]);
     assert!(!raw.text.contains("Shown in the thread"));
 
     p.pick_earlier(0);
@@ -1067,10 +1067,10 @@ fn what_is_open_in_one_thread_is_not_open_in_another_and_is_kept_for_its_own() {
 }
 
 #[test]
-fn a_live_drivers_terminal_is_asked_to_take_the_panes_size_once_and_again_when_it_changes() {
+fn a_live_connections_terminal_is_asked_to_take_the_panes_size_once_and_again_when_it_changes() {
     let mut cx = TestAppContext::single();
     let w = Arc::new(world());
-    let (agent, driver) = w.live;
+    let (agent, lease) = w.live;
     let mut p = open(&mut cx, &w, agent);
     p.until("the live run's thread is shown", |p| {
         p.has("message", "Working on the live screen.")
@@ -1100,7 +1100,7 @@ fn a_live_drivers_terminal_is_asked_to_take_the_panes_size_once_and_again_when_i
     };
     let first = resized(&mut p, 1);
     let pane = p.vcx.read(|cx| screen.read(cx).pane()).unwrap();
-    assert_eq!(first, [(driver, pane.cols, pane.rows)]);
+    assert_eq!(first, [(lease, pane.cols, pane.rows)]);
     for _ in 0..3 {
         p.vcx.update(|window, _| window.refresh());
         p.vcx.executor().advance_clock(SETTLE * 2);
@@ -1113,7 +1113,7 @@ fn a_live_drivers_terminal_is_asked_to_take_the_panes_size_once_and_again_when_i
         .simulate_resize(gpui::size(gpui::px(700.), gpui::px(500.)));
     let second = resized(&mut p, 2);
     let smaller = p.vcx.read(|cx| screen.read(cx).pane()).unwrap();
-    assert_eq!(second[1], (driver, smaller.cols, smaller.rows));
+    assert_eq!(second[1], (lease, smaller.cols, smaller.rows));
     assert!(smaller.cols < pane.cols && smaller.rows < pane.rows);
     p.vcx.executor().advance_clock(SETTLE * 4);
     p.vcx.run_until_parked();
@@ -1122,7 +1122,7 @@ fn a_live_drivers_terminal_is_asked_to_take_the_panes_size_once_and_again_when_i
 }
 
 #[test]
-fn a_terminal_drivers_pane_leaves_out_its_programs_input_box() {
+fn a_terminal_connections_pane_leaves_out_its_programs_input_box() {
     let unknown = HarnessKind::Custom {
         name: "my-harness".into(),
     };
@@ -1138,7 +1138,7 @@ fn a_terminal_drivers_pane_leaves_out_its_programs_input_box() {
     ] {
         let mut cx = TestAppContext::single();
         let w = Arc::new(live_on(&kind, program));
-        let (agent, driver) = w.live;
+        let (agent, lease) = w.live;
         let mut p = open(&mut cx, &w, agent);
         p.until("the live run's thread is shown", |p| {
             p.has("message", "Working on the live screen.")
@@ -1170,7 +1170,7 @@ fn a_terminal_drivers_pane_leaves_out_its_programs_input_box() {
             assert!(Instant::now() < until, "{kind:?}: never asked");
         };
         let pane = p.vcx.read(|cx| view.read(cx).pane()).unwrap();
-        assert_eq!(resized, (driver, pane.cols, pane.rows), "{kind:?}");
+        assert_eq!(resized, (lease, pane.cols, pane.rows), "{kind:?}");
         assert_eq!(
             p.vcx.read(|cx| view.read(cx).chrome_rows()),
             hidden,

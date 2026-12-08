@@ -144,8 +144,8 @@ impl EvidenceId {
 }
 
 impl RunId {
-    pub const fn from_driver(driver: DriverId) -> Self {
-        Self::new(driver.ulid())
+    pub const fn from_driver(lease: DriverId) -> Self {
+        Self::new(lease.ulid())
     }
 
     pub fn subagent(parent: RunId, call: &str) -> Self {

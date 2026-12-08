@@ -5,9 +5,6 @@ use stateright::{Model, Property};
 use super::{is_terminal, prove, refute};
 use crate::Rejected;
 use crate::agent::{self, AgentEvent, AgentState, Waiting};
-use crate::driver::{
-    FAILURES_BEFORE_HOLDING, Failure, Incompatible, PlannedReason, RetireReason, StopReason,
-};
 use crate::effort::Effort;
 use crate::event::Seq;
 use crate::id::{AgentId, DriverId, InboxItemId, RunId, TaskId};
@@ -15,6 +12,9 @@ use crate::inbox::{Inbox, InboxError, InboxItem};
 use crate::job::{self, JobEvent, JobState, Schedule};
 use crate::party::{Actor, Party};
 use crate::run::{self, Fenced, Lease, LeaseEvent, LeaseState};
+use crate::run::{
+    FAILURES_BEFORE_HOLDING, Failure, Incompatible, PlannedReason, RetireReason, StopReason,
+};
 use crate::task::{self, Assignment, Outcome, Report, TaskEvent, TaskFailure, TaskState, Verdict};
 use crate::time::Timestamp;
 
@@ -197,7 +197,7 @@ impl State {
         }
         self.delivered += 1;
         let id = item(self.delivered);
-        let was_waiting_for_room = matches!(self.agent, AgentState::Waiting(Waiting::ForDriver(_)));
+        let was_waiting_for_room = matches!(self.agent, AgentState::Waiting(Waiting::ForRoom(_)));
         self.agent = agent::next(&self.agent, &AgentEvent::Delivered { item: id, what }).ok()?;
         self.inbox.deliver(id, Seq(self.delivered.into())).ok()?;
         if was_waiting_for_room {
@@ -342,7 +342,7 @@ impl Model for Takeover {
                 s.no_room_once = true;
                 s.agent = agent::next(
                     &s.agent,
-                    &AgentEvent::NoDriver(vec![Incompatible::NothingAllowed]),
+                    &AgentEvent::NoRoom(vec![Incompatible::NothingAllowed]),
                 )
                 .ok()?;
                 s.room_wait = Some(JobState::initial(&Schedule::Once {
@@ -350,7 +350,7 @@ impl Model for Takeover {
                 }));
             }
             Step::CompatibleAgain => {
-                s.agent = agent::next(&s.agent, &AgentEvent::DriverFound).ok()?;
+                s.agent = agent::next(&s.agent, &AgentEvent::RoomFound).ok()?;
                 s.end_room_wait();
             }
             Step::RoomWaitDeadline => {
@@ -594,7 +594,7 @@ impl Model for Takeover {
                 "connection failures never report the task failed",
                 |_, s: &State| {
                     !s.reported_with(|o| {
-                        matches!(o, Outcome::Failed(TaskFailure::DriverFailures(_)))
+                        matches!(o, Outcome::Failed(TaskFailure::ConnectionFailures(_)))
                     })
                 },
             ),

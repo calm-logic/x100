@@ -4,13 +4,13 @@ mod rig;
 
 use rig::*;
 use x100_core::action::Request;
-use x100_core::driver::{
-    DriverEvent, DriverState, EndReason, HandoffCause, InFlight, PlannedReason, StartReason,
-};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::id::TaskId;
 use x100_core::project::SettingChange;
+use x100_core::run::{
+    EndReason, HandoffCause, InFlight, LeaseEvent, LeaseState, PlannedReason, StartReason,
+};
 use x100_core::task::TaskState;
 use x100_core::tool::ToolCall;
 
@@ -28,7 +28,7 @@ steps = [
 when = {{ start_pack_contains = "{word}-HANDOFF-NOTE" }}
 repeat = true
 steps = [
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "{word} finished from the note.", coverage = [{{ spec = "BRD: Request", requirement = "Hand work between drivers", met = true, how = "The work described by the task reached the reported state." }}] }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "{word} finished from the note.", coverage = [{{ spec = "BRD: Request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }}] }} }} }},
 ]
 
 [[turn]]
@@ -51,7 +51,7 @@ async fn planned(
     work: &str,
     reason: PlannedReason,
     change: Option<fn(&Rig) -> Change<'_>>,
-) -> (Rig, TaskId, x100_core::fold::DriverRecord) {
+) -> (Rig, TaskId, x100_core::fold::LeaseRecord) {
     let rig = Rig::start(&word.to_lowercase(), &turns(word, work)).await;
     rig.client
         .set_effort_range(rig.project, rig.ceo, EffortRange::FULL)
@@ -63,10 +63,7 @@ async fn planned(
         let held = rig.begins(ceo, "run").await;
         change(&rig).await;
         std::fs::write(rig.worktree(ceo).join("release"), "").unwrap();
-        assert_eq!(
-            rig.state().driver(held).unwrap().state,
-            DriverState::Running
-        );
+        assert_eq!(rig.state().lease(held).unwrap().state, LeaseState::Running);
     }
     rig.until("the task is reported", |p| {
         (!matches!(p.task(task)?.state, TaskState::InProgress(_))).then_some(())
@@ -76,61 +73,61 @@ async fn planned(
     let log = rig.log().await;
     let started = log
         .iter()
-        .position(|e| matches!(&e.event, ProjectEvent::Driver { event: DriverEvent::HandoffStarted(r), .. } if *r == reason))
+        .position(|e| matches!(&e.event, ProjectEvent::Driver { event: LeaseEvent::HandoffStarted(r), .. } if *r == reason))
         .unwrap_or_else(|| {
-            let drivers: Vec<_> = rig
-                .drivers_of(ceo)
+            let leases: Vec<_> = rig
+                .leases_of(ceo)
                 .into_iter()
-                .map(|d| (d.driver.effort, d.driver.why, d.state))
+                .map(|d| (d.lease.effort, d.lease.why, d.state))
                 .collect();
             let task = rig.state().task(task).cloned();
-            panic!("no planned handoff began: {drivers:#?}\n{task:#?}")
+            panic!("no planned handoff began: {leases:#?}\n{task:#?}")
         });
-    let ProjectEvent::Driver { driver: old, .. } = log[started].event else {
+    let ProjectEvent::Driver { lease: old, .. } = log[started].event else {
         unreachable!()
     };
     let note = log
         .iter()
         .position(|e| matches!(&e.event, ProjectEvent::ActionProposed(a)
-            if matches!(&a.request, Request::Tool { driver, call: ToolCall::UpdateTask { progress: Some(progress), .. } }
-                if *driver == old && progress.note.starts_with(&format!("{word}-HANDOFF-NOTE")))))
-        .expect("the old driver's last turn writes the note");
+            if matches!(&a.request, Request::Tool { lease, call: ToolCall::UpdateTask { progress: Some(progress), .. } }
+                if *lease == old && progress.note.starts_with(&format!("{word}-HANDOFF-NOTE")))))
+        .expect("the old connection's last turn writes the note");
     let ended = log
         .iter()
         .enumerate()
         .skip(note)
         .find_map(|(i, e)| {
-            matches!(&e.event, ProjectEvent::Driver { driver, event: DriverEvent::TurnEnded } if *driver == old)
+            matches!(&e.event, ProjectEvent::Driver { lease, event: LeaseEvent::TurnEnded } if *lease == old)
                 .then_some(i)
         })
         .expect("the last turn ends");
     let new = rig
-        .drivers_since(ceo, old)
+        .leases_since(ceo, old)
         .get(1)
         .cloned()
-        .expect("a new driver");
+        .expect("a new connection");
     let new_started = log
         .iter()
-        .position(|e| matches!(&e.event, ProjectEvent::DriverStarted(d) if d.id == new.driver.id))
+        .position(|e| matches!(&e.event, ProjectEvent::DriverStarted(d) if d.id == new.lease.id))
         .unwrap();
     assert!(
         started < note && note < ended && ended < new_started,
-        "the handoff begins, the note is written, the old driver ends, then the new one starts"
+        "the handoff begins, the note is written, the old connection ends, then the new one starts"
     );
     assert_eq!(
-        rig.state().driver(old).unwrap().state,
-        DriverState::Ended(EndReason::HandedOff(reason))
+        rig.state().lease(old).unwrap().state,
+        LeaseState::Ended(EndReason::HandedOff(reason))
     );
-    let StartReason::Handoff(h) = &new.driver.why else {
+    let StartReason::Handoff(h) = &new.lease.why else {
         panic!(
-            "the new driver's record names the handoff: {:?}",
-            new.driver.why
+            "the new connection's record names the handoff: {:?}",
+            new.lease.why
         )
     };
     assert_eq!(h.replaces, old);
     assert_eq!(h.cause, HandoffCause::Planned(reason));
     assert_eq!(h.in_flight, InFlight::Nothing);
-    let pack = rig.start_pack(new.driver.id).await;
+    let pack = rig.start_pack(new.lease.id).await;
     assert!(
         pack.contains(&format!(
             "Progress note (60% done): {word}-HANDOFF-NOTE: the work is half done"
@@ -142,7 +139,7 @@ async fn planned(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_driver_below_its_tasks_new_effort_hands_off() {
+async fn a_connection_below_its_tasks_new_effort_hands_off() {
     let work = r#"  { call = { update_task = { task = "{{input:Task}}", progress = { note = "EFFORT-MORE: this needs more.", done = 30 }, effort = "max" } } },"#;
     let (rig, task, new) = planned("EFFORT", work, PlannedReason::EffortChanged, None).await;
     let needs = rig
@@ -154,12 +151,12 @@ async fn a_driver_below_its_tasks_new_effort_hands_off() {
         .unwrap()
         .effort;
     assert_eq!(needs, Effort::Max);
-    assert_eq!(new.driver.effort, Effort::Max);
+    assert_eq!(new.lease.effort, Effort::Max);
     rig.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_driver_whose_harness_the_builder_disallows_hands_off() {
+async fn a_connection_whose_harness_the_builder_disallows_hands_off() {
     fn disallow(rig: &Rig) -> Change<'_> {
         Box::pin(async move {
             let harness = rig.client.with_state(|s| {
@@ -187,12 +184,12 @@ async fn a_driver_whose_harness_the_builder_disallows_hands_off() {
         Some(disallow as fn(&Rig) -> Change<'_>),
     )
     .await;
-    assert_eq!(rig.provider(new.driver.id), DEAR);
+    assert_eq!(rig.provider(new.lease.id), DEAR);
     rig.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_driver_below_its_agents_narrowed_range_hands_off() {
+async fn a_connection_below_its_agents_narrowed_range_hands_off() {
     fn narrow(rig: &Rig) -> Change<'_> {
         Box::pin(async move {
             let range = EffortRange::new(Effort::Max, Effort::Max).unwrap();
@@ -209,6 +206,6 @@ async fn a_driver_below_its_agents_narrowed_range_hands_off() {
         Some(narrow as fn(&Rig) -> Change<'_>),
     )
     .await;
-    assert_eq!(new.driver.effort, Effort::Max);
+    assert_eq!(new.lease.effort, Effort::Max);
     rig.finish().await;
 }

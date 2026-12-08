@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use x100_core::driver::DriverState;
 use x100_core::effort::EffortRange;
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
@@ -19,6 +18,7 @@ use x100_core::id::{
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::Settings as ProjectSettings;
+use x100_core::run::LeaseState;
 use x100_core::settings::{DaemonSetting, DaemonSettings};
 use x100_core::time::{Clock, FakeClock, Timestamp};
 use x100_harness::fake::{DaemonTools, FakeHarness};
@@ -174,10 +174,10 @@ fn all_settings(s: &DaemonSettings) -> Vec<DaemonSetting> {
         D::TurnsWithoutProgress(s.turns_without_progress),
         D::StuckReviewAfter(s.stuck_review_after),
         D::StuckQueueAfter(s.stuck_queue_after),
-        D::StuckDriverAfter(s.stuck_driver_after),
+        D::StuckConnectionAfter(s.stuck_connection_after),
         D::StuckRenudgeAfter(s.stuck_renudge_after),
         D::CoolOff(s.cool_off),
-        D::TerminalDriversPerLogin(s.terminal_drivers_per_login),
+        D::TerminalConnectionsPerLogin(s.terminal_connections_per_login),
         D::NewWorkBelow(s.new_work_below),
         D::ChiefAndLeadsBelow(s.chief_and_leads_below),
         D::LimitFallback(s.limit_fallback),
@@ -236,7 +236,7 @@ impl Parts<'_> {
 
     fn orchestrator(&self) -> Orchestrator {
         let (processes, _) =
-            ProcessRegistry::open_and_reap(self.dir.join("drivers.json")).expect("registry");
+            ProcessRegistry::open_and_reap(self.dir.join("connections.json")).expect("registry");
         let room = Arc::clone(self.room);
         let room_takes = Arc::clone(self.room_takes);
         let on_room = Arc::clone(self.on_room);
@@ -507,16 +507,16 @@ impl World {
         self.until("everything settles", quiet).await;
     }
 
-    pub async fn drivers_done(&self) {
+    pub async fn leases_done(&self) {
         let started = std::time::Instant::now();
         loop {
-            let running = self.orch.drivers_running(self.project).await;
+            let running = self.orch.leases_running(self.project).await;
             if running == Some(0) {
                 return;
             }
             if started.elapsed() > WAIT {
                 panic!(
-                    "driver tasks still running: {running:?}\n{}",
+                    "connection tasks still running: {running:?}\n{}",
                     self.summary()
                 );
             }
@@ -590,10 +590,10 @@ impl World {
     pub async fn finish(self) {
         self.orch.shutdown().await;
         let left =
-            std::fs::read_to_string(self.dir.path().join("drivers.json")).unwrap_or_default();
+            std::fs::read_to_string(self.dir.path().join("connections.json")).unwrap_or_default();
         assert!(
             left.trim() == "{}" || left.is_empty(),
-            "drivers left: {left}"
+            "connections left: {left}"
         );
         self.assert_log_folds();
     }
@@ -602,14 +602,14 @@ impl World {
         let s = self.state();
         let mut out = String::new();
         for a in s.agents() {
-            let drivers: Vec<_> = a
-                .drivers
+            let leases: Vec<_> = a
+                .leases
                 .iter()
-                .filter_map(|d| s.driver(*d))
+                .filter_map(|d| s.lease(*d))
                 .map(|d| d.state.name())
                 .collect();
             out.push_str(&format!(
-                "{} {:?} waiting={} waits={} tasks={} drivers={drivers:?}\n",
+                "{} {:?} waiting={} waits={} tasks={} connections={leases:?}\n",
                 a.role,
                 a.state.name(),
                 a.inbox.waiting().count(),
@@ -696,9 +696,9 @@ impl World {
                 events.join(" ")
             ));
         }
-        for d in s.drivers() {
-            if let DriverState::Failed(f) = &d.state {
-                out.push_str(&format!("driver {} failed: {f:?}\n", d.driver.id));
+        for d in s.leases() {
+            if let LeaseState::Failed(f) = &d.state {
+                out.push_str(&format!("connection {} failed: {f:?}\n", d.lease.id));
             }
         }
         let failed: Vec<_> = s.actions().filter_map(|a| a.error.clone()).collect();
@@ -729,21 +729,21 @@ pub fn agent(state: &ProjectState, role: &str) -> AgentId {
 }
 
 pub fn quiet(s: &ProjectState) -> bool {
-    let busy = s.drivers().any(|d| {
+    let busy = s.leases().any(|d| {
         matches!(
             d.state,
-            DriverState::Starting | DriverState::Running | DriverState::Compacting
+            LeaseState::Starting | LeaseState::Running | LeaseState::Compacting
         )
     });
-    let waits_for_driver = |a: &x100_core::fold::AgentRecord| {
+    let waits_for_room = |a: &x100_core::fold::AgentRecord| {
         matches!(
             a.state,
-            x100_core::agent::AgentState::Waiting(x100_core::agent::Waiting::ForDriver(_))
+            x100_core::agent::AgentState::Waiting(x100_core::agent::Waiting::ForRoom(_))
         )
     };
     !busy
         && s.agents()
-            .all(|a| a.inbox.waiting().next().is_none() || waits_for_driver(a))
+            .all(|a| a.inbox.waiting().next().is_none() || waits_for_room(a))
 }
 
 pub fn kinds(log: &[Envelope<ProjectEvent>]) -> Vec<String> {
@@ -759,7 +759,7 @@ pub fn kind(e: &ProjectEvent) -> String {
     };
     match e {
         ProjectEvent::Agent { event, .. } => format!("Agent.{}", event.name()),
-        ProjectEvent::Driver { event, .. } => format!("Driver.{}", event.name()),
+        ProjectEvent::Driver { event, .. } => format!("Connection.{}", event.name()),
         ProjectEvent::Task { event, .. } => format!("Task.{}", event.name()),
         ProjectEvent::Job { event, .. } => format!("Job.{}", event.name()),
         ProjectEvent::Action { event, .. } => format!("Action.{}", event.name()),
@@ -885,7 +885,7 @@ impl Harness for Recording {
             self.endpoints
                 .lock()
                 .expect("endpoints lock")
-                .insert(spec.driver, endpoint.clone());
+                .insert(spec.lease, endpoint.clone());
         }
         self.inner.start(spec).await
     }

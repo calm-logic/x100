@@ -169,18 +169,18 @@ impl Rig {
             .wait_for(WAIT, |s| {
                 let p = s.projects.get(&self.project)?;
                 let a = p.agent(self.ceo)?;
-                let d = p.driver(*a.drivers.last()?)?;
+                let d = p.lease(*a.leases.last()?)?;
                 (a.inbox.is_empty()
                     && d.state.is_live()
-                    && d.state != x100_core::driver::DriverState::Running)
-                    .then_some(d.driver.id)
+                    && d.state != x100_core::run::LeaseState::Running)
+                    .then_some(d.lease.id)
             })
             .await
-            .expect("the CEO's driver is between turns");
+            .expect("the CEO's connection is between turns");
         self.client
             .request(StopDriver {
                 project: self.project,
-                driver: old,
+                lease: old,
             })
             .await
             .unwrap();
@@ -188,21 +188,21 @@ impl Rig {
     }
 
     async fn newest_pack(&self, after: usize) -> String {
-        let driver = self
+        let lease = self
             .client
             .wait_for(WAIT, |s| {
                 let a = s.projects.get(&self.project)?.agent(self.ceo)?;
-                (a.drivers.len() > after).then(|| *a.drivers.last().unwrap())
+                (a.leases.len() > after).then(|| *a.leases.last().unwrap())
             })
             .await
-            .expect("a new driver starts");
+            .expect("a new connection starts");
         let until = std::time::Instant::now() + WAIT;
         loop {
             match self
                 .client
                 .request(ReadStartPack {
                     project: self.project,
-                    driver,
+                    lease,
                 })
                 .await
             {
@@ -215,10 +215,10 @@ impl Rig {
         }
     }
 
-    fn drivers(&self) -> usize {
+    fn leases(&self) -> usize {
         self.client
             .project(self.project)
-            .and_then(|p| p.agent(self.ceo).map(|a| a.drivers.len()))
+            .and_then(|p| p.agent(self.ceo).map(|a| a.leases.len()))
             .unwrap_or(0)
     }
 
@@ -472,7 +472,7 @@ async fn start_pack_lists_on_demand_skills_within_limit_and_has_no_memory_sectio
         .await
         .unwrap();
 
-    let before = r.drivers();
+    let before = r.leases();
     assert_eq!(r.say("PING").await, "pong");
     let pack = r.newest_pack(before).await;
     assert!(!pack.contains("YOUR MEMORY"), "{pack}");
@@ -499,7 +499,7 @@ async fn start_pack_lists_on_demand_skills_within_limit_and_has_no_memory_sectio
     let loaded = r.say("LOAD_DEPLOY").await;
     assert!(loaded.contains("Deploy steps."), "{loaded}");
     r.replace_driver().await;
-    let before = r.drivers();
+    let before = r.leases();
     assert_eq!(r.say("PING").await, "pong");
     let next_pack = r.newest_pack(before).await;
     assert!(next_pack.contains("deploy"), "{next_pack}");

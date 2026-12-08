@@ -9,7 +9,7 @@ use x100_core::thread::{
 };
 use x100_core::time::Timestamp;
 
-fn driver(n: u128) -> DriverId {
+fn lease(n: u128) -> DriverId {
     DriverId::from_u128(n)
 }
 
@@ -85,7 +85,7 @@ fn items() -> Vec<ItemBody> {
             detail: Some("auto".into()),
         },
         ItemBody::DriverStarted {
-            from: Some(driver(1)),
+            from: Some(lease(1)),
             model: "claude-sonnet-5-5".into(),
             effort: Effort::High,
         },
@@ -123,7 +123,7 @@ fn every_thread_item_variant_round_trips() {
     let items = items();
     let kinds: BTreeSet<_> = items.iter().map(ItemBody::kind_name).collect();
     assert_eq!(kinds.len(), 19, "a variant has no sample");
-    let key = ThreadKey::driver(AgentId::from_u128(1), driver(1));
+    let key = ThreadKey::lease(AgentId::from_u128(1), lease(1));
     let run = RunId::from_u128(1);
     for (idx, body) in items.into_iter().enumerate() {
         let mut new_item = NewThreadItem::for_run(

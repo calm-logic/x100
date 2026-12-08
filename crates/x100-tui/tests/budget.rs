@@ -37,7 +37,7 @@ fn the_budget_tab_shows_a_nearly_spent_window_and_the_queue_in_start_order() {
                 let p = s.projects.get(&project)?;
                 let queued = p
                     .agents()
-                    .filter(|a| matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_))))
+                    .filter(|a| matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_))))
                     .count();
                 (queued == 3).then_some(())
             })
@@ -49,7 +49,7 @@ fn the_budget_tab_shows_a_nearly_spent_window_and_the_queue_in_start_order() {
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Budget);
     let text = screen.wait_for("the queue and the machine's room are shown", |s| {
-        s.contains("drivers live") && s.matches("expected 11 Nov 10:00:00").count() == 3
+        s.contains("connections live") && s.matches("expected 11 Nov 10:00:00").count() == 3
     });
     let line = |needle: &str| {
         text.lines()

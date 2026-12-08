@@ -32,9 +32,9 @@ pub fn hierarchy(project: &ProjectState, expanded: bool) -> (Vec<TeamRow>, bool)
             AgentState::Working | AgentState::Waiting(_) => working.push(row),
             AgentState::Idle | AgentState::Planned => {
                 let latest = agent
-                    .drivers
+                    .leases
                     .iter()
-                    .filter_map(|id| project.driver(*id))
+                    .filter_map(|id| project.lease(*id))
                     .map(|d| d.ended.unwrap_or(d.started))
                     .max();
                 idle.push((latest, row));
@@ -78,9 +78,9 @@ mod tests {
                 project
                     .agent(r.agent)
                     .unwrap()
-                    .drivers
+                    .leases
                     .iter()
-                    .filter_map(|id| project.driver(*id))
+                    .filter_map(|id| project.lease(*id))
                     .map(|d| d.ended.unwrap_or(d.started))
                     .max()
             };

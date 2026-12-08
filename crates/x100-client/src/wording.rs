@@ -4,7 +4,6 @@ use x100_core::action::{Action, Classification, ClassifiedBy, Decision, Request,
 use x100_core::agent::{AgentEvent, Position};
 use x100_core::comment::{Comment, Target};
 use x100_core::credential::{UseOutcome, Via};
-use x100_core::driver::{DriverWait, RunPurpose, StartReason};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{
@@ -18,21 +17,22 @@ use x100_core::objective::RoundEvent;
 use x100_core::party::{Actor, Party};
 use x100_core::process::ProcessEnd;
 use x100_core::project::SettingChange;
+use x100_core::run::{RoomWait, RunPurpose, StartReason};
 use x100_core::task::{Opening, Outcome, TaskEvent, Verdict};
 use x100_core::team::TeamChanged;
 use x100_core::time::Timestamp;
 use x100_core::wait::WaitEnd;
 
 mod actions;
-mod drivers;
+mod leases;
 
 pub use actions::{kind, request, request_details};
 
 use crate::words;
 use actions::{action_event, routine_egress};
-pub use drivers::incompatible;
-use drivers::{driver_event, handoff, one_off, rated_choice, rating};
-pub(crate) use drivers::{failure, planned, retired, stop_reason};
+pub use leases::incompatible;
+pub(crate) use leases::{failure, planned, retired, stop_reason};
+use leases::{handoff, lease_event, one_off, rated_choice, rating};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
@@ -75,20 +75,20 @@ impl Names<'_> {
             .unwrap_or_else(|| "a file".into())
     }
 
-    fn driver_agent(&self, id: DriverId) -> String {
+    fn lease_agent(&self, id: DriverId) -> String {
         self.project
-            .driver(id)
-            .map_or_else(|| "an agent".into(), |d| self.agent(d.driver.agent))
+            .lease(id)
+            .map_or_else(|| "an agent".into(), |d| self.agent(d.lease.agent))
     }
 
-    fn driver(&self, id: DriverId) -> String {
-        self.project.driver(id).map_or_else(
-            || "a driver".into(),
+    fn lease(&self, id: DriverId) -> String {
+        self.project.lease(id).map_or_else(
+            || "a connection".into(),
             |d| {
                 format!(
                     "{} \u{b7} {}",
-                    words::harness(self.daemon, d.driver.harness),
-                    d.driver.model.0
+                    words::harness(self.daemon, d.lease.harness),
+                    d.lease.model.0
                 )
             },
         )
@@ -306,7 +306,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         ),
         P::ChatPickSet(None) => {
             "Set the project lead back to Auto: the router chooses its model and effort once its \
-             driver's warm period is over"
+             connection's warm period is over"
                 .into()
         }
         P::DriverStarted(d) => {
@@ -322,27 +322,25 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 StartReason::Wake => " to wake it".into(),
                 StartReason::Handoff(h) => format!(", {}", handoff(n, h)),
                 StartReason::Resumed { from } => {
-                    let before = n.project.driver(*from).and_then(|r| r.driver.task);
+                    let before = n.project.lease(*from).and_then(|r| r.lease.task);
                     match d.task.filter(|t| before != Some(*t)) {
                         Some(task) => format!(
                             ", resuming {}'s session to work on {}",
-                            n.driver(*from),
+                            n.lease(*from),
                             n.task(task)
                         ),
-                        None => format!(", resuming {}'s session", n.driver(*from)),
+                        None => format!(", resuming {}'s session", n.lease(*from)),
                     }
                 }
             };
             let chosen = match d.chosen {
-                x100_core::driver::Chosen::Router => String::new(),
-                x100_core::driver::Chosen::Pick => ", as the builder picked in the chat".into(),
-                x100_core::driver::Chosen::Fixed => {
-                    ", as subagents are fixed to the chat pick".into()
-                }
-                x100_core::driver::Chosen::List { entry } => {
+                x100_core::run::Chosen::Router => String::new(),
+                x100_core::run::Chosen::Pick => ", as the builder picked in the chat".into(),
+                x100_core::run::Chosen::Fixed => ", as subagents are fixed to the chat pick".into(),
+                x100_core::run::Chosen::List { entry } => {
                     format!(", entry {} of its task's list of models", entry + 1)
                 }
-                x100_core::driver::Chosen::Delegated {
+                x100_core::run::Chosen::Delegated {
                     target,
                     actual,
                     past_list,
@@ -362,7 +360,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                         priority
                     }
                 }
-                x100_core::driver::Chosen::PastList => {
+                x100_core::run::Chosen::PastList => {
                     ", the cheapest that fits, as no entry of its task's list of models could \
                      run it"
                         .into()
@@ -377,7 +375,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 }
             }
         }
-        P::Driver { driver, event } => driver_event(n, *driver, event),
+        P::Driver { lease, event } => lease_event(n, *lease, event),
         P::ProcessStarted(p) => format!(
             "Started {} for {}: {}",
             p.name.0,
@@ -999,23 +997,23 @@ fn agent_event(n: &Names, agent: AgentId, event: &AgentEvent) -> String {
                 WaitEnd::Expired => "ran out",
             }
         ),
-        AgentEvent::NoDriver(why) => {
+        AgentEvent::NoRoom(why) => {
             let reasons = why
                 .iter()
                 .map(|i| incompatible(n, i))
                 .collect::<Vec<_>>()
                 .join("; ");
-            if let DriverWait::Queued { expected } = DriverWait::of(why) {
+            if let RoomWait::Queued { expected } = RoomWait::of(why) {
                 let expected = expected.map_or_else(
-                    || "when a driver ends".into(),
+                    || "when a connection ends".into(),
                     |at| format!("at {}", words::moment(at)),
                 );
                 format!("Queued {who}'s next turn, expected to start {expected}: {reasons}")
             } else {
-                format!("No driver fits {who}: {reasons}")
+                format!("No connection fits {who}: {reasons}")
             }
         }
-        AgentEvent::DriverFound => format!("Found a driver for {who} again"),
+        AgentEvent::RoomFound => format!("Found a connection for {who} again"),
         AgentEvent::StillWaiting => format!("{who} is still waiting on its inbox"),
         AgentEvent::WentIdle => format!("{who} went idle"),
         AgentEvent::Retired => format!("Retired {who}"),
@@ -1064,7 +1062,7 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         InboxItem::Finished { action, .. } => format!("the result of {}", n.action(*action)),
         InboxItem::Job { note, .. } => format!("a reminder: {}", snippet(note)),
         InboxItem::WaitEnded { .. } => "word that a wait ended".into(),
-        InboxItem::NoDriver { .. } => "word that no driver fits".into(),
+        InboxItem::NoRoom { .. } => "word that no connection fits".into(),
         InboxItem::BudgetReached { lead } => {
             format!("word that {} reached its budget", n.agent(*lead))
         }
@@ -1081,7 +1079,7 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
             format!("word that {} did not merge", n.task(*task))
         }
         InboxItem::TurnFailed { failure, .. } => {
-            format!("word that its turn failed: {}", drivers::failure(failure))
+            format!("word that its turn failed: {}", leases::failure(failure))
         }
         InboxItem::CouldNotStart {
             agent,
@@ -1091,7 +1089,7 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
             "word that {} could not start on {}: {}",
             n.agent(*agent),
             n.task(*task),
-            drivers::failure(failure)
+            leases::failure(failure)
         ),
         InboxItem::Stuck { work, .. } => format!(
             "word from the watchdog that {} piece{} of work under it {} stuck",
@@ -1217,14 +1215,17 @@ pub fn job(n: &Names, does: &ProjectJob) -> String {
         ProjectJob::Delegate { to, title, .. } => {
             format!("the task {} for {}", quote(title), n.agent(*to))
         }
-        ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { driver }) => {
-            format!("the end of {}'s warm period", n.driver_agent(*driver))
+        ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { lease }) => {
+            format!("the end of {}'s warm period", n.lease_agent(*lease))
         }
         ProjectJob::Routine(ProjectRoutine::WaitDeadline { agent, .. }) => {
             format!("the deadline of {}'s wait", n.agent(*agent))
         }
-        ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) => {
-            format!("the deadline of {}'s wait for a driver", n.agent(*agent))
+        ProjectJob::Routine(ProjectRoutine::RoomWaitDeadline { agent }) => {
+            format!(
+                "the deadline of {}'s wait for a connection",
+                n.agent(*agent)
+            )
         }
         ProjectJob::Routine(ProjectRoutine::RoundTime { round }) => {
             format!("the end of round {round}'s time")
@@ -1236,9 +1237,9 @@ pub fn job(n: &Names, does: &ProjectJob) -> String {
         ProjectJob::Routine(ProjectRoutine::AfterMerge) => {
             "the after-merge command's look at whether main is quiet".into()
         }
-        ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }) => {
+        ProjectJob::Routine(ProjectRoutine::RetryHeld { agent }) => {
             format!(
-                "another try for {}, whose drivers kept failing",
+                "another try for {}, whose connections kept failing",
                 n.agent(*agent)
             )
         }

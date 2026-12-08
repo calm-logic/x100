@@ -10,7 +10,6 @@ use x100_core::appearance::Appearance;
 use x100_core::capacity::Priority;
 use x100_core::comment::{Comment, Target};
 use x100_core::control::{Stop, StopTarget};
-use x100_core::driver::{Driver, DriverEvent, Failure, RunPurpose, StartReason, View};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::{Evidence, Shown};
@@ -23,6 +22,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
+use x100_core::run::{Driver, Failure, LeaseEvent, RunPurpose, StartReason, View};
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{
     Assignment, Opening, Outcome, Phase, Report, ReviewState, Task, TaskEvent, TaskFailure,
@@ -214,7 +214,7 @@ impl Log {
         item
     }
 
-    fn start_driver(&mut self, agent: AgentId, task: Option<TaskId>) -> DriverId {
+    fn grant_lease(&mut self, agent: AgentId, task: Option<TaskId>) -> DriverId {
         let id = DriverId::from_u128(2_000 + u128::from(self.seq));
         let on = opus();
         self.push(ProjectEvent::DriverStarted(Driver {
@@ -235,15 +235,15 @@ impl Log {
         id
     }
 
-    fn driver(&mut self, driver: DriverId, event: DriverEvent) {
-        self.push(ProjectEvent::Driver { driver, event });
+    fn lease(&mut self, lease: DriverId, event: LeaseEvent) {
+        self.push(ProjectEvent::Driver { lease, event });
     }
 
     fn turn_on(&mut self, agent: AgentId, task: TaskId) -> DriverId {
         let item = self.deliver(agent, task);
-        let driver = self.start_driver(agent, Some(task));
-        self.driver(driver, DriverEvent::TurnStarted { given: vec![item] });
-        driver
+        let lease = self.grant_lease(agent, Some(task));
+        self.lease(lease, LeaseEvent::TurnStarted { given: vec![item] });
+        lease
     }
 
     fn comment(&mut self, id: u128, on: Target, by: Party, reply: Option<u128>, body: &str) {
@@ -328,8 +328,8 @@ fn every_status() -> Log {
 
     log.open(LATER, "Later epic", None, None);
     let item = log.deliver(CHIEF, SITE);
-    let chief = log.start_driver(CHIEF, None);
-    log.driver(chief, DriverEvent::TurnStarted { given: vec![item] });
+    let chief = log.grant_lease(CHIEF, None);
+    log.lease(chief, LeaseEvent::TurnStarted { given: vec![item] });
     log
 }
 
@@ -691,7 +691,7 @@ fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
         "In progress \u{b7} waiting"
     );
 
-    let driver = log.turn_on(UI, STEP);
+    let lease = log.turn_on(UI, STEP);
     for t in [SITE, FORM, STEP] {
         assert_eq!(
             status(&log, t),
@@ -701,30 +701,30 @@ fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
     }
     assert!(log.state.task_is_live(STEP));
 
-    log.driver(driver, DriverEvent::TurnEnded);
+    log.lease(lease, LeaseEvent::TurnEnded);
     assert_eq!(
         status(&log, STEP),
         on_it,
-        "between turns its driver still acts for the task"
+        "between turns its connection still acts for the task"
     );
 
-    log.driver(driver, DriverEvent::Failed(Failure::StreamBroke));
+    log.lease(lease, LeaseEvent::Failed(Failure::StreamBroke));
     for t in [SITE, FORM, STEP] {
         assert_eq!(
             status(&log, t),
             waiting,
-            "its driver failed and none replaced it"
+            "its connection failed and none replaced it"
         );
     }
     assert!(!log.state.task_is_live(STEP));
 
-    let again = log.start_driver(UI, Some(STEP));
-    log.driver(again, DriverEvent::TurnStarted { given: vec![] });
-    assert_eq!(status(&log, STEP), on_it, "a new driver took it over");
-    log.driver(again, DriverEvent::TurnEnded);
-    log.driver(
+    let again = log.grant_lease(UI, Some(STEP));
+    log.lease(again, LeaseEvent::TurnStarted { given: vec![] });
+    assert_eq!(status(&log, STEP), on_it, "a new connection took it over");
+    log.lease(again, LeaseEvent::TurnEnded);
+    log.lease(
         again,
-        DriverEvent::Retired(x100_core::driver::RetireReason::WarmTooLong),
+        LeaseEvent::Retired(x100_core::run::RetireReason::WarmTooLong),
     );
     log.push(ProjectEvent::Agent {
         agent: UI,

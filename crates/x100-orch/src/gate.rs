@@ -23,14 +23,14 @@ pub(crate) fn rule(state: &ProjectState, action: &Action) -> Ruling {
 }
 
 pub(crate) fn workspace(state: &ProjectState, action: &Action) -> Option<String> {
-    let driver = match &action.request {
-        Request::Tool { driver, .. }
-        | Request::Command { driver, .. }
-        | Request::Egress { driver, .. } => Some(*driver),
+    let lease = match &action.request {
+        Request::Tool { lease, .. }
+        | Request::Command { lease, .. }
+        | Request::Egress { lease, .. } => Some(*lease),
         Request::Merge { .. } => None,
         Request::EnvironmentHttp(op) => Some(op.run),
     };
-    let task = driver.and_then(|d| state.driver(d)?.driver.task);
+    let task = lease.and_then(|d| state.lease(d)?.lease.task);
     git_of(state).map(|g| {
         crate::branches::worktree_dir(&g, action.agent, task)
             .display()

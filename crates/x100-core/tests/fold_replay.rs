@@ -2,7 +2,6 @@ use proptest::prelude::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use x100_core::agent::{AgentEvent, Position};
-use x100_core::driver::{Driver, DriverEvent, RunPurpose, StartReason, View};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, DaemonState, FoldError, ProjectState, Record};
@@ -12,6 +11,7 @@ use x100_core::ledger::LeadsOverTotal;
 use x100_core::machine::{MachineKind, Rejected};
 use x100_core::money::Money;
 use x100_core::party::Actor;
+use x100_core::run::{Driver, LeaseEvent, RunPurpose, StartReason, View};
 use x100_core::skill::{SkillScope, SkillVersion};
 use x100_core::task::{Outcome, Report, TaskEvent};
 use x100_core::testing::{Fernleaf, MACHINE, daemon_log, fernleaf, opus};
@@ -166,17 +166,17 @@ fn a_rejected_event_in_the_middle_of_a_log_stops_the_fold_there() {
         .iter()
         .position(|e| matches!(e.event, ProjectEvent::Driver { .. }))
         .unwrap();
-    let ProjectEvent::Driver { driver, .. } = log[i].event else {
+    let ProjectEvent::Driver { lease, .. } = log[i].event else {
         unreachable!()
     };
     log[i].event = ProjectEvent::Driver {
-        driver,
-        event: DriverEvent::Compacted,
+        lease,
+        event: LeaseEvent::Compacted,
     };
     let err = ProjectState::fold(&log).unwrap_err();
     assert_eq!(err.seq, log[i].seq);
-    assert_eq!(err.record, Some(Record::Driver(driver)));
-    assert!(matches!(err.cause, Corrupt::Rejected(r) if r.machine == MachineKind::Driver));
+    assert_eq!(err.record, Some(Record::Driver(lease)));
+    assert!(matches!(err.cause, Corrupt::Rejected(r) if r.machine == MachineKind::Lease));
 }
 
 #[test]
@@ -201,9 +201,9 @@ fn events_out_of_order_or_before_the_project_exists_are_errors() {
 }
 
 #[test]
-fn a_second_driver_acting_for_an_agent_is_an_error() {
+fn a_second_connection_acting_for_an_agent_is_an_error() {
     let f = fernleaf();
-    let driver = Driver {
+    let lease = Driver {
         id: DriverId::from_u128(999),
         run: x100_core::id::RunId::from_u128(999),
         parent_run: None,
@@ -221,15 +221,15 @@ fn a_second_driver_acting_for_an_agent_is_an_error() {
     let (mut state, e) = appended(
         &f,
         Actor::Daemon,
-        ProjectEvent::DriverStarted(driver.clone()),
+        ProjectEvent::DriverStarted(lease.clone()),
     );
     let err = state.apply(&e).unwrap_err();
-    assert_eq!(err.cause, Corrupt::SecondDriver(f.backend_driver));
+    assert_eq!(err.cause, Corrupt::SecondLiveLease(f.backend_lease));
 
     let low = Driver {
         agent: f.research,
         effort: Effort::Max,
-        ..driver
+        ..lease
     };
     let (mut state, e) = appended(&f, Actor::Daemon, ProjectEvent::DriverStarted(low));
     let err = state.apply(&e).unwrap_err();

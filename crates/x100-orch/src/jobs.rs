@@ -81,7 +81,7 @@ pub(crate) fn fired(
                 ));
             }
         }
-        ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) => {
+        ProjectJob::Routine(ProjectRoutine::RoomWaitDeadline { agent }) => {
             out.extend(route::deadline_passed(state, daemon, clock, *agent));
         }
         ProjectJob::Routine(ProjectRoutine::RoundTime { round }) => {
@@ -99,7 +99,7 @@ pub(crate) fn fired(
             ProjectRoutine::WaitDeadline { .. }
             | ProjectRoutine::AfterMerge
             | ProjectRoutine::EndWarmPeriod { .. }
-            | ProjectRoutine::RetryDrivers { .. },
+            | ProjectRoutine::RetryHeld { .. },
         ) => {}
     }
     out

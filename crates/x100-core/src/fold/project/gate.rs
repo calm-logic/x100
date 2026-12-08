@@ -138,18 +138,18 @@ mod tests {
 
     const CEO: AgentId = AgentId::from_u128(1);
     const STRANGER: AgentId = AgentId::from_u128(2);
-    const DRIVER: DriverId = DriverId::from_u128(3);
+    const LEASE: DriverId = DriverId::from_u128(3);
 
     fn command(command: &str) -> Request {
         Request::Command {
-            driver: DRIVER,
+            lease: LEASE,
             command: command.into(),
         }
     }
 
     fn post(host: &str) -> Request {
         Request::Egress {
-            driver: DRIVER,
+            lease: LEASE,
             host: host.into(),
             method: "POST".into(),
             path: String::new(),

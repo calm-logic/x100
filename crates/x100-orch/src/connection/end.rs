@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use x100_core::agent::AgentState;
-use x100_core::driver::{DriverEvent, Failure, InFlight, PlannedReason, StopReason};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
@@ -10,6 +9,7 @@ use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::JobEvent;
 use x100_core::party::Actor;
+use x100_core::run::{Failure, InFlight, LeaseEvent, PlannedReason, StopReason};
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, TurnEnd as Ended};
 use x100_core::time::Clock;
 use x100_harness::{ConnectionControl, Entry};
@@ -50,20 +50,20 @@ impl Actor_ {
         };
         let mut failure =
             redact::value(&self.shared.redactor, &failure).unwrap_or(Failure::Error {
-                detail: "the driver failed, and how could not be cleared of credential values"
+                detail: "the connection failed, and how could not be cleared of credential values"
                     .into(),
                 provider: None,
             });
         if let (Some(why), Some(r)) = (failure.blocks(), &self.record) {
             if why == Blocked::KeyRefused && self.login.as_ref().is_some_and(|l| l.replaced()) {
                 eprintln!(
-                    "x100: driver {} was refused on a login file replaced since it started; the \
-                     harness is not blocked, and its agent's next driver reads the current file",
-                    self.driver
+                    "x100: connection {} was refused on a login file replaced since it started; the \
+                     harness is not blocked, and its agent's next connection reads the current file",
+                    self.lease
                 );
             } else {
-                let (shared, harness, driver) = (Arc::clone(&self.shared), r.harness, self.driver);
-                blocking(move || route::block(&shared, harness, why, driver)).await;
+                let (shared, harness, lease) = (Arc::clone(&self.shared), r.harness, self.lease);
+                blocking(move || route::block(&shared, harness, why, lease)).await;
             }
         } else if let (
             Failure::Error {
@@ -121,7 +121,7 @@ impl Actor_ {
         }
         let tell = (mid_turn && self.handing_off.is_none()).then(|| failure.clone());
         let in_flight = self
-            .end(vec![DriverEvent::Failed(failure.clone())], items, tell)
+            .end(vec![LeaseEvent::Failed(failure.clone())], items, tell)
             .await;
         self.checkpoint_now().await;
         Exit::Failed {
@@ -143,11 +143,11 @@ impl Actor_ {
             items.push(end_item);
         }
         let event = match how {
-            How::Builder => DriverEvent::Stopped(StopReason::ReplacedByBuilder),
-            How::Halt => DriverEvent::Stopped(StopReason::StoppedByBuilder),
-            How::TakenBack => DriverEvent::Stopped(StopReason::AccessTakenBack),
-            How::Shutdown if mid_turn => DriverEvent::Failed(Failure::DaemonRestarted),
-            How::Shutdown => DriverEvent::Stopped(StopReason::DaemonRestarted),
+            How::Builder => LeaseEvent::Stopped(StopReason::ReplacedByBuilder),
+            How::Halt => LeaseEvent::Stopped(StopReason::StoppedByBuilder),
+            How::TakenBack => LeaseEvent::Stopped(StopReason::AccessTakenBack),
+            How::Shutdown if mid_turn => LeaseEvent::Failed(Failure::DaemonRestarted),
+            How::Shutdown => LeaseEvent::Stopped(StopReason::DaemonRestarted),
         };
         let in_flight = self.end(vec![event], items, None).await;
         control.stop().await;
@@ -207,14 +207,13 @@ impl Actor_ {
         let end_item = self.build_item(Entry::of(ItemBody::TurnEnded {
             how: Ended::Completed,
         }));
-        self.shared.desk.close(self.driver).await;
-        let (ctx, agent, driver, task) =
-            (Arc::clone(&self.ctx), self.agent, self.driver, self.task);
+        self.shared.desk.close(self.lease).await;
+        let (ctx, agent, lease, task) = (Arc::clone(&self.ctx), self.agent, self.lease, self.task);
         blocking(move || {
             let commit = checkpoint(&ctx, agent, task);
             ctx.commit_with_items(|s, _| {
                 (
-                    turns::last_turn_ended(s, agent, driver, commit),
+                    turns::last_turn_ended(s, agent, lease, commit),
                     end_item.into_iter().collect(),
                     (),
                 )
@@ -227,26 +226,25 @@ impl Actor_ {
 
     pub(super) async fn end(
         &mut self,
-        ending: Vec<DriverEvent>,
+        ending: Vec<LeaseEvent>,
         items: Vec<NewThreadItem>,
         tell: Option<Failure>,
     ) -> InFlight {
         self.flush_streams().await;
-        let last = self.shared.desk.close(self.driver).await;
+        let last = self.shared.desk.close(self.lease).await;
         let in_flight = in_flight(&self.open, last);
         self.open.clear();
-        let (ctx, driver, agent, task) =
-            (Arc::clone(&self.ctx), self.driver, self.agent, self.task);
+        let (ctx, lease, agent, task) = (Arc::clone(&self.ctx), self.lease, self.agent, self.task);
         let ended = blocking(move || {
             ctx.commit_with_items(|s, clock| {
                 let told =
-                    tell.and_then(|failure| turn_failed(s, clock, agent, driver, task, failure));
+                    tell.and_then(|failure| turn_failed(s, clock, agent, lease, task, failure));
                 let mut events: Events = ending
                     .into_iter()
-                    .map(|event| (Actor::Daemon, ProjectEvent::Driver { driver, event }))
+                    .map(|event| (Actor::Daemon, ProjectEvent::Driver { lease, event }))
                     .chain(told)
                     .collect();
-                if let Some(job) = turns::warm_period_job(s, driver) {
+                if let Some(job) = turns::warm_period_job(s, lease) {
                     let cancel = JobEvent::Cancelled { by: Actor::Daemon };
                     events.push((Actor::Daemon, ProjectEvent::Job { job, event: cancel }));
                 }
@@ -256,8 +254,8 @@ impl Actor_ {
         .await;
         if let Err(e) = ended {
             eprintln!(
-                "x100: the end of driver {} is not in the log: {e}",
-                self.driver
+                "x100: the end of connection {} is not in the log: {e}",
+                self.lease
             );
         }
         in_flight
@@ -283,12 +281,12 @@ fn turn_failed(
     s: &ProjectState,
     clock: &dyn Clock,
     agent: AgentId,
-    driver: DriverId,
+    lease: DriverId,
     task: Option<TaskId>,
     failure: Failure,
 ) -> Option<(Actor, ProjectEvent)> {
     let a = s.agent(agent).filter(|a| a.state != AgentState::Retired)?;
-    let redoing = a.inbox.held_by(driver).collect();
+    let redoing = a.inbox.held_by(lease).collect();
     let task = task.or_else(|| s.current_task(agent).map(|t| t.task.id));
     let item = InboxItem::TurnFailed {
         task,

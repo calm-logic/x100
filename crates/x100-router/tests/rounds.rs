@@ -3,7 +3,6 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use x100_core::driver::{Incompatible, RunPurpose};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::ledger::Payer;
@@ -12,6 +11,7 @@ use x100_core::objective::{
     Direction, EvalOutcome, Objective, Round, RoundEnd, RoundEvent, RoundNo, Score, Scored,
 };
 use x100_core::party::Actor;
+use x100_core::run::{Incompatible, RunPurpose};
 use x100_core::testing::START;
 use x100_router::{Decision, Need, choose};
 
@@ -107,7 +107,7 @@ fn a_round_at_its_budget_starts_no_turn_whoever_pays() {
 }
 
 #[test]
-fn an_ended_round_stops_a_warm_driver_too_until_the_next_round_opens() {
+fn an_ended_round_stops_a_warm_connection_too_until_the_next_round_opens() {
     let mut p = project();
     let warm = p.warm(mid(), Effort::Medium, 1_000);
     p.task(Effort::Low);

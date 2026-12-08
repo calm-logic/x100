@@ -4,13 +4,13 @@ mod rig;
 
 use rig::*;
 use x100_core::agent::{AgentEvent, AgentState};
-use x100_core::driver::{DriverState, Failure, HandoffCause, StartReason, TakeoverCause};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{ProjectState, Stuck, WaitingKind};
 use x100_core::id::{AgentId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::Party;
+use x100_core::run::{Failure, HandoffCause, LeaseState, StartReason, TakeoverCause};
 use x100_core::task::{Report, TaskState};
 
 fn reported(p: &ProjectState, task: TaskId) -> Option<Report> {
@@ -48,7 +48,7 @@ steps = [{ text = "about to crash" }, { crash = 4 }]
 when = { input_contains = "Report on: " }
 repeat = true
 steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The crasher's report is in.", coverage = [{ spec = "BRD: Request", requirement = "Hand work between drivers", met = true, how = "The work described by the task reached the reported state." }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The crasher's report is in.", coverage = [{ spec = "BRD: Request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }] } } },
 ]
 "#;
 
@@ -65,7 +65,7 @@ async fn three_failures_in_a_row_hold_the_agent_with_its_task_and_list_it() {
         .until("the crasher is held", |p| {
             p.jobs().find_map(|j| match (&j.job.does, j.state) {
                 (
-                    ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }),
+                    ProjectJob::Routine(ProjectRoutine::RetryHeld { agent }),
                     JobState::Scheduled { due, .. },
                 ) if *agent == crasher => Some(due),
                 _ => None,
@@ -73,14 +73,14 @@ async fn three_failures_in_a_row_hold_the_agent_with_its_task_and_list_it() {
         })
         .await;
 
-    let drivers = rig.drivers_of(crasher);
-    let providers: Vec<String> = drivers.iter().map(|d| rig.provider(d.driver.id)).collect();
+    let leases = rig.leases_of(crasher);
+    let providers: Vec<String> = leases.iter().map(|d| rig.provider(d.lease.id)).collect();
     assert_eq!(providers, [CHEAP, DEAR, CHEAP]);
-    for pair in drivers.windows(2) {
-        let StartReason::Handoff(h) = &pair[1].driver.why else {
-            panic!("a takeover: {:?}", pair[1].driver.why)
+    for pair in leases.windows(2) {
+        let StartReason::Handoff(h) = &pair[1].lease.why else {
+            panic!("a takeover: {:?}", pair[1].lease.why)
         };
-        assert_eq!(h.replaces, pair[0].driver.id);
+        assert_eq!(h.replaces, pair[0].lease.id);
         assert!(matches!(
             h.cause,
             HandoffCause::Takeover(TakeoverCause::Failed(Failure::ProcessExited { .. }))
@@ -111,7 +111,7 @@ async fn three_failures_in_a_row_hold_the_agent_with_its_task_and_list_it() {
         listed,
         vec![WaitingKind::Stuck {
             agent: crasher,
-            why: Stuck::DriversFailed {
+            why: Stuck::ConnectionsFailed {
                 failures: 3,
                 task: Some(task),
                 last: Failure::ProcessExited { code: Some(4) },
@@ -119,11 +119,11 @@ async fn three_failures_in_a_row_hold_the_agent_with_its_task_and_list_it() {
             },
         }]
     );
-    assert_eq!(rig.drivers_of(crasher).len(), 3);
+    assert_eq!(rig.leases_of(crasher).len(), 3);
     assert!(
         rig.state()
-            .drivers()
-            .all(|d| d.driver.agent != crasher || !d.state.is_live())
+            .leases()
+            .all(|d| d.lease.agent != crasher || !d.state.is_live())
     );
     rig.finish().await;
 }
@@ -134,7 +134,7 @@ when = { input_contains = "A task for you: SCENARIO RESTART" }
 steps = [
   { call = { form_team = { leads = [{ role = "Parts", charter = "Runs both parts.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Parts}}" }, task = { new = { title = "Both parts", ask = "Parts A and B.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Both parts are with Parts.", coverage = [{ spec = "BRD: Request", requirement = "Hand work between drivers", met = true, how = "The work described by the task reached the reported state." }] } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Both parts are with Parts.", coverage = [{ spec = "BRD: Request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }] } } },
 ]
 
 [[turn]]
@@ -205,14 +205,14 @@ async fn killing_the_daemon_mid_task_every_working_agent_carries_on_after_the_re
     assert_eq!(a_report.summary, "Part A, after the restart.");
     assert_eq!(b_report.summary, "Part B.");
 
-    let drivers = rig.drivers_since(a, first);
-    assert_eq!(drivers.len(), 2, "{drivers:#?}");
+    let leases = rig.leases_since(a, first);
+    assert_eq!(leases.len(), 2, "{leases:#?}");
     assert_eq!(
-        drivers[0].state,
-        DriverState::Failed(Failure::DaemonRestarted)
+        leases[0].state,
+        LeaseState::Failed(Failure::DaemonRestarted)
     );
-    let StartReason::Handoff(h) = &drivers[1].driver.why else {
-        panic!("A's work is taken over: {:?}", drivers[1].driver.why)
+    let StartReason::Handoff(h) = &leases[1].lease.why else {
+        panic!("A's work is taken over: {:?}", leases[1].lease.why)
     };
     assert_eq!(h.replaces, first);
     assert_eq!(
@@ -223,7 +223,7 @@ async fn killing_the_daemon_mid_task_every_working_agent_carries_on_after_the_re
         std::fs::read_to_string(rig.worktree(a).join("a.txt")).unwrap(),
         "part A, before the restart"
     );
-    let pack = rig.start_pack(drivers[1].driver.id).await;
+    let pack = rig.start_pack(leases[1].lease.id).await;
     assert!(
         pack.contains("the daemon restarted while it was working"),
         "{pack}"

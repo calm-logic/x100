@@ -28,11 +28,11 @@ pub fn stall_policy() -> StallPolicy {
 
 pub fn spec(n: u128, dir: &Path, model: &str, effort: Effort) -> ConnectionSpec {
     ConnectionSpec {
-        driver: DriverId::from_u128(n),
+        lease: DriverId::from_u128(n),
         model: ModelName(model.to_owned()),
         effort,
         dir: dir.to_owned(),
-        state: dir.with_file_name(format!("driver-{n}")),
+        state: dir.with_file_name(format!("connection-{n}")),
         wrap: CommandWrapper::identity(),
         expose: Expose::nothing(),
         tmp: None,
@@ -85,7 +85,7 @@ pub fn plain(outputs: &[ConnectionOutput]) -> Vec<ConnectionOutput> {
 pub async fn next(handle: &mut ConnectionHandle) -> Option<ConnectionOutput> {
     tokio::time::timeout(PATIENCE, handle.next())
         .await
-        .expect("the driver said nothing for too long")
+        .expect("the connection said nothing for too long")
 }
 
 pub async fn until_end(handle: &mut ConnectionHandle) -> Vec<ConnectionOutput> {

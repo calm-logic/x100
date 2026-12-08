@@ -10,12 +10,12 @@ use std::time::{Duration, Instant};
 use common::*;
 use x100_client::Client;
 use x100_core::after_merge::{AfterMerge, AfterMergeOutcome};
-use x100_core::driver::{DriverEvent, DriverState, EndReason, Failure, StopReason};
 use x100_core::event::{DaemonEvent, ProjectEvent, Upgrade};
 use x100_core::fold::ProjectState;
 use x100_core::id::{DriverId, ProjectId};
 use x100_core::message::Route;
 use x100_core::project::SettingChange;
+use x100_core::run::{EndReason, Failure, LeaseEvent, LeaseState, StopReason};
 use x100_core::settings::DaemonSetting;
 use x100_core::time::{FakeClock, Timestamp};
 use x100_proto::{BUILD, SetClock, SetDaemonSetting};
@@ -43,7 +43,7 @@ steps = [
   { call = { post = { to = "lead", text = "LONG DONE", attachments = [] } } },
 ]
 
-# A turn that never ends: a command that runs for ten minutes, which the driver's stall limit
+# A turn that never ends: a command that runs for ten minutes, which the connection's stall limit
 # allows six times the stall timeout.
 [[turn]]
 when = { input_contains = "FOREVER" }
@@ -261,16 +261,16 @@ fn args(env: &Env, extra: &[&str]) -> Vec<std::ffi::OsString> {
 fn chief_running(p: &ProjectState) -> Option<DriverId> {
     let ceo = p.project()?.ceo;
     p.agent(ceo)?
-        .drivers
+        .leases
         .iter()
-        .filter_map(|d| p.driver(*d))
-        .find(|d| d.state == DriverState::Running)
-        .map(|d| d.driver.id)
+        .filter_map(|d| p.lease(*d))
+        .find(|d| d.state == LeaseState::Running)
+        .map(|d| d.lease.id)
 }
 
-fn state_of(p: &ProjectState, driver: DriverId) -> DriverState {
-    p.driver(driver)
-        .expect("the driver is recorded")
+fn state_of(p: &ProjectState, lease: DriverId) -> LeaseState {
+    p.lease(lease)
+        .expect("the connection is recorded")
         .state
         .clone()
 }
@@ -287,7 +287,7 @@ fn turns_started(events: &[ProjectEvent]) -> usize {
             matches!(
                 e,
                 ProjectEvent::Driver {
-                    event: DriverEvent::TurnStarted { .. },
+                    event: LeaseEvent::TurnStarted { .. },
                     ..
                 }
             )
@@ -308,7 +308,7 @@ async fn a_turn_running_when_the_program_is_replaced_ends_before_the_daemon_move
         .send_chat(project, "LONG work", vec![], None)
         .await
         .unwrap();
-    let driver = until(&client, project, "the chief's turn runs", chief_running).await;
+    let lease = until(&client, project, "the chief's turn runs", chief_running).await;
 
     install.replace("");
     exits(&mut daemon).await;
@@ -316,9 +316,9 @@ async fn a_turn_running_when_the_program_is_replaced_ends_before_the_daemon_move
     let (p, _) = stored(&env, project);
     assert!(said(&p, "LONG DONE"), "the turn was cut off");
     assert_eq!(
-        state_of(&p, driver),
-        DriverState::Ended(EndReason::Stopped(StopReason::DaemonRestarted)),
-        "the driver was warm when the daemon stopped"
+        state_of(&p, lease),
+        LeaseState::Ended(EndReason::Stopped(StopReason::DaemonRestarted)),
+        "the connection was warm when the daemon stopped"
     );
     assert_eq!(steps_stored(&env), [pending()]);
 
@@ -482,7 +482,7 @@ async fn a_turn_that_never_ends_lets_the_drain_end_it_and_no_turn_starts_meanwhi
         .send_chat(forever, "FOREVER", vec![], None)
         .await
         .unwrap();
-    let driver = until(
+    let lease = until(
         &client,
         forever,
         "the never-ending turn runs",
@@ -505,8 +505,8 @@ async fn a_turn_that_never_ends_lets_the_drain_end_it_and_no_turn_starts_meanwhi
 
     let (p, _) = stored(&env, forever);
     assert_eq!(
-        state_of(&p, driver),
-        DriverState::Failed(Failure::DaemonRestarted),
+        state_of(&p, lease),
+        LeaseState::Failed(Failure::DaemonRestarted),
         "the never-ending turn was stopped at the drain's limit"
     );
     let (p, events) = stored(&env, other);
@@ -548,7 +548,7 @@ async fn a_held_wait_ends_its_turn_when_the_daemon_drains() {
         .send_chat(project, "HOLD ME", vec![], None)
         .await
         .unwrap();
-    let driver = until(&client, project, "the chief holds its wait", |p| {
+    let lease = until(&client, project, "the chief holds its wait", |p| {
         let ceo = p.project()?.ceo;
         let waits = !p.agent(ceo)?.waits.is_empty();
         chief_running(p).filter(|_| waits)
@@ -576,8 +576,8 @@ async fn a_held_wait_ends_its_turn_when_the_daemon_drains() {
     assert!(answered, "the held wait was told to end the turn");
     let p = caught_up(&client, project).await;
     assert_eq!(
-        state_of(&p, driver),
-        DriverState::Ended(EndReason::Stopped(StopReason::DaemonRestarted)),
+        state_of(&p, lease),
+        LeaseState::Ended(EndReason::Stopped(StopReason::DaemonRestarted)),
         "the turn ended before the daemon stopped"
     );
     drop(client);

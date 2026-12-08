@@ -115,13 +115,13 @@ impl Render for SandboxPart {
         let m = &self.model;
         let tip = match (m.uncontained, &m.missing) {
             (true, _) => {
-                "Unsafe: drivers run without a sandbox, as you, with your files, logins and \
+                "Unsafe: connections run without a sandbox, as you, with your files, logins and \
                  network. Anything an agent runs can read or change them."
                     .to_owned()
             }
             (false, Some(why)) => why.clone(),
             (false, None) => {
-                "Every agent's drivers run in a sandbox of its own, showing only their work and \
+                "Every agent's connections run in a sandbox of its own, showing only their work and \
                  reaching the network through x100's proxy."
                     .to_owned()
             }

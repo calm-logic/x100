@@ -56,13 +56,13 @@ pub struct ConnectionControl {
 pub enum InputError {
     #[error("this harness cannot {0}")]
     Unsupported(&'static str),
-    #[error("the driver is busy with a turn or a compaction")]
+    #[error("the connection is busy with a turn or a compaction")]
     Busy,
-    #[error("the driver is not in a turn")]
+    #[error("the connection is not in a turn")]
     NotInTurn,
     #[error("no permission request {0:?} is waiting")]
     NoSuchRequest(PermissionId),
-    #[error("the driver has stopped or failed")]
+    #[error("the connection has stopped or failed")]
     Ended,
 }
 

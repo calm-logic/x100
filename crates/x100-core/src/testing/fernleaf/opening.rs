@@ -1,6 +1,5 @@
 use super::{MINUTE, deploy_skill, range};
 use crate::agent::{Agent, Position};
-use crate::driver::{DriverEvent, StartReason};
 use crate::effort::{Effort, EffortRange};
 use crate::event::ProjectEvent;
 use crate::file::{ContentHash, FileRef};
@@ -11,6 +10,7 @@ use crate::message::{Message, Route};
 use crate::money::Money;
 use crate::party::{Actor, Party};
 use crate::project::{Identity, Settings};
+use crate::run::{LeaseEvent, StartReason};
 use crate::spec::{SpecKind, SpecPart, SpecStatus};
 use crate::task::{Assignment, Opening as TaskOpening, Task};
 use crate::team::LeadSpec;
@@ -151,7 +151,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         },
     );
     b.deliver(ceo, InboxItem::Task { task: brief });
-    let dc = b.start_driver(
+    let dc = b.grant_lease(
         ceo,
         opus(),
         Effort::High,
@@ -217,7 +217,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     });
     let [tech, product, marketing] = [leads[0], leads[1], leads[2]];
 
-    let dt = b.start_driver(
+    let dt = b.grant_lease(
         tech,
         gpt(),
         Effort::Medium,
@@ -249,7 +249,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         b.wait(dt, site, "API and landing page delegated.", 10);
     });
 
-    let dp = b.start_driver(
+    let dp = b.grant_lease(
         product,
         sonnet(),
         Effort::Low,
@@ -323,7 +323,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         b.wait(dc, brief, "BRD approved; smoke tests daily.", 30);
     });
 
-    let dr = b.start_driver(
+    let dr = b.grant_lease(
         research,
         sonnet(),
         Effort::Low,
@@ -346,7 +346,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     b.warm_period_ends(dr, 5 * MINUTE);
     b.advance(60 * MINUTE);
     b.fire(recheck_job);
-    let dr2 = b.start_driver(research, sonnet(), Effort::Low, StartReason::Wake);
+    let dr2 = b.grant_lease(research, sonnet(), Effort::Low, StartReason::Wake);
     b.turn(dr2, 30_000, |b| {
         b.report(dr2, competitors, "Two of three price per seat.")
     });
@@ -374,8 +374,8 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         );
         b.wait(dc, brief, "PRD in; one skill change committed.", 40);
     });
-    b.driver_event(dp, DriverEvent::CompactionStarted);
-    b.driver_event(dp, DriverEvent::Compacted);
+    b.lease_event(dp, LeaseEvent::CompactionStarted);
+    b.lease_event(dp, LeaseEvent::Compacted);
 
     Opening {
         ceo,

@@ -6,11 +6,11 @@ use std::sync::Arc;
 use common::terminal::{Watched, files_under};
 use common::*;
 use serde_json::json;
-use x100_core::driver::{Failure, View};
 use x100_core::effort::Effort;
 use x100_core::harness::ProviderFailure;
 use x100_core::ledger::CostBasis;
 use x100_core::money::Usage;
+use x100_core::run::{Failure, View};
 use x100_core::time::{FakeClock, Timestamp};
 use x100_harness::claude::{ClaudeTerminal, ClaudeTerminalConfig, models};
 use x100_harness::terminal::Size;
@@ -442,7 +442,7 @@ async fn claude_in_a_terminal_reports_each_provider_error_as_the_right_failure()
             })) => assert!(expected(provider), "{status}: {provider:?}"),
             other => panic!("{status}: expected a provider failure, got {other:?}"),
         }
-        eventually("the failed driver's group to empty", || {
+        eventually("the failed connection's group to empty", || {
             group_is_empty(pgid)
         })
         .await;
@@ -644,7 +644,7 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
             .count()
     };
     while ended(&seen) < 2 {
-        seen.push(w.next().await.expect("the driver goes on"));
+        seen.push(w.next().await.expect("the connection goes on"));
     }
 
     let ends: Vec<_> = seen
@@ -665,7 +665,7 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
     assert_eq!(
         turn_spent.iter().map(|s| s.usage.input).sum::<u64>(),
         2 * REPLY_INPUT,
-        "only the driver's own two requests are charged"
+        "only the connection's own two requests are charged"
     );
 
     let own_calls: Vec<(String, String)> = seen
@@ -766,7 +766,7 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
     for hidden in ["SEALED-DATA-xyz", "signature"] {
         assert!(
             !everything.contains(hidden),
-            "{hidden} reached the driver's output"
+            "{hidden} reached the connection's output"
         );
     }
 }

@@ -317,7 +317,7 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
                 return Err("a task needs a title".into());
             }
             let parent = at
-                .driver_task()
+                .lease_task()
                 .or_else(|| at.state.current_task(me).map(|t| t.task.id))
                 .ok_or(
                     "you hold no task, and a scheduled task is part of the task it serves: \
@@ -330,7 +330,7 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
                 ask,
                 effort,
                 parent: Some(parent),
-                parent_tier: at.driver_tier(),
+                parent_tier: at.lease_tier(),
             }
         }
     };

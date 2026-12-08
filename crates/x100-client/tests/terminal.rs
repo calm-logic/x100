@@ -65,8 +65,8 @@ async fn serve(listener: UnixListener, asked: Asked) {
                         serde_json::json!({"subscription": 1, "snapshot": snapshot}),
                     ));
                 }
-                Call::SubscribeTerminal(s) if s.driver == FOLLOWED => {
-                    asked.lock().unwrap().push((s.driver, s.after));
+                Call::SubscribeTerminal(s) if s.lease == FOLLOWED => {
+                    asked.lock().unwrap().push((s.lease, s.after));
                     out.push(ok(id, serde_json::json!({"subscription": 7})));
                     if connection == 1 {
                         for p in [1, 2, 2] {
@@ -79,8 +79,8 @@ async fn serve(listener: UnixListener, asked: Asked) {
                         }
                     }
                 }
-                Call::SubscribeTerminal(s) if s.driver == UNSERVED => {
-                    asked.lock().unwrap().push((s.driver, s.after));
+                Call::SubscribeTerminal(s) if s.lease == UNSERVED => {
+                    asked.lock().unwrap().push((s.lease, s.after));
                     out.push(err(
                         id,
                         ErrorCode::Unavailable,
@@ -88,8 +88,12 @@ async fn serve(listener: UnixListener, asked: Asked) {
                     ))
                 }
                 Call::SubscribeTerminal(s) => {
-                    asked.lock().unwrap().push((s.driver, s.after));
-                    out.push(err(id, ErrorCode::NotFound, "no terminal for that driver"))
+                    asked.lock().unwrap().push((s.lease, s.after));
+                    out.push(err(
+                        id,
+                        ErrorCode::NotFound,
+                        "no terminal for that connection",
+                    ))
                 }
                 Call::Unsubscribe(_) => out.push(ok(id, serde_json::json!({}))),
                 other => panic!("unexpected {}", other.method()),

@@ -6,11 +6,11 @@ use std::sync::Arc;
 use common::terminal::{Watched, files_under};
 use common::*;
 use serde_json::json;
-use x100_core::driver::{Failure, View};
 use x100_core::effort::Effort;
 use x100_core::harness::ProviderFailure;
 use x100_core::ledger::CostBasis;
 use x100_core::money::Usage;
+use x100_core::run::{Failure, View};
 use x100_core::time::{FakeClock, Timestamp};
 use x100_harness::codex::{CodexTerminal, CodexTerminalConfig, models};
 use x100_harness::testing::{FakeProvider, REPLY_CACHE_READ, REPLY_INPUT, REPLY_OUTPUT, Reply};
@@ -354,7 +354,7 @@ async fn stopping_codex_in_a_terminal_leaves_nothing_running() {
 
     w.handle.stop().await;
     for pid in pids {
-        eventually("each of the driver's process groups to empty", || {
+        eventually("each of the connection's process groups to empty", || {
             group_is_empty(pid)
         })
         .await;
@@ -395,7 +395,7 @@ async fn codex_in_a_terminal_reports_each_provider_error_as_the_right_failure() 
             "{status}: {} requests before failing",
             s.provider.requests().len()
         );
-        eventually("the failed driver's group to empty", || {
+        eventually("the failed connection's group to empty", || {
             group_is_empty(pgid)
         })
         .await;

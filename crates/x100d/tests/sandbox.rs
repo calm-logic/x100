@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 
 use common::{Env, create_project, gone, running, until};
 use x100_client::Client;
-use x100_core::driver::DriverState;
 use x100_core::event::ProjectEvent;
 use x100_core::id::{AgentId, MessageId, ProjectId};
 use x100_core::process::{ProcessEnd, ProcessName};
+use x100_core::run::LeaseState;
 use x100_core::task::TaskState;
 use x100_core::thread::ItemBody as Item;
 use x100_proto::{LogId, LogPage, Page, ReadLog, StopDriver};
@@ -92,7 +92,7 @@ steps = [
 when = { input_contains = "SERVE" }
 repeat = true
 steps = [
-  { write = "page.txt", content = "served by the last driver" },
+  { write = "page.txt", content = "served by the last connection" },
   { call = { start_process = { name = "web", command = "exec /usr/bin/python3 -m http.server {{input:Port}} --bind 127.0.0.1" } }, save = "web" },
   { run = "for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -m 1 http://127.0.0.1:{{input:Port}}/page.txt && break; sleep 0.5; done" },
   { run = "echo \"$HTTP_PROXY\" | sed -E 's#^[a-z]+://([^@]*@)?##; s#/.*$##' > route.txt" },
@@ -191,7 +191,7 @@ fn processes_with(needle: &str) -> Vec<u32> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_driver_runs_contained_in_its_agents_sandbox() {
+async fn every_connection_runs_contained_in_its_agents_sandbox() {
     if common::available::skip_without_sandbox() {
         return;
     }
@@ -284,28 +284,31 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
         .unwrap()
         .agent(ceo_a)
         .unwrap()
-        .drivers
+        .leases
         .clone();
     let server = *before.last().unwrap();
     until(&client, a, "the turn that started the server ends", |p| {
-        (p.driver(server)?.state == DriverState::Warm).then_some(())
+        (p.lease(server)?.state == LeaseState::Warm).then_some(())
     })
     .await;
     client
         .request(StopDriver {
             project: a,
-            driver: server,
+            lease: server,
         })
         .await
         .unwrap();
     ask(&client, a, &format!("FETCH\nPort: {web_port}"), "fetched").await;
     let s = client.project(a).unwrap();
-    let drivers = &s.agent(ceo_a).unwrap().drivers;
-    assert_eq!(drivers.len(), before.len() + 1, "a new driver fetched");
-    assert_eq!(read(&work_a.join("seen.txt")), "served by the last driver");
+    let leases = &s.agent(ceo_a).unwrap().leases;
+    assert_eq!(leases.len(), before.len() + 1, "a new connection fetched");
+    assert_eq!(
+        read(&work_a.join("seen.txt")),
+        "served by the last connection"
+    );
     assert_eq!(
         read(&work_a.join("fetched.txt")),
-        "served by the last driver"
+        "served by the last connection"
     );
     assert_eq!(read(&work_a.join("last-route.txt")).trim(), "7");
     assert!(

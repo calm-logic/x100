@@ -38,7 +38,7 @@ async fn the_daemon_serves_its_tools_on_loopback_and_refuses_strangers() {
     let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} });
     let answer = post(
         &url,
-        &format!("/drivers/{stranger}/mcp"),
+        &format!("/connections/{stranger}/mcp"),
         "made-up",
         list.clone(),
     )
@@ -54,9 +54,14 @@ async fn the_daemon_serves_its_tools_on_loopback_and_refuses_strangers() {
     stop.now();
     task.await.unwrap();
     assert!(
-        post(&url, &format!("/drivers/{stranger}/mcp"), "made-up", list)
-            .await
-            .is_err(),
+        post(
+            &url,
+            &format!("/connections/{stranger}/mcp"),
+            "made-up",
+            list
+        )
+        .await
+        .is_err(),
         "the port is closed once the daemon has stopped"
     );
 }

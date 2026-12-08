@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use x100_core::agent::{AgentState, Waiting};
-use x100_core::driver::RetireReason;
 use x100_core::event::ProjectEvent;
 use x100_core::job::{Job, ProjectJob, ProjectRoutine};
 use x100_core::objective::RoundNo;
+use x100_core::run::RetireReason;
 use x100_core::time::Timestamp;
 
 use crate::jobs;
@@ -95,19 +95,19 @@ impl Loop {
         })
         .await;
         match job.does {
-            ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { driver }) => {
+            ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { lease }) => {
                 let slot = self
                     .pool
                     .live
                     .iter()
-                    .find(|(_, l)| l.driver == driver && l.state == LiveState::Warm)
+                    .find(|(_, l)| l.lease == lease && l.state == LiveState::Warm)
                     .map(|(s, _)| *s);
                 if let Some(slot) = slot {
                     let keep_chief_open = self.ctx.store.log.with_state(|s| {
                         s.project().is_some_and(|p| p.ceo == slot.0)
                             && !matches!(
                                 s.agent(slot.0).map(|a| &a.state),
-                                Some(AgentState::Waiting(Waiting::ForDriver(_)))
+                                Some(AgentState::Waiting(Waiting::ForRoom(_)))
                             )
                             && x100_router::has_active_tasks(s)
                     });
@@ -117,7 +117,7 @@ impl Loop {
                 }
             }
             ProjectJob::Routine(ProjectRoutine::AfterMerge) => self.after_merge().await,
-            ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent })
+            ProjectJob::Routine(ProjectRoutine::RetryHeld { agent })
                 if self.held.get(&agent).is_some_and(|h| h.job == job.id) =>
             {
                 self.held.remove(&agent);

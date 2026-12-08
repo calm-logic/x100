@@ -1,12 +1,12 @@
 mod common;
 
 use common::*;
-use x100_core::driver::{
-    DriverEvent, DriverState, EndReason, NextTask, RetireReason, StartReason, Unfit,
-};
 use x100_core::event::ProjectEvent;
-use x100_core::fold::{DriverRecord, ProjectState};
+use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::{AgentId, TaskId};
+use x100_core::run::{
+    EndReason, LeaseEvent, LeaseState, NextTask, RetireReason, StartReason, Unfit,
+};
 use x100_core::task::TaskState;
 
 const SCRIPT: &str = r#"
@@ -109,69 +109,69 @@ fn second_summary(s: &ProjectState) -> String {
     task.state.report().unwrap().summary.clone()
 }
 
-fn drivers_of(s: &ProjectState, agent: AgentId) -> Vec<DriverRecord> {
+fn leases_of(s: &ProjectState, agent: AgentId) -> Vec<LeaseRecord> {
     s.agent(agent)
         .unwrap()
-        .drivers
+        .leases
         .iter()
-        .filter_map(|d| s.driver(*d).cloned())
+        .filter_map(|d| s.lease(*d).cloned())
         .collect()
 }
 
-async fn two_rounds(script: &str) -> (World, ProjectState, Vec<DriverRecord>) {
+async fn two_rounds(script: &str) -> (World, ProjectState, Vec<LeaseRecord>) {
     let w = World::new(Setup::new(script)).await;
     w.send("Fix the defects").await;
     w.until("the second round is reported", |s| reported(s, "Fix D5-D9"))
         .await;
     w.settle().await;
     let s = w.state();
-    let drivers = drivers_of(&s, w.agent("Implementer"));
-    assert_eq!(drivers.len(), 2, "a driver for each round: {drivers:#?}");
+    let leases = leases_of(&s, w.agent("Implementer"));
+    assert_eq!(leases.len(), 2, "a connection for each round: {leases:#?}");
     assert_eq!(
-        drivers.iter().map(|d| d.driver.task).collect::<Vec<_>>(),
+        leases.iter().map(|d| d.lease.task).collect::<Vec<_>>(),
         [
             Some(task_titled(&s, "Fix D1-D4")),
             Some(task_titled(&s, "Fix D5-D9"))
         ],
-        "each round's driver works in that round's worktree"
+        "each round's connection works in that round's worktree"
     );
-    (w, s, drivers)
+    (w, s, leases)
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workers_follow_up_task_resumes_the_conversation_of_its_last() {
-    let (w, s, drivers) = two_rounds(&script("")).await;
+    let (w, s, leases) = two_rounds(&script("")).await;
     assert_eq!(
-        drivers[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::NextTask(
+        leases[0].state,
+        LeaseState::Ended(EndReason::Retired(RetireReason::NextTask(
             NextTask::Carried
         )))
     );
     assert_eq!(
-        drivers[1].driver.why,
+        leases[1].lease.why,
         StartReason::Resumed {
-            from: drivers[0].driver.id
+            from: leases[0].lease.id
         }
     );
     assert_eq!(
-        (&drivers[1].driver.model, drivers[1].driver.harness),
-        (&drivers[0].driver.model, drivers[0].driver.harness),
+        (&leases[1].lease.model, leases[1].lease.harness),
+        (&leases[0].lease.model, leases[0].lease.harness),
         "the same harness and model"
     );
     assert_eq!(second_summary(&s), "Carried on to D5-D9.");
-    assert_eq!(drivers[1].spent.usage.cache_read, 1000);
+    assert_eq!(leases[1].spent.usage.cache_read, 1000);
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_follow_up_delegated_fresh_starts_clean() {
-    let (w, s, drivers) = two_rounds(&script(", fresh = true")).await;
+    let (w, s, leases) = two_rounds(&script(", fresh = true")).await;
     assert_eq!(
-        drivers[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::NextTask(NextTask::Fresh)))
+        leases[0].state,
+        LeaseState::Ended(EndReason::Retired(RetireReason::NextTask(NextTask::Fresh)))
     );
     assert_eq!(
-        drivers[1].driver.why,
+        leases[1].lease.why,
         StartReason::NewTask {
             task: task_titled(&s, "Fix D5-D9")
         }
@@ -182,18 +182,18 @@ async fn a_follow_up_delegated_fresh_starts_clean() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_follow_up_on_another_model_starts_clean() {
-    let (w, s, drivers) =
+    let (w, s, leases) =
         two_rounds(&script(r#", models = [{ model = "big", effort = "low" }]"#)).await;
-    assert_eq!(drivers[0].driver.model.0, "small");
+    assert_eq!(leases[0].lease.model.0, "small");
     assert_eq!(
-        drivers[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::Unfit(Unfit::OffTheList)))
+        leases[0].state,
+        LeaseState::Ended(EndReason::Retired(RetireReason::Unfit(Unfit::OffTheList)))
     );
-    assert_eq!(drivers[1].driver.model.0, "big");
+    assert_eq!(leases[1].lease.model.0, "big");
     assert!(
-        !matches!(drivers[1].driver.why, StartReason::Resumed { .. }),
+        !matches!(leases[1].lease.why, StartReason::Resumed { .. }),
         "{:?}",
-        drivers[1].driver.why
+        leases[1].lease.why
     );
     assert_eq!(second_summary(&s), "Started D5-D9 cold.");
     w.finish().await;
@@ -208,22 +208,25 @@ async fn a_full_conversation_is_compacted_before_it_goes_on() {
         )
         .replace("{FIRST}", "{ context = 90000 },")
         .replace("{NEXT}", "");
-    let (w, s, drivers) = two_rounds(&script).await;
-    let first = drivers[0].driver.id;
+    let (w, s, leases) = two_rounds(&script).await;
+    let first = leases[0].lease.id;
     let compacted = w.log().iter().any(|e| {
         matches!(
             &e.event,
-            ProjectEvent::Driver { driver, event: DriverEvent::Compacted } if *driver == first
+            ProjectEvent::Driver { lease, event: LeaseEvent::Compacted } if *lease == first
         )
     });
-    assert!(compacted, "the first driver compacted before it moved on");
+    assert!(
+        compacted,
+        "the first connection compacted before it moved on"
+    );
     assert_eq!(
-        drivers[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::NextTask(
+        leases[0].state,
+        LeaseState::Ended(EndReason::Retired(RetireReason::NextTask(
             NextTask::Carried
         )))
     );
-    assert_eq!(drivers[1].driver.why, StartReason::Resumed { from: first });
+    assert_eq!(leases[1].lease.why, StartReason::Resumed { from: first });
     assert_eq!(second_summary(&s), "Carried on to D5-D9.");
     w.finish().await;
 }

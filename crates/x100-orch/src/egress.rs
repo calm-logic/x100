@@ -132,7 +132,7 @@ impl x100_vault::Admission for Gatekeeper {
             };
         };
         let request = Request::Egress {
-            driver: requester.driver,
+            lease: requester.lease,
             host: host.to_owned(),
             method: method.to_owned(),
             path: shared.redactor.redact_str(path),

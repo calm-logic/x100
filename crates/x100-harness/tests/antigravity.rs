@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use common::*;
 use serde_json::json;
-use x100_core::driver::Failure;
 use x100_core::effort::Effort;
 use x100_core::harness::ProviderFailure;
 use x100_core::ledger::CostBasis;
 use x100_core::money::Usage;
+use x100_core::run::Failure;
 use x100_core::time::{FakeClock, Timestamp};
 use x100_harness::antigravity::{Antigravity, AntigravityConfig, models};
 use x100_harness::testing::{FakeProvider, REPLY_CACHE_READ, REPLY_INPUT, REPLY_OUTPUT, Reply};

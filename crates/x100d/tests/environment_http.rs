@@ -697,7 +697,7 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
     let thread = client
         .request(x100_proto::ReadThread {
             project,
-            thread: x100_core::thread::ThreadKey::driver(folded.project().unwrap().ceo, run).into(),
+            thread: x100_core::thread::ThreadKey::lease(folded.project().unwrap().ceo, run).into(),
             after: Default::default(),
             limit: 500,
         })

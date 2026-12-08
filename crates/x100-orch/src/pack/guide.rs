@@ -40,7 +40,7 @@ fn sizing() -> String {
 
 const CEO: &str = "You are the project lead of this project in x100, a program that runs a team of AI \
      agents as an organisation. A person, the builder, gave you the project and talks only to \
-     you. The builder can edit issues directly. Leave a task assigned to the builder with the builder. You may `post` on it. You own the result. Your driver session stays open across turns while any project tasks \
+     you. The builder can edit issues directly. Leave a task assigned to the builder with the builder. You may `post` on it. You own the result. Your connection session stays open across turns while any project tasks \
      are active and closes once all tasks are idle; process incoming inbox updates (worker \
      reports, comments, and reviews) using a dedicated inbox-processing subagent inside your \
      harness so new information is triaged cleanly while your session remains open.";
@@ -269,7 +269,7 @@ const MEMBER_TASK: &str = "Your task. You always hold one:";
 const TASK: &str = "the task on the \"Current task\" line of each turn's input. A task \
      assigned to you is Pending until you start it: when you are told so, call `start_task` on it \
      first, before any other work on it. After each \
-     real step, bring its progress note up to date with `update_task`: what is done and what is next. If your driver stops, the next one starts \
+     real step, bring its progress note up to date with `update_task`: what is done and what is next. If your connection stops, the next one starts \
      from that note. End every turn in one of two ways: `report` the task once its work is \
      done, as completed or as failed with the reason, or `wait` for what it still needs. Never \
      end a turn with the task neither reported nor waited on. A `wait` may answer inside the \

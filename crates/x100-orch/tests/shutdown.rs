@@ -10,9 +10,9 @@ use common::*;
 use nix::fcntl::{FcntlArg, OFlag, fcntl};
 use nix::sys::stat::Mode;
 use x100_core::agent::{AgentState, Waiting};
-use x100_core::driver::{HandoffCause, StartReason, StopReason, TakeoverCause};
 use x100_core::harness::{HarnessModel, ModelName, ProviderFailure};
 use x100_core::id::JobId;
+use x100_core::run::{HandoffCause, StartReason, StopReason, TakeoverCause};
 
 const SCRIPT: &str = r#"
 [harness]
@@ -65,23 +65,23 @@ fn read_all(mut reader: File) -> (File, Vec<u8>) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn shutdown_returns_only_once_every_driver_task_has_finished() {
+async fn shutdown_returns_only_once_every_connection_task_has_finished() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Get started.").await;
     w.settle().await;
-    let driver = w.state().acting_driver(w.ceo).expect("a warm driver");
-    let (reader, filled) = hold_the_next_write(&w.dir.path().join("drivers.part"));
+    let lease = w.state().acting_lease(w.ceo).expect("a warm connection");
+    let (reader, filled) = hold_the_next_write(&w.dir.path().join("connections.part"));
 
     let orch = w.orch.clone();
     let mut shutdown = tokio::spawn(async move { orch.shutdown().await });
-    w.until("the driver's end is recorded", |s| {
-        !s.driver(driver).unwrap().state.is_live()
+    w.until("the connection's end is recorded", |s| {
+        !s.lease(lease).unwrap().state.is_live()
     })
     .await;
     let early = tokio::time::timeout(Duration::from_millis(500), &mut shutdown).await;
     assert!(
         early.is_err(),
-        "shutdown returned while a driver's task was still writing its process list"
+        "shutdown returned while a connection's task was still writing its process list"
     );
 
     let (reader, mut written) = tokio::task::spawn_blocking(move || read_all(reader))
@@ -97,13 +97,13 @@ async fn shutdown_returns_only_once_every_driver_task_has_finished() {
     assert_eq!(
         String::from_utf8_lossy(&written[filled..]),
         "{}",
-        "the last process list names no driver"
+        "the last process list names no connection"
     );
     w.assert_log_folds();
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stopped_warm_drivers_successor_waits_for_its_handoff() {
+async fn a_stopped_warm_connections_successor_waits_for_its_handoff() {
     let script = r#"
 [harness]
 name = "fake-stop"
@@ -155,39 +155,35 @@ steps = [
     });
     w.daemon.append_all(cool_off).unwrap();
     w.send("Get started.").await;
-    w.until("Dev is queued for a driver", |s| {
-        s.agents().any(|a| {
-            a.role == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)))
-        })
+    w.until("Dev is queued for a connection", |s| {
+        s.agents()
+            .any(|a| a.role == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_))))
     })
     .await;
-    let driver = w.state().acting_driver(w.ceo).expect("a warm driver");
-    let (reader, _) = hold_the_next_write(&w.dir.path().join("drivers.part"));
+    let lease = w.state().acting_lease(w.ceo).expect("a warm connection");
+    let (reader, _) = hold_the_next_write(&w.dir.path().join("connections.part"));
 
-    w.orch
-        .stop_driver(w.project, driver)
-        .await
-        .expect("stopped");
+    w.orch.stop_driver(w.project, lease).await.expect("stopped");
     w.clock_to(START + HOUR).await;
-    let running = w.orch.drivers_running(w.project).await;
+    let running = w.orch.leases_running(w.project).await;
     let _ = tokio::task::spawn_blocking(move || read_all(reader))
         .await
         .unwrap();
 
     w.settle().await;
     let s = w.state();
-    let drivers = &s.agent(w.ceo).unwrap().drivers;
-    assert_eq!(drivers.len(), 2);
-    let why = &s.driver(drivers[1]).unwrap().driver.why;
+    let leases = &s.agent(w.ceo).unwrap().leases;
+    assert_eq!(leases.len(), 2);
+    let why = &s.lease(leases[1]).unwrap().lease.why;
     assert!(
-        matches!(why, StartReason::Handoff(h) if h.replaces == driver
+        matches!(why, StartReason::Handoff(h) if h.replaces == lease
             && h.cause == HandoffCause::Takeover(TakeoverCause::Stopped(StopReason::ReplacedByBuilder))),
-        "expected a handoff from {driver}, got {why:?}"
+        "expected a handoff from {lease}, got {why:?}"
     );
     assert_eq!(
         running,
         Some(1),
-        "only the stopped driver is still cleaning up"
+        "only the stopped connection is still cleaning up"
     );
     w.finish().await;
 }

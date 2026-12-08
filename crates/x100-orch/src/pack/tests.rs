@@ -50,8 +50,8 @@ fn pack_of(state: &ProjectState, agent: AgentId) -> String {
         workspace: String::new(),
         window_tokens: 200_000,
         share_percent: 10,
-        driver_model: None,
-        allowed_drivers: String::new(),
+        connection_model: None,
+        allowed_models: String::new(),
         cap: None,
         task: None,
     };
@@ -308,7 +308,7 @@ fn a_rewritten_charter_is_the_one_the_next_start_pack_gives() {
             id: action,
             agent: f.ceo,
             request: Request::Tool {
-                driver: x100_core::id::DriverId::from_u128(0xd),
+                lease: x100_core::id::DriverId::from_u128(0xd),
                 call,
             },
         }),
@@ -359,8 +359,8 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
-        driver_model: None,
-        allowed_drivers: String::new(),
+        connection_model: None,
+        allowed_models: String::new(),
         cap: None,
         task: None,
     };
@@ -396,7 +396,7 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
     for volatile in [
         "CURRENT TASK:",
         "OPEN BUSINESS:",
-        "WHY THIS DRIVER IS STARTING:",
+        "WHY THIS LEASE IS STARTING:",
     ] {
         assert!(
             !backend_sys.contains(volatile),
@@ -408,11 +408,11 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
         );
     }
     assert!(
-        backend_init.contains("WHY THIS DRIVER IS STARTING:"),
+        backend_init.contains("WHY THIS LEASE IS STARTING:"),
         "{backend_init}"
     );
     assert!(
-        frontend_init.contains("WHY THIS DRIVER IS STARTING:"),
+        frontend_init.contains("WHY THIS LEASE IS STARTING:"),
         "{frontend_init}"
     );
     assert!(!backend_init.contains("YOUR MEMORY:"), "{backend_init}");
@@ -473,8 +473,8 @@ fn imported_folder_start_pack_describes_the_scope_of_project_specs() {
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
-        driver_model: None,
-        allowed_drivers: String::new(),
+        connection_model: None,
+        allowed_models: String::new(),
         cap: None,
         task: None,
     };
@@ -554,8 +554,8 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
-        driver_model: None,
-        allowed_drivers: String::new(),
+        connection_model: None,
+        allowed_models: String::new(),
         cap: None,
         task: None,
     };
@@ -601,8 +601,8 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
-        driver_model: None,
-        allowed_drivers: String::new(),
+        connection_model: None,
+        allowed_models: String::new(),
         cap: None,
         task: None,
     };
@@ -689,8 +689,8 @@ fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recover
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
-        driver_model: None,
-        allowed_drivers: String::new(),
+        connection_model: None,
+        allowed_models: String::new(),
         cap: None,
         task: None,
     };
@@ -868,7 +868,7 @@ fn managers_are_told_to_size_tasks_with_the_scale_and_workers_are_not() {
 }
 
 #[test]
-fn a_turn_names_the_task_its_driver_was_started_for() {
+fn a_turn_names_the_task_its_connection_was_started_for() {
     let (f, s) = scenario();
     let current = s.current_task(f.tech).map(|t| t.task.id);
     let other = [f.site, f.api, f.landing, f.schema]
@@ -995,8 +995,8 @@ fn reviewers_read_the_work_and_task_writers_name_the_hard_inputs() {
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
-        driver_model: None,
-        allowed_drivers: String::new(),
+        connection_model: None,
+        allowed_models: String::new(),
         cap: None,
         task: None,
     };
@@ -1052,8 +1052,8 @@ fn a_lead_paces_the_build_and_a_worker_bounds_its_tests() {
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
-        driver_model: None,
-        allowed_drivers: String::new(),
+        connection_model: None,
+        allowed_models: String::new(),
         cap: None,
         task: None,
     };
@@ -1130,8 +1130,8 @@ fn no_start_pack_says_chief_for_a_team_lead_named_lead() {
         workspace: String::new(),
         window_tokens: 200_000,
         share_percent: 50,
-        driver_model: None,
-        allowed_drivers: String::new(),
+        connection_model: None,
+        allowed_models: String::new(),
         cap: None,
         task: None,
     };
@@ -1243,8 +1243,8 @@ fn a_takeover_pack_shows_the_latest_text_progress_post_not_the_older_note() {
         workspace: String::new(),
         window_tokens: 200_000,
         share_percent: 10,
-        driver_model: None,
-        allowed_drivers: String::new(),
+        connection_model: None,
+        allowed_models: String::new(),
         cap: None,
         task: Some(task),
     };

@@ -3,13 +3,13 @@ use x100_core::agent::{AgentState, Waiting};
 use x100_core::appearance::{Appearance, Hue, Outline};
 use x100_core::capacity::{Account, Priority};
 use x100_core::decision::DecisionProvider;
-use x100_core::driver::{ContextFill, DriverState, DriverWait};
 use x100_core::effort::Effort;
 use x100_core::fold::DaemonState;
 use x100_core::harness::Tier;
 use x100_core::id::{HarnessId, MachineId};
 use x100_core::money::Money;
 use x100_core::rating::Difficulty;
+use x100_core::run::{ContextFill, LeaseState, RoomWait};
 use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::time::Timestamp;
 
@@ -163,26 +163,26 @@ pub fn agent_state(state: &AgentState) -> &'static str {
         AgentState::Planned => "Not started",
         AgentState::Working => "Working",
         AgentState::Waiting(Waiting::OnWaits) => "Waiting on inbox",
-        AgentState::Waiting(Waiting::ForDriver(why))
-            if matches!(DriverWait::of(why), DriverWait::Queued { .. }) =>
+        AgentState::Waiting(Waiting::ForRoom(why))
+            if matches!(RoomWait::of(why), RoomWait::Queued { .. }) =>
         {
             "Queued"
         }
-        AgentState::Waiting(Waiting::ForDriver(_)) => "Waiting for a driver",
+        AgentState::Waiting(Waiting::ForRoom(_)) => "Waiting for a connection",
         AgentState::Idle => "Idle",
         AgentState::Retired => "Retired",
     }
 }
 
-pub fn driver_state(state: &DriverState) -> &'static str {
+pub fn lease_state(state: &LeaseState) -> &'static str {
     match state {
-        DriverState::Starting => "Starting",
-        DriverState::Running => "Running",
-        DriverState::Warm => "Warm",
-        DriverState::Compacting => "Compacting",
-        DriverState::HandingOff(_) => "Handing off",
-        DriverState::Ended(_) => "Ended",
-        DriverState::Failed(_) => "Failed",
+        LeaseState::Starting => "Starting",
+        LeaseState::Running => "Running",
+        LeaseState::Warm => "Warm",
+        LeaseState::Compacting => "Compacting",
+        LeaseState::HandingOff(_) => "Handing off",
+        LeaseState::Ended(_) => "Ended",
+        LeaseState::Failed(_) => "Failed",
     }
 }
 

@@ -243,13 +243,13 @@ impl Harness for ClaudeCode {
 
     async fn start(&self, spec: ConnectionSpec) -> Result<ConnectionHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
-        let driver_dir = spec.state.clone();
+        let connection_dir = spec.state.clone();
         let (config_dir, persist) = match &spec.session_dir {
             Some(dir) => (dir.clone(), true),
-            None => (driver_dir.join("claude-config"), false),
+            None => (connection_dir.join("claude-config"), false),
         };
         std::fs::create_dir_all(&config_dir).map_err(StartError::Prepare)?;
-        std::fs::create_dir_all(&driver_dir).map_err(StartError::Prepare)?;
+        std::fs::create_dir_all(&connection_dir).map_err(StartError::Prepare)?;
 
         let session_id = spec
             .resume
@@ -299,7 +299,7 @@ impl Harness for ClaudeCode {
                     "headers": { "Authorization": format!("Bearer {}", tools.token) },
                 }}
             });
-            let path = driver_dir.join("mcp.json");
+            let path = connection_dir.join("mcp.json");
             write_private(&path, &mcp.to_string()).map_err(StartError::Prepare)?;
             args.extend([
                 "--mcp-config".to_owned(),
@@ -320,7 +320,7 @@ impl Harness for ClaudeCode {
         let mut env = self.environment(&config_dir);
         env.extend(spec.env.iter().cloned());
 
-        let line = spec.wrap.driver(CommandLine {
+        let line = spec.wrap.connection(CommandLine {
             program: self.config.program.clone(),
             args: args.into_iter().map(Into::into).collect(),
         })?;
@@ -329,7 +329,7 @@ impl Harness for ClaudeCode {
             spec.initial_context.clone(),
             spec.tools.is_some(),
             persist.then_some(session_id),
-            spec.driver,
+            spec.lease,
         );
         let launch = Launch {
             support: self.supports(),
@@ -337,7 +337,7 @@ impl Harness for ClaudeCode {
             permissions: spec.permissions,
             clock: Arc::clone(&self.clock),
             daemon_call: None,
-            cleanup: Some(driver_dir),
+            cleanup: Some(connection_dir),
         };
         crate::wire::launch_piped(
             launch,
@@ -359,7 +359,7 @@ mod tests {
     use x100_core::time::{FakeClock, Timestamp};
 
     #[test]
-    fn every_claude_code_driver_compacts_by_itself_within_a_turn() {
+    fn every_claude_code_connection_compacts_by_itself_within_a_turn() {
         let clock = Arc::new(FakeClock::new(Timestamp::from_millis(0)));
         let headless = super::ClaudeCode::new(super::ClaudeCodeConfig::new(), clock.clone())
             .environment(Path::new("/config"));
@@ -392,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn every_claude_code_driver_starts_with_its_telemetry_off() {
+    fn every_claude_code_connection_starts_with_its_telemetry_off() {
         let clock = Arc::new(FakeClock::new(Timestamp::from_millis(0)));
         let headless = super::ClaudeCode::new(super::ClaudeCodeConfig::new(), clock.clone())
             .environment(Path::new("/config"));

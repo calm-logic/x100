@@ -5,9 +5,9 @@ use std::time::Duration;
 use common::fake::*;
 use common::*;
 use x100_core::capacity::UsageWindow;
-use x100_core::driver::Failure;
 use x100_core::harness::ProviderFailure;
 use x100_core::money::Percent;
+use x100_core::run::Failure;
 use x100_core::time::Clock;
 use x100_harness::{ConnectionOutput, Harness, InputError, group_is_empty};
 
@@ -141,7 +141,7 @@ async fn a_provider_error_in_the_script_is_reported_as_that_provider_failure() {
 }
 
 #[tokio::test]
-async fn usage_windows_in_the_script_reset_counting_from_the_drivers_clock() {
+async fn usage_windows_in_the_script_reset_counting_from_the_connections_clock() {
     let s = setup(
         r#"[[turn]]
 steps = [{ windows = [{ name = "5-hour", used = 96, resets_in_secs = 600 }, { name = "7-day", used = 30 }] }]"#,
@@ -174,7 +174,7 @@ steps = [{ windows = [{ name = "5-hour", used = 96, resets_in_secs = 600 }, { na
 }
 
 #[tokio::test]
-async fn stopping_a_driver_stops_its_child_and_everything_in_its_process_group() {
+async fn stopping_a_connection_stops_its_child_and_everything_in_its_process_group() {
     let s = setup(
         r#"[[turn]]
 steps = [{ run = "echo $$ > pid.txt; exec sleep 300" }]"#,

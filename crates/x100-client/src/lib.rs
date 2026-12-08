@@ -177,7 +177,7 @@ pub(crate) enum Cmd {
 pub(crate) enum Target {
     Terminal {
         project: ProjectId,
-        driver: DriverId,
+        lease: DriverId,
         last: Option<TermPos>,
         items: mpsc::UnboundedSender<(TermPos, Chunk)>,
     },
@@ -358,13 +358,13 @@ impl Client {
     pub async fn follow_terminal(
         &self,
         project: ProjectId,
-        driver: DriverId,
+        lease: DriverId,
         after: Option<TermPos>,
     ) -> Result<TerminalStream, ClientError> {
         let (items, rx) = mpsc::unbounded_channel();
         let target = Target::Terminal {
             project,
-            driver,
+            lease,
             last: after,
             items,
         };

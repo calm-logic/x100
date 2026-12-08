@@ -461,16 +461,16 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     }
     let seen_on = seen
         .ceo_working_on
-        .expect("the Team tab never showed the CEO working on a driver");
+        .expect("the Team tab never showed the CEO working on a connection");
     assert!(seen_on.contains("terminal"), "{seen_on}");
     assert!(
         seen.ceo_terminal_drawn,
         "the CEO's terminal was never drawn"
     );
-    for d in &p.agent(ceo).unwrap().drivers {
+    for d in &p.agent(ceo).unwrap().leases {
         assert!(
             !read_terminal(rt, &client, project, *d).is_empty(),
-            "driver {d} recorded no terminal"
+            "connection {d} recorded no terminal"
         );
     }
     let budget = open_tab::<BudgetTab>(&mut vcx, window, project, Tab::Budget);
@@ -566,7 +566,7 @@ fn watch(
         }
         if said.elapsed() > Duration::from_secs(30) {
             said = Instant::now();
-            let turns = p.drivers().map(|d| d.turns).sum::<u32>();
+            let turns = p.leases().map(|d| d.turns).sum::<u32>();
             let spent = p.budget().map(|b| b.project.spent.micros()).unwrap_or(0);
             eprintln!(
                 "... task {:?}, {} agents, {turns} turns ended, {spent} micro-dollars",
@@ -585,7 +585,7 @@ fn observe(
     seen: &mut Seen,
 ) {
     let header = vcx.read(|cx| team.read(cx).header());
-    if let Some(label) = header.and_then(|h| vcx.read(|cx| h.read(cx).shown()?.driver.clone()))
+    if let Some(label) = header.and_then(|h| vcx.read(|cx| h.read(cx).shown()?.lease.clone()))
         && seen.ceo_working_on.is_none()
     {
         seen.ceo_working_on = Some(label);

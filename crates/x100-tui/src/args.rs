@@ -49,7 +49,7 @@ commands:
                                    stop a task with its branch, or an agent with its tasks
   start-again task|agent ID [--project ID]
                                    start stopped work again
-  stop-everything                  pause every project and end every driver now
+  stop-everything                  pause every project and end every connection now
   after-merge [--project ID]       the command run after x100 merges into main, and its last run
   after-merge set [--project ID] [--host] [--network] [--timeout SECS] [--quiet SECS] COMMAND
                                    set it: run in a sandbox unless --host, which runs it on this

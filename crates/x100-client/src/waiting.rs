@@ -174,12 +174,16 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
             )
         }
         WaitingKind::Stuck { agent, why } => match why {
-            Stuck::NoDriver(reasons) => {
+            Stuck::NoRoom(reasons) => {
                 let why: Vec<String> = reasons
                     .iter()
                     .map(|r| wording::incompatible(&n, r))
                     .collect();
-                format!("{} waits for a driver: {}", n.agent(*agent), why.join("; "))
+                format!(
+                    "{} waits for a connection: {}",
+                    n.agent(*agent),
+                    why.join("; ")
+                )
             }
             Stuck::GaveUp {
                 task,
@@ -206,13 +210,13 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
             Stuck::WaitedTooLong { why } => {
                 let why: Vec<String> = why.iter().map(|r| wording::incompatible(&n, r)).collect();
                 format!(
-                    "{} has waited too long for a driver: {}. Its work stays with it and starts \
-                     by itself once a driver can be found",
+                    "{} has waited too long for a connection: {}. Its work stays with it and starts \
+                     by itself once a connection can be found",
                     n.agent(*agent),
                     why.join("; ")
                 )
             }
-            Stuck::DriversFailed {
+            Stuck::ConnectionsFailed {
                 failures,
                 task,
                 last,
@@ -224,7 +228,7 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                     |at| format!("; it is tried again at {}.", words::moment(at)),
                 );
                 format!(
-                    "{}'s drivers failed {failures} times running{on}, the last with: {}. Its \
+                    "{}'s connections failed {failures} times running{on}, the last with: {}. Its \
                      work stays with it{retry}",
                     n.agent(*agent),
                     exact(last)
@@ -273,8 +277,8 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
     }
 }
 
-fn exact(f: &x100_core::driver::Failure) -> String {
-    use x100_core::driver::Failure;
+fn exact(f: &x100_core::run::Failure) -> String {
+    use x100_core::run::Failure;
     match f {
         Failure::Error { detail, .. }
         | Failure::Unusable { detail, .. }
@@ -288,7 +292,9 @@ fn exact(f: &x100_core::driver::Failure) -> String {
 fn gave_up(failure: &TaskFailure) -> String {
     match failure {
         TaskFailure::Assignee { reason } => reason.clone(),
-        TaskFailure::DriverFailures(f) => format!("its drivers failed {} times running", f.len()),
+        TaskFailure::ConnectionFailures(f) => {
+            format!("its connections failed {} times running", f.len())
+        }
         TaskFailure::NoProgress { turns } => {
             format!("{turns} turns went by without a report or a wait")
         }
@@ -374,10 +380,10 @@ mod tests {
         let mut b = LogBuilder::after(f.log.clone());
         let chief = b
             .state()
-            .live_drivers()
-            .find(|d| d.driver.agent == f.ceo)
-            .expect("the project lead has a live driver")
-            .driver
+            .live_leases()
+            .find(|d| d.lease.agent == f.ceo)
+            .expect("the project lead has a live connection")
+            .lease
             .id;
         b.advance(Duration::from_secs(60));
         let mut newer = None;

@@ -419,9 +419,9 @@ impl Conn {
     }
 
     async fn subscribe_terminal(&mut self, p: SubscribeTerminal) -> Result<Value, RpcError> {
-        let store = methods::terminal_of(&self.hub, p.project, p.driver)?;
-        let (driver, after) = (p.driver, p.after);
-        let chunks = blocking(move || store.terminals.follow(driver, after))
+        let store = methods::terminal_of(&self.hub, p.project, p.lease)?;
+        let (lease, after) = (p.lease, p.after);
+        let chunks = blocking(move || store.terminals.follow(lease, after))
             .await
             .map_err(|e| store_error(&e))?;
         let (id, gate) = self.new_subscription();

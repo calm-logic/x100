@@ -16,15 +16,15 @@ pub struct Action {
 #[allow(clippy::large_enum_variant)]
 pub enum Request {
     Tool {
-        driver: DriverId,
+        lease: DriverId,
         call: ToolCall,
     },
     Command {
-        driver: DriverId,
+        lease: DriverId,
         command: String,
     },
     Egress {
-        driver: DriverId,
+        lease: DriverId,
         host: String,
         method: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -432,7 +432,7 @@ impl Ended {
 pub struct RoutineEgress {
     pub action: ActionId,
     pub agent: AgentId,
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub host: String,
     pub method: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -447,7 +447,7 @@ pub struct RoutineEgress {
 impl RoutineEgress {
     pub fn of(action: &Action, rated: &Classification, ended: Ended) -> Option<Self> {
         let Request::Egress {
-            driver,
+            lease,
             host,
             method,
             path,
@@ -459,7 +459,7 @@ impl RoutineEgress {
         (rated.by == ClassifiedBy::Rules && rated.risk == Risk::Low).then(|| RoutineEgress {
             action: action.id,
             agent: action.agent,
-            driver: *driver,
+            lease: *lease,
             host: host.clone(),
             method: method.clone(),
             path: path.clone(),
@@ -475,7 +475,7 @@ impl RoutineEgress {
             id: self.action,
             agent: self.agent,
             request: Request::Egress {
-                driver: self.driver,
+                lease: self.lease,
                 host: self.host.clone(),
                 method: self.method.clone(),
                 path: self.path.clone(),

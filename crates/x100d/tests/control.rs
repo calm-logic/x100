@@ -10,16 +10,16 @@ use rig::*;
 use x100_core::action::AskMeAbout;
 use x100_core::comment::Target;
 use x100_core::control::StopTarget;
-use x100_core::driver::{
-    DriverEvent, DriverState, EndReason, Failure, HandoffCause, StartReason, StopReason,
-    TakeoverCause,
-};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{Key, ProjectState};
 use x100_core::id::{AgentId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobEvent, JobState, ProjectJob, ProjectRoutine};
 use x100_core::project::SettingChange;
+use x100_core::run::{
+    EndReason, Failure, HandoffCause, LeaseEvent, LeaseState, StartReason, StopReason,
+    TakeoverCause,
+};
 use x100_core::task::TaskState;
 use x100_core::time::Timestamp;
 use x100_proto::{
@@ -108,8 +108,8 @@ async fn until_a_is_mid_turn(rig: &Rig) -> Stopped {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     for agent in [lead, a, b] {
-        rig.until("each of the three has a live driver", |p| {
-            p.acting_driver(agent).map(|_| ())
+        rig.until("each of the three has a live connection", |p| {
+            p.acting_lease(agent).map(|_| ())
         })
         .await;
     }
@@ -123,9 +123,9 @@ async fn until_a_is_mid_turn(rig: &Rig) -> Stopped {
     }
 }
 
-fn last_driver_state(p: &ProjectState, agent: AgentId) -> Option<DriverState> {
-    let d = *p.agent(agent)?.drivers.last()?;
-    Some(p.driver(d)?.state.clone())
+fn last_lease_state(p: &ProjectState, agent: AgentId) -> Option<LeaseState> {
+    let d = *p.agent(agent)?.leases.last()?;
+    Some(p.lease(d)?.state.clone())
 }
 
 fn head(rig: &Rig, agent: AgentId) -> String {
@@ -140,7 +140,7 @@ fn head(rig: &Rig, agent: AgentId) -> String {
 }
 
 fn checkpointed(rig: &Rig, agent: AgentId, file: &str) -> String {
-    let name = match rig.drivers_of(agent).last().and_then(|d| d.driver.task) {
+    let name = match rig.leases_of(agent).last().and_then(|d| d.lease.task) {
         Some(t) => format!("{agent}-{t}"),
         None => agent.to_string(),
     };
@@ -155,19 +155,19 @@ fn checkpointed(rig: &Rig, agent: AgentId, file: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn stopping_a_task_ends_its_drivers_keeps_its_work_and_tells_its_delegator() {
+async fn stopping_a_task_ends_its_connections_keeps_its_work_and_tells_its_delegator() {
     if common::available::skip_without_sandbox() {
         return;
     }
     let turns = format!("{}{STOP}", set_up("STOP"));
     let rig = Rig::start("stop", &turns).await;
     let s = until_a_is_mid_turn(&rig).await;
-    let a_driver = rig.state().acting_driver(s.a).unwrap();
+    let a_lease = rig.state().acting_lease(s.a).unwrap();
     let a_pids: Vec<u32> = rig
         .env
         .recorded_pids()
         .into_iter()
-        .filter(|(owner, _)| *owner == a_driver.to_string())
+        .filter(|(owner, _)| *owner == a_lease.to_string())
         .map(|(_, p)| p)
         .collect();
     assert!(!a_pids.is_empty());
@@ -189,13 +189,13 @@ async fn stopping_a_task_ends_its_drivers_keeps_its_work_and_tells_its_delegator
     let p = rig.state();
     for agent in [s.lead, s.a, s.b] {
         assert_eq!(
-            last_driver_state(&p, agent),
-            Some(DriverState::Ended(EndReason::Stopped(
+            last_lease_state(&p, agent),
+            Some(LeaseState::Ended(EndReason::Stopped(
                 StopReason::StoppedByBuilder
             ))),
             "{agent}"
         );
-        assert!(p.acting_driver(agent).is_none());
+        assert!(p.acting_lease(agent).is_none());
         assert!(p.stop_holding(agent).is_some());
     }
     common::gone(&a_pids).await;
@@ -236,7 +236,7 @@ async fn stopping_a_task_ends_its_drivers_keeps_its_work_and_tells_its_delegator
     })
     .await;
 
-    let drivers_before = rig.drivers_of(s.a).len();
+    let leases_before = rig.leases_of(s.a).len();
     rig.client
         .request(PostComment {
             project: rig.project,
@@ -257,7 +257,7 @@ async fn stopping_a_task_ends_its_drivers_keeps_its_work_and_tells_its_delegator
     })
     .await;
     tokio::time::sleep(Duration::from_secs(1)).await;
-    assert_eq!(rig.drivers_of(s.a).len(), drivers_before);
+    assert_eq!(rig.leases_of(s.a).len(), leases_before);
 
     rig.client
         .request(StartWorkAgain {
@@ -272,14 +272,14 @@ async fn stopping_a_task_ends_its_drivers_keeps_its_work_and_tells_its_delegator
         })
         .await;
     assert_eq!(summary, "Part A, after the stop.");
-    let after = rig.drivers_of(s.a);
-    let StartReason::Handoff(h) = &after.last().unwrap().driver.why else {
+    let after = rig.leases_of(s.a);
+    let StartReason::Handoff(h) = &after.last().unwrap().lease.why else {
         panic!(
             "A's work is taken over: {:?}",
-            after.last().unwrap().driver.why
+            after.last().unwrap().lease.why
         )
     };
-    assert_eq!(h.replaces, a_driver);
+    assert_eq!(h.replaces, a_lease);
     assert_eq!(
         h.cause,
         HandoffCause::Takeover(TakeoverCause::Stopped(StopReason::StoppedByBuilder))
@@ -288,7 +288,7 @@ async fn stopping_a_task_ends_its_drivers_keeps_its_work_and_tells_its_delegator
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stop_ends_a_driver_whose_command_ignores_sigterm() {
+async fn a_stop_ends_a_connection_whose_command_ignores_sigterm() {
     let turns = format!("{}{STOP}", set_up("STOP"));
     let rig = Rig::start("stubborn", &turns).await;
     rig.client
@@ -319,8 +319,8 @@ async fn a_stop_ends_a_driver_whose_command_ignores_sigterm() {
     );
     assert!(took < Duration::from_secs(10), "the stop took {took:?}");
     assert_eq!(
-        last_driver_state(&rig.state(), s.a),
-        Some(DriverState::Ended(EndReason::Stopped(
+        last_lease_state(&rig.state(), s.a),
+        Some(LeaseState::Ended(EndReason::Stopped(
             StopReason::StoppedByBuilder
         )))
     );
@@ -328,14 +328,14 @@ async fn a_stop_ends_a_driver_whose_command_ignores_sigterm() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stop_holds_across_a_daemon_killed_before_its_drivers_ended() {
+async fn a_stop_holds_across_a_daemon_killed_before_its_connections_ended() {
     if common::available::skip_without_sandbox() {
         return;
     }
     let turns = format!("{}{STOP}", set_up("STOP"));
     let mut rig = Rig::start("stopkill", &turns).await;
     let s = until_a_is_mid_turn(&rig).await;
-    let a_driver = rig.state().acting_driver(s.a).unwrap();
+    let a_lease = rig.state().acting_lease(s.a).unwrap();
     let pids: Vec<u32> = rig
         .env
         .recorded_pids()
@@ -357,8 +357,8 @@ async fn a_stop_holds_across_a_daemon_killed_before_its_drivers_ended() {
     rig.until("the stop is recorded", |p| p.stop_holding(s.a).map(|_| ()))
         .await;
     assert!(
-        rig.state().driver(a_driver).unwrap().state.is_live(),
-        "A's driver has not ended yet"
+        rig.state().lease(a_lease).unwrap().state.is_live(),
+        "A's connection has not ended yet"
     );
     rig.kill_and_restart_daemon().await;
     asked.abort();
@@ -370,18 +370,18 @@ async fn a_stop_holds_across_a_daemon_killed_before_its_drivers_ended() {
             p.stop_holding(agent).is_some(),
             "the stop survives the restart"
         );
-        assert!(p.acting_driver(agent).is_none());
+        assert!(p.acting_lease(agent).is_none());
     }
     assert_eq!(
-        p.driver(a_driver).unwrap().state,
-        DriverState::Failed(Failure::DaemonRestarted)
+        p.lease(a_lease).unwrap().state,
+        LeaseState::Failed(Failure::DaemonRestarted)
     );
-    let a_drivers = rig.drivers_of(s.a).len();
+    let a_leases = rig.leases_of(s.a).len();
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(
-        rig.drivers_of(s.a).len(),
-        a_drivers,
-        "no driver starts for stopped work"
+        rig.leases_of(s.a).len(),
+        a_leases,
+        "no connection starts for stopped work"
     );
     assert_eq!(
         std::fs::read_to_string(rig.worktree(s.a).join("a.txt")).unwrap(),
@@ -459,7 +459,7 @@ fn turns_started_after(log: &[x100_core::event::Envelope<ProjectEvent>], seq: u6
             matches!(
                 e.event,
                 ProjectEvent::Driver {
-                    event: DriverEvent::TurnStarted { .. },
+                    event: LeaseEvent::TurnStarted { .. },
                     ..
                 } | ProjectEvent::DriverStarted(_)
             )
@@ -493,7 +493,7 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
     let ceo = rig.ceo;
     rig.until("the chief and the lead wait", |p| {
         let waiting = |a: AgentId| p.agent(a).is_some_and(|r| !r.waits.is_empty());
-        let running = p.drivers().any(|d| d.state == DriverState::Running);
+        let running = p.leases().any(|d| d.state == LeaseState::Running);
         (waiting(ceo) && waiting(lead) && !running).then_some(())
     })
     .await;

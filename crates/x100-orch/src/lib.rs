@@ -7,11 +7,11 @@ mod builder_issues;
 mod buildout;
 mod check;
 mod comments;
+mod connection;
 mod control;
 mod ctx;
 mod decide;
 mod desk;
-mod driver;
 mod egress;
 mod environment_http;
 mod eval;
@@ -210,9 +210,9 @@ pub enum PreviewError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum DriverError {
-    #[error("no such driver")]
+    #[error("no such connection")]
     NotFound,
-    #[error("the driver has already ended")]
+    #[error("the connection has already ended")]
     NotLive,
 }
 
@@ -550,9 +550,9 @@ impl Orchestrator {
             .with_state(|s| s.agent(agent).map(|a| a.waits.values().cloned().collect()))
     }
 
-    pub fn start_pack(&self, project: ProjectId, driver: DriverId) -> Option<String> {
+    pub fn start_pack(&self, project: ProjectId, lease: DriverId) -> Option<String> {
         let ctx = self.ctx(project).ok()?;
-        pack::recorded(&ctx.store, driver)
+        pack::recorded(&ctx.store, lease)
     }
 
     pub async fn replace_driver(
@@ -563,12 +563,12 @@ impl Orchestrator {
         let ctx = self.ctx(project).map_err(|_| DriverError::NotFound)?;
         let acting = ctx.store.log.with_state(|s| {
             s.agent(agent)
-                .map(|_| s.acting_driver(agent))
+                .map(|_| s.acting_lease(agent))
                 .ok_or(DriverError::NotFound)
         })?;
-        let driver = acting.ok_or(DriverError::NotLive)?;
-        self.stop_driver(project, driver).await?;
-        Ok(driver)
+        let lease = acting.ok_or(DriverError::NotLive)?;
+        self.stop_driver(project, lease).await?;
+        Ok(lease)
     }
 
     pub async fn interrupt_turn(
@@ -590,7 +590,7 @@ impl Orchestrator {
         }
     }
 
-    pub async fn drivers_running(&self, project: ProjectId) -> Option<usize> {
+    pub async fn leases_running(&self, project: ProjectId) -> Option<usize> {
         let ctl = self.ctl(project)?;
         let (ack, done) = oneshot::channel();
         ctl.send(project::Ctl::Running(ack)).ok()?;
@@ -632,11 +632,11 @@ impl Orchestrator {
     pub async fn stop_driver(
         &self,
         project: ProjectId,
-        driver: DriverId,
+        lease: DriverId,
     ) -> Result<(), DriverError> {
         let ctl = self.ctl(project).ok_or(DriverError::NotFound)?;
         let (ack, done) = oneshot::channel();
-        ctl.send(project::Ctl::Stop { driver, ack })
+        ctl.send(project::Ctl::Stop { lease, ack })
             .map_err(|_| DriverError::NotLive)?;
         match done.await {
             Ok(true) => Ok(()),
@@ -647,12 +647,12 @@ impl Orchestrator {
     pub async fn resize_terminal(
         &self,
         project: ProjectId,
-        driver: DriverId,
+        lease: DriverId,
         size: Size,
     ) -> Result<(), DriverError> {
         let ctl = self.ctl(project).ok_or(DriverError::NotFound)?;
         let (ack, done) = oneshot::channel();
-        ctl.send(project::Ctl::Resize { driver, size, ack })
+        ctl.send(project::Ctl::Resize { lease, size, ack })
             .map_err(|_| DriverError::NotLive)?;
         match done.await {
             Ok(true) => Ok(()),

@@ -7,13 +7,13 @@ use common::{Env, WAIT, create_project};
 use x100_client::Client;
 use x100_core::action::{ActionState, Decision};
 use x100_core::agent::Position;
-use x100_core::driver::DriverState;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{ChangedBy, ProjectState};
 use x100_core::id::ProjectId;
 use x100_core::money::Money;
 use x100_core::objective::{Direction, Objective, RoundNo};
 use x100_core::project::SettingChange;
+use x100_core::run::LeaseState;
 use x100_core::signal::{SignalKind, Trigger};
 use x100_core::task::TaskState;
 use x100_core::tool::{Proposal, ToolCall};
@@ -365,8 +365,8 @@ async fn with_the_setting_off_the_same_change_waits_for_approve_and_gives_the_sa
         .wait_for(Duration::from_secs(180), |s| {
             let p = s.projects.get(&project)?;
             let ceo = p.project()?.ceo;
-            let driver = p.driver(p.acting_driver(ceo)?)?;
-            if driver.state != DriverState::Warm {
+            let lease = p.lease(p.acting_lease(ceo)?)?;
+            if lease.state != LeaseState::Warm {
                 return None;
             }
             if p.agent(ceo)?.waits.is_empty() {
@@ -571,7 +571,7 @@ fn played_again(after: &str) -> String {
     format!(
         r#"{head}
 [[turn]]
-when = {{ start_pack_contains = "previous driver", input_contains = "A task for you: Round 4 of the objective" }}
+when = {{ start_pack_contains = "previous connection", input_contains = "A task for you: Round 4 of the objective" }}
 steps = [
   {propose},
   {{ call = {{ report = {{ task = "{{{{input:Reflection}}}}", outcome = "completed", summary = "Asked for a Research lead." }} }} }},

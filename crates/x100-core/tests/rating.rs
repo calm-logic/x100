@@ -89,7 +89,7 @@ fn a_chief_that_answered_with_no_rating_is_never_rated() {
         harness: HarnessId::from_u128(1),
         model: ModelName("m".into()),
     };
-    b.start_driver(CEO, of, Effort::Low, x100_core::driver::StartReason::Wake);
+    b.grant_lease(CEO, of, Effort::Low, x100_core::run::StartReason::Wake);
     assert_eq!(b.state().rating_due(), None);
     assert_eq!(b.state().chief_rating(), None);
     assert!(matches!(refused(b, rated(first)), Corrupt::RatingNotDue));

@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use x100_core::credential::Projects;
-use x100_core::driver::RunPurpose;
 use x100_core::id::{AgentId, DriverId, HarnessId};
+use x100_core::run::RunPurpose;
 use x100_harness::{ConnectionSpec, Harness, Permissions, SpawnHook, StallPolicy};
 use x100_router::Choice;
 use x100_vault::Requester;
@@ -101,7 +101,7 @@ pub(crate) fn build(
     shared: &Shared,
     ctx: &Arc<ProjectCtx>,
     harness: &dyn Harness,
-    driver: DriverId,
+    lease: DriverId,
     choice: &Choice,
     dir: PathBuf,
     start_pack: String,
@@ -113,7 +113,7 @@ pub(crate) fn build(
     env.extend(ctx.sandbox_setup().vars());
     env.extend(api_key(shared, ctx, choice.harness, harness));
     ConnectionSpec {
-        driver,
+        lease,
         model: choice.model.clone(),
         effort: choice.effort,
         dir,
@@ -134,8 +134,8 @@ pub(crate) fn build(
         on_spawn: SpawnHook::new({
             let processes = Arc::clone(&shared.processes);
             move |pid| {
-                if let Err(e) = processes.record(driver, pid) {
-                    eprintln!("x100: could not write down driver {driver}'s process: {e}");
+                if let Err(e) = processes.record(lease, pid) {
+                    eprintln!("x100: could not write down connection {lease}'s process: {e}");
                 }
             }
         }),
@@ -147,7 +147,7 @@ pub(crate) async fn place(
     shared: &Shared,
     ctx: &Arc<ProjectCtx>,
     agent: AgentId,
-    driver: DriverId,
+    lease: DriverId,
     task: Option<x100_core::id::TaskId>,
     harness_id: HarnessId,
     harness: &dyn Harness,
@@ -156,7 +156,7 @@ pub(crate) async fn place(
     let requester = Requester {
         project: ctx.id,
         agent,
-        driver,
+        lease,
         purpose: RunPurpose::Work,
     };
     let settings = (shared.settings)();

@@ -29,7 +29,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use self::gate::GateIndex;
 pub use self::rounds::{CurvePoint, ObjectiveRecord, RoundRecord};
 use super::records::{
-    ActionRecord, AgentRecord, ChatEntry, DriverRecord, EvidenceEntry, FileRecord, JobRecord,
+    ActionRecord, AgentRecord, ChatEntry, EvidenceEntry, FileRecord, JobRecord, LeaseRecord,
     MessageRecord, ReflectionRecord, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent,
     TaskRecord,
 };
@@ -107,7 +107,7 @@ pub struct ProjectState {
     pub(super) seq: Option<Seq>,
     pub(super) project: Option<Project>,
     pub(super) agents: BTreeMap<AgentId, AgentRecord>,
-    pub(super) drivers: BTreeMap<DriverId, DriverRecord>,
+    pub(super) leases: BTreeMap<DriverId, LeaseRecord>,
     pub(super) tasks: BTreeMap<TaskId, TaskRecord>,
     pub(super) messages: BTreeMap<MessageId, MessageRecord>,
     pub(super) chat: Vec<ChatEntry>,
@@ -139,11 +139,11 @@ pub struct ProjectState {
     #[serde(default, with = "pairs")]
     pub(super) budgets_reached: BTreeMap<crate::ledger::BudgetReached, Timestamp>,
     #[serde(default)]
-    pub(super) driver_wait_since: BTreeMap<AgentId, Timestamp>,
+    pub(super) room_wait_since: BTreeMap<AgentId, Timestamp>,
     #[serde(default)]
     pub(super) reminded: std::collections::BTreeSet<MessageId>,
     #[serde(default)]
-    pub(super) driver_wait_overdue: BTreeMap<AgentId, Timestamp>,
+    pub(super) room_wait_overdue: BTreeMap<AgentId, Timestamp>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) stuck_told: BTreeMap<AgentId, crate::stuck::StuckTold>,
     #[serde(default)]
@@ -239,7 +239,7 @@ impl AgentRecord {
             waits: BTreeMap::new(),
             open_tasks: Vec::new(),
             queued: Vec::new(),
-            drivers: Vec::new(),
+            leases: Vec::new(),
             skills: Vec::new(),
             processes: BTreeMap::new(),
             build_output: None,
@@ -312,8 +312,8 @@ impl ProjectState {
                     let picked = project.chat_pick.as_ref().is_some_and(|c| {
                         let chief = project.ceo == d.agent;
                         let held = match d.chosen {
-                            crate::driver::Chosen::Pick => chief,
-                            crate::driver::Chosen::Fixed => c.fix_subagents,
+                            crate::run::Chosen::Pick => chief,
+                            crate::run::Chosen::Fixed => c.fix_subagents,
                             _ => false,
                         };
                         (chief && c.effort == Some(d.effort))
@@ -408,8 +408,8 @@ impl ProjectState {
             }
             P::AgentAdded(a) => self.agent_added(s, a, ch),
             P::Agent { agent, event: e } => self.agent_event(s.seq, *agent, e, event, ch),
-            P::DriverStarted(d) => self.driver_started(s, d, ch),
-            P::Driver { driver, event } => self.driver_event(s.at, *driver, event, ch),
+            P::DriverStarted(d) => self.lease_started(s, d, ch),
+            P::Driver { lease, event } => self.lease_event(s.at, *lease, event, ch),
             P::ProcessStarted(p) => self.process_started(s, p, ch),
             P::PortExposed {
                 agent,

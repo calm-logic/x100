@@ -240,7 +240,7 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::DaemonSettings,
         name: "daemon_settings",
-        about: "Read the daemon's own settings, which hold for every project: drivers and their \
+        about: "Read the daemon's own settings, which hold for every project: connections and their \
                 limits, usage windows, the machine's room, scheduling, the sandbox, the decision \
                 models and the app. Each line gives the value, whether it is the default, what \
                 it does, and the `change_daemon_setting` call that changes it.",
@@ -905,7 +905,7 @@ pub(crate) const TOOLS: &[Spec] = &[
         tool: Tool::Team,
         name: "team",
         about: "The project's agents as a tree under the project lead: each one's id, role, state, task, \
-                and the driver it runs on (harness, model, effort).",
+                and the connection it runs on (harness, model, effort).",
         params: &[PROJECT],
     },
     Spec {

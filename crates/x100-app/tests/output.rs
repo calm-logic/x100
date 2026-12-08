@@ -159,7 +159,7 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
 }
 
 #[test]
-fn research_carries_on_in_a_run_of_its_own_after_a_change_of_driver() {
+fn research_carries_on_in_a_run_of_its_own_after_a_change_of_connection() {
     let mut run = Run::start();
     let (client, project, window, mut vcx) = started(&mut run);
     run.settle(&client, project);
@@ -177,7 +177,7 @@ fn research_carries_on_in_a_run_of_its_own_after_a_change_of_driver() {
         .block_on(client.request(SetClock { at: START + HOUR }))
         .expect("the clock moves");
     run.settle(&client, project);
-    pump_until(&mut vcx, "the second driver has reported", |vcx| {
+    pump_until(&mut vcx, "the second connection has reported", |vcx| {
         vcx.read(|cx| pane.read(cx).shown_key(cx))
             .is_some_and(|key| key != first)
             && items(vcx, &pane)
@@ -207,7 +207,7 @@ fn research_carries_on_in_a_run_of_its_own_after_a_change_of_driver() {
     assert!(
         shown
             .iter()
-            .any(|i| i.kind == "separator" && i.text == "A new driver took over, on fake-brief"),
+            .any(|i| i.kind == "separator" && i.text == "A new connection took over, on fake-brief"),
         "{shown:#?}"
     );
     assert!(

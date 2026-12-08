@@ -91,17 +91,17 @@ fn entries(w: &World) -> Vec<(Pos, ThreadItem)> {
 }
 
 async fn follow_ceo(w: &World) -> tokio::sync::mpsc::UnboundedReceiver<ThreadItem> {
-    w.until("the chief's driver starts", |s| {
-        s.drivers().any(|d| d.driver.agent == w.ceo)
+    w.until("the chief's connection starts", |s| {
+        s.leases().any(|d| d.lease.agent == w.ceo)
     })
     .await;
-    let driver = w
+    let lease = w
         .state()
-        .drivers()
-        .find(|d| d.driver.agent == w.ceo)
-        .map(|d| d.driver.id)
+        .leases()
+        .find(|d| d.lease.agent == w.ceo)
+        .map(|d| d.lease.id)
         .unwrap();
-    let thread = ThreadKey::driver(w.ceo, driver).to_string();
+    let thread = ThreadKey::lease(w.ceo, lease).to_string();
     w.store.threads.follow_thread(&thread, None).unwrap()
 }
 
@@ -117,7 +117,7 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
         .iter()
         .filter(|(_, e)| e.parent_call.is_none())
         .collect();
-    let driver = all[0].1.driver_id.unwrap();
+    let lease = all[0].1.driver_id.unwrap();
 
     let turn_entries: Vec<_> = own
         .iter()
@@ -128,7 +128,7 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
     assert!(
         turn_entries
             .iter()
-            .all(|e| e.task_id == Some(task) && e.driver_id == Some(driver))
+            .all(|e| e.task_id == Some(task) && e.driver_id == Some(lease))
     );
     assert!(own.iter().any(|(_, e)| {
         matches!(
@@ -274,7 +274,7 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
     };
     assert_eq!(of_turn("turn_ended"), 1);
     assert_eq!(of_turn("usage"), 1);
-    let spent = w.state().driver(driver).unwrap().spent;
+    let spent = w.state().lease(lease).unwrap().spent;
     assert_eq!(spent.usage.input, 100, "a subagent's words bill nothing");
 
     let stored = serde_json::to_string(&all).unwrap();
@@ -314,7 +314,7 @@ async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once()
     let mut heard = follow_ceo(&w).await;
     w.settle().await;
     let all = entries(&w);
-    let driver = all[0].1.driver_id.unwrap();
+    let lease = all[0].1.driver_id.unwrap();
     let usages: Vec<_> = all
         .iter()
         .filter_map(|(_, e)| match &e.body {
@@ -324,7 +324,7 @@ async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once()
         .collect();
     assert_eq!(usages, [100, 7], "recorded once each");
     assert_eq!(
-        w.state().driver(driver).unwrap().spent.usage.input,
+        w.state().lease(lease).unwrap().spent.usage.input,
         107,
         "charged once each"
     );

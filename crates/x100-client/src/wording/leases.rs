@@ -1,21 +1,23 @@
 use x100_core::capacity::Account;
-use x100_core::driver::Driver;
-use x100_core::driver::{
-    BringUnder, DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, NextTask,
-    OverShare, PlannedReason, RetireReason, StopReason, TakeoverCause, Unfit,
-};
 use x100_core::harness::{OneOffCall, OneOffPurpose, ProviderFailure};
 use x100_core::id::DriverId;
 use x100_core::ledger::BudgetReached;
 use x100_core::money::Percent;
 use x100_core::rating::{ChiefRating, Rated, Rates};
+use x100_core::run::Driver;
+use x100_core::run::{
+    BringUnder, Failure, Handoff, HandoffCause, InFlight, Incompatible, LeaseEvent, NextTask,
+    OverShare, PlannedReason, RetireReason, StopReason, TakeoverCause, Unfit,
+};
 
 use super::{Names, duration, snippet};
 use crate::words;
 
 pub fn incompatible(n: &Names, why: &Incompatible) -> String {
     match why {
-        Incompatible::NoEffortInRange => "no allowed driver offers an effort in its range".into(),
+        Incompatible::NoEffortInRange => {
+            "no allowed connection offers an effort in its range".into()
+        }
         Incompatible::NothingAllowed => "no harness and model is allowed".into(),
         Incompatible::PickNotOffered(model) => format!(
             "no allowed harness offers {}, the model of the chat pick it runs on",
@@ -82,7 +84,7 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
 }
 
 pub(super) fn handoff(n: &Names, h: &Handoff) -> String {
-    let from = n.driver(h.replaces);
+    let from = n.lease(h.replaces);
     let cause = match &h.cause {
         HandoffCause::Takeover(TakeoverCause::Failed(f)) => format!("it failed: {}", failure(f)),
         HandoffCause::Takeover(TakeoverCause::Stopped(s)) => stop_reason(*s).to_owned(),
@@ -148,7 +150,7 @@ pub(crate) fn retired(r: RetireReason) -> &'static str {
         RetireReason::SandboxChanged => {
             "what the project's sandboxes show changed, and a new sandbox shows it"
         }
-        RetireReason::SlotNeeded => "another agent needed its driver slot while it sat warm",
+        RetireReason::SlotNeeded => "another agent needed its connection slot while it sat warm",
         RetireReason::NextTask(next) => next_task(next),
     }
 }
@@ -156,14 +158,14 @@ pub(crate) fn retired(r: RetireReason) -> &'static str {
 fn next_task(n: NextTask) -> &'static str {
     match n {
         NextTask::Carried => {
-            "its agent moved on to its next task, and its conversation goes on in the driver there"
+            "its agent moved on to its next task, and its conversation goes on in the connection there"
         }
         NextTask::Fresh => "its agent moved on to a task delegated to start fresh",
         NextTask::NoSession => {
             "its agent moved on to its next task, and its conversation could not go with it"
         }
         NextTask::Kept => {
-            "its agent needed its driver slot for another of its tasks; its conversation can \
+            "its agent needed its connection slot for another of its tasks; its conversation can \
              resume on its own task"
         }
     }
@@ -182,10 +184,10 @@ fn over_share(who: &str, o: &OverShare) -> String {
     let then = match o.then {
         BringUnder::Compact => "compacting it before its next turn",
         BringUnder::CannotCompact => {
-            "its harness cannot compact, so a new driver takes its next turn"
+            "its harness cannot compact, so a new connection takes its next turn"
         }
         BringUnder::StillOver => {
-            "compacting left it past that, so a new driver takes its next turn"
+            "compacting left it past that, so a new connection takes its next turn"
         }
     };
     format!(
@@ -195,37 +197,37 @@ fn over_share(who: &str, o: &OverShare) -> String {
     )
 }
 
-pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> String {
-    let who = n.driver_agent(driver);
+pub(super) fn lease_event(n: &Names, lease: DriverId, event: &LeaseEvent) -> String {
+    let who = n.lease_agent(lease);
     match event {
-        DriverEvent::TurnStarted { .. } => format!("{who} started a turn"),
-        DriverEvent::TurnEnded => format!("{who} finished a turn"),
-        DriverEvent::ItemsGiven { given, via } => {
+        LeaseEvent::TurnStarted { .. } => format!("{who} started a turn"),
+        LeaseEvent::TurnEnded => format!("{who} finished a turn"),
+        LeaseEvent::ItemsGiven { given, via } => {
             let how = match via {
-                x100_core::driver::Via::Wait => "as the answer to its wait",
-                x100_core::driver::Via::Steer => "as a steer",
+                x100_core::run::Via::Wait => "as the answer to its wait",
+                x100_core::run::Via::Steer => "as a steer",
             };
             match given.len() {
                 1 => format!("{who} took what arrived {how}, without ending its turn"),
                 n => format!("{who} took {n} things that arrived {how}, without ending its turn"),
             }
         }
-        DriverEvent::TurnInterrupted => format!("{who}'s turn was stopped on request"),
-        DriverEvent::ContextReported(fill) => {
+        LeaseEvent::TurnInterrupted => format!("{who}'s turn was stopped on request"),
+        LeaseEvent::ContextReported(fill) => {
             format!("{who}'s context is {} full", words::context(Some(*fill)))
         }
-        DriverEvent::OverShare(over) => over_share(&who, over),
-        DriverEvent::CompactionStarted => format!("Started compacting {who}'s context"),
-        DriverEvent::Compacted => format!("Compacted {who}'s context"),
-        DriverEvent::HandoffStarted(reason) => format!(
-            "Handing {who}'s work to a new driver because {}",
+        LeaseEvent::OverShare(over) => over_share(&who, over),
+        LeaseEvent::CompactionStarted => format!("Started compacting {who}'s context"),
+        LeaseEvent::Compacted => format!("Compacted {who}'s context"),
+        LeaseEvent::HandoffStarted(reason) => format!(
+            "Handing {who}'s work to a new connection because {}",
             planned(*reason)
         ),
-        DriverEvent::Retired(reason) => format!("Retired {who}'s driver: {}", retired(*reason)),
-        DriverEvent::Stopped(reason) => {
-            format!("Stopped {who}'s driver: {}", stop_reason(*reason))
+        LeaseEvent::Retired(reason) => format!("Retired {who}'s connection: {}", retired(*reason)),
+        LeaseEvent::Stopped(reason) => {
+            format!("Stopped {who}'s connection: {}", stop_reason(*reason))
         }
-        DriverEvent::Failed(Failure::Error {
+        LeaseEvent::Failed(Failure::Error {
             provider:
                 Some(ProviderFailure::UsageLimit {
                     said,
@@ -236,8 +238,8 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
         }) => {
             let account = n
                 .project
-                .driver(driver)
-                .and_then(|d| n.daemon.harness(d.driver.harness))
+                .lease(lease)
+                .and_then(|d| n.daemon.harness(d.lease.harness))
                 .map_or_else(
                     || "its account".into(),
                     |h| format!("the {}", words::account(n.daemon, &Account::of(h))),
@@ -254,12 +256,12 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
                 )
             });
             format!(
-                "{who}'s driver stopped because {account} is out of usage, and it is skipped \
+                "{who}'s connection stopped because {account} is out of usage, and it is skipped \
                  {until}{held}: {}",
                 snippet(said)
             )
         }
-        DriverEvent::Failed(f) => format!("{who}'s driver failed: {}", failure(f)),
+        LeaseEvent::Failed(f) => format!("{who}'s connection failed: {}", failure(f)),
     }
 }
 
@@ -338,7 +340,7 @@ pub(super) fn rating(n: &Names, r: &ChiefRating) -> String {
 
 pub(super) fn rated_choice(n: &Names, d: &Driver) -> Option<String> {
     let r = n.project.chief_rating()?;
-    if n.project.first_rated_driver() != Some(d.id) {
+    if n.project.first_rated_lease() != Some(d.id) {
         return None;
     }
     let tier = n

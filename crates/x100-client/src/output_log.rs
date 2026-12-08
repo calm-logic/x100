@@ -1,10 +1,10 @@
-use x100_core::driver::{Driver, DriverState, EndReason, StartReason};
 use x100_core::fold::{DaemonState, ProjectState};
+use x100_core::run::{Driver, EndReason, LeaseState, StartReason};
 
 use crate::wording::{failure, planned, retired, stop_reason};
 use crate::words;
 
-pub fn driver_label(daemon: &DaemonState, d: &Driver) -> String {
+pub fn lease_label(daemon: &DaemonState, d: &Driver) -> String {
     format!(
         "{} · {} · {}",
         words::harness(daemon, d.harness),
@@ -13,12 +13,12 @@ pub fn driver_label(daemon: &DaemonState, d: &Driver) -> String {
     )
 }
 
-pub fn ended(state: &DriverState) -> Option<String> {
+pub fn ended(state: &LeaseState) -> Option<String> {
     Some(match state {
-        DriverState::Ended(EndReason::Retired(r)) => format!("retired, {}", retired(*r)),
-        DriverState::Ended(EndReason::HandedOff(p)) => format!("handed off, {}", planned(*p)),
-        DriverState::Ended(EndReason::Stopped(s)) => format!("stopped, {}", stop_reason(*s)),
-        DriverState::Failed(f) => format!("failed, {}", failure(f)),
+        LeaseState::Ended(EndReason::Retired(r)) => format!("retired, {}", retired(*r)),
+        LeaseState::Ended(EndReason::HandedOff(p)) => format!("handed off, {}", planned(*p)),
+        LeaseState::Ended(EndReason::Stopped(s)) => format!("stopped, {}", stop_reason(*s)),
+        LeaseState::Failed(f) => format!("failed, {}", failure(f)),
         _ => return None,
     })
 }

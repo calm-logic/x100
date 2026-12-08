@@ -2,7 +2,6 @@ use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::action::{ActionEvent, Request};
 use crate::agent::Position;
 use crate::comment::{Comment, Said, Target, ThreadEntry};
-use crate::driver::{Failure, HandoffCause, StartReason, TakeoverCause};
 use crate::event::{ProjectEvent, Seq};
 use crate::evidence::Shown;
 use crate::fold::records::{ChatItem, ReflectionRecord};
@@ -12,6 +11,7 @@ use crate::message::Route;
 use crate::money::Money;
 use crate::objective::{RoundEvent, RoundNo, RoundState, Scored};
 use crate::party::{Actor, Party};
+use crate::run::{Failure, HandoffCause, StartReason, TakeoverCause};
 use crate::signal::{
     ModelUse, Reflection, SIGNAL_WORDS, STALL_ROUNDS, Signal, SignalKind, Stall, Strength,
 };
@@ -143,14 +143,14 @@ impl ProjectState {
             a.skills.iter().map(|l| l.skill.clone()).collect()
         });
         let model = record.and_then(|a| {
-            a.drivers
+            a.leases
                 .iter()
                 .rev()
-                .find_map(|d| self.drivers.get(d))
+                .find_map(|d| self.leases.get(d))
                 .map(|d| ModelUse {
-                    harness: d.driver.harness,
-                    model: d.driver.model.clone(),
-                    effort: d.driver.effort,
+                    harness: d.lease.harness,
+                    model: d.lease.model.clone(),
+                    effort: d.lease.effort,
                 })
         });
         Signal {
@@ -381,7 +381,7 @@ impl ProjectState {
         }
     }
 
-    fn taken_over(&self, s: Stamp, d: &crate::driver::Driver) -> Option<Signal> {
+    fn taken_over(&self, s: Stamp, d: &crate::run::Driver) -> Option<Signal> {
         let StartReason::Handoff(h) = &d.why else {
             return None;
         };
@@ -398,12 +398,12 @@ impl ProjectState {
             Strength::Weak,
             Some(d.agent),
             task,
-            &driver_failure(f),
+            &connection_failure(f),
         );
-        signal.model = self.drivers.get(&h.replaces).map(|old| ModelUse {
-            harness: old.driver.harness,
-            model: old.driver.model.clone(),
-            effort: old.driver.effort,
+        signal.model = self.leases.get(&h.replaces).map(|old| ModelUse {
+            harness: old.lease.harness,
+            model: old.lease.model.clone(),
+            effort: old.lease.effort,
         });
         Some(signal)
     }
@@ -540,8 +540,8 @@ fn clip(words: &str) -> String {
 fn failure(f: &TaskFailure) -> String {
     match f {
         TaskFailure::Assignee { reason } => reason.clone(),
-        TaskFailure::DriverFailures(all) => {
-            format!("its drivers failed {} times in a row", all.len())
+        TaskFailure::ConnectionFailures(all) => {
+            format!("its connections failed {} times in a row", all.len())
         }
         TaskFailure::NoProgress { turns } => {
             format!("{turns} turns in a row ended with it neither reported nor waited on")
@@ -549,18 +549,21 @@ fn failure(f: &TaskFailure) -> String {
     }
 }
 
-fn driver_failure(f: &Failure) -> String {
+fn connection_failure(f: &Failure) -> String {
     match f {
-        Failure::ProcessExited { code: Some(c) } => format!("its driver exited with {c}"),
-        Failure::ProcessExited { code: None } => "its driver was killed".into(),
-        Failure::StreamBroke => "its driver's output broke off".into(),
-        Failure::Error { detail, .. } => format!("its driver failed: {detail}"),
+        Failure::ProcessExited { code: Some(c) } => format!("its connection exited with {c}"),
+        Failure::ProcessExited { code: None } => "its connection was killed".into(),
+        Failure::StreamBroke => "its connection's output broke off".into(),
+        Failure::Error { detail, .. } => format!("its connection failed: {detail}"),
         Failure::Stalled { silent_for } => {
-            format!("its driver was silent for {} seconds", silent_for.as_secs())
+            format!(
+                "its connection was silent for {} seconds",
+                silent_for.as_secs()
+            )
         }
-        Failure::LastTurnFailed => "its driver's last turn before a handoff failed".into(),
+        Failure::LastTurnFailed => "its connection's last turn before a handoff failed".into(),
         Failure::DaemonRestarted => "the daemon restarted".into(),
-        Failure::Unusable { detail, .. } => format!("its driver could not start: {detail}"),
+        Failure::Unusable { detail, .. } => format!("its connection could not start: {detail}"),
         Failure::PromptTooLong { detail } => {
             format!("its prompt was too long for the model's context window: {detail}")
         }

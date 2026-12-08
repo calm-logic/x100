@@ -42,7 +42,7 @@ fn prompt_cache(page: &mut Page, c: &CacheSummary) {
         }
     }
     for r in &c.by_role {
-        if r.drivers == 0 && r.usage.all_input() == 0 {
+        if r.leases == 0 && r.usage.all_input() == 0 {
             continue;
         }
         let pct = r.hit_rate.map_or(0, |p| usize::from(p.value()));
@@ -50,9 +50,9 @@ fn prompt_cache(page: &mut Page, c: &CacheSummary) {
             .hit_rate
             .map_or_else(|| "no input".into(), |p| format!("{}%", p.value()));
         let starts = if r.resumed > 0 {
-            format!("{} drivers ({} resumed)", r.drivers, r.resumed)
+            format!("{} connections ({} resumed)", r.leases, r.resumed)
         } else {
-            format!("{} drivers", r.drivers)
+            format!("{} connections", r.leases)
         };
         page.line(spans(vec![
             span(
@@ -109,7 +109,7 @@ fn capacity(page: &mut Page, c: &Ctx, room: Option<&x100_proto::MachineRoom>) {
     if let Some(m) = &view.machine {
         page.blank().heading("Machine");
         page.text(format!(
-            "  {}: {} of {} drivers live",
+            "  {}: {} of {} connections live",
             m.name, m.live, m.cap
         ));
         for (name, used, words, low) in [

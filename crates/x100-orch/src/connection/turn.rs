@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use tokio::sync::mpsc;
-use x100_core::driver::{DriverEvent, OverShare};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, InboxItemId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
+use x100_core::run::{LeaseEvent, OverShare};
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ThreadKey, TurnEnd as Ended};
 use x100_harness::{ConnectionControl, Entry};
 
@@ -54,7 +54,7 @@ impl Actor_ {
         ready: Ready,
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<(), String> {
-        let (agent, driver, task, mut notes) = (self.agent, self.driver, self.task, ready.notes);
+        let (agent, lease, task, mut notes) = (self.agent, self.lease, self.task, ready.notes);
         let build_cap = (self.shared.settings)().build_output_cap;
         let measured = self
             .read(move |s| {
@@ -80,7 +80,7 @@ impl Actor_ {
             .read(move |s| {
                 let (text, given) = pack::turn_input_within(s, agent, task, &items, &notes, budget);
                 let kind = input_kind_for(s, agent, &given);
-                (text, given, turns::waits_opened(s, driver), kind)
+                (text, given, turns::waits_opened(s, lease), kind)
             })
             .await;
         self.prompt.turns += text.len();
@@ -91,23 +91,23 @@ impl Actor_ {
         let stored_initial = pending_initial
             .as_deref()
             .map(|i| self.shared.redactor.redact_str(i));
-        let (ctx, driver, refreshed) = (Arc::clone(&self.ctx), self.driver, ready.events);
+        let (ctx, lease, refreshed) = (Arc::clone(&self.ctx), self.lease, ready.events);
         let given = items.clone();
         let started = blocking(move || {
             ctx.commit_with_items(|s, clock| {
-                match turns::started(s, driver, given.clone(), refreshed) {
+                match turns::started(s, lease, given.clone(), refreshed) {
                     Some(events) => {
                         let (current, limit) = s.agent(agent).map_or((None, 1), |a| {
                             (a.open_tasks.last().copied(), a.max_concurrency)
                         });
-                        let acting = x100_core::driver::acts_for(limit, task, current);
-                        let key = ThreadKey::driver(agent, driver);
+                        let acting = x100_core::run::acts_for(limit, task, current);
+                        let key = ThreadKey::lease(agent, lease);
                         let now = clock.now();
                         let mut thread_items = Vec::new();
                         let mut start_item = NewThreadItem::for_run(
                             &key,
                             run,
-                            format!("x100:{driver}:turn:{turn_num}:start"),
+                            format!("x100:{lease}:turn:{turn_num}:start"),
                             now,
                             ItemBody::TurnStarted,
                         );
@@ -118,7 +118,7 @@ impl Actor_ {
                             let mut init_item = NewThreadItem::for_run(
                                 &key,
                                 run,
-                                format!("x100:{driver}:turn:{turn_num}:initial_context"),
+                                format!("x100:{lease}:turn:{turn_num}:initial_context"),
                                 now,
                                 ItemBody::Input {
                                     kind: InputKind::InitialContext,
@@ -133,7 +133,7 @@ impl Actor_ {
                         let mut input_item = NewThreadItem::for_run(
                             &key,
                             run,
-                            format!("x100:{driver}:turn:{turn_num}:input"),
+                            format!("x100:{lease}:turn:{turn_num}:input"),
                             now,
                             ItemBody::Input {
                                 kind,
@@ -160,7 +160,7 @@ impl Actor_ {
         if !started.0 {
             let _ = msgs.send(Msg::TurnHeld {
                 agent: self.agent,
-                driver,
+                lease,
                 task: self.task,
             });
             return Ok(());
@@ -187,7 +187,7 @@ impl Actor_ {
         let ended_item = self.build_item(Entry::of(ItemBody::TurnEnded {
             how: Ended::Interrupted,
         }));
-        let (ctx, driver) = (Arc::clone(&self.ctx), self.driver);
+        let (ctx, lease) = (Arc::clone(&self.ctx), self.lease);
         let lifetime = self
             .observed_cache_ttl
             .map_or(x100_router::DEFAULT_WARM, |o| {
@@ -200,15 +200,15 @@ impl Actor_ {
                     id: crate::ids::new_id(clock, x100_core::id::JobId::new),
                     when: x100_core::job::Schedule::Once { at: until },
                     does: x100_core::job::ProjectJob::Routine(
-                        x100_core::job::ProjectRoutine::EndWarmPeriod { driver },
+                        x100_core::job::ProjectRoutine::EndWarmPeriod { lease },
                     ),
                 };
                 let events = vec![
                     (
                         Actor::Daemon,
                         ProjectEvent::Driver {
-                            driver,
-                            event: DriverEvent::TurnInterrupted,
+                            lease,
+                            event: LeaseEvent::TurnInterrupted,
                         },
                     ),
                     (Actor::Daemon, ProjectEvent::JobScheduled(job)),
@@ -220,7 +220,7 @@ impl Actor_ {
         .map_err(|e| format!("the log refused the stop of a turn: {e}"))?;
         let _ = msgs.send(Msg::TurnEnded {
             agent: self.agent,
-            driver: self.driver,
+            lease: self.lease,
             task: self.task,
             after: turns::After::Warm { until },
         });
@@ -232,18 +232,18 @@ impl Actor_ {
         control: &ConnectionControl,
         over: Option<OverShare>,
     ) -> Result<(), String> {
-        let driver = self.driver;
+        let lease = self.lease;
         let events = over
-            .map(DriverEvent::OverShare)
+            .map(LeaseEvent::OverShare)
             .into_iter()
-            .chain([DriverEvent::CompactionStarted])
-            .map(|event| (Actor::Daemon, ProjectEvent::Driver { driver, event }))
+            .chain([LeaseEvent::CompactionStarted])
+            .map(|event| (Actor::Daemon, ProjectEvent::Driver { lease, event }))
             .collect();
         self.append(events).await?;
         control
             .compact()
             .await
-            .map_err(|e| format!("the driver would not compact: {e}"))
+            .map_err(|e| format!("the connection would not compact: {e}"))
     }
 
     pub(super) async fn finish_turn(
@@ -257,12 +257,11 @@ impl Actor_ {
         let ended_item = self.build_item(Entry::of(ItemBody::TurnEnded {
             how: Ended::Completed,
         }));
-        let (ctx, agent, driver, task) =
-            (Arc::clone(&self.ctx), self.agent, self.driver, self.task);
+        let (ctx, agent, lease, task) = (Arc::clone(&self.ctx), self.agent, self.lease, self.task);
         let shared = Arc::clone(&self.shared);
         let mut close = turns::Close {
             agent,
-            driver,
+            lease,
             record: self.record.clone(),
             carried: self.carried.clone(),
             given: turn.given,
@@ -279,7 +278,7 @@ impl Actor_ {
             }
             close.given = ctx.store.log.with_state(|s| {
                 s.agent(agent)
-                    .map(|a| a.inbox.held_by(driver).collect())
+                    .map(|a| a.inbox.held_by(lease).collect())
                     .unwrap_or_default()
             });
             close.checkpoint = end::checkpoint(&ctx, agent, task);
@@ -293,7 +292,7 @@ impl Actor_ {
         self.ended = after == turns::After::Retired;
         let _ = msgs.send(Msg::TurnEnded {
             agent,
-            driver,
+            lease,
             task: self.task,
             after,
         });

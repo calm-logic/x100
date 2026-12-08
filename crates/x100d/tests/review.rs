@@ -325,7 +325,7 @@ async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
         .unwrap();
     let data = env.data.display().to_string();
     let command = format!(
-        "if [ -e '{data}/drivers.json' ]; then echo 'the check saw the daemon data'; else echo \
+        "if [ -e '{data}/connections.json' ]; then echo 'the check saw the daemon data'; else echo \
          'contained'; fi; for t in site; do echo \"test $t ... FAILED\" >&2; done; exit 3"
     );
     let bad = CheckCommand {
@@ -376,7 +376,7 @@ async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
         .unwrap();
     assert_eq!(run.outcome, CheckOutcome::Failed { exit: Some(3) });
     assert!(
-        env.data.join("drivers.json").exists(),
+        env.data.join("connections.json").exists(),
         "the probe looked for a file that is there"
     );
     if common::available::sandbox_works() {
@@ -557,7 +557,7 @@ async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
     let data = env.data.display().to_string();
     let check = CheckCommand {
         command: format!(
-            "if [ -e '{data}/drivers.json' ]; then echo 'the check saw the daemon data'; else \
+            "if [ -e '{data}/connections.json' ]; then echo 'the check saw the daemon data'; else \
              echo 'contained'; fi; grep -q 'Fernleaf Farms' site.html || {{ echo 'test \
              site::names_the_farm ... FAILED'; exit 3; }}"
         ),

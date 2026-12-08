@@ -84,7 +84,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, chief_chat: bool) -> Page {
             }
         }
         if page.items.is_empty() && !chief_chat {
-            page.styled("No driver has worked for this agent yet.", DIM);
+            page.styled("No connection has worked for this agent yet.", DIM);
         }
         return page;
     };

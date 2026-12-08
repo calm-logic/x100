@@ -247,7 +247,7 @@ async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_
         .orch
         .replace_driver(w.project, w.ceo)
         .await
-        .expect("the chief's driver is replaced");
+        .expect("the chief's connection is replaced");
 
     let footer = w.send("Now add a footer.").await;
     let s = w.state();
@@ -283,16 +283,16 @@ async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_
         w.state().open_reflection().is_some(),
         "answered while the chief was still reflecting"
     );
-    let driver = w
+    let lease = w
         .state()
         .agent(w.ceo)
         .unwrap()
-        .drivers
+        .leases
         .last()
         .copied()
         .unwrap();
-    assert_ne!(driver, replaced);
-    let pack = w.orch.start_pack(w.project, driver).unwrap();
+    assert_ne!(lease, replaced);
+    let pack = w.orch.start_pack(w.project, lease).unwrap();
     assert!(
         pack.contains("YOUR REFLECTION, BESIDE YOUR OTHER WORK"),
         "{pack}"
@@ -992,7 +992,7 @@ fn turns_after(w: &World, seq: u64) -> usize {
                 e.event,
                 ProjectEvent::DriverStarted(_)
                     | ProjectEvent::Driver {
-                        event: x100_core::driver::DriverEvent::TurnStarted { .. },
+                        event: x100_core::run::LeaseEvent::TurnStarted { .. },
                         ..
                     }
             )
@@ -1173,18 +1173,18 @@ fn reflecting(s: &ProjectState, ceo: x100_core::id::AgentId) -> Option<x100_core
     let open = s.open_reflection()?.reflection.task;
     let running = s
         .agent(ceo)?
-        .drivers
+        .leases
         .iter()
-        .filter_map(|d| s.driver(*d))
-        .any(|d| d.state == x100_core::driver::DriverState::Running);
+        .filter_map(|d| s.lease(*d))
+        .any(|d| d.state == x100_core::run::LeaseState::Running);
     running.then_some(open)
 }
 
 fn chief_live(s: &ProjectState, ceo: x100_core::id::AgentId) -> bool {
     s.agent(ceo).is_some_and(|a| {
-        a.drivers
+        a.leases
             .iter()
-            .filter_map(|d| s.driver(*d))
+            .filter_map(|d| s.lease(*d))
             .any(|d| d.state.is_live())
     })
 }
@@ -1197,7 +1197,8 @@ fn reported(s: &ProjectState, task: x100_core::id::TaskId) -> Option<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stopped_reflection_ends_its_driver_holds_the_next_and_carries_on_when_started_again() {
+async fn a_stopped_reflection_ends_its_connection_holds_the_next_and_carries_on_when_started_again()
+{
     use x100_core::control::StopTarget;
     let w = World::new(setup(
         script(&[HARNESS, LONG_REFLECTION]),
@@ -1221,7 +1222,7 @@ async fn a_stopped_reflection_ends_its_driver_holds_the_next_and_carries_on_when
         let s = w.state();
         assert!(
             !chief_live(&s, ceo),
-            "stopping {what} ends the chief's driver"
+            "stopping {what} ends the chief's connection"
         );
         assert_eq!(
             s.open_reflection().map(|r| r.reflection.task),
@@ -1247,7 +1248,7 @@ async fn a_stopped_reflection_ends_its_driver_holds_the_next_and_carries_on_when
         assert_eq!(reported(&w.state(), task).as_deref(), Some("Carried on."));
         week += 1;
         w.clock_to(at(START, 24 * 8 * week)).await;
-        w.until("the chief's warm driver ended", |s| !chief_live(s, ceo))
+        w.until("the chief's warm connection ended", |s| !chief_live(s, ceo))
             .await;
     }
 
@@ -1261,7 +1262,7 @@ async fn a_stopped_reflection_ends_its_driver_holds_the_next_and_carries_on_when
     assert!(s.is_paused());
     assert!(
         !chief_live(&s, ceo),
-        "stop everything ends the chief's driver"
+        "stop everything ends the chief's connection"
     );
     assert_eq!(s.open_reflection().map(|r| r.reflection.task), Some(task));
     w.orch.resume(w.project).await.unwrap();
@@ -1283,11 +1284,11 @@ steps = [{ crash = 3 }]
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_whose_drivers_fail_on_a_reflection_keeps_it_and_is_listed_from_the_third_failure()
-{
-    use x100_core::driver::{DriverEvent, Failure};
+async fn a_chief_whose_connections_fail_on_a_reflection_keeps_it_and_is_listed_from_the_third_failure()
+ {
     use x100_core::fold::{Key, Stuck, WaitingKind};
     use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
+    use x100_core::run::{Failure, LeaseEvent};
     let w = World::new(setup(
         script(&[HARNESS, CRASHES]),
         ReflectionSettings::default(),
@@ -1298,7 +1299,7 @@ async fn a_chief_whose_drivers_fail_on_a_reflection_keeps_it_and_is_listed_from_
     let retry = move |s: &ProjectState| {
         s.jobs().find_map(|j| match (&j.job.does, j.state) {
             (
-                ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }),
+                ProjectJob::Routine(ProjectRoutine::RetryHeld { agent }),
                 JobState::Scheduled { due, .. },
             ) if *agent == ceo => Some(due),
             _ => None,
@@ -1315,14 +1316,14 @@ async fn a_chief_whose_drivers_fail_on_a_reflection_keeps_it_and_is_listed_from_
     let listed: Vec<_> = s
         .waiting()
         .into_iter()
-        .filter(|i| i.key() == Key::DriversFailed(ceo))
+        .filter(|i| i.key() == Key::ConnectionsFailed(ceo))
         .map(|i| i.kind)
         .collect();
     assert_eq!(
         listed,
         vec![WaitingKind::Stuck {
             agent: ceo,
-            why: Stuck::DriversFailed {
+            why: Stuck::ConnectionsFailed {
                 failures: 3,
                 task: Some(task),
                 last: Failure::ProcessExited { code: Some(3) },
@@ -1336,10 +1337,10 @@ async fn a_chief_whose_drivers_fail_on_a_reflection_keeps_it_and_is_listed_from_
     for e in &log {
         state.apply(e).unwrap();
         if let ProjectEvent::Driver {
-            driver,
-            event: DriverEvent::Failed(f),
+            lease,
+            event: LeaseEvent::Failed(f),
         } = &e.event
-            && state.driver(*driver).is_some_and(|d| d.driver.agent == ceo)
+            && state.lease(*lease).is_some_and(|d| d.lease.agent == ceo)
             && *f != Failure::DaemonRestarted
         {
             failures += 1;
@@ -1348,7 +1349,7 @@ async fn a_chief_whose_drivers_fail_on_a_reflection_keeps_it_and_is_listed_from_
             let listed = state
                 .waiting()
                 .iter()
-                .any(|i| i.key() == Key::DriversFailed(ceo));
+                .any(|i| i.key() == Key::ConnectionsFailed(ceo));
             assert!(listed, "not listed at {}: {:?}", e.seq.0, e.event);
         }
     }
@@ -1429,7 +1430,7 @@ async fn stop_everything_on_the_chiefs_only_reflection_and_a_stop_then_a_pause_l
     let stopped = w.state().seq().unwrap().0;
     let s = w.state();
     assert!(s.is_paused());
-    assert!(!chief_live(&s, ceo), "its driver ended");
+    assert!(!chief_live(&s, ceo), "its connection ended");
     assert_eq!(s.open_reflection().map(|r| r.reflection.task), Some(task));
     assert_eq!(
         listed(&w),
@@ -1451,7 +1452,7 @@ async fn stop_everything_on_the_chiefs_only_reflection_and_a_stop_then_a_pause_l
     assert!(listed(&w).is_empty(), "{:?}", listed(&w));
 
     w.clock_to(at(START, 24 * 8)).await;
-    w.until("the chief's warm driver ended", |s| !chief_live(s, ceo))
+    w.until("the chief's warm connection ended", |s| !chief_live(s, ceo))
         .await;
 
     let task = w.orch.reflect(w.project).await.unwrap();

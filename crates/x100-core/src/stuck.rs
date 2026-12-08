@@ -18,7 +18,7 @@ pub enum StuckWork {
         tasks: Vec<TaskId>,
         since: Timestamp,
     },
-    Driver {
+    Room {
         agent: AgentId,
         held: bool,
         since: Timestamp,
@@ -40,7 +40,7 @@ pub enum StuckWork {
 pub enum StuckKey {
     Review(TaskId),
     Queue(AgentId),
-    Driver(AgentId),
+    Room(AgentId),
     Open,
     Gone(TaskId),
 }
@@ -50,7 +50,7 @@ impl StuckWork {
         match self {
             StuckWork::Review { task, .. } => StuckKey::Review(*task),
             StuckWork::Queue { worker, .. } => StuckKey::Queue(*worker),
-            StuckWork::Driver { agent, .. } => StuckKey::Driver(*agent),
+            StuckWork::Room { agent, .. } => StuckKey::Room(*agent),
             StuckWork::Open { .. } => StuckKey::Open,
             StuckWork::Gone { task, .. } => StuckKey::Gone(*task),
         }
@@ -60,7 +60,7 @@ impl StuckWork {
         match self {
             StuckWork::Review { since, .. }
             | StuckWork::Queue { since, .. }
-            | StuckWork::Driver { since, .. }
+            | StuckWork::Room { since, .. }
             | StuckWork::Open { since, .. }
             | StuckWork::Gone { since, .. } => *since,
         }

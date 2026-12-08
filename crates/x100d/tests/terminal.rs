@@ -6,12 +6,12 @@ use common::real::{PATIENCE, Program, Real, Watch, read_all};
 use common::{gone, group_members, running};
 use serde_json::json;
 use x100_core::agent::AgentState;
-use x100_core::driver::{DriverEvent, DriverState, View};
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, DriverId, ProjectId, TaskId};
 use x100_core::message::Route;
+use x100_core::run::{LeaseEvent, LeaseState, View};
 use x100_core::spec::SpecKind;
 use x100_core::task::{Outcome, TaskState};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
@@ -24,7 +24,7 @@ const BRD: &str = "# A todo app\n\nAdd, tick off and remove todos in the browser
 struct Ran {
     project: ProjectId,
     ceo: AgentId,
-    driver: DriverId,
+    lease: DriverId,
 }
 
 const NAME: (&str, &str) = ("Todo app", "todo-app");
@@ -70,7 +70,7 @@ async fn run_brief(
     let s = r.client.project(project).unwrap();
     assert_eq!(s.tasks().count(), 0, "a greeting opens no task");
     assert_eq!(s.project().unwrap().name(), NAME.0);
-    let first_driver = *s.agent(ceo).unwrap().drivers.first().unwrap();
+    let first_lease = *s.agent(ceo).unwrap().leases.first().unwrap();
     r.provider.reply(tool_reply(program, "write_spec", json!({"spec":"brd","status":"draft","body":"# BRD\n## Todo app\nManage tasks in the browser."})));
     r.provider.reply(tool_reply(program, "raise_task", json!({"title":"Todo app","ask":"Write the BRD for a todo app, then report.","attachments":[],"serves":{"spec":"brd","section":"Todo app"}})));
     r.provider.reply(Reply::Text("Ready to start.".into()));
@@ -85,7 +85,7 @@ async fn run_brief(
     r.client
         .request(x100_proto::StopDriver {
             project,
-            driver: first_driver,
+            lease: first_lease,
         })
         .await
         .unwrap();
@@ -96,17 +96,17 @@ async fn run_brief(
     }
     r.provider.reply(Reply::Text("Nothing else.".into()));
     r.say(project, "Start the planned task.").await;
-    let (scratch, driver) = r
-        .until("the CEO's driver in the worktree starts", |p| {
-            match p.agent(ceo)?.drivers.as_slice() {
-                [scratch, driver] => Some((*scratch, *driver)),
+    let (scratch, lease) = r
+        .until("the CEO's connection in the worktree starts", |p| {
+            match p.agent(ceo)?.leases.as_slice() {
+                [scratch, lease] => Some((*scratch, *lease)),
                 _ => None,
             }
         })
         .await;
     let first = Watch::new(
         r.client
-            .follow_terminal(project, driver, None)
+            .follow_terminal(project, lease, None)
             .await
             .unwrap(),
     );
@@ -115,20 +115,20 @@ async fn run_brief(
     assert_eq!(project_state.name(), NAME.0);
     let code = r.projects_root().join(NAME.1);
     assert_eq!(project_state.code_dir.as_deref(), Some(code.as_path()));
-    assert_eq!(scratch, first_driver);
+    assert_eq!(scratch, first_lease);
     r.until("the brief's task is done", |p| {
         matches!(p.task(task)?.state, TaskState::Done(..)).then_some(())
     })
     .await;
     let warm_after = |turns: u32| {
         move |p: &x100_core::fold::ProjectState| {
-            let d = p.driver(driver)?;
-            (d.state == DriverState::Warm && d.turns == turns).then_some(())
+            let d = p.lease(lease)?;
+            (d.state == LeaseState::Warm && d.turns == turns).then_some(())
         }
     };
     r.until("the first turn ends", warm_after(1)).await;
     let s = r.client.project(project).unwrap();
-    let record = &s.driver(driver).unwrap().driver;
+    let record = &s.lease(lease).unwrap().lease;
     assert_eq!(record.view, View::Terminal);
     assert_eq!(record.harness, r.harness());
     assert_eq!(
@@ -141,11 +141,11 @@ async fn run_brief(
     assert_eq!(report.outcome, Outcome::Completed);
     assert_eq!(report.summary, "The BRD is written.");
 
-    let backlog = read_all(&r.client, project, driver).await.len();
+    let backlog = read_all(&r.client, project, lease).await.len();
     let late_client = r.another_client().await;
     let mut late = Watch::new(
         late_client
-            .follow_terminal(project, driver, None)
+            .follow_terminal(project, lease, None)
             .await
             .unwrap(),
     );
@@ -158,13 +158,13 @@ async fn run_brief(
             .unwrap()
             .agent(ceo)
             .unwrap()
-            .drivers,
-        vec![scratch, driver],
-        "one driver in the worktree did all the work"
+            .leases,
+        vec![scratch, lease],
+        "one connection in the worktree did all the work"
     );
 
     late.until(backlog + 1).await;
-    let read = read_all(&r.client, project, driver).await;
+    let read = read_all(&r.client, project, lease).await;
     assert!(matches!(read[0].1.what, ChunkKind::Resize { .. }));
     let mut first = first;
     first.until(read.len()).await;
@@ -198,14 +198,14 @@ async fn run_brief(
         .read_events_after(project, None, 10_000)
         .await
         .unwrap();
-    let at = |wanted: fn(&DriverEvent) -> bool| -> Vec<_> {
+    let at = |wanted: fn(&LeaseEvent) -> bool| -> Vec<_> {
         log.iter()
-            .filter(|e| matches!(&e.event, ProjectEvent::Driver { driver: d, event } if *d == driver && wanted(event)))
+            .filter(|e| matches!(&e.event, ProjectEvent::Driver { lease: d, event } if *d == lease && wanted(event)))
             .map(|e| e.at)
             .collect()
     };
-    let started = at(|e| matches!(e, DriverEvent::TurnStarted { .. }));
-    let ended = at(|e| matches!(e, DriverEvent::TurnEnded));
+    let started = at(|e| matches!(e, LeaseEvent::TurnStarted { .. }));
+    let ended = at(|e| matches!(e, LeaseEvent::TurnEnded));
     let turns: Vec<_> = started.into_iter().zip(ended).collect();
     assert_eq!(turns.len(), 2);
     let during = |w: &Watch| {
@@ -215,15 +215,15 @@ async fn run_brief(
     };
     assert!(during(&first), "no chunk arrived during a turn");
 
-    resize_from_a_viewer(r, project, driver, scratch).await;
+    resize_from_a_viewer(r, project, lease, scratch).await;
     Ran {
         project,
         ceo,
-        driver,
+        lease,
     }
 }
 
-async fn resize_from_a_viewer(r: &Real, project: ProjectId, driver: DriverId, ended: DriverId) {
+async fn resize_from_a_viewer(r: &Real, project: ProjectId, lease: DriverId, ended: DriverId) {
     let resizes = |chunks: &[(TermPos, Chunk)]| -> Vec<(u16, u16)> {
         chunks
             .iter()
@@ -233,19 +233,19 @@ async fn resize_from_a_viewer(r: &Real, project: ProjectId, driver: DriverId, en
             })
             .collect()
     };
-    let before = read_all(&r.client, project, driver).await;
+    let before = read_all(&r.client, project, lease).await;
     assert_eq!(
         resizes(&before),
         [(100, 40)],
         "it started at the default size"
     );
     r.client
-        .resize_terminal(project, driver, 90, 30)
+        .resize_terminal(project, lease, 90, 30)
         .await
-        .expect("a live driver takes a viewer's size");
+        .expect("a live connection takes a viewer's size");
     let until = std::time::Instant::now() + PATIENCE;
     let after = loop {
-        let chunks = read_all(&r.client, project, driver).await;
+        let chunks = read_all(&r.client, project, lease).await;
         let at = chunks
             .iter()
             .position(|(_, c)| c.what == ChunkKind::Resize { cols: 90, rows: 30 });
@@ -276,11 +276,11 @@ async fn resize_from_a_viewer(r: &Real, project: ProjectId, driver: DriverId, en
     }
 
     r.client
-        .resize_terminal(project, driver, 90, 30)
+        .resize_terminal(project, lease, 90, 30)
         .await
         .expect("the same size again is taken");
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    let again = read_all(&r.client, project, driver).await;
+    let again = read_all(&r.client, project, lease).await;
     assert_eq!(
         resizes(&again),
         [(100, 40), (90, 30)],
@@ -291,16 +291,16 @@ async fn resize_from_a_viewer(r: &Real, project: ProjectId, driver: DriverId, en
         x100_client::ClientError::Rpc(e) => e.code,
         other => panic!("{other}"),
     };
-    let tiny = r.client.resize_terminal(project, driver, 4, 2).await;
+    let tiny = r.client.resize_terminal(project, lease, 4, 2).await;
     assert_eq!(tiny.map_err(refused), Err(ErrorCode::Rejected));
     let gone = r.client.resize_terminal(project, ended, 90, 30).await;
     assert_eq!(gone.map_err(refused), Err(ErrorCode::WrongState));
 }
 
-fn pids_of(r: &Real, driver: DriverId) -> Vec<u32> {
-    let text = std::fs::read_to_string(r.data.join("drivers.json")).unwrap();
+fn pids_of(r: &Real, lease: DriverId) -> Vec<u32> {
+    let text = std::fs::read_to_string(r.data.join("connections.json")).unwrap();
     let map: BTreeMap<String, Vec<serde_json::Value>> = serde_json::from_str(&text).unwrap();
-    map.get(&driver.to_string())
+    map.get(&lease.to_string())
         .map(|entries| {
             entries
                 .iter()
@@ -388,9 +388,9 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
     });
     assert!(printed, "the command's output is in the transcript");
 
-    let pids = pids_of(&r, ran.driver);
+    let pids = pids_of(&r, ran.lease);
     assert_eq!(pids.len(), 1, "{pids:?}");
-    assert!(running(pids[0]), "the warm driver is live");
+    assert!(running(pids[0]), "the warm connection is live");
     stop_and_check_nothing_is_left(r, ran.project, &pids).await;
 }
 
@@ -466,7 +466,7 @@ async fn a_brief_runs_on_codexs_terminal_and_is_followed_live() {
         .iter()
         .any(|q| q.body["input"].to_string().contains("Failed to write file"));
     assert!(told, "the patch outside the worktree failed in the sandbox");
-    let pids = pids_of(&r, ran.driver);
+    let pids = pids_of(&r, ran.lease);
     assert_eq!(
         pids.len(),
         2,
@@ -476,12 +476,12 @@ async fn a_brief_runs_on_codexs_terminal_and_is_followed_live() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_codex_terminal_driver_left_by_a_killed_daemon_is_gone_after_a_restart() {
+async fn a_codex_terminal_connection_left_by_a_killed_daemon_is_gone_after_a_restart() {
     let Some(mut r) = Real::start(Program::Codex).await else {
         return;
     };
     let ran = run_brief(&r, codex_greet(), Program::Codex, codex_replies).await;
-    let pids = pids_of(&r, ran.driver);
+    let pids = pids_of(&r, ran.lease);
     assert_eq!(pids.len(), 2, "{pids:?}");
     r.daemon.kill9();
     let outlived: Vec<u32> = pids.iter().copied().filter(|p| running(*p)).collect();
@@ -495,14 +495,14 @@ async fn a_codex_terminal_driver_left_by_a_killed_daemon_is_gone_after_a_restart
             "process group {pid}"
         );
     }
-    let (project, driver) = (ran.project, ran.driver);
+    let (project, lease) = (ran.project, ran.lease);
     r.client
         .wait_for(PATIENCE, |s| {
-            let live = s.projects.get(&project)?.driver(driver)?.state.is_live();
+            let live = s.projects.get(&project)?.lease(lease)?.state.is_live();
             (!live).then_some(())
         })
         .await
-        .expect("the log shows the driver ended");
+        .expect("the log shows the connection ended");
     stop_and_check_nothing_is_left(r, ran.project, &pids).await;
 }
 

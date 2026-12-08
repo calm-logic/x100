@@ -32,7 +32,7 @@ pub struct Recorder {
 impl DaemonTools for Recorder {
     fn call(
         self: Arc<Self>,
-        driver: DriverId,
+        lease: DriverId,
         endpoint: Option<ToolEndpoint>,
         call: ToolCall,
     ) -> Pending {
@@ -41,7 +41,7 @@ impl DaemonTools for Recorder {
             ToolCall::LoadSkill { .. } => Ok(r#"{"n":7,"skill":"loaded"}"#.to_string()),
             _ => Err("not in this test".to_owned()),
         };
-        self.calls.lock().unwrap().push((driver, endpoint, call));
+        self.calls.lock().unwrap().push((lease, endpoint, call));
         Box::pin(async move { reply })
     }
 }

@@ -16,7 +16,7 @@ use x100_core::tool::ToolCall;
 
 use super::*;
 
-const DRIVER: DriverId = DriverId::from_u128(900);
+const LEASE: DriverId = DriverId::from_u128(900);
 
 struct Log {
     state: ProjectState,
@@ -61,7 +61,7 @@ impl Log {
         self.serial += 1;
         let id = ActionId::from_u128(10_000 + self.serial);
         let request = Request::Egress {
-            driver: DRIVER,
+            lease: LEASE,
             host: host.into(),
             method: method.into(),
             path: String::new(),
@@ -108,10 +108,7 @@ impl Log {
             ProjectEvent::ActionProposed(Action {
                 id,
                 agent,
-                request: Request::Tool {
-                    driver: DRIVER,
-                    call,
-                },
+                request: Request::Tool { lease: LEASE, call },
             }),
         );
         id
@@ -141,7 +138,7 @@ impl Log {
         let r = RoutineEgress {
             action: ActionId::from_u128(10_000 + self.serial),
             agent,
-            driver: DRIVER,
+            lease: LEASE,
             host: host.into(),
             method: method.into(),
             path: path.into(),
@@ -741,18 +738,18 @@ fn a_task_comments_own_row_is_the_rated_outcome_even_across_pages() {
 
 #[test]
 fn housekeeping_selectors_hide_only_the_named_typed_records() {
-    use x100_core::driver::{ContextFill, DriverEvent};
     use x100_core::id::{JobId, OneOffCallId};
     use x100_core::job::{Job, JobEvent, ProjectJob, ProjectRoutine, Schedule};
     use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
     use x100_core::money::{Money, Usage};
+    use x100_core::run::{ContextFill, LeaseEvent};
     let mut log = Log::new();
     let warm = JobId::from_u128(90_001);
     let user = JobId::from_u128(90_002);
     for (id, does) in [
         (
             warm,
-            ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { driver: DRIVER }),
+            ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { lease: LEASE }),
         ),
         (
             user,
@@ -793,8 +790,8 @@ fn housekeeping_selectors_hide_only_the_named_typed_records() {
             commit: commit("1234"),
         },
         ProjectEvent::Driver {
-            driver: DRIVER,
-            event: DriverEvent::ContextReported(ContextFill {
+            lease: LEASE,
+            event: LeaseEvent::ContextReported(ContextFill {
                 used: 1,
                 window: 100,
             }),
@@ -802,7 +799,7 @@ fn housekeeping_selectors_hide_only_the_named_typed_records() {
         ProjectEvent::Charged(Charge {
             payer: Payer::Project,
             source: ChargeSource::Turn {
-                driver: DRIVER,
+                lease: LEASE,
                 agent: log.ceo,
             },
             usage: Usage::default(),

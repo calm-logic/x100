@@ -51,8 +51,8 @@ async fn a_close_waits_for_a_call_admitted_before_it_which_takes_effect_once() {
         jobs,
     );
     let desk = Desk::new(Arc::new(DaemonSettings::default), Redactor::for_values(&[]));
-    let driver = f.backend_driver;
-    let token = desk.issue(driver, Arc::clone(&ctx)).token;
+    let lease = f.backend_lease;
+    let token = desk.issue(lease, Arc::clone(&ctx)).token;
     let update = |text: &str| ToolCall::UpdateTask {
         task: f.api,
         progress: Some(Progress {
@@ -76,15 +76,15 @@ async fn a_close_waits_for_a_call_admitted_before_it_which_takes_effect_once() {
     });
     is_locked.recv().unwrap();
 
-    let reply = desk.call(driver, &token, update("IN-FLIGHT"));
-    let close = desk.close(driver);
+    let reply = desk.call(lease, &token, update("IN-FLIGHT"));
+    let close = desk.close(lease);
     tokio::pin!(close);
     let first = std::future::poll_fn(|cx| Poll::Ready(close.as_mut().poll(cx))).await;
     assert!(
         first.is_pending(),
         "the close returned while a call it admitted was still being carried out: {first:?}"
     );
-    let late = desk.call(driver, &token, update("LATE")).await.unwrap_err();
+    let late = desk.call(lease, &token, update("LATE")).await.unwrap_err();
     assert!(late.contains("stopped acting"), "{late}");
 
     release.send(()).unwrap();

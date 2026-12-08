@@ -33,7 +33,7 @@ pub enum CostBasis {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChargeSource {
-    Turn { driver: DriverId, agent: AgentId },
+    Turn { lease: DriverId, agent: AgentId },
     OneOff { call: OneOffCallId },
 }
 

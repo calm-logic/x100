@@ -3,10 +3,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use x100_core::agent::AgentState;
-use x100_core::driver::{
-    DriverState, EndReason, FAILURES_BEFORE_HOLDING, Failure, Handoff, HandoffCause, InFlight,
-    StopReason, TakeoverCause,
-};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::harness::{HarnessModel, ProviderFailure};
@@ -14,11 +10,15 @@ use x100_core::id::{AgentId, DriverId, JobId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::party::{Actor, Party};
+use x100_core::run::{
+    EndReason, FAILURES_BEFORE_HOLDING, Failure, Handoff, HandoffCause, InFlight, LeaseState,
+    StopReason, TakeoverCause,
+};
 use x100_core::time::Clock;
 
 use super::{Loop, Slot};
+use crate::connection::{self, Exit};
 use crate::ctx::Events;
-use crate::driver::{self, Exit};
 use crate::ids::new_id;
 use crate::settle::deliver;
 use crate::store::blocking;
@@ -41,11 +41,11 @@ impl Loop {
         &mut self,
         agent: AgentId,
         slot_task: Option<TaskId>,
-        driver: DriverId,
+        lease: DriverId,
         exit: Exit,
     ) {
         let slot = (agent, slot_task);
-        let failed_at = self.failed_at.remove(&driver);
+        let failed_at = self.failed_at.remove(&lease);
         let (cause, in_flight) = match &exit {
             Exit::Quiet => return,
             Exit::Refused => {
@@ -76,9 +76,9 @@ impl Loop {
         let ctx = Arc::clone(&self.ctx);
         let (task, of) = blocking(move || {
             ctx.store.log.with_state(|s| {
-                let of = s.driver(driver).map(|d| HarnessModel {
-                    harness: d.driver.harness,
-                    model: d.driver.model.clone(),
+                let of = s.lease(lease).map(|d| HarnessModel {
+                    harness: d.lease.harness,
+                    model: d.lease.model.clone(),
                 });
                 (slot_task.or(s.current_task(agent).map(|t| t.task.id)), of)
             })
@@ -88,7 +88,7 @@ impl Loop {
             self.handoffs.insert(
                 slot,
                 Handoff {
-                    replaces: driver,
+                    replaces: lease,
                     cause,
                     in_flight,
                 },
@@ -112,7 +112,7 @@ impl Loop {
                     })
                 })
             {
-                let refused = driver::TooLong { window, prompt };
+                let refused = connection::TooLong { window, prompt };
                 let refused = match self.too_long.get(&agent) {
                     Some((on, before)) if *on == task => refused.tighter(*before),
                     _ => refused,
@@ -163,10 +163,10 @@ impl Loop {
                 for a in s.agents().filter(|a| a.state == AgentState::Working) {
                     let current = s.current_task(a.id).map(|t| t.task.id);
                     let hands_out = crate::branches::hands_out(s, a.id);
-                    let mut last: HashMap<Option<TaskId>, &x100_core::fold::DriverRecord> =
+                    let mut last: HashMap<Option<TaskId>, &x100_core::fold::LeaseRecord> =
                         HashMap::new();
-                    for d in a.drivers.iter().filter_map(|d| s.driver(*d)) {
-                        let task = match d.driver.task {
+                    for d in a.leases.iter().filter_map(|d| s.lease(*d)) {
+                        let task = match d.lease.task {
                             None if !hands_out => current,
                             t => t,
                         };
@@ -178,10 +178,10 @@ impl Loop {
                             None => current.is_some(),
                         };
                         let cause = match &d.state {
-                            DriverState::Failed(Failure::DaemonRestarted) => {
+                            LeaseState::Failed(Failure::DaemonRestarted) => {
                                 TakeoverCause::Failed(Failure::DaemonRestarted)
                             }
-                            DriverState::Ended(EndReason::Stopped(
+                            LeaseState::Ended(EndReason::Stopped(
                                 why @ (StopReason::DaemonRestarted | StopReason::StoppedByBuilder),
                             )) => TakeoverCause::Stopped(*why),
                             _ => continue,
@@ -190,7 +190,7 @@ impl Loop {
                             continue;
                         }
                         let handoff = Handoff {
-                            replaces: d.driver.id,
+                            replaces: d.lease.id,
                             cause: HandoffCause::Takeover(cause),
                             in_flight: InFlight::Nothing,
                         };
@@ -204,7 +204,7 @@ impl Loop {
         for ((agent, task), handoff) in restarted {
             let ctx = Arc::clone(&self.ctx);
             let checkpointed = blocking(move || {
-                let Some(commit) = driver::checkpoint(&ctx, agent, task) else {
+                let Some(commit) = connection::checkpoint(&ctx, agent, task) else {
                     return Ok(());
                 };
                 let event = ProjectEvent::Checkpointed { agent, commit };
@@ -257,7 +257,7 @@ impl Loop {
             let retry = Job {
                 id: job,
                 when: Schedule::Once { at },
-                does: ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }),
+                does: ProjectJob::Routine(ProjectRoutine::RetryHeld { agent }),
             };
             vec![(Actor::Daemon, ProjectEvent::JobScheduled(retry))]
         })

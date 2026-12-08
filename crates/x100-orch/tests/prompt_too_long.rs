@@ -2,15 +2,15 @@ mod common;
 
 use common::*;
 use x100_core::capacity::{Account, UsageWindow};
-use x100_core::driver::{DriverState, Failure};
 use x100_core::event::DaemonEvent;
-use x100_core::fold::{DriverRecord, ProjectState, Stuck, WaitingKind};
+use x100_core::fold::{LeaseRecord, ProjectState, Stuck, WaitingKind};
 use x100_core::harness::Login;
 use x100_core::harness::ProviderFailure;
 use x100_core::id::{AgentId, TaskId};
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::money::Percent;
 use x100_core::party::Actor;
+use x100_core::run::{Failure, LeaseState};
 use x100_core::task::{Outcome, TaskEvent, TaskState};
 use x100_core::thread::{InputKind, ItemBody};
 use x100_core::time::Clock;
@@ -98,16 +98,16 @@ async fn world(others: bool) -> World {
     World::new(setup).await
 }
 
-fn devs(s: &ProjectState) -> Vec<&DriverRecord> {
+fn devs(s: &ProjectState) -> Vec<&LeaseRecord> {
     let dev = s.agents().find(|a| a.role == "Dev").unwrap();
-    dev.drivers.iter().filter_map(|d| s.driver(*d)).collect()
+    dev.leases.iter().filter_map(|d| s.lease(*d)).collect()
 }
 
 fn held_dev(s: &ProjectState) -> Option<(AgentId, TaskId)> {
     let dev = s.agents().find(|a| a.role == "Dev")?.id;
     s.jobs().find(|j| {
         matches!((&j.job.does, j.state), (
-            ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }),
+            ProjectJob::Routine(ProjectRoutine::RetryHeld { agent }),
             JobState::Scheduled { .. },
         ) if *agent == dev)
     })?;
@@ -120,7 +120,7 @@ fn listed_held(w: &World, failures: u32, last: Failure) {
     assert!(
         !w.log().iter().any(|e| matches!(&e.event,
             x100_core::event::ProjectEvent::Task { task: t, event: TaskEvent::Reported(_) } if *t == task)),
-        "a driver failing reports nothing"
+        "a connection failing reports nothing"
     );
     assert!(matches!(&s.task(task).unwrap().state,
         TaskState::Pending(a) | TaskState::InProgress(a) if a.assignee == dev));
@@ -132,7 +132,7 @@ fn listed_held(w: &World, failures: u32, last: Failure) {
         .collect();
     let retry_at = s.jobs().find_map(|j| match (&j.job.does, j.state) {
         (
-            ProjectJob::Routine(ProjectRoutine::RetryDrivers { .. }),
+            ProjectJob::Routine(ProjectRoutine::RetryHeld { .. }),
             JobState::Scheduled { due, .. },
         ) => Some(due),
         _ => None,
@@ -141,7 +141,7 @@ fn listed_held(w: &World, failures: u32, last: Failure) {
         listed,
         vec![WaitingKind::Stuck {
             agent: dev,
-            why: Stuck::DriversFailed {
+            why: Stuck::ConnectionsFailed {
                 failures,
                 task: Some(task),
                 last,
@@ -151,8 +151,8 @@ fn listed_held(w: &World, failures: u32, last: Failure) {
     );
 }
 
-fn refused(d: &DriverRecord) -> bool {
-    matches!(&d.state, DriverState::Failed(Failure::PromptTooLong { detail }) if detail == REFUSED)
+fn refused(d: &LeaseRecord) -> bool {
+    matches!(&d.state, LeaseState::Failed(Failure::PromptTooLong { detail }) if detail == REFUSED)
 }
 
 fn nothing_held(w: &World) {
@@ -167,7 +167,7 @@ fn nothing_held(w: &World) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_prompt_too_long_holds_nothing_and_the_next_driver_has_a_wider_window() {
+async fn a_prompt_too_long_holds_nothing_and_the_next_connection_has_a_wider_window() {
     let w = world(true).await;
     w.send("Start: big-prompt").await;
     w.until("Dev reports its task completed", |s| {
@@ -180,27 +180,30 @@ async fn a_prompt_too_long_holds_nothing_and_the_next_driver_has_a_wider_window(
     w.settle().await;
     let s = w.state();
     let ds = devs(&s);
-    assert_eq!(ds.len(), 2, "one driver refused, one took over");
-    assert_eq!(ds[0].driver.model.0, "narrow");
+    assert_eq!(ds.len(), 2, "one connection refused, one took over");
+    assert_eq!(ds[0].lease.model.0, "narrow");
     assert!(refused(ds[0]), "{:?}", ds[0].state);
-    assert_eq!(ds[1].driver.harness, w.harnesses[1]);
-    assert_eq!(ds[1].driver.model.0, "wide");
+    assert_eq!(ds[1].lease.harness, w.harnesses[1]);
+    assert_eq!(ds[1].lease.model.0, "wide");
     nothing_held(&w);
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn with_no_wider_model_each_driver_gets_less_and_the_third_refusal_holds_the_agent() {
+async fn with_no_wider_model_each_connection_gets_less_and_the_third_refusal_holds_the_agent() {
     let w = world(false).await;
     w.send("Start: too-big").await;
     w.until("Dev is held", |s| held_dev(s).is_some()).await;
-    w.orch.drivers_running(w.project).await;
+    w.orch.leases_running(w.project).await;
     let s = w.state();
     let ds = devs(&s);
-    assert_eq!(ds.len(), 3, "three refusals, and no fourth driver");
-    assert!(ds.iter().all(|d| refused(d)), "every driver was refused");
-    assert!(ds.iter().all(|d| d.driver.model.0 == "narrow"));
-    let DriverState::Failed(last) = ds[2].state.clone() else {
+    assert_eq!(ds.len(), 3, "three refusals, and no fourth connection");
+    assert!(
+        ds.iter().all(|d| refused(d)),
+        "every connection was refused"
+    );
+    assert!(ds.iter().all(|d| d.lease.model.0 == "narrow"));
+    let LeaseState::Failed(last) = ds[2].state.clone() else {
         panic!("{:?}", ds[2].state);
     };
     assert!(last.is_prompt_too_long(), "{last:?}");
@@ -262,13 +265,13 @@ async fn a_limit_whose_hold_did_not_keep_its_pair_out_counts_and_holds_the_agent
     let w = World::new(setup).await;
     w.send("Start: held").await;
     for n in 1..=4 {
-        w.until("Dev's next driver stopped on the limit", |s| {
+        w.until("Dev's next connection stopped on the limit", |s| {
             s.agents()
                 .find(|a| a.role == "Dev")
-                .is_some_and(|a| a.drivers.len() == n)
+                .is_some_and(|a| a.leases.len() == n)
                 && devs(s)
                     .iter()
-                    .all(|d| matches!(d.state, DriverState::Failed(_)))
+                    .all(|d| matches!(d.state, LeaseState::Failed(_)))
         })
         .await;
         if n == 4 {
@@ -293,14 +296,14 @@ async fn a_limit_whose_hold_did_not_keep_its_pair_out_counts_and_holds_the_agent
         w.orch.reconsider();
     }
     w.until("Dev is held", |s| held_dev(s).is_some()).await;
-    w.orch.drivers_running(w.project).await;
+    w.orch.leases_running(w.project).await;
     let s = w.state();
     let ds = devs(&s);
-    assert_eq!(ds.len(), 4, "no fifth driver");
+    assert_eq!(ds.len(), 4, "no fifth connection");
     let limits: Vec<Failure> = ds
         .iter()
         .map(|d| match &d.state {
-            DriverState::Failed(f) => f.clone(),
+            LeaseState::Failed(f) => f.clone(),
             other => panic!("{other:?}"),
         })
         .collect();

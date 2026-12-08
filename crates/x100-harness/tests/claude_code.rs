@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use common::*;
 use serde_json::json;
-use x100_core::driver::Failure;
 use x100_core::effort::Effort;
 use x100_core::harness::ProviderFailure;
 use x100_core::ledger::CostBasis;
 use x100_core::money::Usage;
+use x100_core::run::Failure;
 use x100_core::time::{FakeClock, Timestamp};
 use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig, models};
 use x100_harness::testing::{
@@ -441,7 +441,7 @@ async fn claude_reports_each_provider_error_as_the_right_provider_failure() {
             "{status}: {} requests before failing",
             s.provider.requests().len()
         );
-        eventually("the failed driver's group to empty", || {
+        eventually("the failed connection's group to empty", || {
             group_is_empty(pgid)
         })
         .await;
@@ -477,7 +477,7 @@ async fn how_long_claude_code_keeps_a_tool_call_open() {
         };
         let Some(output) = output else {
             panic!(
-                "MEASURED claude: the driver ended after {} s",
+                "MEASURED claude: the connection ended after {} s",
                 began.elapsed().as_secs()
             );
         };

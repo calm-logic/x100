@@ -22,7 +22,7 @@ struct Room {
 }
 
 pub(crate) struct Taken {
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub slot: Slot,
     pub harness: HarnessId,
 }
@@ -64,14 +64,14 @@ impl Fleet {
         }
         let (r, taken) = decide(&occupancy);
         if let Some(Taken {
-            driver,
+            lease,
             slot,
             harness,
         }) = taken
         {
-            room.retries.started(harness, driver, now);
+            room.retries.started(harness, lease, now);
             room.slots.insert(
-                driver,
+                lease,
                 Held {
                     slot,
                     project,
@@ -107,13 +107,13 @@ impl Fleet {
         }
     }
 
-    pub(crate) fn try_ended(&self, driver: DriverId) {
+    pub(crate) fn try_ended(&self, lease: DriverId) {
         let now = self.clock.now();
         self.room
             .lock()
             .expect("fleet lock")
             .retries
-            .ended(driver, now);
+            .ended(lease, now);
     }
 
     pub fn hand_over(&self, from: DriverId, to: DriverId) -> bool {
@@ -127,12 +127,12 @@ impl Fleet {
         }
     }
 
-    pub fn release(&self, driver: DriverId) {
+    pub fn release(&self, lease: DriverId) {
         let now = self.clock.now();
         let freed = {
             let mut room = self.room.lock().expect("fleet lock");
-            room.retries.ended(driver, now);
-            room.slots.remove(&driver).is_some()
+            room.retries.ended(lease, now);
+            room.slots.remove(&lease).is_some()
         };
         if freed {
             self.changed();
@@ -191,9 +191,9 @@ mod tests {
         }
     }
 
-    fn taken(driver: DriverId) -> Taken {
+    fn taken(lease: DriverId) -> Taken {
         Taken {
-            driver,
+            lease,
             slot: on_login(),
             harness: HarnessId::from_u128(1),
         }
@@ -206,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn a_login_keeps_a_slot_for_each_manager_until_its_driver_holds_room() {
+    fn a_login_keeps_a_slot_for_each_manager_until_its_connection_holds_room() {
         let fleet = Fleet::new(Arc::new(x100_core::time::FakeClock::new(
             x100_core::time::Timestamp::from_millis(0),
         )));
@@ -224,8 +224,8 @@ mod tests {
             },
         );
         assert_eq!(kept(&fleet), 2);
-        let theirs_driver = DriverId::from_u128(10);
-        fleet.allocate(theirs, lead, |_| ((), Some(taken(theirs_driver))));
+        let theirs_lease = DriverId::from_u128(10);
+        fleet.allocate(theirs, lead, |_| ((), Some(taken(theirs_lease))));
         let ours_worker = DriverId::from_u128(11);
         fleet.allocate(ours, worker, |_| ((), Some(taken(ours_worker))));
         assert_eq!(kept(&fleet), 2);

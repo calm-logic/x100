@@ -144,7 +144,7 @@ fn shows_trail(text: &str, roles: &[&str]) {
 }
 
 #[test]
-fn a_new_drivers_thread_is_a_run_of_its_own_with_the_change_marked() {
+fn a_new_connections_thread_is_a_run_of_its_own_with_the_change_marked() {
     let mut o = started();
     o.run.settle(o.project);
     o.open("Research");
@@ -160,10 +160,10 @@ fn a_new_drivers_thread_is_a_run_of_its_own_with_the_change_marked() {
         }))
         .expect("the clock moves");
     o.run.settle(o.project);
-    let after = o.wait("the second driver's turn is shown", |s| {
-        s.contains("A new driver took over") && s.contains("Turn 1 ended")
+    let after = o.wait("the second connection's turn is shown", |s| {
+        s.contains("A new connection took over") && s.contains("Turn 1 ended")
     });
-    assert!(after.contains("A new driver took over"), "{after}");
+    assert!(after.contains("A new connection took over"), "{after}");
     assert!(!after.contains("Runs "));
     let opened = open_work(&mut o);
     assert!(opened.contains("Two of three price per seat."), "{opened}");
@@ -172,7 +172,7 @@ fn a_new_drivers_thread_is_a_run_of_its_own_with_the_change_marked() {
         s.contains("Research competitors")
     });
     let page = o.screen.tui.app.page(160).unwrap().plain();
-    assert!(page.contains("A new driver took over"));
+    assert!(page.contains("A new connection took over"));
 }
 
 #[test]
@@ -227,24 +227,24 @@ fn an_agent_that_runs_agents_opens_on_its_own_thread() {
 }
 
 #[test]
-fn a_drivers_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
+fn a_connections_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
     let mut o = started();
     o.run.settle(o.project);
     o.open("Research");
     let research = o.agent("Research").unwrap();
-    let drivers = |o: &Open| o.state().agent(research).unwrap().drivers.clone();
-    let before = drivers(&o);
+    let leases = |o: &Open| o.state().agent(research).unwrap().leases.clone();
+    let before = leases(&o);
     assert_eq!(before.len(), 1);
 
     let first = before[0];
     o.screen.press(KeyCode::Char('r'));
     let client = o.run.client.clone();
     let project = o.project;
-    o.wait("the first driver has ended", |_| {
+    o.wait("the first connection has ended", |_| {
         !client
             .project(project)
             .unwrap()
-            .driver(first)
+            .lease(first)
             .unwrap()
             .state
             .is_live()
@@ -256,13 +256,13 @@ fn a_drivers_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
         .expect("the clock moves");
     o.run.settle(o.project);
     let text = o.wait("the handoff is marked", |s| {
-        s.contains("A new driver took over") && s.contains("Turn 1 ended")
+        s.contains("A new connection took over") && s.contains("Turn 1 ended")
     });
     let opened = open_work(&mut o);
     assert!(opened.contains("Two of three price per seat."), "{opened}");
-    let after = drivers(&o);
+    let after = leases(&o);
     assert_eq!(after.len(), 2, "{text}");
-    assert!(o.state().driver(after[1]).unwrap().state.is_live());
+    assert!(o.state().lease(after[1]).unwrap().state.is_live());
 
     o.screen.press(KeyCode::Esc);
     o.screen.press(KeyCode::Char('d'));
@@ -279,14 +279,14 @@ fn a_drivers_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
         o.screen.press(KeyCode::Down);
         None
     });
-    assert!(row.is_some(), "the live driver is listed");
+    assert!(row.is_some(), "the live connection is listed");
     o.screen.press(KeyCode::Char('s'));
     let (client, project) = (o.run.client.clone(), o.project);
-    o.wait("the driver has stopped", |_| {
+    o.wait("the connection has stopped", |_| {
         !client
             .project(project)
             .unwrap()
-            .driver(live)
+            .lease(live)
             .unwrap()
             .state
             .is_live()

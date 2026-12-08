@@ -1,9 +1,9 @@
 mod common;
 
 use common::*;
-use x100_core::driver::DriverState;
 use x100_core::event::ProjectEvent;
 use x100_core::message::Route;
+use x100_core::run::LeaseState;
 use x100_proto::{LogId, LogPage, Page, ReadLog, SendChat};
 
 fn say(project: x100_core::id::ProjectId, body: &str) -> SendChat {
@@ -47,12 +47,12 @@ async fn a_message_to_the_ceo_is_answered_as_events() {
     let done = client
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];
-            let d = ceo_driver(p)?;
-            (d.state == DriverState::Warm && p.agent(p.project()?.ceo)?.inbox.is_empty())
+            let d = ceo_lease(p)?;
+            (d.state == LeaseState::Warm && p.agent(p.project()?.ceo)?.inbox.is_empty())
                 .then(|| d.clone())
         })
         .await
-        .expect("the driver is warm");
+        .expect("the connection is warm");
     assert_eq!(done.turns, 1);
     assert_eq!(done.spent.cost.micros(), 1234);
     assert!(done.context.is_some());
@@ -97,7 +97,7 @@ async fn a_message_to_the_ceo_is_answered_as_events() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn killing_the_daemon_mid_turn_fails_that_driver_and_ends_the_warm_ones() {
+async fn killing_the_daemon_mid_turn_fails_that_connection_and_ends_the_warm_ones() {
     if common::available::skip_without_sandbox() {
         return;
     }
@@ -109,21 +109,21 @@ async fn killing_the_daemon_mid_turn_fails_that_driver_and_ends_the_warm_ones() 
     client.request(say(busy, "SLEEP now")).await.unwrap();
     client.request(say(calm, "ping")).await.unwrap();
 
-    let (busy_driver, calm_driver) = client
+    let (busy_lease, calm_lease) = client
         .wait_for(WAIT, |s| {
-            let b = ceo_driver(&s.projects[&busy])?;
-            let c = ceo_driver(&s.projects[&calm])?;
-            (b.state == DriverState::Running && c.state == DriverState::Warm)
-                .then_some((b.driver.id, c.driver.id))
+            let b = ceo_lease(&s.projects[&busy])?;
+            let c = ceo_lease(&s.projects[&calm])?;
+            (b.state == LeaseState::Running && c.state == LeaseState::Warm)
+                .then_some((b.lease.id, c.lease.id))
         })
         .await
-        .expect("one driver mid-turn and one warm");
+        .expect("one connection mid-turn and one warm");
     let recorded = env.recorded_pids();
     let pids: Vec<u32> = recorded.iter().map(|(_, p)| *p).collect();
-    assert_eq!(pids.len(), 2, "both driver processes are written down");
+    assert_eq!(pids.len(), 2, "both connection processes are written down");
     let busy_pid = recorded
         .iter()
-        .find(|(d, _)| *d == busy_driver.to_string())
+        .find(|(d, _)| *d == busy_lease.to_string())
         .unwrap()
         .1;
     let mut stragglers = Vec::new();
@@ -160,33 +160,33 @@ async fn killing_the_daemon_mid_turn_fails_that_driver_and_ends_the_warm_ones() 
     let s = client.state();
     let before = |project, id| {
         s.projects[&project]
-            .driver(id)
-            .expect("the old driver is in the log")
+            .lease(id)
+            .expect("the old connection is in the log")
             .state
             .clone()
     };
     assert_eq!(
-        before(busy, busy_driver),
-        DriverState::Failed(x100_core::driver::Failure::DaemonRestarted)
+        before(busy, busy_lease),
+        LeaseState::Failed(x100_core::run::Failure::DaemonRestarted)
     );
     assert_eq!(
-        before(calm, calm_driver),
-        DriverState::Ended(x100_core::driver::EndReason::Stopped(
-            x100_core::driver::StopReason::DaemonRestarted
+        before(calm, calm_lease),
+        LeaseState::Ended(x100_core::run::EndReason::Stopped(
+            x100_core::run::StopReason::DaemonRestarted
         ))
     );
-    for old in [(busy, busy_driver), (calm, calm_driver)] {
+    for old in [(busy, busy_lease), (calm, calm_lease)] {
         assert!(!before(old.0, old.1).is_live());
     }
 
     let again = client
         .wait_for(WAIT, |s| {
-            let d = ceo_driver(&s.projects[&busy])?;
-            (d.driver.id != busy_driver && d.state == DriverState::Running).then_some(d.driver.id)
+            let d = ceo_lease(&s.projects[&busy])?;
+            (d.lease.id != busy_lease && d.state == LeaseState::Running).then_some(d.lease.id)
         })
         .await
-        .expect("a new driver takes the unhandled message");
-    assert_ne!(again, busy_driver);
+        .expect("a new connection takes the unhandled message");
+    assert_ne!(again, busy_lease);
 
     client.request(say(calm, "ping again")).await.unwrap();
     let reply = client
@@ -201,14 +201,14 @@ async fn killing_the_daemon_mid_turn_fails_that_driver_and_ends_the_warm_ones() 
         .await
         .expect("a reply");
     assert!(reply.message.body.starts_with("heard:"));
-    let driver = client
+    let lease = client
         .wait_for(WAIT, |s| {
-            let d = ceo_driver(&s.projects[&calm])?;
-            (d.state == DriverState::Warm).then_some(d.driver.id)
+            let d = ceo_lease(&s.projects[&calm])?;
+            (d.state == LeaseState::Warm).then_some(d.lease.id)
         })
         .await
         .unwrap();
-    assert_ne!(driver, calm_driver);
+    assert_ne!(lease, calm_lease);
 
     let pids: Vec<u32> = env.recorded_pids().into_iter().map(|(_, p)| p).collect();
     assert_eq!(pids.len(), 2);
@@ -234,8 +234,8 @@ async fn two_clients_see_the_same_events() {
         client
             .wait_for(WAIT, |s| {
                 let p = s.projects.get(&project)?;
-                let d = ceo_driver(p)?;
-                (d.state == DriverState::Warm && p.messages().count() == 2).then_some(())
+                let d = ceo_lease(p)?;
+                (d.state == LeaseState::Warm && p.messages().count() == 2).then_some(())
             })
             .await
             .expect("both see the whole exchange");
@@ -334,10 +334,10 @@ async fn closing_every_client_does_not_stop_a_running_turn() {
     let client = env.client().await;
     let project = create_project(&client, &env, "slow").await;
     client.request(say(project, "SLOW")).await.unwrap();
-    let driver = client
+    let lease = client
         .wait_for(WAIT, |s| {
-            let d = ceo_driver(&s.projects[&project])?;
-            (d.state == DriverState::Running).then_some(d.driver.id)
+            let d = ceo_lease(&s.projects[&project])?;
+            (d.state == LeaseState::Running).then_some(d.lease.id)
         })
         .await
         .unwrap();
@@ -350,12 +350,15 @@ async fn closing_every_client_does_not_stop_a_running_turn() {
             let reply = p
                 .messages()
                 .find(|m| m.message.route == Route::CeoToBuilder)?;
-            Some((reply.message.body.clone(), ceo_driver(p)?.clone()))
+            Some((reply.message.body.clone(), ceo_lease(p)?.clone()))
         })
         .await
         .expect("the turn went on without a client");
     assert_eq!(finished.0, "done thinking");
-    assert_eq!(finished.1.driver.id, driver, "the same driver finished it");
+    assert_eq!(
+        finished.1.lease.id, lease,
+        "the same connection finished it"
+    );
     daemon.terminate();
 }
 
@@ -368,16 +371,16 @@ async fn the_thread_subscription_delivers_a_turns_entries_in_order() {
     let project = create_project(&client, &env, "talk").await;
     let ceo = client.with_state(|s| s.projects[&project].project().unwrap().ceo);
     client.request(say(project, "ping")).await.unwrap();
-    let driver = client
+    let lease = client
         .wait_for(WAIT, |s| {
             s.projects[&project]
-                .drivers()
-                .find(|d| d.driver.agent == ceo)
-                .map(|d| d.driver.id)
+                .leases()
+                .find(|d| d.lease.agent == ceo)
+                .map(|d| d.lease.id)
         })
         .await
-        .expect("a driver starts");
-    let key = ThreadKey::driver(ceo, driver);
+        .expect("a connection starts");
+    let key = ThreadKey::lease(ceo, lease);
     let mut stream = client
         .follow_thread(project, key.clone(), None)
         .await
@@ -414,7 +417,7 @@ async fn the_thread_subscription_delivers_a_turns_entries_in_order() {
                 kind: InputKind::InitialContext,
                 ..
             } => Some("initial_context"),
-            ItemBody::DriverStarted { from: None, .. } => Some("driver_started"),
+            ItemBody::DriverStarted { from: None, .. } => Some("lease_started"),
             ItemBody::TurnStarted => Some("turn_started"),
             ItemBody::Input { text, .. } => {
                 assert!(text.contains("ping"), "{text}");
@@ -435,7 +438,7 @@ async fn the_thread_subscription_delivers_a_turns_entries_in_order() {
         kinds,
         [
             "start_pack",
-            "driver_started",
+            "lease_started",
             "turn_started",
             "initial_context",
             "input",
@@ -462,7 +465,7 @@ async fn the_thread_subscription_delivers_a_turns_entries_in_order() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_soon_after_another_goes_to_the_same_warm_driver() {
+async fn a_message_soon_after_another_goes_to_the_same_warm_connection() {
     let env = Env::new();
     let mut daemon = env.spawn();
     let client = env.client().await;
@@ -470,7 +473,7 @@ async fn a_message_soon_after_another_goes_to_the_same_warm_driver() {
     client.request(say(project, "SLOW")).await.unwrap();
     client
         .wait_for(WAIT, |s| {
-            (ceo_driver(&s.projects[&project])?.state == DriverState::Running).then_some(())
+            (ceo_lease(&s.projects[&project])?.state == LeaseState::Running).then_some(())
         })
         .await
         .unwrap();
@@ -482,23 +485,23 @@ async fn a_message_soon_after_another_goes_to_the_same_warm_driver() {
                 .messages()
                 .filter(|m| m.message.route == Route::CeoToBuilder)
                 .count();
-            let d = ceo_driver(p)?;
-            (replies == 2 && d.state == DriverState::Warm).then(|| d.clone())
+            let d = ceo_lease(p)?;
+            (replies == 2 && d.state == LeaseState::Warm).then(|| d.clone())
         })
         .await
         .expect("both are answered");
     assert_eq!(ceo.turns, 2);
     assert_eq!(
-        drivers(&client.state(), project).len(),
+        leases(&client.state(), project).len(),
         1,
-        "one driver for both"
+        "one connection for both"
     );
     daemon.terminate();
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept() {
-    use x100_core::driver::Failure;
+async fn a_connection_that_fails_is_recorded_with_its_reason_and_its_message_is_kept() {
+    use x100_core::run::Failure;
     let env = Env::new();
     let mut daemon = env.spawn();
     let client = env.client().await;
@@ -508,18 +511,18 @@ async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];
             let ceo = p.agent(p.project()?.ceo)?;
-            let all_failed = ceo.drivers.len() == 3
-                && ceo.drivers.iter().all(|d| {
-                    p.driver(*d)
-                        .is_some_and(|d| matches!(d.state, DriverState::Failed(_)))
+            let all_failed = ceo.leases.len() == 3
+                && ceo.leases.iter().all(|d| {
+                    p.lease(*d)
+                        .is_some_and(|d| matches!(d.state, LeaseState::Failed(_)))
                 });
-            all_failed.then(|| ceo_driver(p).cloned()).flatten()
+            all_failed.then(|| ceo_lease(p).cloned()).flatten()
         })
         .await
         .unwrap();
     assert_eq!(
         failed.state,
-        DriverState::Failed(Failure::ProcessExited { code: Some(3) })
+        LeaseState::Failed(Failure::ProcessExited { code: Some(3) })
     );
     let ceo = client.with_state(|s| s.projects[&project].project().unwrap().ceo);
     let inbox = client
@@ -531,7 +534,7 @@ async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept
         .unwrap();
     assert!(
         inbox.items.iter().all(|i| !i.being_handled),
-        "everything waits for the next driver"
+        "everything waits for the next connection"
     );
     let messages = inbox
         .items
@@ -553,7 +556,7 @@ async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept
         failed,
         vec![(None, Failure::ProcessExited { code: Some(3) }); 3]
     );
-    assert_eq!(drivers(&client.state(), project).len(), 3);
+    assert_eq!(leases(&client.state(), project).len(), 3);
     let entries = x100_client::thread_view::read_agent_items(&client, project, ceo)
         .await
         .unwrap();
@@ -568,7 +571,7 @@ async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_tool_call_from_a_driver_is_carried_out_and_recorded() {
+async fn a_tool_call_from_a_connection_is_carried_out_and_recorded() {
     use x100_core::thread::{ItemBody as Item, ThreadKey};
     let env = Env::new();
     let mut daemon = env.spawn();
@@ -576,17 +579,17 @@ async fn a_tool_call_from_a_driver_is_carried_out_and_recorded() {
     let project = create_project(&client, &env, "tools").await;
     client.request(say(project, "TOOL")).await.unwrap();
     let ceo = client.with_state(|s| s.projects[&project].project().unwrap().ceo);
-    let driver = client
+    let lease = client
         .wait_for(WAIT, |s| {
             s.projects[&project]
-                .drivers()
-                .find(|d| d.driver.agent == ceo)
-                .map(|d| d.driver.id)
+                .leases()
+                .find(|d| d.lease.agent == ceo)
+                .map(|d| d.lease.id)
         })
         .await
-        .expect("a driver starts");
+        .expect("a connection starts");
     let mut stream = client
-        .follow_thread(project, ThreadKey::driver(ceo, driver), None)
+        .follow_thread(project, ThreadKey::lease(ceo, lease), None)
         .await
         .unwrap();
     loop {
@@ -618,8 +621,8 @@ async fn a_tool_call_from_a_driver_is_carried_out_and_recorded() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn stopping_a_driver_ends_it_and_its_message_goes_to_the_next() {
-    use x100_core::driver::{EndReason, StopReason};
+async fn stopping_a_connection_ends_it_and_its_message_goes_to_the_next() {
+    use x100_core::run::{EndReason, StopReason};
     use x100_proto::{ErrorCode, StopDriver};
     let env = Env::new();
     let mut daemon = env.spawn();
@@ -628,8 +631,8 @@ async fn stopping_a_driver_ends_it_and_its_message_goes_to_the_next() {
     client.request(say(project, "SLEEP")).await.unwrap();
     let first = client
         .wait_for(WAIT, |s| {
-            let d = ceo_driver(&s.projects[&project])?;
-            (d.state == DriverState::Running).then_some(d.driver.id)
+            let d = ceo_lease(&s.projects[&project])?;
+            (d.state == LeaseState::Running).then_some(d.lease.id)
         })
         .await
         .unwrap();
@@ -637,33 +640,33 @@ async fn stopping_a_driver_ends_it_and_its_message_goes_to_the_next() {
     client
         .request(StopDriver {
             project,
-            driver: first,
+            lease: first,
         })
         .await
         .unwrap();
     gone(&[pid]).await;
     let s = client
         .wait_for(WAIT, |s| {
-            let d = s.projects[&project].driver(first)?;
+            let d = s.projects[&project].lease(first)?;
             (!d.state.is_live()).then(|| d.state.clone())
         })
         .await
         .unwrap();
     assert_eq!(
         s,
-        DriverState::Ended(EndReason::Stopped(StopReason::ReplacedByBuilder))
+        LeaseState::Ended(EndReason::Stopped(StopReason::ReplacedByBuilder))
     );
     let second = client
         .wait_for(WAIT, |s| {
-            let d = ceo_driver(&s.projects[&project])?;
-            (d.driver.id != first && d.state == DriverState::Running).then_some(d.driver.id)
+            let d = ceo_lease(&s.projects[&project])?;
+            (d.lease.id != first && d.state == LeaseState::Running).then_some(d.lease.id)
         })
         .await
-        .expect("the message went to a new driver");
+        .expect("the message went to a new connection");
     let again = client
         .request(StopDriver {
             project,
-            driver: first,
+            lease: first,
         })
         .await
         .unwrap_err();
@@ -671,7 +674,7 @@ async fn stopping_a_driver_ends_it_and_its_message_goes_to_the_next() {
     client
         .request(StopDriver {
             project,
-            driver: second,
+            lease: second,
         })
         .await
         .unwrap();
@@ -714,7 +717,7 @@ async fn a_client_that_finds_no_daemon_starts_one() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_driver_killed_with_the_daemon_during_its_handshake_is_reaped_on_the_next_start() {
+async fn a_connection_killed_with_the_daemon_during_its_handshake_is_reaped_on_the_next_start() {
     let env = Env::new();
     let slow = env.dir.path().join("slow-harness.sh");
     program::write_program(
@@ -744,14 +747,14 @@ async fn a_driver_killed_with_the_daemon_during_its_handshake_is_reaped_on_the_n
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
-    assert_eq!(recorded.len(), 1, "the driver is written down at spawn");
+    assert_eq!(recorded.len(), 1, "the connection is written down at spawn");
     let pid = recorded[0].1;
     let members = group_members(pid);
     assert!(members.contains(&pid) && members.len() >= 2, "{members:?}");
     assert!(
-        ceo_driver(&client.state().projects[&project])
-            .is_some_and(|d| d.state != DriverState::Warm && d.state != DriverState::Running),
-        "the driver has not finished starting"
+        ceo_lease(&client.state().projects[&project])
+            .is_some_and(|d| d.state != LeaseState::Warm && d.state != LeaseState::Running),
+        "the connection has not finished starting"
     );
     drop(client);
 

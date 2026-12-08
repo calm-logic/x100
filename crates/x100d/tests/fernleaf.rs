@@ -8,7 +8,6 @@ use common::*;
 use x100_client::Client;
 use x100_core::action::AskMeAbout;
 use x100_core::agent::Position;
-use x100_core::driver::{DriverState, EndReason, RetireReason};
 use x100_core::fold::{ChatItem, ProjectState};
 use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, ProjectId, TaskId};
@@ -17,6 +16,7 @@ use x100_core::message::Route;
 use x100_core::money::Money;
 use x100_core::party::Party;
 use x100_core::project::Settings;
+use x100_core::run::{EndReason, LeaseState, RetireReason};
 use x100_core::settings::DaemonSetting;
 use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::task::{Outcome, TaskState};
@@ -143,10 +143,10 @@ impl Run {
 }
 
 fn quiet(s: &ProjectState) -> bool {
-    let busy = s.drivers().any(|d| {
+    let busy = s.leases().any(|d| {
         matches!(
             d.state,
-            DriverState::Starting | DriverState::Running | DriverState::Compacting
+            LeaseState::Starting | LeaseState::Running | LeaseState::Compacting
         )
     });
     !busy && s.agents().all(|a| a.inbox.waiting().next().is_none())
@@ -326,16 +326,16 @@ async fn fernleaf_runs_through_the_daemon() {
         assert!(Path::new(&dir).join(file).exists(), "{file} is not on main");
     }
 
-    let research = &s.agent(role("Research")).unwrap().drivers;
+    let research = &s.agent(role("Research")).unwrap().leases;
     assert_eq!(
-        s.driver(research[0]).unwrap().state,
-        DriverState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
+        s.lease(research[0]).unwrap().state,
+        LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
     );
     let pack = run
         .client
         .request(ReadStartPack {
             project,
-            driver: research[1],
+            lease: research[1],
         })
         .await
         .expect("a start pack")
@@ -344,7 +344,7 @@ async fn fernleaf_runs_through_the_daemon() {
 
     run.daemon.terminate();
     let left = run.env.recorded_pids();
-    assert!(left.is_empty(), "drivers left: {left:?}");
+    assert!(left.is_empty(), "connections left: {left:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

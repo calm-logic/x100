@@ -13,10 +13,6 @@ use x100_core::credential::{
     Credential, CredentialScope, CredentialUse, Projects, Refusal, UseOutcome, Via,
 };
 use x100_core::decision::{ConfiguredDecisionModel, DecisionProvider};
-use x100_core::driver::{
-    Driver, DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, RetireReason,
-    RunPurpose, StartReason, TakeoverCause, Unfit, View,
-};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq, Upgrade};
 use x100_core::evidence::{Evidence, Shown, Step};
@@ -40,6 +36,10 @@ use x100_core::party::{Actor, Party};
 use x100_core::process::{Exposed, Process, ProcessEnd, ProcessName};
 use x100_core::project::{Identity, SettingChange, Settings};
 use x100_core::rating::{ChiefRating, Difficulty, Rated};
+use x100_core::run::{
+    Driver, Failure, Handoff, HandoffCause, InFlight, Incompatible, LeaseEvent, RetireReason,
+    RunPurpose, StartReason, TakeoverCause, Unfit, View,
+};
 use x100_core::settings::DaemonSetting;
 use x100_core::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
 use x100_core::spec::{SpecKind, SpecPart, SpecRevision, SpecStatus};
@@ -183,7 +183,7 @@ fn project_events() -> Vec<ProjectEvent> {
         },
         P::Agent {
             agent: agent(1),
-            event: AgentEvent::NoDriver(vec![
+            event: AgentEvent::NoRoom(vec![
                 Incompatible::CoolingOff(hm()),
                 Incompatible::LoginFull {
                     login: Login("/home/b/.claude".into()),
@@ -231,33 +231,33 @@ fn project_events() -> Vec<ProjectEvent> {
             task: None,
         }),
         P::Driver {
-            driver: DriverId::from_u128(2),
-            event: DriverEvent::TurnStarted {
+            lease: DriverId::from_u128(2),
+            event: LeaseEvent::TurnStarted {
                 given: vec![InboxItemId::from_u128(1)],
             },
         },
         P::Driver {
-            driver: DriverId::from_u128(2),
-            event: DriverEvent::Retired(RetireReason::Unfit(Unfit::CoolingOff)),
+            lease: DriverId::from_u128(2),
+            event: LeaseEvent::Retired(RetireReason::Unfit(Unfit::CoolingOff)),
         },
         P::Driver {
-            driver: DriverId::from_u128(2),
-            event: DriverEvent::Retired(RetireReason::Unfit(Unfit::HarnessBlocked)),
+            lease: DriverId::from_u128(2),
+            event: LeaseEvent::Retired(RetireReason::Unfit(Unfit::HarnessBlocked)),
         },
         P::Driver {
-            driver: DriverId::from_u128(3),
-            event: DriverEvent::Failed(Failure::Unusable {
+            lease: DriverId::from_u128(3),
+            event: LeaseEvent::Failed(Failure::Unusable {
                 why: Blocked::ProgramMissing,
                 detail: "/usr/bin/claude is not there".into(),
             }),
         },
         P::Driver {
-            driver: DriverId::from_u128(3),
-            event: DriverEvent::Retired(RetireReason::SandboxChanged),
+            lease: DriverId::from_u128(3),
+            event: LeaseEvent::Retired(RetireReason::SandboxChanged),
         },
         P::Driver {
-            driver: DriverId::from_u128(4),
-            event: DriverEvent::Failed(Failure::Error {
+            lease: DriverId::from_u128(4),
+            event: LeaseEvent::Failed(Failure::Error {
                 detail: "Error 429, Status: RESOURCE_EXHAUSTED".into(),
                 provider: Some(ProviderFailure::UsageLimit {
                     said: "Error 429, Status: RESOURCE_EXHAUSTED".into(),
@@ -379,7 +379,7 @@ fn project_events() -> Vec<ProjectEvent> {
         P::Charged(Charge {
             payer: Payer::Lead(agent(1)),
             source: ChargeSource::Turn {
-                driver: DriverId::from_u128(2),
+                lease: DriverId::from_u128(2),
                 agent: agent(1),
             },
             usage: Usage {
@@ -484,10 +484,10 @@ fn project_events() -> Vec<ProjectEvent> {
         P::Task {
             task: TaskId::from_u128(1),
             event: TaskEvent::Reported(Report {
-                outcome: Outcome::Failed(TaskFailure::DriverFailures(vec![
+                outcome: Outcome::Failed(TaskFailure::ConnectionFailures(vec![
                     Failure::ProcessExited { code: Some(137) },
                 ])),
-                summary: "Three drivers failed.".into(),
+                summary: "Three connections failed.".into(),
                 shown: Shown::Nothing,
                 change: None,
                 coverage: Vec::new(),
@@ -536,7 +536,7 @@ fn project_events() -> Vec<ProjectEvent> {
             id: ActionId::from_u128(1),
             agent: agent(1),
             request: Request::Tool {
-                driver: DriverId::from_u128(2),
+                lease: DriverId::from_u128(2),
                 call: ToolCall::Delegate {
                     to: Delegatee::NewWorker {
                         role: "QA".into(),
@@ -574,7 +574,7 @@ fn project_events() -> Vec<ProjectEvent> {
         P::RoutineEgress(RoutineEgress {
             action: ActionId::from_u128(2),
             agent: agent(1),
-            driver: DriverId::from_u128(2),
+            lease: DriverId::from_u128(2),
             host: "registry.npmjs.org".into(),
             method: "GET".into(),
             path: String::new(),
@@ -667,7 +667,7 @@ fn project_events() -> Vec<ProjectEvent> {
         P::CredentialUsed(CredentialUse {
             credential: CredentialRef::from_u128(1),
             agent: agent(1),
-            driver: Some(DriverId::from_u128(2)),
+            lease: Some(DriverId::from_u128(2)),
             via: Via::Proxy {
                 host: "api.example.com".into(),
             },
@@ -1029,7 +1029,7 @@ fn project_events() -> Vec<ProjectEvent> {
             id: ActionId::from_u128(2),
             agent: AgentId::from_u128(1),
             request: Request::Tool {
-                driver: DriverId::from_u128(1),
+                lease: DriverId::from_u128(1),
                 call: ToolCall::RequestAccess {
                     path: "~/.cargo/bin".into(),
                     access: x100_core::access::Access::Read,
@@ -1046,12 +1046,12 @@ fn project_events() -> Vec<ProjectEvent> {
             },
         }),
         P::Driver {
-            driver: DriverId::from_u128(1),
-            event: DriverEvent::Retired(RetireReason::SandboxChanged),
+            lease: DriverId::from_u128(1),
+            event: LeaseEvent::Retired(RetireReason::SandboxChanged),
         },
         P::Driver {
-            driver: DriverId::from_u128(1),
-            event: DriverEvent::Stopped(x100_core::driver::StopReason::AccessTakenBack),
+            lease: DriverId::from_u128(1),
+            event: LeaseEvent::Stopped(x100_core::run::StopReason::AccessTakenBack),
         },
         P::TeamChanged(x100_core::team::TeamChanged {
             action: Some(ActionId::from_u128(1)),
@@ -1302,7 +1302,7 @@ fn daemon_events() -> Vec<DaemonEvent> {
             from: "0123456789ab".into(),
             to: "ba9876543210".into(),
         }),
-        D::SettingChanged(DaemonSetting::TerminalDriversPerLogin(1)),
+        D::SettingChanged(DaemonSetting::TerminalConnectionsPerLogin(1)),
         D::SettingChanged(DaemonSetting::ProjectsRoot("/home/b/code".into())),
         D::SettingChanged(DaemonSetting::DecisionModels(vec![
             ConfiguredDecisionModel {
@@ -1338,7 +1338,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::AgentAdded(_) => "AgentAdded",
         P::Agent { .. } => "Agent",
         P::DriverStarted(_) => "DriverStarted",
-        P::Driver { .. } => "Driver",
+        P::Driver { .. } => "Connection",
         P::ProcessStarted(_) => "ProcessStarted",
         P::PortExposed { .. } => "PortExposed",
         P::ProcessStopped { .. } => "ProcessStopped",

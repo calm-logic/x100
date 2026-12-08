@@ -5,7 +5,6 @@ use x100_core::action::AskMeAbout;
 use x100_core::agent::{Agent, Position};
 use x100_core::appearance::Appearance;
 use x100_core::comment::Said;
-use x100_core::driver::{Driver, DriverEvent, RunPurpose, StartReason, View};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::Shown;
@@ -16,6 +15,7 @@ use x100_core::id::{AgentId, DriverId, HarnessId, MachineId, TaskId};
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
+use x100_core::run::{Driver, LeaseEvent, RunPurpose, StartReason, View};
 use x100_core::size::{MEANINGS, Size, SizeChange};
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, Verdict};
@@ -100,12 +100,12 @@ impl Log {
         }
     }
 
-    fn drive(&mut self, driver: DriverId, agent: AgentId) {
+    fn drive(&mut self, lease: DriverId, agent: AgentId) {
         self.push_by(
             Actor::Daemon,
             ProjectEvent::DriverStarted(Driver {
-                id: driver,
-                run: x100_core::id::RunId::from_driver(driver),
+                id: lease,
+                run: x100_core::id::RunId::from_driver(lease),
                 parent_run: None,
                 agent,
                 harness: HarnessId::from_u128(1),
@@ -121,12 +121,12 @@ impl Log {
         );
     }
 
-    fn turn(&mut self, driver: DriverId) {
+    fn turn(&mut self, lease: DriverId) {
         for event in [
-            DriverEvent::TurnStarted { given: vec![] },
-            DriverEvent::TurnEnded,
+            LeaseEvent::TurnStarted { given: vec![] },
+            LeaseEvent::TurnEnded,
         ] {
-            self.push_by(Actor::Daemon, ProjectEvent::Driver { driver, event });
+            self.push_by(Actor::Daemon, ProjectEvent::Driver { lease, event });
         }
     }
 }
@@ -424,10 +424,10 @@ fn outcomes_hold_the_size_beside_turns_send_backs_and_the_time_to_done() {
         STEP,
         size_set(4, "More than it looked."),
     );
-    let driver = DriverId::from_u128(900);
-    log.drive(driver, WORKER);
-    log.turn(driver);
-    log.turn(driver);
+    let lease = DriverId::from_u128(900);
+    log.drive(lease, WORKER);
+    log.turn(lease);
+    log.turn(lease);
     assert_eq!(
         log.state.task(STEP).unwrap().outcome(),
         TaskOutcome {
@@ -452,7 +452,7 @@ fn outcomes_hold_the_size_beside_turns_send_backs_and_the_time_to_done() {
             effort: None,
         }),
     );
-    log.turn(driver);
+    log.turn(lease);
     log.task_by(
         Actor::Agent(WORKER),
         STEP,

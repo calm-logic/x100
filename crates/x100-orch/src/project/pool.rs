@@ -3,12 +3,12 @@ use std::sync::Arc;
 
 use tokio::sync::{mpsc, oneshot};
 use x100_core::agent::Position;
-use x100_core::driver::{NextTask, OverShare, RetireReason};
 use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
+use x100_core::run::{NextTask, OverShare, RetireReason};
 use x100_core::time::Timestamp;
 use x100_router::{Upkeep, Warm};
 
-use crate::driver::{self, Cmd, How, Resume, Start};
+use crate::connection::{self, Cmd, How, Resume, Start};
 use crate::ids::new_id;
 use crate::route;
 use crate::store::blocking;
@@ -23,7 +23,7 @@ pub(super) struct Pool {
 }
 
 pub(super) struct Live {
-    pub(super) driver: DriverId,
+    pub(super) lease: DriverId,
     pub(super) choice: x100_router::Choice,
     pub(super) cmds: mpsc::UnboundedSender<Cmd>,
     pub(super) state: LiveState,
@@ -44,7 +44,7 @@ pub(super) enum LiveState {
 }
 
 pub(super) struct Resumable {
-    driver: DriverId,
+    lease: DriverId,
     choice: x100_router::Choice,
     session: String,
     dir: Option<std::path::PathBuf>,
@@ -57,7 +57,7 @@ pub(super) struct Resumable {
 impl Live {
     pub(super) fn warm(&self) -> Warm {
         Warm {
-            driver: self.driver,
+            lease: self.lease,
             carried: self.carried.clone(),
             accepted: self.accepted,
             compacted: self.compacted,
@@ -73,7 +73,7 @@ impl Live {
     pub(super) fn resumable(&self, task: Option<TaskId>, now: Timestamp) -> Option<Resumable> {
         let (session, expires_at) = (self.session.clone()?, self.warm_until?);
         (now < expires_at).then(|| Resumable {
-            driver: self.driver,
+            lease: self.lease,
             choice: self.choice.clone(),
             session,
             dir: self.session_dir.clone(),
@@ -93,19 +93,19 @@ impl Live {
 }
 
 impl Loop {
-    pub(super) fn idle(&mut self, slot: Slot, driver: DriverId, until: Option<Timestamp>) {
+    pub(super) fn idle(&mut self, slot: Slot, lease: DriverId, until: Option<Timestamp>) {
         if let Some(l) = self
             .pool
             .live
             .get_mut(&slot)
-            .filter(|l| l.driver == driver && l.state != LiveState::Ending)
+            .filter(|l| l.lease == lease && l.state != LiveState::Ending)
         {
             l.state = LiveState::Warm;
             l.warm_since = Some(self.ctx.clock.now());
             if let Some(until) = until {
                 l.warm_until = Some(until);
             }
-            self.no_driver.clear();
+            self.no_room.clear();
         }
     }
 
@@ -123,7 +123,7 @@ impl Loop {
         };
         let share = (self.shared.settings)().retire_at_context;
         let past = self.ctx.store.log.with_state(|s| {
-            s.driver(live.driver)
+            s.lease(live.lease)
                 .and_then(|d| d.context)
                 .is_some_and(|fill| fill.past(share))
         });
@@ -148,7 +148,7 @@ impl Loop {
         if live.cmds.send(Cmd::End(why, over, ack)).is_ok() {
             let _ = done.await;
         }
-        self.shared.fleet.release(live.driver);
+        self.shared.fleet.release(live.lease);
     }
 
     pub(super) fn lru_warm_victim(&self, exclude: &[Slot], login_blocked: bool) -> Option<Slot> {
@@ -233,7 +233,7 @@ impl Loop {
         for rx in stopped {
             let _ = rx.await;
         }
-        while self.drivers.join_next().await.is_some() {}
+        while self.leases.join_next().await.is_some() {}
     }
 
     pub(super) async fn tidy(&mut self) {
@@ -296,10 +296,10 @@ impl Loop {
         let Some(live) = self.pool.live.get(&from) else {
             return false;
         };
-        let (old, choice) = (live.driver, live.choice.clone());
+        let (old, choice) = (live.lease, live.choice.clone());
         let session = live.resumable(from.1, self.ctx.clock.now());
-        let driver = new_id(&*self.shared.clock, DriverId::new);
-        if session.is_none() || !self.shared.fleet.hand_over(old, driver) {
+        let lease = new_id(&*self.shared.clock, DriverId::new);
+        if session.is_none() || !self.shared.fleet.hand_over(old, lease) {
             self.end(from, RetireReason::NextTask(NextTask::NoSession), None)
                 .await;
             return false;
@@ -307,14 +307,14 @@ impl Loop {
         self.end(from, RetireReason::NextTask(NextTask::Carried), None)
             .await;
         self.pool.resumable.extend(session.map(|r| (to, r)));
-        self.start(to, driver, choice, items, task);
+        self.start(to, lease, choice, items, task);
         true
     }
 
     pub(super) fn start(
         &mut self,
         slot: Slot,
-        driver: DriverId,
+        lease: DriverId,
         choice: x100_router::Choice,
         items: Vec<InboxItemId>,
         task: Option<TaskId>,
@@ -346,7 +346,7 @@ impl Loop {
         let (resume, mut carried, accepted) = match resumed {
             Some(r) => (
                 Some(Resume {
-                    from: r.driver,
+                    from: r.lease,
                     session: r.session,
                     dir: r.dir,
                     task: r.task,
@@ -357,11 +357,11 @@ impl Loop {
             None => (None, BTreeSet::new(), false),
         };
         carried.extend(task);
-        self.pool.running.insert(driver, slot);
+        self.pool.running.insert(lease, slot);
         self.pool.live.insert(
             slot,
             Live {
-                driver,
+                lease,
                 choice: choice.clone(),
                 cmds,
                 state: LiveState::Busy,
@@ -376,7 +376,7 @@ impl Loop {
         );
         let start = Start {
             agent,
-            driver,
+            lease,
             task: slot_task,
             choice,
             first: items,
@@ -385,7 +385,7 @@ impl Loop {
             resume,
             too_long,
         };
-        self.drivers.spawn(driver::run(
+        self.leases.spawn(connection::run(
             Arc::clone(&self.shared),
             Arc::clone(&self.ctx),
             start,

@@ -5,13 +5,13 @@ use std::time::Duration;
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::capacity::Priority;
 use x100_core::comment::Said;
-use x100_core::driver::DriverWait;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, JobId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::party::{Actor, Party};
+use x100_core::run::RoomWait;
 use x100_core::settings::DaemonSettings;
 use x100_core::stuck::StuckWork;
 use x100_core::task::{Outcome, ReviewState, TaskState};
@@ -30,7 +30,7 @@ const SETTLE: Duration = Duration::from_secs(10 * 60);
 pub(crate) struct Limits {
     review: Duration,
     queue: Duration,
-    driver: Duration,
+    lease: Duration,
     again: Duration,
 }
 
@@ -39,7 +39,7 @@ impl Limits {
         Self {
             review: s.stuck_review_after,
             queue: s.stuck_queue_after,
-            driver: s.stuck_driver_after,
+            lease: s.stuck_connection_after,
             again: s.stuck_renudge_after,
         }
     }
@@ -238,12 +238,12 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
             continue;
         }
         let waiting = match &a.state {
-            AgentState::Waiting(Waiting::ForDriver(why)) => {
-                let wait = DriverWait::of(why);
-                let since = state.driver_wait_since(a.id);
+            AgentState::Waiting(Waiting::ForRoom(why)) => {
+                let wait = RoomWait::of(why);
+                let since = state.room_wait_since(a.id);
                 match (wait, since) {
-                    (DriverWait::RoundEnd, _) | (_, None) => None,
-                    (DriverWait::Queued { expected: Some(at) }, Some(since)) => {
+                    (RoomWait::RoundEnd, _) | (_, None) => None,
+                    (RoomWait::Queued { expected: Some(at) }, Some(since)) => {
                         Some((since, since.max(at), false))
                     }
                     (_, Some(since)) => Some((since, since, false)),
@@ -261,12 +261,12 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
                 .map_or((Priority::Normal, usize::MAX), |(p, Reverse(s))| (p, s));
             out.push(Candidate {
                 manager: m,
-                work: StuckWork::Driver {
+                work: StuckWork::Room {
                     agent: a.id,
                     held,
                     since,
                 },
-                due: from + limits.driver,
+                due: from + limits.lease,
                 priority,
                 seq,
             });
@@ -369,12 +369,12 @@ mod tests {
 
     use x100_core::agent::AgentEvent;
     use x100_core::capacity::Account;
-    use x100_core::driver::Incompatible;
     use x100_core::event::ProjectEvent;
     use x100_core::harness::Login;
     use x100_core::id::MachineId;
     use x100_core::money::Percent;
     use x100_core::party::Actor;
+    use x100_core::run::Incompatible;
     use x100_core::stuck::StuckWork;
     use x100_core::testing::{LogBuilder, fernleaf};
 
@@ -387,18 +387,18 @@ mod tests {
         Limits {
             review: 100 * HOUR,
             queue: 100 * HOUR,
-            driver: HOUR,
+            lease: HOUR,
             again: 4 * HOUR,
         }
     }
 
-    fn drivers(found: &Sweep) -> Vec<(x100_core::id::AgentId, StuckWork)> {
+    fn leases(found: &Sweep) -> Vec<(x100_core::id::AgentId, StuckWork)> {
         found
             .nudges
             .iter()
             .flat_map(|(m, work)| {
                 work.iter()
-                    .filter(|w| matches!(w, StuckWork::Driver { .. }))
+                    .filter(|w| matches!(w, StuckWork::Room { .. }))
                     .map(|w| (*m, w.clone()))
             })
             .collect()
@@ -409,7 +409,7 @@ mod tests {
             Actor::Daemon,
             ProjectEvent::Agent {
                 agent,
-                event: AgentEvent::NoDriver(why),
+                event: AgentEvent::NoRoom(why),
             },
         );
     }
@@ -449,11 +449,11 @@ mod tests {
         told(&mut b, manager, first);
         let live = b
             .state()
-            .live_drivers()
-            .find(|d| d.driver.agent == manager)
-            .map(|d| d.driver.id);
+            .live_leases()
+            .find(|d| d.lease.agent == manager)
+            .map(|d| d.lease.id);
         let d = live.unwrap_or_else(|| {
-            let backend = b.state().driver(f.backend_driver).unwrap().driver.clone();
+            let backend = b.state().lease(f.backend_lease).unwrap().lease.clone();
             let on = x100_core::harness::HarnessModel {
                 harness: backend.harness,
                 model: backend.model,
@@ -466,7 +466,7 @@ mod tests {
                 .effort(manager)
                 .unwrap()
                 .min();
-            b.start_driver(manager, on, effort, x100_core::driver::StartReason::Wake)
+            b.grant_lease(manager, on, effort, x100_core::run::StartReason::Wake)
         });
         b.turn(d, 1_000, |_| {});
         let settles = b.state().stuck_told(manager).unwrap().at + super::SETTLE;
@@ -481,7 +481,7 @@ mod tests {
             "looked at again once the set settles"
         );
         let settled = sweep(b.state(), settles, limits());
-        assert_eq!(drivers(&settled).len(), 2, "both told in one nudge");
+        assert_eq!(leases(&settled).len(), 2, "both told in one nudge");
         b.advance(super::SETTLE);
         told(&mut b, manager, settles);
         assert!(
@@ -492,7 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wait_for_a_driver_is_stuck_past_the_threshold_and_told_to_the_agents_manager() {
+    fn a_wait_for_a_connection_is_stuck_past_the_threshold_and_told_to_the_agents_manager() {
         let f = fernleaf();
         let mut b = LogBuilder::after(f.log);
         let full = Incompatible::MachineFull {
@@ -502,14 +502,14 @@ mod tests {
         let since = b.now();
         let manager = b.state().project().unwrap().team.parent(f.backend).unwrap();
         let before = sweep(b.state(), since + HOUR - Duration::from_secs(1), limits());
-        assert!(drivers(&before).is_empty());
+        assert!(leases(&before).is_empty());
         assert!(before.next.is_some_and(|n| n <= since + HOUR));
         let at = sweep(b.state(), since + HOUR, limits());
         assert_eq!(
-            drivers(&at),
+            leases(&at),
             [(
                 manager,
-                StuckWork::Driver {
+                StuckWork::Room {
                     agent: f.backend,
                     held: false,
                     since
@@ -532,9 +532,9 @@ mod tests {
         };
         waits(&mut b, f.backend, vec![window]);
         let since = b.now();
-        assert!(drivers(&sweep(b.state(), since + 2 * HOUR, limits())).is_empty());
+        assert!(leases(&sweep(b.state(), since + 2 * HOUR, limits())).is_empty());
         assert!(
-            drivers(&sweep(
+            leases(&sweep(
                 b.state(),
                 resets + HOUR - Duration::from_secs(1),
                 limits()
@@ -542,11 +542,11 @@ mod tests {
             .is_empty()
         );
         assert_eq!(
-            drivers(&sweep(b.state(), resets + HOUR, limits()))
+            leases(&sweep(b.state(), resets + HOUR, limits()))
                 .into_iter()
                 .map(|(_, w)| w)
                 .collect::<Vec<_>>(),
-            [StuckWork::Driver {
+            [StuckWork::Room {
                 agent: f.backend,
                 held: false,
                 since
@@ -563,7 +563,7 @@ mod tests {
             f.backend,
             vec![Incompatible::RoundOver(x100_core::objective::RoundNo(1))],
         );
-        assert!(drivers(&sweep(b.state(), b.now() + 100 * HOUR, limits())).is_empty());
+        assert!(leases(&sweep(b.state(), b.now() + 100 * HOUR, limits())).is_empty());
     }
 
     #[test]

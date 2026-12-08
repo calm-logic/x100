@@ -38,12 +38,12 @@ pub fn waits(hub: &Hub, p: ReadWaits) -> Result<Waits, RpcError> {
 pub fn start_pack(hub: &Hub, p: ReadStartPack) -> Result<StartPack, RpcError> {
     project(hub, p.project)?;
     hub.orch
-        .start_pack(p.project, p.driver)
+        .start_pack(p.project, p.lease)
         .map(|text| StartPack { text })
         .ok_or_else(|| {
             RpcError::new(
                 ErrorCode::NotFound,
-                format!("no start pack for driver {}", p.driver),
+                format!("no start pack for connection {}", p.lease),
             )
         })
 }
@@ -76,15 +76,15 @@ pub async fn stop_driver(hub: &Hub, p: StopDriver) -> Result<Done, RpcError> {
     let store = project(hub, p.project)?;
     let live = store
         .log
-        .with_state(|s| s.driver(p.driver).map(|d| d.state.is_live()))
-        .ok_or_else(|| RpcError::new(ErrorCode::NotFound, format!("no driver {}", p.driver)))?;
+        .with_state(|s| s.lease(p.lease).map(|d| d.state.is_live()))
+        .ok_or_else(|| RpcError::new(ErrorCode::NotFound, format!("no connection {}", p.lease)))?;
     if !live {
         return Err(ended());
     }
     hub.orch
-        .stop_driver(p.project, p.driver)
+        .stop_driver(p.project, p.lease)
         .await
-        .map_err(driver_error)?;
+        .map_err(lease_error)?;
     Ok(Done {})
 }
 
@@ -102,7 +102,7 @@ pub async fn interrupt_turn(hub: &Hub, p: InterruptTurn) -> Result<Done, RpcErro
                 ErrorCode::WrongState,
                 format!("{} has no turn running to stop", p.agent),
             ),
-            e => driver_error(e),
+            e => lease_error(e),
         })?;
     Ok(Done {})
 }
@@ -117,14 +117,14 @@ pub async fn replace_driver(hub: &Hub, p: ReplaceDriver) -> Result<Done, RpcErro
             }
             DriverError::NotLive => RpcError::new(
                 ErrorCode::WrongState,
-                format!("{} has no driver to replace", p.agent),
+                format!("{} has no connection to replace", p.agent),
             ),
         })?;
     Ok(Done {})
 }
 
 pub async fn resize_terminal(hub: &Hub, p: ResizeTerminal) -> Result<Done, RpcError> {
-    let store = terminal_of(hub, p.project, p.driver)?;
+    let store = terminal_of(hub, p.project, p.lease)?;
     let (min, max) = (ResizeTerminal::MIN, ResizeTerminal::MAX);
     if !(min.0..=max.0).contains(&p.cols) || !(min.1..=max.1).contains(&p.rows) {
         return Err(RpcError::new(
@@ -137,7 +137,7 @@ pub async fn resize_terminal(hub: &Hub, p: ResizeTerminal) -> Result<Done, RpcEr
     }
     let live = store
         .log
-        .with_state(|s| s.driver(p.driver).is_some_and(|d| d.state.is_live()));
+        .with_state(|s| s.lease(p.lease).is_some_and(|d| d.state.is_live()));
     if !live {
         return Err(ended());
     }
@@ -146,17 +146,17 @@ pub async fn resize_terminal(hub: &Hub, p: ResizeTerminal) -> Result<Done, RpcEr
         rows: p.rows,
     };
     hub.orch
-        .resize_terminal(p.project, p.driver, size)
+        .resize_terminal(p.project, p.lease, size)
         .await
-        .map_err(driver_error)?;
+        .map_err(lease_error)?;
     Ok(Done {})
 }
 
 fn ended() -> RpcError {
-    RpcError::new(ErrorCode::WrongState, "the driver has ended already")
+    RpcError::new(ErrorCode::WrongState, "the connection has ended already")
 }
 
-fn driver_error(e: DriverError) -> RpcError {
+fn lease_error(e: DriverError) -> RpcError {
     match e {
         DriverError::NotFound => RpcError::new(ErrorCode::NotFound, e.to_string()),
         DriverError::NotLive => RpcError::new(ErrorCode::WrongState, e.to_string()),

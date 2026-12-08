@@ -54,7 +54,7 @@ pub(super) fn record(
                 root: crate::branches::worktree_dir(
                     &Git::new(dir.clone()),
                     at.id(),
-                    at.driver_task(),
+                    at.lease_task(),
                 ),
                 page: page.clone(),
             }

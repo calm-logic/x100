@@ -173,7 +173,7 @@ pub struct ProjectUi {
     pub input: Input,
     pub attachments: Vec<FileRef>,
     pub spec: SpecKind,
-    pub drivers: bool,
+    pub leases: bool,
     pub agent: Option<AgentUi>,
     pub chief_thread: Option<ThreadUi>,
     pub back: Vec<AgentId>,
@@ -200,7 +200,7 @@ impl ProjectUi {
             input: Input::default(),
             attachments: Vec::new(),
             spec: SpecKind::Brd,
-            drivers: false,
+            leases: false,
             agent: None,
             chief_thread: None,
             back: Vec::new(),
@@ -524,18 +524,18 @@ impl App {
                     t.lead_row(*row);
                 }
             }
-            Msg::TerminalOpened { token, driver } => {
+            Msg::TerminalOpened { token, lease } => {
                 if let Some((o, _)) = self.thread_mut(token) {
-                    o.terminal_opened(driver);
+                    o.terminal_opened(lease);
                 }
             }
             Msg::Chunk {
                 token,
-                driver,
+                lease,
                 chunk,
             } => {
                 if let Some((o, _)) = self.thread_mut(token) {
-                    o.chunk(driver, chunk);
+                    o.chunk(lease, chunk);
                 }
             }
             Msg::Integration(arrived) => self.integration_arrived(arrived),
@@ -548,12 +548,12 @@ impl App {
             }
             Msg::TerminalRefused {
                 token,
-                driver,
+                lease,
                 no_terminal,
                 error,
             } => {
                 if let Some((o, _)) = self.thread_mut(token) {
-                    o.terminal_refused(driver, no_terminal, &error);
+                    o.terminal_refused(lease, no_terminal, &error);
                 }
             }
         }

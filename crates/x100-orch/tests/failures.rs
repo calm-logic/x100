@@ -3,13 +3,13 @@ mod common;
 use common::*;
 use x100_core::agent::AgentEvent;
 use x100_core::comment::Target;
-use x100_core::driver::{DriverEvent, DriverState, Failure};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{ProjectState, Stuck, WaitingKind};
 use x100_core::id::{AgentId, InboxItemId, JobId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::Party;
+use x100_core::run::{Failure, LeaseEvent, LeaseState};
 use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure, TaskState};
 use x100_core::thread::ItemBody;
 use x100_core::time::{Clock, Timestamp};
@@ -43,7 +43,7 @@ steps = [
 ]
 
 # A worker whose worktree is a file cannot start: Ops plants one where the worker's worktree
-# goes (named by the last ten characters of each id, lowercase), before the worker's first driver starts, as the loop runs one turn at a time.
+# goes (named by the last ten characters of each id, lowercase), before the worker's first connection starts, as the loop runs one turn at a time.
 [[turn]]
 when = { start_pack_contains = "ROLE: Ops\n", input_contains = "A task for you: no-start" }
 steps = [
@@ -73,12 +73,12 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The worker's report is in." } } },
 ]
 
-# A worker's second driver, after the first crashed: it shows what it was given.
+# A worker's second connection, after the first crashed: it shows what it was given.
 [[turn]]
 when = { start_pack_contains = "which failed: its process exited with code 3" }
 steps = [
   { text = "{{input}}" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done on the second driver." } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done on the second connection." } } },
 ]
 
 [[turn]]
@@ -144,7 +144,7 @@ fn worker(s: &ProjectState) -> Option<AgentId> {
 fn retry(s: &ProjectState, agent: AgentId) -> Option<(JobId, Timestamp)> {
     s.jobs().find_map(|j| match (&j.job.does, j.state) {
         (
-            ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent: a }),
+            ProjectJob::Routine(ProjectRoutine::RetryHeld { agent: a }),
             JobState::Scheduled { due, .. },
         ) if *a == agent => Some((j.job.id, due)),
         _ => None,
@@ -170,12 +170,12 @@ fn reported(w: &World, task: TaskId) -> bool {
     })
 }
 
-fn ends(s: &ProjectState, agent: AgentId) -> Vec<DriverState> {
+fn ends(s: &ProjectState, agent: AgentId) -> Vec<LeaseState> {
     s.agent(agent)
         .unwrap()
-        .drivers
+        .leases
         .iter()
-        .map(|d| s.driver(*d).unwrap().state.clone())
+        .map(|d| s.lease(*d).unwrap().state.clone())
         .collect()
 }
 
@@ -196,21 +196,21 @@ fn reached_delegator(w: &World, task: TaskId) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_task_whose_driver_crashes_is_finished_by_the_next_and_reported() {
+async fn a_task_whose_connection_crashes_is_finished_by_the_next_and_reported() {
     let (w, brief) = delegate("crash-once").await;
     w.settle().await;
     let s = w.state();
     let (worker, task) = worker_task(&s);
-    let drivers = &s.agent(worker).unwrap().drivers;
-    assert_eq!(drivers.len(), 2);
+    let leases = &s.agent(worker).unwrap().leases;
+    assert_eq!(leases.len(), 2);
     assert_eq!(
-        s.driver(drivers[0]).unwrap().state,
-        DriverState::Failed(Failure::ProcessExited { code: Some(3) })
+        s.lease(leases[0]).unwrap().state,
+        LeaseState::Failed(Failure::ProcessExited { code: Some(3) })
     );
     let r = report(&s, task);
     assert_eq!(
         (r.outcome, r.summary.as_str()),
-        (Outcome::Completed, "Done on the second driver.")
+        (Outcome::Completed, "Done on the second connection.")
     );
     assert!(reached_delegator(&w, task));
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
@@ -240,10 +240,10 @@ async fn a_task_whose_driver_crashes_is_finished_by_the_next_and_reported() {
     let failed = log
         .iter()
         .position(|e| {
-            matches!(&e.event, ProjectEvent::Driver { driver, event: DriverEvent::Failed(f) }
-                if *driver == drivers[0] && *f == crashed)
+            matches!(&e.event, ProjectEvent::Driver { lease, event: LeaseEvent::Failed(f) }
+                if *lease == leases[0] && *f == crashed)
         })
-        .expect("the first driver's failure");
+        .expect("the first connection's failure");
     assert!(
         matches!(&log[failed + 1].event, ProjectEvent::Agent { agent, event: AgentEvent::Delivered { item, .. } }
             if *agent == worker && *item == told[0].0),
@@ -255,7 +255,7 @@ async fn a_task_whose_driver_crashes_is_finished_by_the_next_and_reported() {
         .read_agent(worker, None, 1000)
         .unwrap()
         .into_iter()
-        .filter(|(_, e)| e.driver_id == Some(drivers[1]))
+        .filter(|(_, e)| e.driver_id == Some(leases[1]))
         .filter_map(|(_, e)| match e.body {
             ItemBody::Text { text } => Some(text),
             _ => None,
@@ -264,7 +264,7 @@ async fn a_task_whose_driver_crashes_is_finished_by_the_next_and_reported() {
     let input = shown
         .iter()
         .find(|t| t.contains("Your last turn failed"))
-        .unwrap_or_else(|| panic!("the second driver's input: {shown:?}"));
+        .unwrap_or_else(|| panic!("the second connection's input: {shown:?}"));
     let expected = format!(
         "Your last turn failed before it ended: its process exited with code 3.\nFailure: \
          process_exited\nTask: {task}\nWhat it had been given waits for you again, in this turn \
@@ -277,7 +277,7 @@ async fn a_task_whose_driver_crashes_is_finished_by_the_next_and_reported() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_again_on_news() {
+async fn a_worker_whose_connections_keep_crashing_is_held_with_its_task_and_tries_again_on_news() {
     let setup = Setup::new(SCRIPT);
     let cool_off = setup.settings.cool_off;
     let w = World::new(setup).await;
@@ -292,10 +292,10 @@ async fn a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_ag
     let crashed = Failure::ProcessExited { code: Some(4) };
     assert_eq!(
         ends(&s, worker),
-        vec![DriverState::Failed(crashed.clone()); 3],
-        "no fourth driver while it is held"
+        vec![LeaseState::Failed(crashed.clone()); 3],
+        "no fourth connection while it is held"
     );
-    assert!(!reported(&w, task), "a driver failing reports nothing");
+    assert!(!reported(&w, task), "a connection failing reports nothing");
     assert!(
         matches!(&s.task(task).unwrap().state,
             TaskState::Pending(a) | TaskState::InProgress(a) if a.assignee == worker),
@@ -313,7 +313,7 @@ async fn a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_ag
         stuck,
         vec![WaitingKind::Stuck {
             agent: worker,
-            why: Stuck::DriversFailed {
+            why: Stuck::ConnectionsFailed {
                 failures: 3,
                 task: Some(task),
                 last: crashed.clone(),
@@ -337,7 +337,7 @@ async fn a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_ag
             what,
             InboxItem::CouldNotStart { .. } | InboxItem::Report { .. }
         )),
-        "its delegator hears nothing of drivers that started"
+        "its delegator hears nothing of connections that started"
     );
 
     w.orch
@@ -394,16 +394,16 @@ async fn a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_onc
         planted.display()
     );
     let ends = ends(&s, worker);
-    assert_eq!(ends.len(), 3, "no fourth driver while it is held");
-    let DriverState::Failed(refused) = ends[0].clone() else {
-        panic!("its first driver failed: {:?}", ends[0]);
+    assert_eq!(ends.len(), 3, "no fourth connection while it is held");
+    let LeaseState::Failed(refused) = ends[0].clone() else {
+        panic!("its first connection failed: {:?}", ends[0]);
     };
     assert!(
         matches!(&refused, Failure::Error { provider: None, .. }),
         "{refused:?}"
     );
-    assert_eq!(ends, vec![DriverState::Failed(refused.clone()); 3]);
-    assert!(!reported(&w, task), "a driver failing reports nothing");
+    assert_eq!(ends, vec![LeaseState::Failed(refused.clone()); 3]);
+    assert!(!reported(&w, task), "a connection failing reports nothing");
     assert!(
         matches!(&s.task(task).unwrap().state,
             TaskState::Pending(a) | TaskState::InProgress(a) if a.assignee == worker),
@@ -434,7 +434,7 @@ async fn a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_onc
         s.waiting().contains(&x100_core::fold::Waiting {
             kind: WaitingKind::Stuck {
                 agent: worker,
-                why: Stuck::DriversFailed {
+                why: Stuck::ConnectionsFailed {
                     failures: 3,
                     task: Some(task),
                     last: refused,
@@ -459,7 +459,7 @@ async fn a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_onc
         (r.outcome, r.summary.as_str()),
         (Outcome::Completed, "Started once mended.")
     );
-    assert_eq!(s.agent(worker).unwrap().drivers.len(), 4);
+    assert_eq!(s.agent(worker).unwrap().leases.len(), 4);
     assert_eq!(s.job(job).map(|j| j.state), Some(JobState::Done));
     assert!(s.waiting().iter().all(|i| i.agent() != Some(worker)));
     w.finish().await;
@@ -498,9 +498,9 @@ async fn a_task_never_reported_nor_waited_on_is_nudged_then_reported_failed() {
     let turns: u32 = s
         .agent(worker)
         .unwrap()
-        .drivers
+        .leases
         .iter()
-        .map(|d| s.driver(*d).unwrap().turns)
+        .map(|d| s.lease(*d).unwrap().turns)
         .sum();
     assert_eq!(turns, 3);
     assert!(reached_delegator(&w, task));
@@ -511,7 +511,7 @@ async fn a_task_never_reported_nor_waited_on_is_nudged_then_reported_failed() {
 async fn settled_running(w: &World, expected: usize) -> Option<usize> {
     let mut running = None;
     for _ in 0..200 {
-        running = w.orch.drivers_running(w.project).await;
+        running = w.orch.leases_running(w.project).await;
         if running == Some(expected) {
             break;
         }

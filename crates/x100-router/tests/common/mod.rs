@@ -4,7 +4,6 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use x100_core::agent::{Agent, AgentEvent, Position};
-use x100_core::driver::{ContextFill, DriverEvent, StartReason};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::{DaemonState, ProjectState};
@@ -19,6 +18,7 @@ use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
 use x100_core::money::{Money, Price, Rates};
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
+use x100_core::run::{ContextFill, LeaseEvent, StartReason};
 use x100_core::settings::DaemonSetting;
 use x100_core::settings::DaemonSettings;
 use x100_core::testing::{LogBuilder, START};
@@ -137,7 +137,7 @@ pub fn daemon_on_login(
     }));
     if let Some((_, per_login)) = login {
         events.push(DaemonEvent::SettingChanged(
-            DaemonSetting::TerminalDriversPerLogin(per_login),
+            DaemonSetting::TerminalConnectionsPerLogin(per_login),
         ));
     }
     for (i, of) in cooling.iter().enumerate() {
@@ -265,9 +265,7 @@ impl Project {
 
     pub fn warm(&mut self, of: HarnessModel, effort: Effort, context_used: u64) -> Warm {
         let task = self.b.state().current_task(self.lead).map(|t| t.task.id);
-        let driver = self
-            .b
-            .start_driver(self.lead, of, effort, StartReason::Wake);
+        let lease = self.b.grant_lease(self.lead, of, effort, StartReason::Wake);
         let given = self
             .b
             .state()
@@ -276,19 +274,19 @@ impl Project {
             .inbox
             .waiting()
             .collect();
-        let ev = |event| ProjectEvent::Driver { driver, event };
+        let ev = |event| ProjectEvent::Driver { lease, event };
         self.b
-            .push(Actor::Daemon, ev(DriverEvent::TurnStarted { given }));
+            .push(Actor::Daemon, ev(LeaseEvent::TurnStarted { given }));
         self.b.push(
             Actor::Daemon,
-            ev(DriverEvent::ContextReported(ContextFill {
+            ev(LeaseEvent::ContextReported(ContextFill {
                 used: context_used,
                 window: 200_000,
             })),
         );
-        self.b.push(Actor::Daemon, ev(DriverEvent::TurnEnded));
+        self.b.push(Actor::Daemon, ev(LeaseEvent::TurnEnded));
         Warm {
-            driver,
+            lease,
             carried: task.into_iter().collect(),
             accepted: false,
             compacted: false,

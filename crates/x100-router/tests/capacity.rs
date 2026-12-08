@@ -5,7 +5,6 @@ use std::time::Duration;
 use common::*;
 use x100_core::agent::{Agent, Position};
 use x100_core::capacity::{Account, ByteCount, Priority, Room, UsageWindow};
-use x100_core::driver::{DriverWait, Incompatible, RunPurpose};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::DaemonState;
@@ -15,6 +14,7 @@ use x100_core::job::{DaemonJob, Job, Schedule};
 use x100_core::money::{Money, Percent};
 use x100_core::objective::{Direction, Objective, Round, RoundEnd, RoundEvent, RoundNo};
 use x100_core::party::{Actor, Party};
+use x100_core::run::{Incompatible, RoomWait, RunPurpose};
 use x100_core::task::{Progress, TaskEvent};
 use x100_core::testing::START;
 use x100_core::time::Timestamp;
@@ -152,8 +152,8 @@ fn a_window_past_where_new_work_stops_queues_a_new_worker_until_it_resets() {
         }]
     );
     assert_eq!(
-        DriverWait::of(&why),
-        DriverWait::Queued {
+        RoomWait::of(&why),
+        RoomWait::Queued {
             expected: Some(START + 2 * HOUR)
         }
     );
@@ -212,8 +212,8 @@ fn a_worker_queued_for_a_window_when_the_round_ends_waits_for_the_window_then_fo
         "{why:?}"
     );
     assert_eq!(
-        DriverWait::of(&why),
-        DriverWait::Queued {
+        RoomWait::of(&why),
+        RoomWait::Queued {
             expected: Some(START + 2 * HOUR)
         }
     );
@@ -266,7 +266,7 @@ fn a_spent_login_hands_the_work_to_another_allowed_harness() {
 }
 
 #[test]
-fn the_machine_floors_refuse_a_new_driver_until_there_is_room() {
+fn the_machine_floors_refuse_a_new_connection_until_there_is_room() {
     let d = daemon_reporting(vec![]);
     let t = team(false);
     let room = |memory_gib, disk_gib| Room {
@@ -295,7 +295,7 @@ fn the_machine_floors_refuse_a_new_driver_until_there_is_room() {
 }
 
 #[test]
-fn a_project_with_a_build_room_keeps_that_much_disk_for_each_live_driver_and_the_new_one() {
+fn a_project_with_a_build_room_keeps_that_much_disk_for_each_live_connection_and_the_new_one() {
     let d = daemon_reporting(vec![]);
     let mut t = team(false);
     let disk = |gib| Room {
@@ -319,11 +319,11 @@ fn a_project_with_a_build_room_keeps_that_much_disk_for_each_live_driver_and_the
     started(decide(&d, &t, &need(WORKER), Some(disk(90)), START));
     let (ceo, lead) = (t.p.ceo, t.p.lead);
     for agent in [ceo, lead] {
-        t.p.b.start_driver(
+        t.p.b.grant_lease(
             agent,
             small(),
             Effort::Low,
-            x100_core::driver::StartReason::Wake,
+            x100_core::run::StartReason::Wake,
         );
     }
     assert_eq!(
@@ -633,8 +633,8 @@ fn a_reflection_held_alone_queues_as_the_chiefs_work_and_waits_out_a_rounds_end(
         "{why:?}"
     );
     assert_eq!(
-        DriverWait::of(&why),
-        DriverWait::Queued {
+        RoomWait::of(&why),
+        RoomWait::Queued {
             expected: Some(START + HOUR)
         }
     );
@@ -691,7 +691,7 @@ fn the_builder_releases_a_wrong_hold_and_the_next_report_restores_the_real_readi
         n += 1;
         JobId::from_u128(900 + n)
     };
-    let said = "Waiting for driver: Login 7-day usage limit 100%, resets Dec 1, 1am";
+    let said = "Waiting for connection: Login 7-day usage limit 100%, resets Dec 1, 1am";
     let (spent_window, backoff) = spent(&d, &account(), None, None, START);
     let held = heard(
         &d,

@@ -46,7 +46,7 @@ async fn a_greeting_on_an_existing_folder_is_answered_from_its_worktree() {
         ..Setup::new(SCRIPT)
     })
     .await;
-    assert_eq!(w.state().drivers().count(), 0);
+    assert_eq!(w.state().leases().count(), 0);
     let sketch = upload(&w);
     let message = w.say_with("hi there", vec![sketch]).await;
     w.settle().await;

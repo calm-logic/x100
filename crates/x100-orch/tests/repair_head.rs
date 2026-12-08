@@ -3,7 +3,7 @@ mod common;
 use common::*;
 use std::fs;
 use std::process::Command;
-use x100_core::driver::{DriverState, Failure};
+use x100_core::run::{Failure, LeaseState};
 use x100_core::thread::ItemBody;
 
 const SCRIPT: &str = r#"
@@ -35,7 +35,7 @@ steps=[{run="sleep 600"}]
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn cold_driver_receives_the_unresolved_head_note_and_keeps_its_work() {
+async fn cold_connection_receives_the_unresolved_head_note_and_keeps_its_work() {
     let mut w = World::new(Setup::new(SCRIPT)).await;
     w.say("Form the team").await;
     w.until("Tech joins", |s| s.agents().any(|a| a.role == "Tech"))
@@ -43,9 +43,9 @@ async fn cold_driver_receives_the_unresolved_head_note_and_keeps_its_work() {
     let agent = w.agent("Tech");
     w.send(&format!("Delegate the check\nTech id: {agent}"))
         .await;
-    w.until("Tech's driver is on the check", |s| {
-        s.drivers().any(|d| {
-            d.driver.agent == agent && d.driver.task.is_some() && d.state == DriverState::Running
+    w.until("Tech's connection is on the check", |s| {
+        s.leases().any(|d| {
+            d.lease.agent == agent && d.lease.task.is_some() && d.state == LeaseState::Running
         })
     })
     .await;
@@ -73,11 +73,11 @@ async fn cold_driver_receives_the_unresolved_head_note_and_keeps_its_work() {
         })
     };
     w.until(
-        "the cold driver receives the repair note or fails to start",
+        "the cold connection receives the repair note or fails to start",
         |s| {
             received()
-                || s.drivers()
-                    .any(|d| d.driver.agent == agent && matches!(&d.state, DriverState::Failed(f) if !matches!(f, Failure::DaemonRestarted)))
+                || s.leases()
+                    .any(|d| d.lease.agent == agent && matches!(&d.state, LeaseState::Failed(f) if !matches!(f, Failure::DaemonRestarted)))
         },
     )
     .await;

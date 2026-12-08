@@ -626,7 +626,7 @@ impl Tool {
             Tool::StartProcess => {
                 "Start a long-running command, such as a dev server, in your sandbox, run by \
                  `sh -c` in your working directory. It is owned by the sandbox, so it keeps \
-                 running after your turn and for your next driver; commands you start yourself \
+                 running after your turn and for your next connection; commands you start yourself \
                  end with you. Returns the file its output goes to. Your sandbox has a network of \
                  its own, so nobody else can reach a server in it. For a server the builder \
                  should open, give `port`, the port it listens on in your sandbox: the result's \
@@ -679,7 +679,7 @@ impl Tool {
                  id by role."
             }
             Tool::SetEffort => {
-                "Project lead only. Set the range of effort an agent's drivers may run at. Returns the \
+                "Project lead only. Set the range of effort an agent's connections may run at. Returns the \
                  agent's id."
             }
             Tool::SetBudget => {
@@ -690,7 +690,7 @@ impl Tool {
                 "Project lead only, for reflection. Read the project's log from event `from` (its number, \
                  as `search_log` shows it) to `to` or the end, at most 200 events a call: \
                  messages, tasks and reports in words, every other event as its record, with \
-                 drivers, failures and charges among them."
+                 connections, failures and charges among them."
             }
             Tool::ProposeChange => {
                 "Project lead only, for reflection. Use `skill` to commit a project skill edit or new project skill. \

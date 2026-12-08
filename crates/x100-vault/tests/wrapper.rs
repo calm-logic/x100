@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use common::{VALUE, assert_no_leak, requester};
 use x100_core::credential::{Credential, CredentialScope, Projects, Refusal, UseOutcome, Via};
-use x100_core::driver::RunPurpose;
 use x100_core::id::{CredentialRef, ProjectId};
+use x100_core::run::RunPurpose;
 use x100_vault::{NoKeychain, SecretValue, Vault, WrapError, WrapRequest, Wrapper};
 
 const VAR: &str = "HOMEBOX_TOKEN";

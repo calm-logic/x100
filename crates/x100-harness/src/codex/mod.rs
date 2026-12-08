@@ -260,8 +260,8 @@ impl Harness for Codex {
             .and_then(|m| m.levels.iter().find(|(e, _)| *e == spec.effort))
             .map(|(_, p)| *p)
             .expect("checked as offered");
-        let driver_dir = spec.state.clone();
-        let home = driver_dir.join("codex-home");
+        let connection_dir = spec.state.clone();
+        let home = connection_dir.join("codex-home");
         std::fs::create_dir_all(&home).map_err(StartError::Prepare)?;
         if let Some(session_dir) = &spec.session_dir {
             let sessions = session_dir.join("sessions");
@@ -289,7 +289,7 @@ impl Harness for Codex {
         }
         env.extend(spec.env.iter().cloned());
 
-        let line = spec.wrap.driver(CommandLine {
+        let line = spec.wrap.connection(CommandLine {
             program: self.config.program.clone(),
             args: ["app-server", "--listen", "stdio://"]
                 .iter()
@@ -303,7 +303,7 @@ impl Harness for Codex {
             permissions: spec.permissions,
             clock: Arc::clone(&self.clock),
             daemon_call: None,
-            cleanup: Some(driver_dir),
+            cleanup: Some(connection_dir),
         };
         crate::wire::launch_piped(
             launch,
@@ -320,7 +320,7 @@ impl Harness for Codex {
 #[cfg(test)]
 mod quiet_tests {
     #[test]
-    fn every_codex_driver_starts_with_its_telemetry_off() {
+    fn every_codex_connection_starts_with_its_telemetry_off() {
         let spec = crate::harness::test_spec();
         for provider in [
             super::Provider::Login {

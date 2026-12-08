@@ -3,7 +3,6 @@ mod common;
 use common::*;
 use proptest::prelude::*;
 use x100_core::agent::{Agent, AgentEvent, Position};
-use x100_core::driver::{DriverEvent, RetireReason, StartReason};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
@@ -13,6 +12,7 @@ use x100_core::ledger::{Budgets, Payer, Spend};
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::SettingChange;
+use x100_core::run::{LeaseEvent, RetireReason, StartReason};
 use x100_core::testing::START;
 use x100_router::{Decision, Need, Occupancy, Warm, choose, needs};
 
@@ -216,8 +216,8 @@ impl Run {
         let daemon = self.daemon();
         let installed = installed();
         let occupancy = Occupancy::count([self.state()], &daemon);
-        let warm = self.state().acting_driver(agent).map(|driver| Warm {
-            driver,
+        let warm = self.state().acting_lease(agent).map(|lease| Warm {
+            lease,
             carried: Default::default(),
             accepted: false,
             compacted: false,
@@ -225,7 +225,7 @@ impl Run {
         let need = Need {
             agent,
             task: None,
-            purpose: x100_core::driver::RunPurpose::Work,
+            purpose: x100_core::run::RunPurpose::Work,
             warm: warm.clone(),
             avoid: Default::default(),
             in_flight: false,
@@ -241,14 +241,17 @@ impl Run {
             compatible(&daemon, self.state(), agent, of, effort, holds_slot)
         };
         match decision {
-            Ok(Decision::Reuse { driver: d, .. }) => {
-                prop_assert_eq!(Some(d), warm.map(|w| w.driver));
-                let rec = &self.state().driver(d).unwrap().driver;
+            Ok(Decision::Reuse { lease: d, .. }) => {
+                prop_assert_eq!(Some(d), warm.map(|w| w.lease));
+                let rec = &self.state().lease(d).unwrap().lease;
                 let of = HarnessModel {
                     harness: rec.harness,
                     model: rec.model.clone(),
                 };
-                prop_assert!(fits(&of, rec.effort, true), "reused an incompatible driver");
+                prop_assert!(
+                    fits(&of, rec.effort, true),
+                    "reused an incompatible connection"
+                );
                 self.run_turn(d);
             }
             Ok(Decision::Start { choice, ending }) => {
@@ -256,18 +259,18 @@ impl Run {
                     harness: choice.harness,
                     model: choice.model.clone(),
                 };
-                prop_assert_eq!(ending.map(|e| e.driver), warm.map(|w| w.driver));
+                prop_assert_eq!(ending.map(|e| e.lease), warm.map(|w| w.lease));
                 prop_assert!(
                     fits(&of, choice.effort, false),
-                    "started an incompatible driver"
+                    "started an incompatible connection"
                 );
                 if let Some(e) = ending {
-                    self.end(e.driver, e.why);
+                    self.end(e.lease, e.why);
                 }
                 let d = self
                     .p
                     .b
-                    .start_driver(agent, of, choice.effort, StartReason::Wake);
+                    .grant_lease(agent, of, choice.effort, StartReason::Wake);
                 self.run_turn(d);
             }
             Err(why) => {
@@ -277,7 +280,7 @@ impl Run {
                         .any(|e| offered(of, *e) && fits(of, *e, false))
                 });
                 let warm_fits = warm.is_some_and(|w| {
-                    let rec = &self.state().driver(w.driver).unwrap().driver;
+                    let rec = &self.state().lease(w.lease).unwrap().lease;
                     fits(
                         &HarnessModel {
                             harness: rec.harness,
@@ -296,22 +299,22 @@ impl Run {
         Ok(())
     }
 
-    fn end(&mut self, driver: x100_core::id::DriverId, why: RetireReason) {
+    fn end(&mut self, lease: x100_core::id::DriverId, why: RetireReason) {
         let event = ProjectEvent::Driver {
-            driver,
-            event: DriverEvent::Retired(why),
+            lease,
+            event: LeaseEvent::Retired(why),
         };
         self.p.b.push(Actor::Daemon, event);
     }
 
-    fn run_turn(&mut self, driver: x100_core::id::DriverId) {
-        let agent = self.state().driver(driver).unwrap().driver.agent;
+    fn run_turn(&mut self, lease: x100_core::id::DriverId) {
+        let agent = self.state().lease(lease).unwrap().lease.agent;
         let given = self.state().agent(agent).unwrap().inbox.waiting().collect();
-        let ev = |event| ProjectEvent::Driver { driver, event };
+        let ev = |event| ProjectEvent::Driver { lease, event };
         self.p
             .b
-            .push(Actor::Daemon, ev(DriverEvent::TurnStarted { given }));
-        self.p.b.push(Actor::Daemon, ev(DriverEvent::TurnEnded));
+            .push(Actor::Daemon, ev(LeaseEvent::TurnStarted { given }));
+        self.p.b.push(Actor::Daemon, ev(LeaseEvent::TurnEnded));
     }
 }
 
@@ -337,8 +340,8 @@ fn compatible(
     let rule2 = project.settings.allowed.contains(&of.harness);
     let rule4 = daemon.cooling_off(of).is_none();
     let others = state
-        .live_drivers()
-        .filter(|d| d.driver.agent != agent)
+        .live_leases()
+        .filter(|d| d.lease.agent != agent)
         .count() as u32;
     let rule6 = holds_slot || others < CAP;
     let view = state.budget().unwrap();
@@ -357,7 +360,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(300))]
 
     #[test]
-    fn no_turn_starts_past_its_budget_and_every_driver_is_compatible(ops in prop::collection::vec(op(), 1..60)) {
+    fn no_turn_starts_past_its_budget_and_every_connection_is_compatible(ops in prop::collection::vec(op(), 1..60)) {
         let mut run = Run::new();
         for op in &ops {
             run.apply(op)?;

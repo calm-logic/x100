@@ -8,7 +8,6 @@ use common::WAIT;
 use rig::*;
 use x100_client::waiting::{Across, Item, Watch};
 use x100_core::agent::{AgentState, Waiting};
-use x100_core::driver::{Failure, Incompatible};
 use x100_core::event::{DaemonEvent, Envelope};
 use x100_core::fold::{Key, ProjectState, Stuck, WaitingKind};
 use x100_core::harness::KEY_REFUSED_LIMIT;
@@ -19,6 +18,7 @@ use x100_core::money::Money;
 use x100_core::objective::{Direction, Objective};
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
+use x100_core::run::{Failure, Incompatible};
 use x100_core::time::Timestamp;
 use x100_proto::{ChangeProjectSetting, LogId, LogPage, Page, ReadLog, SetObjective};
 
@@ -93,7 +93,7 @@ async fn listed_while(
         .wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
             match &p.agent(ceo)?.state {
-                AgentState::Waiting(Waiting::ForDriver(why)) if f(why) => {
+                AgentState::Waiting(Waiting::ForRoom(why)) if f(why) => {
                     Some((why.clone(), list(s)))
                 }
                 _ => None,
@@ -241,9 +241,11 @@ async fn the_rounds_end_is_not_listed_though_a_harness_is_disallowed() {
         .send_chat(rig.project, "Anything new?", vec![], None)
         .await
         .unwrap();
-    listed_while(&rig, "the chief's warm driver waits on the round", |why| {
-        has(why, |w| matches!(w, Incompatible::RoundOver(_)))
-    })
+    listed_while(
+        &rig,
+        "the chief's warm connection waits on the round",
+        |why| has(why, |w| matches!(w, Incompatible::RoundOver(_))),
+    )
     .await;
     rig.clock_to(START + Duration::from_secs(60 * 60)).await;
     let (_, items) = listed_while(&rig, "the chief waits on the round", |why| {
@@ -302,9 +304,9 @@ fn blocked_since(rig: &Rig, harness: HarnessId) -> Timestamp {
 }
 
 async fn tried(rig: &Rig, n: usize) {
-    rig.until(&format!("the chief had {n} drivers"), |p| {
-        let drivers: Vec<_> = p.drivers().filter(|d| d.driver.agent == rig.ceo).collect();
-        (drivers.len() == n && drivers.iter().all(|d| !d.state.is_live())).then_some(())
+    rig.until(&format!("the chief had {n} connections"), |p| {
+        let leases: Vec<_> = p.leases().filter(|d| d.lease.agent == rig.ceo).collect();
+        (leases.len() == n && leases.iter().all(|d| !d.state.is_live())).then_some(())
     })
     .await;
 }
@@ -333,12 +335,12 @@ async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_chief
         "a refused key needs no one yet: {items:#?}"
     );
     assert!(watch.added(&items).is_empty(), "nothing to notify");
-    assert_eq!(rig.drivers_of(rig.ceo).len(), 2, "each refused once");
+    assert_eq!(rig.leases_of(rig.ceo).len(), 2, "each refused once");
 
     write_turns(&rig.env, CHEAP, ANSWER);
     let since = blocked_since(&rig, cheap);
     rig.clock_to(since + Duration::from_secs(9)).await;
-    assert_eq!(rig.drivers_of(rig.ceo).len(), 2, "no try before it is due");
+    assert_eq!(rig.leases_of(rig.ceo).len(), 2, "no try before it is due");
     rig.clock_to(since + Duration::from_secs(10)).await;
     rig.until("the chief reads the message and answers", |p| {
         chat_says_any(p, "Heard.").then_some(())
@@ -436,7 +438,7 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_whose_drivers_failed_three_times_is_listed_until_a_turn_of_its_ends() {
+async fn a_chief_whose_connections_failed_three_times_is_listed_until_a_turn_of_its_ends() {
     let crash = r#"
 [[turn]]
 when = { input_contains = "A message from the builder." }
@@ -449,23 +451,27 @@ steps = [{ crash = 3 }]
         .send_chat(rig.project, "Hello.", vec![], None)
         .await
         .unwrap();
-    let item = until_listed(&rig, "the chief's drivers failed three times", |items| {
-        items
-            .iter()
-            .find(|i| {
-                matches!(&i.waiting.kind, WaitingKind::Stuck {
+    let item = until_listed(
+        &rig,
+        "the chief's connections failed three times",
+        |items| {
+            items
+                .iter()
+                .find(|i| {
+                    matches!(&i.waiting.kind, WaitingKind::Stuck {
                     agent,
-                    why: Stuck::DriversFailed { retry_at: Some(_), .. },
+                    why: Stuck::ConnectionsFailed { retry_at: Some(_), .. },
                 } if *agent == rig.ceo)
-            })
-            .cloned()
-    })
+                })
+                .cloned()
+        },
+    )
     .await;
     let (task, retry_at) = rig
         .until("the chief's retry is scheduled", |p| {
             let due = p.jobs().find_map(|j| match (&j.job.does, j.state) {
                 (
-                    ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }),
+                    ProjectJob::Routine(ProjectRoutine::RetryHeld { agent }),
                     JobState::Scheduled { due, .. },
                 ) if *agent == rig.ceo => Some(due),
                 _ => None,
@@ -477,7 +483,7 @@ steps = [{ crash = 3 }]
         item.waiting.kind,
         WaitingKind::Stuck {
             agent: rig.ceo,
-            why: Stuck::DriversFailed {
+            why: Stuck::ConnectionsFailed {
                 failures: 3,
                 task,
                 last: Failure::ProcessExited { code: Some(3) },
@@ -485,7 +491,7 @@ steps = [{ crash = 3 }]
             }
         }
     );
-    assert_eq!(rig.drivers_of(rig.ceo).len(), 3, "the daemon holds it");
+    assert_eq!(rig.leases_of(rig.ceo).len(), 3, "the daemon holds it");
 
     write_turns(&rig.env, CHEAP, ANSWER);
     rig.client
@@ -495,7 +501,7 @@ steps = [{ crash = 3 }]
     gone(
         &rig,
         "a turn of the chief's ended",
-        Key::DriversFailed(rig.ceo),
+        Key::ConnectionsFailed(rig.ceo),
     )
     .await;
     rig.until("the chief answers", |p| {

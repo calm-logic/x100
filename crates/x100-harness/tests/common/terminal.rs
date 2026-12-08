@@ -99,7 +99,7 @@ impl Watched {
             .control()
             .screen()
             .await
-            .expect("a terminal driver has a screen");
+            .expect("a terminal connection has a screen");
         let other = self.drain();
         assert!(other.is_empty(), "unexpected output: {other:#?}");
         assert!(

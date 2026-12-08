@@ -7,17 +7,17 @@ use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::Processor;
 use x100_app::term::{Size, screen_text};
 use x100_client::Client;
-use x100_core::driver::DriverEvent;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, DriverId, ProjectId};
 use x100_core::message::Route;
+use x100_core::run::LeaseEvent;
 use x100_core::terminal::ChunkKind;
 use x100_proto::{LogId, LogPage, Page, ReadLog, ReadTerminal};
 
 pub struct Account {
     turns: usize,
-    drivers: Vec<String>,
+    leases: Vec<String>,
     agents: Vec<String>,
     tokens: String,
     cost: f64,
@@ -40,7 +40,7 @@ impl Account {
                 matches!(
                     e,
                     ProjectEvent::Driver {
-                        event: DriverEvent::TurnStarted { .. },
+                        event: LeaseEvent::TurnStarted { .. },
                         ..
                     }
                 )
@@ -48,16 +48,16 @@ impl Account {
             .count();
         let daemon = client.state().daemon;
         let role = |a: AgentId| p.agent(a).map_or("?".into(), |r| r.role.clone());
-        let drivers = p
-            .drivers()
+        let leases = p
+            .leases()
             .map(|d| {
                 format!(
                     "{} for {}: {} {} at {:?}, {} turns, {:?}",
-                    d.driver.id,
-                    role(d.driver.agent),
-                    x100_app::words::harness(&daemon, d.driver.harness),
-                    d.driver.model.0,
-                    d.driver.effort,
+                    d.lease.id,
+                    role(d.lease.agent),
+                    x100_app::words::harness(&daemon, d.lease.harness),
+                    d.lease.model.0,
+                    d.lease.effort,
                     d.turns,
                     d.state
                 )
@@ -88,7 +88,7 @@ impl Account {
             .collect();
         Account {
             turns,
-            drivers,
+            leases,
             agents,
             tokens,
             cost,
@@ -102,8 +102,8 @@ impl std::fmt::Display for Account {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         writeln!(f, "THE RUN")?;
         writeln!(f, "Took {:.0?}, {} model turns.", self.took, self.turns)?;
-        writeln!(f, "Drivers:")?;
-        for d in &self.drivers {
+        writeln!(f, "Connections:")?;
+        for d in &self.leases {
             writeln!(f, "  {d}")?;
         }
         if self.agents.is_empty() {
@@ -150,7 +150,7 @@ pub fn read_terminal(
     rt: &tokio::runtime::Runtime,
     client: &Client,
     project: ProjectId,
-    driver: DriverId,
+    lease: DriverId,
 ) -> Vec<ChunkKind> {
     let mut out = Vec::new();
     let mut after = None;
@@ -158,7 +158,7 @@ pub fn read_terminal(
         let page = rt
             .block_on(client.request(ReadTerminal {
                 project,
-                driver,
+                lease,
                 after,
                 limit: 1000,
             }))
@@ -191,9 +191,9 @@ pub fn keep_records(
         }
         let _ = std::fs::write(dir.join(format!("transcript-{}.jsonl", a.role)), lines);
     }
-    for d in p.drivers() {
-        let screen = last_screen(&read_terminal(rt, client, project, d.driver.id));
-        let _ = std::fs::write(dir.join(format!("terminal-{}.txt", d.driver.id)), screen);
+    for d in p.leases() {
+        let screen = last_screen(&read_terminal(rt, client, project, d.lease.id));
+        let _ = std::fs::write(dir.join(format!("terminal-{}.txt", d.lease.id)), screen);
     }
 }
 

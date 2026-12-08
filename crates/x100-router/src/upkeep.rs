@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use x100_core::capacity::Account;
-use x100_core::driver::{Driver, PlannedReason, RetireReason};
-use x100_core::fold::{DaemonState, DriverRecord, ProjectState};
+use x100_core::fold::{DaemonState, LeaseRecord, ProjectState};
 use x100_core::id::DriverId;
 use x100_core::money::Percent;
+use x100_core::run::{Driver, PlannedReason, RetireReason};
 use x100_core::task::TaskState;
 use x100_core::time::Timestamp;
 
@@ -28,32 +28,32 @@ pub enum Upkeep {
     End(RetireReason),
 }
 
-pub fn warm_until(daemon: &DaemonState, driver: &Driver, now: Timestamp) -> Timestamp {
-    warm_until_with(daemon, driver, now, None)
+pub fn warm_until(daemon: &DaemonState, lease: &Driver, now: Timestamp) -> Timestamp {
+    warm_until_with(daemon, lease, now, None)
 }
 
 pub fn warm_until_with(
     daemon: &DaemonState,
-    driver: &Driver,
+    lease: &Driver,
     now: Timestamp,
     observed: Option<Duration>,
 ) -> Timestamp {
     let published = daemon
-        .harness(driver.harness)
-        .and_then(|h| h.models.iter().find(|m| m.model == driver.model))
+        .harness(lease.harness)
+        .and_then(|h| h.models.iter().find(|m| m.model == lease.model))
         .map_or(DEFAULT_WARM, |m| m.cache_lifetime);
     let lifetime = observed.map_or(published, |o| published.max(o));
     now + lifetime
 }
 
 pub fn upkeep(world: &World, warm: &Warm) -> Upkeep {
-    let Some(rec) = world.project.driver(warm.driver) else {
+    let Some(rec) = world.project.lease(warm.lease) else {
         return Upkeep::Keep;
     };
     if !rec.state.is_live() {
         return Upkeep::Keep;
     }
-    let d = &rec.driver;
+    let d = &rec.lease;
     let Some(project) = world.project.project() else {
         return Upkeep::Keep;
     };
@@ -94,9 +94,9 @@ pub fn upkeep(world: &World, warm: &Warm) -> Upkeep {
     }
 }
 
-pub fn hand_off(world: &World, driver: DriverId) -> Option<PlannedReason> {
-    let rec = world.project.driver(driver)?;
-    let d = &rec.driver;
+pub fn hand_off(world: &World, lease: DriverId) -> Option<PlannedReason> {
+    let rec = world.project.lease(lease)?;
+    let d = &rec.lease;
     let project = world.project.project()?;
     let range = project.team.effort(d.agent)?;
     let payer = project.team.payer(d.agent)?;
@@ -138,12 +138,12 @@ pub fn hand_off(world: &World, driver: DriverId) -> Option<PlannedReason> {
     None
 }
 
-pub(crate) fn worn(world: &World, rec: &DriverRecord, warm: &Warm) -> Option<RetireReason> {
+pub(crate) fn worn(world: &World, rec: &LeaseRecord, warm: &Warm) -> Option<RetireReason> {
     let settings = world.daemon.settings();
     let chief_with_active_work = world
         .project
         .project()
-        .is_some_and(|p| p.ceo == rec.driver.agent)
+        .is_some_and(|p| p.ceo == rec.lease.agent)
         && has_active_tasks(world.project);
     if chief_with_active_work {
         return None;

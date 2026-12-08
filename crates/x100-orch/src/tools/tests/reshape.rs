@@ -303,7 +303,7 @@ fn carried(s: &mut Scene, steps: Vec<TeamStep>) -> (x100_core::id::ActionId, Tea
         id,
         agent: s.f.ceo,
         request: x100_core::action::Request::Tool {
-            driver: x100_core::id::DriverId::from_u128(1),
+            lease: x100_core::id::DriverId::from_u128(1),
             call: propose(vec![]),
         },
     };

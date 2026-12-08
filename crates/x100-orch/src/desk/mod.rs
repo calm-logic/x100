@@ -39,7 +39,7 @@ struct Pass {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub tool: Option<String>,
     pub why: String,
 }
@@ -60,7 +60,7 @@ pub struct Desk {
 
 struct Ticket {
     desk: Arc<Desk>,
-    driver: DriverId,
+    lease: DriverId,
     ctx: Arc<ProjectCtx>,
 }
 
@@ -71,7 +71,7 @@ impl Drop for Ticket {
             .passes
             .lock()
             .expect("desk lock")
-            .get_mut(&self.driver)
+            .get_mut(&self.lease)
         {
             pass.in_flight -= 1;
         }
@@ -148,15 +148,15 @@ impl Desk {
             .and_then(|a| a.parse().ok())
     }
 
-    pub(crate) fn issue(&self, driver: DriverId, ctx: Arc<ProjectCtx>) -> ToolEndpoint {
+    pub(crate) fn issue(&self, lease: DriverId, ctx: Arc<ProjectCtx>) -> ToolEndpoint {
         let token = new_token();
         let url = self
             .address
             .get()
-            .map(|base| format!("{base}/drivers/{driver}/mcp"))
+            .map(|base| format!("{base}/connections/{lease}/mcp"))
             .unwrap_or_default();
         self.passes.lock().expect("desk lock").insert(
-            driver,
+            lease,
             Pass {
                 token: token.clone(),
                 ctx,
@@ -178,11 +178,11 @@ impl Desk {
             .collect()
     }
 
-    pub(crate) async fn listing(&self, driver: DriverId, token: &str) -> Result<Vec<Tool>, String> {
-        let ctx = self.project_of(driver, token)?;
+    pub(crate) async fn listing(&self, lease: DriverId, token: &str) -> Result<Vec<Tool>, String> {
+        let ctx = self.project_of(lease, token)?;
         let fenced = blocking(move || {
             ctx.store.log.with_state(|s| {
-                let agent = fence(s, driver)?;
+                let agent = fence(s, lease)?;
                 let pos = s.project().and_then(|p| p.team.position(agent));
                 let ceo = matches!(pos, Some(x100_core::agent::Position::Ceo { .. }));
                 let manager = pos.is_some_and(x100_core::agent::Position::is_manager);
@@ -193,12 +193,12 @@ impl Desk {
             })
         })
         .await;
-        fenced.map_err(|why| self.refuse(driver, None, why))
+        fenced.map_err(|why| self.refuse(lease, None, why))
     }
 
-    pub fn call(self: &Arc<Self>, driver: DriverId, token: &str, call: ToolCall) -> Pending {
+    pub fn call(self: &Arc<Self>, lease: DriverId, token: &str, call: ToolCall) -> Pending {
         let tool = Tool::of(&call);
-        let admitted = self.admit(driver, token, tool);
+        let admitted = self.admit(lease, token, tool);
         let desk = Arc::clone(self);
         let carried = tokio::spawn(async move {
             let ticket = admitted?;
@@ -217,7 +217,7 @@ impl Desk {
             ToolCall::Environments {} => return self.environments(ticket).await,
             call => call,
         };
-        let (driver, tool) = (ticket.driver, Tool::of(&call));
+        let (lease, tool) = (ticket.lease, Tool::of(&call));
         let call = crate::redact::value(&self.redactor, &call)
             .ok_or("the call could not be cleared of credential values, so it is refused")?;
         let mut using = self.using(&call).await;
@@ -230,8 +230,7 @@ impl Desk {
             && let Some(shared) = using.shared.as_ref()
         {
             let ctx = Arc::clone(&ticket.ctx);
-            let author =
-                blocking(move || ctx.store.log.with_state(|s| fence(s, driver).ok())).await;
+            let author = blocking(move || ctx.store.log.with_state(|s| fence(s, lease).ok())).await;
             if let Some(author) = author {
                 using.suppress_comment_wake = crate::triage::should_suppress_comment_wake(
                     shared,
@@ -253,7 +252,7 @@ impl Desk {
             let ctx = Arc::clone(&ticket.ctx);
             let is_ceo = blocking(move || {
                 ctx.store.log.with_state(|s| {
-                    let agent = fence(s, driver).ok()?;
+                    let agent = fence(s, lease).ok()?;
                     Some(s.project()?.team.ceo() == agent)
                 })
             })
@@ -284,20 +283,20 @@ impl Desk {
         }
         let call = filled(&ticket.ctx, &using, call).await;
         let is_wait = matches!(call, ToolCall::Wait { .. });
-        let holds = self.holds(using.shared.as_ref(), &ticket.ctx, driver);
+        let holds = self.holds(using.shared.as_ref(), &ticket.ctx, lease);
         let recorder = using.recorder.clone();
         let integrations = using.integrations.clone();
         let settings = using.settings.clone();
         let shared = using.shared.clone();
         let ctx = Arc::clone(&ticket.ctx);
-        let (action, done) = blocking(move || carry_out(&ctx, &using, driver, call)).await;
+        let (action, done) = blocking(move || carry_out(&ctx, &using, lease, call)).await;
         if let Some(action) = action
-            && let Some(pass) = self.passes.lock().expect("desk lock").get_mut(&driver)
+            && let Some(pass) = self.passes.lock().expect("desk lock").get_mut(&lease)
         {
             pass.last = Some((action, tool));
         }
         match done {
-            Err(Outcome::Fenced(why)) => Err(self.refuse(driver, Some(tool), why)),
+            Err(Outcome::Fenced(why)) => Err(self.refuse(lease, Some(tool), why)),
             Err(Outcome::Refused(why)) => Err(why),
             Ok(Done::Reply(reply)) if is_wait && holds && !hold::answers_now(&reply) => {
                 Ok(self.hold(ticket, reply).await)
@@ -331,38 +330,33 @@ impl Desk {
         }
     }
 
-    fn admit(
-        self: &Arc<Self>,
-        driver: DriverId,
-        token: &str,
-        tool: Tool,
-    ) -> Result<Ticket, String> {
+    fn admit(self: &Arc<Self>, lease: DriverId, token: &str, tool: Tool) -> Result<Ticket, String> {
         let mut passes = self.passes.lock().expect("desk lock");
-        let Some(pass) = passes.get_mut(&driver).filter(|p| same(&p.token, token)) else {
+        let Some(pass) = passes.get_mut(&lease).filter(|p| same(&p.token, token)) else {
             drop(passes);
-            let why = format!("this token was not given to {driver}: the call is refused");
-            return Err(self.refuse(driver, Some(tool), why));
+            let why = format!("this token was not given to {lease}: the call is refused");
+            return Err(self.refuse(lease, Some(tool), why));
         };
         if pass.closed {
             drop(passes);
-            let why = format!("{driver} has stopped acting for its agent: its calls are refused");
-            return Err(self.refuse(driver, Some(tool), why));
+            let why = format!("{lease} has stopped acting for its agent: its calls are refused");
+            return Err(self.refuse(lease, Some(tool), why));
         }
         pass.in_flight += 1;
         Ok(Ticket {
             desk: Arc::clone(self),
-            driver,
+            lease,
             ctx: Arc::clone(&pass.ctx),
         })
     }
 
     pub(crate) async fn image(
         &self,
-        driver: DriverId,
+        lease: DriverId,
         token: &str,
         file: x100_core::id::FileId,
     ) -> Option<(String, Vec<u8>)> {
-        let ctx = self.project_of(driver, token).ok()?;
+        let ctx = self.project_of(lease, token).ok()?;
         blocking(move || {
             let f = ctx
                 .store
@@ -377,28 +371,28 @@ impl Desk {
         .await
     }
 
-    fn project_of(&self, driver: DriverId, token: &str) -> Result<Arc<ProjectCtx>, String> {
+    fn project_of(&self, lease: DriverId, token: &str) -> Result<Arc<ProjectCtx>, String> {
         let found = self
             .passes
             .lock()
             .expect("desk lock")
-            .get(&driver)
+            .get(&lease)
             .filter(|p| same(&p.token, token))
             .map(|p| Arc::clone(&p.ctx));
         found.ok_or_else(|| {
-            let why = format!("this token was not given to {driver}: the call is refused");
-            self.refuse(driver, None, why)
+            let why = format!("this token was not given to {lease}: the call is refused");
+            self.refuse(lease, None, why)
         })
     }
 
-    pub(crate) async fn close(&self, driver: DriverId) -> Option<(ActionId, Tool)> {
+    pub(crate) async fn close(&self, lease: DriverId) -> Option<(ActionId, Tool)> {
         loop {
             let answered = self.answered.notified();
             tokio::pin!(answered);
             answered.as_mut().enable();
             let ready = {
                 let mut passes = self.passes.lock().expect("desk lock");
-                let pass = passes.get_mut(&driver)?;
+                let pass = passes.get_mut(&lease)?;
                 pass.closed = true;
                 (pass.in_flight == 0).then(|| (Arc::clone(&pass.ctx), pass.last))
             };
@@ -409,7 +403,7 @@ impl Desk {
                     .expect("environment HTTP lock")
                     .is_empty()
                 {
-                    self.discard_environment_calls(ctx, driver).await;
+                    self.discard_environment_calls(ctx, lease).await;
                 }
                 return last;
             }
@@ -469,15 +463,15 @@ impl Desk {
         }
     }
 
-    fn refuse(&self, driver: DriverId, tool: Option<Tool>, why: String) -> String {
+    fn refuse(&self, lease: DriverId, tool: Option<Tool>, why: String) -> String {
         let what = tool.map_or("a listing of the tools", Tool::name);
-        eprintln!("x100: refused {what} from {driver}: {why}");
+        eprintln!("x100: refused {what} from {lease}: {why}");
         let mut kept = self.refusals.lock().expect("desk lock");
         if kept.len() == REFUSALS_KEPT {
             kept.pop_front();
         }
         kept.push_back(Refusal {
-            driver,
+            lease,
             tool: tool.map(|t| t.name().to_owned()),
             why: why.clone(),
         });
@@ -488,12 +482,12 @@ impl Desk {
 impl DaemonTools for Desk {
     fn call(
         self: Arc<Self>,
-        driver: DriverId,
+        lease: DriverId,
         endpoint: Option<ToolEndpoint>,
         call: ToolCall,
     ) -> Pending {
         let token = endpoint.map(|e| e.token).unwrap_or_default();
-        Desk::call(&self, driver, &token, call)
+        Desk::call(&self, lease, &token, call)
     }
 }
 
@@ -523,31 +517,31 @@ async fn filled(ctx: &Arc<ProjectCtx>, using: &Using, call: ToolCall) -> ToolCal
     }
 }
 
-fn fence(state: &ProjectState, driver: DriverId) -> Result<AgentId, String> {
+fn fence(state: &ProjectState, lease: DriverId) -> Result<AgentId, String> {
     let record = state
-        .driver(driver)
-        .ok_or_else(|| format!("{driver} is not in its project's log"))?;
-    let agent = record.driver.agent;
+        .lease(lease)
+        .ok_or_else(|| format!("{lease} is not in its project's log"))?;
+    let agent = record.lease.agent;
     if !record.state.is_live() {
         return Err(format!(
-            "{driver} has ended ({:?}) and acts for nobody: its calls are refused",
+            "{lease} has ended ({:?}) and acts for nobody: its calls are refused",
             record.state
         ));
     }
     if state.stop_holding(agent).is_some() {
         return Err(format!(
-            "the builder stopped {agent}'s work, so {driver}'s calls are refused"
+            "the builder stopped {agent}'s work, so {lease}'s calls are refused"
         ));
     }
-    let acting = state.acting_drivers(agent);
-    if acting.contains(&driver) {
+    let acting = state.acting_leases(agent);
+    if acting.contains(&lease) {
         Ok(agent)
     } else if let Some(d) = acting.first() {
         Err(format!(
-            "{driver} no longer acts for {agent}: {d} does, and its calls are refused"
+            "{lease} no longer acts for {agent}: {d} does, and its calls are refused"
         ))
     } else {
-        Err(format!("{driver} does not act for {agent}"))
+        Err(format!("{lease} does not act for {agent}"))
     }
 }
 

@@ -11,8 +11,8 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior};
 use x100_core::bytes::Bytes;
-use x100_core::driver::Failure;
 use x100_core::harness::Support;
+use x100_core::run::Failure;
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::time::{Clock, Timestamp};
 use x100_core::tool::ToolCall;
@@ -441,7 +441,8 @@ impl Supervisor {
                         });
                     }
                     None => {
-                        let _ = replies.send((id, Err("this driver has no daemon tools".into())));
+                        let _ =
+                            replies.send((id, Err("this connection has no daemon tools".into())));
                     }
                 }
             }

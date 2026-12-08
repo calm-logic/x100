@@ -99,13 +99,13 @@ impl Client {
     pub async fn resize_terminal(
         &self,
         project: ProjectId,
-        driver: DriverId,
+        lease: DriverId,
         cols: u16,
         rows: u16,
     ) -> Result<(), ClientError> {
         self.request(ResizeTerminal {
             project,
-            driver,
+            lease,
             cols,
             rows,
         })

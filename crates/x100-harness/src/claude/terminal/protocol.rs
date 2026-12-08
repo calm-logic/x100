@@ -5,11 +5,11 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use x100_core::capacity::UsageWindow;
-use x100_core::driver::{ContextFill, Failure};
 use x100_core::harness::ProviderFailure;
 use x100_core::id::DriverId;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
+use x100_core::run::{ContextFill, Failure};
 use x100_core::thread::SubEnd;
 
 use super::children::Children;
@@ -48,7 +48,7 @@ enum Waiting {
 }
 
 pub(crate) struct Setup {
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub version: String,
     pub warnings: Vec<String>,
     pub session: String,
@@ -96,7 +96,7 @@ impl ClaudeTerminal {
             last_text: None,
             asked: HashMap::new(),
             next_ask: 0,
-            sources: Sources::new(setup.driver),
+            sources: Sources::new(setup.lease),
             screen,
             setup,
         }
@@ -109,7 +109,7 @@ impl ClaudeTerminal {
 
     fn own_source(&self, tag: &str) -> Option<String> {
         let scope = format!("claude:{}", self.setup.session);
-        Some(self.sources.of_driver(&scope, tag))
+        Some(self.sources.of_lease(&scope, tag))
     }
 
     fn wait(&mut self, waiting: Waiting, after: Duration, fx: &mut Effects) {
@@ -620,7 +620,7 @@ mod tests {
         let status = dir.path().join("status.json");
         let price = crate::claude::models()[3].levels[0].1;
         let setup = Setup {
-            driver: DriverId::from_u128(1),
+            lease: DriverId::from_u128(1),
             version: "2.1.322".into(),
             warnings: Vec::new(),
             session: "s".into(),
@@ -680,7 +680,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let price = crate::claude::models()[3].levels[0].1;
         let setup = Setup {
-            driver: DriverId::from_u128(1),
+            lease: DriverId::from_u128(1),
             version: "2.1.322".into(),
             warnings: Vec::new(),
             session: "s".into(),
@@ -777,7 +777,7 @@ mod tests {
     fn a_start_that_never_shows_the_prompt_fails_with_the_screen_it_showed() {
         let dir = tempfile::tempdir().unwrap();
         let setup = Setup {
-            driver: DriverId::from_u128(1),
+            lease: DriverId::from_u128(1),
             version: "2.1.322".into(),
             warnings: Vec::new(),
             session: "s".into(),
@@ -825,17 +825,17 @@ mod tests {
             },
             &mut fx,
         );
-        let driver = DriverId::from_u128(1);
+        let lease = DriverId::from_u128(1);
         assert!(fx.emit.iter().any(|o| matches!(
             o,
             ConnectionOutput::Placed { source: Some(s), output, .. }
-                if *s == format!("claude:s:{driver}:compact:1")
+                if *s == format!("claude:s:{lease}:compact:1")
                 && matches!(**output, ConnectionOutput::CompactionBoundary(ref d) if d.contains("trimmed history"))
         )));
         assert!(fx.emit.iter().any(|o| matches!(
             o,
             ConnectionOutput::Placed { source: Some(s), output, .. }
-                if *s == format!("claude:s:{driver}:blocked:1:prompt")
+                if *s == format!("claude:s:{lease}:blocked:1:prompt")
                 && matches!(**output, ConnectionOutput::Warning(ref w) if w.contains("waiting"))
         )));
     }
@@ -845,7 +845,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let price = crate::claude::models()[3].levels[0].1;
         let setup = Setup {
-            driver: DriverId::from_u128(1),
+            lease: DriverId::from_u128(1),
             version: "2.1.322".into(),
             warnings: Vec::new(),
             session: "s".into(),

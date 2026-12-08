@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use crate::common::*;
 use x100_client::Client;
-use x100_core::driver::DriverState;
 use x100_core::event::{Envelope, ProjectEvent};
-use x100_core::fold::{DriverRecord, ProjectState};
+use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::{AgentId, DriverId, ProjectId, TaskId};
+use x100_core::run::LeaseState;
 use x100_core::settings::DaemonSetting;
 use x100_core::thread::{ItemBody as Item, ThreadItem as Entry};
 use x100_core::time::Timestamp;
@@ -50,7 +50,7 @@ pub fn set_up(word: &str) -> String {
 when = {{ input_contains = "\nSCENARIO {word}" }}
 repeat = true
 steps = [
-  {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nHand work between drivers." }} }} }},
+  {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nHand work between connections." }} }} }},
   {{ call = {{ raise_task = {{ title = "SCENARIO {word}", ask = "{word}: the work.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
   {{ call = {{ post = {{ to = "lead", text = "Ready for {word}?", attachments = [] }} }} }},
@@ -180,30 +180,30 @@ impl Rig {
         {
             Ok(v) => v,
             Err(_) => {
-                let drivers: Vec<_> = self
+                let leases: Vec<_> = self
                     .state()
-                    .drivers()
-                    .map(|d| (d.driver.id, d.state.clone()))
+                    .leases()
+                    .map(|d| (d.lease.id, d.state.clone()))
                     .collect();
-                panic!("timed out waiting until {what}; drivers: {drivers:?}")
+                panic!("timed out waiting until {what}; connections: {leases:?}")
             }
         }
     }
 
-    pub fn drivers_of(&self, agent: AgentId) -> Vec<DriverRecord> {
+    pub fn leases_of(&self, agent: AgentId) -> Vec<LeaseRecord> {
         let s = self.state();
         s.agent(agent)
             .map(|a| {
-                a.drivers
+                a.leases
                     .iter()
-                    .filter_map(|d| s.driver(*d).cloned())
+                    .filter_map(|d| s.lease(*d).cloned())
                     .collect()
             })
             .unwrap_or_default()
     }
 
-    pub fn provider(&self, driver: DriverId) -> String {
-        let harness = self.state().driver(driver).unwrap().driver.harness;
+    pub fn provider(&self, lease: DriverId) -> String {
+        let harness = self.state().lease(lease).unwrap().lease.harness;
         self.client
             .with_state(|s| s.daemon.harness(harness).map(|h| h.kind.clone()))
             .map(|kind| match kind {
@@ -213,15 +213,15 @@ impl Rig {
             .expect("the harness is registered")
     }
 
-    pub async fn nth_driver(
+    pub async fn nth_lease(
         &self,
         agent: AgentId,
         n: usize,
-        f: impl Fn(&DriverState) -> bool,
+        f: impl Fn(&LeaseState) -> bool,
     ) -> DriverId {
-        self.until(&format!("driver {n} of {agent}"), |p| {
-            let d = *p.agent(agent)?.drivers.get(n - 1)?;
-            f(&p.driver(d)?.state).then_some(d)
+        self.until(&format!("connection {n} of {agent}"), |p| {
+            let d = *p.agent(agent)?.leases.get(n - 1)?;
+            f(&p.lease(d)?.state).then_some(d)
         })
         .await
     }
@@ -246,33 +246,33 @@ impl Rig {
         let until = std::time::Instant::now() + WAIT;
         loop {
             if let Some(e) = self.transcript(agent).await.iter().find(|e| f(e))
-                && let Some(driver) = e.driver_id
+                && let Some(lease) = e.driver_id
             {
-                return driver;
+                return lease;
             }
             assert!(std::time::Instant::now() < until, "timed out: {what}");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
 
-    pub fn drivers_since(&self, agent: AgentId, first: DriverId) -> Vec<DriverRecord> {
-        let all = self.drivers_of(agent);
+    pub fn leases_since(&self, agent: AgentId, first: DriverId) -> Vec<LeaseRecord> {
+        let all = self.leases_of(agent);
         let at = all
             .iter()
-            .position(|d| d.driver.id == first)
-            .expect("the driver is the agent's");
+            .position(|d| d.lease.id == first)
+            .expect("the connection is the agent's");
         all[at..].to_vec()
     }
 
-    pub fn kill(&self, driver: DriverId) {
+    pub fn kill(&self, lease: DriverId) {
         let pids: Vec<u32> = self
             .env
             .recorded_pids()
             .into_iter()
-            .filter(|(owner, _)| *owner == driver.to_string())
+            .filter(|(owner, _)| *owner == lease.to_string())
             .map(|(_, pid)| pid)
             .collect();
-        assert!(!pids.is_empty(), "{driver} has a process on record");
+        assert!(!pids.is_empty(), "{lease} has a process on record");
         for pid in pids {
             let group = nix::unistd::Pid::from_raw(pid as i32);
             let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
@@ -285,11 +285,11 @@ impl Rig {
             .unwrap()
     }
 
-    pub async fn start_pack(&self, driver: DriverId) -> String {
+    pub async fn start_pack(&self, lease: DriverId) -> String {
         self.client
             .request(ReadStartPack {
                 project: self.project,
-                driver,
+                lease,
             })
             .await
             .expect("a start pack")
@@ -325,7 +325,7 @@ impl Rig {
 
     pub fn worktree(&self, agent: AgentId) -> PathBuf {
         let git = x100_store::Git::new(&self.dir);
-        match self.drivers_of(agent).last().and_then(|d| d.driver.task) {
+        match self.leases_of(agent).last().and_then(|d| d.lease.task) {
             Some(t) => git.task_worktree_path(agent, t),
             None => git.worktree_path(agent),
         }

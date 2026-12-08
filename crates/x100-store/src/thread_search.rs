@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use x100_core::comment::Target;
-use x100_core::driver::{DriverState, RunPurpose};
-use x100_core::fold::{DriverRecord, ProjectState};
+use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::{AgentId, DriverId, RunId, TaskId};
 use x100_core::party::Party;
+use x100_core::run::{LeaseState, RunPurpose};
 use x100_core::task::Verdict;
 use x100_core::task_search::{self, TaskStatus};
 use x100_core::thread::{
@@ -26,7 +26,7 @@ pub enum Reader {
     Run {
         run: RunId,
         agent: AgentId,
-        driver: DriverId,
+        lease: DriverId,
         task: Option<TaskId>,
         purpose: RunPurpose,
         parent_run: Option<RunId>,
@@ -34,20 +34,20 @@ pub enum Reader {
 }
 
 impl Reader {
-    pub fn from_driver(state: &ProjectState, agent: AgentId, driver: DriverId) -> Self {
-        match state.driver(driver) {
+    pub fn from_driver(state: &ProjectState, agent: AgentId, lease: DriverId) -> Self {
+        match state.lease(lease) {
             Some(rec) => Self::Run {
-                run: rec.driver.run,
-                agent: rec.driver.agent,
-                driver,
-                task: rec.task.or(rec.driver.task),
-                purpose: rec.driver.purpose,
-                parent_run: rec.driver.parent_run,
+                run: rec.lease.run,
+                agent: rec.lease.agent,
+                lease,
+                task: rec.task.or(rec.lease.task),
+                purpose: rec.lease.purpose,
+                parent_run: rec.lease.parent_run,
             },
             None => Self::Run {
-                run: RunId::from_driver(driver),
+                run: RunId::from_driver(lease),
                 agent,
-                driver,
+                lease,
                 task: None,
                 purpose: RunPurpose::Work,
                 parent_run: None,
@@ -76,10 +76,10 @@ impl Reader {
     }
 }
 
-fn driver_for_run(state: &ProjectState, run: RunId) -> Option<&DriverRecord> {
+fn lease_for_run(state: &ProjectState, run: RunId) -> Option<&LeaseRecord> {
     state
-        .drivers()
-        .filter(|d| d.driver.run == run)
+        .leases()
+        .filter(|d| d.lease.run == run)
         .max_by_key(|d| d.started)
 }
 
@@ -101,11 +101,11 @@ fn is_review_lineage(state: &ProjectState, reader: Reader) -> bool {
         && hops < 32
     {
         hops += 1;
-        if let Some(d) = driver_for_run(state, r) {
-            if d.driver.purpose == RunPurpose::Review {
+        if let Some(d) = lease_for_run(state, r) {
+            if d.lease.purpose == RunPurpose::Review {
                 return true;
             }
-            cur = d.driver.parent_run;
+            cur = d.lease.parent_run;
         } else {
             break;
         }
@@ -130,11 +130,11 @@ fn passage(reference: Reference, kind: BlockKind, quote: String) -> Passage {
     }
 }
 
-fn driver_state_of(rec: &DriverRecord) -> ThreadState {
+fn lease_state_of(rec: &LeaseRecord) -> ThreadState {
     match &rec.state {
-        DriverState::Warm => ThreadState::Idle,
-        DriverState::Ended(_) => ThreadState::Ended,
-        DriverState::Failed(_) => ThreadState::Failed,
+        LeaseState::Warm => ThreadState::Idle,
+        LeaseState::Ended(_) => ThreadState::Ended,
+        LeaseState::Failed(_) => ThreadState::Failed,
         _ => ThreadState::Running,
     }
 }
@@ -142,9 +142,9 @@ fn driver_state_of(rec: &DriverRecord) -> ThreadState {
 fn allowed_subagent_calls(
     store: &ProjectStore,
     agent: AgentId,
-    driver: DriverId,
+    lease: DriverId,
 ) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
-    let parent_thread = ThreadKey::driver(agent, driver).to_string();
+    let parent_thread = ThreadKey::lease(agent, lease).to_string();
     let starts = store
         .threads
         .read_thread_kind(&parent_thread, "subagent_start")?;
@@ -156,7 +156,7 @@ fn allowed_subagent_calls(
     }
     let mut threads = BTreeSet::new();
     let mut runs = BTreeSet::new();
-    for row in store.threads.run_threads_for_driver(driver)? {
+    for row in store.threads.run_threads_for_connection(lease)? {
         let Some(call) = row.parent_call else {
             continue;
         };
@@ -179,7 +179,7 @@ impl Scope {
         let Reader::Run {
             run,
             agent,
-            driver,
+            lease,
             task,
             purpose,
             parent_run,
@@ -235,12 +235,12 @@ impl Scope {
         let mut allowed_runs = BTreeSet::new();
         let mut allowed_run_threads = BTreeSet::new();
         allowed_runs.insert(run);
-        let own_driver_thread = ThreadKey::driver(agent, driver).to_string();
-        allowed_run_threads.insert(own_driver_thread);
-        for d in state.drivers().filter(|d| d.driver.run == run) {
-            allowed_run_threads.insert(ThreadKey::driver(d.driver.agent, d.driver.id).to_string());
+        let own_lease_thread = ThreadKey::lease(agent, lease).to_string();
+        allowed_run_threads.insert(own_lease_thread);
+        for d in state.leases().filter(|d| d.lease.run == run) {
+            allowed_run_threads.insert(ThreadKey::lease(d.lease.agent, d.lease.id).to_string());
         }
-        let (sub_threads, sub_runs) = allowed_subagent_calls(store, agent, driver)?;
+        let (sub_threads, sub_runs) = allowed_subagent_calls(store, agent, lease)?;
         allowed_run_threads.extend(sub_threads);
         for r in sub_runs {
             if let Ok(rid) = r.parse::<RunId>() {
@@ -252,20 +252,18 @@ impl Scope {
             && purpose != RunPurpose::Review
         {
             allowed_runs.insert(parent);
-            for d in state.drivers().filter(|d| d.driver.run == parent) {
-                allowed_run_threads
-                    .insert(ThreadKey::driver(d.driver.agent, d.driver.id).to_string());
+            for d in state.leases().filter(|d| d.lease.run == parent) {
+                allowed_run_threads.insert(ThreadKey::lease(d.lease.agent, d.lease.id).to_string());
             }
             if let Some(t) = store.threads.thread_for_run(parent)? {
                 allowed_run_threads.insert(t);
             }
         }
 
-        for d in state.drivers().filter(|d| d.driver.parent_run == Some(run)) {
-            if !in_review || d.driver.purpose == RunPurpose::Review {
-                allowed_runs.insert(d.driver.run);
-                allowed_run_threads
-                    .insert(ThreadKey::driver(d.driver.agent, d.driver.id).to_string());
+        for d in state.leases().filter(|d| d.lease.parent_run == Some(run)) {
+            if !in_review || d.lease.purpose == RunPurpose::Review {
+                allowed_runs.insert(d.lease.run);
+                allowed_run_threads.insert(ThreadKey::lease(d.lease.agent, d.lease.id).to_string());
             }
         }
 
@@ -277,9 +275,9 @@ impl Scope {
 
         let mut excluded_runs = Vec::new();
         if in_review {
-            for d in state.drivers() {
-                if !allowed_runs.contains(&d.driver.run) {
-                    excluded_runs.push(d.driver.run);
+            for d in state.leases() {
+                if !allowed_runs.contains(&d.lease.run) {
+                    excluded_runs.push(d.lease.run);
                 }
             }
         }
@@ -455,9 +453,9 @@ fn delegated_subagents(state: &ProjectState, reader: Reader, scope: &Scope) -> V
         {
             continue;
         }
-        let last_driver = state
-            .drivers()
-            .filter(|d| d.driver.agent == assignment.assignee && d.task == Some(child.task.id))
+        let last_lease = state
+            .leases()
+            .filter(|d| d.lease.agent == assignment.assignee && d.task == Some(child.task.id))
             .max_by_key(|d| d.started);
         let at = child.opened;
         let mut row = passage(
@@ -467,7 +465,7 @@ fn delegated_subagents(state: &ProjectState, reader: Reader, scope: &Scope) -> V
                 item_id: Some(format!("delegated:{}", child.task.id)),
                 agent: Some(parent_agent),
                 task: Some(child.task.id),
-                run: last_driver.map(|d| d.driver.run),
+                run: last_lease.map(|d| d.lease.run),
                 turn: None,
                 position: child.seq as u64,
                 author: parent_agent.to_string(),
@@ -485,13 +483,13 @@ fn delegated_subagents(state: &ProjectState, reader: Reader, scope: &Scope) -> V
         row.capture = Some(Capture::Partial {
             why: vec![Partial::SummaryOnly],
         });
-        row.context_tokens = last_driver.and_then(|d| d.context.map(|c| c.used));
-        row.model = last_driver.map(|d| d.driver.model.0.clone());
+        row.context_tokens = last_lease.and_then(|d| d.context.map(|c| c.used));
+        row.model = last_lease.map(|d| d.lease.model.0.clone());
         row.last_active = [
             Some(at),
             child.done_at,
             child.thread.last().map(|e| e.at),
-            last_driver.map(|d| d.ended.unwrap_or(d.started)),
+            last_lease.map(|d| d.ended.unwrap_or(d.started)),
         ]
         .into_iter()
         .flatten()
@@ -592,7 +590,7 @@ fn visible(
     let own_task_link = match reader {
         Reader::Run {
             agent,
-            driver,
+            lease,
             task: Some(task),
             ..
         } if p.kind == BlockKind::Subagent => {
@@ -601,7 +599,7 @@ fn visible(
                 && resolved
                     .thread
                     .as_ref()
-                    .is_some_and(|id| id == &ThreadKey::driver(agent, driver).to_string())
+                    .is_some_and(|id| id == &ThreadKey::lease(agent, lease).to_string())
         }
         _ => false,
     };
@@ -955,10 +953,10 @@ impl<'a> Links<'a> {
             };
             return Ok(vec![passage(reference, kind, text)]);
         }
-        let (Some(driver), Some(agent)) = (item.driver_id, item.agent_id) else {
+        let (Some(lease), Some(agent)) = (item.driver_id, item.agent_id) else {
             return Ok(Vec::new());
         };
-        let parent = ThreadKey::driver(agent, driver);
+        let parent = ThreadKey::lease(agent, lease);
         let key = item
             .parent_call
             .as_ref()
@@ -969,7 +967,7 @@ impl<'a> Links<'a> {
             item_id: Some(item.item_id.clone()),
             agent: Some(agent),
             task: item.task_id,
-            run: item.run_id.or_else(|| Some(RunId::from_driver(driver))),
+            run: item.run_id.or_else(|| Some(RunId::from_driver(lease))),
             turn: item.turn,
             position: item.position.0,
             author: match &item.body {
@@ -1043,12 +1041,12 @@ impl ProjectStore {
         }
         let mut by_run: BTreeMap<RunId, BoundRun> = BTreeMap::new();
         for d in state
-            .drivers()
-            .filter(|d| d.task == Some(task) || d.driver.task == Some(task))
+            .leases()
+            .filter(|d| d.task == Some(task) || d.lease.task == Some(task))
         {
             let filter = ItemFilter {
                 thread_kind: Some(ThreadKind::Run),
-                run_id: Some(d.driver.run),
+                run_id: Some(d.lease.run),
                 ..Default::default()
             };
             let page = Page {
@@ -1063,19 +1061,19 @@ impl ProjectStore {
             {
                 continue;
             }
-            let thread = ThreadKey::driver(d.driver.agent, d.driver.id).to_string();
+            let thread = ThreadKey::lease(d.lease.agent, d.lease.id).to_string();
             let entry = BoundRun {
-                run: d.driver.run,
+                run: d.lease.run,
                 thread,
-                agent: d.driver.agent,
-                purpose: d.driver.purpose,
-                model: Some(d.driver.model.0.clone()),
-                state: driver_state_of(d),
+                agent: d.lease.agent,
+                purpose: d.lease.purpose,
+                model: Some(d.lease.model.0.clone()),
+                state: lease_state_of(d),
                 started: Some(d.started),
                 ended: d.ended,
             };
             by_run
-                .entry(d.driver.run)
+                .entry(d.lease.run)
                 .and_modify(|existing| {
                     if entry.started >= existing.started {
                         *existing = entry.clone();
@@ -1179,12 +1177,12 @@ impl ProjectStore {
             filter.kinds = Vec::new();
             filter.unattributed_children = true;
             for item in links.all(&filter, Order::TimeDesc)? {
-                let (Some(agent), Some(driver), Some(call)) =
+                let (Some(agent), Some(lease), Some(call)) =
                     (item.agent_id, item.driver_id, item.parent_call.clone())
                 else {
                     continue;
                 };
-                let key = ThreadKey::driver(agent, driver).child(call);
+                let key = ThreadKey::lease(agent, lease).child(call);
                 rows.extend(links.unattributed(&item, &key)?.and_then(keep));
             }
             rows.extend(

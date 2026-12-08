@@ -41,7 +41,7 @@ async fn edit_and_recall(
     spec.login = Some(x100_harness::LoginPlace::same(login));
     let handle = match harness.start(spec).await {
         Ok(handle) => handle,
-        Err(e) => panic!("the driver did not start: {e}"),
+        Err(e) => panic!("the connection did not start: {e}"),
     };
     eprintln!("started: {:?}", handle.info());
     let mut w = Watched::new(handle);
@@ -72,8 +72,8 @@ async fn edit_and_recall(
         "the second turn lost the first: {second:#?}"
     );
     w.assert_replay_matches().await;
-    let driver = state.join(x100_core::id::DriverId::from_u128(1).to_string());
-    eprintln!("usage as the login reports it: {}", usage(&driver).await);
+    let lease = state.join(x100_core::id::DriverId::from_u128(1).to_string());
+    eprintln!("usage as the login reports it: {}", usage(&lease).await);
     let warnings: Vec<_> = first
         .iter()
         .chain(&second)
@@ -96,22 +96,16 @@ async fn claude_in_a_terminal_on_the_builders_login() {
     let mut config = ClaudeTerminalConfig::new();
     config.program = program;
     let harness = ClaudeTerminal::new(config, Arc::new(FakeClock::new(Timestamp::from_millis(1))));
-    edit_and_recall(
-        &harness,
-        "claude-haiku-5-5",
-        login,
-        state.path(),
-        |driver| {
-            let path = driver.join("x100/status.json");
-            Box::pin(async move {
-                let status: serde_json::Value = std::fs::read_to_string(&path)
-                    .ok()
-                    .and_then(|t| serde_json::from_str(&t).ok())
-                    .unwrap_or_default();
-                format!("rate_limits {}", status["rate_limits"])
-            })
-        },
-    )
+    edit_and_recall(&harness, "claude-haiku-5-5", login, state.path(), |lease| {
+        let path = lease.join("x100/status.json");
+        Box::pin(async move {
+            let status: serde_json::Value = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_default();
+            format!("rate_limits {}", status["rate_limits"])
+        })
+    })
     .await;
 }
 
@@ -124,8 +118,8 @@ async fn codex_in_a_terminal_on_the_builders_login() {
     let mut config = CodexTerminalConfig::new();
     config.program = program;
     let harness = CodexTerminal::new(config, Arc::new(FakeClock::new(Timestamp::from_millis(1))));
-    edit_and_recall(&harness, "gpt-6-luna", login, state.path(), |driver| {
-        let socket = driver.join("socket/app.sock");
+    edit_and_recall(&harness, "gpt-6-luna", login, state.path(), |lease| {
+        let socket = lease.join("socket/app.sock");
         Box::pin(async move { read_codex_limits(&socket).await })
     })
     .await;

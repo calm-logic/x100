@@ -6,7 +6,6 @@ use std::time::Duration;
 use common::*;
 use x100_core::agent::{AgentEvent, AgentState, Position};
 use x100_core::appearance::Appearance;
-use x100_core::driver::{DriverEvent, DriverState, EndReason, RetireReason};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, InboxItemId, JobId, TaskId, WaitId};
@@ -14,6 +13,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::message::Route;
 use x100_core::party::Party;
+use x100_core::run::{EndReason, LeaseEvent, LeaseState, RetireReason};
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
 use x100_core::task::{Opening, Outcome, Phase, TaskState};
 use x100_core::wait::WaitEnd;
@@ -30,7 +30,7 @@ async fn run() -> World {
     let s = w.state();
     let marketing = agent(&s, "Marketing");
     assert_eq!(s.agent(marketing).unwrap().state, AgentState::Planned);
-    assert!(s.agent(marketing).unwrap().drivers.is_empty());
+    assert!(s.agent(marketing).unwrap().leases.is_empty());
 
     let question = s
         .open_questions()
@@ -111,12 +111,12 @@ async fn fernleaf_runs_as_an_organisation() {
             &log,
             |e| matches!(e, ProjectEvent::Agent { agent, event: AgentEvent::Delivered { .. } } if *agent == lead),
         );
-        let first_driver = first_seq(
+        let first_lease = first_seq(
             &log,
             |e| matches!(e, ProjectEvent::DriverStarted(d) if d.agent == lead),
         );
         assert!(
-            first_item < first_driver,
+            first_item < first_lease,
             "a lead started before it had work"
         );
     }
@@ -162,8 +162,8 @@ async fn fernleaf_runs_as_an_organisation() {
     assert_eq!(answer.message.route, Route::BuilderToCeo);
 
     let first_pack = |a: AgentId| {
-        let driver = s.agent(a).unwrap().drivers[0];
-        w.orch.start_pack(w.project, driver).expect("a start pack")
+        let lease = s.agent(a).unwrap().leases[0];
+        w.orch.start_pack(w.project, lease).expect("a start pack")
     };
     let ceo_pack = first_pack(ceo);
     assert!(
@@ -262,20 +262,20 @@ async fn fernleaf_runs_as_an_organisation() {
         |i| matches!(i, InboxItem::Job { job, .. } if *job == recheck.job.id),
     );
     assert_eq!(woken, Some(WaitEnd::Arrived));
-    let drivers = &s.agent(research).unwrap().drivers;
-    assert!(drivers.len() >= 2);
-    let first = s.driver(drivers[0]).unwrap();
+    let leases = &s.agent(research).unwrap().leases;
+    assert!(leases.len() >= 2);
+    let first = s.lease(leases[0]).unwrap();
     assert_eq!(
         first.state,
-        DriverState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
+        LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
     );
     let pack = w
         .orch
-        .start_pack(w.project, drivers[1])
+        .start_pack(w.project, leases[1])
         .expect("a start pack");
     assert!(pack.contains("Three found; pricing to recheck."), "{pack}");
     assert!(pack.contains("retired (WarmTooLong)"), "{pack}");
-    let woken = given_in(&log, drivers[1]);
+    let woken = given_in(&log, leases[1]);
     assert!(
         woken.iter().any(
             |i| matches!(item_of(&log, *i), InboxItem::Job { job, .. } if job == recheck.job.id)
@@ -495,13 +495,13 @@ fn woken_by(
     })
 }
 
-fn given_in(log: &[Envelope<ProjectEvent>], driver: x100_core::id::DriverId) -> Vec<InboxItemId> {
+fn given_in(log: &[Envelope<ProjectEvent>], lease: x100_core::id::DriverId) -> Vec<InboxItemId> {
     log.iter()
         .filter_map(|e| match &e.event {
             ProjectEvent::Driver {
-                driver: d,
-                event: DriverEvent::TurnStarted { given },
-            } if *d == driver => Some(given.clone()),
+                lease: d,
+                event: LeaseEvent::TurnStarted { given },
+            } if *d == lease => Some(given.clone()),
             _ => None,
         })
         .flatten()
@@ -525,19 +525,19 @@ fn handled(log: &[Envelope<ProjectEvent>], item: InboxItemId) -> bool {
     for e in log {
         match &e.event {
             ProjectEvent::Driver {
-                driver,
-                event: DriverEvent::TurnStarted { given },
+                lease,
+                event: LeaseEvent::TurnStarted { given },
             } if given.contains(&item) => {
-                holder = Some(*driver);
+                holder = Some(*lease);
             }
             ProjectEvent::Driver {
-                driver,
-                event: DriverEvent::TurnEnded,
-            } if holder == Some(*driver) => return true,
+                lease,
+                event: LeaseEvent::TurnEnded,
+            } if holder == Some(*lease) => return true,
             ProjectEvent::Driver {
-                driver,
-                event: DriverEvent::Failed(_) | DriverEvent::Stopped(_),
-            } if holder == Some(*driver) => {
+                lease,
+                event: LeaseEvent::Failed(_) | LeaseEvent::Stopped(_),
+            } if holder == Some(*lease) => {
                 holder = None;
             }
             _ => {}
@@ -577,19 +577,19 @@ fn print_summary(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
     fn tree(s: &ProjectState, a: AgentId, depth: usize) {
         let r = s.agent(a).unwrap();
         eprintln!(
-            "{}{} ({}, {} driver(s), {})",
+            "{}{} ({}, {} connection(s), {})",
             "  ".repeat(depth + 1),
             r.role,
             r.state.name(),
-            r.drivers.len(),
-            if r.drivers.is_empty() {
+            r.leases.len(),
+            if r.leases.is_empty() {
                 "never started".into()
             } else {
                 format!(
                     "{} turn(s)",
-                    r.drivers
+                    r.leases
                         .iter()
-                        .filter_map(|d| s.driver(*d))
+                        .filter_map(|d| s.lease(*d))
                         .map(|d| d.turns)
                         .sum::<u32>()
                 )

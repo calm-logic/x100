@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use tokio::sync::mpsc;
-use x100_core::driver::{Driver, DriverEvent, Failure, RunPurpose, StartReason, View};
 use x100_core::id::RunId;
 use x100_core::inbox::InboxItem;
+use x100_core::run::{Driver, Failure, LeaseEvent, RunPurpose, StartReason, View};
 use x100_core::thread::{InputKind, ItemBody};
 use x100_harness::{ConnectionControl, ConnectionOutput, Entry};
 
@@ -29,14 +29,14 @@ pub(crate) async fn run(
     mut cmds: mpsc::UnboundedReceiver<Cmd>,
     msgs: mpsc::UnboundedSender<Msg>,
 ) {
-    let (agent, driver, task) = (start.agent, start.driver, start.task);
+    let (agent, lease, task) = (start.agent, start.lease, start.task);
     let actor_redactor = shared.redactor.clone();
     let mut actor = Actor_ {
         shared,
         ctx,
         agent,
-        driver,
-        run: RunId::from_driver(driver),
+        lease,
+        run: RunId::from_driver(lease),
         task,
         record: None,
         carried: start.carried.clone(),
@@ -64,13 +64,13 @@ pub(crate) async fn run(
         actor.record_chunk(rest).await;
     }
     let processes = Arc::clone(&actor.shared.processes);
-    if let Err(e) = blocking(move || processes.forget(driver)).await {
-        eprintln!("x100: could not cross driver {driver}'s process off the list: {e}");
+    if let Err(e) = blocking(move || processes.forget(lease)).await {
+        eprintln!("x100: could not cross connection {lease}'s process off the list: {e}");
     }
-    actor.shared.fleet.release(driver);
+    actor.shared.fleet.release(lease);
     let _ = msgs.send(Msg::Exited {
         agent,
-        driver,
+        lease,
         task,
         exit,
     });
@@ -90,7 +90,7 @@ impl Actor_ {
             resume,
             ..
         } = start;
-        let (agent, driver, self_task) = (self.agent, self.driver, self.task);
+        let (agent, lease, self_task) = (self.agent, self.lease, self.task);
         let harness = self.shared.harness(choice.harness);
         self.offer = harness
             .as_ref()
@@ -128,29 +128,27 @@ impl Actor_ {
                         let existing_lead = s
                             .agent(agent)
                             .into_iter()
-                            .flat_map(|a| a.drivers.iter().rev())
-                            .filter_map(|id| s.driver(*id))
-                            .find(|d| {
-                                d.driver.purpose == RunPurpose::Lead && d.driver.task.is_none()
-                            })
-                            .map(|d| d.driver.run);
+                            .flat_map(|a| a.leases.iter().rev())
+                            .filter_map(|id| s.lease(*id))
+                            .find(|d| d.lease.purpose == RunPurpose::Lead && d.lease.task.is_none())
+                            .map(|d| d.lease.run);
                         (
-                            existing_lead.unwrap_or_else(|| RunId::from_driver(driver)),
+                            existing_lead.unwrap_or_else(|| RunId::from_driver(lease)),
                             None,
                         )
                     } else {
-                        (RunId::from_driver(driver), task_parent_run)
+                        (RunId::from_driver(lease), task_parent_run)
                     }
                 };
                 let (run, parent_run) = match &why {
                     StartReason::Handoff(h) => s
-                        .driver(h.replaces)
-                        .map(|prev| (prev.driver.run, prev.driver.parent_run))
+                        .lease(h.replaces)
+                        .map(|prev| (prev.lease.run, prev.lease.parent_run))
                         .unwrap_or_else(fallback_run),
                     StartReason::Resumed { from } => s
-                        .driver(*from)
-                        .filter(|prev| prev.driver.task == self_task)
-                        .map(|prev| (prev.driver.run, prev.driver.parent_run))
+                        .lease(*from)
+                        .filter(|prev| prev.lease.task == self_task)
+                        .map(|prev| (prev.lease.run, prev.lease.parent_run))
                         .unwrap_or_else(fallback_run),
                     _ => fallback_run(),
                 };
@@ -163,7 +161,7 @@ impl Actor_ {
                 );
                 (
                     why,
-                    s.agent(agent).and_then(|a| a.drivers.last().copied()),
+                    s.agent(agent).and_then(|a| a.leases.last().copied()),
                     long_cache,
                     purpose,
                     run,
@@ -173,7 +171,7 @@ impl Actor_ {
             .await;
         self.run = run;
         let record = Driver {
-            id: driver,
+            id: lease,
             run,
             parent_run,
             agent,
@@ -192,10 +190,10 @@ impl Actor_ {
             let ctx = Arc::clone(&self.ctx);
             blocking(move || ctx.commit(|s, _| (route::started(s, record), ())))
                 .await
-                .map_err(|e| format!("the log refused a driver's events: {e}"))
+                .map_err(|e| format!("the log refused a connection's events: {e}"))
         };
         if let Err(e) = started {
-            eprintln!("x100: driver {driver} could not be recorded, so it did not start: {e}");
+            eprintln!("x100: connection {lease} could not be recorded, so it did not start: {e}");
             return Exit::Refused;
         }
         let Some(harness) = harness else {
@@ -222,7 +220,7 @@ impl Actor_ {
             &self.shared,
             &self.ctx,
             agent,
-            driver,
+            lease,
             self.task,
             choice.harness,
             &*harness,
@@ -241,7 +239,7 @@ impl Actor_ {
         let split = self.start_pack(why, workspace).await;
         self.prompt.initial = split.initial.len();
         self.record(Entry {
-            source: Some(format!("x100:{driver}:start_pack")),
+            source: Some(format!("x100:{lease}:start_pack")),
             ..Entry::of(ItemBody::Input {
                 kind: InputKind::StartPack,
                 text: split.full(),
@@ -250,7 +248,7 @@ impl Actor_ {
         })
         .await;
         self.record(Entry {
-            source: Some(format!("x100:{driver}:driver_start")),
+            source: Some(format!("x100:{lease}:lease_start")),
             ..Entry::of(ItemBody::DriverStarted {
                 from: previous,
                 model: choice.model.0.clone(),
@@ -277,12 +275,12 @@ impl Actor_ {
             split.initial.clone()
         };
         self.pending_initial = (!initial_context.is_empty()).then(|| initial_context.clone());
-        let tools = self.shared.desk.issue(driver, Arc::clone(&self.ctx));
+        let tools = self.shared.desk.issue(lease, Arc::clone(&self.ctx));
         let spec = spec::build(
             &self.shared,
             &self.ctx,
             &*harness,
-            driver,
+            lease,
             &choice,
             dir.clone(),
             split.system.clone(),
@@ -299,14 +297,14 @@ impl Actor_ {
             Ok(h) => h,
             Err(e) if resume_id.is_some() => {
                 eprintln!(
-                    "x100: driver {driver} could not resume prior session ({e}); starting fresh"
+                    "x100: connection {lease} could not resume prior session ({e}); starting fresh"
                 );
                 self.pending_initial = (!split.initial.is_empty()).then(|| split.initial.clone());
                 let fresh = spec::build(
                     &self.shared,
                     &self.ctx,
                     &*harness,
-                    driver,
+                    lease,
                     &choice,
                     dir,
                     split.system,
@@ -330,7 +328,7 @@ impl Actor_ {
         if let Some(session) = handle.info().session.clone() {
             let _ = msgs.send(Msg::Session {
                 agent,
-                driver,
+                lease,
                 task: self.task,
                 session,
                 dir: session_dir,
@@ -360,8 +358,8 @@ impl Actor_ {
                         return exit;
                     }
                     Some(Cmd::End(why, over, ack)) => {
-                        let over = over.map(DriverEvent::OverShare);
-                        let ending = over.into_iter().chain([DriverEvent::Retired(why)]);
+                        let over = over.map(LeaseEvent::OverShare);
+                        let ending = over.into_iter().chain([LeaseEvent::Retired(why)]);
                         self.end(ending.collect(), Vec::new(), None).await;
                         control.stop().await;
                         let _ = ack.send(());
@@ -417,20 +415,20 @@ impl Actor_ {
         let Some(from) = r.dir.clone().filter(|from| *from != to) else {
             return Some(r);
         };
-        let (session, driver) = (r.session.clone(), self.driver);
+        let (session, lease) = (r.session.clone(), self.lease);
         let copied = blocking(move || spec::carry_session(&from, &to, &session)).await;
         match copied {
             Ok(n) if n > 0 => Some(r),
             Ok(_) => {
                 eprintln!(
-                    "x100: driver {driver} found no files of session {} to resume; starting fresh",
+                    "x100: connection {lease} found no files of session {} to resume; starting fresh",
                     r.session
                 );
                 None
             }
             Err(e) => {
                 eprintln!(
-                    "x100: driver {driver} could not copy session {} to resume it ({e}); starting \
+                    "x100: connection {lease} could not copy session {} to resume it ({e}); starting \
                      fresh",
                     r.session
                 );
@@ -448,19 +446,19 @@ impl Actor_ {
             .and_then(|t| t.caps(window))
             .map(|c| c.initial);
         let share = (self.shared.settings)().start_pack_share.value();
-        let driver_model = self
+        let connection_model = self
             .record
             .as_ref()
             .map(|d| (d.model.clone(), self.offer.as_ref().map(|o| o.tier)));
         blocking(move || {
-            let allowed_drivers = format_allowed_drivers(&ctx, &shared);
+            let allowed_models = format_allowed_models(&ctx, &shared);
             let pack = pack::Pack {
                 why,
                 workspace,
                 window_tokens: window,
                 share_percent: share,
-                driver_model,
-                allowed_drivers,
+                connection_model,
+                allowed_models,
                 cap,
                 task,
             };
@@ -482,7 +480,7 @@ impl Actor_ {
     }
 }
 
-fn format_allowed_drivers(ctx: &ProjectCtx, shared: &Shared) -> String {
+fn format_allowed_models(ctx: &ProjectCtx, shared: &Shared) -> String {
     let allowed = ctx
         .store
         .log

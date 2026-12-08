@@ -23,7 +23,7 @@ use std::time::Duration;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use x100_client::{Client, Options};
-use x100_core::fold::{DriverRecord, ProjectState};
+use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::{DriverId, ProjectId};
 use x100_proto::{CreateProject, Snapshot};
 
@@ -92,7 +92,7 @@ name = "fake-anthropic"
 [[model]]
 model = "fake-small"
 context_window = 200000
-# The CEO's task from the builder needs High, and a driver must meet it.
+# The CEO's task from the builder needs High, and a connection must meet it.
 efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 
@@ -101,7 +101,7 @@ price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 when = { input_contains = "SLEEP" }
 repeat = true
 # The background process stands for whatever a harness started and left running: it stays in the
-# driver's process group when the driver itself is gone.
+# connection's process group when the connection itself is gone.
 steps = [
   { run = "sleep 300 >/dev/null 2>&1 &" },
   { text = "going to sleep" },
@@ -272,7 +272,7 @@ impl Env {
     }
 
     fn recorded(&self) -> Vec<(String, u32)> {
-        let Ok(text) = std::fs::read_to_string(self.data.join("drivers.json")) else {
+        let Ok(text) = std::fs::read_to_string(self.data.join("connections.json")) else {
             return Vec::new();
         };
         let map: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
@@ -499,20 +499,20 @@ pub async fn create_project(client: &Client, env: &Env, name: &str) -> ProjectId
     project
 }
 
-pub fn drivers(s: &Snapshot, project: ProjectId) -> Vec<DriverRecord> {
+pub fn leases(s: &Snapshot, project: ProjectId) -> Vec<LeaseRecord> {
     s.projects
         .get(&project)
-        .map(|p| p.drivers().cloned().collect())
+        .map(|p| p.leases().cloned().collect())
         .unwrap_or_default()
 }
 
-pub fn ceo_driver(p: &ProjectState) -> Option<&DriverRecord> {
+pub fn ceo_lease(p: &ProjectState) -> Option<&LeaseRecord> {
     let ceo = p.project()?.ceo;
-    p.agent(ceo)?.drivers.last().and_then(|d| p.driver(*d))
+    p.agent(ceo)?.leases.last().and_then(|d| p.lease(*d))
 }
 
-pub fn only_driver(s: &Snapshot, project: ProjectId) -> Option<DriverId> {
-    drivers(s, project).first().map(|d| d.driver.id)
+pub fn only_lease(s: &Snapshot, project: ProjectId) -> Option<DriverId> {
+    leases(s, project).first().map(|d| d.lease.id)
 }
 
 pub fn path(p: &str) -> &Path {

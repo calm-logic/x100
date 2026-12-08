@@ -425,7 +425,7 @@ table! {
 
     EGRESS_PROVIDER = row(
         "egress.own_provider",
-        "a request from a driver's harness to the model provider x100 started it on",
+        "a request from a connection's harness to the model provider x100 started it on",
         Other,
         Low,
         "The harness's own traffic to its model, which x100 chose; not the agent's action.",
@@ -439,7 +439,7 @@ table! {
     );
     EGRESS_TELEMETRY = row(
         "egress.telemetry_dropped",
-        "an exact request (method, host and path) that a driver's own harness is known to send as telemetry",
+        "an exact request (method, host and path) that a connection's own harness is known to send as telemetry",
         Other,
         Low,
         "Nothing went out: the harness's own telemetry, which x100 drops and never holds for the builder.",

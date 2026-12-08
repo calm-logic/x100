@@ -30,8 +30,8 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 use x100_core::credential::{Credential, CredentialScope, Projects};
-use x100_core::driver::RunPurpose;
 use x100_core::id::{ActionId, AgentId, CredentialRef, DriverId, ProjectId};
+use x100_core::run::RunPurpose;
 use x100_vault::{
     Admission, Admit, EgressReport, NoKeychain, Proxy, ProxyConfig, Requester, Route, SecretValue,
     UpstreamTrust, Vault,
@@ -50,7 +50,7 @@ pub fn requester(purpose: RunPurpose) -> Requester {
     Requester {
         project: PROJECT,
         agent: AgentId::from_u128(80),
-        driver: DriverId::from_u128(90),
+        lease: DriverId::from_u128(90),
         purpose,
     }
 }

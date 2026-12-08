@@ -119,8 +119,8 @@ fn the_team_tab_lists_every_agent_with_what_it_is_on() {
         if let Some(task) = row.task {
             assert!(line.contains(&task.task.title), "{line}");
         }
-        if let Some(driver) = row.driver {
-            assert!(line.contains(&driver.driver.model.0), "{line}");
+        if let Some(lease) = row.lease {
+            assert!(line.contains(&lease.lease.model.0), "{line}");
         }
         assert!(line.contains(words::effort(row.effort.max())), "{line}");
     }
@@ -134,15 +134,15 @@ fn the_team_tab_lists_every_agent_with_what_it_is_on() {
 
     o.screen.press(KeyCode::Char('d'));
     let text = o.screen.text();
-    let live: Vec<_> = p.live_drivers().collect();
+    let live: Vec<_> = p.live_leases().collect();
     assert!(!live.is_empty());
     for d in live {
-        let agent = p.agent(d.driver.agent).unwrap();
+        let agent = p.agent(d.lease.agent).unwrap();
         let line = text
             .lines()
-            .find(|l| l.starts_with(&agent.role) && l.contains(words::driver_state(&d.state)))
-            .unwrap_or_else(|| panic!("no driver row for {} on\n{text}", agent.role));
-        assert!(line.contains(&d.driver.model.0) && line.contains(&words::money(d.spent.cost)));
+            .find(|l| l.starts_with(&agent.role) && l.contains(words::lease_state(&d.state)))
+            .unwrap_or_else(|| panic!("no connection row for {} on\n{text}", agent.role));
+        assert!(line.contains(&d.lease.model.0) && line.contains(&words::money(d.spent.cost)));
     }
 }
 
@@ -233,7 +233,7 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
     shows(&text, "It reports no windows");
     shows(&text, "Nothing is waiting for capacity.");
     o.wait("the machine's room is shown", |s| {
-        s.contains("drivers live") && s.contains("free of") && s.contains("floor")
+        s.contains("connections live") && s.contains("free of") && s.contains("floor")
     });
     let lead = *view
         .leads

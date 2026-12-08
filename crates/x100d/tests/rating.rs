@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::{DaemonProc, Env, WAIT, ceo_driver, create_project, until};
+use common::{DaemonProc, Env, WAIT, ceo_lease, create_project, until};
 use standin::{INPUT_TOKENS, Says, StandIn};
 use x100_client::Client;
 use x100_client::waiting::{Across, Item};
@@ -13,7 +13,6 @@ use x100_client::wording::{Names, line};
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::control::StopTarget;
 use x100_core::decision::DecisionProvider;
-use x100_core::driver::{DriverWait, Incompatible};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{ChatItem, Key, ProjectState, Stuck, WaitingKind};
@@ -24,6 +23,7 @@ use x100_core::message::{ChatPick, Route};
 use x100_core::money::Money;
 use x100_core::project::SettingChange;
 use x100_core::rating::{Difficulty, Rated, Rates};
+use x100_core::run::{Incompatible, RoomWait};
 use x100_core::signal::AutoTrigger;
 use x100_core::task::TaskState;
 use x100_proto::{
@@ -187,10 +187,10 @@ async fn first_message(r: &Rig, id: ProjectId, body: &str) -> (String, Effort) {
     let d = r
         .client
         .wait_for(WAIT, move |s| {
-            ceo_driver(s.projects.get(&id)?).map(|d| d.driver.clone())
+            ceo_lease(s.projects.get(&id)?).map(|d| d.lease.clone())
         })
         .await
-        .expect("the chief's first driver starts");
+        .expect("the chief's first connection starts");
     (d.model.0, d.effort)
 }
 
@@ -221,14 +221,14 @@ async fn choice_line(r: &Rig, id: ProjectId) -> String {
         files: &files,
     };
     let first = state
-        .first_rated_driver()
-        .expect("a driver after the rating");
+        .first_rated_lease()
+        .expect("a connection after the rating");
     log(&r.client, id)
         .await
         .iter()
         .find(|e| matches!(&e.event, ProjectEvent::DriverStarted(d) if d.id == first))
         .map(|e| line(e, &names).text)
-        .expect("the driver's start is in the log")
+        .expect("the connection's start is in the log")
 }
 
 fn rated(state: &ProjectState) -> Rated {
@@ -316,7 +316,7 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
             assert_eq!(state.budget().unwrap().project.spent, charge.cost);
             let ceo = state.project().unwrap().ceo;
             assert!(events.iter().any(|e| matches!(e,
-                ProjectEvent::CredentialUsed(u) if u.agent == ceo && u.driver.is_none())));
+                ProjectEvent::CredentialUsed(u) if u.agent == ceo && u.lease.is_none())));
 
             let words = choice_line(&r, id).await;
             let rated_as = option.replace('_', " ");
@@ -337,8 +337,8 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
         .client
         .project(id)
         .unwrap()
-        .drivers()
-        .map(|d| d.driver.id)
+        .leases()
+        .map(|d| d.lease.id)
         .collect();
     r.daemon.terminate();
     r.daemon = spawn_daemon(&r.env, &r.standin);
@@ -351,9 +351,9 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
         .client
         .wait_for(WAIT, move |s| {
             let p = s.projects.get(&id)?;
-            ceo_driver(p)
-                .filter(|d| !before.contains(&d.driver.id))
-                .map(|d| d.driver.clone())
+            ceo_lease(p)
+                .filter(|d| !before.contains(&d.lease.id))
+                .map(|d| d.lease.clone())
         })
         .await
         .unwrap_or_else(|e| {
@@ -362,8 +362,8 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
             panic!(
                 "the chief did not start again ({e:?}): {:?} {:?}",
                 p.agent(ceo).map(|a| (&a.state, a.inbox.waiting().count())),
-                p.drivers()
-                    .map(|d| (&d.driver.model, &d.state))
+                p.leases()
+                    .map(|d| (&d.lease.model, &d.state))
                     .collect::<Vec<_>>()
             )
         });
@@ -622,7 +622,7 @@ async fn each_new_builder_task_is_rated_while_the_picker_is_on_automatic() {
         .await
         .unwrap();
     let os = held(&r, id, "Operating system").await;
-    let before: Vec<DriverId> = chief_drivers(&r, id).iter().map(|d| d.0).collect();
+    let before: Vec<DriverId> = chief_leases(&r, id).iter().map(|d| d.0).collect();
     answer_and_finish(&r, id, os).await;
     assert_eq!(ratings_asked(&r), 2, "the new task was rated");
     assert_eq!(ratings_recorded(&r, id).await, 2);
@@ -631,7 +631,7 @@ async fn each_new_builder_task_is_rated_while_the_picker_is_on_automatic() {
     assert_eq!(rating.of, Rates::Task(os));
     assert_eq!(rating.difficulty(), Some(Difficulty::VeryHard));
     assert_eq!(chief_range(&state), EffortRange::new(Max, Max).unwrap());
-    let (_, model, effort) = next_chief_driver(&r, id, &before).await;
+    let (_, model, effort) = next_chief_lease(&r, id, &before).await;
     assert_eq!((model.as_str(), effort), ("fake-opus", Max));
     assert!(
         choice_line(&r, id)
@@ -692,16 +692,16 @@ fn chief_of(r: &Rig, id: ProjectId) -> AgentId {
     r.client.project(id).unwrap().project().unwrap().ceo
 }
 
-fn chief_drivers(r: &Rig, id: ProjectId) -> Vec<(DriverId, String, Effort)> {
+fn chief_leases(r: &Rig, id: ProjectId) -> Vec<(DriverId, String, Effort)> {
     let p = r.client.project(id).unwrap();
     let ceo = p.project().unwrap().ceo;
-    p.drivers()
-        .filter(|d| d.driver.agent == ceo)
-        .map(|d| (d.driver.id, d.driver.model.0.clone(), d.driver.effort))
+    p.leases()
+        .filter(|d| d.lease.agent == ceo)
+        .map(|d| (d.lease.id, d.lease.model.0.clone(), d.lease.effort))
         .collect()
 }
 
-async fn next_chief_driver(
+async fn next_chief_lease(
     r: &Rig,
     id: ProjectId,
     before: &[DriverId],
@@ -711,12 +711,12 @@ async fn next_chief_driver(
         .wait_for(WAIT, move |s| {
             let p = s.projects.get(&id)?;
             let ceo = p.project()?.ceo;
-            p.drivers()
-                .find(|d| d.driver.agent == ceo && !before.contains(&d.driver.id))
-                .map(|d| (d.driver.id, d.driver.model.0.clone(), d.driver.effort))
+            p.leases()
+                .find(|d| d.lease.agent == ceo && !before.contains(&d.lease.id))
+                .map(|d| (d.lease.id, d.lease.model.0.clone(), d.lease.effort))
         })
         .await
-        .expect("the chief starts a driver")
+        .expect("the chief starts a connection")
 }
 
 async fn until_rated(r: &Rig, id: ProjectId) {
@@ -771,7 +771,7 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
         .wait_for(WAIT, |s| {
             let p = s.projects.get(&id)?;
             match &p.agent(ceo)?.state {
-                AgentState::Waiting(Waiting::ForDriver(why))
+                AgentState::Waiting(Waiting::ForRoom(why))
                     if why.contains(&Incompatible::HarnessBlocked(blocked)) =>
                 {
                     Some((why.clone(), list(s)))
@@ -781,15 +781,14 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
         })
         .await
         .expect("the chief waits on the blocked harness");
-    assert_eq!(DriverWait::of(&why), DriverWait::Harness, "{why:?}");
+    assert_eq!(RoomWait::of(&why), RoomWait::Harness, "{why:?}");
     assert!(
-        !items
-            .iter()
-            .any(|i| i.waiting.key() == Key::Harness(blocked)
-                || i.waiting.key() == Key::NoDriver(ceo)),
+        !items.iter().any(
+            |i| i.waiting.key() == Key::Harness(blocked) || i.waiting.key() == Key::NoRoom(ceo)
+        ),
         "a refused key needs no one while the daemon tries it: {items:#?}"
     );
-    let tried: Vec<String> = chief_drivers(&r, id).into_iter().map(|d| d.1).collect();
+    let tried: Vec<String> = chief_leases(&r, id).into_iter().map(|d| d.1).collect();
     assert_eq!(tried, [a_top], "the top tier only, never the mid tier");
 
     let state = r.client.project(id).unwrap();
@@ -805,12 +804,12 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
         .iter()
         .rev()
         .find(|e| {
-            matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::NoDriver(_) }
+            matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::NoRoom(_) }
                 if *agent == ceo)
         })
         .map(|e| line(e, &names).text)
         .expect("the wait is in the Log");
-    assert!(said.starts_with("No driver fits Lead: "), "{said}");
+    assert!(said.starts_with("No connection fits Lead: "), "{said}");
     assert!(
         said.contains(&format!("{anthropic} is blocked until a try of it works")),
         "{said}"
@@ -827,7 +826,7 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
                     m.message.route == Route::DaemonToBuilder
                         && m.message
                             .body
-                            .starts_with("The project lead is waiting for a driver: ")
+                            .starts_with("The project lead is waiting for a connection: ")
                         && m.message.body.contains(&notice)
                 })
                 .then_some(())
@@ -855,8 +854,8 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
         })
         .await
         .unwrap();
-    let before: Vec<DriverId> = chief_drivers(&r, id).into_iter().map(|d| d.0).collect();
-    let (_, model, effort) = next_chief_driver(&r, id, &before).await;
+    let before: Vec<DriverId> = chief_leases(&r, id).into_iter().map(|d| d.0).collect();
+    let (_, model, effort) = next_chief_lease(&r, id, &before).await;
     assert_eq!((model.as_str(), effort), (a_top, Effort::High));
     r.client
         .wait_for(WAIT, |s| {
@@ -908,12 +907,12 @@ async fn a_rated_effort_no_model_of_the_tier_offers_lists_the_chief_until_its_ra
         .wait_for(WAIT, |s| {
             list(s)
                 .into_iter()
-                .find(|i| i.waiting.key() == Key::NoDriver(ceo))
+                .find(|i| i.waiting.key() == Key::NoRoom(ceo))
         })
         .await
         .expect("the chief is listed as stuck");
     let WaitingKind::Stuck {
-        why: Stuck::NoDriver(why),
+        why: Stuck::NoRoom(why),
         ..
     } = item.waiting.kind
     else {
@@ -923,21 +922,18 @@ async fn a_rated_effort_no_model_of_the_tier_offers_lists_the_chief_until_its_ra
         why,
         [Incompatible::NoEffortInRange, Incompatible::NothingAllowed]
     );
-    assert_eq!(DriverWait::of(&why), DriverWait::Setting);
-    assert!(chief_drivers(&r, id).is_empty(), "no driver started");
+    assert_eq!(RoomWait::of(&why), RoomWait::Setting);
+    assert!(chief_leases(&r, id).is_empty(), "no connection started");
 
     r.client
         .set_effort_range(id, ceo, EffortRange::new(High, Max).unwrap())
         .await
         .unwrap();
-    let (_, model, effort) = next_chief_driver(&r, id, &[]).await;
+    let (_, model, effort) = next_chief_lease(&r, id, &[]).await;
     assert_eq!((model.as_str(), effort), (OPENAI.1[2], High));
     r.client
         .wait_for(WAIT, |s| {
-            (!list(s)
-                .iter()
-                .any(|i| i.waiting.key() == Key::NoDriver(ceo)))
-            .then_some(())
+            (!list(s).iter().any(|i| i.waiting.key() == Key::NoRoom(ceo))).then_some(())
         })
         .await
         .expect("the item leaves");
@@ -978,12 +974,12 @@ async fn a_first_message_in_a_pause_is_rated_on_the_resume_and_a_pause_in_the_wa
         .expect("the message reaches the chief");
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(ratings_asked(&r), 0, "no rating in a pause");
-    assert!(chief_drivers(&r, id).is_empty(), "no turn in a pause");
+    assert!(chief_leases(&r, id).is_empty(), "no turn in a pause");
     r.client
         .request(ResumeProject { project: id })
         .await
         .unwrap();
-    let (_, model, effort) = next_chief_driver(&r, id, &[]).await;
+    let (_, model, effort) = next_chief_lease(&r, id, &[]).await;
     assert_eq!((model.as_str(), effort), (top, High));
     assert_eq!(ratings_asked(&r), 1);
     assert_eq!(ratings_recorded(&r, id).await, 1);
@@ -1006,7 +1002,7 @@ async fn a_first_message_in_a_pause_is_rated_on_the_resume_and_a_pause_in_the_wa
     until_rated(&r, id).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(r.client.project(id).unwrap().is_paused());
-    assert!(chief_drivers(&r, id).is_empty(), "no turn in a pause");
+    assert!(chief_leases(&r, id).is_empty(), "no turn in a pause");
     assert!(matches!(
         rated(&r.client.project(id).unwrap()),
         Rated::Answered {
@@ -1018,7 +1014,7 @@ async fn a_first_message_in_a_pause_is_rated_on_the_resume_and_a_pause_in_the_wa
         .request(ResumeProject { project: id })
         .await
         .unwrap();
-    let (_, model, effort) = next_chief_driver(&r, id, &[]).await;
+    let (_, model, effort) = next_chief_lease(&r, id, &[]).await;
     assert_eq!((model.as_str(), effort), (top, Max));
     assert_eq!(ratings_asked(&r), 2, "asked once for each project");
     assert_eq!(ratings_recorded(&r, id).await, 1);
@@ -1057,7 +1053,10 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
         .unwrap();
     until_rated(&r, id).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
-    assert!(chief_drivers(&r, id).is_empty(), "no driver while stopped");
+    assert!(
+        chief_leases(&r, id).is_empty(),
+        "no connection while stopped"
+    );
     r.client
         .request(StartWorkAgain {
             project: id,
@@ -1065,7 +1064,7 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
         })
         .await
         .unwrap();
-    let (_, model, effort) = next_chief_driver(&r, id, &[]).await;
+    let (_, model, effort) = next_chief_lease(&r, id, &[]).await;
     assert_eq!((model.as_str(), effort), (top, High));
 
     r.standin.rate(slow());
@@ -1080,14 +1079,14 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(r.client.project(other).unwrap().is_paused());
     assert!(
-        chief_drivers(&r, other).is_empty(),
-        "no driver while stopped"
+        chief_leases(&r, other).is_empty(),
+        "no connection while stopped"
     );
     r.client
         .request(ResumeProject { project: other })
         .await
         .unwrap();
-    let (_, model, effort) = next_chief_driver(&r, other, &[]).await;
+    let (_, model, effort) = next_chief_lease(&r, other, &[]).await;
     assert_eq!((model.as_str(), effort), (top, High));
 
     r.standin.rate(Says::Rating {
@@ -1106,7 +1105,7 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
             .send_chat(id, "Build a compiler", vec![], None)
             .await
             .unwrap();
-        let (first, model, effort) = next_chief_driver(&r, id, &[]).await;
+        let (first, model, effort) = next_chief_lease(&r, id, &[]).await;
         assert_eq!((model.as_str(), effort), (top, High), "{name}");
         let chief = StopTarget::Agent(ceo);
         if everything {
@@ -1122,20 +1121,20 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
         }
         r.client
             .wait_for(WAIT, move |s| {
-                let d = s.projects.get(&id)?.driver(first)?;
+                let d = s.projects.get(&id)?.lease(first)?;
                 (!d.state.is_live()).then_some(())
             })
             .await
-            .expect("the chief's driver ends");
+            .expect("the chief's connection ends");
         r.client
             .send_chat(id, "And another thing", vec![], None)
             .await
             .unwrap();
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(
-            chief_drivers(&r, id).len(),
+            chief_leases(&r, id).len(),
             1,
-            "{name}: no driver while stopped"
+            "{name}: no connection while stopped"
         );
         if everything {
             r.client
@@ -1151,7 +1150,7 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
                 .await
                 .unwrap();
         }
-        let (_, model, effort) = next_chief_driver(&r, id, &[first]).await;
+        let (_, model, effort) = next_chief_lease(&r, id, &[first]).await;
         assert_eq!((model.as_str(), effort), (top, High), "{name}");
         assert_eq!(ratings_recorded(&r, id).await, 1, "{name}");
     }

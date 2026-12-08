@@ -1,10 +1,10 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
-use x100_core::driver::{ContextFill, Failure};
 use x100_core::effort::Effort;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Price, Usage};
+use x100_core::run::{ContextFill, Failure};
 use x100_core::thread::{Partial, SubEnd, SubEvent, spawns_subagent};
 
 use super::VERSIONS;
@@ -118,7 +118,7 @@ impl AntigravityAcp {
             phase: None,
             turn_seq: 0,
             seg_seq: 0,
-            sources: Sources::new(spec.driver),
+            sources: Sources::new(spec.lease),
             last_context: None,
             turn_error: None,
             turn_text: String::new(),
@@ -371,7 +371,7 @@ impl AntigravityAcp {
         let cost = self.price.cost(&usage);
         let usage_source = Some(
             self.sources
-                .of_driver(&self.scope(), &format!("usage:t{}", self.turn_seq)),
+                .of_lease(&self.scope(), &format!("usage:t{}", self.turn_seq)),
         );
         fx.emit(
             ConnectionOutput::Spent(Spent {
@@ -902,7 +902,7 @@ mod tests {
 
     fn test_spec(effort: Effort) -> ConnectionSpec {
         ConnectionSpec {
-            driver: DriverId::from_u128(1),
+            lease: DriverId::from_u128(1),
             model: ModelName("gemini-3.8-flash".into()),
             effort,
             dir: "/work".into(),

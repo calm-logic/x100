@@ -4,7 +4,6 @@ use std::time::Duration;
 use x100_core::action::AskMeAbout;
 use x100_core::agent::{Agent, AgentEvent, Position};
 use x100_core::appearance::Appearance;
-use x100_core::driver::{Driver, DriverEvent, RunPurpose, StartReason, View};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::Shown;
@@ -14,6 +13,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
+use x100_core::run::{Driver, LeaseEvent, RunPurpose, StartReason, View};
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, Verdict};
 use x100_core::task_history::{self, Ask, Range, Series, TaskTimes};
 use x100_core::task_search::{TaskFilter, TaskStatus};
@@ -102,7 +102,7 @@ impl Log {
 
     fn turn_on(&mut self, task: TaskId) -> &mut Self {
         let item = InboxItemId::from_u128(1_000 + self.events.len() as u128);
-        let driver = DriverId::from_u128(2_000 + self.events.len() as u128);
+        let lease = DriverId::from_u128(2_000 + self.events.len() as u128);
         let on = opus();
         self.push(ProjectEvent::Agent {
             agent: WORKER,
@@ -112,8 +112,8 @@ impl Log {
             },
         });
         self.push(ProjectEvent::DriverStarted(Driver {
-            id: driver,
-            run: x100_core::id::RunId::from_driver(driver),
+            id: lease,
+            run: x100_core::id::RunId::from_driver(lease),
             parent_run: None,
             agent: WORKER,
             harness: on.harness,
@@ -127,8 +127,8 @@ impl Log {
             task: Some(task),
         }));
         self.push(ProjectEvent::Driver {
-            driver,
-            event: DriverEvent::TurnStarted { given: vec![item] },
+            lease,
+            event: LeaseEvent::TurnStarted { given: vec![item] },
         })
     }
 }

@@ -22,8 +22,8 @@ pub struct AgentModel {
     pub retired: bool,
     pub doing: String,
     pub progress: Option<u8>,
-    pub driver: Option<String>,
-    pub driver_effort: Option<Effort>,
+    pub lease: Option<String>,
+    pub lease_effort: Option<Effort>,
     pub range: EffortRange,
     pub agents: usize,
     pub builds: Option<String>,
@@ -36,12 +36,12 @@ impl AgentModel {
             Some(task) => task.task.title.clone(),
             None => words::agent_state(&row.agent.state).to_owned(),
         };
-        let driver = row.driver.map(|d| {
+        let lease = row.lease.map(|d| {
             format!(
                 "{} · {} · {}",
-                words::harness(daemon, d.driver.harness),
-                d.driver.model.0,
-                words::effort(d.driver.effort)
+                words::harness(daemon, d.lease.harness),
+                d.lease.model.0,
+                words::effort(d.lease.effort)
             )
         });
         Some(AgentModel {
@@ -54,8 +54,8 @@ impl AgentModel {
             retired: row.agent.state == x100_core::agent::AgentState::Retired,
             doing,
             progress: row.progress.map(|p| p.value()),
-            driver,
-            driver_effort: row.driver.map(|d| d.driver.effort),
+            lease,
+            lease_effort: row.lease.map(|d| d.lease.effort),
             range: row.effort,
             agents: p.children(agent).len(),
             builds: words::builds(
@@ -188,7 +188,7 @@ impl Render for AgentHeader {
                         None => m.doing.clone(),
                     })),
             )
-            .when_some(m.driver.clone(), |d, label| {
+            .when_some(m.lease.clone(), |d, label| {
                 d.child(
                     div()
                         .mt(px(8.))
@@ -197,7 +197,7 @@ impl Render for AgentHeader {
                         .items_center()
                         .gap(px(6.))
                         .child(widgets::pill(label))
-                        .child(widgets::pips(m.range, m.driver_effort)),
+                        .child(widgets::pips(m.range, m.lease_effort)),
                 )
             })
             .into_any_element()

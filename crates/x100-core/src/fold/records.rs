@@ -7,7 +7,6 @@ use crate::agent::AgentState;
 use crate::appearance::Appearance;
 use crate::capacity::Priority;
 use crate::comment::ThreadEntry;
-use crate::driver::{ContextFill, Driver, DriverState};
 use crate::effort::Effort;
 use crate::event::Seq;
 use crate::evidence::EvidenceItem;
@@ -20,6 +19,7 @@ use crate::message::Message;
 use crate::money::{Money, Usage};
 use crate::party::Actor;
 use crate::process::{Exposed, ProcessName};
+use crate::run::{ContextFill, Driver, LeaseState};
 use crate::sandbox::BuildOutput;
 use crate::signal::Reflection;
 use crate::size::{Size, SizeChange};
@@ -64,7 +64,7 @@ pub struct AgentRecord {
     pub open_tasks: Vec<TaskId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued: Vec<TaskId>,
-    pub drivers: Vec<DriverId>,
+    pub leases: Vec<DriverId>,
     pub skills: Vec<LoadedSkill>,
     pub processes: BTreeMap<ProcessName, RunningProcess>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -90,9 +90,9 @@ pub struct LoadedSkill {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DriverRecord {
-    pub driver: Driver,
-    pub state: DriverState,
+pub struct LeaseRecord {
+    pub lease: Driver,
+    pub state: LeaseState,
     pub started: Timestamp,
     pub ended: Option<Timestamp>,
     pub turns: u32,

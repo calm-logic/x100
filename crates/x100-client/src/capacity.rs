@@ -1,7 +1,7 @@
 use x100_core::agent::{AgentState, Position, Waiting};
 use x100_core::capacity::{Account, ByteCount, Room};
-use x100_core::driver::DriverWait;
 use x100_core::fold::{DaemonState, ProjectState};
+use x100_core::run::RoomWait;
 use x100_core::time::Timestamp;
 use x100_proto::MachineRoom;
 
@@ -119,10 +119,10 @@ impl CapacityView {
         let mut queue: Vec<(_, QueuedRow)> = project
             .agents()
             .filter_map(|a| {
-                let AgentState::Waiting(Waiting::ForDriver(why)) = &a.state else {
+                let AgentState::Waiting(Waiting::ForRoom(why)) = &a.state else {
                     return None;
                 };
-                let DriverWait::Queued { expected } = DriverWait::of(why) else {
+                let RoomWait::Queued { expected } = RoomWait::of(why) else {
                     return None;
                 };
                 let reasons: Vec<String> = why
@@ -176,7 +176,7 @@ impl WindowRow {
 impl QueuedRow {
     pub fn expected(&self) -> String {
         self.expected.map_or_else(
-            || "when a driver ends".into(),
+            || "when a connection ends".into(),
             |at| format!("expected {}", words::moment(at)),
         )
     }

@@ -5,13 +5,13 @@ use std::time::Duration;
 
 use common::*;
 use x100_core::agent::{AgentState, Waiting};
-use x100_core::driver::{DriverEvent, Incompatible};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::money::Money;
 use x100_core::objective::{
     Direction, EvalFailure, EvalOutcome, Objective, RoundEnd, RoundEvent, RoundNo, RoundState,
     Score,
 };
+use x100_core::run::{Incompatible, LeaseEvent};
 
 const CLIMB: &str = r#"
 [harness]
@@ -206,8 +206,8 @@ async fn three_rounds_are_scored_with_their_spend_and_the_best_score_rises() {
     assert!(said.contains("the builder set the objective"), "{said}");
     assert!(said.contains("round 3: 30; best 30"), "{said}");
     assert!(!said.contains("xyzzy"), "an agent read the command: {said}");
-    let driver = s.agent(w.ceo).unwrap().drivers.last().copied().unwrap();
-    let pack = w.orch.start_pack(w.project, driver).unwrap();
+    let lease = s.agent(w.ceo).unwrap().leases.last().copied().unwrap();
+    let pack = w.orch.start_pack(w.project, lease).unwrap();
     assert!(pack.contains("OBJECTIVE:"), "{pack}");
     assert!(!pack.contains("xyzzy"));
     w.finish().await;
@@ -263,7 +263,7 @@ async fn a_round_at_its_budget_ends_and_no_turn_starts_until_it_is_scored() {
             &e.event,
             ProjectEvent::DriverStarted(_)
                 | ProjectEvent::Driver {
-                    event: DriverEvent::TurnStarted { .. },
+                    event: LeaseEvent::TurnStarted { .. },
                     ..
                 }
         )
@@ -274,7 +274,7 @@ async fn a_round_at_its_budget_ends_and_no_turn_starts_until_it_is_scored() {
         around(&log, ended, scored_at)
     );
     let waited = log[ended..scored_at].iter().any(|e| {
-        matches!(&e.event, ProjectEvent::Agent { event: x100_core::agent::AgentEvent::NoDriver(why), .. }
+        matches!(&e.event, ProjectEvent::Agent { event: x100_core::agent::AgentEvent::NoRoom(why), .. }
             if why.iter().all(|w| matches!(w, Incompatible::RoundOver(RoundNo(1)))))
     });
     assert!(
@@ -299,9 +299,9 @@ async fn a_round_at_its_budget_ends_and_no_turn_starts_until_it_is_scored() {
     assert!(
         !matches!(
             s.agent(scorer).unwrap().state,
-            AgentState::Waiting(Waiting::ForDriver(_))
+            AgentState::Waiting(Waiting::ForRoom(_))
         ),
-        "the worker still waits for a driver"
+        "the worker still waits for a connection"
     );
     w.finish().await;
 }

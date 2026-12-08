@@ -19,9 +19,9 @@ pub fn agent_line(c: &Ctx, id: AgentId, depth: usize) -> Option<Line<'static>> {
     let progress = row
         .progress
         .map_or_else(String::new, |p| format!("{}%", p.value()));
-    let driver = row
-        .driver
-        .map_or_else(String::new, |d| output_log::driver_label(c.d, &d.driver));
+    let lease = row
+        .lease
+        .map_or_else(String::new, |d| output_log::lease_label(c.d, &d.lease));
     let range = format!(
         "{} to {}",
         words::effort(row.effort.min()),
@@ -52,7 +52,7 @@ pub fn agent_line(c: &Ctx, id: AgentId, depth: usize) -> Option<Line<'static>> {
         span(cell(&progress, 5), DIM),
     ];
     if c.width >= 120 {
-        line.push(span(cell(&driver, 38), DIM));
+        line.push(span(cell(&lease, 38), DIM));
         line.push(span(range, DIM));
         if let Some(builds) = words::builds(
             row.agent.build_output.as_ref(),
@@ -85,7 +85,7 @@ pub fn page(c: &Ctx) -> Page {
         return page;
     };
     page.styled(
-        "Enter opens an agent.  d lists drivers.  x reverts the selected change to the team.",
+        "Enter opens an agent.  d lists connections.  x reverts the selected change to the team.",
         DIM,
     );
     page.blank();
@@ -125,10 +125,10 @@ fn history(c: &Ctx, page: &mut Page) {
     }
 }
 
-pub fn drivers(c: &Ctx) -> Page {
+pub fn leases(c: &Ctx) -> Page {
     let mut page = Page::new();
     page.styled(
-        "s stops the selected driver and hands its work on.  d lists agents.",
+        "s stops the selected connection and hands its work on.  d lists agents.",
         DIM,
     );
     page.styled(
@@ -145,25 +145,25 @@ pub fn drivers(c: &Ctx) -> Page {
         ),
         DIM,
     );
-    let mut live: Vec<_> = c.p.live_drivers().collect();
-    live.sort_by_key(|d| (d.started, d.driver.id));
+    let mut live: Vec<_> = c.p.live_leases().collect();
+    live.sort_by_key(|d| (d.started, d.lease.id));
     for d in live {
-        let agent = super::role(c.p, d.driver.agent);
+        let agent = super::role(c.p, d.lease.agent);
         let line = format!(
             "{}{}{}{}{}{}{}{}",
             cell(&agent, 14),
-            cell(&words::harness(c.d, d.driver.harness), 22),
-            cell(&d.driver.model.0, 14),
-            cell(words::effort(d.driver.effort), 8),
-            cell(&words::machine(c.d, d.driver.machine), 12),
-            cell(words::driver_state(&d.state), 12),
+            cell(&words::harness(c.d, d.lease.harness), 22),
+            cell(&d.lease.model.0, 14),
+            cell(words::effort(d.lease.effort), 8),
+            cell(&words::machine(c.d, d.lease.machine), 12),
+            cell(words::lease_state(&d.state), 12),
             cell(&words::context(d.context), 9),
             words::money(d.spent.cost)
         );
-        page.row(Line::raw(line), Target::Driver(d.driver.id));
+        page.row(Line::raw(line), Target::Driver(d.lease.id));
     }
     if page.targets().is_empty() {
-        page.text("No driver is live.");
+        page.text("No connection is live.");
     }
     page
 }

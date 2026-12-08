@@ -52,7 +52,7 @@ impl Scene {
         let ctx = Ctx {
             project_id: None,
             agent,
-            driver: None,
+            lease: None,
             action: self.action(),
             now: self.clock.now(),
             settings: &self.settings,
@@ -101,7 +101,7 @@ impl Scene {
             id: self.action(),
             agent,
             request: x100_core::action::Request::Tool {
-                driver: x100_core::id::DriverId::from_u128(0xd),
+                lease: x100_core::id::DriverId::from_u128(0xd),
                 call: call.clone(),
             },
         });
@@ -1284,7 +1284,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
         let ctx = Ctx {
             project_id: None,
             agent,
-            driver: None,
+            lease: None,
             action: s.action(),
             now: s.clock.now(),
             settings: &s.settings,
@@ -1585,7 +1585,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
     let ctx = Ctx {
         project_id: Some(project_a),
         agent: s.f.backend,
-        driver: None,
+        lease: None,
         action: s.action(),
         now,
         settings: &s.settings,

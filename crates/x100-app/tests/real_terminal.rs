@@ -14,11 +14,11 @@ use x100_app::term::{Size, screen_text};
 use x100_client::{Client, Options};
 use x100_core::action::AskMeAbout;
 use x100_core::agent::{AgentState, Waiting};
-use x100_core::driver::DriverState;
 use x100_core::harness::HarnessKind;
 use x100_core::id::{DriverId, ProjectId};
 use x100_core::money::Money;
 use x100_core::project::{SettingChange, Settings};
+use x100_core::run::LeaseState;
 use x100_core::settings::DaemonSetting;
 use x100_core::task::TaskState;
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
@@ -72,14 +72,14 @@ fn bare_replay(chunks: &[(TermPos, Chunk)]) -> Vec<String> {
     screen_text(&term)
 }
 
-async fn read_all(client: &Client, project: ProjectId, driver: DriverId) -> Vec<(TermPos, Chunk)> {
+async fn read_all(client: &Client, project: ProjectId, lease: DriverId) -> Vec<(TermPos, Chunk)> {
     let mut out: Vec<(TermPos, Chunk)> = Vec::new();
     loop {
         let after = out.last().map(|(p, _)| *p);
         let page = client
             .request(ReadTerminal {
                 project,
-                driver,
+                lease,
                 after,
                 limit: 1000,
             })
@@ -93,7 +93,7 @@ async fn read_all(client: &Client, project: ProjectId, driver: DriverId) -> Vec<
 }
 
 #[test]
-fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
+fn the_ceos_view_shows_its_terminal_connections_screen_as_recorded() {
     if common::available::installed("claude").is_none() || common::available::skip_without_sandbox()
     {
         return;
@@ -135,7 +135,7 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
     options.startup_timeout = PATIENCE;
     let client = rt.block_on(Client::connect(options)).unwrap();
 
-    let (project, ceo, driver) = rt.block_on(async {
+    let (project, ceo, lease) = rt.block_on(async {
         client
             .request(SetDaemonSetting {
                 setting: DaemonSetting::TurnsWithoutProgress(1),
@@ -179,7 +179,7 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
                 let ceo = p.project()?.ceo;
                 matches!(
                     p.agent(ceo)?.state,
-                    AgentState::Waiting(Waiting::ForDriver(_))
+                    AgentState::Waiting(Waiting::ForRoom(_))
                 )
                 .then_some(ceo)
             })
@@ -225,16 +225,16 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
         ] {
             provider.reply(reply);
         }
-        let driver = client
+        let lease = client
             .wait_for(PATIENCE, |s| {
                 let p = s.projects.get(&project)?;
                 let done = matches!(p.task(task)?.state, TaskState::Done(..));
-                let driver = *p.agent(ceo)?.drivers.last()?;
-                (done && p.driver(driver)?.state == DriverState::Warm).then_some(driver)
+                let lease = *p.agent(ceo)?.leases.last()?;
+                (done && p.lease(lease)?.state == LeaseState::Warm).then_some(lease)
             })
             .await
             .unwrap();
-        (project, ceo, driver)
+        (project, ceo, lease)
     });
 
     let session_client = client.clone();
@@ -252,17 +252,17 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
             pane.update(&mut vcx, |p, cx| p.set_raw(true, cx));
         }
         let shown = vcx.read(|cx| pane.read(cx).raw_shown(cx));
-        let chunks = rt.block_on(read_all(&client, project, driver));
+        let chunks = rt.block_on(read_all(&client, project, lease));
         let want = bare_replay(&chunks);
-        if let Some(shown) = shown.filter(|s| s.driver == driver && s.screen == want) {
+        if let Some(shown) = shown.filter(|s| s.lease == lease && s.screen == want) {
             break (shown, want);
         }
         assert!(
             Instant::now() < until,
-            "the CEO's view never showed its driver's screen"
+            "the CEO's view never showed its connection's screen"
         );
     };
-    assert_eq!(shown.driver, driver);
+    assert_eq!(shown.lease, lease);
     assert!(want.iter().any(|line| !line.trim().is_empty()), "{want:#?}");
     let painted = &shown.painted;
     assert!(painted.len() < want.len(), "{painted:#?}");

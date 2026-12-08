@@ -7,9 +7,9 @@ use x100_app::settings::{Reflected, ReflectionPart, SettingsView};
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_client::Client;
-use x100_core::driver::DriverState;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, ProjectId};
+use x100_core::run::LeaseState;
 use x100_core::settings::DaemonSetting;
 use x100_core::task::TaskState;
 use x100_proto::{CreateProject, SetDaemonSetting};
@@ -152,7 +152,7 @@ fn idle(run: &Run, client: &Client, project: ProjectId, ceo: AgentId) {
     run.rt
         .block_on(client.wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
-            let busy = p.drivers().any(|d| d.state == DriverState::Running);
+            let busy = p.leases().any(|d| d.state == LeaseState::Running);
             (p.agent(ceo)?.inbox.is_empty() && !busy).then_some(())
         }))
         .expect("the project goes quiet");

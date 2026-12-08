@@ -49,7 +49,7 @@ pub(crate) async fn route_turn(
             let project = s.project()?;
             let record = s.agent(agent)?;
             let current = s.current_task(agent).map(|t| t.task.id);
-            let task = x100_core::driver::acts_for(record.max_concurrency, slot_task, current);
+            let task = x100_core::run::acts_for(record.max_concurrency, slot_task, current);
             if task
                 .and_then(|t| s.task(t))
                 .and_then(|t| t.state.assignment())
@@ -61,7 +61,7 @@ pub(crate) async fn route_turn(
             if range.min() == range.max() {
                 return None;
             }
-            let pick = x100_router::pick_for(s, agent, x100_core::driver::RunPurpose::Work);
+            let pick = x100_router::pick_for(s, agent, x100_core::run::RunPurpose::Work);
             if pick.any() && !pick.fixed {
                 return None;
             }
@@ -76,7 +76,7 @@ pub(crate) async fn route_turn(
     let (role, range, summary) = candidate?;
     let one = OneOff {
         agent,
-        driver: None,
+        lease: None,
         purpose: OneOffPurpose::RouteTurn { agent },
         asking: triage::turn_asking(&role, &summary),
         within: TRIAGE_WITHIN,
@@ -129,7 +129,7 @@ pub(crate) async fn should_suppress_comment_wake(
     };
     let one = OneOff {
         agent: author,
-        driver: None,
+        lease: None,
         purpose: OneOffPurpose::TriageComment { agent: author },
         asking: triage::comment_asking(&desc, &role, body),
         within: TRIAGE_WITHIN,
@@ -169,7 +169,7 @@ pub(crate) async fn should_retry_check_failure(
     };
     let one = OneOff {
         agent,
-        driver: None,
+        lease: None,
         purpose: OneOffPurpose::TriageFailure { task },
         asking: triage::failure_asking(command, exit, output),
         within: TRIAGE_WITHIN,
@@ -191,8 +191,8 @@ pub(crate) async fn finish_classify_batch(
     let PendingClassifyBatch { action, job, tell } = *pending;
     let id = action.id;
     let agent = action.agent;
-    let driver = match &action.request {
-        x100_core::action::Request::Tool { driver, .. } => Some(*driver),
+    let lease = match &action.request {
+        x100_core::action::Request::Tool { lease, .. } => Some(*lease),
         _ => None,
     };
 
@@ -210,7 +210,7 @@ pub(crate) async fn finish_classify_batch(
                 let _permit = sem.acquire_owned().await.expect("semaphore open");
                 let one = OneOffDynamic {
                     agent,
-                    driver,
+                    lease,
                     purpose: OneOffPurpose::ClassifyBatch { agent },
                     asking,
                     within: BATCH_ITEM_WITHIN,

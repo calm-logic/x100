@@ -53,7 +53,7 @@ fn main() {
         };
         store.log.append(Actor::Builder, created).expect("created");
     }
-    let driver = DriverId::new(Ulid::from_parts(1, 1));
+    let lease = DriverId::new(Ulid::from_parts(1, 1));
     let mut out = std::io::stdout().lock();
     let mut i = 0usize;
     loop {
@@ -73,10 +73,10 @@ fn main() {
             writeln!(out, "event {}", e.seq.0).expect("stdout");
         }
         out.flush().expect("flush");
-        let key = ThreadKey::driver(ceo, driver);
+        let key = ThreadKey::lease(ceo, lease);
         let entry = NewThreadItem::for_run(
             &key,
-            RunId::from_driver(driver),
+            RunId::from_driver(lease),
             format!("appender:{i}:{}", SystemClock.now().as_millis()),
             SystemClock.now(),
             ItemBody::Text {

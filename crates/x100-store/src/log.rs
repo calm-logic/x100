@@ -55,39 +55,39 @@ fn action_thread_target(
     state: &ProjectState,
     action: &Action,
 ) -> Option<(ThreadKey, RunId, Option<TaskId>)> {
-    let driver = match &action.request {
-        Request::Tool { driver, .. }
-        | Request::Command { driver, .. }
-        | Request::Egress { driver, .. } => *driver,
+    let lease = match &action.request {
+        Request::Tool { lease, .. }
+        | Request::Command { lease, .. }
+        | Request::Egress { lease, .. } => *lease,
         Request::EnvironmentHttp(op) => op.run,
         Request::Merge { task } => {
             state
-                .drivers()
+                .leases()
                 .filter(|d| {
-                    d.driver.agent == action.agent
-                        && (d.task == Some(*task) || d.driver.task == Some(*task))
+                    d.lease.agent == action.agent
+                        && (d.task == Some(*task) || d.lease.task == Some(*task))
                 })
                 .max_by_key(|d| d.started)
                 .or_else(|| {
                     state
-                        .drivers()
-                        .filter(|d| d.task == Some(*task) || d.driver.task == Some(*task))
+                        .leases()
+                        .filter(|d| d.task == Some(*task) || d.lease.task == Some(*task))
                         .max_by_key(|d| d.started)
                 })?
-                .driver
+                .lease
                 .id
         }
     };
-    let rec = state.driver(driver);
-    let agent = rec.map_or(action.agent, |r| r.driver.agent);
-    let run = rec.map_or_else(|| RunId::from_driver(driver), |r| r.driver.run);
+    let rec = state.lease(lease);
+    let agent = rec.map_or(action.agent, |r| r.lease.agent);
+    let run = rec.map_or_else(|| RunId::from_driver(lease), |r| r.lease.run);
     let task = rec
-        .and_then(|r| r.task.or(r.driver.task))
+        .and_then(|r| r.task.or(r.lease.task))
         .or(match &action.request {
             Request::Merge { task } => Some(*task),
             _ => None,
         });
-    Some((ThreadKey::driver(agent, driver), run, task))
+    Some((ThreadKey::lease(agent, lease), run, task))
 }
 
 fn actor_parts(actor: Actor) -> (Option<AgentId>, String) {
@@ -199,7 +199,7 @@ fn lead_report(
 ) -> Option<NewThreadItem> {
     let automatic = matches!(
         report.outcome,
-        Outcome::Failed(TaskFailure::DriverFailures(_) | TaskFailure::NoProgress { .. })
+        Outcome::Failed(TaskFailure::ConnectionFailures(_) | TaskFailure::NoProgress { .. })
     );
     let from_builder = state
         .task(task)

@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use x100_core::driver::View;
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::id::{DriverId, ProjectId};
 use x100_core::party::Actor;
+use x100_core::run::View;
 use x100_core::settings::DaemonSetting;
 use x100_core::task_history::Series;
 use x100_proto::{
@@ -197,29 +197,29 @@ pub async fn read_thread(hub: &Hub, p: ReadThread) -> Result<ThreadPage, RpcErro
 pub(crate) fn terminal_of(
     hub: &Hub,
     project_id: ProjectId,
-    driver: DriverId,
+    lease: DriverId,
 ) -> Result<ProjectStore, RpcError> {
     let store = project(hub, project_id)?;
     match store
         .log
-        .with_state(|s| s.driver(driver).map(|d| d.driver.view))
+        .with_state(|s| s.lease(lease).map(|d| d.lease.view))
     {
         Some(View::Terminal) => Ok(store),
         Some(View::Headless) => Err(RpcError::new(
             ErrorCode::NotFound,
-            format!("driver {driver} runs headless and has no terminal"),
+            format!("connection {lease} runs headless and has no terminal"),
         )),
         None => Err(RpcError::new(
             ErrorCode::NotFound,
-            format!("no driver {driver}"),
+            format!("no connection {lease}"),
         )),
     }
 }
 
 pub async fn read_terminal(hub: &Hub, p: ReadTerminal) -> Result<TerminalPage, RpcError> {
-    let store = terminal_of(hub, p.project, p.driver)?;
+    let store = terminal_of(hub, p.project, p.lease)?;
     let limit = p.limit.min(MAX_PAGE) as usize;
-    let rows = blocking(move || store.terminals.read(p.driver, p.after, limit))
+    let rows = blocking(move || store.terminals.read(p.lease, p.after, limit))
         .await
         .map_err(|e| store_error(&e))?;
     Ok(TerminalPage {
@@ -351,7 +351,7 @@ fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
         | DaemonSetting::CoolOff(d)
         | DaemonSetting::StuckReviewAfter(d)
         | DaemonSetting::StuckQueueAfter(d)
-        | DaemonSetting::StuckDriverAfter(d)
+        | DaemonSetting::StuckConnectionAfter(d)
         | DaemonSetting::StuckRenudgeAfter(d)
             if zero(d) =>
         {
@@ -363,7 +363,7 @@ fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
         }
         DaemonSetting::RetireAfterTasks(0)
         | DaemonSetting::TurnsWithoutProgress(0)
-        | DaemonSetting::TerminalDriversPerLogin(0) => Some("a count must be above zero"),
+        | DaemonSetting::TerminalConnectionsPerLogin(0) => Some("a count must be above zero"),
         DaemonSetting::SandboxPrograms(paths) if paths.iter().any(|p| !p.is_absolute()) => {
             Some("a program's path must be absolute")
         }

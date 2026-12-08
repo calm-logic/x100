@@ -51,7 +51,7 @@ pub enum Projects {
 pub struct CredentialUse {
     pub credential: CredentialRef,
     pub agent: AgentId,
-    pub driver: Option<DriverId>,
+    pub lease: Option<DriverId>,
     pub via: Via,
     pub outcome: UseOutcome,
 }

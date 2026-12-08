@@ -1,14 +1,14 @@
 mod common;
 
 use common::*;
-use x100_core::driver::{
-    BringUnder, ContextFill, DriverEvent, DriverState, EndReason, HandoffCause, InFlight,
-    OverShare, PlannedReason, RetireReason, StartReason,
-};
 use x100_core::event::ProjectEvent;
-use x100_core::fold::{DriverRecord, ProjectState};
+use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::{AgentId, DriverId};
 use x100_core::money::Percent;
+use x100_core::run::{
+    BringUnder, ContextFill, EndReason, HandoffCause, InFlight, LeaseEvent, LeaseState, OverShare,
+    PlannedReason, RetireReason, StartReason,
+};
 use x100_core::task::TaskState;
 
 fn script(compaction: bool, context_after: u64) -> String {
@@ -70,12 +70,12 @@ async fn world(compaction: bool, context_after: u64) -> World {
     World::new(Setup::new(&script)).await
 }
 
-fn dev_drivers(s: &ProjectState, dev: AgentId) -> Vec<&DriverRecord> {
+fn dev_leases(s: &ProjectState, dev: AgentId) -> Vec<&LeaseRecord> {
     s.agent(dev)
         .unwrap()
-        .drivers
+        .leases
         .iter()
-        .filter_map(|d| s.driver(*d))
+        .filter_map(|d| s.lease(*d))
         .collect()
 }
 
@@ -84,18 +84,18 @@ fn done(s: &ProjectState, title: &str) -> bool {
         .any(|t| t.task.title == title && matches!(t.state, TaskState::Done(..)))
 }
 
-fn events_of(w: &World, driver: DriverId) -> Vec<DriverEvent> {
+fn events_of(w: &World, lease: DriverId) -> Vec<LeaseEvent> {
     w.log()
         .into_iter()
         .filter_map(|e| match e.event {
-            ProjectEvent::Driver { driver: d, event } if d == driver => Some(event),
+            ProjectEvent::Driver { lease: d, event } if d == lease => Some(event),
             _ => None,
         })
         .collect()
 }
 
-fn over(then: BringUnder) -> DriverEvent {
-    DriverEvent::OverShare(OverShare {
+fn over(then: BringUnder) -> LeaseEvent {
+    LeaseEvent::OverShare(OverShare {
         fill: ContextFill {
             used: 120_000,
             window: 200_000,
@@ -117,9 +117,9 @@ async fn a_worker_mid_task_past_half_its_window_compacts_before_its_next_turn() 
     let w = world(true, 3_000).await;
     let dev = run(&w, "full-compact").await;
     let s = w.state();
-    let ds = dev_drivers(&s, dev);
-    assert_eq!(ds.len(), 1, "the same driver goes on after compacting");
-    let events = events_of(&w, ds[0].driver.id);
+    let ds = dev_leases(&s, dev);
+    assert_eq!(ds.len(), 1, "the same connection goes on after compacting");
+    let events = events_of(&w, ds[0].lease.id);
     let at = events
         .iter()
         .position(|e| *e == over(BringUnder::Compact))
@@ -127,49 +127,49 @@ async fn a_worker_mid_task_past_half_its_window_compacts_before_its_next_turn() 
     assert_eq!(
         events[at - 1..at + 4],
         [
-            DriverEvent::TurnEnded,
+            LeaseEvent::TurnEnded,
             over(BringUnder::Compact),
-            DriverEvent::CompactionStarted,
-            DriverEvent::ContextReported(ContextFill {
+            LeaseEvent::CompactionStarted,
+            LeaseEvent::ContextReported(ContextFill {
                 used: 3_000,
                 window: 200_000
             }),
-            DriverEvent::Compacted,
+            LeaseEvent::Compacted,
         ],
         "{events:?}"
     );
     assert!(
-        matches!(events[at + 4], DriverEvent::TurnStarted { .. }),
-        "its next turn starts on the compacted driver: {events:?}"
+        matches!(events[at + 4], LeaseEvent::TurnStarted { .. }),
+        "its next turn starts on the compacted connection: {events:?}"
     );
     assert!(
         !events
             .iter()
-            .any(|e| matches!(e, DriverEvent::HandoffStarted(_))),
+            .any(|e| matches!(e, LeaseEvent::HandoffStarted(_))),
         "{events:?}"
     );
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_worker_past_half_its_window_on_a_harness_that_cannot_compact_gets_a_new_driver() {
+async fn a_worker_past_half_its_window_on_a_harness_that_cannot_compact_gets_a_new_connection() {
     let w = world(false, 3_000).await;
     let dev = run(&w, "full-nocompact").await;
     let s = w.state();
-    let ds = dev_drivers(&s, dev);
-    assert_eq!(ds.len(), 2, "a new driver takes the work over");
+    let ds = dev_leases(&s, dev);
+    assert_eq!(ds.len(), 2, "a new connection takes the work over");
     let (old, new) = (ds[0], ds[1]);
     assert_eq!(old.turns, 1, "no last turn runs past the share");
     assert_eq!(
         old.state,
-        DriverState::Ended(EndReason::Retired(RetireReason::ContextFull))
+        LeaseState::Ended(EndReason::Retired(RetireReason::ContextFull))
     );
-    let events = events_of(&w, old.driver.id);
+    let events = events_of(&w, old.lease.id);
     assert_eq!(
         events[events.len() - 2..],
         [
             over(BringUnder::CannotCompact),
-            DriverEvent::Retired(RetireReason::ContextFull)
+            LeaseEvent::Retired(RetireReason::ContextFull)
         ],
         "{events:?}"
     );
@@ -178,16 +178,16 @@ async fn a_worker_past_half_its_window_on_a_harness_that_cannot_compact_gets_a_n
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_worker_still_past_half_its_window_after_compacting_gets_a_new_driver() {
+async fn a_worker_still_past_half_its_window_after_compacting_gets_a_new_connection() {
     let w = world(true, 150_000).await;
     let dev = run(&w, "full-stillover").await;
     let s = w.state();
-    let ds = dev_drivers(&s, dev);
-    assert_eq!(ds.len(), 2, "a new driver takes the work over");
+    let ds = dev_leases(&s, dev);
+    assert_eq!(ds.len(), 2, "a new connection takes the work over");
     let (old, new) = (ds[0], ds[1]);
     assert_eq!(old.turns, 1, "no turn runs past the share");
-    let events = events_of(&w, old.driver.id);
-    let still = DriverEvent::OverShare(OverShare {
+    let events = events_of(&w, old.lease.id);
+    let still = LeaseEvent::OverShare(OverShare {
         fill: ContextFill {
             used: 150_000,
             window: 200_000,
@@ -199,14 +199,14 @@ async fn a_worker_still_past_half_its_window_after_compacting_gets_a_new_driver(
         events[events.len() - 6..],
         [
             over(BringUnder::Compact),
-            DriverEvent::CompactionStarted,
-            DriverEvent::ContextReported(ContextFill {
+            LeaseEvent::CompactionStarted,
+            LeaseEvent::ContextReported(ContextFill {
                 used: 150_000,
                 window: 200_000
             }),
-            DriverEvent::Compacted,
+            LeaseEvent::Compacted,
             still,
-            DriverEvent::Retired(RetireReason::ContextFull),
+            LeaseEvent::Retired(RetireReason::ContextFull),
         ],
         "{events:?}"
     );
@@ -214,17 +214,20 @@ async fn a_worker_still_past_half_its_window_after_compacting_gets_a_new_driver(
     w.finish().await;
 }
 
-fn assert_handed_over(w: &World, old: &DriverRecord, new: &DriverRecord) {
-    let StartReason::Handoff(h) = &new.driver.why else {
-        panic!("the new driver takes the work over: {:?}", new.driver.why)
+fn assert_handed_over(w: &World, old: &LeaseRecord, new: &LeaseRecord) {
+    let StartReason::Handoff(h) = &new.lease.why else {
+        panic!(
+            "the new connection takes the work over: {:?}",
+            new.lease.why
+        )
     };
-    assert_eq!(h.replaces, old.driver.id);
+    assert_eq!(h.replaces, old.lease.id);
     assert_eq!(h.cause, HandoffCause::Planned(PlannedReason::ContextFull));
     assert_eq!(h.in_flight, InFlight::Nothing);
     let pack = w
         .orch
-        .start_pack(w.project, new.driver.id)
-        .expect("the new driver's start pack");
+        .start_pack(w.project, new.lease.id)
+        .expect("the new connection's start pack");
     assert!(pack.contains("FULL-NOTE: half done"), "{pack}");
     assert!(pack.contains("You take over"), "{pack}");
 }

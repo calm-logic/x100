@@ -5,7 +5,6 @@ use crate::action::{ActionState, Request};
 use crate::after_merge::AfterMergeOutcome;
 use crate::agent::{AgentEvent, AgentState, Waiting as AgentWaiting};
 use crate::control::StopTarget;
-use crate::driver::{DriverEvent, DriverWait, FAILURES_BEFORE_HOLDING, Failure, Incompatible};
 use crate::event::ProjectEvent;
 use crate::fold::records::ChatItem;
 use crate::fold::{Answer, DaemonState};
@@ -19,6 +18,7 @@ use crate::message::Route;
 use crate::money::Money;
 use crate::party::Party;
 use crate::review::CheckOutcome;
+use crate::run::{FAILURES_BEFORE_HOLDING, Failure, Incompatible, LeaseEvent, RoomWait};
 use crate::stuck::StuckWork;
 use crate::task::{Outcome, TaskFailure, TaskState};
 use crate::time::Timestamp;
@@ -75,11 +75,11 @@ pub enum WaitingKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stuck {
-    NoDriver(Vec<Incompatible>),
+    NoRoom(Vec<Incompatible>),
     WaitedTooLong {
         why: Vec<Incompatible>,
     },
-    DriversFailed {
+    ConnectionsFailed {
         failures: u32,
         task: Option<TaskId>,
         last: Failure,
@@ -102,11 +102,11 @@ pub enum Key {
     Check(TaskId),
     Question(MessageId),
     Budget(BudgetReached),
-    NoDriver(AgentId),
+    NoRoom(AgentId),
     GaveUp(TaskId),
     Unanswered(AgentId),
     WaitedTooLong(AgentId),
-    DriversFailed(AgentId),
+    ConnectionsFailed(AgentId),
     Stopped(StopTarget),
     Paused,
     Harness(HarnessId),
@@ -140,11 +140,11 @@ impl Waiting {
             WaitingKind::Question { message } => Key::Question(*message),
             WaitingKind::Budget { budget, .. } => Key::Budget(*budget),
             WaitingKind::Stuck { agent, why } => match why {
-                Stuck::NoDriver(_) => Key::NoDriver(*agent),
+                Stuck::NoRoom(_) => Key::NoRoom(*agent),
                 Stuck::GaveUp { task, .. } => Key::GaveUp(*task),
                 Stuck::Unanswered { .. } => Key::Unanswered(*agent),
                 Stuck::WaitedTooLong { .. } => Key::WaitedTooLong(*agent),
-                Stuck::DriversFailed { .. } => Key::DriversFailed(*agent),
+                Stuck::ConnectionsFailed { .. } => Key::ConnectionsFailed(*agent),
             },
             WaitingKind::Stopped { target } => Key::Stopped(*target),
             WaitingKind::Paused => Key::Paused,
@@ -311,14 +311,14 @@ impl ProjectState {
         let last = self.builder_last_wrote();
         let ceo = self.project.as_ref().map(|p| p.ceo);
         for a in self.agents.values() {
-            let (AgentState::Waiting(AgentWaiting::ForDriver(why)), Some(since)) =
-                (&a.state, self.driver_wait_since.get(&a.id))
+            let (AgentState::Waiting(AgentWaiting::ForRoom(why)), Some(since)) =
+                (&a.state, self.room_wait_since.get(&a.id))
             else {
                 continue;
             };
-            let why = if DriverWait::of(why) == DriverWait::Setting {
-                Stuck::NoDriver(why.clone())
-            } else if self.driver_wait_overdue.contains_key(&a.id) {
+            let why = if RoomWait::of(why) == RoomWait::Setting {
+                Stuck::NoRoom(why.clone())
+            } else if self.room_wait_overdue.contains_key(&a.id) {
                 Stuck::WaitedTooLong { why: why.clone() }
             } else {
                 continue;
@@ -377,7 +377,7 @@ impl ProjectState {
                 out.push(Waiting {
                     kind: WaitingKind::Stuck {
                         agent: a.id,
-                        why: Stuck::DriversFailed {
+                        why: Stuck::ConnectionsFailed {
                             failures: run.count,
                             task: run.task,
                             last: run.last.clone(),
@@ -422,12 +422,12 @@ impl ProjectState {
     fn held_run(&self, a: &crate::fold::AgentRecord) -> Option<(&FailureRun, Option<Timestamp>)> {
         let run = self.failures_in_row.get(&a.id)?;
         let live = a
-            .drivers
+            .leases
             .iter()
-            .any(|d| self.drivers.get(d).is_some_and(|r| r.state.is_live()));
+            .any(|d| self.leases.get(d).is_some_and(|r| r.state.is_live()));
         let retry_at = self.jobs().find_map(|j| match (&j.job.does, j.state) {
             (
-                ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }),
+                ProjectJob::Routine(ProjectRoutine::RetryHeld { agent }),
                 JobState::Scheduled { due, .. },
             ) if *agent == a.id => Some(due),
             _ => None,
@@ -447,8 +447,8 @@ impl ProjectState {
         self.held_run(a).map(|(run, _)| run.since)
     }
 
-    pub fn driver_wait_since(&self, agent: AgentId) -> Option<Timestamp> {
-        self.driver_wait_since.get(&agent).copied()
+    pub fn room_wait_since(&self, agent: AgentId) -> Option<Timestamp> {
+        self.room_wait_since.get(&agent).copied()
     }
 
     pub fn stuck_told(&self, manager: AgentId) -> Option<&crate::stuck::StuckTold> {
@@ -483,11 +483,11 @@ impl ProjectState {
             ch.part(ProjectPart::Budget);
         }
         for a in self.agents.values() {
-            if matches!(a.state, AgentState::Waiting(AgentWaiting::ForDriver(_))) {
-                self.driver_wait_since.entry(a.id).or_insert(at);
+            if matches!(a.state, AgentState::Waiting(AgentWaiting::ForRoom(_))) {
+                self.room_wait_since.entry(a.id).or_insert(at);
             } else {
-                self.driver_wait_since.remove(&a.id);
-                self.driver_wait_overdue.remove(&a.id);
+                self.room_wait_since.remove(&a.id);
+                self.room_wait_overdue.remove(&a.id);
             }
         }
     }
@@ -511,7 +511,7 @@ impl ProjectState {
                 event: JobEvent::Fired { .. },
             } => {
                 let deadline = match self.jobs.get(job).map(|j| &j.job.does) {
-                    Some(ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent })) => {
+                    Some(ProjectJob::Routine(ProjectRoutine::RoomWaitDeadline { agent })) => {
                         Some(*agent)
                     }
                     _ => None,
@@ -539,7 +539,7 @@ impl ProjectState {
                     self.stuck_told
                         .insert(*agent, crate::stuck::StuckTold { at, keys });
                     for w in work {
-                        if let StuckWork::Driver {
+                        if let StuckWork::Room {
                             agent, held: false, ..
                         } = w
                         {
@@ -548,20 +548,18 @@ impl ProjectState {
                     }
                 }
             }
-            ProjectEvent::Driver { driver, event } => {
-                let Some(d) = self.drivers.get(driver) else {
+            ProjectEvent::Driver { lease, event } => {
+                let Some(d) = self.leases.get(lease) else {
                     return;
                 };
-                let agent = d.driver.agent;
-                let task = d.driver.task.or_else(|| {
+                let agent = d.lease.agent;
+                let task = d.lease.task.or_else(|| {
                     self.agents
                         .get(&agent)
                         .and_then(|a| a.open_tasks.last().copied())
                 });
                 match event {
-                    DriverEvent::Failed(f)
-                        if f.counts_against_harness() && f.blocks().is_none() =>
-                    {
+                    LeaseEvent::Failed(f) if f.counts_against_harness() && f.blocks().is_none() => {
                         let (count, counted) = self
                             .failures_in_row
                             .get(&agent)
@@ -578,7 +576,7 @@ impl ProjectState {
                             },
                         );
                     }
-                    DriverEvent::TurnEnded => {
+                    LeaseEvent::TurnEnded => {
                         self.failures_in_row.remove(&agent);
                     }
                     _ => {}
@@ -593,9 +591,9 @@ impl ProjectState {
     fn overdue(&mut self, agent: AgentId, at: Timestamp) {
         if matches!(
             self.agents.get(&agent).map(|a| &a.state),
-            Some(AgentState::Waiting(AgentWaiting::ForDriver(_)))
+            Some(AgentState::Waiting(AgentWaiting::ForRoom(_)))
         ) {
-            self.driver_wait_overdue.entry(agent).or_insert(at);
+            self.room_wait_overdue.entry(agent).or_insert(at);
         }
     }
 }

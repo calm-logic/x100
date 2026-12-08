@@ -50,16 +50,16 @@ pub enum Msg {
     },
     TerminalOpened {
         token: u64,
-        driver: DriverId,
+        lease: DriverId,
     },
     Chunk {
         token: u64,
-        driver: DriverId,
+        lease: DriverId,
         chunk: Chunk,
     },
     TerminalRefused {
         token: u64,
-        driver: DriverId,
+        lease: DriverId,
         no_terminal: bool,
         error: String,
     },

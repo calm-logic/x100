@@ -66,7 +66,7 @@ CREATE INDEX IF NOT EXISTS thread_items_at
     ON thread_items (at, id);
 CREATE INDEX IF NOT EXISTS thread_items_thread_kind_pos
     ON thread_items (thread_kind, thread, position);
-CREATE INDEX IF NOT EXISTS thread_items_agent_driver_pos
+CREATE INDEX IF NOT EXISTS thread_items_agent_connection_pos
     ON thread_items (agent_id, driver_id, parent_call, position)
     WHERE agent_id IS NOT NULL;
 
@@ -107,7 +107,7 @@ pub enum UpsertOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadSummary {
     pub thread: String,
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub run: Option<RunId>,
     pub call: Option<String>,
     pub entries: u64,
@@ -321,12 +321,12 @@ impl ThreadStore {
         for (thread, call, entries, first, last) in rows {
             let a = read_position(&conn, &thread, Pos(first as u64))?;
             let b = read_position(&conn, &thread, Pos(last as u64))?;
-            let Some(driver) = a.driver_id else {
+            let Some(lease) = a.driver_id else {
                 continue;
             };
             out.push(ThreadSummary {
                 thread,
-                driver,
+                lease,
                 run: b.run_id.or(a.run_id),
                 call,
                 entries: entries as u64,
@@ -412,13 +412,13 @@ impl ThreadStore {
         Ok(found)
     }
 
-    pub(crate) fn run_threads_for_driver(&self, driver: DriverId) -> Result<Vec<RunThreadRow>> {
+    pub(crate) fn run_threads_for_connection(&self, lease: DriverId) -> Result<Vec<RunThreadRow>> {
         let conn = self.log.reader();
         let mut stmt = conn.prepare_cached(
             "SELECT DISTINCT thread, run_id, parent_call FROM thread_items \
              WHERE driver_id = ?1 AND thread_kind = 'run'",
         )?;
-        let rows = stmt.query_map(params![driver.to_string()], |r| {
+        let rows = stmt.query_map(params![lease.to_string()], |r| {
             let thread: String = r.get(0)?;
             let run: Option<String> = r.get(1)?;
             let parent_call: Option<String> = r.get(2)?;

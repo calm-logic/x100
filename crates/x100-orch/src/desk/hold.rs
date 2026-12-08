@@ -2,13 +2,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use x100_core::comment::Target;
-use x100_core::driver::DriverEvent;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, DriverId, InboxItemId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
+use x100_core::run::LeaseEvent;
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ReadState, ThreadKey};
 
 use super::{Desk, Ticket, fence};
@@ -32,7 +32,7 @@ pub(crate) const NOTHING_YET: &str = "Nothing has reached your inbox yet. Call `
 pub(crate) const OVER_SHARE: &str = "Your context is past the share of its window x100 keeps it \
      under. End the turn now, with at most one short sentence: your wait stays open, whatever \
      reaches your inbox brings your next turn, and before it x100 compacts your context or gives \
-     your work to a new driver.";
+     your work to a new connection.";
 
 pub(crate) const STEER: &str = "STEER (act on this now):";
 
@@ -53,7 +53,7 @@ impl Desk {
         &self,
         shared: Option<&Arc<Shared>>,
         ctx: &ProjectCtx,
-        driver: DriverId,
+        lease: DriverId,
     ) -> bool {
         let Some(shared) = shared else {
             return false;
@@ -64,18 +64,18 @@ impl Desk {
         let harness = ctx
             .store
             .log
-            .with_state(|s| s.driver(driver).map(|d| d.driver.harness));
+            .with_state(|s| s.lease(lease).map(|d| d.lease.harness));
         harness
             .and_then(|h| shared.harness(h))
             .is_some_and(|h| h.supports().holds_calls)
     }
 
     pub(super) async fn hold(&self, ticket: &Ticket, reply: String) -> String {
-        let (ctx, driver) = (Arc::clone(&ticket.ctx), ticket.driver);
+        let (ctx, lease) = (Arc::clone(&ticket.ctx), ticket.lease);
         let Some((agent, task, turn)) = ctx.store.log.with_state(|s| {
-            let agent = fence(s, driver).ok()?;
-            let d = s.driver(driver)?;
-            Some((agent, d.driver.task, d.turns))
+            let agent = fence(s, lease).ok()?;
+            let d = s.lease(lease)?;
+            Some((agent, d.lease.task, d.turns))
         }) else {
             return reply;
         };
@@ -90,7 +90,7 @@ impl Desk {
         let held = loop {
             let past = share.is_some_and(|share| {
                 ctx.store.log.with_state(|s| {
-                    s.driver(driver)
+                    s.lease(lease)
                         .and_then(|d| d.context)
                         .is_some_and(|fill| fill.past(share))
                 })
@@ -99,7 +99,7 @@ impl Desk {
                 break Held::OverShare;
             }
             match self
-                .take(&ctx, (agent, driver, turn), task, Take::Everything)
+                .take(&ctx, (agent, lease, turn), task, Take::Everything)
                 .await
             {
                 Some(Ok(text)) => break Held::Arrived(text),
@@ -107,8 +107,8 @@ impl Desk {
                 None => {}
             }
             let running = ctx.store.log.with_state(|s| {
-                s.driver(driver).is_some_and(|d| {
-                    d.state == x100_core::driver::DriverState::Running && d.turns == turn
+                s.lease(lease).is_some_and(|d| {
+                    d.state == x100_core::run::LeaseState::Running && d.turns == turn
                 })
             });
             let draining = self
@@ -116,7 +116,7 @@ impl Desk {
                 .get()
                 .and_then(std::sync::Weak::upgrade)
                 .is_some_and(|s| s.draining.load(std::sync::atomic::Ordering::SeqCst));
-            if self.closed(driver) || !running || draining {
+            if self.closed(lease) || !running || draining {
                 break Held::EndTurn;
             }
             if ctx.clock.now() >= until {
@@ -131,10 +131,10 @@ impl Desk {
         };
         let (next, arrived) = match held {
             Held::Arrived(text) => {
-                self.waited(driver, None);
+                self.waited(lease, None);
                 (CARRY_ON, Some(text))
             }
-            Held::NothingYet if self.waited(driver, Some(hold)) >= IDLE_LIMIT => {
+            Held::NothingYet if self.waited(lease, Some(hold)) >= IDLE_LIMIT => {
                 (END_THE_TURN, None)
             }
             Held::NothingYet => (NOTHING_YET, None),
@@ -153,16 +153,16 @@ impl Desk {
     }
 
     pub(super) async fn steer(&self, ticket: &Ticket, reply: String) -> String {
-        let (ctx, driver) = (Arc::clone(&ticket.ctx), ticket.driver);
+        let (ctx, lease) = (Arc::clone(&ticket.ctx), ticket.lease);
         let Some((agent, task, turn)) = ctx.store.log.with_state(|s| {
-            let agent = fence(s, driver).ok()?;
-            let d = s.driver(driver)?;
-            Some((agent, d.driver.task, d.turns))
+            let agent = fence(s, lease).ok()?;
+            let d = s.lease(lease)?;
+            Some((agent, d.lease.task, d.turns))
         }) else {
             return reply;
         };
         match self
-            .take(&ctx, (agent, driver, turn), task, Take::Steers)
+            .take(&ctx, (agent, lease, turn), task, Take::Steers)
             .await
         {
             Some(Ok(text)) => format!("{reply}\n\n{STEER}\n{text}"),
@@ -170,17 +170,17 @@ impl Desk {
         }
     }
 
-    fn closed(&self, driver: DriverId) -> bool {
+    fn closed(&self, lease: DriverId) -> bool {
         self.passes
             .lock()
             .expect("desk lock")
-            .get(&driver)
+            .get(&lease)
             .is_none_or(|p| p.closed)
     }
 
-    fn waited(&self, driver: DriverId, more: Option<Duration>) -> Duration {
+    fn waited(&self, lease: DriverId, more: Option<Duration>) -> Duration {
         let mut passes = self.passes.lock().expect("desk lock");
-        let Some(pass) = passes.get_mut(&driver) else {
+        let Some(pass) = passes.get_mut(&lease) else {
             return Duration::ZERO;
         };
         pass.idle = match more {
@@ -193,14 +193,14 @@ impl Desk {
     async fn take(
         &self,
         ctx: &Arc<ProjectCtx>,
-        (agent, driver, turn): (AgentId, DriverId, u32),
+        (agent, lease, turn): (AgentId, DriverId, u32),
         task: Option<TaskId>,
         which: Take,
     ) -> Option<Result<String, ()>> {
         let pick = move |s: &ProjectState| -> Vec<InboxItemId> {
-            let running = s.driver(driver).is_some_and(|d| {
-                d.state == x100_core::driver::DriverState::Running && d.turns == turn
-            });
+            let running = s
+                .lease(lease)
+                .is_some_and(|d| d.state == x100_core::run::LeaseState::Running && d.turns == turn);
             if !running || s.is_paused() {
                 return Vec::new();
             }
@@ -222,7 +222,7 @@ impl Desk {
         let ready_ctx = Arc::clone(ctx);
         let wanted = items.clone();
         let ready =
-            blocking(move || crate::driver::ready_for(&ready_ctx, agent, task, &wanted)).await;
+            blocking(move || crate::connection::ready_for(&ready_ctx, agent, task, &wanted)).await;
         let Ok(ready) = ready else {
             return Some(Err(()));
         };
@@ -234,7 +234,7 @@ impl Desk {
             .map(|s| s.redactor.clone())
         else {
             eprintln!(
-                "x100: input for driver {driver} is not stored: nothing can clear it of credential values"
+                "x100: input for connection {lease} is not stored: nothing can clear it of credential values"
             );
             return Some(Err(()));
         };
@@ -247,10 +247,10 @@ impl Desk {
                 }
                 let text = pack::turn_input(s, agent, task, &still, &ready.notes);
                 let run_id = s
-                    .driver(driver)
-                    .map(|d| d.driver.run)
-                    .unwrap_or_else(|| RunId::from_driver(driver));
-                let acting = s.driver(driver).and_then(|d| d.task).or(task);
+                    .lease(lease)
+                    .map(|d| d.lease.run)
+                    .unwrap_or_else(|| RunId::from_driver(lease));
+                let acting = s.lease(lease).and_then(|d| d.task).or(task);
                 let stored_text = redactor.redact_str(&text);
                 let first_id = still[0];
                 let (kind, read_state, tag, via) = match which {
@@ -258,19 +258,19 @@ impl Desk {
                         InputKind::WaitResult,
                         None,
                         "wait",
-                        x100_core::driver::Via::Wait,
+                        x100_core::run::Via::Wait,
                     ),
                     Take::Steers => (
                         InputKind::Steer,
                         Some(ReadState::Unread),
                         "steer",
-                        x100_core::driver::Via::Steer,
+                        x100_core::run::Via::Steer,
                     ),
                 };
                 let mut item = NewThreadItem::for_run(
-                    &ThreadKey::driver(agent, driver),
+                    &ThreadKey::lease(agent, lease),
                     run_id,
-                    format!("x100:{driver}:{tag}:{first_id}"),
+                    format!("x100:{lease}:{tag}:{first_id}"),
                     clock.now(),
                     ItemBody::Input {
                         kind,
@@ -289,8 +289,8 @@ impl Desk {
                 events.push((
                     Actor::Daemon,
                     ProjectEvent::Driver {
-                        driver,
-                        event: DriverEvent::ItemsGiven { given: still, via },
+                        lease,
+                        event: LeaseEvent::ItemsGiven { given: still, via },
                     },
                 ));
                 (events, vec![item], Some(text))
@@ -301,7 +301,7 @@ impl Desk {
             Ok(Some(text)) => Some(Ok(text)),
             Ok(None) => None,
             Err(e) => {
-                eprintln!("x100: {driver} could not be given what arrived: {e}");
+                eprintln!("x100: {lease} could not be given what arrived: {e}");
                 None
             }
         }

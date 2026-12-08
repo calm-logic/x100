@@ -11,11 +11,11 @@ use async_trait::async_trait;
 use std::time::Duration;
 
 use x100_core::capacity::UsageWindow;
-use x100_core::driver::{ContextFill, Failure};
 use x100_core::harness::{HarnessKind, ModelOffer, ProviderFailure, Support};
 use x100_core::id::DriverId;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Percent, Price, Usage};
+use x100_core::run::{ContextFill, Failure};
 use x100_core::thread::{SubEnd, SubEvent};
 use x100_core::time::Clock;
 use x100_core::tool::ToolCall;
@@ -37,7 +37,7 @@ pub type Pending = Pin<Box<dyn Future<Output = Result<String, String>> + Send>>;
 pub trait DaemonTools: Send + Sync {
     fn call(
         self: Arc<Self>,
-        driver: DriverId,
+        lease: DriverId,
         endpoint: Option<ToolEndpoint>,
         call: ToolCall,
     ) -> Pending;
@@ -97,7 +97,7 @@ impl Harness for FakeHarness {
             .find(|(e, _)| *e == spec.effort)
             .map(|(_, p)| *p)
             .expect("checked as offered");
-        let line = spec.wrap.driver(CommandLine {
+        let line = spec.wrap.connection(CommandLine {
             program: self.program.clone(),
             args: vec![self.script_path.clone().into_os_string()],
         })?;
@@ -106,10 +106,10 @@ impl Harness for FakeHarness {
             .unwrap_or_default();
         env.extend(spec.env.iter().cloned());
         let daemon_call = self.tools.clone().map(|tools| {
-            let driver = spec.driver;
+            let lease = spec.lease;
             let endpoint = spec.tools.clone();
             let call: DaemonCall =
-                Arc::new(move |call| Arc::clone(&tools).call(driver, endpoint.clone(), call));
+                Arc::new(move |call| Arc::clone(&tools).call(lease, endpoint.clone(), call));
             call
         });
         let protocol = FakeProtocol {
@@ -119,7 +119,7 @@ impl Harness for FakeHarness {
                 model: spec.model.0.clone(),
                 effort: spec.effort,
                 tools: spec.tools.clone().map(|t| (t.url, t.token)),
-                driver: spec.driver.to_string(),
+                lease: spec.lease.to_string(),
                 resume: spec.resume.clone(),
                 long_cache: spec.long_cache,
             },

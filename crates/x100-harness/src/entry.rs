@@ -30,17 +30,17 @@ impl Entry {
     pub fn item(
         self,
         agent: AgentId,
-        driver: DriverId,
+        lease: DriverId,
         run: RunId,
         at: Timestamp,
         fallback_id: impl FnOnce() -> String,
     ) -> NewThreadItem {
         let (key, run_id) = match self.parent {
             Some(call) => (
-                ThreadKey::driver(agent, driver).child(call.clone()),
+                ThreadKey::lease(agent, lease).child(call.clone()),
                 RunId::subagent(run, &call),
             ),
-            None => (ThreadKey::driver(agent, driver), run),
+            None => (ThreadKey::lease(agent, lease), run),
         };
         let item_id = self.source.unwrap_or_else(fallback_id);
         let mut item = NewThreadItem::for_run(&key, run_id, item_id, at, bounded(self.body));

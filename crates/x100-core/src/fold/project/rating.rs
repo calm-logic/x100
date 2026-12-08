@@ -2,13 +2,13 @@ use serde::{Deserialize, Serialize};
 
 use super::{Ch, ProjectPart, ProjectState};
 use crate::agent::AgentEvent;
-use crate::driver::RunPurpose;
 use crate::event::ProjectEvent;
 use crate::fold::{Corrupt, Fail};
 use crate::id::{DriverId, MessageId, TaskId};
 use crate::message::Route;
 use crate::party::{Actor, Party};
 use crate::rating::{ChiefRating, Rates};
+use crate::run::RunPurpose;
 use crate::task::{Opening, TaskEvent, TaskState};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -24,7 +24,7 @@ pub enum FirstMessage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InForce {
     pub rating: ChiefRating,
-    pub first_driver: Option<DriverId>,
+    pub first_lease: Option<DriverId>,
 }
 
 impl ProjectState {
@@ -48,8 +48,8 @@ impl ProjectState {
         self.rating.as_ref().map(|r| &r.rating)
     }
 
-    pub fn first_rated_driver(&self) -> Option<DriverId> {
-        self.rating.as_ref().and_then(|r| r.first_driver)
+    pub fn first_rated_lease(&self) -> Option<DriverId> {
+        self.rating.as_ref().and_then(|r| r.first_lease)
     }
 
     pub fn chief_range_set(&self) -> bool {
@@ -66,7 +66,7 @@ impl ProjectState {
         }
         self.rating = Some(InForce {
             rating: r.clone(),
-            first_driver: None,
+            first_lease: None,
         });
         ch.part(ProjectPart::Team);
         Ok(())
@@ -89,8 +89,8 @@ impl ProjectState {
                 if matches!(self.first_message, FirstMessage::Due(_)) {
                     self.first_message = FirstMessage::Passed;
                 }
-                if let Some(r) = self.rating.as_mut().filter(|r| r.first_driver.is_none()) {
-                    r.first_driver = Some(d.id);
+                if let Some(r) = self.rating.as_mut().filter(|r| r.first_lease.is_none()) {
+                    r.first_lease = Some(d.id);
                 }
             }
             ProjectEvent::TaskOpened {

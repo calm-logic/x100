@@ -86,7 +86,7 @@ pub(crate) enum ToFake {
         model: String,
         effort: Effort,
         tools: Option<(String, String)>,
-        driver: String,
+        lease: String,
         resume: Option<String>,
         long_cache: bool,
     },

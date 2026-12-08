@@ -86,7 +86,7 @@ impl App {
                 Tab::Chat => views::chat::page(&c, ui.chief_thread.as_ref()),
                 Tab::Held => views::held::page(&c),
                 Tab::Team => match &ui.agent {
-                    None if ui.drivers => views::team::drivers(&c),
+                    None if ui.leases => views::team::leases(&c),
                     None => views::team::page(&c),
                     Some(a) => match a.mode {
                         AgentMode::Children => views::team::children(&c, a.id, a.idle_expanded),

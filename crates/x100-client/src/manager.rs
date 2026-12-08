@@ -398,13 +398,13 @@ impl Manager {
             }
             Some(Target::Terminal {
                 project,
-                driver,
+                lease,
                 last,
                 ..
             }) => {
                 let request = SubscribeTerminal {
                     project: *project,
-                    driver: *driver,
+                    lease: *lease,
                     after: *last,
                 };
                 self.rpc(conn, request).await.map(|done| done.subscription)

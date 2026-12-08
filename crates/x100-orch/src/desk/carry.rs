@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use x100_core::action::{Action, Decision, Request};
-use x100_core::driver::RunPurpose;
 use x100_core::event::ProjectEvent;
 use x100_core::id::{ActionId, DriverId};
+use x100_core::run::RunPurpose;
 use x100_core::settings::DaemonSettings;
 use x100_core::task::TaskEvent;
 use x100_core::tool::{AgentOutcome, ToolCall};
@@ -48,18 +48,18 @@ pub(super) struct Using {
 pub(super) fn carry_out(
     ctx: &Arc<ProjectCtx>,
     using: &Using,
-    driver: DriverId,
+    lease: DriverId,
     call: ToolCall,
 ) -> (Option<ActionId>, Result<Done, Outcome>) {
     let w = ctx.writer();
-    let agent = match w.read(|s| fence(s, driver)) {
+    let agent = match w.read(|s| fence(s, lease)) {
         Ok(agent) => agent,
         Err(why) => return (None, Err(Outcome::Fenced(why))),
     };
     let action = Action {
         id: new_id(w.clock(), ActionId::new),
         agent,
-        request: Request::Tool { driver, call },
+        request: Request::Tool { lease, call },
     };
     let ruling = w.read(|s| gate::rule(s, &action));
     let planned = plan(ctx, &w, using, &action);
@@ -96,7 +96,7 @@ pub(super) fn plan(
     using: &Using,
     action: &Action,
 ) -> Result<tools::Plan, String> {
-    let Request::Tool { driver, call } = &action.request else {
+    let Request::Tool { lease, call } = &action.request else {
         unreachable!("only a tool call is planned by the desk")
     };
     let file_stored = match call {
@@ -160,7 +160,7 @@ pub(super) fn plan(
         let ctx = Ctx {
             project_id: Some(ctx.id),
             agent: action.agent,
-            driver: Some(*driver),
+            lease: Some(*lease),
             action: action.id,
             now: clock.now(),
             settings: &using.settings,
@@ -189,10 +189,10 @@ pub(super) fn execute(
     planned: Result<tools::Plan, String>,
     tell: bool,
 ) -> Result<Done, Outcome> {
-    let Request::Tool { driver, call } = &action.request else {
+    let Request::Tool { lease, call } = &action.request else {
         unreachable!("only a tool call is carried out by the desk")
     };
-    let (agent, driver) = (action.agent, *driver);
+    let (agent, lease) = (action.agent, *lease);
     let clock = w.clock();
     let told = |result: Result<&str, &str>| {
         tell.then(|| {
@@ -262,13 +262,13 @@ pub(super) fn execute(
             },
         )));
     }
-    let driver_task = w.read(|s| s.driver(driver).and_then(|d| d.driver.task));
+    let lease_task = w.read(|s| s.lease(lease).and_then(|d| d.lease.task));
     let git = w.read(git_of);
     let mut commit_events: Events = Vec::new();
     for commit_agent in &plan.commit {
         if let Some(g) = git.as_ref() {
             if *commit_agent == agent
-                && let Some(t) = driver_task
+                && let Some(t) = lease_task
                 && g.task_worktree_path(agent, t).exists()
             {
                 let branch_id =
@@ -309,14 +309,14 @@ pub(super) fn execute(
         let requester = Requester {
             project: ctx.id,
             agent,
-            driver,
+            lease,
             purpose: RunPurpose::Work,
         };
         match crate::workdir::carry_out_process(
             ctx,
             using.sandboxes.as_ref(),
             requester,
-            driver_task,
+            lease_task,
             process,
             &using.settings,
         ) {
@@ -328,7 +328,7 @@ pub(super) fn execute(
         }
     }
     if let Some(query) = &plan.thread {
-        let reader = w.read(|s| x100_store::thread_search::Reader::from_driver(s, agent, driver));
+        let reader = w.read(|s| x100_store::thread_search::Reader::from_driver(s, agent, lease));
         match ctx
             .store
             .search_threads(reader, query, |s| using.redactor.redact_str(s))
@@ -367,7 +367,7 @@ pub(super) fn execute(
             None => reply,
             Some(task_id) => {
                 let reader =
-                    w.read(|s| x100_store::thread_search::Reader::from_driver(s, agent, driver));
+                    w.read(|s| x100_store::thread_search::Reader::from_driver(s, agent, lease));
                 match ctx.store.authorized_task_runs(reader, task_id) {
                     Ok(runs) => with_runs(reply, &runs),
                     Err(e) => return fail(head, e.to_string()),

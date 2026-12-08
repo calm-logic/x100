@@ -2,13 +2,13 @@ mod common;
 
 use common::*;
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
-use x100_core::driver::{DriverEvent, DriverState, EndReason, StopReason};
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::id::{InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::{Actor, Party};
+use x100_core::run::{EndReason, LeaseEvent, LeaseState, StopReason};
 use x100_core::task::{Assignment, Opening, TaskState};
 use x100_core::thread::{ItemBody, TurnEnd};
 use x100_core::wait::WaitEnd;
@@ -261,7 +261,7 @@ steps = [
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_agent_whose_driver_is_stopped_during_a_long_wait_resumes_from_its_start_pack() {
+async fn an_agent_whose_connection_is_stopped_during_a_long_wait_resumes_from_its_start_pack() {
     let script = script(
         r#"
 [[turn]]
@@ -281,33 +281,33 @@ steps = [
     let w = World::new(Setup::new(&script)).await;
     let brief = w.send("Morning check").await;
     w.settle().await;
-    let first = w.state().agent(w.ceo).unwrap().drivers[0];
-    assert_eq!(w.state().driver(first).unwrap().state, DriverState::Warm);
+    let first = w.state().agent(w.ceo).unwrap().leases[0];
+    assert_eq!(w.state().lease(first).unwrap().state, LeaseState::Warm);
 
     w.orch.stop_driver(w.project, first).await.expect("stopped");
     w.settle().await;
     let s = w.state();
     assert_eq!(
-        s.driver(first).unwrap().state,
-        DriverState::Ended(EndReason::Stopped(StopReason::ReplacedByBuilder))
+        s.lease(first).unwrap().state,
+        LeaseState::Ended(EndReason::Stopped(StopReason::ReplacedByBuilder))
     );
-    assert!(s.acting_driver(w.ceo).is_none());
+    assert!(s.acting_lease(w.ceo).is_none());
     assert!(matches!(
         s.agent(w.ceo).unwrap().state,
         AgentState::Waiting(_)
     ));
     assert!(s.jobs().all(|j| !matches!(j.job.does,
-        ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { driver }) if driver == first)
+        ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { lease }) if lease == first)
         || j.state == JobState::Cancelled));
 
     w.clock_to(START + 2 * HOUR).await;
     w.settle().await;
     let s = w.state();
-    let drivers = &s.agent(w.ceo).unwrap().drivers;
-    assert_eq!(drivers.len(), 2);
+    let leases = &s.agent(w.ceo).unwrap().leases;
+    assert_eq!(leases.len(), 2);
     let pack = w
         .orch
-        .start_pack(w.project, drivers[1])
+        .start_pack(w.project, leases[1])
         .expect("a start pack");
     assert!(pack.contains("Waiting for the morning check."), "{pack}");
     assert!(pack.contains("which the builder replaced"), "{pack}");
@@ -317,13 +317,13 @@ steps = [
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_item_given_to_a_driver_stopped_before_its_turn_completes_reaches_the_next() {
+async fn an_item_given_to_a_connection_stopped_before_its_turn_completes_reaches_the_next() {
     let script = script(
         r#"
 [[turn]]
 when = { start_pack_contains = "which the builder replaced" }
 steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done on the next driver." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done on the next connection." } } },
 ]
 
 [[turn]]
@@ -334,11 +334,11 @@ steps = [{ text = "Starting the long job." }, { stall = true }]
     let w = World::new(Setup::new(&script)).await;
     let brief = w.send("Long job").await;
     w.until("the first turn is running", |s| {
-        s.drivers().any(|d| d.state == DriverState::Running)
+        s.leases().any(|d| d.state == LeaseState::Running)
     })
     .await;
     let s = w.state();
-    let first = s.agent(w.ceo).unwrap().drivers[0];
+    let first = s.agent(w.ceo).unwrap().leases[0];
     let item = s
         .agent(w.ceo)
         .unwrap()
@@ -355,14 +355,14 @@ steps = [{ text = "Starting the long job." }, { stall = true }]
     w.settle().await;
 
     let s = w.state();
-    let drivers = s.agent(w.ceo).unwrap().drivers.clone();
-    assert_eq!(drivers.len(), 2);
+    let leases = s.agent(w.ceo).unwrap().leases.clone();
+    assert_eq!(leases.len(), 2);
     let log = w.log();
-    let given_to = |driver| {
+    let given_to = |lease| {
         log.iter().any(|e| matches!(&e.event,
-            ProjectEvent::Driver { driver: d, event: DriverEvent::TurnStarted { given } } if *d == driver && given.contains(&item)))
+            ProjectEvent::Driver { lease: d, event: LeaseEvent::TurnStarted { given } } if *d == lease && given.contains(&item)))
     };
-    assert!(given_to(drivers[0]) && given_to(drivers[1]));
+    assert!(given_to(leases[0]) && given_to(leases[1]));
     assert!(
         s.agent(w.ceo).unwrap().inbox.is_empty(),
         "handled by the turn that completed"
@@ -375,7 +375,7 @@ steps = [{ text = "Starting the long job." }, { stall = true }]
                 how: TurnEnd::Interrupted
             }));
     assert!(entries.iter().any(|(_, e)| {
-        e.driver_id == Some(drivers[1])
+        e.driver_id == Some(leases[1])
             && matches!(e.body, ItemBody::DriverStarted { from: Some(f), .. } if f == first)
     }));
     w.finish().await;
@@ -492,10 +492,10 @@ steps = [
     .await;
     assert_eq!(
         w.state()
-            .driver(w.state().agent(ceo).unwrap().drivers[0])
+            .lease(w.state().agent(ceo).unwrap().leases[0])
             .unwrap()
             .state,
-        DriverState::Running,
+        LeaseState::Running,
         "the turn that waited is still going"
     );
     std::fs::write(&go, "").unwrap();
@@ -660,7 +660,7 @@ steps = [
     .await;
     let given = w.log().into_iter().find_map(|e| match e.event {
         ProjectEvent::Driver {
-            event: DriverEvent::TurnStarted { given },
+            event: LeaseEvent::TurnStarted { given },
             ..
         } if given.contains(&first_item) => Some(given),
         _ => None,

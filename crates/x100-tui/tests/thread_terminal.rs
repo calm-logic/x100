@@ -9,10 +9,10 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 use x100_client::{Client, Options};
-use x100_core::driver::View;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::DriverId;
+use x100_core::run::View;
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::{FERNLEAF, START, daemon_log, fernleaf};
 use x100_core::thread::{
@@ -60,13 +60,13 @@ fn world() -> (World, x100_core::id::AgentId, DriverId) {
     }
     let project = ProjectState::fold(&f.log).expect("the log folds");
     let daemon = DaemonState::fold(&daemon_log(START)).expect("the daemon's log folds");
-    let driver = project.agent(f.research).unwrap().drivers[0];
-    let key = ThreadKey::driver(f.research, driver);
+    let lease = project.agent(f.research).unwrap().leases[0];
+    let key = ThreadKey::lease(f.research, lease);
     let info = ThreadInfo {
         key,
-        run: project.driver(driver).map(|d| d.driver.run),
+        run: project.lease(lease).map(|d| d.lease.run),
         task: None,
-        harness: project.driver(driver).map(|d| d.driver.harness),
+        harness: project.lease(lease).map(|d| d.lease.harness),
         model: Some("fake-brief".into()),
         effort: None,
         started: Some(START),
@@ -137,7 +137,7 @@ fn world() -> (World, x100_core::id::AgentId, DriverId) {
             recording,
         },
         f.research,
-        driver,
+        lease,
     )
 }
 
@@ -196,7 +196,7 @@ async fn serve(listener: UnixListener, w: Arc<World>) {
                         .to_line(),
                     );
                 }
-                Call::SubscribeTerminal(s) if s.driver == w.info.key.driver => {
+                Call::SubscribeTerminal(s) if s.lease == w.info.key.lease => {
                     send(ok(id, serde_json::json!({"subscription": 7})));
                     for (i, chunk) in w.recording.iter().cloned().enumerate() {
                         send(

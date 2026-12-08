@@ -9,13 +9,13 @@ use x100_client::wording::{Names, line};
 use x100_core::action::AskMeAbout;
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::capacity::Account;
-use x100_core::driver::{DriverWait, Incompatible};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::ProjectState;
 use x100_core::harness::HarnessKind;
 use x100_core::id::{HarnessId, ProjectId};
 use x100_core::money::{Money, Percent};
 use x100_core::project::Settings;
+use x100_core::run::{Incompatible, RoomWait};
 use x100_core::settings::DaemonSetting;
 use x100_core::task::{TaskEvent, TaskState};
 use x100_core::time::Timestamp;
@@ -119,8 +119,8 @@ impl Run {
             .wait_for(RUN, move |s| {
                 let p = s.projects.get(&project)?;
                 let busy = p.agents().any(|a| a.state == AgentState::Working)
-                    || p.live_drivers()
-                        .any(|d| !matches!(d.state, x100_core::driver::DriverState::Warm));
+                    || p.live_leases()
+                        .any(|d| !matches!(d.state, x100_core::run::LeaseState::Warm));
                 (!busy).then_some(())
             })
             .await
@@ -227,7 +227,7 @@ async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_th
     let s = run.state();
     for title in ["w-later", "w-urgent", "w-normal"] {
         let agent = s.agent(assignee(&s, title)).unwrap();
-        let AgentState::Waiting(Waiting::ForDriver(why)) = &agent.state else {
+        let AgentState::Waiting(Waiting::ForRoom(why)) = &agent.state else {
             panic!("{title} is not queued: {:?}", agent.state);
         };
         assert!(
@@ -241,22 +241,22 @@ async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_th
             "{title}: {why:?}"
         );
         assert_eq!(
-            DriverWait::of(why),
-            DriverWait::Queued {
+            RoomWait::of(why),
+            RoomWait::Queued {
                 expected: Some(resets)
             }
         );
-        assert!(agent.drivers.is_empty(), "{title} started no driver");
+        assert!(agent.leases.is_empty(), "{title} started no connection");
         assert!(!done(&s, title));
     }
     let long = s.agent(assignee(&s, "long-one")).unwrap();
-    assert_eq!(long.drivers.len(), 1);
-    assert_eq!(s.driver(long.drivers[0]).unwrap().turns, 2);
+    assert_eq!(long.leases.len(), 1);
+    assert_eq!(s.lease(long.leases[0]).unwrap().turns, 2);
     let dev = s.agents().find(|a| a.role == "Dev").unwrap().id;
     assert!(
         !run.log().await.iter().any(|e| matches!(
             &e.event,
-            ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: x100_core::inbox::InboxItem::NoDriver { .. }, .. } } if *agent == dev
+            ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: x100_core::inbox::InboxItem::NoRoom { .. }, .. } } if *agent == dev
         )),
         "Dev is not told of a queue it can do nothing about"
     );
@@ -302,7 +302,7 @@ async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_th
     assert_eq!(reported, ["w-urgent", "w-normal", "w-later"]);
     for title in ["w-later", "w-urgent", "w-normal"] {
         let agent = s.agent(assignee(&s, title)).unwrap();
-        let started = s.driver(agent.drivers[0]).unwrap().started;
+        let started = s.lease(agent.leases[0]).unwrap().started;
         assert!(started >= resets, "{title} started only after the reset");
     }
     let five = run.client.with_state(|s| {
@@ -515,8 +515,8 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
             && parts
                 .iter()
                 .all(|t| !matches!(t.state, TaskState::InProgress(_)))
-            && s.live_drivers()
-                .all(|d| matches!(d.state, x100_core::driver::DriverState::Warm))
+            && s.live_leases()
+                .all(|d| matches!(d.state, x100_core::run::LeaseState::Warm))
     };
     let pid = daemon.pid();
     let (mut most_live, mut most_room_kb, mut most_children) = (0usize, 0u64, 0usize);
@@ -527,7 +527,7 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         let (live, done) = client.with_state(|s| {
             s.projects
                 .get(&project)
-                .map_or((0, false), |p| (p.live_drivers().count(), finished(p)))
+                .map_or((0, false), |p| (p.live_leases().count(), finished(p)))
         });
         most_live = most_live.max(live);
         let children = descendants(pid);
@@ -574,28 +574,28 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     let (replayed, over) = most_live_in(&log);
     assert!(
         replayed <= CAP as usize,
-        "{replayed} drivers were live at once in the log, over the cap of {CAP}:\n{}",
+        "{replayed} connections were live at once in the log, over the cap of {CAP}:\n{}",
         over.join("\n")
     );
     assert!(
         most_live <= CAP as usize,
-        "{most_live} drivers were live at once as the client sampled it, over the cap of {CAP}, \
+        "{most_live} connections were live at once as the client sampled it, over the cap of {CAP}, \
          though never more than {replayed} in the log"
     );
-    assert!(replayed >= 2, "drivers ran side by side");
+    assert!(replayed >= 2, "connections ran side by side");
     let held_by_cap = log
         .iter()
         .filter(|e| {
-            matches!(&e.event, ProjectEvent::Agent { event: AgentEvent::NoDriver(why), .. }
+            matches!(&e.event, ProjectEvent::Agent { event: AgentEvent::NoRoom(why), .. }
                 if why.iter().any(|w| matches!(w, Incompatible::MachineFull { .. })))
         })
         .count();
     assert!(held_by_cap > 0, "the cap held some workers back");
-    let drivers = s.drivers().count();
+    let leases = s.leases().count();
     let data = bytes_under(&env.data);
     let code = bytes_under(&env.projects_root());
     eprintln!(
-        "TWENTY: {} agents, {drivers} drivers, cap {CAP}, most live at once {most_live}, \
+        "TWENTY: {} agents, {leases} connections, cap {CAP}, most live at once {most_live}, \
          {held_by_cap} refusals for the cap, {took:?}; daemon peak RSS {} MB; everything it ran at \
          once, at most {} processes, peak RSS {} MB; data directory {} MB; code directories {} MB",
         s.agents().count(),
@@ -682,9 +682,8 @@ async fn a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_
         .await
         .unwrap();
     run.until("Dev is queued for the reset", |s| {
-        s.agents().any(|a| {
-            a.role == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)))
-        })
+        s.agents()
+            .any(|a| a.role == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_))))
     })
     .await;
     run.settle().await;
@@ -703,7 +702,7 @@ async fn a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_
     assert!(run.client.with_state(|s| s.daemon.cool_offs().is_empty()));
     let s = run.state();
     let dev = s.agents().find(|a| a.role == "Dev").unwrap();
-    assert_eq!(dev.drivers.len(), 1, "no retry before the reset");
+    assert_eq!(dev.leases.len(), 1, "no retry before the reset");
     let lines = run.lines().await;
     let queued = lines
         .iter()
@@ -784,7 +783,7 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
         .unwrap();
     let queued = |s: &ProjectState| {
         s.agents()
-            .filter(|a| matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_))))
+            .filter(|a| matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_))))
             .count()
     };
     client
@@ -857,7 +856,7 @@ fn most_live_in(log: &[Envelope<ProjectEvent>]) -> (usize, Vec<String>) {
     let (mut most, mut at) = (0, 0);
     for (i, envelope) in log.iter().enumerate() {
         state.apply(envelope).expect("the log folds");
-        let live = state.live_drivers().count();
+        let live = state.live_leases().count();
         if live > most {
             (most, at) = (live, i);
         }

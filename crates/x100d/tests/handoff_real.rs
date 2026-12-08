@@ -7,13 +7,13 @@ use common::real::Program;
 use common::{DaemonProc, uncontained_if_no_sandbox};
 use x100_client::{Client, Options};
 use x100_core::action::AskMeAbout;
-use x100_core::driver::{DriverState, Failure, HandoffCause, StartReason, TakeoverCause};
 use x100_core::fold::ProjectState;
 use x100_core::harness::{HarnessModel, ModelName};
 use x100_core::id::{DriverId, ProjectId};
 use x100_core::inbox::InboxItem;
 use x100_core::money::Money;
 use x100_core::project::{SettingChange, Settings};
+use x100_core::run::{Failure, HandoffCause, LeaseState, StartReason, TakeoverCause};
 use x100_core::task::{Outcome, TaskState};
 use x100_core::thread::ItemBody as Item;
 use x100_proto::CreateProject;
@@ -111,11 +111,11 @@ async fn kill_test(first: Program, second: Program) {
         .await
         .unwrap();
 
-    let task_driver = client
+    let task_lease = client
         .wait_for(PATIENCE, |s| working_on_the_task(s.projects.get(&project)?))
         .await
         .expect("the CEO's task is being worked on");
-    acted(&client, project, task_driver).await;
+    acted(&client, project, task_lease).await;
     client
         .change_setting(
             project,
@@ -126,7 +126,7 @@ async fn kill_test(first: Program, second: Program) {
         )
         .await
         .unwrap();
-    kill(&data, task_driver);
+    kill(&data, task_lease);
 
     let p = client
         .wait_for(PATIENCE, |s| {
@@ -143,22 +143,22 @@ async fn kill_test(first: Program, second: Program) {
     };
     assert_eq!(report.outcome, Outcome::Completed, "{report:?}");
     let ceo = p.project().unwrap().ceo;
-    let drivers: Vec<_> = p.agent(ceo).unwrap().drivers.clone();
-    let at = drivers.iter().position(|d| *d == task_driver).unwrap();
-    let next = p.driver(drivers[at + 1]).expect("a driver took over");
+    let leases: Vec<_> = p.agent(ceo).unwrap().leases.clone();
+    let at = leases.iter().position(|d| *d == task_lease).unwrap();
+    let next = p.lease(leases[at + 1]).expect("a connection took over");
     assert_eq!(
-        p.driver(task_driver).unwrap().driver.harness,
+        p.lease(task_lease).unwrap().lease.harness,
         model(first).harness
     );
     assert_eq!(
-        next.driver.harness,
+        next.lease.harness,
         model(second).harness,
         "the other program"
     );
-    let StartReason::Handoff(h) = &next.driver.why else {
-        panic!("a takeover: {:?}", next.driver.why)
+    let StartReason::Handoff(h) = &next.lease.why else {
+        panic!("a takeover: {:?}", next.lease.why)
     };
-    assert_eq!(h.replaces, task_driver);
+    assert_eq!(h.replaces, task_lease);
     assert!(matches!(
         h.cause,
         HandoffCause::Takeover(TakeoverCause::Failed(
@@ -180,11 +180,11 @@ fn working_on_the_task(p: &ProjectState) -> Option<DriverId> {
         .iter()
         .find(|(_, i)| **i == InboxItem::Task { task })?;
     let given = a.inbox.unhandled().any(|u| u == *item) && !a.inbox.waiting().any(|w| w == *item);
-    let d = p.acting_driver(ceo)?;
-    (given && p.driver(d)?.state == DriverState::Running).then_some(d)
+    let d = p.acting_lease(ceo)?;
+    (given && p.lease(d)?.state == LeaseState::Running).then_some(d)
 }
 
-async fn acted(client: &Client, project: ProjectId, driver: DriverId) {
+async fn acted(client: &Client, project: ProjectId, lease: DriverId) {
     let ceo = client
         .project(project)
         .and_then(|p| p.project().map(|p| p.ceo))
@@ -196,23 +196,24 @@ async fn acted(client: &Client, project: ProjectId, driver: DriverId) {
             .unwrap();
         let acted = page
             .iter()
-            .any(|e| e.driver_id == Some(driver) && matches!(e.body, Item::ToolCall { .. }));
+            .any(|e| e.driver_id == Some(lease) && matches!(e.body, Item::ToolCall { .. }));
         if acted {
             return;
         }
-        assert!(std::time::Instant::now() < until, "{driver} never acted");
+        assert!(std::time::Instant::now() < until, "{lease} never acted");
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }
 
-fn kill(data: &std::path::Path, driver: DriverId) {
-    let text = std::fs::read_to_string(data.join("drivers.json")).expect("the drivers on record");
+fn kill(data: &std::path::Path, lease: DriverId) {
+    let text =
+        std::fs::read_to_string(data.join("connections.json")).expect("the connections on record");
     let map: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let entries = map[driver.to_string()]
+    let entries = map[lease.to_string()]
         .as_array()
         .cloned()
         .unwrap_or_default();
-    assert!(!entries.is_empty(), "{driver} has a process on record");
+    assert!(!entries.is_empty(), "{lease} has a process on record");
     for e in entries {
         let pid = nix::unistd::Pid::from_raw(e["pid"].as_u64().unwrap() as i32);
         let _ = nix::sys::signal::killpg(pid, nix::sys::signal::Signal::SIGKILL);

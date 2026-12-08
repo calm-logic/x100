@@ -959,8 +959,8 @@ async fn the_repositorys_rules_reach_every_roles_start_pack() {
     .await;
     let s = w.state();
     for role in ["Lead", "Tech", "Site"] {
-        let driver = s.agent(agent(&s, role)).unwrap().drivers[0];
-        let pack = w.orch.start_pack(w.project, driver).unwrap();
+        let lease = s.agent(agent(&s, role)).unwrap().leases[0];
+        let pack = w.orch.start_pack(w.project, lease).unwrap();
         assert!(
             pack.contains(
                 "\nTHE REPOSITORY'S RULES (AGENTS.md on main; follow them in all your work \

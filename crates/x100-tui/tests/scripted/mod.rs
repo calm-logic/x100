@@ -65,7 +65,7 @@ pub fn world(runs: usize) -> (World, Vec<ThreadKey>) {
     let project = ProjectState::fold(&f.log).expect("the log folds");
     let daemon = DaemonState::fold(&daemon_log(START)).expect("the daemon's log folds");
     let keys: Vec<ThreadKey> = (0..runs)
-        .map(|i| ThreadKey::driver(f.research, DriverId::from_u128(0x9000 + i as u128)))
+        .map(|i| ThreadKey::lease(f.research, DriverId::from_u128(0x9000 + i as u128)))
         .collect();
     let infos = keys
         .iter()

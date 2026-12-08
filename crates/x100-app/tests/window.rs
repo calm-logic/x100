@@ -120,7 +120,7 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         vcx.read(|cx| composer.read(cx).attachments().len() == chosen.len())
     });
     assert!(
-        client.with_state(|s| s.projects.values().all(|p| p.drivers().count() == 0)),
+        client.with_state(|s| s.projects.values().all(|p| p.leases().count() == 0)),
         "no turn runs before the first message"
     );
 

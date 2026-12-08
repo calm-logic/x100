@@ -3,7 +3,6 @@ use std::time::Duration;
 use x100_core::action::{ActionKind, ClassifiedBy, Request};
 use x100_core::agent::AgentEvent;
 use x100_core::control::{Stop, StopTarget};
-use x100_core::driver::Incompatible;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{Key, ProjectState, Stuck, WaitingKind};
 use x100_core::id::DriverId;
@@ -13,6 +12,7 @@ use x100_core::message::{Message, Route};
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
+use x100_core::run::Incompatible;
 use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure, TaskState, Verdict};
 use x100_core::testing::{LogBuilder, fernleaf};
 
@@ -24,8 +24,12 @@ fn has(s: &ProjectState, key: Key) -> bool {
     keys(s).contains(&key)
 }
 
-fn some_driver(s: &ProjectState) -> DriverId {
-    s.drivers().next().expect("fernleaf has drivers").driver.id
+fn some_lease(s: &ProjectState) -> DriverId {
+    s.leases()
+        .next()
+        .expect("fernleaf has connections")
+        .lease
+        .id
 }
 
 #[test]
@@ -181,11 +185,11 @@ fn every_question_of_the_chiefs_waits_until_the_builder_answers_it() {
 fn a_held_action_and_a_held_merge_wait_until_decided() {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log);
-    let driver = some_driver(b.state());
+    let lease = some_lease(b.state());
     let held = b.held(
         f.backend,
         Request::Command {
-            driver,
+            lease,
             command: "rm -rf dist".into(),
         },
         ActionKind::DeleteData,
@@ -217,14 +221,14 @@ fn a_held_action_and_a_held_merge_wait_until_decided() {
 }
 
 #[test]
-fn a_stuck_agent_waits_until_a_driver_is_found_or_its_report_is_reviewed() {
+fn a_stuck_agent_waits_until_a_connection_is_found_or_its_report_is_reviewed() {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log);
     b.push(
         Actor::Daemon,
         ProjectEvent::Agent {
             agent: f.backend,
-            event: AgentEvent::NoDriver(vec![Incompatible::NothingAllowed]),
+            event: AgentEvent::NoRoom(vec![Incompatible::NothingAllowed]),
         },
     );
     let since = b.now();
@@ -232,25 +236,25 @@ fn a_stuck_agent_waits_until_a_driver_is_found_or_its_report_is_reviewed() {
         .state()
         .waiting()
         .into_iter()
-        .find(|w| w.key() == Key::NoDriver(f.backend))
+        .find(|w| w.key() == Key::NoRoom(f.backend))
         .expect("an agent no setting lets run is stuck");
     assert_eq!(item.since, since);
     b.push(
         Actor::Daemon,
         ProjectEvent::Agent {
             agent: f.backend,
-            event: AgentEvent::NoDriver(vec![Incompatible::MemoryLow {
+            event: AgentEvent::NoRoom(vec![Incompatible::MemoryLow {
                 free: x100_core::capacity::ByteCount(1),
                 floor: x100_core::capacity::ByteCount(2),
             }]),
         },
     );
-    assert!(!has(b.state(), Key::NoDriver(f.backend)));
+    assert!(!has(b.state(), Key::NoRoom(f.backend)));
     b.push(
         Actor::Daemon,
         ProjectEvent::Agent {
             agent: f.backend,
-            event: AgentEvent::DriverFound,
+            event: AgentEvent::RoomFound,
         },
     );
 
@@ -339,8 +343,8 @@ fn stopped_work_and_a_paused_project_wait_until_started_again_and_resumed() {
     assert!(has(b.state(), Key::Paused));
     let running = b
         .state()
-        .drivers()
-        .any(|d| d.state == x100_core::driver::DriverState::Running);
+        .leases()
+        .any(|d| d.state == x100_core::run::LeaseState::Running);
     assert_eq!(
         b.state().is_live(),
         running,
@@ -386,12 +390,12 @@ fn a_pause_holds_the_jobs_that_start_turns_and_moves_the_deadlines_it_lived_thro
     let warm = b.schedule_routine(
         Schedule::Once { at: soon },
         ProjectRoutine::EndWarmPeriod {
-            driver: some_driver(b.state()),
+            lease: some_lease(b.state()),
         },
     );
-    let driver_wait = b.schedule_routine(
+    let room_wait = b.schedule_routine(
         Schedule::Once { at: soon },
-        ProjectRoutine::DriverWaitDeadline { agent: f.backend },
+        ProjectRoutine::RoomWaitDeadline { agent: f.backend },
     );
     let wake = x100_core::id::JobId::from_u128(91);
     b.push(
@@ -435,7 +439,7 @@ fn a_pause_holds_the_jobs_that_start_turns_and_moves_the_deadlines_it_lived_thro
     let late_at = b.now() + Duration::from_secs(600);
     let late = b.schedule_routine(
         Schedule::Once { at: late_at },
-        ProjectRoutine::DriverWaitDeadline { agent: f.frontend },
+        ProjectRoutine::RoomWaitDeadline { agent: f.frontend },
     );
     let late_scheduled = b.now();
     b.advance(Duration::from_secs(4 * 3600));
@@ -454,7 +458,7 @@ fn a_pause_holds_the_jobs_that_start_turns_and_moves_the_deadlines_it_lived_thro
         };
         assert_eq!(now_due, Some(expected), "{does:?}");
     }
-    assert!(before.iter().any(|(j, ..)| *j == driver_wait));
+    assert!(before.iter().any(|(j, ..)| *j == room_wait));
     let late_due = after.iter().find(|(j, ..)| *j == late).unwrap().2;
     assert_eq!(late_due, late_at + resumed_at.since(late_scheduled));
     for (wait, deadline) in waits_before {
@@ -520,12 +524,12 @@ fn only_a_setting(w: &Incompatible) -> bool {
 }
 
 #[test]
-fn what_a_wait_for_a_driver_waits_for_is_decided_by_its_reasons_in_a_fixed_order() {
+fn what_a_wait_for_a_connection_waits_for_is_decided_by_its_reasons_in_a_fixed_order() {
     use x100_core::capacity::ByteCount;
-    use x100_core::driver::DriverWait::{self, *};
     use x100_core::harness::{HarnessModel, ModelName};
     use x100_core::id::HarnessId;
     use x100_core::objective::RoundNo;
+    use x100_core::run::RoomWait::{self, *};
     let harness = HarnessId::from_u128(1);
     let budget = Incompatible::Budget(BudgetReached::Project);
     let cooling = Incompatible::CoolingOff(HarnessModel {
@@ -541,7 +545,7 @@ fn what_a_wait_for_a_driver_waits_for_is_decided_by_its_reasons_in_a_fixed_order
     let allowed = Incompatible::NothingAllowed;
     let no_level = Incompatible::NoEffortInRange;
     let queued = Queued { expected: None };
-    let rows: Vec<(Vec<&Incompatible>, DriverWait)> = vec![
+    let rows: Vec<(Vec<&Incompatible>, RoomWait)> = vec![
         (vec![&budget], Budget),
         (vec![&cooling], queued),
         (vec![&memory], queued),
@@ -577,7 +581,7 @@ fn what_a_wait_for_a_driver_waits_for_is_decided_by_its_reasons_in_a_fixed_order
         .into_iter()
         .filter_map(|(why, want)| {
             let why: Vec<Incompatible> = why.into_iter().cloned().collect();
-            let got = DriverWait::of(&why);
+            let got = RoomWait::of(&why);
             (got != want).then_some((why, want, got))
         })
         .collect();
@@ -585,7 +589,7 @@ fn what_a_wait_for_a_driver_waits_for_is_decided_by_its_reasons_in_a_fixed_order
 }
 
 #[test]
-fn an_agent_waiting_for_a_driver_is_stuck_only_when_every_reason_needs_a_setting() {
+fn an_agent_waiting_for_a_connection_is_stuck_only_when_every_reason_needs_a_setting() {
     let f = fernleaf();
     let reasons = every_reason();
     let mut wrong = Vec::new();
@@ -596,10 +600,10 @@ fn an_agent_waiting_for_a_driver_is_stuck_only_when_every_reason_needs_a_setting
                 Actor::Daemon,
                 ProjectEvent::Agent {
                     agent: f.backend,
-                    event: AgentEvent::NoDriver(vec![a.clone(), b.clone()]),
+                    event: AgentEvent::NoRoom(vec![a.clone(), b.clone()]),
                 },
             );
-            let listed = has(log.state(), Key::NoDriver(f.backend));
+            let listed = has(log.state(), Key::NoRoom(f.backend));
             if listed != (only_a_setting(a) && only_a_setting(b)) {
                 wrong.push((a.clone(), b.clone(), listed));
             }
@@ -608,21 +612,21 @@ fn an_agent_waiting_for_a_driver_is_stuck_only_when_every_reason_needs_a_setting
     assert!(wrong.is_empty(), "listed wrongly: {wrong:#?}");
 }
 
-fn chief_without_drivers(f: &x100_core::testing::Fernleaf) -> LogBuilder {
-    use x100_core::driver::{DriverEvent, Failure};
+fn chief_without_leases(f: &x100_core::testing::Fernleaf) -> LogBuilder {
+    use x100_core::run::{Failure, LeaseEvent};
     let mut b = LogBuilder::after(f.log.clone());
     let live: Vec<DriverId> = b
         .state()
-        .drivers()
-        .filter(|d| d.driver.agent == f.ceo && d.state.is_live())
-        .map(|d| d.driver.id)
+        .leases()
+        .filter(|d| d.lease.agent == f.ceo && d.state.is_live())
+        .map(|d| d.lease.id)
         .collect();
-    for driver in live {
+    for lease in live {
         b.push(
             Actor::Daemon,
             ProjectEvent::Driver {
-                driver,
-                event: DriverEvent::Failed(Failure::DaemonRestarted),
+                lease,
+                event: LeaseEvent::Failed(Failure::DaemonRestarted),
             },
         );
     }
@@ -630,18 +634,18 @@ fn chief_without_drivers(f: &x100_core::testing::Fernleaf) -> LogBuilder {
 }
 
 fn on_of(s: &ProjectState) -> x100_core::harness::HarnessModel {
-    let d = &s.drivers().next().expect("fernleaf has drivers").driver;
+    let d = &s.leases().next().expect("fernleaf has connections").lease;
     x100_core::harness::HarnessModel {
         harness: d.harness,
         model: d.model.clone(),
     }
 }
 
-fn driver_wait_deadline_passes(b: &mut LogBuilder, agent: x100_core::id::AgentId) {
+fn room_wait_deadline_passes(b: &mut LogBuilder, agent: x100_core::id::AgentId) {
     let due = b.now() + Duration::from_secs(60);
     let job = b.schedule_routine(
         Schedule::Once { at: due },
-        ProjectRoutine::DriverWaitDeadline { agent },
+        ProjectRoutine::RoomWaitDeadline { agent },
     );
     b.advance(Duration::from_secs(60));
     let at = b.now();
@@ -655,11 +659,11 @@ fn driver_wait_deadline_passes(b: &mut LogBuilder, agent: x100_core::id::AgentId
 }
 
 #[test]
-fn an_agent_that_waited_for_a_driver_past_its_deadline_is_listed_until_a_driver_is_found() {
-    use x100_core::driver::StartReason;
+fn an_agent_that_waited_for_a_connection_past_its_deadline_is_listed_until_a_connection_is_found() {
     use x100_core::inbox::InboxItem;
+    use x100_core::run::StartReason;
     let f = fernleaf();
-    let mut b = chief_without_drivers(&f);
+    let mut b = chief_without_leases(&f);
     let late = Key::WaitedTooLong(f.ceo);
     b.deliver(
         f.ceo,
@@ -672,13 +676,13 @@ fn an_agent_that_waited_for_a_driver_past_its_deadline_is_listed_until_a_driver_
         Actor::Daemon,
         ProjectEvent::Agent {
             agent: f.ceo,
-            event: AgentEvent::NoDriver(why.clone()),
+            event: AgentEvent::NoRoom(why.clone()),
         },
     );
     let began = b.now();
     let open_before = b.state().agent(f.ceo).unwrap().open_tasks.clone();
     assert!(!has(b.state(), late), "the wait is not yet too long");
-    driver_wait_deadline_passes(&mut b, f.ceo);
+    room_wait_deadline_passes(&mut b, f.ceo);
     let s = b.state();
     let item = s
         .waiting()
@@ -698,7 +702,7 @@ fn an_agent_that_waited_for_a_driver_past_its_deadline_is_listed_until_a_driver_
     let chief = s.agent(f.ceo).unwrap();
     assert_eq!(
         chief.state,
-        x100_core::agent::AgentState::Waiting(x100_core::agent::Waiting::ForDriver(why)),
+        x100_core::agent::AgentState::Waiting(x100_core::agent::Waiting::ForRoom(why)),
         "it goes on waiting"
     );
     assert_eq!(chief.open_tasks, open_before, "its tasks stay with it");
@@ -706,11 +710,11 @@ fn an_agent_that_waited_for_a_driver_past_its_deadline_is_listed_until_a_driver_
         Actor::Daemon,
         ProjectEvent::Agent {
             agent: f.ceo,
-            event: AgentEvent::DriverFound,
+            event: AgentEvent::RoomFound,
         },
     );
     let on = on_of(b.state());
-    b.start_driver(
+    b.grant_lease(
         f.ceo,
         on,
         x100_core::effort::Effort::High,
@@ -720,14 +724,14 @@ fn an_agent_that_waited_for_a_driver_past_its_deadline_is_listed_until_a_driver_
 }
 
 #[test]
-fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
-    use x100_core::driver::{DriverEvent, Failure, StartReason};
+fn an_agent_whose_connections_failed_three_times_waits_until_a_turn_of_its_ends() {
     use x100_core::inbox::InboxItem;
+    use x100_core::run::{Failure, LeaseEvent, StartReason};
     let f = fernleaf();
-    let mut b = chief_without_drivers(&f);
+    let mut b = chief_without_leases(&f);
     let on = on_of(b.state());
     let fail = |b: &mut LogBuilder, agent, failure: Failure| {
-        let d = b.start_driver(
+        let d = b.grant_lease(
             agent,
             on.clone(),
             x100_core::effort::Effort::High,
@@ -736,8 +740,8 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
         b.push(
             Actor::Daemon,
             ProjectEvent::Driver {
-                driver: d,
-                event: DriverEvent::Failed(failure),
+                lease: d,
+                event: LeaseEvent::Failed(failure),
             },
         );
     };
@@ -764,12 +768,12 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
         b.state()
             .waiting()
             .into_iter()
-            .find(|w| w.key() == Key::DriversFailed(agent))
+            .find(|w| w.key() == Key::ConnectionsFailed(agent))
             .map(|w| w.kind)
     };
     let held = WaitingKind::Stuck {
         agent: f.ceo,
-        why: Stuck::DriversFailed {
+        why: Stuck::ConnectionsFailed {
             failures: 3,
             task: Some(brief),
             last: last.clone(),
@@ -804,16 +808,16 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
         ProjectEvent::JobScheduled(x100_core::job::Job {
             id: x100_core::id::JobId::from_u128(0x7e7),
             when: x100_core::job::Schedule::Once { at: retry_at },
-            does: x100_core::job::ProjectJob::Routine(
-                x100_core::job::ProjectRoutine::RetryDrivers { agent: f.ceo },
-            ),
+            does: x100_core::job::ProjectJob::Routine(x100_core::job::ProjectRoutine::RetryHeld {
+                agent: f.ceo,
+            }),
         }),
     );
     assert_eq!(
         stuck(&b, f.ceo),
         Some(WaitingKind::Stuck {
             agent: f.ceo,
-            why: Stuck::DriversFailed {
+            why: Stuck::ConnectionsFailed {
                 failures: 3,
                 task: Some(brief),
                 last,
@@ -829,13 +833,13 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
             a.id != f.ceo
                 && a.state != x100_core::agent::AgentState::Retired
                 && b.state().current_task(a.id).is_none()
-                && a.drivers
+                && a.leases
                     .iter()
-                    .all(|d| !b.state().driver(*d).unwrap().state.is_live())
+                    .all(|d| !b.state().lease(*d).unwrap().state.is_live())
         })
         .map(|a| a.id)
         .expect("an agent on no task in Fernleaf");
-    let failed = Key::DriversFailed(agent);
+    let failed = Key::ConnectionsFailed(agent);
     b.deliver(
         agent,
         InboxItem::Message {
@@ -857,7 +861,7 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
         item.kind,
         WaitingKind::Stuck {
             agent,
-            why: Stuck::DriversFailed {
+            why: Stuck::ConnectionsFailed {
                 failures: 3,
                 task: None,
                 last: Failure::ProcessExited { code: Some(1) },
@@ -874,13 +878,13 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
     assert!(!has(b.state(), failed), "it tries again");
     fail(&mut b, agent, Failure::StreamBroke);
     assert!(has(b.state(), failed), "and stops again");
-    let d = b.start_driver(
+    let d = b.grant_lease(
         agent,
         on,
         x100_core::effort::Effort::High,
         StartReason::Wake,
     );
-    assert!(!has(b.state(), failed), "a live driver is trying");
+    assert!(!has(b.state(), failed), "a live connection is trying");
     b.turn(d, 10, |_| {});
     assert!(!has(b.state(), failed), "{:?}", keys(b.state()));
 }
@@ -893,7 +897,7 @@ fn a_blocked_harness_is_the_daemons_item_while_a_project_allows_it() {
     let f = fernleaf();
     let project = ProjectState::fold(&f.log).unwrap();
     let mut daemon = x100_core::testing::daemon_log(x100_core::time::Timestamp::from_millis(1));
-    let harness = project.drivers().next().unwrap().driver.harness;
+    let harness = project.leases().next().unwrap().lease.harness;
     let mut push = |event: DaemonEvent| {
         let seq = x100_core::event::Seq(daemon.len() as u64 + 1);
         let at = daemon.last().unwrap().at;
@@ -995,10 +999,10 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_chief() 
 
 #[test]
 fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_before() {
-    use x100_core::driver::{DriverEvent, Failure, StartReason};
     use x100_core::inbox::InboxItem;
+    use x100_core::run::{Failure, LeaseEvent, StartReason};
     let f = fernleaf();
-    let mut b = chief_without_drivers(&f);
+    let mut b = chief_without_leases(&f);
     let on = on_of(b.state());
     let agent = b
         .state()
@@ -1007,9 +1011,9 @@ fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_bef
             a.id != f.ceo
                 && a.state == x100_core::agent::AgentState::Idle
                 && a.open_tasks.is_empty()
-                && a.drivers
+                && a.leases
                     .iter()
-                    .all(|d| !b.state().driver(*d).unwrap().state.is_live())
+                    .all(|d| !b.state().lease(*d).unwrap().state.is_live())
         })
         .map(|a| a.id)
         .expect("an idle agent on no task in Fernleaf");
@@ -1020,7 +1024,7 @@ fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_bef
         },
     );
     for _ in 0..3 {
-        let d = b.start_driver(
+        let d = b.grant_lease(
             agent,
             on.clone(),
             x100_core::effort::Effort::High,
@@ -1029,8 +1033,8 @@ fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_bef
         b.push(
             Actor::Daemon,
             ProjectEvent::Driver {
-                driver: d,
-                event: DriverEvent::Failed(Failure::StreamBroke),
+                lease: d,
+                event: LeaseEvent::Failed(Failure::StreamBroke),
             },
         );
     }
@@ -1039,12 +1043,12 @@ fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_bef
         Actor::Daemon,
         ProjectEvent::Agent {
             agent,
-            event: AgentEvent::NoDriver(why),
+            event: AgentEvent::NoRoom(why),
         },
     );
-    driver_wait_deadline_passes(&mut b, agent);
+    room_wait_deadline_passes(&mut b, agent);
     assert!(
-        has(b.state(), Key::DriversFailed(agent)),
+        has(b.state(), Key::ConnectionsFailed(agent)),
         "{:?}",
         keys(b.state())
     );
@@ -1162,7 +1166,7 @@ fn an_agent_the_watchdog_told_its_manager_of_is_listed_as_waiting_too_long() {
         Actor::Daemon,
         ProjectEvent::Agent {
             agent: f.backend,
-            event: AgentEvent::NoDriver(why.clone()),
+            event: AgentEvent::NoRoom(why.clone()),
         },
     );
     let since = b.now();
@@ -1175,7 +1179,7 @@ fn an_agent_the_watchdog_told_its_manager_of_is_listed_as_waiting_too_long() {
         manager,
         InboxItem::Stuck {
             at,
-            work: vec![StuckWork::Driver {
+            work: vec![StuckWork::Room {
                 agent: f.backend,
                 held: false,
                 since,
@@ -1185,7 +1189,7 @@ fn an_agent_the_watchdog_told_its_manager_of_is_listed_as_waiting_too_long() {
     let told = b.state().stuck_told(manager).expect("the manager was told");
     assert_eq!(
         told.keys.iter().copied().collect::<Vec<_>>(),
-        [StuckKey::Driver(f.backend)]
+        [StuckKey::Room(f.backend)]
     );
     let item = b
         .state()
@@ -1205,7 +1209,7 @@ fn an_agent_the_watchdog_told_its_manager_of_is_listed_as_waiting_too_long() {
         Actor::Daemon,
         ProjectEvent::Agent {
             agent: f.backend,
-            event: AgentEvent::DriverFound,
+            event: AgentEvent::RoomFound,
         },
     );
     assert!(!has(b.state(), late), "{:?}", keys(b.state()));

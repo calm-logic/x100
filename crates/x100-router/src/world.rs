@@ -77,10 +77,10 @@ impl Occupancy {
     ) -> Self {
         let mut o = Occupancy::default();
         for s in states {
-            for d in s.live_drivers() {
-                o.take(&slot(daemon, d.driver.harness, d.driver.machine));
+            for d in s.live_leases() {
+                o.take(&slot(daemon, d.lease.harness, d.lease.machine));
             }
-            let driving: BTreeSet<AgentId> = s.live_drivers().map(|d| d.driver.agent).collect();
+            let driving: BTreeSet<AgentId> = s.live_leases().map(|d| d.lease.agent).collect();
             o.keep_for(&Managers::of(s, daemon), |a| driving.contains(&a));
         }
         o

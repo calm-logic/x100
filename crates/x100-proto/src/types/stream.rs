@@ -81,7 +81,7 @@ pub enum LogPage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadTerminal {
     pub project: ProjectId,
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub after: Option<TermPos>,
     pub limit: u32,
 }
@@ -100,7 +100,7 @@ pub struct TerminalPage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubscribeTerminal {
     pub project: ProjectId,
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub after: Option<TermPos>,
 }
 
@@ -112,7 +112,7 @@ pub struct TerminalSubscribed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResizeTerminal {
     pub project: ProjectId,
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub cols: u16,
     pub rows: u16,
 }

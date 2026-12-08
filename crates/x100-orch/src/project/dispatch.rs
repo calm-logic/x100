@@ -4,18 +4,18 @@ use std::sync::Arc;
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::capacity::Priority;
 use x100_core::codebase::BranchStatus;
-use x100_core::driver::{
-    Handoff, HandoffCause, InFlight, Incompatible, NextTask, PlannedReason, RetireReason,
-    RunPurpose,
-};
 use x100_core::event::ProjectEvent;
 use x100_core::id::{AgentId, InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
+use x100_core::run::{
+    Handoff, HandoffCause, InFlight, Incompatible, NextTask, PlannedReason, RetireReason,
+    RunPurpose,
+};
 use x100_core::task::TaskEvent;
 use x100_core::time::Timestamp;
 use x100_router::{Compact, Need, Warm};
 
-use crate::driver::Cmd;
+use crate::connection::Cmd;
 use crate::route::{self, Planned};
 use crate::store::blocking;
 
@@ -119,7 +119,7 @@ impl Loop {
             return;
         }
         let skip: HashSet<AgentId> = self
-            .no_driver
+            .no_room
             .iter()
             .chain(self.held.keys())
             .chain(&self.refused)
@@ -155,7 +155,7 @@ impl Loop {
                     if items.is_empty() {
                         continue;
                     }
-                    let queued = matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)));
+                    let queued = matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_)));
                     let since = a.inbox.waiting_since();
                     let max_c = a.max_concurrency.max(1);
                     for (task, items) in by_task(s, a, &live, items) {
@@ -354,7 +354,7 @@ impl Loop {
                 true
             }
             Ok(Planned::Start {
-                driver,
+                lease,
                 choice,
                 ending,
             }) => {
@@ -367,7 +367,7 @@ impl Loop {
                             self.pool
                                 .live
                                 .get(&from)
-                                .is_some_and(|l| l.driver == e.driver)
+                                .is_some_and(|l| l.lease == e.lease)
                         })
                         .map_or((RetireReason::NextTask(NextTask::Kept), None), |e| {
                             (e.why, e.over)
@@ -385,7 +385,7 @@ impl Loop {
                         self.handoffs.insert(
                             slot,
                             Handoff {
-                                replaces: e.driver,
+                                replaces: e.lease,
                                 cause: HandoffCause::Planned(PlannedReason::ContextFull),
                                 in_flight: InFlight::Nothing,
                             },
@@ -393,11 +393,11 @@ impl Loop {
                     }
                     self.end(slot, e.why, e.over).await;
                 }
-                self.start(slot, driver, choice, items, task);
+                self.start(slot, lease, choice, items, task);
                 true
             }
             Err(why) => {
-                self.no_driver.insert(agent);
+                self.no_room.insert(agent);
                 self.room_wait |= why.iter().any(|w| {
                     matches!(
                         w,
@@ -411,7 +411,7 @@ impl Loop {
                 self.commit(move |s, clock| {
                     shared
                         .daemon
-                        .with_state(|d| route::no_driver(s, d, clock, agent, why, deadline))
+                        .with_state(|d| route::no_room(s, d, clock, agent, why, deadline))
                 })
                 .await;
                 false

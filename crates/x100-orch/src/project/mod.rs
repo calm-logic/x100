@@ -5,7 +5,6 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use x100_core::agent::AgentEvent;
 use x100_core::codebase::BranchStatus;
-use x100_core::driver::{DriverEvent, Handoff};
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
 use x100_core::id::{AgentId, DriverId, TaskId};
@@ -13,13 +12,14 @@ use x100_core::job::{Job, ProjectJob};
 use x100_core::objective::{RoundEvent, RoundNo, RoundState};
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
+use x100_core::run::{Handoff, LeaseEvent};
 use x100_core::task::{TaskEvent, Verdict};
 use x100_core::time::Timestamp;
 use x100_harness::terminal::Size;
 
 use crate::Shared;
+use crate::connection::{self, Exit};
 use crate::ctx::ProjectCtx;
-use crate::driver::{self, Exit};
 use crate::settle;
 use crate::store::blocking;
 
@@ -36,11 +36,11 @@ use pool::{Live, LiveState, Pool};
 
 pub(crate) enum Ctl {
     Stop {
-        driver: DriverId,
+        lease: DriverId,
         ack: oneshot::Sender<bool>,
     },
     Resize {
-        driver: DriverId,
+        lease: DriverId,
         size: Size,
         ack: oneshot::Sender<bool>,
     },
@@ -68,30 +68,30 @@ pub(crate) enum Ctl {
 pub(crate) enum Msg {
     TurnHeld {
         agent: AgentId,
-        driver: DriverId,
+        lease: DriverId,
         task: Option<TaskId>,
     },
     Session {
         agent: AgentId,
-        driver: DriverId,
+        lease: DriverId,
         task: Option<TaskId>,
         session: String,
         dir: Option<std::path::PathBuf>,
     },
     TurnEnded {
         agent: AgentId,
-        driver: DriverId,
+        lease: DriverId,
         task: Option<TaskId>,
         after: crate::turns::After,
     },
     Compacted {
         agent: AgentId,
-        driver: DriverId,
+        lease: DriverId,
         task: Option<TaskId>,
     },
     Exited {
         agent: AgentId,
-        driver: DriverId,
+        lease: DriverId,
         task: Option<TaskId>,
         exit: Exit,
     },
@@ -105,7 +105,7 @@ struct Loop {
     shared: Arc<Shared>,
     ctx: Arc<ProjectCtx>,
     pool: Pool,
-    no_driver: HashSet<AgentId>,
+    no_room: HashSet<AgentId>,
     refused: HashSet<AgentId>,
     room_wait: bool,
     held: HashMap<AgentId, takeover::Hold>,
@@ -114,12 +114,12 @@ struct Loop {
     failing: HashMap<AgentId, takeover::Failing>,
     handoffs: HashMap<Slot, Handoff>,
     failed_on: HashMap<AgentId, (Option<TaskId>, BTreeSet<HarnessModel>)>,
-    too_long: HashMap<AgentId, (Option<TaskId>, driver::TooLong)>,
+    too_long: HashMap<AgentId, (Option<TaskId>, connection::TooLong)>,
     limited: HashMap<AgentId, (Option<TaskId>, HarnessModel, Option<Timestamp>)>,
     tidy: bool,
     reviewed: HashSet<TaskId>,
     msgs: mpsc::UnboundedSender<Msg>,
-    drivers: JoinSet<()>,
+    leases: JoinSet<()>,
     changes: watch::Receiver<u64>,
     scoring: HashSet<RoundNo>,
     scorers: JoinSet<()>,
@@ -144,7 +144,7 @@ pub(crate) fn spawn(
         shared,
         ctx,
         pool: Pool::default(),
-        no_driver: HashSet::new(),
+        no_room: HashSet::new(),
         refused: HashSet::new(),
         room_wait: false,
         held: HashMap::new(),
@@ -158,7 +158,7 @@ pub(crate) fn spawn(
         reviewed: HashSet::new(),
         tidy: false,
         msgs,
-        drivers: JoinSet::new(),
+        leases: JoinSet::new(),
         changes,
         scoring: HashSet::new(),
         scorers: JoinSet::new(),
@@ -221,15 +221,15 @@ impl Loop {
                     let Some(event) = event else { return };
                     match &event.event {
                         ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what, .. } } => {
-                            self.no_driver.remove(agent);
+                            self.no_room.remove(agent);
                             self.refused.remove(agent);
                             if !what.is_failure_notice() {
                                 self.delivered.insert(*agent, event.seq.0);
                                 self.release(*agent).await;
                             }
                         }
-                        ProjectEvent::Driver { driver, event: DriverEvent::Failed(_) } => {
-                            self.failed_at.insert(*driver, event.seq.0);
+                        ProjectEvent::Driver { lease, event: LeaseEvent::Failed(_) } => {
+                            self.failed_at.insert(*lease, event.seq.0);
                         }
                         ProjectEvent::Task { task, event: TaskEvent::Reviewed(Verdict::Accept) } => {
                             if matches!(event.by, Actor::Agent(_)) {
@@ -256,7 +256,7 @@ impl Loop {
                         }
                         ProjectEvent::Round { round, event: RoundEvent::Ended(_) } => {
                             self.score(*round);
-                            self.no_driver.clear();
+                            self.no_room.clear();
                         }
                         ProjectEvent::SettingChanged(SettingChange::ReflectEvery(_)) => {
                             self.commit(crate::reflect::schedule_job).await;
@@ -264,7 +264,7 @@ impl Loop {
                         ProjectEvent::Resumed => self.merges(),
                         ProjectEvent::SettingChanged(SettingChange::Check(_)) => {
                             self.merges();
-                            self.no_driver.clear();
+                            self.no_room.clear();
                             self.tidy = true;
                         }
                         ProjectEvent::BranchUpdated {
@@ -273,22 +273,22 @@ impl Loop {
                         }
                         | ProjectEvent::ProcessStopped { .. } => self.sweep().await,
                         other if could_help(other) => {
-                            self.no_driver.clear();
+                            self.no_room.clear();
                             self.refused.clear();
                             self.tidy = true;
                         }
                         _ => {}
                     }
                 }
-                Ok(()) = self.changes.changed() => self.no_driver.clear(),
+                Ok(()) = self.changes.changed() => self.no_room.clear(),
                 Some(msg) = msgs.recv() => match msg {
-                    Msg::Session { agent, driver, task, session, dir } => {
-                        if let Some(l) = self.pool.live.get_mut(&(agent, task)).filter(|l| l.driver == driver) {
+                    Msg::Session { agent, lease, task, session, dir } => {
+                        if let Some(l) = self.pool.live.get_mut(&(agent, task)).filter(|l| l.lease == lease) {
                             l.session = Some(session);
                             l.session_dir = dir;
                         }
                     }
-                    Msg::TurnEnded { agent, driver, task, after } => {
+                    Msg::TurnEnded { agent, lease, task, after } => {
                         self.measure_builds(agent);
                         self.failing.remove(&agent);
                         self.too_long.remove(&agent);
@@ -299,11 +299,11 @@ impl Loop {
                         let slot = (agent, task);
                         match after {
                             crate::turns::After::Warm { until } => {
-                                self.idle(slot, driver, Some(until));
+                                self.idle(slot, lease, Some(until));
                             }
                             crate::turns::After::Retired => {
                                 if self.pool.live.get(&slot).is_some_and(|l| {
-                                    l.driver == driver && l.state != LiveState::Ending
+                                    l.lease == lease && l.state != LiveState::Ending
                                 }) {
                                     self.pool.live.remove(&slot);
                                 }
@@ -312,33 +312,33 @@ impl Loop {
                             crate::turns::After::HandOff(_) => {}
                         }
                     }
-                    Msg::TurnHeld { agent, driver, task } => self.idle((agent, task), driver, None),
-                    Msg::Compacted { agent, driver, task } => {
+                    Msg::TurnHeld { agent, lease, task } => self.idle((agent, task), lease, None),
+                    Msg::Compacted { agent, lease, task } => {
                         let slot = (agent, task);
                         if let Some(l) = self.pool.live.get_mut(&slot).filter(|l| {
-                            l.driver == driver && l.state != LiveState::Ending
+                            l.lease == lease && l.state != LiveState::Ending
                         }) {
                             l.accepted = false;
                             l.compacted = true;
                         }
-                        self.idle(slot, driver, None);
+                        self.idle(slot, lease, None);
                     }
-                    Msg::Exited { agent, driver, task, exit } => {
+                    Msg::Exited { agent, lease, task, exit } => {
                         if !matches!(exit, Exit::Refused) {
                             self.refused.remove(&agent);
                         }
                         let slot = (agent, task);
-                        self.pool.running.remove(&driver);
-                        if self.pool.live.get(&slot).is_some_and(|l| l.driver == driver) {
+                        self.pool.running.remove(&lease);
+                        if self.pool.live.get(&slot).is_some_and(|l| l.lease == lease) {
                             self.pool.live.remove(&slot);
                         }
-                        self.exited(agent, task, driver, exit).await;
+                        self.exited(agent, task, lease, exit).await;
                         if task.is_some() {
                             self.sweep().await;
                         }
                     }
                 },
-                Some(_) = self.drivers.join_next(), if !self.drivers.is_empty() => {}
+                Some(_) = self.leases.join_next(), if !self.leases.is_empty() => {}
                 Some(_) = self.scorers.join_next(), if !self.scorers.is_empty() => {}
                 Some(done) = self.measures.join_next(), if !self.measures.is_empty() => {
                     match done {
@@ -354,12 +354,12 @@ impl Loop {
                 _ = cleanup.tick() => {
                     self.clean_builds();
                     if std::mem::take(&mut self.room_wait) {
-                        self.no_driver.clear();
+                        self.no_room.clear();
                     }
                 }
                 Some(c) = ctl.recv() => match c {
-                    Ctl::Stop { driver, ack } => self.stop(driver, ack),
-                    Ctl::Resize { driver, size, ack } => self.resize(driver, size, ack),
+                    Ctl::Stop { lease, ack } => self.stop(lease, ack),
+                    Ctl::Resize { lease, size, ack } => self.resize(lease, size, ack),
                     Ctl::Interrupt { agent, task, ack } => self.interrupt(agent, task, ack),
                     Ctl::Halt { agents, ack } => self.halt(agents.as_deref(), ack),
                     Ctl::Fired { job, at, ack } => {
@@ -374,7 +374,7 @@ impl Loop {
                         let _ = ack.send(self.run_after_merge().await);
                     }
                     Ctl::Running(ack) => {
-                        let _ = ack.send(self.drivers.len());
+                        let _ = ack.send(self.leases.len());
                     }
                     Ctl::InFlight(ack) => {
                         let busy = self.pool.live.values().filter(|l| l.state != LiveState::Warm);

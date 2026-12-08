@@ -143,10 +143,10 @@ impl Rig {
             .wait_for(LONG, |s| {
                 let p = s.projects.get(&self.project)?;
                 let ceo = p.agent(self.ceo)?;
-                let busy = p.drivers().any(|d| {
+                let busy = p.leases().any(|d| {
                     d.state.is_live()
-                        && (d.state == x100_core::driver::DriverState::Running
-                            || d.driver.purpose == x100_core::driver::RunPurpose::Review)
+                        && (d.state == x100_core::run::LeaseState::Running
+                            || d.lease.purpose == x100_core::run::RunPurpose::Review)
                 });
                 (ceo.inbox.is_empty() && !busy).then_some(())
             })

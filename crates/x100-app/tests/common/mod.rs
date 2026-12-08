@@ -23,12 +23,12 @@ use gpui::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, WindowH
 use x100_app::shell::Shell;
 use x100_client::{Client, Options};
 use x100_core::action::AskMeAbout;
-use x100_core::driver::DriverState;
 use x100_core::fold::ProjectState;
 use x100_core::harness::HarnessKind;
 use x100_core::id::ProjectId;
 use x100_core::money::Money;
 use x100_core::project::Settings;
+use x100_core::run::LeaseState;
 use x100_core::settings::DaemonSetting;
 use x100_core::time::Timestamp;
 use x100_proto::{CreateProject, GetProject, SetDaemonSetting};
@@ -344,10 +344,10 @@ steps = [{ text = "Noted." }]
 }
 
 pub fn quiet(s: &ProjectState) -> bool {
-    let busy = s.drivers().any(|d| {
+    let busy = s.leases().any(|d| {
         matches!(
             d.state,
-            DriverState::Starting | DriverState::Running | DriverState::Compacting
+            LeaseState::Starting | LeaseState::Running | LeaseState::Compacting
         )
     });
     !busy && s.agents().all(|a| a.inbox.waiting().next().is_none())

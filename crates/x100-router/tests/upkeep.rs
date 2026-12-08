@@ -3,7 +3,6 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use x100_core::driver::{PlannedReason, RetireReason, Unfit};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::DaemonEvent;
 use x100_core::harness::Machine;
@@ -11,6 +10,7 @@ use x100_core::id::HarnessId;
 use x100_core::id::JobId;
 use x100_core::inbox::InboxItem;
 use x100_core::money::Money;
+use x100_core::run::{PlannedReason, RetireReason, Unfit};
 use x100_core::settings::DaemonSetting;
 use x100_core::testing::START;
 use x100_core::time::Timestamp;
@@ -80,7 +80,7 @@ fn run(c: &Case) -> Upkeep {
     let daemon = fold_daemon(events);
     let installed = installed();
     let occupancy = occupied(1, None);
-    let now = p.state().driver(warm.driver).unwrap().started + c.age;
+    let now = p.state().lease(warm.lease).unwrap().started + c.age;
     upkeep(
         &world(&daemon, p.state(), &installed, &occupancy, now),
         &warm,
@@ -88,11 +88,11 @@ fn run(c: &Case) -> Upkeep {
 }
 
 #[test]
-fn warm_drivers_are_kept_or_ended_by_the_table() {
+fn warm_connections_are_kept_or_ended_by_the_table() {
     let retire = Upkeep::End;
     let four_hours = Duration::from_secs(4 * 3600);
     let cases: Vec<(&str, Case, Upkeep)> = vec![
-        ("an ordinary warm driver is kept", base(), Upkeep::Keep),
+        ("an ordinary warm connection is kept", base(), Upkeep::Keep),
         (
             "past retire_at_context between tasks it is kept: its next turn decides compacting",
             Case {
@@ -167,22 +167,22 @@ fn the_warm_period_is_the_models_cache_lifetime() {
     let warm = p.warm(small(), Effort::Low, 10);
     let daemon = daemon(8, &[]);
     let now = Timestamp::from_millis(START.as_millis() + 1_000);
-    let rec = p.state().driver(warm.driver).unwrap();
+    let rec = p.state().lease(warm.lease).unwrap();
     assert_eq!(
-        warm_until(&daemon, &rec.driver, now),
+        warm_until(&daemon, &rec.lease, now),
         now + Duration::from_secs(300)
     );
     assert_eq!(
-        warm_until_with(&daemon, &rec.driver, now, None),
+        warm_until_with(&daemon, &rec.lease, now, None),
         now + Duration::from_secs(300)
     );
     assert_eq!(
-        warm_until_with(&daemon, &rec.driver, now, Some(LONG_CACHE_LIFETIME)),
+        warm_until_with(&daemon, &rec.lease, now, Some(LONG_CACHE_LIFETIME)),
         now + LONG_CACHE_LIFETIME,
         "an observed 1h cache write extends the warm lifetime beyond the 5m default"
     );
     assert_eq!(
-        warm_until_with(&daemon, &rec.driver, now, Some(Duration::from_secs(60))),
+        warm_until_with(&daemon, &rec.lease, now, Some(Duration::from_secs(60))),
         now + Duration::from_secs(300),
         "a shorter observed lifetime never shrinks the model's published cache lifetime"
     );
@@ -209,26 +209,26 @@ fn hand_off_of(
     let daemon = daemon(8, &[]);
     let installed = installed();
     let occupancy = occupied(1, None);
-    let now = p.state().driver(warm.driver).unwrap().started;
+    let now = p.state().lease(warm.lease).unwrap().started;
     hand_off(
         &world(&daemon, p.state(), &installed, &occupancy, now),
-        warm.driver,
+        warm.lease,
     )
 }
 
 #[test]
-fn a_driver_mid_task_hands_off_for_each_planned_reason() {
+fn a_connection_mid_task_hands_off_for_each_planned_reason() {
     let both = [CHEAP];
     let range = |a, b| Some(EffortRange::new(a, b).unwrap());
     let cases: Vec<(&str, Option<PlannedReason>, Option<PlannedReason>)> = vec![
         (
-            "an ordinary driver goes on",
+            "an ordinary connection goes on",
             hand_off_of(&both, Effort::Low, None, 10_000),
             None,
         ),
         (
             "past retire_at_context it goes on: a last turn would run past the share, so its next \
-             turn compacts it or gives the work to a new driver",
+             turn compacts it or gives the work to a new connection",
             hand_off_of(&both, Effort::Low, None, 150_000),
             None,
         ),

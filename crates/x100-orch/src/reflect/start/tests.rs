@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use x100_core::action::AskMeAbout;
-use x100_core::driver::StartReason;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
@@ -13,6 +12,7 @@ use x100_core::objective::{
 };
 use x100_core::party::{Actor, Party};
 use x100_core::project::{Identity, SettingChange, Settings};
+use x100_core::run::StartReason;
 use x100_core::signal::{AutoTrigger, ReflectEvery, ReflectionSettings, SignalKind, Trigger};
 use x100_core::task::TaskEvent;
 use x100_core::testing::{LogBuilder, START, commit, opus};
@@ -72,7 +72,7 @@ fn scene(reflection: ReflectionSettings) -> Scene {
         }),
     );
     let work = b.open_delegated(Party::Builder, ceo, "Build it", "Build it.", Effort::High);
-    b.start_driver(
+    b.grant_lease(
         ceo,
         opus(),
         Effort::High,

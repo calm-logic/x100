@@ -1,11 +1,11 @@
 use std::fmt::Write as _;
 
-use x100_core::driver::{
-    DriverState, EndReason, Failure, Handoff, HandoffCause, InFlight, PlannedReason, StartReason,
-    StopReason, TakeoverCause,
-};
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, TaskId};
+use x100_core::run::{
+    EndReason, Failure, Handoff, HandoffCause, InFlight, LeaseState, PlannedReason, StartReason,
+    StopReason, TakeoverCause,
+};
 
 use super::history::History;
 use crate::tools::Tool;
@@ -24,12 +24,12 @@ pub(super) fn reason(
             return format!("Something reached your inbox.{}", previous(state, agent));
         }
         StartReason::Resumed { from } => {
-            return format!("Resuming the conversation of driver {from}.");
+            return format!("Resuming the conversation of connection {from}.");
         }
         StartReason::Handoff(h) => h,
     };
     let mut text = format!(
-        "You take over the work of your previous driver, {}, which {}.",
+        "You take over the work of your previous connection, {}, which {}.",
         h.replaces,
         cause(&h.cause)
     );
@@ -46,7 +46,7 @@ pub(crate) fn moved_on(from: Option<TaskId>, to: Option<TaskId>) -> String {
     let from = from.map_or_else(|| "your last work".to_owned(), |t| format!("task {t}"));
     let to = to.map_or_else(|| "what reached you".to_owned(), |t| format!("task {t}"));
     format!(
-        "YOU MOVED ON: this conversation goes on from {from} to {to}, in a new driver. Your \
+        "YOU MOVED ON: this conversation goes on from {from} to {to}, in a new connection. Your \
          sandbox and working directory are now that task's own copy of the project, on a branch \
          of its own: work in your current working directory, not in paths named earlier in this \
          conversation, which are not there. The earlier task's work stays as you left it.\n"
@@ -55,7 +55,7 @@ pub(crate) fn moved_on(from: Option<TaskId>, to: Option<TaskId>) -> String {
 
 pub(crate) fn last_turn(reason: PlannedReason, task: Option<TaskId>) -> String {
     let mut text = format!(
-        "HAND OFF: this is the last turn of this driver, since {}. Another driver carries the task \
+        "HAND OFF: this is the last turn of this connection, since {}. Another connection carries the task \
          on from your records. Bring the task's progress note up to date with update_task: what is \
          done, what is next, and what was decided. Start no \
          new work, and end the turn once the note is written.",
@@ -167,25 +167,25 @@ fn in_flight(h: &Handoff, history: &History) -> String {
 
 fn previous(state: &ProjectState, agent: AgentId) -> String {
     let previous = state.agent(agent).and_then(|a| {
-        a.drivers
+        a.leases
             .iter()
             .rev()
-            .filter_map(|d| state.driver(*d))
+            .filter_map(|d| state.lease(*d))
             .find(|d| !d.state.is_live())
     });
     let Some(d) = previous else {
         return String::new();
     };
     let ended = match &d.state {
-        DriverState::Failed(f) => format!("failed ({}); what it was doing is lost", failure(f)),
-        DriverState::Ended(EndReason::Retired(r)) => format!("retired ({r:?})"),
-        DriverState::Ended(EndReason::Stopped(s)) => format!("was stopped ({s:?})"),
-        DriverState::Ended(other) => format!("ended ({other:?})"),
+        LeaseState::Failed(f) => format!("failed ({}); what it was doing is lost", failure(f)),
+        LeaseState::Ended(EndReason::Retired(r)) => format!("retired ({r:?})"),
+        LeaseState::Ended(EndReason::Stopped(s)) => format!("was stopped ({s:?})"),
+        LeaseState::Ended(other) => format!("ended ({other:?})"),
         _ => "ended".to_owned(),
     };
     format!(
-        " Your previous driver, {}, {ended}. Carry on from the progress note and the records \
+        " Your previous connection, {}, {ended}. Carry on from the progress note and the records \
          above.",
-        d.driver.id
+        d.lease.id
     )
 }

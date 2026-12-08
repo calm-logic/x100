@@ -261,7 +261,7 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
             matches!(
                 k,
                 WaitingKind::Stuck {
-                    why: Stuck::NoDriver(_),
+                    why: Stuck::NoRoom(_),
                     ..
                 }
             )
@@ -280,7 +280,13 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         )
         .await;
     }
-    gone(&rig, "the chief finds a driver", alpha, Key::NoDriver(ceo)).await;
+    gone(
+        &rig,
+        "the chief finds a connection",
+        alpha,
+        Key::NoRoom(ceo),
+    )
+    .await;
 
     set(
         &rig,

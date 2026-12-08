@@ -97,13 +97,13 @@ fn hints(app: &App) -> String {
                         "Esc back · n new skill · e rewrite it · c h w m k g switch · l look"
                     }
                     Some(a) if a.mode == crate::app::AgentMode::Thread => {
-                        "Esc back · Enter opens a row or a subagent · i message agent · t its task · T comment on it · R raw terminal · c h w m k g switch · r replaces its driver"
+                        "Esc back · Enter opens a row or a subagent · i message agent · t its task · T comment on it · R raw terminal · c h w m k g switch · r replaces its connection"
                     }
                     Some(_) => {
-                        "Esc back · c h w m k g switch what is shown · r replaces its driver · l look"
+                        "Esc back · c h w m k g switch what is shown · r replaces its connection · l look"
                     }
-                    None if ui.drivers => "s stop · r replace driver · d agents",
-                    None => "Enter opens · d drivers · S stop or start again · P pause",
+                    None if ui.leases => "s stop · r replace connection · d agents",
+                    None => "Enter opens · d connections · S stop or start again · P pause",
                 },
                 Tab::Specs if ui.open_thread().is_some() => {
                     "c comment · ↑/↓ PgUp/PgDn scroll · Esc back"

@@ -187,9 +187,9 @@ async fn settled(client: &Client, p: &Project) {
         .wait_for(WAIT, |s| {
             let st = s.projects.get(&p.id)?;
             let a = st.agent(p.ceo)?;
-            let running = a.drivers.iter().any(|d| {
-                st.driver(*d)
-                    .is_some_and(|r| r.state == x100_core::driver::DriverState::Running)
+            let running = a.leases.iter().any(|d| {
+                st.lease(*d)
+                    .is_some_and(|r| r.state == x100_core::run::LeaseState::Running)
             });
             (a.inbox.is_empty() && !running).then_some(())
         })
@@ -375,7 +375,7 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
         (ActionKind::DeployToProduction, Risk::High)
     );
     let Request::Egress {
-        driver: proposer, ..
+        lease: proposer, ..
     } = held.action.request
     else {
         unreachable!()
@@ -385,23 +385,23 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
     client
         .request(StopDriver {
             project: p.id,
-            driver: proposer,
+            lease: proposer,
         })
         .await
         .unwrap();
     client
         .wait_for(WAIT, |s| {
             let st = s.projects.get(&p.id)?;
-            (!st.driver(proposer)?.state.is_live()).then_some(())
+            (!st.lease(proposer)?.state.is_live()).then_some(())
         })
         .await
         .unwrap();
 
     decide(&client, &p, held.action.id, Decision::Approved).await;
-    let (driver, text) = said(&client, &p, "approved: ").await;
+    let (lease, text) = said(&client, &p, "approved: ").await;
     assert_ne!(
-        driver, proposer,
-        "the decision reached the driver that replaced it"
+        lease, proposer,
+        "the decision reached the connection that replaced it"
     );
     assert!(text.contains(&held.action.id.to_string()), "{text}");
     assert_eq!(lines(&p.work, "deploy.txt", 3).await, ["403", "200", "403"]);

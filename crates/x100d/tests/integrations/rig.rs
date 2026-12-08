@@ -360,8 +360,8 @@ pub async fn ceo_saw(r: &Rig, p: &Project, needle: &str) -> String {
             "the CEO never saw {needle:?} (project: {:?}, daemon_machines: {:?})",
             r.client.project(p.id).map(|s| {
                 (
-                    s.drivers()
-                        .map(|d| (d.driver.id, d.state.clone()))
+                    s.leases()
+                        .map(|d| (d.lease.id, d.state.clone()))
                         .collect::<Vec<_>>(),
                     s.actions()
                         .map(|a| (a.action.id, a.state, a.error.clone()))

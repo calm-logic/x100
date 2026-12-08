@@ -460,12 +460,12 @@ async fn builds_itself(
         );
     }
 
-    let driver = *worker.drivers.first().expect("the worker had a driver");
+    let lease = *worker.leases.first().expect("the worker had a connection");
     let pack = run
         .client
         .request(ReadStartPack {
             project: run.project,
-            driver,
+            lease,
         })
         .await
         .unwrap()

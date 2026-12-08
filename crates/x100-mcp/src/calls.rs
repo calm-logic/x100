@@ -1358,11 +1358,11 @@ async fn log_range(
 }
 
 fn quiet(p: &ProjectState) -> bool {
-    use x100_core::driver::DriverState;
-    let busy = p.drivers().any(|d| {
+    use x100_core::run::LeaseState;
+    let busy = p.leases().any(|d| {
         matches!(
             d.state,
-            DriverState::Starting | DriverState::Running | DriverState::Compacting
+            LeaseState::Starting | LeaseState::Running | LeaseState::Compacting
         )
     });
     !busy && p.agents().all(|a| !a.inbox.has_waking_item())

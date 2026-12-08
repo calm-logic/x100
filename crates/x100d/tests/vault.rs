@@ -173,7 +173,7 @@ async fn call(client: &Client, project: ProjectId, reference: CredentialRef, por
             .then_some(())
         })
         .await
-        .expect("the driver called");
+        .expect("the connection called");
 }
 
 async fn events(client: &Client, project: ProjectId) -> Vec<ProjectEvent> {

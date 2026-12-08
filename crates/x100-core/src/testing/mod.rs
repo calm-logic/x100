@@ -13,7 +13,6 @@ use crate::action::{
 };
 use crate::agent::AgentEvent;
 use crate::appearance::Appearance;
-use crate::driver::{ContextFill, Driver, DriverEvent, RunPurpose, StartReason, View};
 use crate::effort::Effort;
 use crate::event::{Envelope, ProjectEvent, Seq};
 use crate::fold::ProjectState;
@@ -25,6 +24,7 @@ use crate::job::{Job, JobEvent, ProjectJob, ProjectRoutine, Schedule};
 use crate::ledger::{Charge, ChargeSource, CostBasis};
 use crate::money::{Money, Percent, Usage};
 use crate::party::Actor;
+use crate::run::{ContextFill, Driver, LeaseEvent, RunPurpose, StartReason, View};
 use crate::task::{Progress, TaskEvent};
 use crate::time::Timestamp;
 use crate::tool::ToolCall;
@@ -110,8 +110,8 @@ impl LogBuilder {
         self.push(Actor::Daemon, ProjectEvent::Agent { agent, event });
     }
 
-    fn driver_event(&mut self, driver: DriverId, event: DriverEvent) {
-        self.push(Actor::Daemon, ProjectEvent::Driver { driver, event });
+    fn lease_event(&mut self, lease: DriverId, event: LeaseEvent) {
+        self.push(Actor::Daemon, ProjectEvent::Driver { lease, event });
     }
 
     fn task_event(&mut self, by: Actor, task: TaskId, event: TaskEvent) {
@@ -122,11 +122,11 @@ impl LogBuilder {
         self.push(by, ProjectEvent::Action { action, event });
     }
 
-    fn agent_of(&self, driver: DriverId) -> AgentId {
+    fn agent_of(&self, lease: DriverId) -> AgentId {
         self.state
-            .driver(driver)
-            .expect("a known driver")
-            .driver
+            .lease(lease)
+            .expect("a known connection")
+            .lease
             .agent
     }
 
@@ -168,7 +168,7 @@ impl LogBuilder {
         );
     }
 
-    pub fn start_driver(
+    pub fn grant_lease(
         &mut self,
         agent: AgentId,
         on: HarnessModel,
@@ -190,15 +190,15 @@ impl LogBuilder {
         let run = match &why {
             StartReason::Handoff(h) => self
                 .state
-                .driver(h.replaces)
-                .map_or_else(|| crate::id::RunId::from_driver(id), |d| d.driver.run),
+                .lease(h.replaces)
+                .map_or_else(|| crate::id::RunId::from_driver(id), |d| d.lease.run),
             StartReason::Resumed { from } => self
                 .state
-                .driver(*from)
-                .map_or_else(|| crate::id::RunId::from_driver(id), |d| d.driver.run),
+                .lease(*from)
+                .map_or_else(|| crate::id::RunId::from_driver(id), |d| d.lease.run),
             _ => crate::id::RunId::from_driver(id),
         };
-        let driver = Driver {
+        let lease = Driver {
             id,
             run,
             parent_run: None,
@@ -213,25 +213,25 @@ impl LogBuilder {
             chosen: Default::default(),
             task: None,
         };
-        self.push(Actor::Daemon, ProjectEvent::DriverStarted(driver));
+        self.push(Actor::Daemon, ProjectEvent::DriverStarted(lease));
         id
     }
 
-    pub fn turn(&mut self, driver: DriverId, cost: u64, work: impl FnOnce(&mut Self)) {
-        let record = self.state.driver(driver).expect("a known driver");
-        let agent = record.driver.agent;
+    pub fn turn(&mut self, lease: DriverId, cost: u64, work: impl FnOnce(&mut Self)) {
+        let record = self.state.lease(lease).expect("a known connection");
+        let agent = record.lease.agent;
         let turns = u64::from(record.turns) + 1;
         let given = {
             let a = self.state.agent(agent).expect("a known agent");
             a.inbox.waiting().collect()
         };
-        self.driver_event(driver, DriverEvent::TurnStarted { given });
+        self.lease_event(lease, LeaseEvent::TurnStarted { given });
         work(self);
         let payer = {
             let team = &self.state.project().expect("created").team;
             team.payer(agent).expect("on the team")
         };
-        let basis = if record_harness(self, driver) == CODEX {
+        let basis = if record_harness(self, lease) == CODEX {
             CostBasis::Listed
         } else {
             CostBasis::Reported
@@ -240,7 +240,7 @@ impl LogBuilder {
             Actor::Daemon,
             ProjectEvent::Charged(Charge {
                 payer,
-                source: ChargeSource::Turn { driver, agent },
+                source: ChargeSource::Turn { lease, agent },
                 usage: Usage {
                     input: cost / 4,
                     output: cost / 20,
@@ -252,24 +252,24 @@ impl LogBuilder {
                 basis,
             }),
         );
-        self.driver_event(
-            driver,
-            DriverEvent::ContextReported(ContextFill {
+        self.lease_event(
+            lease,
+            LeaseEvent::ContextReported(ContextFill {
                 used: (turns * 18_000).min(200_000),
                 window: 200_000,
             }),
         );
-        self.driver_event(driver, DriverEvent::TurnEnded);
+        self.lease_event(lease, LeaseEvent::TurnEnded);
     }
 
     pub fn tool(
         &mut self,
-        driver: DriverId,
+        lease: DriverId,
         call: ToolCall,
         effects: impl FnOnce(&mut Self),
     ) -> ActionId {
-        let agent = self.agent_of(driver);
-        let id = self.propose(agent, Request::Tool { driver, call });
+        let agent = self.agent_of(lease);
+        let id = self.propose(agent, Request::Tool { lease, call });
         self.classify(
             id,
             ActionKind::Other,
@@ -349,8 +349,8 @@ impl LogBuilder {
         );
     }
 
-    pub fn wait(&mut self, driver: DriverId, task: TaskId, note: &str, done: u8) {
-        let agent = self.agent_of(driver);
+    pub fn wait(&mut self, lease: DriverId, task: TaskId, note: &str, done: u8) {
+        let agent = self.agent_of(lease);
         let progress = Progress {
             note: note.into(),
             done: Some(Percent::new(done).expect("a percentage")),
@@ -361,7 +361,7 @@ impl LogBuilder {
             progress: progress.clone(),
             observe: None,
         };
-        self.tool(driver, call, |b| {
+        self.tool(lease, call, |b| {
             b.task_event(
                 Actor::Agent(agent),
                 task,
@@ -394,11 +394,11 @@ impl LogBuilder {
     }
 }
 
-fn record_harness(b: &LogBuilder, driver: DriverId) -> crate::id::HarnessId {
+fn record_harness(b: &LogBuilder, lease: DriverId) -> crate::id::HarnessId {
     b.state
-        .driver(driver)
-        .expect("a known driver")
-        .driver
+        .lease(lease)
+        .expect("a known connection")
+        .lease
         .harness
 }
 

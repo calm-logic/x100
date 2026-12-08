@@ -384,8 +384,8 @@ fn every_method_is_real_and_listed_here() {
         "agents.inbox",
         "agents.steer",
         "agents.waits",
-        "drivers.start_pack",
-        "drivers.stop",
+        "connections.start_pack",
+        "connections.stop",
         "agents.interrupt_turn",
         "agents.replace_driver",
         "daemon.set_clock",
@@ -718,8 +718,8 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .unwrap();
     assert!(inbox.items.len() <= 2, "{:?}", inbox.items);
 
-    let driver = s.agent(ceo).unwrap().drivers[0];
-    let pack = c.request(ReadStartPack { project, driver }).await.unwrap();
+    let lease = s.agent(ceo).unwrap().leases[0];
+    let pack = c.request(ReadStartPack { project, lease }).await.unwrap();
     assert!(
         pack.text.starts_with("PROJECT:") && pack.text.contains("ROLE: Lead\n"),
         "{}",
@@ -737,7 +737,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     let no_pack = c
         .request(ReadStartPack {
             project,
-            driver: x100_core::id::DriverId::from_u128(9),
+            lease: x100_core::id::DriverId::from_u128(9),
         })
         .await
         .unwrap_err();
@@ -827,7 +827,7 @@ async fn a_job_that_wakes_an_agent_fires_and_a_cancelled_one_does_not() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_builders_controls_for_drivers_work_through_the_protocol() {
+async fn the_builders_controls_for_connections_work_through_the_protocol() {
     let d = Local::start(|_| {}).await;
     let c = d.client().await;
     let project = create_project(&c, &d.env, "plants").await;
@@ -1071,9 +1071,9 @@ async fn send_chat_with_effort_override_starts_chief_outside_standing_range() {
         })
         .await
         .expect("chief replies on the effort override turn");
-    let driver = s.agent(ceo).unwrap().drivers[0];
+    let lease = s.agent(ceo).unwrap().leases[0];
     assert_eq!(
-        s.driver(driver).unwrap().driver.effort,
+        s.lease(lease).unwrap().lease.effort,
         x100_core::effort::Effort::Low
     );
     d.finish().await;
@@ -1154,7 +1154,7 @@ async fn paused_builder_edits_record_revisions_and_notices_without_starting_a_tu
         .unwrap();
     assert_eq!(changed.revision, 2);
     let state = c.request(GetProject { project }).await.unwrap();
-    assert_eq!(state.drivers().count(), 0);
+    assert_eq!(state.leases().count(), 0);
     let chief = state.agent(state.project().unwrap().ceo).unwrap();
     assert!(
         !state

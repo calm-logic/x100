@@ -150,7 +150,7 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
         .task
         .id;
 
-    let ui_drivers = w.state().agent(ui).unwrap().drivers.len();
+    let ui_leases = w.state().agent(ui).unwrap().leases.len();
     w.store
         .log
         .append(
@@ -185,8 +185,8 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
         "Tech answered in the form's thread"
     );
     assert_eq!(
-        s.agent(ui).unwrap().drivers.len(),
-        ui_drivers,
+        s.agent(ui).unwrap().leases.len(),
+        ui_leases,
         "the retired worker was not woken"
     );
 

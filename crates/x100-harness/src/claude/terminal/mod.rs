@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::json;
-use x100_core::driver::View;
 use x100_core::harness::{HarnessKind, ModelOffer, Support};
+use x100_core::run::View;
 use x100_core::time::Clock;
 
 use super::{TOOLS_SERVER, effort_flag, models};
@@ -104,7 +104,7 @@ impl ClaudeTerminal {
         spec: &ConnectionSpec,
         env: &[(String, String)],
     ) -> Result<String, StartError> {
-        let line = spec.wrap.driver(CommandLine {
+        let line = spec.wrap.connection(CommandLine {
             program: self.config.program.clone(),
             args: vec!["--version".into()],
         })?;
@@ -287,11 +287,11 @@ impl Harness for ClaudeTerminal {
             .expect("checked as offered");
         let window = offer.context_window;
 
-        let driver_dir = spec.state.clone();
-        let cleanup = Some(driver_dir.clone());
+        let connection_dir = spec.state.clone();
+        let cleanup = Some(connection_dir.clone());
         let prepared = async {
-            let home = driver_dir.join("home");
-            let own = driver_dir.join("x100");
+            let home = connection_dir.join("home");
+            let own = connection_dir.join("x100");
             std::fs::create_dir_all(&own).map_err(StartError::Prepare)?;
             make_home(&home, &login.inside, &spec.dir).map_err(StartError::Prepare)?;
             let mut env = self.environment(&home);
@@ -414,7 +414,7 @@ impl Harness for ClaudeTerminal {
             }
             .into(),
         ]);
-        let line = spec.wrap.driver(CommandLine {
+        let line = spec.wrap.connection(CommandLine {
             program: self.config.program.clone(),
             args: args.into_iter().map(Into::into).collect(),
         })?;
@@ -433,7 +433,7 @@ impl Harness for ClaudeTerminal {
         wire.add_child(child);
         let protocol = protocol::ClaudeTerminal::new(
             protocol::Setup {
-                driver: spec.driver,
+                lease: spec.lease,
                 version,
                 warnings: warning.into_iter().collect(),
                 session,

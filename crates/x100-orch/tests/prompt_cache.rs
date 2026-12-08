@@ -3,11 +3,11 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use x100_core::driver::{DriverState, EndReason, RetireReason, StartReason};
 use x100_core::event::DaemonEvent;
-use x100_core::fold::{DriverRecord, ProjectState};
+use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::AgentId;
 use x100_core::party::Actor;
+use x100_core::run::{EndReason, LeaseState, RetireReason, StartReason};
 use x100_core::task::TaskState;
 
 fn agent(s: &ProjectState, role: &str) -> AgentId {
@@ -17,12 +17,12 @@ fn agent(s: &ProjectState, role: &str) -> AgentId {
         .id
 }
 
-fn drivers(s: &ProjectState, of: AgentId) -> Vec<&DriverRecord> {
+fn leases(s: &ProjectState, of: AgentId) -> Vec<&LeaseRecord> {
     s.agent(of)
         .unwrap()
-        .drivers
+        .leases
         .iter()
-        .filter_map(|id| s.driver(*id))
+        .filter_map(|id| s.lease(*id))
         .collect()
 }
 
@@ -46,7 +46,7 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 1.0, output = 5.0, cache_read = 0.1 }}
 
 [[turn]]
-when = {{ system_pack_contains = "ROLE: Lead\n", initial_context_contains = "WHY THIS DRIVER IS STARTING:", input_contains = "Start: ", resumed = false }}
+when = {{ system_pack_contains = "ROLE: Lead\n", initial_context_contains = "WHY THIS LEASE IS STARTING:", input_contains = "Start: ", resumed = false }}
 steps = [
   {{ usage = {{ input = 1000, output = 100, cache_write_short = 500 }} }},
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},
@@ -84,7 +84,7 @@ steps = [
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_warm_driver_past_the_share_evicted_on_slot_pressure_starts_fresh() {
+async fn a_warm_connection_past_the_share_evicted_on_slot_pressure_starts_fresh() {
     let first = "{ usage = { input = 1000, output = 100, cache_write_short = 500 } },";
     let script =
         resume_script(false).replacen(first, &format!("{first} {{ context = 120000 }},"), 1);
@@ -104,22 +104,22 @@ async fn a_warm_driver_past_the_share_evicted_on_slot_pressure_starts_fresh() {
     w.settle().await;
 
     let s = w.state();
-    let ceo_ds = drivers(&s, s.project().unwrap().ceo);
+    let ceo_ds = leases(&s, s.project().unwrap().ceo);
     assert_eq!(ceo_ds.len(), 2, "chief evicted, then started again");
     assert_eq!(
         ceo_ds[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
+        LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
     );
     assert!(
-        !matches!(ceo_ds[1].driver.why, StartReason::Resumed { .. }),
+        !matches!(ceo_ds[1].lease.why, StartReason::Resumed { .. }),
         "{:?}",
-        ceo_ds[1].driver.why
+        ceo_ds[1].lease.why
     );
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn warm_driver_is_evicted_on_slot_pressure_and_resumes_before_cache_expiry() {
+async fn warm_connection_is_evicted_on_slot_pressure_and_resumes_before_cache_expiry() {
     let script = resume_script(false);
     let w = World::new(Setup::new(&script)).await;
     w.daemon
@@ -139,23 +139,23 @@ async fn warm_driver_is_evicted_on_slot_pressure_and_resumes_before_cache_expiry
     let s = w.state();
     let ceo = s.project().unwrap().ceo;
     let dev = agent(&s, "Dev");
-    let ceo_ds = drivers(&s, ceo);
-    let dev_ds = drivers(&s, dev);
+    let ceo_ds = leases(&s, ceo);
+    let dev_ds = leases(&s, dev);
     assert_eq!(ceo_ds.len(), 2, "chief evicted then resumed");
     assert_eq!(
         ceo_ds[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
+        LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
     );
     assert_eq!(
-        ceo_ds[1].driver.why,
+        ceo_ds[1].lease.why,
         StartReason::Resumed {
-            from: ceo_ds[0].driver.id,
+            from: ceo_ds[0].lease.id,
         }
     );
     assert_eq!(ceo_ds[1].spent.usage.cache_read, 1400);
     assert_eq!(
         dev_ds[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
+        LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
     );
     let cache = s.budget().unwrap().cache;
     assert_eq!(cache.resumed_starts, 1);
@@ -187,7 +187,7 @@ async fn failed_session_resume_falls_back_to_fresh_cold_start() {
 
     let s = w.state();
     let ceo = s.project().unwrap().ceo;
-    let ceo_ds = drivers(&s, ceo);
+    let ceo_ds = leases(&s, ceo);
     assert_eq!(ceo_ds.len(), 2);
     assert_eq!(ceo_ds[1].spent.usage.cache_read, 0);
     assert_eq!(ceo_ds[1].spent.usage.input, 1200);
@@ -251,22 +251,22 @@ steps = [
     w.settle().await;
     w.clock_to(START + Duration::from_secs(600)).await;
     let ceo = w.state().project().unwrap().ceo;
-    w.until("chief's warm driver retires after cache expires", |s| {
-        drivers(s, ceo).last().is_some_and(|d| {
-            d.state == DriverState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
+    w.until("chief's warm connection retires after cache expires", |s| {
+        leases(s, ceo).last().is_some_and(|d| {
+            d.state == LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
         })
     })
     .await;
     w.say("Ping").await;
-    w.until("chief starts a fresh third driver", |s| {
-        drivers(s, ceo).len() >= 3 && drivers(s, ceo)[2].state == DriverState::Warm
+    w.until("chief starts a fresh third connection", |s| {
+        leases(s, ceo).len() >= 3 && leases(s, ceo)[2].state == LeaseState::Warm
     })
     .await;
     let s = w.state();
     assert!(
-        !matches!(drivers(&s, ceo)[2].driver.why, StartReason::Resumed { .. }),
+        !matches!(leases(&s, ceo)[2].lease.why, StartReason::Resumed { .. }),
         "expired cache starts fresh, not resumed: {:?}",
-        drivers(&s, ceo)[2].driver.why
+        leases(&s, ceo)[2].lease.why
     );
     w.finish().await;
 }
@@ -297,31 +297,30 @@ steps = [
 
     w.say("First ping").await;
     w.until("chief finishes turn 1", |s| {
-        drivers(s, ceo)
+        leases(s, ceo)
             .first()
-            .is_some_and(|d| d.state == DriverState::Warm && d.turns == 1)
+            .is_some_and(|d| d.state == LeaseState::Warm && d.turns == 1)
     })
     .await;
 
     w.clock_to(START + Duration::from_secs(15 * 60)).await;
     w.settle().await;
     assert_eq!(
-        drivers(&w.state(), ceo)[0].state,
-        DriverState::Warm,
-        "driver stays warm past 5m after reporting cache_write_long"
+        leases(&w.state(), ceo)[0].state,
+        LeaseState::Warm,
+        "connection stays warm past 5m after reporting cache_write_long"
     );
 
     w.say("Second ping").await;
-    w.until("chief reuses the same warm driver on turn 2", |s| {
-        let ds = drivers(s, ceo);
-        ds.len() == 1 && ds[0].state == DriverState::Warm && ds[0].turns == 2
+    w.until("chief reuses the same warm connection on turn 2", |s| {
+        let ds = leases(s, ceo);
+        ds.len() == 1 && ds[0].state == LeaseState::Warm && ds[0].turns == 2
     })
     .await;
 
     w.clock_to(START + Duration::from_secs(76 * 60)).await;
-    w.until("driver retires once 1h cache expires", |s| {
-        drivers(s, ceo)[0].state
-            == DriverState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
+    w.until("connection retires once 1h cache expires", |s| {
+        leases(s, ceo)[0].state == LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
     })
     .await;
     w.finish().await;
@@ -467,19 +466,19 @@ price = {{ input = 5.0, output = 25.0 }}
     w.settle().await;
 
     let s = w.state();
-    let ceo_ds = drivers(&s, ceo);
+    let ceo_ds = leases(&s, ceo);
     assert!(
         ceo_ds.len() >= 2,
         "chief ran both initial message turn and followup report turn: {ceo_ds:?}"
     );
     for d in &ceo_ds {
         assert_eq!(
-            d.driver.model,
+            d.lease.model,
             ModelName("dear".into()),
             "chief must keep the builder's chosen model on followup turns"
         );
         assert_eq!(
-            d.driver.effort,
+            d.lease.effort,
             Effort::High,
             "chief must keep the builder's chosen effort on followup turns"
         );
@@ -502,12 +501,12 @@ price = {{ input = 5.0, output = 25.0 }}
     })
     .await;
     let s = w.state();
-    let last = drivers(&s, ceo)
+    let last = leases(&s, ceo)
         .last()
         .copied()
-        .expect("latest chief driver");
+        .expect("latest chief connection");
     assert_eq!(
-        last.driver.model,
+        last.lease.model,
         ModelName("cheap".into()),
         "selecting Auto restores cheapest routing"
     );
@@ -575,8 +574,8 @@ steps = [
     w.clock_to(START + Duration::from_secs(400)).await;
     w.settle().await;
     assert_eq!(
-        drivers(&w.state(), ceo)[0].state,
-        DriverState::Warm,
+        leases(&w.state(), ceo)[0].state,
+        LeaseState::Warm,
         "chief session remains warm while project tasks are active"
     );
 
@@ -585,26 +584,25 @@ steps = [
         .await;
     w.settle().await;
     assert_eq!(
-        drivers(&w.state(), ceo).len(),
+        leases(&w.state(), ceo).len(),
         1,
         "chief handled the report on its same persistent session"
     );
 
     w.clock_to(START + Duration::from_secs(950)).await;
     w.until("chief session closes once all tasks are idle", |s| {
-        drivers(s, ceo)[0].state
-            == DriverState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
+        leases(s, ceo)[0].state == LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
     })
     .await;
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn auto_keeps_the_picked_model_until_its_drivers_warm_period_ends() {
-    use x100_core::driver::Chosen;
+async fn auto_keeps_the_picked_model_until_its_connections_warm_period_ends() {
     use x100_core::effort::Effort;
     use x100_core::harness::ModelName;
     use x100_core::message::ChatPick;
+    use x100_core::run::Chosen;
 
     let turns = r#"
 [[turn]]
@@ -657,11 +655,11 @@ price = {price}
     w.until("the chief answers on its pick", pongs(1)).await;
     w.settle().await;
     let s = w.state();
-    let first = drivers(&s, ceo);
+    let first = leases(&s, ceo);
     assert_eq!(first.len(), 1);
-    assert_eq!(first[0].driver.model, ModelName("dear".into()));
-    assert_eq!(first[0].driver.effort, Effort::High);
-    assert_eq!(first[0].driver.chosen, Chosen::Pick);
+    assert_eq!(first[0].lease.model, ModelName("dear".into()));
+    assert_eq!(first[0].lease.effort, Effort::High);
+    assert_eq!(first[0].lease.chosen, Chosen::Pick);
 
     w.clock_to(START + Duration::from_secs(30)).await;
     w.orch
@@ -683,9 +681,9 @@ price = {price}
         "the project is on Auto"
     );
     assert_eq!(
-        drivers(&s, ceo).len(),
+        leases(&s, ceo).len(),
         1,
-        "the warm picked driver kept the turn"
+        "the warm picked connection kept the turn"
     );
 
     w.clock_to(START + Duration::from_secs(3 * 3600)).await;
@@ -698,10 +696,10 @@ price = {price}
         .await;
     w.settle().await;
     let s = w.state();
-    let all = drivers(&s, ceo);
+    let all = leases(&s, ceo);
     assert_eq!(all.len(), 2, "{all:?}");
-    assert_eq!(all[1].driver.model, ModelName("cheap".into()));
-    assert_eq!(all[1].driver.chosen, Chosen::Router);
+    assert_eq!(all[1].lease.model, ModelName("cheap".into()));
+    assert_eq!(all[1].lease.chosen, Chosen::Router);
     let picks: Vec<_> = w
         .store
         .log

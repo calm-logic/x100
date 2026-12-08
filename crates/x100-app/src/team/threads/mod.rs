@@ -181,7 +181,7 @@ impl ThreadPane {
                     });
                     t.dirty = true;
                     t.infos = list.threads;
-                    t.infos.sort_by_key(|info| (info.started, info.key.driver));
+                    t.infos.sort_by_key(|info| (info.started, info.key.lease));
                     t.sync(cx);
                 }
                 if again {
@@ -507,7 +507,7 @@ impl ThreadPane {
                 (
                     self.reveal.as_ref() == Some(&info.key),
                     info.started,
-                    info.key.driver,
+                    info.key.lease,
                 )
             });
         let Some(info) = next else { return };
@@ -553,14 +553,14 @@ impl ThreadPane {
             self.raw = None;
             return;
         };
-        if self.raw.as_ref().is_some_and(|r| r.driver == root.driver) {
+        if self.raw.as_ref().is_some_and(|r| r.lease == root.lease) {
             return;
         }
         self.raw = None;
         if !self.info(&root).is_some_and(|i| i.terminal) {
             return;
         }
-        let driver = root.driver;
+        let lease = root.lease;
         let chrome = self
             .info(&root)
             .and_then(|i| i.harness)
@@ -577,11 +577,11 @@ impl ThreadPane {
         let follow = {
             let (client, view) = (client.clone(), view.downgrade());
             cx.spawn(async move |this, cx| {
-                let mut stream = match client.follow_terminal(project, driver, None).await {
+                let mut stream = match client.follow_terminal(project, lease, None).await {
                     Ok(stream) => stream,
                     Err(e) => {
                         let _ = this.update(cx, |t, cx| {
-                            if let Some(r) = t.raw.as_mut().filter(|r| r.driver == driver) {
+                            if let Some(r) = t.raw.as_mut().filter(|r| r.lease == lease) {
                                 r.state = RawState::Refused(raw::refusal(&e));
                             }
                             cx.notify();
@@ -590,7 +590,7 @@ impl ThreadPane {
                     }
                 };
                 let _ = this.update(cx, |t, cx| {
-                    if let Some(r) = t.raw.as_mut().filter(|r| r.driver == driver) {
+                    if let Some(r) = t.raw.as_mut().filter(|r| r.lease == lease) {
                         r.state = RawState::Following;
                     }
                     cx.notify();
@@ -607,7 +607,7 @@ impl ThreadPane {
                 .session
                 .read(cx)
                 .project(this.project, |p, _| {
-                    p.driver(driver).is_some_and(|d| d.state.is_live())
+                    p.lease(lease).is_some_and(|d| d.state.is_live())
                 })
                 .unwrap_or(false);
             if !live {
@@ -623,12 +623,12 @@ impl ThreadPane {
             );
             let client = this.session.read(cx).client().clone();
             cx.background_spawn(async move {
-                let _ = client.resize_terminal(project, driver, cols, rows).await;
+                let _ = client.resize_terminal(project, lease, cols, rows).await;
             })
             .detach();
         });
         self.raw = Some(Raw {
-            driver,
+            lease,
             view,
             state: RawState::Opening,
             _follow: follow,

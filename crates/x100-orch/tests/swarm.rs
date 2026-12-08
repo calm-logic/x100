@@ -157,15 +157,15 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
         .expect("Strategy C")
         .task
         .id;
-    let driver_tasks: BTreeSet<_> = opt_rec
-        .drivers
+    let lease_tasks: BTreeSet<_> = opt_rec
+        .leases
         .iter()
-        .filter_map(|d| s.driver(*d).and_then(|r| r.driver.task))
+        .filter_map(|d| s.lease(*d).and_then(|r| r.lease.task))
         .collect();
     assert_eq!(
-        driver_tasks,
+        lease_tasks,
         BTreeSet::from([strat_a, strat_b, strat_c]),
-        "each parallel strategy ran on a driver pinned to its own task"
+        "each parallel strategy ran on a connection pinned to its own task"
     );
 
     let branch_status = |task| {

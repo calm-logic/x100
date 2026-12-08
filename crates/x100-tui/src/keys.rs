@@ -654,15 +654,15 @@ impl App {
         match (&ui.agent, key.code) {
             (None, KeyCode::Char('d')) => {
                 let ui = self.project_ui_mut().expect("a project is open");
-                ui.drivers = !ui.drivers;
+                ui.leases = !ui.leases;
                 ui.sel.insert(Tab::Team, 0);
             }
-            (None, KeyCode::Enter) if !ui.drivers => {
+            (None, KeyCode::Enter) if !ui.leases => {
                 if let Some(Target::Agent(id)) = self.selected() {
                     self.open_agent(id);
                 }
             }
-            (None, KeyCode::Char('x')) if !ui.drivers => {
+            (None, KeyCode::Char('x')) if !ui.leases => {
                 if let Some(Target::TeamChange(change)) = self.selected() {
                     self.ask(
                         &format!("Revert the change to the team at #{}? (y/n)", change.0),
@@ -670,22 +670,22 @@ impl App {
                     );
                 }
             }
-            (None, KeyCode::Char('s')) if ui.drivers => {
-                if let Some(Target::Driver(driver)) = self.selected() {
+            (None, KeyCode::Char('s')) if ui.leases => {
+                if let Some(Target::Driver(lease)) = self.selected() {
                     let (project, client) = (ui.id, self.client.clone());
                     self.spawn(async move {
-                        client.request(StopDriver { project, driver }).await?;
-                        Ok("Stopped the driver; its work goes to another".into())
+                        client.request(StopDriver { project, lease }).await?;
+                        Ok("Stopped the connection; its work goes to another".into())
                     });
                 }
             }
-            (None, KeyCode::Char('r')) if ui.drivers => {
-                if let Some(Target::Driver(driver)) = self.selected() {
+            (None, KeyCode::Char('r')) if ui.leases => {
+                if let Some(Target::Driver(lease)) = self.selected() {
                     let project = ui.id;
                     if let Some(agent) = self
                         .client
                         .project(project)
-                        .and_then(|p| p.driver(driver).map(|d| d.driver.agent))
+                        .and_then(|p| p.lease(lease).map(|d| d.lease.agent))
                     {
                         self.replace_driver(project, agent);
                     }
@@ -795,7 +795,7 @@ impl App {
         let client = self.client.clone();
         self.spawn(async move {
             client.request(ReplaceDriver { project, agent }).await?;
-            Ok("Replacing the driver; the work hands off".into())
+            Ok("Replacing the connection; the work hands off".into())
         });
     }
 

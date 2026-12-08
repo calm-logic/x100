@@ -4,12 +4,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::action::Decision;
 use crate::comment::Target;
-use crate::driver::{Failure, Incompatible};
 use crate::event::Seq;
 use crate::id::{
     ActionId, AgentId, CommentId, DriverId, InboxItemId, JobId, MessageId, TaskId, WaitId,
 };
 use crate::objective::RoundNo;
+use crate::run::{Failure, Incompatible};
 use crate::stuck::StuckWork;
 use crate::time::Timestamp;
 use crate::wait::WaitEnd;
@@ -53,7 +53,7 @@ pub enum InboxItem {
         wait: WaitId,
         end: WaitEnd,
     },
-    NoDriver {
+    NoRoom {
         agent: AgentId,
         why: Vec<Incompatible>,
     },
@@ -185,29 +185,29 @@ impl Inbox {
         self.items.is_empty()
     }
 
-    pub fn give(&mut self, items: &[InboxItemId], driver: DriverId) -> Result<(), InboxError> {
+    pub fn give(&mut self, items: &[InboxItemId], lease: DriverId) -> Result<(), InboxError> {
         let waiting = |i: &InboxItemId| self.items.get(i).is_some_and(|s| s.given.is_none());
         if let Some(bad) = items.iter().find(|i| !waiting(i)) {
             return Err(InboxError::NotWaiting(*bad));
         }
         for item in items {
             if let Some(slot) = self.items.get_mut(item) {
-                slot.given = Some(driver);
+                slot.given = Some(lease);
             }
         }
         Ok(())
     }
 
-    pub fn turn_completed(&mut self, driver: DriverId) -> Vec<InboxItemId> {
-        let handled: Vec<_> = self.held_by(driver).collect();
+    pub fn turn_completed(&mut self, lease: DriverId) -> Vec<InboxItemId> {
+        let handled: Vec<_> = self.held_by(lease).collect();
         for item in &handled {
             self.items.remove(item);
         }
         handled
     }
 
-    pub(crate) fn turn_lost(&mut self, driver: DriverId) -> Vec<InboxItemId> {
-        let back: Vec<_> = self.held_by(driver).collect();
+    pub(crate) fn turn_lost(&mut self, lease: DriverId) -> Vec<InboxItemId> {
+        let back: Vec<_> = self.held_by(lease).collect();
         for item in &back {
             if let Some(slot) = self.items.get_mut(item) {
                 slot.given = None;
@@ -216,10 +216,10 @@ impl Inbox {
         back
     }
 
-    pub fn held_by(&self, driver: DriverId) -> impl Iterator<Item = InboxItemId> + '_ {
+    pub fn held_by(&self, lease: DriverId) -> impl Iterator<Item = InboxItemId> + '_ {
         self.items
             .iter()
-            .filter(move |(_, slot)| slot.given == Some(driver))
+            .filter(move |(_, slot)| slot.given == Some(lease))
             .map(|(id, _)| *id)
     }
 }
@@ -245,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_turn_returns_its_items_for_the_next_driver() {
+    fn a_lost_turn_returns_its_items_for_the_next_connection() {
         let (first, second) = (DriverId::from_u128(1), DriverId::from_u128(2));
         let mut inbox = Inbox::default();
         inbox.deliver(item(1), Seq(1)).unwrap();

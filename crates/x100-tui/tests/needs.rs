@@ -168,9 +168,9 @@ fn p_pauses_and_resumes_and_s_stops_the_selected_task_and_starts_it_again() {
                 .tasks()
                 .map(|t| (t.task.title.clone(), t.state.name()))
                 .collect();
-            let drivers: Vec<_> = p.drivers().map(|d| d.state.clone()).collect();
+            let leases: Vec<_> = p.leases().map(|d| d.state.clone()).collect();
             let chat: Vec<_> = p.messages().map(|m| m.message.body.clone()).collect();
-            panic!("the chief waits on its task: {tasks:?} {drivers:?} {chat:?}")
+            panic!("the chief waits on its task: {tasks:?} {leases:?} {chat:?}")
         });
     let mut screen = run.tui(Remember::none());
     screen.tui.app.open_project(id);

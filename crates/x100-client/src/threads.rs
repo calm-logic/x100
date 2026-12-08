@@ -211,12 +211,12 @@ pub fn page(
                 let _ = match from {
                     Some(d) => writeln!(
                         out,
-                        "{} driver changed from {d}, now on {model}",
+                        "{} connection changed from {d}, now on {model}",
                         words::moment(at.at)
                     ),
                     None => writeln!(
                         out,
-                        "{} the agent's first driver, on {model}",
+                        "{} the agent's first connection, on {model}",
                         words::moment(at.at)
                     ),
                 };

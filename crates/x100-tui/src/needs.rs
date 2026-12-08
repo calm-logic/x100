@@ -287,7 +287,10 @@ impl App {
         self.info("Stopping…");
         self.spawn(async move {
             client.request(StopWork { project, target }).await?;
-            Ok("Stopped: its drivers have ended and its work is kept. S starts it again".into())
+            Ok(
+                "Stopped: its connections have ended and its work is kept. S starts it again"
+                    .into(),
+            )
         });
     }
 

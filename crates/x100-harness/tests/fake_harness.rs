@@ -6,12 +6,12 @@ use std::time::Duration;
 use common::fake::*;
 use common::*;
 use serde_json::json;
-use x100_core::driver::{ContextFill, Failure};
 use x100_core::effort::Effort;
 use x100_core::harness::HarnessKind;
 use x100_core::id::DriverId;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Usage};
+use x100_core::run::{ContextFill, Failure};
 use x100_harness::fake::FakeHarness;
 use x100_harness::{
     ConnectionOutput, Decision, Harness, InputError, Permissions, Spent, StartError, TurnEnd,
@@ -51,12 +51,12 @@ async fn replay_once() -> (Vec<ConnectionOutput>, String, usize) {
     assert_eq!(
         next(&mut handle).await,
         None,
-        "a stopped driver's stream ends without a failure"
+        "a stopped connection's stream ends without a failure"
     );
     let written = std::fs::read_to_string(s.work.join("out/hello.txt")).unwrap();
     let calls = s.tools.calls.lock().unwrap();
-    for (driver, endpoint, _) in calls.iter() {
-        assert_eq!(*driver, DriverId::from_u128(1));
+    for (lease, endpoint, _) in calls.iter() {
+        assert_eq!(*lease, DriverId::from_u128(1));
         assert_eq!(
             endpoint.as_ref().map(|e| e.token.as_str()),
             Some("drv-token-123")

@@ -102,11 +102,11 @@ fn an_approved_command_is_allowed_once_for_that_agent_only() {
         None
     );
 
-    let from_new_driver = Request::Command {
-        driver: DriverId::from_u128(4_000),
+    let from_new_lease = Request::Command {
+        lease: DriverId::from_u128(4_000),
         command: "wrangler deploy --env production".into(),
     };
-    assert_eq!(once.take(me, None, &from_new_driver), Some(held.id));
+    assert_eq!(once.take(me, None, &from_new_lease), Some(held.id));
     assert_eq!(once.take(me, None, &held.request), None, "used up");
     assert!(once.grants().is_empty());
 }
@@ -396,7 +396,7 @@ fn approve_lets_the_retry_through_once_and_deny_does_not() {
     let mut once = AllowedOnce::new();
     once.grant(&first, None);
     let retry = Request::Command {
-        driver: DriverId::from_u128(5_000),
+        lease: DriverId::from_u128(5_000),
         command: "wrangler deploy --env production".into(),
     };
     assert_eq!(once.take(f.backend, None, &retry), Some(first.id));

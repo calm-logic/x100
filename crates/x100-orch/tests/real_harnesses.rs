@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use serde_json::json;
 use x100_core::action::Request;
-use x100_core::driver::DriverState;
 use x100_core::effort::EffortRange;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
@@ -18,6 +17,7 @@ use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId, TaskId};
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::{SettingChange, Settings as ProjectSettings};
+use x100_core::run::LeaseState;
 use x100_core::settings::DaemonSettings;
 use x100_core::spec::SpecKind;
 use x100_core::task::{Outcome, TaskState};
@@ -132,7 +132,7 @@ impl Run {
         let tools = ToolServer::start(Arc::clone(&desk)).await.unwrap();
         let harness = harness(&provider, Arc::clone(&shared));
         let (processes, _) =
-            ProcessRegistry::open_and_reap(dir.path().join("drivers.json")).unwrap();
+            ProcessRegistry::open_and_reap(dir.path().join("connections.json")).unwrap();
         let env = vec![
             ("HOME".into(), home.display().to_string()),
             (key.0.into(), key.1.into()),
@@ -264,15 +264,15 @@ impl Run {
         })
         .await;
         self.until("the turn ends", |s| {
-            s.drivers()
-                .all(|d| d.state != DriverState::Running && d.state != DriverState::Starting)
+            s.leases()
+                .all(|d| d.state != LeaseState::Running && d.state != LeaseState::Starting)
         })
         .await;
         let s = self.store.log.state();
-        let drivers: Vec<DriverId> = s.agent(self.ceo).unwrap().drivers.clone();
-        assert_eq!(drivers.len(), 1, "one driver did it all");
-        let driver = drivers[0];
-        assert_eq!(s.driver(driver).unwrap().driver.harness, HARNESS);
+        let leases: Vec<DriverId> = s.agent(self.ceo).unwrap().leases.clone();
+        assert_eq!(leases.len(), 1, "one connection did it all");
+        let lease = leases[0];
+        assert_eq!(s.lease(lease).unwrap().lease.harness, HARNESS);
 
         let brd = s.spec(SpecKind::Brd).expect("the BRD is written");
         assert_eq!(brd.spec.body, BRD);
@@ -290,9 +290,9 @@ impl Run {
                 _ => None,
             })
             .filter_map(|a| match &a.request {
-                Request::Tool { driver, call } => {
+                Request::Tool { lease, call } => {
                     let carried_out = s.action(a.id).is_some_and(|r| r.error.is_none());
-                    Some((*driver, call, carried_out))
+                    Some((*lease, call, carried_out))
                 }
                 _ => None,
             })
@@ -303,7 +303,7 @@ impl Run {
                 [
                     (d1, ToolCall::WriteSpec { .. }, true),
                     (d2, ToolCall::Report { .. }, true),
-                ] if *d1 == driver && *d2 == driver
+                ] if *d1 == lease && *d2 == lease
             ),
             "{calls:#?}"
         );
@@ -321,7 +321,7 @@ impl Run {
         );
         assert_eq!(self.provider.proxy_attempts(), Vec::<String>::new());
         assert_eq!(
-            std::fs::read_to_string(self.dir.path().join("drivers.json")).unwrap(),
+            std::fs::read_to_string(self.dir.path().join("connections.json")).unwrap(),
             "{}"
         );
     }

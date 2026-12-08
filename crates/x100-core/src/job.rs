@@ -86,12 +86,12 @@ pub enum ProjectJob {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectRoutine {
-    EndWarmPeriod { driver: DriverId },
+    EndWarmPeriod { lease: DriverId },
     WaitDeadline { agent: AgentId, wait: WaitId },
-    DriverWaitDeadline { agent: AgentId },
+    RoomWaitDeadline { agent: AgentId },
     RoundTime { round: RoundNo },
     Reflect,
-    RetryDrivers { agent: AgentId },
+    RetryHeld { agent: AgentId },
     Watchdog,
     AfterMerge,
 }

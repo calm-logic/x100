@@ -11,10 +11,10 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 use x100_core::credential::{Projects, UseOutcome};
-use x100_core::driver::RunPurpose;
 use x100_core::effort::Effort;
 use x100_core::harness::ModelName;
 use x100_core::id::DriverId;
+use x100_core::run::RunPurpose;
 use x100_core::time::{FakeClock, Timestamp};
 use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig};
 use x100_harness::codex::{Codex, CodexConfig};
@@ -175,11 +175,11 @@ async fn tls_front(ca: &TestCa, provider: &FakeProvider) -> TlsFront {
 
 fn spec(dir: &std::path::Path, model: &str, env: Vec<(String, String)>) -> ConnectionSpec {
     ConnectionSpec {
-        driver: DriverId::from_u128(90),
+        lease: DriverId::from_u128(90),
         model: ModelName(model.to_owned()),
         effort: Effort::Low,
         dir: dir.to_owned(),
-        state: dir.with_file_name("driver"),
+        state: dir.with_file_name("connection"),
         wrap: CommandWrapper::identity(),
         expose: Expose::nothing(),
         tmp: None,
@@ -259,8 +259,8 @@ async fn one_turn(handle: &mut x100_harness::ConnectionHandle) -> Vec<Connection
     loop {
         let out = tokio::time::timeout(Duration::from_secs(120), handle.next())
             .await
-            .expect("the driver said nothing for too long")
-            .expect("the driver's stream ended");
+            .expect("the connection said nothing for too long")
+            .expect("the connection's stream ended");
         let end = matches!(
             out,
             ConnectionOutput::TurnEnded(_) | ConnectionOutput::Failed(_)
@@ -334,7 +334,7 @@ async fn claude_code_with_a_reference_for_its_key_reaches_the_provider_with_the_
             "the provider got the value"
         );
     }
-    assert_no_leak("the driver's output", format!("{outputs:?}").as_bytes());
+    assert_no_leak("the connection's output", format!("{outputs:?}").as_bytes());
     assert!(run.check_reports() >= 1);
 }
 
@@ -387,6 +387,6 @@ async fn codex_with_a_reference_for_its_key_reaches_the_provider_with_the_value(
             Some(format!("Bearer {VALUE}").as_str())
         );
     }
-    assert_no_leak("the driver's output", format!("{outputs:?}").as_bytes());
+    assert_no_leak("the connection's output", format!("{outputs:?}").as_bytes());
     assert!(run.check_reports() >= 1);
 }

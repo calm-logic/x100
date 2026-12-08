@@ -34,7 +34,7 @@ impl Group {
 
     pub fn title(self) -> &'static str {
         match self {
-            Group::Agents => "Agents and drivers",
+            Group::Agents => "Agents and connections",
             Group::Windows => "Usage windows",
             Group::Room => "The machine's room",
             Group::Scheduling => "Scheduling",
@@ -83,7 +83,7 @@ pub enum Field {
     TurnsWithoutProgress,
     StartPackShare,
     CoolOff,
-    TerminalDriversPerLogin,
+    TerminalConnectionsPerLogin,
     NewWorkBelow,
     ChiefAndLeadsBelow,
     LimitFallback,
@@ -96,7 +96,7 @@ pub enum Field {
     MinimumRepeat,
     StuckReviewAfter,
     StuckQueueAfter,
-    StuckDriverAfter,
+    StuckConnectionAfter,
     StuckRenudgeAfter,
     SandboxPrograms,
     RunWithoutSandbox,
@@ -123,7 +123,7 @@ impl Field {
         Field::TurnsWithoutProgress,
         Field::StartPackShare,
         Field::CoolOff,
-        Field::TerminalDriversPerLogin,
+        Field::TerminalConnectionsPerLogin,
         Field::NewWorkBelow,
         Field::ChiefAndLeadsBelow,
         Field::LimitFallback,
@@ -136,7 +136,7 @@ impl Field {
         Field::MinimumRepeat,
         Field::StuckReviewAfter,
         Field::StuckQueueAfter,
-        Field::StuckDriverAfter,
+        Field::StuckConnectionAfter,
         Field::StuckRenudgeAfter,
         Field::SandboxPrograms,
         Field::RunWithoutSandbox,
@@ -160,7 +160,7 @@ impl Field {
             | F::TurnsWithoutProgress
             | F::StartPackShare
             | F::CoolOff
-            | F::TerminalDriversPerLogin => Group::Agents,
+            | F::TerminalConnectionsPerLogin => Group::Agents,
             F::NewWorkBelow | F::ChiefAndLeadsBelow | F::LimitFallback => Group::Windows,
             F::MemoryFloor
             | F::DiskFloor
@@ -170,7 +170,7 @@ impl Field {
             F::DefaultWaitDeadline | F::MinimumRepeat => Group::Scheduling,
             F::StuckReviewAfter
             | F::StuckQueueAfter
-            | F::StuckDriverAfter
+            | F::StuckConnectionAfter
             | F::StuckRenudgeAfter => Group::Stuck,
             F::SandboxPrograms
             | F::RunWithoutSandbox
@@ -193,7 +193,7 @@ impl Field {
             | F::DecisionThreshold => Kind::Share,
             F::RetireAfterTasks
             | F::TurnsWithoutProgress
-            | F::TerminalDriversPerLogin
+            | F::TerminalConnectionsPerLogin
             | F::BuildSlots => Kind::Count,
             F::RetireAfterAge
             | F::StallTimeout
@@ -205,7 +205,7 @@ impl Field {
             | F::MinimumRepeat
             | F::StuckReviewAfter
             | F::StuckQueueAfter
-            | F::StuckDriverAfter
+            | F::StuckConnectionAfter
             | F::StuckRenudgeAfter => Kind::Time,
             F::MemoryFloor
             | F::DiskFloor
@@ -221,17 +221,17 @@ impl Field {
     pub fn label(self) -> &'static str {
         use Field as F;
         match self {
-            F::RetireAtContext => "Keep a driver's context under",
+            F::RetireAtContext => "Keep a connection's context under",
             F::CompactAtContext => "Compact after a task at context",
-            F::RetireAfterTasks => "Retire a driver after tasks",
-            F::RetireAfterAge => "Retire a driver at age",
+            F::RetireAfterTasks => "Retire a connection after tasks",
+            F::RetireAfterAge => "Retire a connection at age",
             F::StallTimeout => "Stall timeout",
             F::UpgradeWait => "Wait for a quiet moment to upgrade",
             F::LastTurnLimit => "Last turn of a handoff",
             F::TurnsWithoutProgress => "Turns without progress",
             F::StartPackShare => "Start pack, at most",
             F::CoolOff => "Cool-off after a provider fails",
-            F::TerminalDriversPerLogin => "Terminal drivers per login",
+            F::TerminalConnectionsPerLogin => "Terminal connections per login",
             F::NewWorkBelow => "New work waits past",
             F::ChiefAndLeadsBelow => "Project lead and team leads wait past",
             F::LimitFallback => "A limit with no reset time lasts",
@@ -242,10 +242,10 @@ impl Field {
             F::MinimumRepeat => "Shortest repeat",
             F::StuckReviewAfter => "A report unreviewed is stuck after",
             F::StuckQueueAfter => "Queued work is stuck after",
-            F::StuckDriverAfter => "A wait for a driver is stuck after",
+            F::StuckConnectionAfter => "A wait for a connection is stuck after",
             F::StuckRenudgeAfter => "Tell a manager again after",
             F::SandboxPrograms => "Also shown to every sandbox",
-            F::RunWithoutSandbox => "Run drivers without a sandbox (unsafe)",
+            F::RunWithoutSandbox => "Run connections without a sandbox (unsafe)",
             F::BuildSlots => "Builds at once, at most",
             F::BuildSlotsDir => "Build slots' folder",
             F::BuildMemoryFloor => "Free memory before a build",
@@ -260,19 +260,19 @@ impl Field {
         use Field as F;
         match self {
             F::RetireAtContext => {
-                "No turn starts on a driver whose context is past this share of its model's \
-                 window: it is compacted first, or replaced by a new driver if its harness cannot \
+                "No turn starts on a connection whose context is past this share of its model's \
+                 window: it is compacted first, or replaced by a new connection if its harness cannot \
                  compact or compacting leaves it past the share. A held wait past it ends the turn."
             }
             F::CompactAtContext => {
-                "After a task it carried is accepted, a warm driver compacts its context once it \
+                "After a task it carried is accepted, a warm connection compacts its context once it \
                  reaches this share of its model's window, before it would be forced to. At 0, it \
                  compacts after every accepted task."
             }
-            F::RetireAfterTasks => "A driver is replaced once it has carried this many tasks.",
-            F::RetireAfterAge => "A driver is replaced once it has been alive this long.",
+            F::RetireAfterTasks => "A connection is replaced once it has carried this many tasks.",
+            F::RetireAfterAge => "A connection is replaced once it has been alive this long.",
             F::StallTimeout => {
-                "A driver silent this long has failed and is taken over. While a command it \
+                "A connection silent this long has failed and is taken over. While a command it \
                  started still runs, it gets six times as long."
             }
             F::UpgradeWait => {
@@ -281,22 +281,22 @@ impl Field {
                  again once the running turns end or the stall timeout passes."
             }
             F::LastTurnLimit => {
-                "How long a driver has to finish its last turn before a planned handoff. Past \
-                 it, the next driver takes over."
+                "How long a connection has to finish its last turn before a planned handoff. Past \
+                 it, the next connection takes over."
             }
             F::TurnsWithoutProgress => {
                 "After this many turns in a row that neither report the task nor wait on it, \
                  the task is reported failed."
             }
             F::StartPackShare => {
-                "The most of a new driver's context window the notes it starts with may take."
+                "The most of a new connection's context window the notes it starts with may take."
             }
             F::CoolOff => {
                 "How long a harness and model are skipped after a failure that looks like the \
                  provider's."
             }
-            F::TerminalDriversPerLogin => {
-                "The most terminal drivers that run at once on one provider login, across \
+            F::TerminalConnectionsPerLogin => {
+                "The most terminal connections that run at once on one provider login, across \
                  every project."
             }
             F::NewWorkBelow => {
@@ -311,9 +311,11 @@ impl Field {
                 "How long a login counts as spent when its harness stops on a limit without \
                  saying when it resets."
             }
-            F::MemoryFloor => "No driver starts while the machine has less free memory than this.",
+            F::MemoryFloor => {
+                "No connection starts while the machine has less free memory than this."
+            }
             F::DiskFloor => {
-                "No driver starts while the disk with x100's data or the projects' code has \
+                "No connection starts while the disk with x100's data or the projects' code has \
                  less free space than this."
             }
             F::ProjectsRoot => {
@@ -330,9 +332,9 @@ impl Field {
                 "How long tasks may wait in a busy worker's queue before the watchdog tells the \
                  worker's manager, with the queue's depth and order."
             }
-            F::StuckDriverAfter => {
-                "How long an agent may wait for a driver past when it was expected to start, or \
-                 be held after its drivers kept failing, before the watchdog tells its manager."
+            F::StuckConnectionAfter => {
+                "How long an agent may wait for a connection past when it was expected to start, or \
+                 be held after its connections kept failing, before the watchdog tells its manager."
             }
             F::StuckRenudgeAfter => {
                 "The watchdog tells a manager of the same stuck work again only after this long. \
@@ -343,7 +345,7 @@ impl Field {
                  daemon's search path: a toolchain installed somewhere unusual."
             }
             F::RunWithoutSandbox => {
-                "Drivers run as you, with your files, your logins and your network. Anything an \
+                "Connections run as you, with your files, your logins and your network. Anything an \
                  agent runs can read or change them."
             }
             F::BuildSlots => {
@@ -382,7 +384,7 @@ impl Field {
 
     pub fn ask_before_on(self) -> Option<&'static str> {
         (self == Field::RunWithoutSandbox).then_some(
-            "Run every driver as you, with no sandbox? Anything an agent runs could then read \
+            "Run every connection as you, with no sandbox? Anything an agent runs could then read \
              or change your files and logins and reach the network directly.",
         )
     }
@@ -402,7 +404,7 @@ impl Field {
             F::TurnsWithoutProgress => s.turns_without_progress.to_string(),
             F::StartPackShare => share(s.start_pack_share),
             F::CoolOff => words::duration(s.cool_off),
-            F::TerminalDriversPerLogin => s.terminal_drivers_per_login.to_string(),
+            F::TerminalConnectionsPerLogin => s.terminal_connections_per_login.to_string(),
             F::NewWorkBelow => share(s.new_work_below),
             F::ChiefAndLeadsBelow => share(s.chief_and_leads_below),
             F::LimitFallback => words::duration(s.limit_fallback),
@@ -416,7 +418,7 @@ impl Field {
             F::MinimumRepeat => words::duration(s.minimum_repeat.get()),
             F::StuckReviewAfter => words::duration(s.stuck_review_after),
             F::StuckQueueAfter => words::duration(s.stuck_queue_after),
-            F::StuckDriverAfter => words::duration(s.stuck_driver_after),
+            F::StuckConnectionAfter => words::duration(s.stuck_connection_after),
             F::StuckRenudgeAfter => words::duration(s.stuck_renudge_after),
             F::SandboxPrograms if s.sandbox_programs.is_empty() => "none".to_owned(),
             F::SandboxPrograms => paths(&s.sandbox_programs),
@@ -456,7 +458,7 @@ impl Field {
             F::TurnsWithoutProgress => "turns_without_progress",
             F::StartPackShare => "start_pack_share",
             F::CoolOff => "cool_off",
-            F::TerminalDriversPerLogin => "terminal_drivers_per_login",
+            F::TerminalConnectionsPerLogin => "terminal_connections_per_login",
             F::NewWorkBelow => "new_work_below",
             F::ChiefAndLeadsBelow => "chief_and_leads_below",
             F::LimitFallback => "limit_fallback",
@@ -467,7 +469,7 @@ impl Field {
             F::MinimumRepeat => "minimum_repeat",
             F::StuckReviewAfter => "stuck_review_after",
             F::StuckQueueAfter => "stuck_queue_after",
-            F::StuckDriverAfter => "stuck_driver_after",
+            F::StuckConnectionAfter => "stuck_connection_after",
             F::StuckRenudgeAfter => "stuck_renudge_after",
             F::SandboxPrograms => "sandbox_programs",
             F::RunWithoutSandbox => "run_without_sandbox",
@@ -511,7 +513,9 @@ impl Field {
             F::TurnsWithoutProgress => S::TurnsWithoutProgress(s.turns_without_progress),
             F::StartPackShare => S::StartPackShare(s.start_pack_share),
             F::CoolOff => S::CoolOff(s.cool_off),
-            F::TerminalDriversPerLogin => S::TerminalDriversPerLogin(s.terminal_drivers_per_login),
+            F::TerminalConnectionsPerLogin => {
+                S::TerminalConnectionsPerLogin(s.terminal_connections_per_login)
+            }
             F::NewWorkBelow => S::NewWorkBelow(s.new_work_below),
             F::ChiefAndLeadsBelow => S::ChiefAndLeadsBelow(s.chief_and_leads_below),
             F::LimitFallback => S::LimitFallback(s.limit_fallback),
@@ -522,7 +526,7 @@ impl Field {
             F::MinimumRepeat => S::MinimumRepeat(s.minimum_repeat),
             F::StuckReviewAfter => S::StuckReviewAfter(s.stuck_review_after),
             F::StuckQueueAfter => S::StuckQueueAfter(s.stuck_queue_after),
-            F::StuckDriverAfter => S::StuckDriverAfter(s.stuck_driver_after),
+            F::StuckConnectionAfter => S::StuckConnectionAfter(s.stuck_connection_after),
             F::StuckRenudgeAfter => S::StuckRenudgeAfter(s.stuck_renudge_after),
             F::SandboxPrograms => S::SandboxPrograms(s.sandbox_programs.clone()),
             F::RunWithoutSandbox => S::RunWithoutSandbox(s.run_without_sandbox),
@@ -559,7 +563,7 @@ impl Field {
             F::TurnsWithoutProgress => S::TurnsWithoutProgress(count(text)?),
             F::StartPackShare => S::StartPackShare(share(text)?),
             F::CoolOff => S::CoolOff(time(text)?),
-            F::TerminalDriversPerLogin => S::TerminalDriversPerLogin(count(text)?),
+            F::TerminalConnectionsPerLogin => S::TerminalConnectionsPerLogin(count(text)?),
             F::NewWorkBelow => S::NewWorkBelow(share(text)?),
             F::ChiefAndLeadsBelow => S::ChiefAndLeadsBelow(share(text)?),
             F::LimitFallback => S::LimitFallback(time(text)?),
@@ -572,7 +576,7 @@ impl Field {
             ),
             F::StuckReviewAfter => S::StuckReviewAfter(time(text)?),
             F::StuckQueueAfter => S::StuckQueueAfter(time(text)?),
-            F::StuckDriverAfter => S::StuckDriverAfter(time(text)?),
+            F::StuckConnectionAfter => S::StuckConnectionAfter(time(text)?),
             F::StuckRenudgeAfter => S::StuckRenudgeAfter(time(text)?),
             F::SandboxPrograms => S::SandboxPrograms(path_list(text)),
             F::RunWithoutSandbox => S::RunWithoutSandbox(switch(text)?),
@@ -833,10 +837,10 @@ mod tests {
             turns_without_progress: 5,
             stuck_review_after: Duration::from_secs(1800),
             stuck_queue_after: Duration::from_secs(3 * 3600),
-            stuck_driver_after: Duration::from_secs(2 * 3600),
+            stuck_connection_after: Duration::from_secs(2 * 3600),
             stuck_renudge_after: Duration::from_secs(8 * 3600),
             cool_off: Duration::from_secs(1200),
-            terminal_drivers_per_login: 2,
+            terminal_connections_per_login: 2,
             new_work_below: Percent::new(80).unwrap(),
             chief_and_leads_below: Percent::new(95).unwrap(),
             limit_fallback: Duration::from_secs(1800),

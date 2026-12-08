@@ -201,11 +201,11 @@ fn support() -> Support {
 }
 
 fn prepare_home(
-    driver_dir: &Path,
+    connection_dir: &Path,
     login: Option<&Path>,
     session_dir: Option<&Path>,
 ) -> std::io::Result<PathBuf> {
-    let home = driver_dir.join("home");
+    let home = connection_dir.join("home");
     let app_data = home.join(".gemini").join(APP_DATA_DIR);
     std::fs::create_dir_all(&app_data)?;
     if let Some(session_dir) = session_dir {
@@ -314,8 +314,8 @@ impl Harness for Antigravity {
             .and_then(|m| m.levels.iter().find(|(e, _)| *e == spec.effort))
             .map(|(_, p)| *p)
             .expect("checked as offered");
-        let driver_dir = spec.state.clone();
-        let home = prepare_home(&driver_dir, None, spec.session_dir.as_deref())
+        let connection_dir = spec.state.clone();
+        let home = prepare_home(&connection_dir, None, spec.session_dir.as_deref())
             .map_err(StartError::Prepare)?;
         let env = build_env(
             &self.config.inherit_env,
@@ -324,7 +324,7 @@ impl Harness for Antigravity {
             &spec.env,
         );
         let args = build_args(spec.permissions, None);
-        let line = spec.wrap.driver(CommandLine {
+        let line = spec.wrap.connection(CommandLine {
             program: self.config.program.clone(),
             args: args.into_iter().map(Into::into).collect(),
         })?;
@@ -335,7 +335,7 @@ impl Harness for Antigravity {
             permissions: spec.permissions,
             clock: Arc::clone(&self.clock),
             daemon_call: None,
-            cleanup: Some(driver_dir),
+            cleanup: Some(connection_dir),
         };
         crate::wire::launch_piped(
             launch,
@@ -399,8 +399,8 @@ impl Harness for AntigravityLogin {
             .and_then(|m| m.levels.iter().find(|(e, _)| *e == spec.effort))
             .map(|(_, p)| *p)
             .expect("checked as offered");
-        let driver_dir = spec.state.clone();
-        let home = prepare_home(&driver_dir, Some(&login), spec.session_dir.as_deref())
+        let connection_dir = spec.state.clone();
+        let home = prepare_home(&connection_dir, Some(&login), spec.session_dir.as_deref())
             .map_err(StartError::Prepare)?;
         let env = build_env(
             &self.config.inherit_env,
@@ -409,7 +409,7 @@ impl Harness for AntigravityLogin {
             &spec.env,
         );
         let args = build_args(spec.permissions, self.config.base_url.as_deref());
-        let line = spec.wrap.driver(CommandLine {
+        let line = spec.wrap.connection(CommandLine {
             program: self.config.program.clone(),
             args: args.into_iter().map(Into::into).collect(),
         })?;
@@ -420,7 +420,7 @@ impl Harness for AntigravityLogin {
             permissions: spec.permissions,
             clock: Arc::clone(&self.clock),
             daemon_call: None,
-            cleanup: Some(driver_dir),
+            cleanup: Some(connection_dir),
         };
         crate::wire::launch_piped(
             launch,
@@ -442,7 +442,7 @@ mod quiet_tests {
     }
 
     #[test]
-    fn every_antigravity_driver_starts_with_its_telemetry_off() {
+    fn every_antigravity_connection_starts_with_its_telemetry_off() {
         for permissions in [
             crate::harness::Permissions::AllowAll,
             crate::harness::Permissions::AskDaemon,

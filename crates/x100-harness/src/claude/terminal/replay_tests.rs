@@ -32,7 +32,7 @@ struct Replay {
 
 fn setup(login: &Path) -> Setup {
     Setup {
-        driver: DriverId::from_u128(10),
+        lease: DriverId::from_u128(10),
         version: "2.1.333".into(),
         warnings: Vec::new(),
         session: "596d9f87-99f9-48ce-9795-183830d75f3f".into(),
@@ -291,7 +291,7 @@ fn two_subagents_with_one_description_are_joined_each_to_its_own_call_even_when_
         !r.out
             .iter()
             .any(|o| matches!(o, ConnectionOutput::ToolCall { name, .. } if name == "Bash")),
-        "a subagent's call is not the driver's"
+        "a subagent's call is not the connection's"
     );
     assert!(
         r.under(CALL_A)
@@ -376,7 +376,7 @@ fn two_ids_that_disagree_are_a_gap_and_the_subagent_is_kept_apart() {
 }
 
 #[test]
-fn a_subagents_own_hooks_and_failure_never_touch_the_drivers_turn() {
+fn a_subagents_own_hooks_and_failure_never_touch_the_connections_turn() {
     let mut r = Replay::new();
     spawn(&mut r);
     r.put_whole(&r.child_file(A, "jsonl"));
@@ -402,7 +402,7 @@ fn a_subagents_own_hooks_and_failure_never_touch_the_drivers_turn() {
     r.out.extend(fx.emit);
     r.polls(2);
     assert_eq!(r.failures(), 0, "{:#?}", r.out);
-    assert_eq!(r.turn_ends(), 0, "the turn is still the driver's");
+    assert_eq!(r.turn_ends(), 0, "the turn is still the connection's");
     assert!(
         r.lifecycle(CALL_A).iter().any(|e| matches!(e,
             SubEvent::Ended { how: SubEnd::Failed { detail } } if detail.contains("CHILD-ONLY-DETAIL"))),
@@ -441,7 +441,8 @@ fn whole_run() -> Replay {
 }
 
 #[test]
-fn every_block_has_an_id_of_its_own_and_a_second_driver_reading_the_session_makes_the_same_ids() {
+fn every_block_has_an_id_of_its_own_and_a_second_connection_reading_the_session_makes_the_same_ids()
+{
     let first = whole_run();
     let ids = sources(&first);
     let distinct: std::collections::BTreeSet<_> = ids.iter().collect();
@@ -609,7 +610,7 @@ fn charges(r: &Replay) -> Vec<(String, u64)> {
 }
 
 #[test]
-fn a_driver_that_resumes_a_session_reads_its_old_requests_under_the_ids_they_were_charged_by() {
+fn a_connection_that_resumes_a_session_reads_its_old_requests_under_the_ids_they_were_charged_by() {
     let mut first = Replay::new();
     spawn(&mut first);
     first.stop();

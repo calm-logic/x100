@@ -4,12 +4,12 @@ use std::time::Duration;
 
 use common::*;
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
-use x100_core::driver::{DriverState, Incompatible};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::AgentId;
 use x100_core::party::Actor;
+use x100_core::run::{Incompatible, LeaseState};
 use x100_core::settings::DaemonSettings;
 use x100_core::task::TaskState;
 
@@ -38,7 +38,7 @@ fn one_slot(script: &str, serial: bool) -> Setup<'_> {
     setup.logins = LOGINS;
     setup.serial = serial;
     setup.settings = DaemonSettings {
-        terminal_drivers_per_login: 1,
+        terminal_connections_per_login: 1,
         ..setup.settings
     };
     setup
@@ -73,7 +73,7 @@ async fn brief_on_a_low_pick(w: &World, body: &str) -> x100_core::id::TaskId {
 fn queued(s: &ProjectState, agent: AgentId) -> bool {
     matches!(
         &s.agent(agent).unwrap().state,
-        AgentState::Waiting(Waiting::ForDriver(why))
+        AgentState::Waiting(Waiting::ForRoom(why))
             if why.iter().any(|w| matches!(w, Incompatible::LoginFull { .. }))
     )
 }
@@ -85,10 +85,10 @@ fn said(s: &ProjectState, body: &str) -> bool {
 fn chiefs_efforts(s: &ProjectState, ceo: AgentId) -> Vec<Effort> {
     s.agent(ceo)
         .unwrap()
-        .drivers
+        .leases
         .iter()
-        .filter_map(|d| s.driver(*d))
-        .map(|d| d.driver.effort)
+        .filter_map(|d| s.lease(*d))
+        .map(|d| d.lease.effort)
         .collect()
 }
 
@@ -135,7 +135,7 @@ async fn chief_queued_behind_dev(script: &str, go: &std::path::Path) -> (World, 
         s.jobs().any(|j| {
             matches!(j.job.does, x100_core::job::ProjectJob::Delegate { .. })
                 && !matches!(j.state, x100_core::job::JobState::Done)
-        }) && s.drivers().all(|d| d.state != DriverState::Running)
+        }) && s.leases().all(|d| d.state != LeaseState::Running)
     })
     .await;
     w.settle().await;
@@ -150,16 +150,16 @@ async fn chief_queued_behind_dev(script: &str, go: &std::path::Path) -> (World, 
     w.until("Dev's turn has ended in a wait", |s| {
         let a = s.agent(dev).unwrap();
         !a.waits.is_empty()
-            && a.drivers
+            && a.leases
                 .iter()
-                .all(|d| !matches!(s.driver(*d).unwrap().state, DriverState::Running))
+                .all(|d| !matches!(s.lease(*d).unwrap().state, LeaseState::Running))
     })
     .await;
     (w, dev)
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_turn_queued_on_a_full_login_starts_once_the_driver_holding_it_ends() {
+async fn a_turn_queued_on_a_full_login_starts_once_the_connection_holding_it_ends() {
     let gate = tempfile::tempdir().unwrap();
     let go = gate.path().join("go");
     let script = queued_script(&go);
@@ -179,7 +179,7 @@ async fn a_turn_queued_on_a_full_login_starts_once_the_driver_holding_it_ends() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_turn_queued_on_a_full_login_starts_once_the_driver_holding_it_goes_warm() {
+async fn a_turn_queued_on_a_full_login_starts_once_the_connection_holding_it_goes_warm() {
     let gate = tempfile::tempdir().unwrap();
     let go = gate.path().join("go");
     let script = queued_script(&go);
@@ -189,13 +189,13 @@ async fn a_turn_queued_on_a_full_login_starts_once_the_driver_holding_it_goes_wa
     })
     .await;
     let s = w.state();
-    let devs = &s.agent(dev).unwrap().drivers;
+    let devs = &s.agent(dev).unwrap().leases;
     assert_eq!(
-        s.driver(devs[0]).unwrap().state,
-        DriverState::Ended(x100_core::driver::EndReason::Retired(
-            x100_core::driver::RetireReason::SlotNeeded
+        s.lease(devs[0]).unwrap().state,
+        LeaseState::Ended(x100_core::run::EndReason::Retired(
+            x100_core::run::RetireReason::SlotNeeded
         )),
-        "Dev's warm driver gave the chief its room"
+        "Dev's warm connection gave the chief its room"
     );
     w.finish().await;
 }
@@ -247,9 +247,9 @@ steps = [
     assert!(
         s.agent(ceo)
             .unwrap()
-            .drivers
+            .leases
             .iter()
-            .all(|d| !s.driver(*d).unwrap().state.is_live()),
+            .all(|d| !s.lease(*d).unwrap().state.is_live()),
         "Dev took the chief's room on the login"
     );
     w.clock_to(START + HOUR).await;

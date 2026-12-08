@@ -97,10 +97,10 @@ fn started() -> Open {
     let optimizer = loop {
         let p = state(&run);
         if let Some(a) = p.agents().find(|a| a.role == "Optimizer")
-            && a.drivers.len() == 2
-            && a.drivers
+            && a.leases.len() == 2
+            && a.leases
                 .iter()
-                .all(|d| p.driver(*d).is_some_and(|r| r.state.is_live()))
+                .all(|d| p.lease(*d).is_some_and(|r| r.state.is_live()))
         {
             break a.id;
         }

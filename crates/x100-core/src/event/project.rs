@@ -11,7 +11,6 @@ use crate::codebase::{Branch, BranchStatus, Codebase, CommitRecord};
 use crate::comment::Comment;
 use crate::control::{Stop, StopTarget};
 use crate::credential::CredentialUse;
-use crate::driver::{Driver, DriverEvent};
 use crate::effort::EffortRange;
 use crate::environment::Environment;
 use crate::evidence::EvidenceItem;
@@ -31,6 +30,7 @@ use crate::process::{Exposed, Process, ProcessEnd, ProcessName};
 use crate::project::{Identity, Opened, SettingChange, Settings};
 use crate::rating::ChiefRating;
 use crate::review::{Approval, CheckRun, Remade};
+use crate::run::{Driver, LeaseEvent};
 use crate::sandbox::BuildOutput;
 use crate::signal::Reflection;
 use crate::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
@@ -66,8 +66,8 @@ pub enum ProjectEvent {
 
     DriverStarted(Driver),
     Driver {
-        driver: DriverId,
-        event: DriverEvent,
+        lease: DriverId,
+        event: LeaseEvent,
     },
     ProcessStarted(Process),
     PortExposed {

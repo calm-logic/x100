@@ -331,7 +331,7 @@ fn worked_example() -> String {
                 Call::from(SubscribeThread {
                     project: prj,
                     thread: x100_core::thread::ThreadAddress::Run(
-                        x100_core::thread::ThreadKey::driver(
+                        x100_core::thread::ThreadKey::lease(
                             agt.unwrap(),
                             id(x100_core::id::DriverId::new, 4),
                         ),

@@ -441,7 +441,7 @@ impl ItemBody {
             ItemBody::SubagentEnd { .. } => "subagent_end",
             ItemBody::Action { .. } => "action",
             ItemBody::Compaction { .. } => "compaction",
-            ItemBody::DriverStarted { .. } => "driver_started",
+            ItemBody::DriverStarted { .. } => "lease_started",
             ItemBody::ModelChange { .. } => "model_change",
             ItemBody::Warning { .. } => "warning",
             ItemBody::Error { .. } => "error",
@@ -564,7 +564,7 @@ impl NewThreadItem {
             thread_kind: ThreadKind::Run,
             item_id: item_id.into(),
             run_id: Some(run_id),
-            driver_id: Some(key.driver),
+            driver_id: Some(key.lease),
             parent_call: key.call.clone(),
             agent_id: Some(key.agent),
             task_id: None,
@@ -712,16 +712,16 @@ pub struct ThreadItem {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ThreadKey {
     pub agent: AgentId,
-    pub driver: DriverId,
+    pub lease: DriverId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<String>,
 }
 
 impl ThreadKey {
-    pub fn driver(agent: AgentId, driver: DriverId) -> Self {
+    pub fn lease(agent: AgentId, lease: DriverId) -> Self {
         Self {
             agent,
-            driver,
+            lease,
             call: None,
         }
     }
@@ -753,7 +753,7 @@ impl ThreadKey {
 
 impl fmt::Display for ThreadKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}/{}", self.agent, self.driver)?;
+        write!(f, "{}/{}", self.agent, self.lease)?;
         if let Some(call) = &self.call {
             write!(f, "/{call}")?;
         }
@@ -766,14 +766,14 @@ impl FromStr for ThreadKey {
 
     fn from_str(s: &str) -> Result<Self, String> {
         let mut parts = s.trim().splitn(3, '/');
-        let (Some(agent), Some(driver)) = (parts.next(), parts.next()) else {
+        let (Some(agent), Some(lease)) = (parts.next(), parts.next()) else {
             return Err(format!(
                 "{s:?} is not a thread: write agt_…/drv_… and, for a subagent, /<call id>"
             ));
         };
         Ok(Self {
             agent: agent.parse().map_err(|e| format!("{agent:?}: {e}"))?,
-            driver: driver.parse().map_err(|e| format!("{driver:?}: {e}"))?,
+            lease: lease.parse().map_err(|e| format!("{lease:?}: {e}"))?,
             call: parts.next().filter(|c| !c.is_empty()).map(str::to_owned),
         })
     }
@@ -1324,7 +1324,7 @@ mod tests {
     use crate::id::{AgentId, DriverId};
 
     fn item(pos: u64, id: &str, body: ItemBody) -> ThreadItem {
-        let key = ThreadKey::driver(AgentId::from_u128(1), DriverId::from_u128(1));
+        let key = ThreadKey::lease(AgentId::from_u128(1), DriverId::from_u128(1));
         NewThreadItem::for_run(
             &key,
             RunId::from_u128(1),
@@ -1338,11 +1338,11 @@ mod tests {
     #[test]
     fn a_key_reads_back_whatever_the_call_holds() {
         let agent = AgentId::from_u128(3);
-        let driver = DriverId::from_u128(4);
+        let lease = DriverId::from_u128(4);
         for call in [None, Some("toolu_01"), Some("agent:ab12"), Some("a/b:c")] {
             let key = ThreadKey {
                 agent,
-                driver,
+                lease,
                 call: call.map(str::to_owned),
             };
             assert_eq!(key.to_string().parse::<ThreadKey>().unwrap(), key);

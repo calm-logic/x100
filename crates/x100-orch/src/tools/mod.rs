@@ -43,7 +43,7 @@ pub(crate) use work::{merged, promoted, report_failed};
 pub(crate) struct Ctx<'a> {
     pub project_id: Option<x100_core::id::ProjectId>,
     pub agent: AgentId,
-    pub driver: Option<x100_core::id::DriverId>,
+    pub lease: Option<x100_core::id::DriverId>,
     pub action: ActionId,
     pub now: Timestamp,
     pub settings: &'a DaemonSettings,
@@ -463,17 +463,17 @@ impl At<'_> {
         self.me.id
     }
 
-    pub(crate) fn driver_tier(&self) -> Option<x100_core::harness::Tier> {
-        let driver = &self.state.driver(self.ctx.driver?)?.driver;
-        self.ctx.daemon?.model_tier(driver.harness, &driver.model)
+    pub(crate) fn lease_tier(&self) -> Option<x100_core::harness::Tier> {
+        let lease = &self.state.lease(self.ctx.lease?)?.lease;
+        self.ctx.daemon?.model_tier(lease.harness, &lease.model)
     }
 
     pub(crate) fn is_ceo(&self) -> bool {
         self.project.team.ceo() == self.me.id
     }
 
-    pub(crate) fn driver_task(&self) -> Option<TaskId> {
-        self.state.driver(self.ctx.driver?)?.driver.task
+    pub(crate) fn lease_task(&self) -> Option<TaskId> {
+        self.state.lease(self.ctx.lease?)?.lease.task
     }
 }
 

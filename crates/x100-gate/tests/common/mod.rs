@@ -85,7 +85,7 @@ pub fn action(agent: AgentId, request: Request) -> Action {
     }
 }
 
-pub fn driver() -> DriverId {
+pub fn lease() -> DriverId {
     DriverId::from_u128(77)
 }
 
@@ -93,7 +93,7 @@ pub fn tool(agent: AgentId, call: ToolCall) -> Action {
     action(
         agent,
         Request::Tool {
-            driver: driver(),
+            lease: lease(),
             call,
         },
     )
@@ -103,7 +103,7 @@ pub fn command(agent: AgentId, command: &str) -> Action {
     action(
         agent,
         Request::Command {
-            driver: driver(),
+            lease: lease(),
             command: command.into(),
         },
     )
@@ -127,7 +127,7 @@ pub fn egress_with(
     action(
         agent,
         Request::Egress {
-            driver: driver(),
+            lease: lease(),
             host: host.into(),
             method: method.into(),
             path: x100_core::action::egress_path(target),
@@ -140,7 +140,7 @@ pub fn egress(agent: AgentId, host: &str, method: &str) -> Action {
     action(
         agent,
         Request::Egress {
-            driver: driver(),
+            lease: lease(),
             host: host.into(),
             method: method.into(),
             path: String::new(),

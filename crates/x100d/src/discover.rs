@@ -86,8 +86,8 @@ pub fn discover_with_refresh(
             passed_over.extend(candidates.iter().map(|c| PassedOver {
                 kind: c.harness.kind(),
                 why: format!(
-                    "no sandbox can be made on this machine, so no driver is started: {why}. \
-                     The daemon setting run_without_sandbox runs drivers without one, which is \
+                    "no sandbox can be made on this machine, so no connection is started: {why}. \
+                     The daemon setting run_without_sandbox runs connections without one, which is \
                      unsafe"
                 ),
             }));

@@ -12,7 +12,6 @@ pub mod control;
 pub mod credential;
 pub mod decision;
 pub mod dice;
-pub mod driver;
 pub mod effort;
 pub mod environment;
 pub mod event;

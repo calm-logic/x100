@@ -31,7 +31,7 @@ steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
-# Anyone else waits on a job of its own, far off, so its driver stays warm.
+# Anyone else waits on a job of its own, far off, so its connection stays warm.
 [[turn]]
 repeat = true
 steps = [
@@ -50,11 +50,11 @@ async fn world(brief: &str) -> (World, TaskId) {
 }
 
 fn acting(s: &ProjectState, agent: AgentId) -> DriverId {
-    s.acting_driver(agent).expect("the agent has a driver")
+    s.acting_lease(agent).expect("the agent has a connection")
 }
 
-fn endpoint(w: &World, driver: DriverId) -> ToolEndpoint {
-    w.endpoints.lock().unwrap()[&driver].clone()
+fn endpoint(w: &World, lease: DriverId) -> ToolEndpoint {
+    w.endpoints.lock().unwrap()[&lease].clone()
 }
 
 const CEO_ONLY: [&str; 15] = [
@@ -84,7 +84,7 @@ fn calls_by(s: &ProjectState, agent: AgentId) -> Vec<(DriverId, String)> {
     s.actions()
         .filter(|a| a.action.agent == agent)
         .filter_map(|a| match &a.action.request {
-            Request::Tool { driver, call } => Some((*driver, kind_of(call))),
+            Request::Tool { lease, call } => Some((*lease, kind_of(call))),
             _ => None,
         })
         .collect()
@@ -98,7 +98,7 @@ fn kind_of(call: &ToolCall) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn two_drivers_reach_their_own_tools_over_http_at_once() {
+async fn two_connections_reach_their_own_tools_over_http_at_once() {
     let (w, _) = world("Two at once").await;
     let s = w.state();
     let tech = agent(&s, "Tech");
@@ -108,16 +108,16 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
         .expect("Tech's task")
         .task
         .id;
-    let (ceo_driver, tech_driver) = (acting(&s, w.ceo), acting(&s, tech));
-    let ceo = Client::new(&endpoint(&w, ceo_driver));
-    let lead = Client::new(&endpoint(&w, tech_driver));
+    let (ceo_lease, tech_lease) = (acting(&s, w.ceo), acting(&s, tech));
+    let ceo = Client::new(&endpoint(&w, ceo_lease));
+    let lead = Client::new(&endpoint(&w, tech_lease));
     let base = w.tools.as_ref().unwrap().url();
     assert!(base.starts_with("http://127.0.0.1:"), "{base}");
     assert_eq!(
-        endpoint(&w, ceo_driver).url,
-        format!("{base}/drivers/{ceo_driver}/mcp")
+        endpoint(&w, ceo_lease).url,
+        format!("{base}/connections/{ceo_lease}/mcp")
     );
-    assert_ne!(endpoint(&w, ceo_driver), endpoint(&w, tech_driver));
+    assert_ne!(endpoint(&w, ceo_lease), endpoint(&w, tech_lease));
 
     let ceo_side = async {
         let info = ceo.initialize().await;
@@ -237,8 +237,8 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
         "Half built."
     );
     let ceo_calls = calls_by(&s, w.ceo);
-    assert!(ceo_calls.contains(&(ceo_driver, "write_spec".into())));
-    assert!(calls_by(&s, tech).contains(&(tech_driver, "update_task".into())));
+    assert!(ceo_calls.contains(&(ceo_lease, "write_spec".into())));
+    assert!(calls_by(&s, tech).contains(&(tech_lease, "update_task".into())));
 
     let seq = s.seq();
     let unknown = ceo.call("launch", json!({})).await;
@@ -255,7 +255,7 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_replaced_driver_is_fenced_off_and_its_successor_acts() {
+async fn a_replaced_connection_is_fenced_off_and_its_successor_acts() {
     let (w, _) = world("Get started.").await;
     let first = acting(&w.state(), w.ceo);
     let old = endpoint(&w, first);
@@ -277,7 +277,7 @@ async fn a_replaced_driver_is_fenced_off_and_its_successor_acts() {
     assert!(refused.text.contains("stopped acting"), "{refused:?}");
     assert!(
         stale.tools().await.is_err(),
-        "a fenced driver is offered nothing"
+        "a fenced connection is offered nothing"
     );
     let call = ToolCall::WriteSpec {
         spec: SpecKind::Brd,
@@ -309,16 +309,16 @@ async fn a_replaced_driver_is_fenced_off_and_its_successor_acts() {
     assert_eq!(w.state().seq(), seq, "refused calls change nothing");
     assert!(w.state().spec(SpecKind::Brd).is_none());
     let refusals = w.desk.refusals();
-    for (driver, why) in [
+    for (lease, why) in [
         (first, "stopped acting"),
         (second, "not given to"),
         (DriverId::from_u128(99), "not given to"),
     ] {
         assert!(
-            refusals.iter().any(|r| r.driver == driver
+            refusals.iter().any(|r| r.lease == lease
                 && r.tool.as_deref() == Some("write_spec")
                 && r.why.contains(why)),
-            "{driver} refused for {why:?}: {refusals:#?}"
+            "{lease} refused for {why:?}: {refusals:#?}"
         );
     }
 

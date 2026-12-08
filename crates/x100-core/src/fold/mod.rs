@@ -17,8 +17,8 @@ pub use project::{
     StopRecord, Stuck, TeamChangeRecord, Waiting, WaitingKind, requested,
 };
 pub use records::{
-    ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, DriverRecord,
-    EvidenceEntry, FileRecord, JobRecord, LoadedSkill, MessageRecord, Queueing, ReflectionRecord,
+    ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, EvidenceEntry,
+    FileRecord, JobRecord, LeaseRecord, LoadedSkill, MessageRecord, Queueing, ReflectionRecord,
     RunningProcess, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent, TaskOutcome,
     TaskRecord,
 };
@@ -157,8 +157,8 @@ pub enum Corrupt {
     #[error("the record already exists")]
     Duplicate,
     #[error("{0} already acts for this agent")]
-    SecondDriver(DriverId),
-    #[error("a driver at {effort:?} is outside its agent's range {range:?}")]
+    SecondLiveLease(DriverId),
+    #[error("a connection at {effort:?} is outside its agent's range {range:?}")]
     OutOfRange { effort: Effort, range: EffortRange },
     #[error("a specification needs a title: {0}")]
     Untitled(String),

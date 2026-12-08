@@ -9,10 +9,6 @@ use crate::action::{ActionEvent, ActionKind, ClassifiedBy, Decision, Request, Ri
 use crate::agent::AgentEvent;
 use crate::credential::{CredentialUse, UseOutcome, Via};
 use crate::decision::DecisionProvider;
-use crate::driver::{
-    DriverEvent, Failure, Handoff, HandoffCause, InFlight, PlannedReason, RetireReason,
-    StartReason, TakeoverCause,
-};
 use crate::effort::{Effort, EffortRange};
 use crate::event::{Envelope, ProjectEvent};
 use crate::harness::{ModelName, OneOffCall, OneOffPurpose};
@@ -25,6 +21,10 @@ use crate::ledger::{BudgetReached, Charge, ChargeSource, CostBasis, Payer};
 use crate::money::{Money, Usage};
 use crate::party::{Actor, Party};
 use crate::project::SettingChange;
+use crate::run::{
+    Failure, Handoff, HandoffCause, InFlight, LeaseEvent, PlannedReason, RetireReason, StartReason,
+    TakeoverCause,
+};
 use crate::skill::SkillName;
 use crate::task::{Opening as TaskOpening, Task};
 use crate::time::Timestamp;
@@ -61,9 +61,9 @@ pub struct Fernleaf {
     pub sketch: FileId,
     pub competitors_png: FileId,
     pub screenshot: FileId,
-    pub failed_driver: DriverId,
-    pub takeover_driver: DriverId,
-    pub backend_driver: DriverId,
+    pub failed_lease: DriverId,
+    pub takeover_lease: DriverId,
+    pub backend_lease: DriverId,
 }
 
 pub const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
@@ -106,7 +106,7 @@ pub fn fernleaf() -> Fernleaf {
         dt,
     } = opening(&mut b);
 
-    let db = b.start_driver(
+    let db = b.grant_lease(
         backend,
         gpt(),
         Effort::Medium,
@@ -123,7 +123,7 @@ pub fn fernleaf() -> Fernleaf {
         );
         b.wait(db, api, "Routes sketched; schema delegated.", 30);
     });
-    let dg = b.start_driver(
+    let dg = b.grant_lease(
         migrations,
         gpt(),
         Effort::Medium,
@@ -149,9 +149,9 @@ pub fn fernleaf() -> Fernleaf {
         b.merge(merge, schema, None);
         b.update(db, api, "Endpoints done, auth next.", 60);
     });
-    b.driver_event(dg, DriverEvent::Retired(RetireReason::CannotCompact));
+    b.lease_event(dg, LeaseEvent::Retired(RetireReason::CannotCompact));
 
-    let df = b.start_driver(
+    let df = b.grant_lease(
         frontend,
         opus(),
         Effort::High,
@@ -220,8 +220,8 @@ pub fn fernleaf() -> Fernleaf {
         .inbox
         .waiting()
         .collect();
-    b.driver_event(db, DriverEvent::TurnStarted { given });
-    b.driver_event(db, DriverEvent::Failed(Failure::StreamBroke));
+    b.lease_event(db, LeaseEvent::TurnStarted { given });
+    b.lease_event(db, LeaseEvent::Failed(Failure::StreamBroke));
     b.push(
         Actor::Daemon,
         ProjectEvent::Checkpointed {
@@ -236,7 +236,7 @@ pub fn fernleaf() -> Fernleaf {
             command: "cargo test".into(),
         },
     };
-    let db2 = b.start_driver(
+    let db2 = b.grant_lease(
         backend,
         sonnet(),
         Effort::Medium,
@@ -251,7 +251,7 @@ pub fn fernleaf() -> Fernleaf {
     b.turn(dt, 40_000, |b| {
         b.accept(dt, landing);
         let request = Request::Command {
-            driver: dt,
+            lease: dt,
             command: "wrangler deploy --env production".into(),
         };
         let why = "Deploys to production.";
@@ -281,7 +281,7 @@ pub fn fernleaf() -> Fernleaf {
         let used = CredentialUse {
             credential: CredentialRef::from_u128(21),
             agent: tech,
-            driver: Some(dt),
+            lease: Some(dt),
             via: Via::Wrapper {
                 command: "wrangler".into(),
             },
@@ -299,19 +299,19 @@ pub fn fernleaf() -> Fernleaf {
     });
 
     let reason = PlannedReason::EffortChanged;
-    b.driver_event(db2, DriverEvent::HandoffStarted(reason));
-    b.driver_event(db2, DriverEvent::TurnEnded);
+    b.lease_event(db2, LeaseEvent::HandoffStarted(reason));
+    b.lease_event(db2, LeaseEvent::TurnEnded);
     let handoff = Handoff {
         replaces: db2,
         cause: HandoffCause::Planned(reason),
         in_flight: InFlight::Nothing,
     };
-    let db3 = b.start_driver(backend, opus(), Effort::High, StartReason::Handoff(handoff));
+    let db3 = b.grant_lease(backend, opus(), Effort::High, StartReason::Handoff(handoff));
     b.turn(db3, 140_000, |b| {
         b.update(db3, api, "Rate limiting on two of three routes.", 80)
     });
 
-    let dm = b.start_driver(
+    let dm = b.grant_lease(
         marketing,
         sonnet(),
         Effort::Low,
@@ -320,7 +320,7 @@ pub fn fernleaf() -> Fernleaf {
     let mut email = deploy;
     b.turn(dm, 2_000_000, |b| {
         let request = Request::Egress {
-            driver: dm,
+            lease: dm,
             host: "api.mailer.example".into(),
             method: "POST".into(),
             path: String::new(),
@@ -426,8 +426,8 @@ pub fn fernleaf() -> Fernleaf {
         sketch,
         competitors_png,
         screenshot,
-        failed_driver: db,
-        takeover_driver: db2,
-        backend_driver: db3,
+        failed_lease: db,
+        takeover_lease: db2,
+        backend_lease: db3,
     }
 }

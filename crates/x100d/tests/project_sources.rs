@@ -134,7 +134,7 @@ esac
         let project = state.project().unwrap();
         assert_eq!(project.name(), name);
         assert_eq!(project.code_dir.as_ref(), Some(&expected));
-        assert_eq!(state.drivers().count(), 0);
+        assert_eq!(state.leases().count(), 0);
         assert_eq!(state.tasks().count(), 0);
         assert_eq!(git(&expected, &["rev-list", "--count", "HEAD"]), "1");
         if expected == local {

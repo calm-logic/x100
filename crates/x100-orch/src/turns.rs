@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 
 use x100_core::action::{ActionState, Request};
 use x100_core::agent::{AgentEvent, AgentState};
-use x100_core::driver::{Driver, DriverEvent, PlannedReason};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::fold::{Answer, ChatItem};
@@ -11,11 +10,12 @@ use x100_core::id::{AgentId, DriverId, InboxItemId, JobId, MessageId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::party::Actor;
+use x100_core::run::{Driver, LeaseEvent, PlannedReason};
 use x100_core::task::TaskFailure;
 use x100_core::time::{Clock, Timestamp};
 use x100_core::tool::ToolCall;
 
-use x100_core::driver::RetireReason;
+use x100_core::run::RetireReason;
 use x100_router::{Upkeep, Warm};
 
 use crate::Shared;
@@ -27,7 +27,7 @@ use crate::tools::report_failed;
 
 pub(crate) fn started(
     state: &ProjectState,
-    driver: DriverId,
+    lease: DriverId,
     given: Vec<InboxItemId>,
     refreshed: Vec<ProjectEvent>,
 ) -> Option<Events> {
@@ -35,10 +35,10 @@ pub(crate) fn started(
         return None;
     }
     let mut out: Events = refreshed.into_iter().map(|e| (Actor::Daemon, e)).collect();
-    if let Some(agent) = state.driver(driver).map(|d| d.driver.agent) {
+    if let Some(agent) = state.lease(lease).map(|d| d.lease.agent) {
         out.extend(route::found(state, agent));
     }
-    if let Some(job) = warm_period_job(state, driver) {
+    if let Some(job) = warm_period_job(state, lease) {
         out.push((
             Actor::Daemon,
             ProjectEvent::Job {
@@ -50,18 +50,18 @@ pub(crate) fn started(
     out.push((
         Actor::Daemon,
         ProjectEvent::Driver {
-            driver,
-            event: DriverEvent::TurnStarted { given },
+            lease,
+            event: LeaseEvent::TurnStarted { given },
         },
     ));
     Some(out)
 }
 
-pub(crate) fn warm_period_job(state: &ProjectState, driver: DriverId) -> Option<JobId> {
+pub(crate) fn warm_period_job(state: &ProjectState, lease: DriverId) -> Option<JobId> {
     state.jobs().find_map(|j| {
         let ours = matches!(
             j.job.does,
-            ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { driver: d }) if d == driver
+            ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { lease: d }) if d == lease
         );
         (ours && matches!(j.state, JobState::Scheduled { .. })).then_some(j.job.id)
     })
@@ -69,7 +69,7 @@ pub(crate) fn warm_period_job(state: &ProjectState, driver: DriverId) -> Option<
 
 pub(crate) struct Close {
     pub agent: AgentId,
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub record: Option<Driver>,
     pub carried: BTreeSet<TaskId>,
     pub given: Vec<InboxItemId>,
@@ -94,15 +94,15 @@ pub(crate) fn close(
     c: Close,
 ) -> (Events, After) {
     let warm = Warm {
-        driver: c.driver,
+        lease: c.lease,
         carried: c.carried,
         accepted: false,
         compacted: false,
     };
-    let waited = waits_opened(state, c.driver) > c.waits_before;
-    let carries_on = carries_on(state, c.agent, c.driver, &c.given, waited, c.limit);
+    let waited = waits_opened(state, c.lease) > c.waits_before;
+    let carries_on = carries_on(state, c.agent, c.lease, &c.given, waited, c.limit);
     let hand_off = carries_on
-        .then(|| route::hand_off_in(shared, state, c.driver, clock.now()))
+        .then(|| route::hand_off_in(shared, state, c.lease, clock.now()))
         .flatten();
     let end: Option<RetireReason> = match route::upkeep_in(shared, state, &warm, clock.now()) {
         _ if hand_off.is_some() => None,
@@ -124,7 +124,7 @@ pub(crate) fn close(
         };
     let ending = Ending {
         agent: c.agent,
-        driver: c.driver,
+        lease: c.lease,
         given: c.given,
         waited,
         last_text: c.last_text,
@@ -133,16 +133,16 @@ pub(crate) fn close(
         limit: c.limit,
     };
     let mut events = ended(state, clock, ending);
-    let driver = c.driver;
+    let lease = c.lease;
     let after = match (end, hand_off) {
         (Some(why), _) => {
-            let event = DriverEvent::Retired(why);
-            events.push((Actor::Daemon, ProjectEvent::Driver { driver, event }));
+            let event = LeaseEvent::Retired(why);
+            events.push((Actor::Daemon, ProjectEvent::Driver { lease, event }));
             After::Retired
         }
         (None, Some(reason)) => {
-            let event = DriverEvent::HandoffStarted(reason);
-            events.push((Actor::Daemon, ProjectEvent::Driver { driver, event }));
+            let event = LeaseEvent::HandoffStarted(reason);
+            events.push((Actor::Daemon, ProjectEvent::Driver { lease, event }));
             After::HandOff(reason)
         }
         (None, None) => After::Warm {
@@ -155,7 +155,7 @@ pub(crate) fn close(
 pub(crate) fn last_turn_ended(
     state: &ProjectState,
     agent: AgentId,
-    driver: DriverId,
+    lease: DriverId,
     checkpoint: Option<CommitId>,
 ) -> Events {
     let mut out: Events = checkpoint
@@ -165,11 +165,11 @@ pub(crate) fn last_turn_ended(
     out.push((
         Actor::Daemon,
         ProjectEvent::Driver {
-            driver,
-            event: DriverEvent::TurnEnded,
+            lease,
+            event: LeaseEvent::TurnEnded,
         },
     ));
-    if let Some(job) = warm_period_job(state, driver) {
+    if let Some(job) = warm_period_job(state, lease) {
         let event = JobEvent::Cancelled { by: Actor::Daemon };
         out.push((Actor::Daemon, ProjectEvent::Job { job, event }));
     }
@@ -179,23 +179,23 @@ pub(crate) fn last_turn_ended(
 fn carries_on(
     state: &ProjectState,
     agent: AgentId,
-    driver: DriverId,
+    lease: DriverId,
     given: &[InboxItemId],
     waited: bool,
     limit: u32,
 ) -> bool {
-    unfinished(state, agent, driver, waited)
+    unfinished(state, agent, lease, waited)
         .is_some_and(|task| nudged(state, agent, given, task) + 1 < limit)
 }
 
 fn unfinished(
     state: &ProjectState,
     agent: AgentId,
-    driver: DriverId,
+    lease: DriverId,
     waited: bool,
 ) -> Option<TaskId> {
     let a = state.agent(agent)?;
-    let pinned = state.driver(driver).and_then(|d| d.driver.task);
+    let pinned = state.lease(lease).and_then(|d| d.lease.task);
     let task = match pinned {
         Some(t) => a.open_tasks.contains(&t).then_some(t)?,
         None => state.current_task(agent)?.task.id,
@@ -208,20 +208,20 @@ fn unfinished(
     (!answer_to_come && a.waits.is_empty() && !to_come).then_some(task)
 }
 
-pub(crate) fn waits_opened(state: &ProjectState, driver: DriverId) -> usize {
+pub(crate) fn waits_opened(state: &ProjectState, lease: DriverId) -> usize {
     state
         .actions()
         .filter(|a| a.state == ActionState::CarriedOut)
         .filter(|a| {
             matches!(&a.action.request,
-                Request::Tool { driver: d, call: ToolCall::Wait { .. } } if *d == driver)
+                Request::Tool { lease: d, call: ToolCall::Wait { .. } } if *d == lease)
         })
         .count()
 }
 
 pub(crate) struct Ending {
     pub agent: AgentId,
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub given: Vec<InboxItemId>,
     pub waited: bool,
     pub last_text: Option<String>,
@@ -244,13 +244,13 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
     out.push((
         Actor::Daemon,
         ProjectEvent::Driver {
-            driver: e.driver,
-            event: DriverEvent::TurnEnded,
+            lease: e.lease,
+            event: LeaseEvent::TurnEnded,
         },
     ));
     if let Some(a) = state.agent(e.agent) {
         let mut closed: Option<TaskId> = None;
-        if let Some(task) = unfinished(state, e.agent, e.driver, e.waited) {
+        if let Some(task) = unfinished(state, e.agent, e.lease, e.waited) {
             let turns = nudged(state, e.agent, &e.given, task) + 1;
             if turns >= e.limit {
                 let mut summary = format!(
@@ -303,7 +303,7 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
         let job = Job {
             id: new_id(clock, JobId::new),
             when: Schedule::Once { at },
-            does: ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { driver: e.driver }),
+            does: ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { lease: e.lease }),
         };
         out.push((Actor::Daemon, ProjectEvent::JobScheduled(job)));
     }
@@ -406,11 +406,11 @@ mod tests {
 
         let f = fernleaf();
         let mut b = LogBuilder::after(f.log);
-        let driver = b
+        let lease = b
             .state()
             .agent(f.backend)
-            .and_then(|a| a.drivers.last().copied())
-            .expect("backend has a driver");
+            .and_then(|a| a.leases.last().copied())
+            .expect("backend has a connection");
         b.push(
             Actor::Builder,
             ProjectEvent::ObjectiveSet {
@@ -434,11 +434,11 @@ mod tests {
                 time: None,
             }),
         );
-        let decided = started(b.state(), driver, Vec::new(), Vec::new()).expect("open round");
+        let decided = started(b.state(), lease, Vec::new(), Vec::new()).expect("open round");
         assert!(decided.iter().any(|(_, e)| matches!(
             e,
             ProjectEvent::Driver {
-                event: DriverEvent::TurnStarted { .. },
+                event: LeaseEvent::TurnStarted { .. },
                 ..
             }
         )));
@@ -449,7 +449,7 @@ mod tests {
                 event: RoundEvent::Ended(RoundEnd::Budget),
             },
         );
-        assert_eq!(started(b.state(), driver, Vec::new(), Vec::new()), None);
+        assert_eq!(started(b.state(), lease, Vec::new(), Vec::new()), None);
     }
     use x100_core::event::{Envelope, Seq};
     use x100_core::task::{Outcome, TaskEvent};
@@ -463,10 +463,10 @@ mod tests {
         let clock = FakeClock::new(f.log.last().unwrap().at);
         let agent = f.backend;
         let task = f.api;
-        let driver = state
+        let lease = state
             .agent(agent)
-            .and_then(|a| a.drivers.last().copied())
-            .expect("backend has a driver");
+            .and_then(|a| a.leases.last().copied())
+            .expect("backend has a connection");
         let nudge_id = InboxItemId::from_u128(0xdead_beef);
         let seq = Seq(state.seq().unwrap().0 + 1);
         state
@@ -488,7 +488,7 @@ mod tests {
             &clock,
             Ending {
                 agent,
-                driver,
+                lease,
                 given: vec![nudge_id],
                 waited: false,
                 last_text: Some(

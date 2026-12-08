@@ -82,18 +82,18 @@ impl Schedule {
             .map(|(h, _)| *h)
     }
 
-    pub fn started(&mut self, harness: HarnessId, driver: DriverId, now: Timestamp) {
+    pub fn started(&mut self, harness: HarnessId, lease: DriverId, now: Timestamp) {
         if let Some(r) = self.harnesses.get_mut(&harness)
             && r.trying.is_none()
             && r.due <= now
         {
-            r.trying = Some(driver);
+            r.trying = Some(lease);
         }
     }
 
-    pub fn ended(&mut self, driver: DriverId, now: Timestamp) {
+    pub fn ended(&mut self, lease: DriverId, now: Timestamp) {
         for r in self.harnesses.values_mut() {
-            if r.trying == Some(driver) {
+            if r.trying == Some(lease) {
                 r.trying = None;
                 r.failed = r.failed.saturating_add(1);
                 r.due = now + backoff(r.failed);
@@ -127,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn one_driver_at_a_time_tries_a_due_harness_and_each_failed_try_waits_longer() {
+    fn one_connection_at_a_time_tries_a_due_harness_and_each_failed_try_waits_longer() {
         let h = HarnessId::from_u128(1);
         let mut s = Schedule::default();
         assert!(!s.tick(vec![block(h, at(0))], at(0)));

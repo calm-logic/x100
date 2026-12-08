@@ -362,7 +362,7 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
             })
             .collect();
         assert_eq!(uses.len(), 8);
-        assert_eq!(uses.iter().filter(|u| u.driver.is_none()).count(), 1);
+        assert_eq!(uses.iter().filter(|u| u.lease.is_none()).count(), 1);
         assert!(uses.iter().all(|u| u.credential == credential
             && u.agent == p.ceo
             && u.outcome == UseOutcome::Injected
@@ -497,8 +497,8 @@ async fn with_no_decision_model_a_read_goes_and_a_write_waits_and_nothing_is_sta
     assert!(c.why.contains("classifier.not_connected.read"), "{}", c.why);
     assert_eq!(lines(&p.work, "read.txt", 1).await, ["200"]);
 
-    let drivers = |s: &ProjectState| -> Vec<_> { s.drivers().map(|d| d.driver.id).collect() };
-    let before = drivers(&r.client.project(p.id).unwrap());
+    let leases = |s: &ProjectState| -> Vec<_> { s.leases().map(|d| d.lease.id).collect() };
+    let before = leases(&r.client.project(p.id).unwrap());
     let write = one(&r, &p, "MAIL").await;
     let c = write.classification.clone().unwrap();
     assert_eq!(write.state, ActionState::Held);
@@ -519,20 +519,17 @@ async fn with_no_decision_model_a_read_goes_and_a_write_waits_and_nothing_is_sta
         _ => false,
     };
     assert!(!events.iter().any(asked));
-    let after = drivers(&r.client.project(p.id).unwrap());
-    assert_eq!(before, after, "no driver started");
+    let after = leases(&r.client.project(p.id).unwrap());
+    assert_eq!(before, after, "no connection started");
     assert_eq!(recorded(&events, read.action.id), ["routine, carried out"]);
     assert_eq!(
         recorded(&events, write.action.id),
         ["proposed", "classified", "held"]
     );
-    let Request::Egress { driver: wrote, .. } = write.action.request else {
+    let Request::Egress { lease: wrote, .. } = write.action.request else {
         unreachable!()
     };
-    let Request::Egress {
-        driver: read_by, ..
-    } = read.action.request
-    else {
+    let Request::Egress { lease: read_by, .. } = read.action.request else {
         unreachable!()
     };
     assert_eq!(wrote, read_by);

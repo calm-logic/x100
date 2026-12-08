@@ -11,16 +11,16 @@ pub const HUNG: Duration = Duration::from_secs(600);
 pub fn working(p: &ProjectState) -> bool {
     use x100_core::action::ActionState;
     use x100_core::agent::{AgentState, Waiting};
-    use x100_core::driver::DriverState;
-    let turn = p.drivers().any(|d| {
+    use x100_core::run::LeaseState;
+    let turn = p.leases().any(|d| {
         matches!(
             d.state,
-            DriverState::Starting | DriverState::Running | DriverState::Compacting
+            LeaseState::Starting | LeaseState::Running | LeaseState::Compacting
         )
     });
     let queued = p.agents().any(|a| {
         a.inbox.waiting().next().is_some()
-            && !matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)))
+            && !matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_)))
     });
     let acting = p.actions().any(|a| {
         matches!(

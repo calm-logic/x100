@@ -6,7 +6,6 @@ use std::time::Duration;
 use common::*;
 use x100_core::agent::AgentEvent;
 use x100_core::comment::Target;
-use x100_core::driver::{Driver, DriverEvent, RetireReason, RunPurpose, StartReason, View};
 use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{Answer, ChatItem, ProjectState};
@@ -17,6 +16,7 @@ use x100_core::message::{Message, Route};
 use x100_core::money::Money;
 use x100_core::objective::{Direction, Objective, RoundEnd, RoundEvent, RoundNo, RoundState};
 use x100_core::party::Actor;
+use x100_core::run::{Driver, LeaseEvent, RetireReason, RunPurpose, StartReason, View};
 use x100_core::task::TaskState;
 
 const SCRIPT: &str = r##"
@@ -162,9 +162,9 @@ fn notices(s: &ProjectState) -> Vec<String> {
 fn chief_turns(s: &ProjectState, chief: AgentId) -> u32 {
     s.agent(chief)
         .unwrap()
-        .drivers
+        .leases
         .iter()
-        .filter_map(|d| s.driver(*d))
+        .filter_map(|d| s.lease(*d))
         .map(|d| d.turns)
         .sum()
 }
@@ -235,7 +235,7 @@ async fn a_reminded_chief_is_never_idle_while_its_reminder_waits() {
                 reminded += 1;
             }
             ProjectEvent::Driver {
-                event: DriverEvent::TurnStarted { .. },
+                event: LeaseEvent::TurnStarted { .. },
                 ..
             } => waiting = false,
             ProjectEvent::Agent {
@@ -315,9 +315,9 @@ async fn a_message_that_joins_work_the_chief_holds_brings_no_reminder() {
     w.until("the worker is at work", |s| {
         s.agents().any(|a| {
             a.role == "UI"
-                && a.drivers
+                && a.leases
                     .iter()
-                    .any(|d| s.driver(*d).is_some_and(|d| d.turns > 0))
+                    .any(|d| s.lease(*d).is_some_and(|d| d.turns > 0))
         })
     })
     .await;
@@ -343,8 +343,8 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
     let w = world().await;
     let message = MessageId::from_u128(5);
     let item = InboxItemId::from_u128(7);
-    let driver = DriverId::from_u128(8);
-    let on = |event| ProjectEvent::Driver { driver, event };
+    let lease = DriverId::from_u128(8);
+    let on = |event| ProjectEvent::Driver { lease, event };
     w.store
         .log
         .append_all(vec![
@@ -372,8 +372,8 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
             (
                 Actor::Daemon,
                 ProjectEvent::DriverStarted(Driver {
-                    id: driver,
-                    run: x100_core::id::RunId::from_driver(driver),
+                    id: lease,
+                    run: x100_core::id::RunId::from_driver(lease),
                     parent_run: None,
                     agent: w.ceo,
                     harness: harness_id(0),
@@ -389,12 +389,12 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
             ),
             (
                 Actor::Daemon,
-                on(DriverEvent::TurnStarted { given: vec![item] }),
+                on(LeaseEvent::TurnStarted { given: vec![item] }),
             ),
-            (Actor::Daemon, on(DriverEvent::TurnEnded)),
+            (Actor::Daemon, on(LeaseEvent::TurnEnded)),
             (
                 Actor::Daemon,
-                on(DriverEvent::Retired(RetireReason::WarmTooLong)),
+                on(LeaseEvent::Retired(RetireReason::WarmTooLong)),
             ),
             (
                 Actor::Daemon,
@@ -577,12 +577,12 @@ async fn a_reminder_at_a_rounds_end_waits_for_the_score_and_comes_with_the_next_
         .enumerate()
         .filter_map(|(i, e)| match &e.event {
             ProjectEvent::Driver {
-                driver,
-                event: DriverEvent::TurnStarted { given },
+                lease,
+                event: LeaseEvent::TurnStarted { given },
             } if w
                 .state()
-                .driver(*driver)
-                .is_some_and(|d| d.driver.agent == w.ceo) =>
+                .lease(*lease)
+                .is_some_and(|d| d.lease.agent == w.ceo) =>
             {
                 Some((i, given.clone()))
             }

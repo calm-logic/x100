@@ -7,13 +7,13 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use x100_core::agent::Position;
-use x100_core::driver::StartReason;
 use x100_core::fold::{ProjectState, TaskRecord};
 use x100_core::harness::{ModelName, Tier};
 use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::job::{JobState, ProjectJob};
 use x100_core::message::Route;
 use x100_core::party::Party;
+use x100_core::run::StartReason;
 use x100_core::task::{Phase, TaskState};
 use x100_core::task_search::TaskStatus;
 use x100_core::thread::{InputKind, ItemBody, ThreadItem};
@@ -59,8 +59,8 @@ pub(crate) struct Pack {
     pub workspace: String,
     pub window_tokens: u64,
     pub share_percent: u8,
-    pub driver_model: Option<(ModelName, Option<Tier>)>,
-    pub allowed_drivers: String,
+    pub connection_model: Option<(ModelName, Option<Tier>)>,
+    pub allowed_models: String,
     pub cap: Option<usize>,
     pub task: Option<TaskId>,
 }
@@ -446,12 +446,12 @@ fn head_split(
     let is_chief = state.project().is_some_and(|p| p.ceo == agent);
     let is_manager = state.project().is_some_and(|p| p.team.is_manager(agent));
     if is_manager {
-        if let Some((model, tier)) = &for_.driver_model {
+        if let Some((model, tier)) = &for_.connection_model {
             if let Some(tier) = tier {
                 let leaf = x100_router::leaf_tier(*tier);
                 let _ = writeln!(
                     init,
-                    "\nYour driver uses `{}` on the {} tier. Aim for your tier or a nearby tier \
+                    "\nYour connection uses `{}` on the {} tier. Aim for your tier or a nearby tier \
                      for child managers. The automatic target for your leaf workers is {}.",
                     model.0,
                     tier.name(),
@@ -460,7 +460,7 @@ fn head_split(
             } else {
                 let _ = writeln!(
                     init,
-                    "\nYour driver uses `{}`. Its tier is unavailable.",
+                    "\nYour connection uses `{}`. Its tier is unavailable.",
                     model.0
                 );
             }
@@ -482,12 +482,12 @@ fn head_split(
             "\nPROJECT SPECS (living documents about the project; use `read_spec` for full text):\n{specs_overview}"
         );
     }
-    if is_manager && !for_.allowed_drivers.trim().is_empty() {
+    if is_manager && !for_.allowed_models.trim().is_empty() {
         let _ = write!(
             init,
             "\nALLOWED HARNESSES & MODELS (for `models` on `delegate`, the ordered model and \
              effort pairs a task runs on; leave it out for the daemon to choose):\n{}\n",
-            for_.allowed_drivers.trim_end()
+            for_.allowed_models.trim_end()
         );
     }
     if !is_chief && is_manager {
@@ -631,7 +631,7 @@ fn head_split(
     }
     let _ = write!(
         init,
-        "\nWHY THIS DRIVER IS STARTING:\n{}\n",
+        "\nWHY THIS LEASE IS STARTING:\n{}\n",
         why::reason(state, agent, &for_.why, history)
     );
     (sys, init)
@@ -986,10 +986,10 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
     b
 }
 
-pub(crate) fn recorded(store: &ProjectStore, driver: DriverId) -> Option<String> {
+pub(crate) fn recorded(store: &ProjectStore, lease: DriverId) -> Option<String> {
     let agent = store
         .log
-        .with_state(|s| s.driver(driver).map(|d| d.driver.agent))?;
+        .with_state(|s| s.lease(lease).map(|d| d.lease.agent))?;
     let mut after = None;
     loop {
         let page = store
@@ -1003,7 +1003,7 @@ pub(crate) fn recorded(store: &ProjectStore, driver: DriverId) -> Option<String>
                 kind: InputKind::StartPack,
                 text,
                 ..
-            } if item.driver_id == Some(driver) => Some(text),
+            } if item.driver_id == Some(lease) => Some(text),
             _ => None,
         });
         if found.is_some() {
@@ -1107,7 +1107,7 @@ fn entry_line(entry: &ThreadItem) -> Option<String> {
         ItemBody::TurnEnded { how } => format!("[turn ended: {how:?}]"),
         ItemBody::DriverStarted { model, .. } => {
             format!(
-                "[driver {} on {model}]",
+                "[connection {} on {model}]",
                 entry.driver_id.map(|d| d.to_string()).unwrap_or_default()
             )
         }

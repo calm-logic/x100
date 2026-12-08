@@ -27,11 +27,11 @@ pub(crate) async fn classify(
     shared: &Arc<Shared>,
     ctx: &Arc<ProjectCtx>,
     question: &Question,
-    driver: DriverId,
+    lease: DriverId,
 ) -> (Asked, Events) {
     let one = OneOff {
         agent: question.agent,
-        driver: Some(driver),
+        lease: Some(lease),
         purpose: question.purpose(),
         asking: question.asking(),
         within: CLASSIFY_WITHIN,
@@ -51,7 +51,7 @@ pub(crate) async fn classify(
 
 pub(crate) struct OneOff<'a> {
     pub agent: AgentId,
-    pub driver: Option<DriverId>,
+    pub lease: Option<DriverId>,
     pub purpose: OneOffPurpose,
     pub asking: Asking,
     pub within: Duration,
@@ -119,7 +119,7 @@ pub(crate) async fn call(
         let used = CredentialUse {
             credential: connected.credential,
             agent,
-            driver: one.driver,
+            lease: one.lease,
             via: Via::Proxy {
                 host: connected.provider.host().to_owned(),
             },
@@ -214,7 +214,7 @@ async fn ask(
 
 pub(crate) struct OneOffDynamic<'a> {
     pub agent: AgentId,
-    pub driver: Option<DriverId>,
+    pub lease: Option<DriverId>,
     pub purpose: OneOffPurpose,
     pub asking: DynamicAsking,
     pub within: Duration,
@@ -276,7 +276,7 @@ pub(crate) async fn call_dynamic(
         let used = CredentialUse {
             credential: connected.credential,
             agent,
-            driver: one.driver,
+            lease: one.lease,
             via: Via::Proxy {
                 host: connected.provider.host().to_owned(),
             },

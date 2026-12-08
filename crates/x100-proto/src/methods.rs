@@ -112,7 +112,7 @@ methods! {
     /// first from a point.
     ReadLog, "events.read", ReadLog => LogPage, [NotFound];
 
-    /// Lists the threads of a project, or of one agent or task: each driver's own and each
+    /// Lists the threads of a project, or of one agent or task: each connection's own and each
     /// subagent's under it, with its task, model, times, state and whether its capture is partial.
     ListThreads, "threads.list", ListThreads => ThreadList, [NotFound];
 
@@ -128,18 +128,18 @@ methods! {
     /// `thread_items` gains them, with none missed or repeated.
     SubscribeThread, "threads.subscribe", SubscribeThread => ThreadSubscribed, [NotFound];
 
-    /// Reads a page of a terminal driver's terminal, after a position.
+    /// Reads a page of a terminal connection's terminal, after a position.
     ReadTerminal, "terminal.read", ReadTerminal => TerminalPage, [NotFound];
 
-    /// Follows a terminal driver's terminal: the chunks after `after` are notified first, then new
-    /// ones as they are written, with none missed or repeated. A driver with no terminal is
+    /// Follows a terminal connection's terminal: the chunks after `after` are notified first, then new
+    /// ones as they are written, with none missed or repeated. A connection with no terminal is
     /// `not_found`.
     SubscribeTerminal, "terminal.subscribe", SubscribeTerminal => TerminalSubscribed, [NotFound];
 
-    /// Sets a live terminal driver's terminal to `cols` by `rows`, the cells a viewer's pane
+    /// Sets a live terminal connection's terminal to `cols` by `rows`, the cells a viewer's pane
     /// holds, and its program redraws itself at that size. The resize is recorded among the
-    /// driver's chunks where the program's output starts to follow it, and a size the terminal
-    /// has already records nothing. It is the only thing a viewer sends a terminal. A driver with
+    /// connection's chunks where the program's output starts to follow it, and a size the terminal
+    /// has already records nothing. It is the only thing a viewer sends a terminal. A connection with
     /// no terminal is `not_found`, one that has ended `wrong_state`, and a size outside 20 by 5 to
     /// 1000 by 500 `rejected`.
     ResizeTerminal, "terminal.resize", ResizeTerminal => Done, [NotFound, WrongState, Rejected];
@@ -157,10 +157,10 @@ methods! {
     /// clock answers `wrong_state`, and a time before the clock's is `rejected`.
     SetClock, "daemon.set_clock", SetClock => Done, [WrongState, Rejected];
 
-    /// Sets the most live drivers a machine may run.
+    /// Sets the most live connections a machine may run.
     SetMachineCap, "machines.set_cap", SetMachineCap => Done, [NotFound];
 
-    /// The machine's free memory and disk now, and its live drivers. A client polls it while it
+    /// The machine's free memory and disk now, and its live connections. A client polls it while it
     /// shows them: room is measured, not recorded.
     GetRoom, "machines.room", GetRoom => MachineRoom, [];
 
@@ -265,7 +265,7 @@ methods! {
     /// harness and model are allowed, whether merges wait for the builder's review, or the check
     /// command that must pass before a merge, or the command run
     /// after x100 merges into main (`rejected` if either fails its checks). Turning one off hands
-    /// the work of drivers using it on. The
+    /// the work of connections using it on. The
     /// Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the
     /// repository is x100's to record: each is `rejected` here.
     ChangeProjectSetting, "projects.set", ChangeProjectSetting => Done, [NotFound, Rejected];
@@ -317,7 +317,7 @@ methods! {
     /// while another reflection is still open.
     Reflect, "projects.reflect", Reflect => Reflecting, [NotFound, WrongState, Unavailable];
 
-    /// The builder pauses a project: no turn starts and no driver is started until it is resumed,
+    /// The builder pauses a project: no turn starts and no connection is started until it is resumed,
     /// and the jobs that would start one wait. A turn already running is left to end. Refused if
     /// it is paused already.
     PauseProject, "projects.pause", PauseProject => Done, [NotFound, WrongState];
@@ -327,15 +327,15 @@ methods! {
     ResumeProject, "projects.resume", ResumeProject => Done, [NotFound, WrongState];
 
     /// The builder stops a task with its whole branch of the tree, or an agent with every task it
-    /// holds. Every driver working under it ends at once, its work stays on its branch and in its
-    /// worktree, and the task's delegator is told. Answered once those drivers have ended.
+    /// holds. Every connection working under it ends at once, its work stays on its branch and in its
+    /// worktree, and the task's delegator is told. Answered once those connections have ended.
     StopWork, "projects.stop", StopWork => Done, [NotFound, WrongState];
 
     /// The builder starts stopped work again: the same agents carry on with the same tasks.
     StartWorkAgain, "projects.start_again", StartWorkAgain => Done, [NotFound, WrongState];
 
-    /// The builder stops everything: every project is paused and every driver ends at once.
-    /// Resuming a project starts its work again. Answered once every driver has ended.
+    /// The builder stops everything: every project is paused and every connection ends at once.
+    /// Resuming a project starts its work again. Answered once every connection has ended.
     StopEverything, "daemon.stop_everything", StopEverything => Done, [];
 
     /// Sends a message to the project lead, with files already uploaded attached. The builder talks to no
@@ -354,7 +354,7 @@ methods! {
     SendChat, "chat.send", SendChat => ChatSent, [NotFound, Rejected];
 
     /// The builder takes back a path given to the project's agents, named as the grant names it.
-    /// Answered once every driver of the project that might see it has ended, a turn under way
+    /// Answered once every connection of the project that might see it has ended, a turn under way
     /// too, and every sandbox that showed it is gone; each agent goes on in a new one. A path not
     /// granted is `not_found`.
     RevokeAccess, "projects.revoke_access", RevokeAccess => Done, [NotFound];
@@ -474,7 +474,7 @@ methods! {
     /// Sets a lead's budget. All leads' budgets together may not pass the project's total.
     SetLeadBudget, "agents.set_budget", SetLeadBudget => Done, [NotFound, Rejected];
 
-    /// Sets an agent's effort range. A driver outside the new range is handed on.
+    /// Sets an agent's effort range. A connection outside the new range is handed on.
     SetEffortRange, "agents.set_effort", SetEffortRange => Done, [NotFound, Rejected];
 
     /// Sets how an agent looks: the outline of its face and its colour. A retired agent is
@@ -488,7 +488,7 @@ methods! {
     /// `wrong_state` with why. The first team is not reverted.
     RevertTeamChange, "team.revert", RevertTeamChange => Done, [NotFound, WrongState];
 
-    /// Replaces the driver acting for an agent. The work hands off the way any handoff does.
+    /// Replaces the connection acting for an agent. The work hands off the way any handoff does.
     ReplaceDriver, "agents.replace_driver", ReplaceDriver => Done, [NotFound, WrongState];
 
     /// Sends a builder message to the named agent through its inbox. The project lead is spoken to in the
@@ -496,9 +496,9 @@ methods! {
     SteerAgent, "agents.steer", SteerAgent => Done, [NotFound, Rejected];
 
     /// What has been delivered to an agent and not yet handled. Among the items, `turn_failed`
-    /// tells an agent that a turn of its own failed after its driver started, with the driver's
+    /// tells an agent that a turn of its own failed after its connection started, with the connection's
     /// failure in the daemon's own words and the items that turn held, which wait again; and
-    /// `could_not_start` tells a delegator that a driver for the agent it gave a task could not
+    /// `could_not_start` tells a delegator that a connection for the agent it gave a task could not
     /// start, with the failure; and `stuck` is the watchdog's word to a manager of work under it
     /// stuck past the daemon's thresholds, each piece with since when, most urgent first.
     ReadInbox, "agents.inbox", ReadInbox => Inbox, [NotFound];
@@ -506,15 +506,15 @@ methods! {
     /// The agent's wait on its inbox, if it has one, with its deadline.
     ReadWaits, "agents.waits", ReadWaits => Waits, [NotFound];
 
-    /// Stops a driver. Its work is handed to another.
-    StopDriver, "drivers.stop", StopDriver => Done, [NotFound, WrongState];
+    /// Stops a connection. Its work is handed to another.
+    StopDriver, "connections.stop", StopDriver => Done, [NotFound, WrongState];
 
-    /// Stops an agent's running turn now, keeping its driver. What the turn was given waits for
+    /// Stops an agent's running turn now, keeping its connection. What the turn was given waits for
     /// its next turn. `wrong_state` when no turn of the agent's is running.
     InterruptTurn, "agents.interrupt_turn", InterruptTurn => Done, [NotFound, WrongState];
 
-    /// The start pack a driver was given.
-    ReadStartPack, "drivers.start_pack", ReadStartPack => StartPack, [NotFound];
+    /// The start pack a connection was given.
+    ReadStartPack, "connections.start_pack", ReadStartPack => StartPack, [NotFound];
 
     /// Skills with their text, origin, revision and shadowing: resolved for a project, or one scope's.
     ListSkills, "skills.list", ListSkills => Skills, [NotFound, Rejected];
@@ -575,7 +575,7 @@ notices! {
     /// Rows of a followed thread, on a thread subscription.
     ThreadRows, "threads.rows", ThreadNotice;
 
-    /// One chunk of a driver's terminal, on a terminal subscription.
+    /// One chunk of a connection's terminal, on a terminal subscription.
     TerminalChunk, "terminal.chunk", TerminalNotice;
 
     /// The daemon ended a subscription itself.

@@ -23,7 +23,7 @@ use crate::terminal::pty::Screen;
 
 fn spec(model: &str) -> ConnectionSpec {
     ConnectionSpec {
-        driver: DriverId::from_u128(10),
+        lease: DriverId::from_u128(10),
         model: ModelName(model.into()),
         effort: Effort::Medium,
         dir: "/work".into(),
@@ -52,7 +52,7 @@ fn spec(model: &str) -> ConnectionSpec {
 fn ingest(
     store: &ProjectStore,
     agent: AgentId,
-    driver: DriverId,
+    lease: DriverId,
     run: RunId,
     outputs: &[ConnectionOutput],
 ) {
@@ -61,7 +61,7 @@ fn ingest(
             continue;
         };
         let at = Timestamp::from_millis(n * 10);
-        let mut item = entry.item(agent, driver, run, at, || format!("fallback:{n}"));
+        let mut item = entry.item(agent, lease, run, at, || format!("fallback:{n}"));
         item.turn = Some(1);
         store.threads.upsert(item).unwrap();
     }
@@ -73,8 +73,8 @@ fn claude_stream_replay_upserts_deltas_in_place_and_deduplicates_on_reconnect() 
     let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1)));
     let store = ProjectStore::open(dir.path(), clock).unwrap();
     let agent = AgentId::from_u128(1);
-    let driver = DriverId::from_u128(2);
-    let run = RunId::from_driver(driver);
+    let lease = DriverId::from_u128(2);
+    let run = RunId::from_driver(lease);
 
     let lines = [
         json!({ "type": "stream_event", "session_id": "s1", "parent_tool_use_id": null,
@@ -117,10 +117,10 @@ fn claude_stream_replay_upserts_deltas_in_place_and_deduplicates_on_reconnect() 
         for l in &lines {
             p.line(&l.to_string(), &mut fx);
         }
-        ingest(&store, agent, driver, run, &fx.emit);
+        ingest(&store, agent, lease, run, &fx.emit);
     }
 
-    let thread = ThreadKey::driver(agent, driver).to_string();
+    let thread = ThreadKey::lease(agent, lease).to_string();
     let rows = store.threads.read_thread(&thread, None, 100).unwrap();
     assert_eq!(rows.len(), 4, "{rows:#?}");
     assert_eq!(rows[0].position, Pos(1));
@@ -159,12 +159,12 @@ fn claude_terminal_replay_captures_thinking_hooks_and_compaction_without_duplica
     let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1)));
     let store = ProjectStore::open(dir.path(), clock).unwrap();
     let agent = AgentId::from_u128(3);
-    let driver = DriverId::from_u128(4);
-    let run = RunId::from_driver(driver);
+    let lease = DriverId::from_u128(4);
+    let run = RunId::from_driver(lease);
 
     for _pass in 0..2 {
         let setup = Setup {
-            driver: DriverId::from_u128(10),
+            lease: DriverId::from_u128(10),
             version: "2.1.337".into(),
             warnings: Vec::new(),
             session: "s-term".into(),
@@ -221,10 +221,10 @@ fn claude_terminal_replay_captures_thinking_hooks_and_compaction_without_duplica
             },
             &mut fx,
         );
-        ingest(&store, agent, driver, run, &fx.emit);
+        ingest(&store, agent, lease, run, &fx.emit);
     }
 
-    let thread = ThreadKey::driver(agent, driver).to_string();
+    let thread = ThreadKey::lease(agent, lease).to_string();
     let rows = store.threads.read_thread(&thread, None, 100).unwrap();
     let serialized = format!("{rows:?}");
     assert!(!serialized.contains("SEALED"));
@@ -264,8 +264,8 @@ fn codex_replay_upserts_reasoning_text_command_file_change_and_deduplicates() {
     let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1)));
     let store = ProjectStore::open(dir.path(), clock).unwrap();
     let agent = AgentId::from_u128(5);
-    let driver = DriverId::from_u128(6);
-    let run = RunId::from_driver(driver);
+    let lease = DriverId::from_u128(6);
+    let run = RunId::from_driver(lease);
 
     let messages = [
         json!({ "method": "item/reasoning/summaryTextDelta", "params": { "itemId": "r1", "delta": "Inspect " } }),
@@ -307,10 +307,10 @@ fn codex_replay_upserts_reasoning_text_command_file_change_and_deduplicates() {
         for m in &messages {
             p.line(&m.to_string(), &mut fx);
         }
-        ingest(&store, agent, driver, run, &fx.emit);
+        ingest(&store, agent, lease, run, &fx.emit);
     }
 
-    let thread = ThreadKey::driver(agent, driver).to_string();
+    let thread = ThreadKey::lease(agent, lease).to_string();
     let rows = store.threads.read_thread(&thread, None, 100).unwrap();
     assert_eq!(rows.len(), 6, "{rows:#?}");
     assert!(!format!("{rows:?}").contains("TOP-SECRET-CIPHERTEXT"));
@@ -357,8 +357,8 @@ fn antigravity_acp_replay_upserts_chunks_without_per_chunk_rows_and_deduplicates
     let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1)));
     let store = ProjectStore::open(dir.path(), clock).unwrap();
     let agent = AgentId::from_u128(7);
-    let driver = DriverId::from_u128(8);
-    let run = RunId::from_driver(driver);
+    let lease = DriverId::from_u128(8);
+    let run = RunId::from_driver(lease);
 
     let updates = [
         json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "update": {
@@ -393,10 +393,10 @@ fn antigravity_acp_replay_upserts_chunks_without_per_chunk_rows_and_deduplicates
         for u in &updates {
             p.line(&u.to_string(), &mut fx);
         }
-        ingest(&store, agent, driver, run, &fx.emit);
+        ingest(&store, agent, lease, run, &fx.emit);
     }
 
-    let thread = ThreadKey::driver(agent, driver).to_string();
+    let thread = ThreadKey::lease(agent, lease).to_string();
     let rows = store.threads.read_thread(&thread, None, 100).unwrap();
     assert_eq!(
         rows.len(),

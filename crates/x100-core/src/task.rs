@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
 use crate::capacity::Priority;
-use crate::driver::Failure;
 use crate::effort::Effort;
 use crate::evidence::Shown;
 use crate::git::CommitId;
@@ -10,6 +9,7 @@ use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
 use crate::party::Party;
 use crate::review::ChangeSummary;
+use crate::run::Failure;
 use crate::size::Size;
 use crate::spec::SpecPart;
 
@@ -263,7 +263,7 @@ pub enum Outcome {
 #[serde(rename_all = "snake_case")]
 pub enum TaskFailure {
     Assignee { reason: String },
-    DriverFailures(Vec<Failure>),
+    ConnectionFailures(Vec<Failure>),
     NoProgress { turns: u32 },
 }
 

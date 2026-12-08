@@ -76,14 +76,14 @@ const HOSTS: [&str; 4] = [
 ];
 const METHODS: [&str; 2] = ["POST", "GET"];
 
-fn requests(driver: DriverId) -> Vec<Request> {
+fn requests(lease: DriverId) -> Vec<Request> {
     let commands = COMMANDS.iter().map(|c| Request::Command {
-        driver,
+        lease,
         command: (*c).into(),
     });
     let egress = HOSTS.iter().flat_map(|h| {
         METHODS.iter().map(move |m| Request::Egress {
-            driver,
+            lease,
             host: (*h).into(),
             method: (*m).into(),
             path: String::new(),
@@ -494,12 +494,12 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
     let mut seen = Seen::default();
     let newcomer = *run.agents.last().expect("the newcomer");
     let backend = run.agents[4];
-    let publish = |driver| Request::Command {
-        driver,
+    let publish = |lease| Request::Command {
+        lease,
         command: "npm publish".into(),
     };
     let post = |host: &str| Request::Egress {
-        driver: DriverId::from_u128(77),
+        lease: DriverId::from_u128(77),
         host: host.into(),
         method: "POST".into(),
         path: String::new(),
@@ -520,7 +520,7 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
     assert_eq!(grants(&run, newcomer, &publish(retry)), vec![first, second]);
     assert!(grants(&run, backend, &publish(retry)).is_empty());
     let near = Request::Command {
-        driver: retry,
+        lease: retry,
         command: "npm publish ".into(),
     };
     assert!(
@@ -536,7 +536,7 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
     run.allow(backend, unknown.clone());
     assert_eq!(egress_rule(&run.state, backend, &unknown), None);
     let read = Request::Egress {
-        driver: DriverId::from_u128(77),
+        lease: DriverId::from_u128(77),
         host: "api.acme.example".into(),
         method: "GET".into(),
         path: String::new(),

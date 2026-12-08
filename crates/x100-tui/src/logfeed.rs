@@ -161,13 +161,13 @@ mod tests {
         let mut state = ProjectState::fold(&log).expect("the scenario folds");
         for n in 0..3 {
             let id = ActionId::from_u128(20_000 + n);
-            let (driver, host, method) = (DriverId::from_u128(900), "registry.npmjs.org", "GET");
+            let (lease, host, method) = (DriverId::from_u128(900), "registry.npmjs.org", "GET");
             let why = "Downloads packages.";
             let events = if one_event {
                 let r = RoutineEgress {
                     action: id,
                     agent: f.ceo,
-                    driver,
+                    lease,
                     host: host.into(),
                     method: method.into(),
                     path: String::new(),
@@ -179,7 +179,7 @@ mod tests {
                 vec![(Actor::Agent(f.ceo), ProjectEvent::RoutineEgress(r))]
             } else {
                 let request = Request::Egress {
-                    driver,
+                    lease,
                     host: host.into(),
                     method: method.into(),
                     path: String::new(),

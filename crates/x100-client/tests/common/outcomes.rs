@@ -102,7 +102,7 @@ pub fn fixture() -> (Vec<Envelope<ProjectEvent>>, ProjectState, usize) {
                 id,
                 agent,
                 request: Request::Tool {
-                    driver: DriverId::from_u128(900),
+                    lease: DriverId::from_u128(900),
                     call,
                 },
             }),

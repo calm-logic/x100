@@ -293,11 +293,11 @@ impl Run {
 }
 
 pub fn quiet(s: &ProjectState) -> bool {
-    use x100_core::driver::DriverState;
-    let busy = s.drivers().any(|d| {
+    use x100_core::run::LeaseState;
+    let busy = s.leases().any(|d| {
         matches!(
             d.state,
-            DriverState::Starting | DriverState::Running | DriverState::Compacting
+            LeaseState::Starting | LeaseState::Running | LeaseState::Compacting
         )
     });
     !busy && s.agents().all(|a| a.inbox.waiting().next().is_none())

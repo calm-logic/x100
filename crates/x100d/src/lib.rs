@@ -105,11 +105,11 @@ impl Daemon {
         };
 
         let (processes, reaped) =
-            ProcessRegistry::open_and_reap(config.data_dir.join("drivers.json"))?;
+            ProcessRegistry::open_and_reap(config.data_dir.join("connections.json"))?;
         for r in reaped {
             eprintln!(
-                "x100d: stopped driver {}, left running by a daemon that died (pid {})",
-                r.driver, r.pid
+                "x100d: stopped connection {}, left running by a daemon that died (pid {})",
+                r.lease, r.pid
             );
         }
 

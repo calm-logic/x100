@@ -249,7 +249,7 @@ pub fn samples() -> Vec<Sample> {
         s(
             ReadThread {
                 project: prj,
-                thread: x100_core::thread::ThreadAddress::Run(ThreadKey::driver(agt, drv)),
+                thread: x100_core::thread::ThreadAddress::Run(ThreadKey::lease(agt, drv)),
                 after: Some(Pos(40)),
                 limit: 100,
             },
@@ -295,7 +295,7 @@ pub fn samples() -> Vec<Sample> {
             SubscribeThread {
                 project: prj,
                 thread: x100_core::thread::ThreadAddress::Run(
-                    ThreadKey::driver(agt, drv).child("toolu_01"),
+                    ThreadKey::lease(agt, drv).child("toolu_01"),
                 ),
                 after: None,
             },
@@ -307,7 +307,7 @@ pub fn samples() -> Vec<Sample> {
         s(
             ReadTerminal {
                 project: prj,
-                driver: drv,
+                lease: drv,
                 after: None,
                 limit: 100,
             },
@@ -338,7 +338,7 @@ pub fn samples() -> Vec<Sample> {
         s(
             SubscribeTerminal {
                 project: prj,
-                driver: drv,
+                lease: drv,
                 after: Some(TermPos(2)),
             },
             TerminalSubscribed {
@@ -348,7 +348,7 @@ pub fn samples() -> Vec<Sample> {
         s(
             ResizeTerminal {
                 project: prj,
-                driver: drv,
+                lease: drv,
                 cols: 104,
                 rows: 48,
             },
@@ -404,7 +404,8 @@ pub fn samples() -> Vec<Sample> {
                 used: Percent::ALL,
                 resets_at: Some(x100_core::time::Timestamp::from_millis(1_796_101_200_000)),
                 limit: Some(
-                    "Waiting for driver: Login 7-day usage limit 100%, resets Dec 1, 1am".into(),
+                    "Waiting for connection: Login 7-day usage limit 100%, resets Dec 1, 1am"
+                        .into(),
                 ),
             },
         ),
@@ -1037,7 +1038,7 @@ pub fn samples() -> Vec<Sample> {
         s(
             StopDriver {
                 project: prj,
-                driver: drv,
+                lease: drv,
             },
             Done {},
         ),
@@ -1051,7 +1052,7 @@ pub fn samples() -> Vec<Sample> {
         s(
             ReadStartPack {
                 project: prj,
-                driver: drv,
+                lease: drv,
             },
             StartPack {
                 text: "# Charter\n...".into(),
@@ -1164,7 +1165,7 @@ pub fn sample_item(
     item_id: &str,
     body: ItemBody,
 ) -> ThreadItem {
-    let key = ThreadKey::driver(agt, drv);
+    let key = ThreadKey::lease(agt, drv);
     ThreadItem {
         thread: key.to_string(),
         position,
@@ -1187,7 +1188,7 @@ pub fn sample_item(
 
 fn thread_info(child: bool) -> ThreadInfo {
     let (agt, drv) = (id(AgentId::new, 2), id(DriverId::new, 4));
-    let key = ThreadKey::driver(agt, drv);
+    let key = ThreadKey::lease(agt, drv);
     let run = RunId::from_driver(drv);
     ThreadInfo {
         key: if child { key.child("toolu_01") } else { key },

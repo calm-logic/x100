@@ -3,12 +3,12 @@ mod common;
 use std::time::Duration;
 
 use common::{MACHINE, Project, fold_daemon, occupied, world};
-use x100_core::driver::RunPurpose;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::DaemonEvent;
 use x100_core::harness::{Harness, HarnessKind, Machine, ModelName, ModelOffer, Support, Tier};
 use x100_core::id::HarnessId;
 use x100_core::money::{Money, Price, Rates};
+use x100_core::run::RunPurpose;
 use x100_core::testing::START;
 use x100_router::{Decision, Installed, Need, choose};
 
@@ -79,7 +79,7 @@ fn worker_gets(models: Vec<ModelOffer>) -> String {
     };
     match choose(&w, &need) {
         Ok(Decision::Start { choice, .. }) => choice.model.0,
-        other => panic!("no driver: {other:?}"),
+        other => panic!("no connection: {other:?}"),
     }
 }
 

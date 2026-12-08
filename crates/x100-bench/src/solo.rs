@@ -93,7 +93,7 @@ pub async fn run(
     });
     let way = egress::open(&ctx.dir.join("vault"), key, &at.host, gate).await?;
     let backend = Bubblewrap::new(&ctx.programs.sandbox_helper);
-    let state = ctx.dir.join("driver");
+    let state = ctx.dir.join("connection");
     std::fs::create_dir_all(&state).map_err(|e| format!("{e}"))?;
     let mut paths = vec![
         Mount::read_write(&state),
@@ -115,9 +115,9 @@ pub async fn run(
         })
         .await
         .map_err(|e| format!("the solo agent's sandbox could not be made: {e}"))?;
-    let mut driver = harness
+    let mut lease = harness
         .start(ConnectionSpec {
-            driver: egress::requester().driver,
+            lease: egress::requester().lease,
             model: ModelName(setup.model.clone()),
             effort: EFFORT,
             dir: code.clone(),
@@ -143,7 +143,7 @@ pub async fn run(
         })
         .await
         .map_err(|e| format!("the solo agent could not start: {e}"))?;
-    let control = driver.control();
+    let control = lease.control();
 
     let mut spent = Money::ZERO;
     let mut usage = x100_core::money::Usage::default();
@@ -172,7 +172,7 @@ pub async fn run(
         let mut interrupted = false;
         let mut by_round_budget = false;
         let failed = loop {
-            match driver.next().await {
+            match lease.next().await {
                 Some(ConnectionOutput::Spent(s)) => {
                     spent += s.cost;
                     round_spent += s.cost;
@@ -189,7 +189,7 @@ pub async fn run(
                     break Some(format!("the agent failed: {f:?}"));
                 }
                 Some(_) => {}
-                None => break Some("the agent's driver went away".to_owned()),
+                None => break Some("the agent's connection went away".to_owned()),
             }
         };
         if let Some(why) = failed {

@@ -19,8 +19,8 @@ on_both!(
     git_inside_cannot_touch_the_repository,
     a_ref_pack_on_the_host_leaves_commits_inside_working,
     everyday_git_that_writes_refs_works_inside,
-    next_driver_finds_files_and_server,
-    stopping_a_driver_ends_its_background,
+    next_connection_finds_files_and_server,
+    stopping_a_connection_ends_its_background,
     destroy_ends_everything,
     endpoints_reach_the_host,
     a_dropped_mapping_frees_its_address_inside,
@@ -675,7 +675,7 @@ async fn a_ref_pack_on_the_host_leaves_commits_inside_working(backend: &dyn Back
     sandbox.destroy().await.unwrap();
 }
 
-async fn next_driver_finds_files_and_server(backend: &dyn Backend) {
+async fn next_connection_finds_files_and_server(backend: &dyn Backend) {
     let Some(node) = program_paths("node") else {
         panic!("node is not installed on this machine");
     };
@@ -722,7 +722,7 @@ async fn next_driver_finds_files_and_server(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-async fn stopping_a_driver_ends_its_background(backend: &dyn Backend) {
+async fn stopping_a_connection_ends_its_background(backend: &dyn Backend) {
     let base = scratch();
     let work = dir(base.path().join("work"));
     let sandbox = backend
@@ -743,7 +743,7 @@ async fn stopping_a_driver_ends_its_background(backend: &dyn Backend) {
         .unwrap();
         tokio::time::timeout(Duration::from_secs(10), child.wait())
             .await
-            .expect("the driver ends")
+            .expect("the connection ends")
             .unwrap();
     })
     .await;
@@ -764,7 +764,7 @@ async fn destroy_ends_everything(backend: &dyn Backend) {
         .start_process(sh(&double_fork("owned")), base_env(&sandbox), None)
         .await
         .unwrap();
-    let _driver = spawn(&sandbox, &double_fork("driven"), &base_env(&sandbox));
+    let _lease = spawn(&sandbox, &double_fork("driven"), &base_env(&sandbox));
     grows(&work.join("driven")).await;
     assert_stops(&work.join("owned"), async {
         sandbox.destroy().await.unwrap();
@@ -827,7 +827,7 @@ async fn endpoints_reach_the_host(backend: &dyn Backend) {
     env.push(("http_proxy".into(), format!("http://{proxy}")));
     env.push(("no_proxy".into(), "127.0.0.1".into()));
     let script = format!(
-        "curl -s http://example.invalid/hello; echo; curl -s http://{tools}/drivers/d1/mcp; echo; curl -s -X POST http://{hooks}/hook/Stop"
+        "curl -s http://example.invalid/hello; echo; curl -s http://{tools}/connections/d1/mcp; echo; curl -s -X POST http://{hooks}/hook/Stop"
     );
     let out = run_env(&sandbox, &script, &env).await;
     assert_eq!(stdout(&out), "proxied\ntooled\nhooked", "{}", text(&out));

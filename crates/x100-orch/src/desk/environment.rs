@@ -67,20 +67,20 @@ impl Binding {
     fn of(
         ctx: &ProjectCtx,
         state: &ProjectState,
-        driver: DriverId,
+        lease: DriverId,
         input: &HttpInput,
     ) -> Result<Self, String> {
-        let actor = fence(state, driver)?;
-        let run = state.driver(driver).expect("fenced run");
+        let actor = fence(state, lease)?;
+        let run = state.lease(lease).expect("fenced run");
         let task = run.task.ok_or("environment HTTP needs an active task")?;
         let env = state.environment(input.environment);
         let operation = HttpOperation {
             project: ctx.id,
             actor,
             task,
-            run: driver,
+            run: lease,
             generation: run.started,
-            executor: run.driver.machine,
+            executor: run.lease.machine,
             environment: input.environment,
             purpose: env.map(|e| e.purpose),
             revision: env.and_then(|e| e.http.as_ref()).map(|http| http.revision),
@@ -93,8 +93,8 @@ impl Binding {
         let requester = Requester {
             project: ctx.id,
             agent: actor,
-            driver,
-            purpose: run.driver.purpose,
+            lease,
+            purpose: run.lease.purpose,
         };
         Ok(Self {
             operation,
@@ -151,7 +151,7 @@ impl Desk {
         Ok(())
     }
 
-    pub(super) async fn discard_environment_calls(&self, ctx: Arc<ProjectCtx>, driver: DriverId) {
+    pub(super) async fn discard_environment_calls(&self, ctx: Arc<ProjectCtx>, lease: DriverId) {
         let project = ctx.id;
         let ids = blocking(move || {
             let w = ctx.writer();
@@ -159,7 +159,7 @@ impl Desk {
                 let mut ids = Vec::new();
                 let mut events = Vec::new();
                 for record in s.held_actions() {
-                    if matches!(&record.action.request, Request::EnvironmentHttp(op) if op.run == driver) {
+                    if matches!(&record.action.request, Request::EnvironmentHttp(op) if op.run == lease) {
                         ids.push(record.action.id);
                         events.extend(refused_events(record, w.clock(), "the run grant ended".into()));
                     }
@@ -167,7 +167,7 @@ impl Desk {
                 (ids, events)
             });
             if let Err(error) = w.append(events) {
-                eprintln!("x100: could not record closure of environment operations for {driver}: {error}");
+                eprintln!("x100: could not record closure of environment operations for {lease}: {error}");
             }
             ids
         }).await;
@@ -182,21 +182,21 @@ impl Desk {
 
     pub(super) async fn environments(&self, ticket: &Ticket) -> Result<String, String> {
         let ctx = Arc::clone(&ticket.ctx);
-        let driver = ticket.driver;
+        let lease = ticket.lease;
         let proxy = self.proxy();
         let redactor = self.redactor.clone();
         blocking(move || {
             let w = ctx.writer();
             let (actor, list) = w.read(|state| {
-                let actor = fence(state, driver)?;
-                let run = state.driver(driver).expect("fenced run");
+                let actor = fence(state, lease)?;
+                let run = state.lease(lease).expect("fenced run");
                 let mut list = Vec::new();
                 if let (Some(proxy), Some(task)) = (proxy, run.task)
                     && state.task_allows_environment_http(actor, task)
                 {
                     for env in state
                         .environments()
-                        .filter(|env| env.http_available_on(run.driver.machine))
+                        .filter(|env| env.http_available_on(run.lease.machine))
                     {
                         let Some(http) = &env.http else { continue };
                         let config = &http.config;
@@ -229,7 +229,7 @@ impl Desk {
                 id: new_id(w.clock(), ActionId::new),
                 agent: actor,
                 request: Request::Tool {
-                    driver,
+                    lease,
                     call: ToolCall::Environments {},
                 },
             };
@@ -252,7 +252,7 @@ impl Desk {
         let id = input
             .operation_id
             .unwrap_or_else(|| new_id(&*ctx.clock, ActionId::new));
-        let driver = ticket.driver;
+        let lease = ticket.lease;
         let lookup = Arc::clone(&ctx);
         let desk = Arc::clone(&ticket.desk);
         let (mut binding, env, duplicate, input) = blocking(move || {
@@ -260,7 +260,7 @@ impl Desk {
             desk.prune_environment_calls(lookup.id, &w)
                 .map_err(|e| e.to_string())?;
             w.read(|state| {
-                let binding = Binding::of(&lookup, state, driver, &input)?;
+                let binding = Binding::of(&lookup, state, lease, &input)?;
                 let duplicate =
                     existing(state, id, binding.operation.actor, binding.operation.task)?;
                 Ok::<_, String>((
@@ -329,7 +329,7 @@ impl Desk {
                 return Ok(Start::Reply(reply));
             }
             let pass = passes
-                .get_mut(&driver)
+                .get_mut(&lease)
                 .filter(|p| !p.closed)
                 .ok_or("the run grant ended")?;
             if let Some(pending) = &pending {
@@ -485,7 +485,7 @@ impl Desk {
             });
         let mut once = x100_gate::AllowedOnce::new();
         once.grant(&record.action, Some(op.task));
-        let task = w.read(|s| s.driver(op.run).and_then(|r| r.task));
+        let task = w.read(|s| s.lease(op.run).and_then(|r| r.task));
         let failure = failure.or_else(|| {
             (once.take(op.actor, task, &record.action.request) != Some(id))
                 .then(|| "the approval is for a different task".into())
@@ -690,7 +690,7 @@ async fn dispatch(
                 ProjectEvent::CredentialUsed(CredentialUse {
                     credential: reference,
                     agent: op.actor,
-                    driver: Some(op.run),
+                    lease: Some(op.run),
                     via: Via::Proxy { host },
                     outcome,
                 }),
@@ -867,7 +867,7 @@ mod tests {
         };
         let binding = w
             .read(|s| {
-                let run = s.acting_driver_for(fern.backend, Some(fern.api)).unwrap();
+                let run = s.acting_lease_for(fern.backend, Some(fern.api)).unwrap();
                 Binding::of(&ctx, s, run, &input)
             })
             .unwrap();

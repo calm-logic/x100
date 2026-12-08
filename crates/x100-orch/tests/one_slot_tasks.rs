@@ -114,12 +114,12 @@ fn is_in(dir: &Path, commit: &str, rev: &str) -> bool {
         .success()
 }
 
-fn drivers_of(s: &ProjectState, agent: AgentId) -> Vec<&x100_core::fold::DriverRecord> {
+fn leases_of(s: &ProjectState, agent: AgentId) -> Vec<&x100_core::fold::LeaseRecord> {
     s.agent(agent)
         .unwrap()
-        .drivers
+        .leases
         .iter()
-        .filter_map(|d| s.driver(*d))
+        .filter_map(|d| s.lease(*d))
         .collect()
 }
 
@@ -261,13 +261,13 @@ async fn worked_and_merged(
 ) {
     let s = w.state();
     let worked: Vec<TaskId> = order.iter().map(|t| task_titled(&s, t).unwrap()).collect();
-    let drivers = drivers_of(&s, coder);
+    let leases = leases_of(&s, coder);
     assert_eq!(
-        drivers.iter().map(|d| d.driver.task).collect::<Vec<_>>(),
+        leases.iter().map(|d| d.lease.task).collect::<Vec<_>>(),
         worked.iter().map(|t| Some(*t)).collect::<Vec<_>>(),
-        "a driver for each task, in turn"
+        "a connection for each task, in turn"
     );
-    assert!(drivers[0].ended.is_some_and(|e| e <= drivers[1].started));
+    assert!(leases[0].ended.is_some_and(|e| e <= leases[1].started));
     assert_eq!(
         merges.iter().map(|(t, _)| *t).collect::<Vec<_>>(),
         [worked[1], worked[0]],
@@ -370,15 +370,15 @@ async fn after_a_restart_mid_task_a_one_slot_worker_takes_up_both_its_tasks_in_t
         task_titled(&s, "Feature A").unwrap(),
         task_titled(&s, "Feature B").unwrap(),
     );
-    let drivers = drivers_of(&s, coder);
+    let leases = leases_of(&s, coder);
     assert_eq!(
-        drivers.iter().map(|d| d.driver.task).collect::<Vec<_>>(),
+        leases.iter().map(|d| d.lease.task).collect::<Vec<_>>(),
         [Some(a), Some(a), Some(b)],
         "A, A again after the restart, then B"
     );
     assert!(matches!(
-        &drivers[1].driver.why,
-        x100_core::driver::StartReason::Handoff(h) if h.replaces == drivers[0].driver.id
+        &leases[1].lease.why,
+        x100_core::run::StartReason::Handoff(h) if h.replaces == leases[0].lease.id
     ));
     let a_head = format!("x100/{coder}-{a}");
     let dir = w.project_dir();

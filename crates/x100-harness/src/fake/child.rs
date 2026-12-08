@@ -102,7 +102,7 @@ impl Player {
             model,
             effort,
             tools,
-            driver,
+            lease,
             resume,
             ..
         }) = self.inbox.recv().await
@@ -137,7 +137,7 @@ impl Player {
         self.tools = tools;
         self.resumed = resume.is_some();
         let session = if self.script.harness.supports.session_resume {
-            Some(resume.unwrap_or_else(|| format!("fake-session-{driver}")))
+            Some(resume.unwrap_or_else(|| format!("fake-session-{lease}")))
         } else {
             None
         };
@@ -534,7 +534,7 @@ impl Player {
             let (url, token) = self
                 .tools
                 .as_ref()
-                .ok_or_else(|| format!("{{{{{name}}}}}: this driver was given no tools"))?;
+                .ok_or_else(|| format!("{{{{{name}}}}}: this connection was given no tools"))?;
             return match part {
                 "url" => Ok(Some(url.clone())),
                 "token" => Ok(Some(token.clone())),

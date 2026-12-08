@@ -1,9 +1,9 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use x100_core::driver::{RunPurpose, StartReason};
 use x100_core::effort::Effort;
 use x100_core::fold::{DaemonState, ProjectState};
+use x100_core::run::{RunPurpose, StartReason};
 use x100_core::thread::{
     ActionBlock, Block, Capture, Partial, Stamp, Step, SubEnd, Subagent, ThreadInfo, ThreadKey,
     ThreadState, Tool, TurnEnd, View,
@@ -74,12 +74,12 @@ impl Separator {
             }
             Separator::TurnEnded(TurnEnd::Interrupted) => format!("Turn{n} interrupted"),
             Separator::DriverStarted { first: true, model } => {
-                format!("The agent's first driver, on {model}")
+                format!("The agent's first connection, on {model}")
             }
             Separator::DriverStarted {
                 first: false,
                 model,
-            } => format!("A new driver took over, on {model}"),
+            } => format!("A new connection took over, on {model}"),
             Separator::ModelChanged {
                 model,
                 effort: Some(effort),
@@ -516,9 +516,9 @@ pub async fn read_run(
 }
 
 pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<Shown> {
-    let mut title = match project.driver(info.key.driver).map(|d| &d.driver.why) {
+    let mut title = match project.lease(info.key.lease).map(|d| &d.lease.why) {
         Some(StartReason::Wake) => "Woken by its inbox".into(),
-        Some(StartReason::Handoff(_)) => "Driver handoff".into(),
+        Some(StartReason::Handoff(_)) => "Connection handoff".into(),
         Some(StartReason::Resumed { .. }) => "Session resumed".into(),
         _ => run_title(project, info),
     };
@@ -847,8 +847,8 @@ pub fn runs(threads: &[ThreadInfo]) -> Runs {
             earlier.push(t.clone());
         }
     }
-    active.sort_by_key(|t| (t.started, t.key.driver));
-    earlier.sort_by_key(|t| std::cmp::Reverse((t.started, t.key.driver)));
+    active.sort_by_key(|t| (t.started, t.key.lease));
+    earlier.sort_by_key(|t| std::cmp::Reverse((t.started, t.key.lease)));
     Runs { active, earlier }
 }
 
@@ -876,29 +876,29 @@ pub fn run_state(info: &ThreadInfo) -> &'static str {
 }
 
 pub fn is_work(p: &ProjectState, key: &ThreadKey) -> bool {
-    p.driver(key.driver)
-        .is_none_or(|d| matches!(d.driver.purpose, RunPurpose::Work | RunPurpose::Lead))
+    p.lease(key.lease)
+        .is_none_or(|d| matches!(d.lease.purpose, RunPurpose::Work | RunPurpose::Lead))
 }
 
 pub fn number(p: &ProjectState, key: &ThreadKey, all: &[ThreadInfo]) -> usize {
     let held = p
         .agent(key.agent)
         .and_then(|a| {
-            a.drivers
+            a.leases
                 .iter()
                 .filter(|d| {
-                    p.driver(**d).is_some_and(|r| {
-                        matches!(r.driver.purpose, RunPurpose::Work | RunPurpose::Lead)
+                    p.lease(**d).is_some_and(|r| {
+                        matches!(r.lease.purpose, RunPurpose::Work | RunPurpose::Lead)
                     })
                 })
-                .position(|d| *d == key.driver)
+                .position(|d| *d == key.lease)
         })
         .map(|i| i + 1);
     held.unwrap_or_else(|| {
         let mut runs: Vec<&ThreadInfo> = all.iter().filter(|t| !t.key.is_child()).collect();
-        runs.sort_by_key(|t| (t.started, t.key.driver));
+        runs.sort_by_key(|t| (t.started, t.key.lease));
         runs.iter()
-            .position(|t| t.key.driver == key.driver)
+            .position(|t| t.key.lease == key.lease)
             .map_or(0, |i| i + 1)
     })
 }
@@ -907,7 +907,7 @@ pub(crate) fn run_title(p: &ProjectState, info: &ThreadInfo) -> String {
     if let Some(task) = info.task.and_then(|t| p.task(t)) {
         return one_line(&task.task.title, 80);
     }
-    match p.driver(info.key.driver).map(|d| &d.driver.why) {
+    match p.lease(info.key.lease).map(|d| &d.lease.why) {
         Some(StartReason::NewTask { task }) => p
             .task(*task)
             .map_or_else(|| "A new task".into(), |t| one_line(&t.task.title, 80)),
@@ -945,8 +945,8 @@ pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo) -> Header {
         };
     }
     let mut parts = vec![words::project_name(Some(p))];
-    if let Some(record) = p.driver(info.key.driver) {
-        parts.push(words::machine(d, record.driver.machine));
+    if let Some(record) = p.lease(info.key.lease) {
+        parts.push(words::machine(d, record.lease.machine));
     }
     let branch = info.task.and_then(|task| {
         p.task_branches(task)
@@ -1204,11 +1204,11 @@ mod tests {
         );
     }
 
-    fn info(driver: u128, state: ThreadState, started: u64) -> ThreadInfo {
+    fn info(lease: u128, state: ThreadState, started: u64) -> ThreadInfo {
         ThreadInfo {
-            key: ThreadKey::driver(
+            key: ThreadKey::lease(
                 x100_core::id::AgentId::from_u128(1),
-                x100_core::id::DriverId::from_u128(driver),
+                x100_core::id::DriverId::from_u128(lease),
             ),
             run: None,
             task: None,
@@ -1228,7 +1228,7 @@ mod tests {
     }
 
     #[test]
-    fn a_run_whose_driver_the_state_no_longer_holds_is_numbered_among_the_runs_listed() {
+    fn a_run_whose_connection_the_state_no_longer_holds_is_numbered_among_the_runs_listed() {
         let f = x100_core::testing::fernleaf();
         let p = ProjectState::fold(&f.log).expect("the log folds");
         let mut all = [
@@ -1239,8 +1239,8 @@ mod tests {
         for t in &mut all {
             t.key.agent = f.research;
         }
-        let number = |driver: u128| {
-            let key = ThreadKey::driver(f.research, x100_core::id::DriverId::from_u128(driver));
+        let number = |lease: u128| {
+            let key = ThreadKey::lease(f.research, x100_core::id::DriverId::from_u128(lease));
             super::number(&p, &key, &all)
         };
         assert_eq!([number(0x9001), number(0x9003), number(0x9002)], [1, 2, 3]);
@@ -1255,7 +1255,7 @@ mod tests {
             info(4, ThreadState::Failed, 40),
         ];
         let runs = runs(&all);
-        let ids = |v: &[ThreadInfo]| v.iter().map(|t| t.key.driver).collect::<Vec<_>>();
+        let ids = |v: &[ThreadInfo]| v.iter().map(|t| t.key.lease).collect::<Vec<_>>();
         assert_eq!(
             ids(&runs.active),
             [
@@ -1271,7 +1271,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            runs.current().map(|t| t.key.driver),
+            runs.current().map(|t| t.key.lease),
             Some(x100_core::id::DriverId::from_u128(2))
         );
         let none = super::runs(&[
@@ -1279,7 +1279,7 @@ mod tests {
             info(4, ThreadState::Failed, 40),
         ]);
         assert_eq!(
-            none.current().map(|t| t.key.driver),
+            none.current().map(|t| t.key.lease),
             Some(x100_core::id::DriverId::from_u128(4))
         );
     }

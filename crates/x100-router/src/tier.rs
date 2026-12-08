@@ -1,6 +1,6 @@
-use x100_core::driver::RunPurpose;
 use x100_core::harness::Tier;
 use x100_core::id::AgentId;
+use x100_core::run::RunPurpose;
 
 use crate::world::World;
 

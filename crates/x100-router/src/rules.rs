@@ -1,13 +1,13 @@
 use std::cmp::Reverse;
 
 use x100_core::capacity::Account;
-use x100_core::driver::{Incompatible, RunPurpose};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{Project, ProjectState};
 use x100_core::harness::{HarnessModel, Login, ModelName, ModelOffer, Tier};
 use x100_core::id::{AgentId, HarnessId, MachineId};
 use x100_core::ledger::{Budgets, Payer, Spend};
 use x100_core::money::{Percent, Price};
+use x100_core::run::{Incompatible, RunPurpose};
 use x100_core::sandbox::disk_needed;
 
 use crate::world::{Occupancy, World};
@@ -314,7 +314,7 @@ pub(crate) fn machine(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
             });
         }
         if let Some(room_each) = ask.project.settings.sandbox.build_room {
-            let live = ask.world.project.live_drivers().count() as u32;
+            let live = ask.world.project.live_leases().count() as u32;
             let needed = disk_needed(settings.disk_floor, Some(room_each), live);
             if room.disk_free < needed {
                 return Err(Incompatible::BuildRoom {
@@ -328,7 +328,7 @@ pub(crate) fn machine(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     let Some(login) = c.login else {
         return Ok(());
     };
-    let cap = daemon.settings().terminal_drivers_per_login;
+    let cap = daemon.settings().terminal_connections_per_login;
     let live = ask.occupancy.on_login(login);
     if live >= cap {
         return Err(Incompatible::LoginFull {

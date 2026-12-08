@@ -8,10 +8,6 @@ use x100_core::action::{
     self, ActionEvent, ActionKind, ActionState, Classification, ClassifiedBy, Risk,
 };
 use x100_core::agent::{self, AgentEvent, AgentState, Waiting};
-use x100_core::driver::{
-    self, ContextFill, DriverEvent, DriverState, EndReason, Failure, Incompatible, PlannedReason,
-    RetireReason, StopReason,
-};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, InboxItemId, JobId, TaskId, WaitId};
@@ -19,6 +15,10 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{self, Interval, JobEvent, JobState};
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
+use x100_core::run::{
+    self, ContextFill, EndReason, Failure, Incompatible, LeaseEvent, LeaseState, PlannedReason,
+    RetireReason, StopReason,
+};
 use x100_core::task::{
     self, Assignment, ChangesBy, Outcome, Progress, Report, ReviewState, TaskEvent, TaskState,
     Verdict,
@@ -27,9 +27,9 @@ use x100_core::time::Timestamp;
 use x100_core::wait::{Wait, WaitEnd};
 
 #[test]
-fn driver_transitions() {
-    use DriverEvent as E;
-    use DriverState as S;
+fn lease_transitions() {
+    use LeaseEvent as E;
+    use LeaseState as S;
     let ended = S::Ended(EndReason::Retired(RetireReason::WarmTooLong));
     let failed = S::Failed(Failure::StreamBroke);
     let handing_off = S::HandingOff(PlannedReason::ContextFull);
@@ -54,7 +54,7 @@ fn driver_transitions() {
     let fail = E::Failed(Failure::StreamBroke);
     let given = E::ItemsGiven {
         given: vec![InboxItemId::from_u128(2)],
-        via: x100_core::driver::Via::Wait,
+        via: x100_core::run::Via::Wait,
     };
     let events = [
         turn.clone(),
@@ -97,9 +97,9 @@ fn driver_transitions() {
         accepted.push((live, fail.clone(), failed.clone()));
     }
     check_table(
-        MachineKind::Driver,
-        driver::next,
-        DriverState::name,
+        MachineKind::Lease,
+        run::next,
+        LeaseState::name,
         &states,
         &events,
         &accepted,
@@ -107,11 +107,11 @@ fn driver_transitions() {
 }
 
 #[test]
-fn only_final_driver_states_are_not_live() {
-    assert!(DriverState::Warm.is_live());
-    assert!(DriverState::HandingOff(PlannedReason::EffortChanged).is_live());
-    assert!(!DriverState::Failed(Failure::LastTurnFailed).is_live());
-    assert!(!DriverState::Ended(EndReason::Stopped(StopReason::DaemonRestarted)).is_live());
+fn only_final_connection_states_are_not_live() {
+    assert!(LeaseState::Warm.is_live());
+    assert!(LeaseState::HandingOff(PlannedReason::EffortChanged).is_live());
+    assert!(!LeaseState::Failed(Failure::LastTurnFailed).is_live());
+    assert!(!LeaseState::Ended(EndReason::Stopped(StopReason::DaemonRestarted)).is_live());
     assert!(!Failure::DaemonRestarted.counts_against_harness());
     assert!(
         Failure::Stalled {
@@ -125,13 +125,13 @@ fn only_final_driver_states_are_not_live() {
 fn agent_transitions() {
     use AgentEvent as E;
     use AgentState as S;
-    let for_driver = S::Waiting(Waiting::ForDriver(vec![Incompatible::NoEffortInRange]));
+    let for_lease = S::Waiting(Waiting::ForRoom(vec![Incompatible::NoEffortInRange]));
     let on_waits = S::Waiting(Waiting::OnWaits);
     let states = [
         S::Planned,
         S::Working,
         on_waits.clone(),
-        for_driver.clone(),
+        for_lease.clone(),
         S::Idle,
         S::Retired,
     ];
@@ -151,7 +151,7 @@ fn agent_transitions() {
         wait: wait.id,
         end: WaitEnd::Expired,
     };
-    let no_driver = E::NoDriver(vec![Incompatible::NothingAllowed]);
+    let no_room = E::NoRoom(vec![Incompatible::NothingAllowed]);
     let range = EffortRange::new(Effort::Low, Effort::High).unwrap();
     let team_changes = [
         E::EffortSet(range),
@@ -176,8 +176,8 @@ fn agent_transitions() {
         delivered.clone(),
         E::WaitOpened(wait),
         wait_ended.clone(),
-        no_driver.clone(),
-        E::DriverFound,
+        no_room.clone(),
+        E::RoomFound,
         E::StillWaiting,
         E::WentIdle,
         E::Retired,
@@ -191,25 +191,25 @@ fn agent_transitions() {
         (S::Working, E::StillWaiting, on_waits.clone()),
         (
             S::Working,
-            no_driver.clone(),
-            S::Waiting(Waiting::ForDriver(vec![Incompatible::NothingAllowed])),
+            no_room.clone(),
+            S::Waiting(Waiting::ForRoom(vec![Incompatible::NothingAllowed])),
         ),
         (
-            for_driver.clone(),
-            no_driver,
-            S::Waiting(Waiting::ForDriver(vec![Incompatible::NothingAllowed])),
+            for_lease.clone(),
+            no_room,
+            S::Waiting(Waiting::ForRoom(vec![Incompatible::NothingAllowed])),
         ),
-        (for_driver.clone(), E::DriverFound, S::Working),
+        (for_lease.clone(), E::RoomFound, S::Working),
         (S::Working, E::WentIdle, S::Idle),
-        (for_driver.clone(), E::WentIdle, S::Idle),
+        (for_lease.clone(), E::WentIdle, S::Idle),
         (S::Idle, E::Retired, S::Retired),
         (S::Planned, E::Retired, S::Retired),
         (S::Retired, E::Reinstated, S::Idle),
     ];
-    for s in [S::Working, on_waits.clone(), for_driver.clone()] {
+    for s in [S::Working, on_waits.clone(), for_lease.clone()] {
         accepted.push((s.clone(), wait_ended.clone(), s));
     }
-    for s in [S::Planned, S::Working, on_waits, for_driver, S::Idle] {
+    for s in [S::Planned, S::Working, on_waits, for_lease, S::Idle] {
         accepted.push((s.clone(), delivered.clone(), S::Working));
         for change in &team_changes {
             accepted.push((s.clone(), change.clone(), s.clone()));

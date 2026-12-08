@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use common::*;
 use x100_core::comment::Target;
-use x100_core::driver::{DriverState, RunPurpose};
 use x100_core::event::Seq;
+use x100_core::run::{LeaseState, RunPurpose};
 use x100_core::thread::{InputKind, ItemBody, ReadState};
 use x100_core::tool::ToolCall;
 
@@ -162,7 +162,7 @@ async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
         .unwrap();
     let (driver_id, token) = {
         let eps = w.endpoints.lock().unwrap();
-        let (id, ep) = eps.iter().next().expect("driver endpoint");
+        let (id, ep) = eps.iter().next().expect("connection endpoint");
         (*id, ep.token.clone())
     };
     let reply = w
@@ -199,9 +199,9 @@ async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
     );
 
     std::fs::write(&flag, "go").unwrap();
-    w.until("first driver failed with process exit", |s| {
-        s.driver(driver_id)
-            .is_some_and(|d| matches!(d.state, DriverState::Failed(_)))
+    w.until("first connection failed with process exit", |s| {
+        s.lease(driver_id)
+            .is_some_and(|d| matches!(d.state, LeaseState::Failed(_)))
     })
     .await;
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -246,34 +246,34 @@ async fn delegation_records_parent_run_on_assignment_and_lead_uses_lead_purpose(
     let script = steer_script(&dir.path().join("unused"));
     let w = World::new(Setup::new(&script)).await;
     w.send("Start: delegate-run").await;
-    w.until("worker driver started", |s| {
+    w.until("worker connection started", |s| {
         s.agents()
             .find(|a| a.role == "Worker")
-            .and_then(|a| a.drivers.first())
+            .and_then(|a| a.leases.first())
             .is_some()
     })
     .await;
     w.settle().await;
     let s = w.state();
-    let ceo_driver = s
-        .drivers()
-        .find(|d| d.driver.agent == w.ceo)
-        .expect("ceo driver");
-    assert_eq!(ceo_driver.driver.purpose, RunPurpose::Lead);
+    let ceo_lease = s
+        .leases()
+        .find(|d| d.lease.agent == w.ceo)
+        .expect("ceo connection");
+    assert_eq!(ceo_lease.lease.purpose, RunPurpose::Lead);
     let task = s
         .tasks()
         .find(|t| t.task.title == "Child work")
         .expect("delegated task");
     let assignment = task.state.assignment().expect("assignment");
-    assert_eq!(assignment.parent_run, Some(ceo_driver.driver.run));
+    assert_eq!(assignment.parent_run, Some(ceo_lease.lease.run));
     let worker = s.agents().find(|a| a.role == "Worker").unwrap().id;
-    let worker_driver = s
-        .drivers()
-        .find(|d| d.driver.agent == worker)
-        .expect("worker driver");
-    assert_eq!(worker_driver.driver.purpose, RunPurpose::Work);
-    assert_eq!(worker_driver.driver.parent_run, Some(ceo_driver.driver.run));
-    assert_ne!(worker_driver.driver.run, ceo_driver.driver.run);
+    let worker_lease = s
+        .leases()
+        .find(|d| d.lease.agent == worker)
+        .expect("worker connection");
+    assert_eq!(worker_lease.lease.purpose, RunPurpose::Work);
+    assert_eq!(worker_lease.lease.parent_run, Some(ceo_lease.lease.run));
+    assert_ne!(worker_lease.lease.run, ceo_lease.lease.run);
     w.finish().await;
 }
 
@@ -291,7 +291,7 @@ price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 [[turn]]
 when = { system_pack_contains = "ROLE: Lead\n", input_contains = "Start: ", resumed = false }
 steps = [
-  { text = "FIRST-DRIVER-ANSWER", source = "claude:s:text:u-1" },
+  { text = "FIRST-LEASE-ANSWER", source = "claude:s:text:u-1" },
   { usage = { input = 1000, output = 100 }, source = "claude:s:usage:msg_1" },
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
@@ -302,7 +302,7 @@ steps = [
 when = { system_pack_contains = "ROLE: Lead\n", input_contains = "Report on: ", resumed = true }
 repeat = true
 steps = [
-  { text = "FIRST-DRIVER-ANSWER", source = "claude:s:text:u-1" },
+  { text = "FIRST-LEASE-ANSWER", source = "claude:s:text:u-1" },
   { usage = { input = 1000, output = 100 }, source = "claude:s:usage:msg_1" },
   { usage = { input = 100, output = 50 }, source = "claude:s:usage:msg_2" },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -319,9 +319,9 @@ steps = [
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_resumed_session_replayed_from_its_top_is_stored_and_charged_once() {
-    use x100_core::driver::StartReason;
     use x100_core::event::DaemonEvent;
     use x100_core::party::Actor;
+    use x100_core::run::StartReason;
     use x100_core::task::TaskState;
 
     let w = World::new(Setup::new(REPLAYING_RESUME)).await;
@@ -344,12 +344,12 @@ async fn a_resumed_session_replayed_from_its_top_is_stored_and_charged_once() {
 
     let s = w.state();
     let chief = s.agent(w.ceo).unwrap();
-    let drivers: Vec<_> = chief.drivers.iter().filter_map(|d| s.driver(*d)).collect();
-    assert_eq!(drivers.len(), 2, "the chief was evicted and resumed");
+    let leases: Vec<_> = chief.leases.iter().filter_map(|d| s.lease(*d)).collect();
+    assert_eq!(leases.len(), 2, "the chief was evicted and resumed");
     assert_eq!(
-        drivers[1].driver.why,
+        leases[1].lease.why,
         StartReason::Resumed {
-            from: drivers[0].driver.id
+            from: leases[0].lease.id
         }
     );
     assert_eq!(
@@ -359,9 +359,7 @@ async fn a_resumed_session_replayed_from_its_top_is_stored_and_charged_once() {
     let items = w.store.threads.read_agent(w.ceo, None, 1_000).unwrap();
     let answers = items
         .iter()
-        .filter(
-            |(_, i)| matches!(&i.body, ItemBody::Text { text } if text == "FIRST-DRIVER-ANSWER"),
-        )
+        .filter(|(_, i)| matches!(&i.body, ItemBody::Text { text } if text == "FIRST-LEASE-ANSWER"))
         .count();
     assert_eq!(answers, 1, "the replayed answer is stored once: {items:#?}");
     let usages = items
@@ -369,6 +367,6 @@ async fn a_resumed_session_replayed_from_its_top_is_stored_and_charged_once() {
         .filter(|(_, i)| matches!(i.body, ItemBody::Usage { .. }))
         .count();
     assert_eq!(usages, 2, "two requests, two usage items");
-    assert_eq!(drivers[1].spent.usage.input, 100);
+    assert_eq!(leases[1].spent.usage.input, 100);
     w.finish().await;
 }

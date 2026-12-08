@@ -9,7 +9,7 @@ use x100_core::party::Actor;
 use x100_core::testing::fernleaf;
 use x100_core::time::Timestamp;
 
-const DRIVER: DriverId = DriverId::from_u128(900);
+const LEASE: DriverId = DriverId::from_u128(900);
 const WHY: &str = "Downloads packages. [egress.registry.read: GET registry.npmjs.org]";
 
 struct Log {
@@ -67,7 +67,7 @@ impl Log {
         RoutineEgress {
             action: ActionId::from_u128(id),
             agent: self.ceo,
-            driver: DRIVER,
+            lease: LEASE,
             host: "registry.npmjs.org".into(),
             method: "GET".into(),
             path: String::new(),
@@ -91,7 +91,7 @@ impl Log {
 
 fn registry_read() -> Request {
     Request::Egress {
-        driver: DRIVER,
+        lease: LEASE,
         host: "registry.npmjs.org".into(),
         method: "GET".into(),
         path: String::new(),
@@ -197,7 +197,7 @@ fn only_a_request_out_the_rules_rate_low_is_routine() {
     );
     let command = Action {
         request: Request::Command {
-            driver: DRIVER,
+            lease: LEASE,
             command: "ls".into(),
         },
         ..action

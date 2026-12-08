@@ -2,12 +2,11 @@ use std::collections::BTreeMap;
 
 use super::project::{Project, ProjectState};
 use super::records::{
-    ActionRecord, AgentRecord, ChatEntry, DriverRecord, FileRecord, JobRecord, MessageRecord,
+    ActionRecord, AgentRecord, ChatEntry, FileRecord, JobRecord, LeaseRecord, MessageRecord,
     SkillRecord, SpecRecord, Spent, TaskRecord,
 };
 use crate::action::{ActionState, Permit};
 use crate::agent::{AgentState, Position};
-use crate::driver::StartReason;
 use crate::effort::EffortRange;
 use crate::event::Seq;
 use crate::id::{ActionId, AgentId, DriverId, FileId, JobId, MessageId, TaskId};
@@ -16,6 +15,7 @@ use crate::ledger::{Budgets, Payer};
 use crate::message::Route;
 use crate::money::{Money, Percent, Usage};
 use crate::party::Party;
+use crate::run::StartReason;
 use crate::spec::SpecKind;
 use crate::task::{ReviewState, TaskState};
 
@@ -27,7 +27,7 @@ pub struct TeamRow<'a> {
     pub effort: EffortRange,
     pub task: Option<&'a TaskRecord>,
     pub progress: Option<Percent>,
-    pub driver: Option<&'a DriverRecord>,
+    pub lease: Option<&'a LeaseRecord>,
     pub slots: Slots,
 }
 
@@ -101,7 +101,7 @@ pub struct RoleCache {
     pub role: RoleGroup,
     pub usage: Usage,
     pub hit_rate: Option<Percent>,
-    pub drivers: u32,
+    pub leases: u32,
     pub resumed: u32,
     pub turns: u32,
     pub warm_turns: u32,
@@ -156,12 +156,12 @@ impl ProjectState {
         self.agents.get(&id)
     }
 
-    pub fn drivers(&self) -> impl Iterator<Item = &DriverRecord> {
-        self.drivers.values()
+    pub fn leases(&self) -> impl Iterator<Item = &LeaseRecord> {
+        self.leases.values()
     }
 
-    pub fn driver(&self, id: DriverId) -> Option<&DriverRecord> {
-        self.drivers.get(&id)
+    pub fn lease(&self, id: DriverId) -> Option<&LeaseRecord> {
+        self.leases.get(&id)
     }
 
     pub fn tasks(&self) -> impl Iterator<Item = &TaskRecord> {
@@ -236,30 +236,30 @@ impl ProjectState {
         &self.skills
     }
 
-    pub fn acting_driver(&self, agent: AgentId) -> Option<DriverId> {
+    pub fn acting_lease(&self, agent: AgentId) -> Option<DriverId> {
         let a = self.agents.get(&agent)?;
-        a.drivers
+        a.leases
             .iter()
             .rev()
             .copied()
-            .find(|d| self.drivers.get(d).is_some_and(|r| r.state.is_live()))
+            .find(|d| self.leases.get(d).is_some_and(|r| r.state.is_live()))
     }
 
-    pub fn acting_drivers(&self, agent: AgentId) -> Vec<DriverId> {
+    pub fn acting_leases(&self, agent: AgentId) -> Vec<DriverId> {
         let Some(a) = self.agents.get(&agent) else {
             return Vec::new();
         };
-        a.drivers
+        a.leases
             .iter()
             .copied()
-            .filter(|d| self.drivers.get(d).is_some_and(|r| r.state.is_live()))
+            .filter(|d| self.leases.get(d).is_some_and(|r| r.state.is_live()))
             .collect()
     }
 
-    pub fn acting_driver_for(&self, agent: AgentId, task: Option<TaskId>) -> Option<DriverId> {
+    pub fn acting_lease_for(&self, agent: AgentId, task: Option<TaskId>) -> Option<DriverId> {
         let a = self.agents.get(&agent)?;
-        a.drivers.iter().rev().copied().find(|d| {
-            self.drivers
+        a.leases.iter().rev().copied().find(|d| {
+            self.leases
                 .get(d)
                 .is_some_and(|r| r.state.is_live() && task.is_none_or(|t| r.task == Some(t)))
         })
@@ -280,7 +280,7 @@ impl ProjectState {
             effort: team.effort(agent)?,
             task,
             progress: task.and_then(|t| t.progress.as_ref()?.done),
-            driver: self.acting_driver(agent).and_then(|d| self.drivers.get(&d)),
+            lease: self.acting_lease(agent).and_then(|d| self.leases.get(&d)),
             slots: self.slots(agent)?,
         })
     }
@@ -431,8 +431,8 @@ impl ProjectState {
         trail
     }
 
-    pub fn live_drivers(&self) -> impl Iterator<Item = &DriverRecord> {
-        self.drivers.values().filter(|d| d.state.is_live())
+    pub fn live_leases(&self) -> impl Iterator<Item = &LeaseRecord> {
+        self.leases.values().filter(|d| d.state.is_live())
     }
 
     pub fn jobs_of(&self, agent: AgentId) -> impl Iterator<Item = &JobRecord<ProjectJob>> {
@@ -463,7 +463,7 @@ impl ProjectState {
 
     pub(crate) fn assignee_on(&self, task: TaskId) -> bool {
         use crate::agent::Waiting;
-        use crate::driver::{DriverWait, acts_for};
+        use crate::run::{RoomWait, acts_for};
         let Some(assignee) = self.tasks.get(&task).and_then(|t| t.state.worked_by()) else {
             return false;
         };
@@ -475,23 +475,23 @@ impl ProjectState {
         }
         let current = agent.open_tasks.last().copied();
         let drives = || {
-            agent.drivers.iter().any(|d| {
-                self.drivers.get(d).is_some_and(|r| {
+            agent.leases.iter().any(|d| {
+                self.leases.get(d).is_some_and(|r| {
                     r.state.is_live()
-                        && acts_for(agent.max_concurrency, r.driver.task, current) == Some(task)
+                        && acts_for(agent.max_concurrency, r.lease.task, current) == Some(task)
                 })
             })
         };
         match &agent.state {
             AgentState::Working => drives(),
             AgentState::Waiting(Waiting::OnWaits) => current == Some(task) || drives(),
-            AgentState::Waiting(Waiting::ForDriver(why)) => {
+            AgentState::Waiting(Waiting::ForRoom(why)) => {
                 current == Some(task)
                     && matches!(
-                        DriverWait::of(why),
-                        DriverWait::Queued { .. } | DriverWait::RoundEnd
+                        RoomWait::of(why),
+                        RoomWait::Queued { .. } | RoomWait::RoundEnd
                     )
-                    && !self.driver_wait_overdue.contains_key(&agent.id)
+                    && !self.room_wait_overdue.contains_key(&agent.id)
             }
             AgentState::Planned | AgentState::Idle | AgentState::Retired => false,
         }
@@ -503,9 +503,9 @@ impl ProjectState {
             .get(&agent)
             .is_some_and(|r| r.state == AgentState::Working);
         let running = || {
-            self.acting_driver(agent)
-                .and_then(|d| self.drivers.get(&d))
-                .is_some_and(|d| d.state == crate::driver::DriverState::Running)
+            self.acting_lease(agent)
+                .and_then(|d| self.leases.get(&d))
+                .is_some_and(|d| d.state == crate::run::LeaseState::Running)
         };
         working && self.stop_holding(agent).is_none() && (!self.is_paused() || running())
     }
@@ -582,7 +582,7 @@ impl ProjectState {
             role,
             usage: Usage::default(),
             hit_rate: None,
-            drivers: 0,
+            leases: 0,
             resumed: 0,
             turns: 0,
             warm_turns: 0,
@@ -592,16 +592,16 @@ impl ProjectState {
         let mut cold_starts = 0u32;
         let mut resumed_starts = 0u32;
 
-        for rec in self.drivers.values() {
-            let idx = match team.position(rec.driver.agent) {
+        for rec in self.leases.values() {
+            let idx = match team.position(rec.lease.agent) {
                 Some(Position::Ceo { .. }) => 0,
                 Some(Position::Lead { .. }) => 1,
                 _ => 2,
             };
             let bucket = &mut by_role[idx];
             bucket.usage += rec.spent.usage;
-            bucket.drivers = bucket.drivers.saturating_add(1);
-            let is_resumed = matches!(rec.driver.why, StartReason::Resumed { .. });
+            bucket.leases = bucket.leases.saturating_add(1);
+            let is_resumed = matches!(rec.lease.why, StartReason::Resumed { .. });
             if is_resumed {
                 bucket.resumed = bucket.resumed.saturating_add(1);
                 resumed_starts = resumed_starts.saturating_add(1);
@@ -640,13 +640,13 @@ mod tests {
         assert_eq!(RoleGroup::Chief.label(), "Project lead");
         assert_eq!(RoleGroup::Leads.label(), "Team leads");
     }
-    use crate::driver::{Driver, DriverEvent, RetireReason, View};
     use crate::effort::Effort;
     use crate::event::{Envelope, ProjectEvent, Seq};
     use crate::harness::ModelName;
     use crate::id::{HarnessId, MachineId};
     use crate::ledger::{Charge, ChargeSource, CostBasis};
     use crate::party::Actor;
+    use crate::run::{Driver, LeaseEvent, RetireReason, View};
     use crate::testing::fernleaf;
 
     #[test]
@@ -656,9 +656,9 @@ mod tests {
         let mut seq = s.seq().unwrap().0;
         let at = f.log.last().unwrap().at;
         let live: Vec<DriverId> = s
-            .drivers()
+            .leases()
             .filter(|d| d.state.is_live())
-            .map(|d| d.driver.id)
+            .map(|d| d.lease.id)
             .collect();
         let mut push = |event: ProjectEvent| {
             seq += 1;
@@ -672,8 +672,8 @@ mod tests {
         };
         for id in live {
             push(ProjectEvent::Driver {
-                driver: id,
-                event: DriverEvent::Retired(RetireReason::WarmTooLong),
+                lease: id,
+                event: LeaseEvent::Retired(RetireReason::WarmTooLong),
             });
         }
 
@@ -689,7 +689,7 @@ mod tests {
             model: ModelName("m".into()),
             effort: Effort::Medium,
             machine: MachineId::from_u128(1),
-            purpose: crate::driver::RunPurpose::Work,
+            purpose: crate::run::RunPurpose::Work,
             view: View::Headless,
             why,
             chosen: Default::default(),
@@ -701,25 +701,25 @@ mod tests {
             StartReason::Wake,
         )));
         push(ProjectEvent::Driver {
-            driver: d_ceo_1,
-            event: DriverEvent::TurnStarted { given: vec![] },
+            lease: d_ceo_1,
+            event: LeaseEvent::TurnStarted { given: vec![] },
         });
         push(ProjectEvent::Driver {
-            driver: d_ceo_1,
-            event: DriverEvent::TurnEnded,
+            lease: d_ceo_1,
+            event: LeaseEvent::TurnEnded,
         });
         push(ProjectEvent::Driver {
-            driver: d_ceo_1,
-            event: DriverEvent::TurnStarted { given: vec![] },
+            lease: d_ceo_1,
+            event: LeaseEvent::TurnStarted { given: vec![] },
         });
         push(ProjectEvent::Driver {
-            driver: d_ceo_1,
-            event: DriverEvent::TurnEnded,
+            lease: d_ceo_1,
+            event: LeaseEvent::TurnEnded,
         });
         push(ProjectEvent::Charged(Charge {
             payer: Payer::Project,
             source: ChargeSource::Turn {
-                driver: d_ceo_1,
+                lease: d_ceo_1,
                 agent: f.ceo,
             },
             usage: Usage {
@@ -733,8 +733,8 @@ mod tests {
             basis: CostBasis::Reported,
         }));
         push(ProjectEvent::Driver {
-            driver: d_ceo_1,
-            event: DriverEvent::Retired(RetireReason::SlotNeeded),
+            lease: d_ceo_1,
+            event: LeaseEvent::Retired(RetireReason::SlotNeeded),
         });
         push(ProjectEvent::DriverStarted(mk(
             d_ceo_2,
@@ -742,12 +742,12 @@ mod tests {
             StartReason::Resumed { from: d_ceo_1 },
         )));
         push(ProjectEvent::Driver {
-            driver: d_ceo_2,
-            event: DriverEvent::TurnStarted { given: vec![] },
+            lease: d_ceo_2,
+            event: LeaseEvent::TurnStarted { given: vec![] },
         });
         push(ProjectEvent::Driver {
-            driver: d_ceo_2,
-            event: DriverEvent::TurnEnded,
+            lease: d_ceo_2,
+            event: LeaseEvent::TurnEnded,
         });
         push(ProjectEvent::DriverStarted(mk(
             d_lead,
@@ -755,17 +755,17 @@ mod tests {
             StartReason::Wake,
         )));
         push(ProjectEvent::Driver {
-            driver: d_lead,
-            event: DriverEvent::TurnStarted { given: vec![] },
+            lease: d_lead,
+            event: LeaseEvent::TurnStarted { given: vec![] },
         });
         push(ProjectEvent::Driver {
-            driver: d_lead,
-            event: DriverEvent::TurnEnded,
+            lease: d_lead,
+            event: LeaseEvent::TurnEnded,
         });
         push(ProjectEvent::Charged(Charge {
             payer: Payer::Lead(f.tech),
             source: ChargeSource::Turn {
-                driver: d_lead,
+                lease: d_lead,
                 agent: f.tech,
             },
             usage: Usage {
@@ -789,7 +789,7 @@ mod tests {
         assert!(chief.hit_rate.is_some());
         let leads = &cache.by_role[1];
         assert_eq!(leads.role, RoleGroup::Leads);
-        assert!(leads.drivers >= 1);
+        assert!(leads.leases >= 1);
         assert!(leads.hit_rate.is_some());
     }
 }

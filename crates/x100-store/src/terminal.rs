@@ -12,10 +12,10 @@ use crate::error::{Error, Result};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS terminal (
-    driver TEXT NOT NULL,
+    connection TEXT NOT NULL,
     pos   INTEGER NOT NULL,
     chunk TEXT NOT NULL,
-    PRIMARY KEY (driver, pos)
+    PRIMARY KEY (connection, pos)
 ) STRICT, WITHOUT ROWID;";
 
 pub type FollowChunks = UnboundedReceiver<(TermPos, Chunk)>;
@@ -48,44 +48,44 @@ impl Terminals {
         self.inner.lock().expect("terminal lock poisoned")
     }
 
-    pub fn append(&self, driver: DriverId, chunk: Chunk) -> Result<TermPos> {
+    pub fn append(&self, lease: DriverId, chunk: Chunk) -> Result<TermPos> {
         let mut g = self.lock();
-        let pos = g.next_pos(driver)?;
+        let pos = g.next_pos(lease)?;
         let text = serde_json::to_string(&chunk).expect("a chunk serialises");
         let tx = g.conn.transaction()?;
         tx.execute(
-            "INSERT INTO terminal (driver, pos, chunk) VALUES (?1, ?2, ?3)",
-            params![driver.to_string(), pos as i64, text],
+            "INSERT INTO terminal (connection, pos, chunk) VALUES (?1, ?2, ?3)",
+            params![lease.to_string(), pos as i64, text],
         )?;
         tx.commit()?;
-        g.next.insert(driver, pos + 1);
+        g.next.insert(lease, pos + 1);
         let pos = TermPos(pos);
-        if let Some(fs) = g.followers.get_mut(&driver) {
+        if let Some(fs) = g.followers.get_mut(&lease) {
             fs.retain(|f| f.send((pos, chunk.clone())).is_ok());
         }
         Ok(pos)
     }
 
-    pub fn last(&self, driver: DriverId) -> Result<Option<TermPos>> {
-        let n = self.lock().next_pos(driver)?;
+    pub fn last(&self, lease: DriverId) -> Result<Option<TermPos>> {
+        let n = self.lock().next_pos(lease)?;
         Ok((n > 1).then_some(TermPos(n - 1)))
     }
 
     pub fn read(
         &self,
-        driver: DriverId,
+        lease: DriverId,
         after: Option<TermPos>,
         limit: usize,
     ) -> Result<Vec<(TermPos, Chunk)>> {
-        read(&self.lock().conn, driver, after, limit)
+        read(&self.lock().conn, lease, after, limit)
     }
 
-    pub fn follow(&self, driver: DriverId, after: Option<TermPos>) -> Result<FollowChunks> {
+    pub fn follow(&self, lease: DriverId, after: Option<TermPos>) -> Result<FollowChunks> {
         let mut g = self.lock();
         let (tx, rx) = unbounded_channel();
         let mut from = after;
         loop {
-            let page = read(&g.conn, driver, from, 1000)?;
+            let page = read(&g.conn, lease, from, 1000)?;
             let Some(last) = page.last().map(|(p, _)| *p) else {
                 break;
             };
@@ -94,39 +94,39 @@ impl Terminals {
                 let _ = tx.send(item);
             }
         }
-        g.followers.entry(driver).or_default().push(tx);
+        g.followers.entry(lease).or_default().push(tx);
         Ok(rx)
     }
 }
 
 impl Inner {
-    fn next_pos(&mut self, driver: DriverId) -> Result<u64> {
-        if let Some(n) = self.next.get(&driver) {
+    fn next_pos(&mut self, lease: DriverId) -> Result<u64> {
+        if let Some(n) = self.next.get(&lease) {
             return Ok(*n);
         }
         let last: Option<i64> = self.conn.query_row(
-            "SELECT MAX(pos) FROM terminal WHERE driver = ?1",
-            params![driver.to_string()],
+            "SELECT MAX(pos) FROM terminal WHERE connection = ?1",
+            params![lease.to_string()],
             |r| r.get(0),
         )?;
         let n = last.map_or(1, |l| l as u64 + 1);
-        self.next.insert(driver, n);
+        self.next.insert(lease, n);
         Ok(n)
     }
 }
 
 fn read(
     conn: &Connection,
-    driver: DriverId,
+    lease: DriverId,
     after: Option<TermPos>,
     limit: usize,
 ) -> Result<Vec<(TermPos, Chunk)>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT pos, chunk FROM terminal WHERE driver = ?1 AND pos > ?2 ORDER BY pos LIMIT ?3",
+        "SELECT pos, chunk FROM terminal WHERE connection = ?1 AND pos > ?2 ORDER BY pos LIMIT ?3",
     )?;
     let rows = stmt.query_map(
         params![
-            driver.to_string(),
+            lease.to_string(),
             after.map_or(0, |p| p.0) as i64,
             limit as i64
         ],

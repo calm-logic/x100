@@ -16,7 +16,7 @@ use crate::msg::Msg;
 const DEFAULT_SIZE: (u16, u16) = (40, 100);
 
 pub struct Screen {
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub parser: vt100::Parser,
     chrome: Option<Chrome>,
     pub state: ScreenState,
@@ -194,7 +194,7 @@ impl ThreadUi {
             });
             self.infos = threads;
             self.infos
-                .sort_by_key(|info| (info.started, info.key.driver));
+                .sort_by_key(|info| (info.started, info.key.lease));
             self.sync(p, d);
         }
         if again {
@@ -574,11 +574,7 @@ impl ThreadUi {
             self.screen = None;
             return;
         };
-        if self
-            .screen
-            .as_ref()
-            .is_some_and(|s| s.driver == root.driver)
-        {
+        if self.screen.as_ref().is_some_and(|s| s.lease == root.lease) {
             return;
         }
         if let Some(f) = self.screen_follow.take() {
@@ -594,9 +590,9 @@ impl ThreadUi {
             .and_then(|h| d.harness(h))
             .and_then(|h| Chrome::of(&h.kind));
         let (rows, cols) = DEFAULT_SIZE;
-        let driver = root.driver;
+        let lease = root.lease;
         self.screen = Some(Screen {
-            driver,
+            lease,
             parser: vt100::Parser::new(rows, cols, 0),
             chrome,
             state: ScreenState::Opening,
@@ -608,26 +604,26 @@ impl ThreadUi {
             self.token,
         );
         self.screen_follow = Some(self.handle.spawn(async move {
-            let mut stream = match client.follow_terminal(project, driver, None).await {
+            let mut stream = match client.follow_terminal(project, lease, None).await {
                 Ok(s) => s,
                 Err(e) => {
                     let no_terminal =
                         matches!(&e, ClientError::Rpc(r) if r.code == ErrorCode::NotFound);
                     let _ = tx.send(Msg::TerminalRefused {
                         token,
-                        driver,
+                        lease,
                         no_terminal,
                         error: e.to_string(),
                     });
                     return;
                 }
             };
-            let _ = tx.send(Msg::TerminalOpened { token, driver });
+            let _ = tx.send(Msg::TerminalOpened { token, lease });
             while let Some((_, chunk)) = stream.next().await {
                 if tx
                     .send(Msg::Chunk {
                         token,
-                        driver,
+                        lease,
                         chunk,
                     })
                     .is_err()
@@ -638,14 +634,14 @@ impl ThreadUi {
         }));
     }
 
-    pub fn terminal_opened(&mut self, driver: DriverId) {
-        if let Some(s) = self.screen.as_mut().filter(|s| s.driver == driver) {
+    pub fn terminal_opened(&mut self, lease: DriverId) {
+        if let Some(s) = self.screen.as_mut().filter(|s| s.lease == lease) {
             s.state = ScreenState::Following;
         }
     }
 
-    pub fn chunk(&mut self, driver: DriverId, chunk: Chunk) {
-        let Some(s) = self.screen.as_mut().filter(|s| s.driver == driver) else {
+    pub fn chunk(&mut self, lease: DriverId, chunk: Chunk) {
+        let Some(s) = self.screen.as_mut().filter(|s| s.lease == lease) else {
             return;
         };
         match chunk.what {
@@ -654,13 +650,13 @@ impl ThreadUi {
         }
     }
 
-    pub fn terminal_refused(&mut self, driver: DriverId, no_terminal: bool, error: &str) {
+    pub fn terminal_refused(&mut self, lease: DriverId, no_terminal: bool, error: &str) {
         let line = if no_terminal {
             "This run has no terminal to show.".to_owned()
         } else {
             format!("The terminal could not be followed ({error}).")
         };
-        if let Some(s) = self.screen.as_mut().filter(|s| s.driver == driver) {
+        if let Some(s) = self.screen.as_mut().filter(|s| s.lease == lease) {
             s.state = ScreenState::Refused(line);
         }
     }
@@ -676,22 +672,22 @@ impl ThreadUi {
         let Some(s) = self
             .screen
             .as_ref()
-            .filter(|s| p.driver(s.driver).is_some_and(|d| d.state.is_live()))
+            .filter(|s| p.lease(s.lease).is_some_and(|d| d.state.is_live()))
         else {
             return;
         };
-        let (driver, cols, rows) = (
-            s.driver,
+        let (lease, cols, rows) = (
+            s.lease,
             cols.clamp(min.0, max.0),
             s.rows_for(rows).clamp(min.1, max.1),
         );
-        if self.sized == Some((driver, (cols, rows))) {
+        if self.sized == Some((lease, (cols, rows))) {
             return;
         }
-        self.sized = Some((driver, (cols, rows)));
+        self.sized = Some((lease, (cols, rows)));
         let (client, project) = (self.client.clone(), self.project);
         self.handle.spawn(async move {
-            let _ = client.resize_terminal(project, driver, cols, rows).await;
+            let _ = client.resize_terminal(project, lease, cols, rows).await;
         });
     }
 }
@@ -708,7 +704,7 @@ mod tests {
         ))
         .expect("the recording");
         let mut screen = Screen {
-            driver: DriverId::from_u128(1),
+            lease: DriverId::from_u128(1),
             parser: vt100::Parser::new(40, 120, 0),
             chrome: Some(Chrome::ClaudeCode),
             state: ScreenState::Following,
@@ -726,7 +722,7 @@ mod tests {
             env!("CARGO_MANIFEST_DIR")
         );
         let mut screen = Screen {
-            driver: DriverId::from_u128(1),
+            lease: DriverId::from_u128(1),
             parser: vt100::Parser::new(40, 100, 0),
             chrome,
             state: ScreenState::Following,

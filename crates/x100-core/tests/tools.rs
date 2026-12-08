@@ -1,6 +1,5 @@
 use x100_core::action::{Action, Request};
 use x100_core::comment::Target;
-use x100_core::driver::Incompatible;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::Seq;
 use x100_core::file::ContentHash;
@@ -9,6 +8,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{ProjectJob, ProjectRoutine, Schedule};
 use x100_core::money::{Money, Percent};
 use x100_core::process::ProcessName;
+use x100_core::run::Incompatible;
 use x100_core::skill::{SkillChange, SkillName};
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
 use x100_core::task::{Progress, Verdict};
@@ -225,7 +225,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             id: ActionId::from_u128(1),
             agent: agent(1),
             request: Request::Tool {
-                driver: DriverId::from_u128(1),
+                lease: DriverId::from_u128(1),
                 call,
             },
         };
@@ -241,7 +241,7 @@ fn inbox_items_and_routines_round_trip() {
             wait: WaitId::from_u128(1),
             end: WaitEnd::Expired,
         },
-        InboxItem::NoDriver {
+        InboxItem::NoRoom {
             agent: agent(2),
             why: vec![Incompatible::MachineFull {
                 machine: MachineId::from_u128(1),
@@ -269,7 +269,7 @@ fn inbox_items_and_routines_round_trip() {
             agent: agent(1),
             wait: WaitId::from_u128(1),
         },
-        ProjectRoutine::DriverWaitDeadline { agent: agent(1) },
+        ProjectRoutine::RoomWaitDeadline { agent: agent(1) },
     ];
     for routine in routines.map(ProjectJob::Routine) {
         let json = serde_json::to_string(&routine).unwrap();

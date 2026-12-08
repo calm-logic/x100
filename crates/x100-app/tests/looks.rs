@@ -48,7 +48,7 @@ fn the_source_picker_filters_and_explains_setup_before_opening_a_project() {
     assert!(client.with_state(|s| {
         s.projects
             .values()
-            .any(|p| p.project().map(|p| p.name()) == Some("Arrival") && p.drivers().count() == 0)
+            .any(|p| p.project().map(|p| p.name()) == Some("Arrival") && p.leases().count() == 0)
     }));
 }
 

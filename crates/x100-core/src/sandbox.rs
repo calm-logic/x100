@@ -336,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn the_disk_a_driver_needs_grows_with_the_projects_live_drivers() {
+    fn the_disk_a_connection_needs_grows_with_the_projects_live_connections() {
         let floor = ByteCount::gib(50);
         assert_eq!(disk_needed(floor, None, 7), floor);
         assert_eq!(

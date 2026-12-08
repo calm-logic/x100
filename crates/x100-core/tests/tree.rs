@@ -632,17 +632,17 @@ fn a_task_under_a_task_not_in_the_log_and_a_reply_to_nothing_are_corrupt() {
 
 #[test]
 fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_for_it() {
-    use x100_core::driver::{Driver, DriverEvent, RunPurpose, StartReason, View};
     use x100_core::fold::Answer;
     use x100_core::harness::ModelName;
     use x100_core::id::{DriverId, HarnessId, InboxItemId, MachineId, MessageId};
     use x100_core::inbox::InboxItem;
     use x100_core::message::{Message, Route};
+    use x100_core::run::{Driver, LeaseEvent, RunPurpose, StartReason, View};
 
     let mut log = Log::new();
     let message = MessageId::from_u128(60);
     let item = InboxItemId::from_u128(61);
-    let driver = DriverId::from_u128(62);
+    let lease = DriverId::from_u128(62);
     log.push(ProjectEvent::MessageSent(Message {
         id: message,
         route: Route::BuilderToCeo,
@@ -661,8 +661,8 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
     let answer = |log: &Log| log.state.message(message).unwrap().answer;
     assert_eq!(answer(&log), Answer::Unread);
     log.push(ProjectEvent::DriverStarted(Driver {
-        id: driver,
-        run: x100_core::id::RunId::from_driver(driver),
+        id: lease,
+        run: x100_core::id::RunId::from_driver(lease),
         parent_run: None,
         agent: CHIEF,
         harness: HarnessId::from_u128(63),
@@ -676,8 +676,8 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
         task: None,
     }));
     log.push(ProjectEvent::Driver {
-        driver,
-        event: DriverEvent::TurnStarted { given: vec![item] },
+        lease,
+        event: LeaseEvent::TurnStarted { given: vec![item] },
     });
     assert_eq!(answer(&log), Answer::Read);
 
@@ -695,18 +695,18 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
 
 #[test]
 fn a_reflections_report_is_no_answer_to_the_builder() {
-    use x100_core::driver::{Driver, DriverEvent, RunPurpose, StartReason, View};
     use x100_core::fold::Answer;
     use x100_core::harness::ModelName;
     use x100_core::id::{DriverId, HarnessId, InboxItemId, MachineId, MessageId};
     use x100_core::inbox::InboxItem;
     use x100_core::message::{Message, Route};
+    use x100_core::run::{Driver, LeaseEvent, RunPurpose, StartReason, View};
     use x100_core::signal::{Reflection, Trigger};
 
     let mut log = Log::new();
     let message = MessageId::from_u128(60);
     let item = InboxItemId::from_u128(61);
-    let driver = DriverId::from_u128(62);
+    let lease = DriverId::from_u128(62);
     log.push(ProjectEvent::MessageSent(Message {
         id: message,
         route: Route::BuilderToCeo,
@@ -723,8 +723,8 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
         },
     });
     log.push(ProjectEvent::DriverStarted(Driver {
-        id: driver,
-        run: x100_core::id::RunId::from_driver(driver),
+        id: lease,
+        run: x100_core::id::RunId::from_driver(lease),
         parent_run: None,
         agent: CHIEF,
         harness: HarnessId::from_u128(63),
@@ -738,8 +738,8 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
         task: None,
     }));
     log.push(ProjectEvent::Driver {
-        driver,
-        event: DriverEvent::TurnStarted { given: vec![item] },
+        lease,
+        event: LeaseEvent::TurnStarted { given: vec![item] },
     });
     let answer = |log: &Log| log.state.message(message).unwrap().answer;
     assert_eq!(answer(&log), Answer::Read);

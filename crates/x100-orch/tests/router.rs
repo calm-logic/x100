@@ -4,12 +4,9 @@ use std::time::Duration;
 
 use common::*;
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
-use x100_core::driver::{
-    DriverEvent, DriverState, EndReason, Incompatible, NextTask, RetireReason, StartReason, Unfit,
-};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
-use x100_core::fold::{DriverRecord, ProjectState};
+use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::harness::{HarnessModel, ModelName};
 use x100_core::id::AgentId;
 use x100_core::inbox::InboxItem;
@@ -19,6 +16,9 @@ use x100_core::message::Route;
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
+use x100_core::run::{
+    EndReason, Incompatible, LeaseEvent, LeaseState, NextTask, RetireReason, StartReason, Unfit,
+};
 use x100_core::settings::DaemonSettings;
 use x100_core::task::TaskState;
 
@@ -91,7 +91,7 @@ when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
 repeat = true
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
 
-# Anything else the CEO is told, such as an agent waiting for a driver, it notes.
+# Anything else the CEO is told, such as an agent waiting for a connection, it notes.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n" }
 repeat = true
@@ -174,21 +174,21 @@ async fn say(w: &World, body: &str) {
     w.send(body).await;
 }
 
-fn drivers(s: &ProjectState, agent: AgentId) -> Vec<&DriverRecord> {
+fn leases(s: &ProjectState, agent: AgentId) -> Vec<&LeaseRecord> {
     s.agent(agent)
         .unwrap()
-        .drivers
+        .leases
         .iter()
-        .filter_map(|d| s.driver(*d))
+        .filter_map(|d| s.lease(*d))
         .collect()
 }
 
-fn of(d: &DriverRecord) -> (HarnessModel, Effort) {
+fn of(d: &LeaseRecord) -> (HarnessModel, Effort) {
     let model = HarnessModel {
-        harness: d.driver.harness,
-        model: d.driver.model.clone(),
+        harness: d.lease.harness,
+        model: d.lease.model.clone(),
     };
-    (model, d.driver.effort)
+    (model, d.lease.effort)
 }
 
 fn done(s: &ProjectState, title: &str) -> bool {
@@ -196,15 +196,15 @@ fn done(s: &ProjectState, title: &str) -> bool {
         .any(|t| t.task.title == title && matches!(t.state, TaskState::Done(..)))
 }
 
-fn waiting_for_driver(s: &ProjectState, agent: AgentId) -> Option<Vec<Incompatible>> {
+fn waiting_for_room(s: &ProjectState, agent: AgentId) -> Option<Vec<Incompatible>> {
     match &s.agent(agent)?.state {
-        AgentState::Waiting(Waiting::ForDriver(why)) => Some(why.clone()),
+        AgentState::Waiting(Waiting::ForRoom(why)) => Some(why.clone()),
         _ => None,
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_task_arriving_while_a_drivers_warm_on_another_gets_a_driver_of_its_own() {
+async fn a_task_arriving_while_a_connections_warm_on_another_gets_a_connection_of_its_own() {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: low").await;
     w.until("the first task is done", |s| done(s, "first"))
@@ -216,21 +216,21 @@ async fn a_task_arriving_while_a_drivers_warm_on_another_gets_a_driver_of_its_ow
     w.settle().await;
     let s = w.state();
     let dev = agent(&s, "Dev");
-    let ds = drivers(&s, dev);
-    assert_eq!(ds.len(), 2, "a driver for each task");
+    let ds = leases(&s, dev);
+    assert_eq!(ds.len(), 2, "a connection for each task");
     let task = |title: &str| s.tasks().find(|t| t.task.title == title).map(|t| t.task.id);
-    assert_eq!(ds[0].driver.task, task("first"));
-    assert_eq!(ds[1].driver.task, task("mid-second"));
+    assert_eq!(ds[0].lease.task, task("first"));
+    assert_eq!(ds[1].lease.task, task("mid-second"));
     assert_eq!(
         ds[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::NextTask(
+        LeaseState::Ended(EndReason::Retired(RetireReason::NextTask(
             NextTask::Carried
         )))
     );
     assert_eq!(
-        ds[1].driver.why,
+        ds[1].lease.why,
         StartReason::Resumed {
-            from: ds[0].driver.id
+            from: ds[0].lease.id
         }
     );
     for d in &ds {
@@ -241,7 +241,7 @@ async fn a_task_arriving_while_a_drivers_warm_on_another_gets_a_driver_of_its_ow
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn one_arriving_after_the_warm_period_gets_a_new_driver() {
+async fn one_arriving_after_the_warm_period_gets_a_new_connection() {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: low").await;
     w.until("the first task is done", |s| done(s, "first"))
@@ -249,23 +249,22 @@ async fn one_arriving_after_the_warm_period_gets_a_new_driver() {
     w.settle().await;
     w.clock_to(START + Duration::from_secs(600)).await;
     let dev = agent(&w.state(), "Dev");
-    w.until("the warm driver is retired", |s| {
-        drivers(s, dev)[0].state
-            == DriverState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
+    w.until("the warm connection is retired", |s| {
+        leases(s, dev)[0].state == LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
     })
     .await;
     say(&w, "Next: second\nLevel: low").await;
     w.until("the second task is done", |s| done(s, "second"))
         .await;
     let s = w.state();
-    let ds = drivers(&s, dev);
-    assert_eq!(ds.len(), 2, "a new driver for the second task");
+    let ds = leases(&s, dev);
+    assert_eq!(ds.len(), 2, "a new connection for the second task");
     assert_eq!(of(ds[1]), (on(&w, 0, "cheap"), Effort::Low));
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn one_needing_more_effort_than_the_warm_driver_has_gets_a_new_driver() {
+async fn one_needing_more_effort_than_the_warm_connection_has_gets_a_new_connection() {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: low").await;
     w.until("the first task is done", |s| done(s, "first"))
@@ -275,11 +274,11 @@ async fn one_needing_more_effort_than_the_warm_driver_has_gets_a_new_driver() {
     w.until("the second task is done", |s| done(s, "second"))
         .await;
     let s = w.state();
-    let ds = drivers(&s, agent(&s, "Dev"));
+    let ds = leases(&s, agent(&s, "Dev"));
     assert_eq!(ds.len(), 2);
     assert_eq!(
         ds[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::Unfit(
+        LeaseState::Ended(EndReason::Retired(RetireReason::Unfit(
             Unfit::EffortChanged
         )))
     );
@@ -288,7 +287,7 @@ async fn one_needing_more_effort_than_the_warm_driver_has_gets_a_new_driver() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_driver_past_the_share_when_its_task_ends_stays_warm_and_its_successor_has_what_it_needed()
+async fn a_connection_past_the_share_when_its_task_ends_stays_warm_and_its_successor_has_what_it_needed()
  {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: big-one\nLevel: low").await;
@@ -296,32 +295,32 @@ async fn a_driver_past_the_share_when_its_task_ends_stays_warm_and_its_successor
         .await;
     w.settle().await;
     let dev = agent(&w.state(), "Dev");
-    assert_eq!(drivers(&w.state(), dev)[0].state, DriverState::Warm);
+    assert_eq!(leases(&w.state(), dev)[0].state, LeaseState::Warm);
     say(&w, "Next: second\nLevel: low").await;
     w.until("the second task is done", |s| done(s, "second"))
         .await;
     let s = w.state();
-    let ds = drivers(&s, dev);
+    let ds = leases(&s, dev);
     assert_eq!(ds.len(), 2);
-    let first = ds[0].driver.id;
+    let first = ds[0].lease.id;
     assert!(
         w.log().iter().any(|e| matches!(
             &e.event,
-            ProjectEvent::Driver { driver, event: DriverEvent::Compacted } if *driver == first
+            ProjectEvent::Driver { lease, event: LeaseEvent::Compacted } if *lease == first
         )),
-        "the full driver compacted before its conversation went on"
+        "the full connection compacted before its conversation went on"
     );
     assert_eq!(
         ds[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::NextTask(
+        LeaseState::Ended(EndReason::Retired(RetireReason::NextTask(
             NextTask::Carried
         )))
     );
-    assert_eq!(ds[1].driver.why, StartReason::Resumed { from: first });
+    assert_eq!(ds[1].lease.why, StartReason::Resumed { from: first });
     let pack = w
         .orch
-        .start_pack(w.project, ds[1].driver.id)
-        .expect("the new driver's start pack");
+        .start_pack(w.project, ds[1].lease.id)
+        .expect("the new connection's start pack");
     assert!(pack.contains("YOUR RECENT TASKS"), "{pack}");
     assert!(pack.contains("\"big-one\""), "{pack}");
     assert!(pack.contains("Report: The big job is done."), "{pack}");
@@ -337,29 +336,29 @@ async fn waiting_for_max() -> (World, AgentId) {
     let w = world(Some(allowed), Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: max").await;
     let dev = |s: &ProjectState| s.agents().find(|a| a.role == "Dev").map(|a| a.id);
-    w.until("Dev waits for a driver", |s| {
-        dev(s).is_some_and(|d| waiting_for_driver(s, d).is_some())
+    w.until("Dev waits for a connection", |s| {
+        dev(s).is_some_and(|d| waiting_for_room(s, d).is_some())
     })
     .await;
     w.settle().await;
     let s = w.state();
     let dev = dev(&s).unwrap();
     assert_eq!(
-        waiting_for_driver(&s, dev).unwrap(),
+        waiting_for_room(&s, dev).unwrap(),
         vec![Incompatible::NoEffortInRange, Incompatible::NothingAllowed],
         "every rule that excluded something says so"
     );
-    assert!(drivers(&s, dev).is_empty());
+    assert!(leases(&s, dev).is_empty());
     let told = w.log().iter().any(|e| {
-        matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::NoDriver { agent: a, .. }, .. } }
+        matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::NoRoom { agent: a, .. }, .. } }
             if *agent == s.project().unwrap().ceo && *a == dev)
     });
     assert!(told, "the CEO is told");
     let deadline = s.jobs().any(|j| {
-        matches!(&j.job.does, ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) if *agent == dev)
+        matches!(&j.job.does, ProjectJob::Routine(ProjectRoutine::RoomWaitDeadline { agent }) if *agent == dev)
             && matches!(j.state, JobState::Scheduled { .. })
     });
-    assert!(deadline, "the wait for a driver has a deadline");
+    assert!(deadline, "the wait for a connection has a deadline");
     (w, dev)
 }
 
@@ -377,15 +376,15 @@ async fn nothing_compatible_the_agent_waits_its_parent_is_told_and_it_starts_whe
         .unwrap();
     w.until("the task is done", |s| done(s, "first")).await;
     let s = w.state();
-    let ds = drivers(&s, dev);
+    let ds = leases(&s, dev);
     assert_eq!(ds.len(), 1);
     assert_eq!(of(ds[0]), (on(&w, 1, "dear"), Effort::Max));
     let found = w.log().iter().any(|e| {
-        matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::DriverFound } if *agent == dev)
+        matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::RoomFound } if *agent == dev)
     });
     assert!(found);
     let open_deadline = s.jobs().any(|j| {
-        matches!(&j.job.does, ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) if *agent == dev)
+        matches!(&j.job.does, ProjectJob::Routine(ProjectRoutine::RoomWaitDeadline { agent }) if *agent == dev)
             && matches!(j.state, JobState::Scheduled { .. })
     });
     assert!(!open_deadline, "its deadline is called off");
@@ -393,11 +392,11 @@ async fn nothing_compatible_the_agent_waits_its_parent_is_told_and_it_starts_whe
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_login_at_its_cap_evicts_a_warm_driver_and_resumes_it_within_the_cap() {
+async fn a_login_at_its_cap_evicts_a_warm_connection_and_resumes_it_within_the_cap() {
     const LOGIN: &str = "/home/builder/.cheap";
     let allowed: &[usize] = &[0];
     let one = DaemonSettings {
-        terminal_drivers_per_login: 1,
+        terminal_connections_per_login: 1,
         ..DaemonSettings::default()
     };
     let w = world_on(Some(allowed), Money::from_dollars(50), &[(0, LOGIN)], one).await;
@@ -407,27 +406,27 @@ async fn a_login_at_its_cap_evicts_a_warm_driver_and_resumes_it_within_the_cap()
     let s = w.state();
     let ceo = s.project().unwrap().ceo;
     let dev = agent(&s, "Dev");
-    let ceo_ds = drivers(&s, ceo);
-    let dev_ds = drivers(&s, dev);
+    let ceo_ds = leases(&s, ceo);
+    let dev_ds = leases(&s, dev);
     assert_eq!(
         ceo_ds[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
-        "the CEO's warm driver yielded its slot to Dev"
+        LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
+        "the CEO's warm connection yielded its slot to Dev"
     );
     assert_eq!(of(dev_ds[0]), (on(&w, 0, "cheap"), Effort::Low));
     assert_eq!(
         dev_ds[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
-        "Dev's warm driver yielded its slot back to the CEO"
+        LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
+        "Dev's warm connection yielded its slot back to the CEO"
     );
     assert_eq!(
-        ceo_ds[1].driver.why,
-        x100_core::driver::StartReason::Resumed {
-            from: ceo_ds[0].driver.id
+        ceo_ds[1].lease.why,
+        x100_core::run::StartReason::Resumed {
+            from: ceo_ds[0].lease.id
         },
         "the CEO resumed its evicted session before the prompt cache expired"
     );
-    let lives = |s: &ProjectState| s.drivers().filter(|d| d.state.is_live()).count();
+    let lives = |s: &ProjectState| s.leases().filter(|d| d.state.is_live()).count();
     let mut most = 0;
     let mut replay = ProjectState::default();
     for e in w.log() {
@@ -445,17 +444,17 @@ async fn changing_a_range_changes_the_next_decision() {
     w.orch.set_effort(w.project, dev, range).await.unwrap();
     w.until("the task is done", |s| done(s, "first")).await;
     let s = w.state();
-    assert_eq!(of(drivers(&s, dev)[0]), (on(&w, 0, "cheap"), Effort::High));
+    assert_eq!(of(leases(&s, dev)[0]), (on(&w, 0, "cheap"), Effort::High));
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_wait_for_a_driver_past_its_deadline_gives_nothing_up() {
+async fn a_wait_for_a_connection_past_its_deadline_gives_nothing_up() {
     let (w, dev) = waiting_for_max().await;
     w.clock_to(START + 8 * 24 * HOUR).await;
     w.until("the deadline fires", |s| {
         s.jobs().any(|j| {
-            matches!(&j.job.does, ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) if *agent == dev)
+            matches!(&j.job.does, ProjectJob::Routine(ProjectRoutine::RoomWaitDeadline { agent }) if *agent == dev)
                 && j.state == JobState::Done
         })
     })
@@ -468,14 +467,14 @@ async fn a_wait_for_a_driver_past_its_deadline_gives_nothing_up() {
         task.state
     );
     assert_eq!(
-        waiting_for_driver(&s, dev).unwrap(),
+        waiting_for_room(&s, dev).unwrap(),
         vec![Incompatible::NoEffortInRange, Incompatible::NothingAllowed],
         "it goes on waiting"
     );
     assert!(
         s.waiting()
             .iter()
-            .any(|i| i.key() == x100_core::fold::Key::NoDriver(dev)),
+            .any(|i| i.key() == x100_core::fold::Key::NoRoom(dev)),
         "listed for the builder"
     );
     let allow = SettingChange::Allow {
@@ -515,21 +514,21 @@ async fn a_lead_at_its_budget_starts_nothing_while_other_leads_carry_on() {
     say(&w, "Both: one each").await;
     w.until("Product's task is done", |s| done(s, "spec-b"))
         .await;
-    w.until("Tech waits for a driver", |s| {
-        waiting_for_driver(s, tech).is_some()
+    w.until("Tech waits for a connection", |s| {
+        waiting_for_room(s, tech).is_some()
     })
     .await;
     let s = w.state();
     assert_eq!(
-        waiting_for_driver(&s, tech).unwrap(),
+        waiting_for_room(&s, tech).unwrap(),
         vec![Incompatible::Budget(BudgetReached::Lead(tech))]
     );
     assert_eq!(
-        drivers(&s, tech).iter().map(|d| d.turns).sum::<u32>(),
+        leases(&s, tech).iter().map(|d| d.turns).sum::<u32>(),
         1,
         "no second turn"
     );
-    assert!(!drivers(&s, product).is_empty());
+    assert!(!leases(&s, product).is_empty());
 
     w.orch
         .set_budget(w.project, tech, Money::from_dollars(4))
@@ -549,18 +548,18 @@ async fn a_project_at_its_total_starts_nothing() {
     })
     .await;
     let ceo = w.ceo;
-    w.until("the CEO waits for a driver", |s| {
-        waiting_for_driver(s, ceo).is_some()
+    w.until("the CEO waits for a connection", |s| {
+        waiting_for_room(s, ceo).is_some()
     })
     .await;
     w.settle().await;
-    let before = w.state().drivers().count();
+    let before = w.state().leases().count();
     say(&w, "Next: more\nLevel: low").await;
     w.settle().await;
     let s = w.state();
-    assert_eq!(s.drivers().count(), before, "nothing new starts");
+    assert_eq!(s.leases().count(), before, "nothing new starts");
     assert_eq!(
-        waiting_for_driver(&s, ceo).unwrap(),
+        waiting_for_room(&s, ceo).unwrap(),
         vec![Incompatible::Budget(BudgetReached::Project)]
     );
     let notices: Vec<_> = s
@@ -594,9 +593,9 @@ async fn a_harness_and_model_that_fail_with_a_provider_error_are_skipped_until_t
     let cooling = cooling.expect("the cheap model cools off for every project");
     let s = w.state();
     let dev = agent(&s, "Dev");
-    let ds = drivers(&s, dev);
+    let ds = leases(&s, dev);
     assert_eq!(ds.len(), 2);
-    assert!(matches!(ds[0].state, DriverState::Failed(_)));
+    assert!(matches!(ds[0].state, LeaseState::Failed(_)));
     assert_eq!(
         of(ds[1]),
         (on(&w, 1, "dear"), Effort::Low),
@@ -608,7 +607,7 @@ async fn a_harness_and_model_that_fail_with_a_provider_error_are_skipped_until_t
     w.until("the task is done", |s| done(s, "during")).await;
     w.settle().await;
     let s = w.state();
-    let last = drivers(&s, dev).last().map(|d| of(d).0).unwrap();
+    let last = leases(&s, dev).last().map(|d| of(d).0).unwrap();
     assert_eq!(last, on(&w, 1, "dear"));
 
     w.clock_to(cooling.cool_off.until + Duration::from_secs(600))
@@ -618,7 +617,7 @@ async fn a_harness_and_model_that_fail_with_a_provider_error_are_skipped_until_t
     say(&w, "Next: after\nLevel: low").await;
     w.until("the task is done", |s| done(s, "after")).await;
     let s = w.state();
-    let last = drivers(&s, dev).last().map(|d| of(d)).unwrap();
+    let last = leases(&s, dev).last().map(|d| of(d)).unwrap();
     assert_eq!(last, (cheap, Effort::Low));
     w.finish().await;
 }
@@ -690,14 +689,14 @@ async fn delegated_models_follow_the_actual_parent_tier_and_new_leaves_can_run_a
             Some(x100_core::harness::Tier::Top)
         );
     }
-    let lead = &drivers(&s, role_id(&s, "Manager"))[0].driver;
+    let lead = &leases(&s, role_id(&s, "Manager"))[0].lease;
     assert_eq!(lead.model.0, "parent-top");
     assert_eq!(lead.effort, Effort::High);
-    let leaf = &drivers(&s, role_id(&s, "Leaf"))[0].driver;
+    let leaf = &leases(&s, role_id(&s, "Leaf"))[0].lease;
     assert_eq!(leaf.model.0, "mid-cheap");
     assert_eq!(leaf.effort, Effort::Low);
     let pack = w.orch.start_pack(w.project, lead.id).unwrap();
-    assert!(pack.contains("Your driver uses `parent-top` on the Top tier."));
+    assert!(pack.contains("Your connection uses `parent-top` on the Top tier."));
     assert!(
         pack.contains("for child managers. The automatic target for your leaf workers is Mid.")
     );
@@ -772,7 +771,7 @@ async fn delegated_tier_precedes_price_and_ties_use_the_harness_id() {
     w.until("leaf work is reported", |s| reported(s, "Leaf work"))
         .await;
     let s = w.state();
-    let leaf = &drivers(&s, role_id(&s, "Leaf"))[0].driver;
+    let leaf = &leases(&s, role_id(&s, "Leaf"))[0].lease;
     assert_eq!(leaf.harness, harness_id(1));
     assert_eq!(leaf.model.0, "mid-one");
     w.finish().await;
@@ -780,8 +779,8 @@ async fn delegated_tier_precedes_price_and_ties_use_the_harness_id() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn delegated_tiers_step_down_before_stepping_up() {
-    use x100_core::driver::Chosen;
     use x100_core::harness::Tier;
+    use x100_core::run::Chosen;
 
     for (small_effort, actual, model) in [
         (r#""low""#, Tier::Small, "small"),
@@ -794,7 +793,7 @@ async fn delegated_tiers_step_down_before_stepping_up() {
         w.until("leaf work is reported", |s| reported(s, "Leaf work"))
             .await;
         let s = w.state();
-        let leaf = &drivers(&s, role_id(&s, "Leaf"))[0].driver;
+        let leaf = &leases(&s, role_id(&s, "Leaf"))[0].lease;
         assert_eq!(leaf.model.0, model);
         assert_eq!(
             leaf.chosen,
@@ -810,8 +809,8 @@ async fn delegated_tiers_step_down_before_stepping_up() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_exhausted_list_tries_the_preferred_tier_before_retrying_a_failed_entry() {
-    use x100_core::driver::Chosen;
     use x100_core::harness::Tier;
+    use x100_core::run::Chosen;
 
     let turns = DELEGATED_TURNS.replace(
         r#"effort = "low" } }, save = "leaf""#,
@@ -830,17 +829,17 @@ steps = [{{ fail = "run", detail = "This turn failed." }}]
 "#
     );
     let w = delegated_world(&primary, &[&failing]).await;
-    w.until("the leaf starts its second driver", |s| {
-        s.agents().any(|a| a.role == "Leaf" && a.drivers.len() >= 2)
+    w.until("the leaf starts its second connection", |s| {
+        s.agents().any(|a| a.role == "Leaf" && a.leases.len() >= 2)
     })
     .await;
     let s = w.state();
-    let drivers = drivers(&s, role_id(&s, "Leaf"));
-    assert_eq!(drivers[0].driver.chosen, Chosen::List { entry: 0 });
-    assert!(matches!(drivers[0].state, DriverState::Failed(_)));
-    assert_eq!(drivers[1].driver.model.0, "mid-cheap");
+    let leases = leases(&s, role_id(&s, "Leaf"));
+    assert_eq!(leases[0].lease.chosen, Chosen::List { entry: 0 });
+    assert!(matches!(leases[0].state, LeaseState::Failed(_)));
+    assert_eq!(leases[1].lease.model.0, "mid-cheap");
     assert_eq!(
-        drivers[1].driver.chosen,
+        leases[1].lease.chosen,
         Chosen::Delegated {
             target: Tier::Mid,
             actual: Tier::Mid,
@@ -878,19 +877,16 @@ steps = [
     })
     .await;
     let s = w.state();
-    let drivers = drivers(&s, role_id(&s, "Leaf"));
-    assert_eq!(drivers[0].driver.model.0, "small");
+    let leases = leases(&s, role_id(&s, "Leaf"));
+    assert_eq!(leases[0].lease.model.0, "small");
     assert_eq!(
-        drivers[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::Unfit(
+        leases[0].state,
+        LeaseState::Ended(EndReason::Retired(RetireReason::Unfit(
             Unfit::PreferredModel
         )))
     );
-    assert!(!matches!(
-        drivers[1].driver.why,
-        StartReason::Resumed { .. }
-    ));
-    assert_eq!(drivers[1].driver.model.0, "mid-cheap");
+    assert!(!matches!(leases[1].lease.why, StartReason::Resumed { .. }));
+    assert_eq!(leases[1].lease.model.0, "mid-cheap");
     w.finish().await;
 }
 
@@ -906,7 +902,7 @@ price = { input = 3.0, output = 3.0 }
 #[tokio::test(flavor = "multi_thread")]
 async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_it_the_router_chooses()
  {
-    use x100_core::driver::Chosen;
+    use x100_core::run::Chosen;
 
     let turns = DELEGATED_TURNS
         .replace(
@@ -937,10 +933,10 @@ async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_i
             .await;
         let s = w.state();
         let first = |role: &str| {
-            let d = &drivers(&s, role_id(&s, role))[0].driver;
+            let d = &leases(&s, role_id(&s, role))[0].lease;
             (d.model.0.clone(), d.effort, d.chosen)
         };
-        let chief = drivers(&s, s.project().unwrap().ceo)[0].driver.clone();
+        let chief = leases(&s, s.project().unwrap().ceo)[0].lease.clone();
         assert_eq!(
             (chief.model.0.as_str(), chief.chosen),
             ("haiku", Chosen::Pick),
@@ -953,8 +949,8 @@ async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_i
             );
             assert_eq!(first("Leaf"), ("haiku".into(), Effort::Low, Chosen::Fixed));
             assert!(
-                s.drivers().all(|d| d.driver.model.0 == "haiku"),
-                "no driver of the project ran on another model"
+                s.leases().all(|d| d.lease.model.0 == "haiku"),
+                "no connection of the project ran on another model"
             );
         } else {
             assert!(matches!(
@@ -993,7 +989,7 @@ async fn a_turn_held_to_a_picked_model_no_allowed_harness_offers_waits_and_says_
         .await
         .unwrap();
     w.settle().await;
-    let ran = w.state().drivers().count();
+    let ran = w.state().leases().count();
     let disallow = SettingChange::Allow {
         harness: w.harnesses[1],
         allowed: false,
@@ -1004,16 +1000,16 @@ async fn a_turn_held_to_a_picked_model_no_allowed_harness_offers_waits_and_says_
         .unwrap();
     w.send("Try tier routing").await;
     w.until("the chief waits, naming the pick", |s| {
-        waiting_for_driver(s, s.project().unwrap().ceo)
+        waiting_for_room(s, s.project().unwrap().ceo)
             .is_some_and(|why| why == [Incompatible::PickNotOffered(ModelName("haiku".into()))])
     })
     .await;
     let s = w.state();
     assert_eq!(
-        s.drivers().count(),
+        s.leases().count(),
         ran,
-        "no driver started on another model"
+        "no connection started on another model"
     );
-    assert!(s.drivers().all(|d| d.driver.model.0 == "haiku"));
+    assert!(s.leases().all(|d| d.lease.model.0 == "haiku"));
     w.finish().await;
 }

@@ -1,7 +1,6 @@
 mod common;
 
 use common::{MACHINE, fold_daemon, occupied, world};
-use x100_core::driver::RunPurpose;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
@@ -14,6 +13,7 @@ use x100_core::money::{Money, Percent};
 use x100_core::party::Actor;
 use x100_core::project::Settings;
 use x100_core::rating::{ChiefRating, Difficulty, Rated};
+use x100_core::run::RunPurpose;
 use x100_core::testing::{LogBuilder, START};
 use x100_router::{Decision, Installed, Need, choose};
 
@@ -165,7 +165,7 @@ fn chosen(daemon: &DaemonState, project: &ProjectState, agent: AgentId) -> (Stri
     };
     match choose(&w, &need) {
         Ok(Decision::Start { choice, .. }) => (choice.model.0, choice.effort),
-        other => panic!("no driver for {agent}: {other:?}"),
+        other => panic!("no connection for {agent}: {other:?}"),
     }
 }
 
@@ -303,7 +303,7 @@ fn a_range_set_before_the_rating_stays_and_the_tier_still_holds() {
 }
 
 #[test]
-fn only_the_chiefs_drivers_are_chosen_by_tier() {
+fn only_the_chiefs_connections_are_chosen_by_tier() {
     let d = daemon();
     let mut b = project(&[CLAUDE]);
     rate(&mut b, Some(VeryHard));
@@ -317,11 +317,11 @@ fn only_the_chiefs_drivers_are_chosen_by_tier() {
 fn a_log_from_before_ratings_chooses_as_it_did() {
     let d = daemon();
     let mut b = project(&[CLAUDE]);
-    b.start_driver(
+    b.grant_lease(
         CEO,
         on(CLAUDE, "claude-haiku-5-5"),
         Low,
-        x100_core::driver::StartReason::Wake,
+        x100_core::run::StartReason::Wake,
     );
     assert_eq!(b.state().rating_due(), None);
     assert_eq!(b.state().chief_rating(), None);

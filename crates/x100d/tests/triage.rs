@@ -252,12 +252,12 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
     );
     r.client = r.env.client().await;
 
-    let before_drivers = r
+    let before_leases = r
         .client
         .project(project)
         .unwrap()
-        .drivers()
-        .filter(|d| d.driver.agent == ceo)
+        .leases()
+        .filter(|d| d.lease.agent == ceo)
         .count();
     r.standin.set_triage(Says::TurnRoute {
         effort: "high",
@@ -273,10 +273,10 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         )
         .await
         .unwrap();
-    until(&r.client, project, "a High driver for the chief", |p| {
-        let ceo_drivers: Vec<_> = p.drivers().filter(|d| d.driver.agent == ceo).collect();
-        (ceo_drivers.len() > before_drivers
-            && ceo_drivers.iter().any(|d| d.driver.effort == Effort::High))
+    until(&r.client, project, "a High connection for the chief", |p| {
+        let ceo_leases: Vec<_> = p.leases().filter(|d| d.lease.agent == ceo).collect();
+        (ceo_leases.len() > before_leases
+            && ceo_leases.iter().any(|d| d.lease.effort == Effort::High))
         .then_some(())
     })
     .await;

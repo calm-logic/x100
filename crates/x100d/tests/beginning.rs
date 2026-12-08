@@ -34,7 +34,7 @@ async fn the_project_is_ready_before_chat_and_its_conversation_survives_restart(
         .request(x100_proto::GetProject { project })
         .await
         .unwrap();
-    assert_eq!(ready.drivers().count(), 0);
+    assert_eq!(ready.leases().count(), 0);
     let folder = env.projects_root().join("project");
     assert_eq!(ready.project().unwrap().code_dir.as_ref(), Some(&folder));
     client

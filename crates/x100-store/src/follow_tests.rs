@@ -14,14 +14,14 @@ fn open() -> (tempfile::TempDir, ProjectStore, ThreadKey) {
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1_000)));
     let store = ProjectStore::open(dir.path(), clock).unwrap();
-    let key = ThreadKey::driver(AgentId::from_u128(1), DriverId::from_u128(1));
+    let key = ThreadKey::lease(AgentId::from_u128(1), DriverId::from_u128(1));
     (dir, store, key)
 }
 
 fn said(key: &ThreadKey, id: &str, text: &str, streaming: bool) -> NewThreadItem {
     let mut item = NewThreadItem::for_run(
         key,
-        RunId::from_driver(key.driver),
+        RunId::from_driver(key.lease),
         id,
         Timestamp::from_millis(1_000),
         ItemBody::Text { text: text.into() },

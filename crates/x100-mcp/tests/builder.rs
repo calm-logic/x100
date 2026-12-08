@@ -976,24 +976,24 @@ async fn the_daemons_settings_are_read_and_changed_over_mcp() {
     );
     assert!(!text.contains("crd_"), "no credential is shown: {text}");
     assert_eq!(
-        line_of(&text, Field::TerminalDriversPerLogin),
-        "Terminal drivers per login: 4 (the default)"
+        line_of(&text, Field::TerminalConnectionsPerLogin),
+        "Terminal connections per login: 4 (the default)"
     );
 
     let changed = call(
         &mcp,
         "change_daemon_setting",
-        json!({ "name": "terminal_drivers_per_login", "value": "6" }),
+        json!({ "name": "terminal_connections_per_login", "value": "6" }),
     )
     .await;
     assert!(
-        changed.contains("Terminal drivers per login: 6 (default 4)"),
+        changed.contains("Terminal connections per login: 6 (default 4)"),
         "{changed}"
     );
     let text = call(&mcp, "daemon_settings", json!({})).await;
     assert_eq!(
-        line_of(&text, Field::TerminalDriversPerLogin),
-        "Terminal drivers per login: 6 (default 4)"
+        line_of(&text, Field::TerminalConnectionsPerLogin),
+        "Terminal connections per login: 6 (default 4)"
     );
 
     let (why, refused) = try_call(
@@ -1050,11 +1050,11 @@ async fn the_daemons_settings_are_read_and_changed_over_mcp() {
     let changed = call(
         &mcp,
         "change_daemon_setting",
-        json!({ "name": "terminal_drivers_per_login", "reset": true }),
+        json!({ "name": "terminal_connections_per_login", "reset": true }),
     )
     .await;
     assert!(
-        changed.contains("Terminal drivers per login: 4 (the default)"),
+        changed.contains("Terminal connections per login: 4 (the default)"),
         "{changed}"
     );
 
@@ -1063,8 +1063,14 @@ async fn the_daemons_settings_are_read_and_changed_over_mcp() {
     assert_eq!(
         changes,
         vec![
-            (Actor::Builder, DaemonSetting::TerminalDriversPerLogin(6)),
-            (Actor::Builder, DaemonSetting::TerminalDriversPerLogin(4)),
+            (
+                Actor::Builder,
+                DaemonSetting::TerminalConnectionsPerLogin(6)
+            ),
+            (
+                Actor::Builder,
+                DaemonSetting::TerminalConnectionsPerLogin(4)
+            ),
         ]
     );
 }
@@ -1085,8 +1091,8 @@ async fn an_unsafe_switch_never_turns_on_in_one_call_over_mcp() {
     let ask = Field::RunWithoutSandbox
         .ask_before_on()
         .expect("running without a sandbox asks first");
-    let off = "Run drivers without a sandbox (unsafe): Off (the default)";
-    let on_now = "Run drivers without a sandbox (unsafe): On (default Off)";
+    let off = "Run connections without a sandbox (unsafe): Off (the default)";
+    let on_now = "Run connections without a sandbox (unsafe): On (default Off)";
     let reads = |text: &str| line_of(text, Field::RunWithoutSandbox);
 
     let first = json!({ "name": "run_without_sandbox", "value": "on" });

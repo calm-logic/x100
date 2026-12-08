@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex};
 use common::*;
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::capacity::Account;
-use x100_core::driver::DriverEvent;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
+use x100_core::run::LeaseEvent;
 use x100_core::task::TaskState;
 
 const TITLES: [&str; 3] = ["w-later", "w-urgent", "w-normal"];
@@ -86,7 +86,7 @@ fn queued(s: &ProjectState) -> bool {
         let Some(a) = t.state.assignment().and_then(|a| s.agent(a.assignee)) else {
             return false;
         };
-        matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)))
+        matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_)))
     })
 }
 
@@ -104,13 +104,13 @@ fn started(w: &World) -> Vec<String> {
     let mut seen = Vec::new();
     for e in w.log() {
         let ProjectEvent::Driver {
-            driver,
-            event: DriverEvent::TurnStarted { .. },
+            lease,
+            event: LeaseEvent::TurnStarted { .. },
         } = &e.event
         else {
             continue;
         };
-        let Some(agent) = s.driver(*driver).map(|d| d.driver.agent) else {
+        let Some(agent) = s.lease(*lease).map(|d| d.lease.agent) else {
             continue;
         };
         let title = s

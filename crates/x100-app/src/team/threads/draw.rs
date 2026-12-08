@@ -606,7 +606,7 @@ impl ThreadPane {
                 .p(px(14.))
                 .text_size(px(theme::SMALL))
                 .text_color(theme::dim())
-                .child("No driver has worked for this agent yet.")
+                .child("No connection has worked for this agent yet.")
                 .into_any_element();
         }
         let behind = !self.list.is_following_tail();

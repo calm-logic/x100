@@ -6,12 +6,12 @@ use common::{DaemonProc, Env, WAIT, create_project};
 use x100_client::Client;
 use x100_core::action::{ActionState, Request};
 use x100_core::comment::Target;
-use x100_core::driver::{BringUnder, ContextFill, DriverEvent, OverShare};
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, DriverId, ProjectId, TaskId};
 use x100_core::message::{ChatPick, Route};
+use x100_core::run::{BringUnder, ContextFill, LeaseEvent, OverShare};
 use x100_core::task::{TaskEvent, TaskState};
 use x100_core::thread::ItemBody as Item;
 use x100_core::tool::ToolCall;
@@ -245,7 +245,7 @@ impl Rig {
             .unwrap_or_else(|e| {
                 let p = self.client.project(project).unwrap();
                 panic!(
-                    "timed out waiting until {what} ({e:?}); tasks={:?}; actions={:?}; agents={:?}; drivers={:?}",
+                    "timed out waiting until {what} ({e:?}); tasks={:?}; actions={:?}; agents={:?}; connections={:?}",
                     p.tasks()
                         .map(|t| (t.task.title.clone(), t.state.clone()))
                         .collect::<Vec<_>>(),
@@ -255,8 +255,8 @@ impl Rig {
                     p.agents()
                         .map(|a| (a.role.clone(), a.state.clone(), a.inbox.waiting().count()))
                         .collect::<Vec<_>>(),
-                    p.drivers()
-                        .map(|d| (d.driver.agent, d.state.clone()))
+                    p.leases()
+                        .map(|d| (d.lease.agent, d.state.clone()))
                         .collect::<Vec<_>>(),
                 )
             })
@@ -280,7 +280,7 @@ async fn events(client: &Client, project: ProjectId) -> Vec<ProjectEvent> {
     events.into_iter().map(|e| e.event).collect()
 }
 
-fn drivers_of(events: &[ProjectEvent], agent: AgentId) -> Vec<DriverId> {
+fn leases_of(events: &[ProjectEvent], agent: AgentId) -> Vec<DriverId> {
     events
         .iter()
         .filter_map(|e| match e {
@@ -290,21 +290,21 @@ fn drivers_of(events: &[ProjectEvent], agent: AgentId) -> Vec<DriverId> {
         .collect()
 }
 
-fn count(events: &[ProjectEvent], driver: DriverId, wanted: fn(&DriverEvent) -> bool) -> usize {
+fn count(events: &[ProjectEvent], lease: DriverId, wanted: fn(&LeaseEvent) -> bool) -> usize {
     events
         .iter()
-        .filter(|e| matches!(e, ProjectEvent::Driver { driver: d, event } if *d == driver && wanted(event)))
+        .filter(|e| matches!(e, ProjectEvent::Driver { lease: d, event } if *d == lease && wanted(event)))
         .count()
 }
 
-fn given_kinds(events: &[ProjectEvent], driver: DriverId) -> Vec<&'static str> {
+fn given_kinds(events: &[ProjectEvent], lease: DriverId) -> Vec<&'static str> {
     let given: Vec<x100_core::id::InboxItemId> = events
         .iter()
         .filter_map(|e| match e {
             ProjectEvent::Driver {
-                driver: d,
-                event: DriverEvent::ItemsGiven { given, .. },
-            } if *d == driver => Some(given.clone()),
+                lease: d,
+                event: LeaseEvent::ItemsGiven { given, .. },
+            } if *d == lease => Some(given.clone()),
             _ => None,
         })
         .flatten()
@@ -369,22 +369,19 @@ async fn a_report_reaching_a_waiting_chief_is_handled_in_the_same_turn() {
     .await;
 
     let log = events(&r.client, project).await;
-    let chief = *drivers_of(&log, ceo)
+    let chief = *leases_of(&log, ceo)
         .last()
-        .expect("the chief has a driver");
+        .expect("the chief has a connection");
     assert_eq!(
-        count(&log, chief, |e| matches!(
-            e,
-            DriverEvent::TurnStarted { .. }
-        )),
+        count(&log, chief, |e| matches!(e, LeaseEvent::TurnStarted { .. })),
         1,
         "the chief's task ran in one turn"
     );
     assert_eq!(
         count(&log, chief, |e| matches!(
             e,
-            DriverEvent::ItemsGiven {
-                via: x100_core::driver::Via::Wait,
+            LeaseEvent::ItemsGiven {
+                via: x100_core::run::Via::Wait,
                 ..
             }
         )),
@@ -419,29 +416,26 @@ async fn a_supervisors_comment_reaches_a_busy_worker_on_its_next_tool_result_as_
         .unwrap_or_else(|| panic!("no tool result carried a steer: {results:#?}"));
     assert!(steered.contains("STEER THIS WAY"), "{steered}");
     let log = events(&r.client, project).await;
-    let driver = *drivers_of(&log, tech).last().unwrap();
+    let lease = *leases_of(&log, tech).last().unwrap();
     assert_eq!(
-        count(&log, driver, |e| matches!(
-            e,
-            DriverEvent::TurnStarted { .. }
-        )),
+        count(&log, lease, |e| matches!(e, LeaseEvent::TurnStarted { .. })),
         1,
         "the steer came inside the turn"
     );
     assert!(
-        count(&log, driver, |e| matches!(
+        count(&log, lease, |e| matches!(
             e,
-            DriverEvent::ItemsGiven {
-                via: x100_core::driver::Via::Steer,
+            LeaseEvent::ItemsGiven {
+                via: x100_core::run::Via::Steer,
                 ..
             }
         )) >= 1,
         "the log says the comment came as a steer"
     );
     assert!(
-        given_kinds(&log, driver).contains(&"comment"),
+        given_kinds(&log, lease).contains(&"comment"),
         "{:?}",
-        given_kinds(&log, driver)
+        given_kinds(&log, lease)
     );
     drop(r.daemon);
 }
@@ -466,29 +460,26 @@ async fn a_managers_direct_message_reaches_a_busy_worker_on_its_next_tool_result
         .unwrap_or_else(|| panic!("no tool result carried the message: {results:#?}"));
     assert!(steered.contains("MESSAGE THIS WAY"), "{steered}");
     let log = events(&r.client, project).await;
-    let driver = *drivers_of(&log, tech).last().unwrap();
+    let lease = *leases_of(&log, tech).last().unwrap();
     assert_eq!(
-        count(&log, driver, |e| matches!(
-            e,
-            DriverEvent::TurnStarted { .. }
-        )),
+        count(&log, lease, |e| matches!(e, LeaseEvent::TurnStarted { .. })),
         1,
         "the message came inside the turn"
     );
     assert!(
-        count(&log, driver, |e| matches!(
+        count(&log, lease, |e| matches!(
             e,
-            DriverEvent::ItemsGiven {
-                via: x100_core::driver::Via::Steer,
+            LeaseEvent::ItemsGiven {
+                via: x100_core::run::Via::Steer,
                 ..
             }
         )) >= 1,
         "the log says the message came as a steer"
     );
     assert!(
-        given_kinds(&log, driver).contains(&"message"),
+        given_kinds(&log, lease).contains(&"message"),
         "{:?}",
-        given_kinds(&log, driver)
+        given_kinds(&log, lease)
     );
     drop(r.daemon);
 }
@@ -524,8 +515,8 @@ async fn a_wait_past_the_bound_says_nothing_yet_and_the_next_wait_resumes_it() {
     }
 
     r.until(project, "Tech's turn ends at the bound", |p| {
-        let d = p.agent(tech)?.drivers.last().copied()?;
-        (p.driver(d)?.state == x100_core::driver::DriverState::Warm).then_some(())
+        let d = p.agent(tech)?.leases.last().copied()?;
+        (p.lease(d)?.state == x100_core::run::LeaseState::Warm).then_some(())
     })
     .await;
     r.client
@@ -542,14 +533,11 @@ async fn a_wait_past_the_bound_says_nothing_yet_and_the_next_wait_resumes_it() {
     r.until(project, "Tech reports", |p| reported(p, task).then_some(()))
         .await;
     let log = events(&r.client, project).await;
-    let driver = *drivers_of(&log, tech).last().unwrap();
+    let lease = *leases_of(&log, tech).last().unwrap();
     assert_eq!(
-        count(&log, driver, |e| matches!(
-            e,
-            DriverEvent::TurnStarted { .. }
-        )),
+        count(&log, lease, |e| matches!(e, LeaseEvent::TurnStarted { .. })),
         2,
-        "one turn waited twice and ended; the comment started the next on the same driver"
+        "one turn waited twice and ended; the comment started the next on the same connection"
     );
     let opened = log
         .iter()
@@ -626,18 +614,18 @@ async fn a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_
         project,
         "the chief takes Tech's report in a turn of its own",
         |p| {
-            let chief = p.agent(ceo)?.drivers.last().and_then(|d| p.driver(*d))?;
+            let chief = p.agent(ceo)?.leases.last().and_then(|d| p.lease(*d))?;
             (reported(p, task) && chief.turns >= 2).then_some(())
         },
     )
     .await;
 
     let log = events(&r.client, project).await;
-    let chiefs = drivers_of(&log, ceo);
-    assert_eq!(chiefs.len(), 1, "the chief keeps its driver, compacted");
+    let chiefs = leases_of(&log, ceo);
+    assert_eq!(chiefs.len(), 1, "the chief keeps its connection, compacted");
     let chief = chiefs[0];
     assert_eq!(
-        count(&log, chief, |e| matches!(e, DriverEvent::ItemsGiven { .. })),
+        count(&log, chief, |e| matches!(e, LeaseEvent::ItemsGiven { .. })),
         0,
         "the report was not given to the held wait past the share"
     );
@@ -648,20 +636,20 @@ async fn a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_
             .any(|o| o.contains("Your context is past the share of its window")),
         "the held wait told the chief to end its turn: {results:#?}"
     );
-    let mine: Vec<&DriverEvent> = log
+    let mine: Vec<&LeaseEvent> = log
         .iter()
         .filter_map(|e| match e {
-            ProjectEvent::Driver { driver, event } if *driver == chief => Some(event),
+            ProjectEvent::Driver { lease, event } if *lease == chief => Some(event),
             _ => None,
         })
         .collect();
     let at = mine
         .iter()
-        .position(|e| matches!(e, DriverEvent::OverShare(_)))
+        .position(|e| matches!(e, LeaseEvent::OverShare(_)))
         .unwrap_or_else(|| panic!("the Log shows the forced compaction: {mine:?}"));
     assert_eq!(
         *mine[at],
-        DriverEvent::OverShare(OverShare {
+        LeaseEvent::OverShare(OverShare {
             fill: ContextFill {
                 used: 120_000,
                 window: 200_000,
@@ -670,15 +658,15 @@ async fn a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_
             then: BringUnder::Compact,
         })
     );
-    assert_eq!(*mine[at - 1], DriverEvent::TurnEnded, "{mine:?}");
-    assert_eq!(*mine[at + 1], DriverEvent::CompactionStarted, "{mine:?}");
+    assert_eq!(*mine[at - 1], LeaseEvent::TurnEnded, "{mine:?}");
+    assert_eq!(*mine[at + 1], LeaseEvent::CompactionStarted, "{mine:?}");
     let next = mine[at..]
         .iter()
-        .position(|e| matches!(e, DriverEvent::TurnStarted { .. }))
+        .position(|e| matches!(e, LeaseEvent::TurnStarted { .. }))
         .map(|i| at + i)
         .expect("the chief's next turn starts");
     assert!(
-        mine[at..next].contains(&&DriverEvent::Compacted),
+        mine[at..next].contains(&&LeaseEvent::Compacted),
         "compacted before the next turn: {mine:?}"
     );
     drop(r.daemon);
@@ -785,9 +773,9 @@ async fn a_builder_cancel_interrupts_the_worker_and_cascades_its_planned_childre
     let log = tokio::time::timeout(WAIT, async {
         loop {
             let log = events(&r.client, project).await;
-            if drivers_of(&log, tech)
+            if leases_of(&log, tech)
                 .iter()
-                .any(|d| count(&log, *d, |e| matches!(e, DriverEvent::TurnInterrupted)) > 0)
+                .any(|d| count(&log, *d, |e| matches!(e, LeaseEvent::TurnInterrupted)) > 0)
             {
                 break log;
             }
@@ -795,7 +783,7 @@ async fn a_builder_cancel_interrupts_the_worker_and_cascades_its_planned_childre
         }
     })
     .await
-    .expect("the cancelled task's running driver was interrupted");
+    .expect("the cancelled task's running connection was interrupted");
     let close = log
         .iter()
         .position(

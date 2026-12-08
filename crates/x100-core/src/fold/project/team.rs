@@ -1,14 +1,14 @@
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::agent::{self, Agent, AgentEvent, AgentState, Position};
-use crate::driver::{self, Driver, DriverEvent};
 use crate::event::{ProjectEvent, Seq};
-use crate::fold::records::{AgentRecord, DriverRecord, RunningProcess, Spent};
+use crate::fold::records::{AgentRecord, LeaseRecord, RunningProcess, Spent};
 use crate::fold::{Corrupt, Fail, Record, on, unknown};
 use crate::id::{AgentId, DriverId, MessageId};
 use crate::inbox::InboxItem;
 use crate::ledger::{Charge, ChargeSource};
 use crate::machine::{MachineKind, Rejected};
 use crate::process::{Exposed, Process, ProcessName};
+use crate::run::{self, Driver, LeaseEvent};
 use crate::team::{TeamError, TeamOp};
 use crate::time::Timestamp;
 
@@ -39,9 +39,9 @@ impl ProjectState {
         Ok(())
     }
 
-    pub(super) fn driver_started(&mut self, s: Stamp, d: &Driver, ch: &mut Ch) -> Result<(), Fail> {
+    pub(super) fn lease_started(&mut self, s: Stamp, d: &Driver, ch: &mut Ch) -> Result<(), Fail> {
         let id = d.id;
-        if self.drivers.contains_key(&id) {
+        if self.leases.contains_key(&id) {
             return Err((Some(Record::Driver(id)), Corrupt::Duplicate));
         }
         let team = &self.project_mut()?.team;
@@ -57,21 +57,21 @@ impl ProjectState {
             .agents
             .get(&d.agent)
             .map_or(1, |a| a.max_concurrency.max(1)) as usize;
-        let live = self.acting_drivers(d.agent);
+        let live = self.acting_leases(d.agent);
         if live.len() >= limit {
-            return Err((Some(Record::Driver(id)), Corrupt::SecondDriver(live[0])));
+            return Err((Some(Record::Driver(id)), Corrupt::SecondLiveLease(live[0])));
         }
         if let Some(task) = d.task
-            && let Some(other) = self.acting_driver_for(d.agent, Some(task))
+            && let Some(other) = self.acting_lease_for(d.agent, Some(task))
         {
-            return Err((Some(Record::Driver(id)), Corrupt::SecondDriver(other)));
+            return Err((Some(Record::Driver(id)), Corrupt::SecondLiveLease(other)));
         }
-        self.agent_mut(d.agent)?.drivers.push(id);
-        self.drivers.insert(
+        self.agent_mut(d.agent)?.leases.push(id);
+        self.leases.insert(
             id,
-            DriverRecord {
-                driver: d.clone(),
-                state: driver::DriverState::INITIAL,
+            LeaseRecord {
+                lease: d.clone(),
+                state: run::LeaseState::INITIAL,
                 started: s.at,
                 ended: None,
                 turns: 0,
@@ -229,20 +229,20 @@ impl ProjectState {
         Ok(())
     }
 
-    pub(super) fn driver_event(
+    pub(super) fn lease_event(
         &mut self,
         at: Timestamp,
         id: DriverId,
-        event: &DriverEvent,
+        event: &LeaseEvent,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
         let record = Record::Driver(id);
-        let rec = self.drivers.get(&id).ok_or(unknown(record))?;
-        let next = driver::next(&rec.state, event).map_err(on(record))?;
-        let agent = rec.driver.agent;
+        let rec = self.leases.get(&id).ok_or(unknown(record))?;
+        let next = run::next(&rec.state, event).map_err(on(record))?;
+        let agent = rec.lease.agent;
         let a = self.agent_mut(agent)?;
         match event {
-            DriverEvent::TurnStarted { given } | DriverEvent::ItemsGiven { given, .. } => {
+            LeaseEvent::TurnStarted { given } | LeaseEvent::ItemsGiven { given, .. } => {
                 a.inbox.give(given, id).map_err(on(record))?;
                 let read: Vec<MessageId> = given
                     .iter()
@@ -253,12 +253,12 @@ impl ProjectState {
                     .collect();
                 self.builder_read(&read, ch);
             }
-            DriverEvent::TurnEnded => {
+            LeaseEvent::TurnEnded => {
                 for item in a.inbox.turn_completed(id) {
                     a.items.remove(&item);
                 }
             }
-            DriverEvent::Failed(_) | DriverEvent::Stopped(_) | DriverEvent::TurnInterrupted => {
+            LeaseEvent::Failed(_) | LeaseEvent::Stopped(_) | LeaseEvent::TurnInterrupted => {
                 a.inbox.turn_lost(id);
             }
             _ => {}
@@ -266,16 +266,16 @@ impl ProjectState {
         let (current, limit) = self.agents.get(&agent).map_or((None, 1), |a| {
             (a.open_tasks.last().copied(), a.max_concurrency)
         });
-        let rec = self.drivers.get_mut(&id).ok_or(unknown(record))?;
+        let rec = self.leases.get_mut(&id).ok_or(unknown(record))?;
         let mut turn_on = None;
         match event {
-            DriverEvent::TurnStarted { .. } => {
+            LeaseEvent::TurnStarted { .. } => {
                 rec.turns += 1;
-                rec.task = driver::acts_for(limit, rec.driver.task, current);
+                rec.task = run::acts_for(limit, rec.lease.task, current);
                 turn_on = rec.task;
             }
-            DriverEvent::ContextReported(fill) => rec.context = Some(*fill),
-            DriverEvent::CompactionStarted => rec.context = None,
+            LeaseEvent::ContextReported(fill) => rec.context = Some(*fill),
+            LeaseEvent::CompactionStarted => rec.context = None,
             _ => {}
         }
         if !next.is_live() {
@@ -293,12 +293,12 @@ impl ProjectState {
     }
 
     pub(super) fn charged(&mut self, c: &Charge, ch: &mut Ch) -> Result<(), Fail> {
-        if let ChargeSource::Turn { driver, agent } = c.source {
+        if let ChargeSource::Turn { lease, agent } = c.source {
             self.agent_mut(agent)?;
             let d = self
-                .drivers
-                .get_mut(&driver)
-                .ok_or(unknown(Record::Driver(driver)))?;
+                .leases
+                .get_mut(&lease)
+                .ok_or(unknown(Record::Driver(lease)))?;
             d.spent.add(c.cost, c.usage);
             let task = d.task;
             self.agent_mut(agent)?.spent.add(c.cost, c.usage);
@@ -306,7 +306,7 @@ impl ProjectState {
                 t.spent += c.cost;
             }
             ch.part(ProjectPart::Team)
-                .record(Record::Driver(driver))
+                .record(Record::Driver(lease))
                 .record(Record::Agent(agent));
         }
         self.spend.charge(c.payer, c.cost);

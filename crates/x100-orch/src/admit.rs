@@ -47,8 +47,8 @@ pub(crate) async fn admit(
         Err(e) => return unrecorded(e),
     };
     let (asked, mut events) = match action.request {
-        Request::Egress { driver, .. } | Request::Command { driver, .. } => {
-            oneoff::classify(shared, ctx, pending.question(), driver).await
+        Request::Egress { lease, .. } | Request::Command { lease, .. } => {
+            oneoff::classify(shared, ctx, pending.question(), lease).await
         }
         Request::Tool { .. } | Request::Merge { .. } | Request::EnvironmentHttp(_) => {
             let why = "only requests out and commands are put to the decision model".into();
@@ -71,14 +71,14 @@ pub(crate) async fn admit(
 }
 
 pub(crate) async fn hook(
-    (shared, ctx, agent, driver): (&Arc<Shared>, &Arc<ProjectCtx>, AgentId, DriverId),
+    (shared, ctx, agent, lease): (&Arc<Shared>, &Arc<ProjectCtx>, AgentId, DriverId),
     request: &PermissionRequest,
 ) -> Decision {
     let command = match request.input.get("command").and_then(|c| c.as_str()) {
         Some(command) => command.to_owned(),
         None => format!("{} {}", request.tool, request.input),
     };
-    match admit(shared, ctx, agent, Request::Command { driver, command }).await {
+    match admit(shared, ctx, agent, Request::Command { lease, command }).await {
         Admitted::Go(_) => Decision::Allow,
         Admitted::Refused { why, .. } => Decision::Deny { reason: why },
     }

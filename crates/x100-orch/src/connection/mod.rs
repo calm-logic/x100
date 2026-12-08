@@ -12,14 +12,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::oneshot;
-use x100_core::driver::{
-    Driver, DriverEvent, Failure, Handoff, OverShare, PlannedReason, RetireReason,
-};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::harness::{Blocked, ModelOffer};
 use x100_core::id::{AgentId, DriverId, InboxItemId, RunId, TaskId};
 use x100_core::party::Actor;
+use x100_core::run::{
+    Driver, Failure, Handoff, LeaseEvent, OverShare, PlannedReason, RetireReason,
+};
 use x100_core::thread::ItemBody;
 use x100_core::time::Timestamp;
 use x100_harness::StartError;
@@ -55,7 +55,7 @@ pub(crate) enum How {
 
 pub(crate) struct Start {
     pub agent: AgentId,
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub task: Option<TaskId>,
     pub choice: Choice,
     pub first: Vec<InboxItemId>,
@@ -137,7 +137,7 @@ struct Actor_ {
     shared: Arc<Shared>,
     ctx: Arc<ProjectCtx>,
     agent: AgentId,
-    driver: DriverId,
+    lease: DriverId,
     run: RunId,
     task: Option<TaskId>,
     record: Option<Driver>,
@@ -182,7 +182,7 @@ impl Actor_ {
         let ctx = Arc::clone(&self.ctx);
         blocking(move || ctx.writer().append(events).map(drop))
             .await
-            .map_err(|e| format!("the log refused a driver's events: {e}"))
+            .map_err(|e| format!("the log refused a connection's events: {e}"))
     }
 
     async fn ready(&self, items: &[InboxItemId]) -> Result<Ready, String> {
@@ -195,9 +195,9 @@ impl Actor_ {
         self.offer.as_ref().map_or(200_000, |o| o.context_window)
     }
 
-    async fn event(&self, event: DriverEvent) -> Result<(), String> {
+    async fn event(&self, event: LeaseEvent) -> Result<(), String> {
         let event = ProjectEvent::Driver {
-            driver: self.driver,
+            lease: self.lease,
             event,
         };
         self.append(vec![(Actor::Daemon, event)]).await

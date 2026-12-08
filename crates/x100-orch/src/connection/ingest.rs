@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use tokio::sync::mpsc;
-use x100_core::driver::DriverEvent;
 use x100_core::event::ProjectEvent;
 use x100_core::id::AgentId;
 use x100_core::party::Actor;
+use x100_core::run::LeaseEvent;
 use x100_core::terminal::Chunk;
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ThreadKey};
 use x100_harness::{ConnectionControl, ConnectionOutput, Entry, Spent, TurnEnd};
@@ -50,7 +50,7 @@ fn follows(body: &ItemBody, streaming: bool) -> bool {
 impl Actor_ {
     pub(super) fn next_item_id(&mut self) -> String {
         self.seq += 1;
-        format!("x100:{}:{}", self.driver, self.seq)
+        format!("x100:{}:{}", self.lease, self.seq)
     }
 
     pub(super) fn build_item(&mut self, mut entry: Entry) -> Option<NewThreadItem> {
@@ -73,8 +73,8 @@ impl Actor_ {
                 |(t, task)| (Some(t), task),
             );
         let author = item_author(self.agent, &entry.body);
-        let (agent, driver, run, at) = (self.agent, self.driver, self.run, self.ctx.clock.now());
-        let mut item = entry.item(agent, driver, run, at, || self.next_item_id());
+        let (agent, lease, run, at) = (self.agent, self.lease, self.run, self.ctx.clock.now());
+        let mut item = entry.item(agent, lease, run, at, || self.next_item_id());
         item.task_id = task_id;
         item.turn = turn;
         item.author = author;
@@ -104,7 +104,7 @@ impl Actor_ {
         if confirmed_text.is_empty() {
             return;
         }
-        let thread = ThreadKey::driver(self.agent, self.driver).to_string();
+        let thread = ThreadKey::lease(self.agent, self.lease).to_string();
         let raw = confirmed_text.to_owned();
         let redacted = self.shared.redactor.redact_str(confirmed_text);
         let ctx = Arc::clone(&self.ctx);
@@ -125,9 +125,9 @@ impl Actor_ {
     }
 
     pub(super) async fn record_chunk(&self, chunk: Chunk) {
-        let (ctx, driver) = (Arc::clone(&self.ctx), self.driver);
-        if let Err(e) = blocking(move || ctx.store.terminals.append(driver, chunk)).await {
-            eprintln!("x100: terminal of {driver}: {e}");
+        let (ctx, lease) = (Arc::clone(&self.ctx), self.lease);
+        if let Err(e) = blocking(move || ctx.store.terminals.append(lease, chunk)).await {
+            eprintln!("x100: terminal of {lease}: {e}");
         }
     }
 
@@ -151,12 +151,12 @@ impl Actor_ {
         match out {
             ConnectionOutput::InputConfirmed(text) => self.confirm_steers(&text).await,
             ConnectionOutput::PermissionRequest(request) => {
-                let at = (&self.shared, &self.ctx, self.agent, self.driver);
+                let at = (&self.shared, &self.ctx, self.agent, self.lease);
                 let decision = admit::hook(at, &request).await;
                 let _ = control.answer(request.id, decision).await;
             }
             ConnectionOutput::Context(fill) => {
-                self.event(DriverEvent::ContextReported(fill)).await?;
+                self.event(LeaseEvent::ContextReported(fill)).await?;
             }
             ConnectionOutput::Usage(windows) => {
                 if let Some(harness) = self.record.as_ref().map(|r| r.harness) {
@@ -186,24 +186,24 @@ impl Actor_ {
                 let item = self.build_item(Entry::of(ItemBody::Compaction {
                     detail: Some("compacted".into()),
                 }));
-                let (ctx, driver) = (Arc::clone(&self.ctx), self.driver);
+                let (ctx, lease) = (Arc::clone(&self.ctx), self.lease);
                 blocking(move || {
                     ctx.writer().append_with_items(
                         vec![(
                             Actor::Daemon,
                             ProjectEvent::Driver {
-                                driver,
-                                event: DriverEvent::Compacted,
+                                lease,
+                                event: LeaseEvent::Compacted,
                             },
                         )],
                         item.into_iter().collect(),
                     )
                 })
                 .await
-                .map_err(|e| format!("the log refused a driver's events: {e}"))?;
+                .map_err(|e| format!("the log refused a connection's events: {e}"))?;
                 let _ = msgs.send(Msg::Compacted {
                     agent: self.agent,
-                    driver: self.driver,
+                    lease: self.lease,
                     task: self.task,
                 });
             }
@@ -294,7 +294,7 @@ impl Actor_ {
         })
         .await;
         if let Err(e) = charged {
-            eprintln!("x100: charge for {}: {e}", self.driver);
+            eprintln!("x100: charge for {}: {e}", self.lease);
         }
     }
 }

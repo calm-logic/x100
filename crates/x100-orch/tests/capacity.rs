@@ -5,12 +5,12 @@ use std::time::Duration;
 use common::*;
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::capacity::{Account, ByteCount, Room};
-use x100_core::driver::{DriverState, DriverWait, Failure, Incompatible};
 use x100_core::event::ProjectEvent;
-use x100_core::fold::{DriverRecord, Key, ProjectState, Stuck, WaitingKind};
+use x100_core::fold::{Key, LeaseRecord, ProjectState, Stuck, WaitingKind};
 use x100_core::harness::{Login, ProviderFailure};
 use x100_core::id::AgentId;
 use x100_core::job::{DaemonJob, JobState};
+use x100_core::run::{Failure, Incompatible, LeaseState, RoomWait};
 use x100_core::settings::DaemonSettings;
 use x100_core::task::{TaskEvent, TaskState};
 
@@ -31,7 +31,7 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 1.0, output = 5.0 }}
 
 [[turn]]
-when = {{ start_pack_contains = "previous driver", input_contains = "Task: " }}
+when = {{ start_pack_contains = "previous connection", input_contains = "Task: " }}
 repeat = true
 steps = [{{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Done after the reset." }} }} }}]
 
@@ -100,9 +100,9 @@ async fn world(limit: &str, key_allowed: bool) -> World {
     World::new(setup).await
 }
 
-fn devs(s: &ProjectState) -> Vec<&DriverRecord> {
+fn devs(s: &ProjectState) -> Vec<&LeaseRecord> {
     let dev = s.agents().find(|a| a.role == "Dev").unwrap();
-    dev.drivers.iter().filter_map(|d| s.driver(*d)).collect()
+    dev.leases.iter().filter_map(|d| s.lease(*d)).collect()
 }
 
 fn dev(s: &ProjectState) -> AgentId {
@@ -142,21 +142,21 @@ async fn moves_to_a_key(limit: &str) {
     assert_eq!(
         ds.len(),
         2,
-        "one driver stopped on the limit, one took over"
+        "one connection stopped on the limit, one took over"
     );
-    assert_eq!(ds[0].driver.harness, w.harnesses[0]);
+    assert_eq!(ds[0].lease.harness, w.harnesses[0]);
     assert!(matches!(
         &ds[0].state,
-        DriverState::Failed(Failure::Error {
+        LeaseState::Failed(Failure::Error {
             provider: Some(ProviderFailure::UsageLimit { said, .. }),
             ..
         }) if said == limit
     ));
-    assert_eq!(ds[1].driver.harness, w.harnesses[1], "the key took it");
+    assert_eq!(ds[1].lease.harness, w.harnesses[1], "the key took it");
     let until = spent_until(limit);
     assert!(matches!(
         &ds[0].state,
-        DriverState::Failed(Failure::Error {
+        LeaseState::Failed(Failure::Error {
             provider: Some(ProviderFailure::UsageLimit { resets_at: Some(at), .. }),
             ..
         }) if *at == until
@@ -177,8 +177,8 @@ async fn moves_to_a_key(limit: &str) {
     });
     let failed_at = ds[0].started;
     let later_on_subscription = s
-        .drivers()
-        .filter(|d| d.driver.harness == w.harnesses[0] && d.started > failed_at)
+        .leases()
+        .filter(|d| d.lease.harness == w.harnesses[0] && d.started > failed_at)
         .count();
     assert_eq!(later_on_subscription, 0);
     w.finish().await;
@@ -189,15 +189,14 @@ async fn with_nothing_else_allowed_the_work_waits_for_the_weekly_reset_and_then_
     let w = world(WEEKLY, false).await;
     w.send("Start: limit-b").await;
     w.until("Dev waits for the reset", |s| {
-        s.agents().any(|a| {
-            a.role == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)))
-        })
+        s.agents()
+            .any(|a| a.role == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_))))
     })
     .await;
     w.settle().await;
     let until = spent_until(WEEKLY);
     let s = w.state();
-    let AgentState::Waiting(Waiting::ForDriver(why)) = &s.agent(dev(&s)).unwrap().state else {
+    let AgentState::Waiting(Waiting::ForRoom(why)) = &s.agent(dev(&s)).unwrap().state else {
         unreachable!()
     };
     assert!(
@@ -207,8 +206,8 @@ async fn with_nothing_else_allowed_the_work_waits_for_the_weekly_reset_and_then_
         "{why:?}"
     );
     assert_eq!(
-        DriverWait::of(why),
-        DriverWait::Queued {
+        RoomWait::of(why),
+        RoomWait::Queued {
             expected: Some(until)
         }
     );
@@ -227,7 +226,8 @@ async fn with_nothing_else_allowed_the_work_waits_for_the_weekly_reset_and_then_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_floors_hold_a_driver_back_while_free_space_looks_low_and_start_it_once_it_recovers() {
+async fn the_floors_hold_a_connection_back_while_free_space_looks_low_and_start_it_once_it_recovers()
+ {
     let script = format!("{KEY}{TURNS}");
     let mut setup = Setup::new(&script);
     setup.settings = DaemonSettings {
@@ -246,21 +246,21 @@ async fn the_floors_hold_a_driver_back_while_free_space_looks_low_and_start_it_o
     w.send("Start: floors").await;
     let low_memory = |s: &ProjectState| {
         s.agent(s.project().unwrap().ceo).is_some_and(|a| {
-            matches!(&a.state, AgentState::Waiting(Waiting::ForDriver(why))
+            matches!(&a.state, AgentState::Waiting(Waiting::ForRoom(why))
                 if why.contains(&Incompatible::MemoryLow { free: ByteCount::gib(1), floor: ByteCount::gib(3) }))
         })
     };
     w.until("the chief waits for memory", low_memory).await;
-    assert!(w.state().drivers().next().is_none(), "no driver started");
+    assert!(w.state().leases().next().is_none(), "no connection started");
     *w.room.lock().unwrap() = Some(room(8, 5));
     w.until("the chief waits for disk", |s| {
         s.agent(s.project().unwrap().ceo).is_some_and(|a| {
-            matches!(&a.state, AgentState::Waiting(Waiting::ForDriver(why))
+            matches!(&a.state, AgentState::Waiting(Waiting::ForRoom(why))
                 if why.contains(&Incompatible::DiskLow { free: ByteCount::gib(5), floor: ByteCount::gib(20) }))
         })
     })
     .await;
-    assert!(w.state().drivers().next().is_none());
+    assert!(w.state().leases().next().is_none());
     *w.room.lock().unwrap() = Some(room(8, 500));
     w.until("the work is done", |s| done(s, "floors")).await;
     w.finish().await;
@@ -286,17 +286,17 @@ async fn a_turn_queued_on_the_disk_floor_starts_on_the_next_recheck_once_the_dis
     w.send("Start: floors").await;
     w.until("the chief waits for disk", |s| {
         s.agent(s.project().unwrap().ceo).is_some_and(|a| {
-            matches!(&a.state, AgentState::Waiting(Waiting::ForDriver(why))
+            matches!(&a.state, AgentState::Waiting(Waiting::ForRoom(why))
                 if why.contains(&Incompatible::DiskLow { free: ByteCount::gib(13), floor: ByteCount::gib(50) }))
         })
     })
     .await;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(w.state().drivers().next().is_none(), "no driver started");
+    assert!(w.state().leases().next().is_none(), "no connection started");
     *w.room.lock().unwrap() = Some(room(128));
     let freed = std::time::Instant::now();
     let limit = Duration::from_secs(1);
-    while w.state().drivers().next().is_none() {
+    while w.state().leases().next().is_none() {
         assert!(
             freed.elapsed() < limit,
             "the chief's turn did not start within {limit:?} of the disk freeing\n{}",
@@ -305,7 +305,7 @@ async fn a_turn_queued_on_the_disk_floor_starts_on_the_next_recheck_once_the_dis
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     eprintln!(
-        "the chief's driver started {:?} after the disk freed",
+        "the chief's connection started {:?} after the disk freed",
         freed.elapsed()
     );
     w.until("the work is done", |s| done(s, "floors")).await;
@@ -313,7 +313,7 @@ async fn a_turn_queued_on_the_disk_floor_starts_on_the_next_recheck_once_the_dis
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_with_no_task_whose_drivers_fail_stops_after_three() {
+async fn a_chief_with_no_task_whose_connections_fail_stops_after_three() {
     let script = r#"
 [harness]
 name = "fake-broken"
@@ -337,18 +337,18 @@ steps = [{ fail = "run", detail = "broken" }]
     w.say("hello").await;
     let ceo = w.ceo;
     let failed = move |s: &ProjectState| {
-        let drivers = &s.agent(ceo).unwrap().drivers;
-        drivers.len() == 3
-            && drivers
+        let leases = &s.agent(ceo).unwrap().leases;
+        leases.len() == 3
+            && leases
                 .iter()
-                .all(|d| matches!(s.driver(*d).unwrap().state, DriverState::Failed(_)))
+                .all(|d| matches!(s.lease(*d).unwrap().state, LeaseState::Failed(_)))
     };
-    w.until("the third driver failed", failed).await;
-    w.drivers_done().await;
+    w.until("the third connection failed", failed).await;
+    w.leases_done().await;
     assert_eq!(
-        w.state().agent(ceo).unwrap().drivers.len(),
+        w.state().agent(ceo).unwrap().leases.len(),
         3,
-        "no fourth driver"
+        "no fourth connection"
     );
     w.say("Try once more.").await;
     w.settle().await;
@@ -359,7 +359,7 @@ steps = [{ fail = "run", detail = "broken" }]
             matches!(
                 &e.event,
                 x100_core::event::ProjectEvent::Driver {
-                    event: x100_core::driver::DriverEvent::Failed(_),
+                    event: x100_core::run::LeaseEvent::Failed(_),
                     ..
                 }
             )
@@ -381,12 +381,12 @@ steps = [{ fail = "run", detail = "broken" }]
         .collect();
     assert!(
         started_between.is_empty(),
-        "no fourth driver before something new: {started_between:?}"
+        "no fourth connection before something new: {started_between:?}"
     );
     let s = w.state();
-    let drivers = &s.agent(ceo).unwrap().drivers;
-    assert_eq!(drivers.len(), 4, "the new message brought one driver");
-    assert!(s.driver(drivers[3]).unwrap().turns > 0);
+    let leases = &s.agent(ceo).unwrap().leases;
+    assert_eq!(leases.len(), 4, "the new message brought one connection");
+    assert!(s.lease(leases[3]).unwrap().turns > 0);
     w.finish().await;
 }
 
@@ -409,7 +409,7 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 2.0, output = 10.0 }}
 
 [[turn]]
-when = {{ start_pack_contains = "previous driver", input_contains = "Task: " }}
+when = {{ start_pack_contains = "previous connection", input_contains = "Task: " }}
 repeat = true
 steps = [{{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Done after the limit." }} }} }}]
 
@@ -443,17 +443,17 @@ async fn antigravitys_third_party_quota_moves_the_work_to_the_same_logins_gemini
         ds.len(),
         2,
         "{:?}",
-        ds.iter().map(|d| &d.driver.model).collect::<Vec<_>>()
+        ds.iter().map(|d| &d.lease.model).collect::<Vec<_>>()
     );
-    assert_eq!(ds[0].driver.harness, w.harnesses[0]);
-    assert_eq!(ds[0].driver.model.0, "claude-sonnet-5-5");
-    assert_eq!(ds[1].driver.harness, w.harnesses[0], "the same login");
-    assert_eq!(ds[1].driver.model.0, "gemini-4-argon");
+    assert_eq!(ds[0].lease.harness, w.harnesses[0]);
+    assert_eq!(ds[0].lease.model.0, "claude-sonnet-5-5");
+    assert_eq!(ds[1].lease.harness, w.harnesses[0], "the same login");
+    assert_eq!(ds[1].lease.model.0, "gemini-4-argon");
     let until = ds[0].ended.unwrap() + Duration::from_secs(126 * 3600 + 29 * 60 + 45);
     assert!(
         matches!(
             &ds[0].state,
-            DriverState::Failed(Failure::Error {
+            LeaseState::Failed(Failure::Error {
                 provider: Some(ProviderFailure::UsageLimit { resets_at: Some(at), .. }),
                 ..
             }) if *at == until
@@ -512,8 +512,8 @@ async fn a_spent_account_moves_the_work_off_every_model_on_it() {
     let s = w.state();
     let ds = devs(&s);
     assert_eq!(ds.len(), 2);
-    assert_eq!(ds[0].driver.model.0, "claude-sonnet-5-5");
-    assert_eq!(ds[1].driver.harness, w.harnesses[1], "another account");
+    assert_eq!(ds[0].lease.model.0, "claude-sonnet-5-5");
+    assert_eq!(ds[1].lease.harness, w.harnesses[1], "another account");
     w.daemon.with_state(|d| {
         let windows = d.windows(&account());
         assert_eq!(windows[0].window.models, None);
@@ -548,9 +548,9 @@ steps = [{{ fail = "usage_limit", detail = "{}" }}]
     )
 }
 
-fn held(d: &DriverRecord) -> (x100_core::time::Timestamp, x100_core::capacity::Backoff) {
+fn held(d: &LeaseRecord) -> (x100_core::time::Timestamp, x100_core::capacity::Backoff) {
     match &d.state {
-        DriverState::Failed(Failure::Error {
+        LeaseState::Failed(Failure::Error {
             provider:
                 Some(ProviderFailure::UsageLimit {
                     resets_at: Some(at),
@@ -567,8 +567,8 @@ async fn dev_held(w: &World, limits: usize) -> (x100_core::time::Timestamp, (u32
     w.until("Dev waits out the key's cool-off", move |s| {
         s.agents().any(|a| {
             a.role == "Dev"
-                && a.drivers.len() == limits
-                && matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)))
+                && a.leases.len() == limits
+                && matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_)))
         })
     })
     .await;
@@ -633,7 +633,7 @@ when = {{ input_contains = "second" }}
 steps = [{{ fail = "usage_limit", detail = "{shape}" }}]
 
 [[turn]]
-when = {{ start_pack_contains = "previous driver" }}
+when = {{ start_pack_contains = "previous connection" }}
 repeat = true
 steps = [{{ text = "Answered once the key came back." }}]
 
@@ -646,24 +646,25 @@ steps = [{{ fail = "usage_limit", detail = "{shape}" }}]
     let w = World::new(Setup::new(&script)).await;
     let ceo = w.ceo;
     let account = Account::Harness(w.harnesses[0]);
-    let chiefs = move |s: &ProjectState| -> Vec<DriverRecord> {
+    let chiefs = move |s: &ProjectState| -> Vec<LeaseRecord> {
         let a = s.agent(ceo).unwrap();
-        a.drivers
+        a.leases
             .iter()
-            .map(|d| s.driver(*d).unwrap().clone())
+            .map(|d| s.lease(*d).unwrap().clone())
             .collect()
     };
     w.say("first").await;
-    w.until("the chief's first driver stopped on the limit", move |s| {
-        chiefs(s).first().is_some_and(|d| !d.state.is_live())
-    })
+    w.until(
+        "the chief's first connection stopped on the limit",
+        move |s| chiefs(s).first().is_some_and(|d| !d.state.is_live()),
+    )
     .await;
     w.settle().await;
     let s = w.state();
     let (until, first) = held(&chiefs(&s)[0]);
     assert_eq!((first.count, first.lasts.as_secs()), (1, 120));
     w.clock_to(until + Duration::from_secs(1)).await;
-    w.until("the next driver answered", move |s| {
+    w.until("the next connection answered", move |s| {
         chiefs(s).get(1).is_some_and(|d| d.turns > 0)
     })
     .await;
@@ -687,7 +688,7 @@ steps = [{{ fail = "usage_limit", detail = "{shape}" }}]
     let s = w.state();
     let stopped: Vec<_> = chiefs(&s)
         .into_iter()
-        .filter(|d| matches!(d.state, DriverState::Failed(_)))
+        .filter(|d| matches!(d.state, LeaseState::Failed(_)))
         .collect();
     assert_eq!(stopped.len(), 2, "{stopped:?}");
     let (_, second) = held(&stopped[1]);
@@ -736,30 +737,27 @@ steps = [{ text = "Hello." }]
     let (broken_on, healthy_on) = (w.harnesses[0], w.harnesses[1]);
     w.say("hello").await;
     let ceo = w.ceo;
-    w.until("a driver on the healthy harness ran", move |s| {
-        s.agent(ceo).unwrap().drivers.iter().any(|d| {
-            let r = s.driver(*d).unwrap();
-            r.driver.harness == healthy_on && r.turns > 0
+    w.until("a connection on the healthy harness ran", move |s| {
+        s.agent(ceo).unwrap().leases.iter().any(|d| {
+            let r = s.lease(*d).unwrap();
+            r.lease.harness == healthy_on && r.turns > 0
         })
     })
     .await;
     w.settle().await;
     let s = w.state();
-    let drivers: Vec<_> = s
+    let leases: Vec<_> = s
         .agent(ceo)
         .unwrap()
-        .drivers
+        .leases
         .iter()
-        .map(|d| s.driver(*d).unwrap())
+        .map(|d| s.lease(*d).unwrap())
         .collect();
-    assert_eq!(drivers.len(), 2, "one failed, the next went elsewhere");
-    assert_eq!(
-        drivers[0].driver.harness, broken_on,
-        "the cheaper one first"
-    );
-    assert!(matches!(drivers[0].state, DriverState::Failed(_)));
-    assert_eq!(drivers[1].driver.harness, healthy_on);
-    assert!(!matches!(drivers[1].state, DriverState::Failed(_)));
+    assert_eq!(leases.len(), 2, "one failed, the next went elsewhere");
+    assert_eq!(leases[0].lease.harness, broken_on, "the cheaper one first");
+    assert!(matches!(leases[0].state, LeaseState::Failed(_)));
+    assert_eq!(leases[1].lease.harness, healthy_on);
+    assert!(!matches!(leases[1].state, LeaseState::Failed(_)));
     w.finish().await;
 }
 
@@ -791,8 +789,8 @@ steps = [{{ fail = "usage_limit", detail = "You've hit your usage limit · try a
         w.until("Dev waits for the reset", move |s| {
             s.agents().any(|a| {
                 a.role == "Dev"
-                    && a.drivers.len() == limits
-                    && matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)))
+                    && a.leases.len() == limits
+                    && matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_)))
             })
         })
         .await;
@@ -842,7 +840,7 @@ steps = [
     w.until("Dev is queued for the machine", |s| {
         s.agents().any(|a| {
             a.role == "Dev"
-                && matches!(&a.state, AgentState::Waiting(Waiting::ForDriver(why))
+                && matches!(&a.state, AgentState::Waiting(Waiting::ForRoom(why))
                     if why.iter().any(|i| matches!(i, Incompatible::MachineFull { .. })))
         })
     })
@@ -881,7 +879,7 @@ steps = [
     assert!(
         matches!(
             &s.agent(dev(&s)).unwrap().state,
-            AgentState::Waiting(Waiting::ForDriver(_))
+            AgentState::Waiting(Waiting::ForRoom(_))
         ),
         "Dev goes on waiting"
     );

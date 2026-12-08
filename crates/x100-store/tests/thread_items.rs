@@ -18,15 +18,15 @@ use x100_store::{Error, ItemFilter, ProjectStore, UpsertOutcome};
 
 fn run_item(
     agent: AgentId,
-    driver: DriverId,
+    lease: DriverId,
     item_id: &str,
     ms: u64,
     body: ItemBody,
 ) -> NewThreadItem {
-    let key = ThreadKey::driver(agent, driver);
+    let key = ThreadKey::lease(agent, lease);
     NewThreadItem::for_run(
         &key,
-        RunId::from_driver(driver),
+        RunId::from_driver(lease),
         item_id,
         Timestamp::from_millis(ms),
         body,
@@ -38,13 +38,13 @@ fn streaming_deltas_upsert_in_place_with_stable_position_and_no_duplicates() {
     let dir = tempfile::tempdir().unwrap();
     let (_, clock) = common::clock();
     let store = ProjectStore::open(dir.path(), clock).unwrap();
-    let (agent, driver) = (AgentId::from_u128(1), DriverId::from_u128(1));
-    let key = ThreadKey::driver(agent, driver);
+    let (agent, lease) = (AgentId::from_u128(1), DriverId::from_u128(1));
+    let key = ThreadKey::lease(agent, lease);
     let thread = key.to_string();
 
     let mut d1 = run_item(
         agent,
-        driver,
+        lease,
         "msg:1",
         10,
         ItemBody::Text { text: "Hel".into() },
@@ -56,7 +56,7 @@ fn streaming_deltas_upsert_in_place_with_stable_position_and_no_duplicates() {
 
     let mut d2 = run_item(
         agent,
-        driver,
+        lease,
         "msg:1",
         11,
         ItemBody::Text {
@@ -71,7 +71,7 @@ fn streaming_deltas_upsert_in_place_with_stable_position_and_no_duplicates() {
 
     let final_item = run_item(
         agent,
-        driver,
+        lease,
         "msg:1",
         12,
         ItemBody::Text {
@@ -89,7 +89,7 @@ fn streaming_deltas_upsert_in_place_with_stable_position_and_no_duplicates() {
 
     let next = run_item(
         agent,
-        driver,
+        lease,
         "msg:2",
         13,
         ItemBody::Text {
@@ -130,13 +130,13 @@ fn steer_read_state_starts_unread_and_flips_only_on_confirmation() {
     let dir = tempfile::tempdir().unwrap();
     let (_, clock) = common::clock();
     let store = ProjectStore::open(dir.path(), clock).unwrap();
-    let (agent, driver) = (AgentId::from_u128(1), DriverId::from_u128(1));
-    let key = ThreadKey::driver(agent, driver);
+    let (agent, lease) = (AgentId::from_u128(1), DriverId::from_u128(1));
+    let key = ThreadKey::lease(agent, lease);
     let thread = key.to_string();
 
     let mut steer = run_item(
         agent,
-        driver,
+        lease,
         "steer:1",
         10,
         ItemBody::Input {
@@ -178,7 +178,7 @@ fn crash_between_item_write_and_event_commit_leaves_neither_and_project_state_un
     }
     let state_before = store.log.state();
     let seq_before = store.log.last().unwrap();
-    let key = ThreadKey::driver(f.backend, f.backend_driver);
+    let key = ThreadKey::lease(f.backend, f.backend_lease);
     let thread = key.to_string();
     let count_before = store
         .threads
@@ -193,7 +193,7 @@ fn crash_between_item_write_and_event_commit_leaves_neither_and_project_state_un
     store.log.inject_fault_between_item_and_event();
     let item = run_item(
         f.backend,
-        f.backend_driver,
+        f.backend_lease,
         "atomic:item:1",
         f.log.last().unwrap().at.as_millis() + 100,
         ItemBody::Compaction {
@@ -248,13 +248,13 @@ fn large_fixture_uses_indexes_has_zero_fts_rebuild_on_reopen_and_stays_fast() {
     let (_, clock) = common::clock();
     let agent_a = AgentId::from_u128(10);
     let agent_b = AgentId::from_u128(20);
-    let driver_a = DriverId::from_u128(100);
-    let driver_b = DriverId::from_u128(200);
-    let run_a = RunId::from_driver(driver_a);
+    let lease_a = DriverId::from_u128(100);
+    let lease_b = DriverId::from_u128(200);
+    let run_a = RunId::from_driver(lease_a);
     let task_a = TaskId::from_u128(1000);
     let task_b = TaskId::from_u128(2000);
-    let key_a = ThreadKey::driver(agent_a, driver_a);
-    let key_b = ThreadKey::driver(agent_b, driver_b);
+    let key_a = ThreadKey::lease(agent_a, lease_a);
+    let key_b = ThreadKey::lease(agent_b, lease_b);
     let total_rows = 10_200usize;
 
     {
@@ -262,10 +262,10 @@ fn large_fixture_uses_indexes_has_zero_fts_rebuild_on_reopen_and_stays_fast() {
         let mut batch = Vec::with_capacity(500);
         for i in 0..total_rows {
             let is_a = i % 2 == 0;
-            let (agent, driver, task) = if is_a {
-                (agent_a, driver_a, task_a)
+            let (agent, lease, task) = if is_a {
+                (agent_a, lease_a, task_a)
             } else {
-                (agent_b, driver_b, task_b)
+                (agent_b, lease_b, task_b)
             };
             let needle = if i == 7_500 {
                 "cobaltphoenix unique sentinel payload"
@@ -297,7 +297,7 @@ fn large_fixture_uses_indexes_has_zero_fts_rebuild_on_reopen_and_stays_fast() {
                     },
                 },
             };
-            let mut item = run_item(agent, driver, &format!("row:{i}"), 1_000 + i as u64, body);
+            let mut item = run_item(agent, lease, &format!("row:{i}"), 1_000 + i as u64, body);
             item.task_id = Some(task);
             item.turn = Some((i / 100) as u32 + 1);
             batch.push(item);
@@ -438,7 +438,7 @@ fn actions_project_into_thread_items_atomically_with_events() {
         clock.set(e.at).unwrap();
         store.log.append(e.by, e.event.clone()).unwrap();
     }
-    let key = ThreadKey::driver(f.backend, f.backend_driver);
+    let key = ThreadKey::lease(f.backend, f.backend_lease);
     let thread = key.to_string();
     let action_id = ActionId::from_u128(555);
     clock
@@ -454,7 +454,7 @@ fn actions_project_into_thread_items_atomically_with_events() {
                 id: action_id,
                 agent: f.backend,
                 request: Request::Command {
-                    driver: f.backend_driver,
+                    lease: f.backend_lease,
                     command: "cargo test".into(),
                 },
             }),
@@ -537,13 +537,13 @@ fn a_live_thread_follower_hears_an_item_told_twice_once() {
     let dir = tempfile::tempdir().unwrap();
     let (_, clock) = common::clock();
     let store = ProjectStore::open(dir.path(), clock).unwrap();
-    let (agent, driver) = (AgentId::from_u128(3), DriverId::from_u128(3));
-    let thread = ThreadKey::driver(agent, driver).to_string();
+    let (agent, lease) = (AgentId::from_u128(3), DriverId::from_u128(3));
+    let thread = ThreadKey::lease(agent, lease).to_string();
     let mut heard = store.threads.follow_thread(&thread, None).unwrap();
     let said = |id: &str, text: &str| {
         run_item(
             agent,
-            driver,
+            lease,
             id,
             1_000,
             ItemBody::Text { text: text.into() },
@@ -562,7 +562,7 @@ fn a_live_thread_follower_hears_an_item_told_twice_once() {
 }
 
 #[test]
-fn a_resumed_session_replayed_by_a_later_driver_of_the_agent_is_stored_once() {
+fn a_resumed_session_replayed_by_a_later_connection_of_the_agent_is_stored_once() {
     let dir = tempfile::tempdir().unwrap();
     let (_, clock) = common::clock();
     let agent = AgentId::from_u128(1);
@@ -572,8 +572,8 @@ fn a_resumed_session_replayed_by_a_later_driver_of_the_agent_is_stored_once() {
         DriverId::from_u128(3),
     );
     let run = RunId::from_driver(first);
-    let session = |driver: DriverId, run: RunId| {
-        let key = ThreadKey::driver(agent, driver);
+    let session = |lease: DriverId, run: RunId| {
+        let key = ThreadKey::lease(agent, lease);
         ["claude:s:text:u-1", "claude:s:usage:msg_1"].map(|source| {
             NewThreadItem::for_run(
                 &key,
@@ -602,7 +602,7 @@ fn a_resumed_session_replayed_by_a_later_driver_of_the_agent_is_stored_once() {
                 store.threads.upsert(item).unwrap().0,
                 UpsertOutcome::Duplicate(_)
             ),
-            "a later driver of the same run replays the session"
+            "a later connection of the same run replays the session"
         );
     }
     for item in session(other_task, RunId::from_driver(other_task)) {
@@ -614,7 +614,7 @@ fn a_resumed_session_replayed_by_a_later_driver_of_the_agent_is_stored_once() {
             "a resume that moved to another task replays the session too"
         );
     }
-    let key = ThreadKey::driver(agent, resumed);
+    let key = ThreadKey::lease(agent, resumed);
     let fresh = NewThreadItem::for_run(
         &key,
         run,
@@ -632,7 +632,7 @@ fn a_resumed_session_replayed_by_a_later_driver_of_the_agent_is_stored_once() {
     assert_eq!(all.len(), 3, "{all:#?}");
     let other = AgentId::from_u128(2);
     let theirs = NewThreadItem::for_run(
-        &ThreadKey::driver(other, DriverId::from_u128(9)),
+        &ThreadKey::lease(other, DriverId::from_u128(9)),
         RunId::from_driver(DriverId::from_u128(9)),
         "claude:s:text:u-1",
         Timestamp::from_millis(30),

@@ -97,21 +97,21 @@ async fn accept(listener: TcpListener, mcp: Mcp) {
 
 #[derive(Debug, Clone)]
 struct Caller {
-    driver: DriverId,
+    lease: DriverId,
     token: String,
 }
 
 async fn route(mcp: Mcp, mut req: http::Request<Incoming>) -> Result<Response, Infallible> {
-    let driver = req
+    let lease = req
         .uri()
         .path()
-        .strip_prefix("/drivers/")
+        .strip_prefix("/connections/")
         .and_then(|rest| rest.strip_suffix("/mcp"))
         .and_then(|id| DriverId::from_str(id).ok());
-    let Some(driver) = driver else {
+    let Some(lease) = lease else {
         return Ok(plain(
             http::StatusCode::NOT_FOUND,
-            "each driver's tools are at /drivers/<driver id>/mcp",
+            "each connection's tools are at /connections/<connection id>/mcp",
         ));
     };
     let token = req
@@ -121,7 +121,7 @@ async fn route(mcp: Mcp, mut req: http::Request<Incoming>) -> Result<Response, I
         .and_then(|v| v.strip_prefix("Bearer "))
         .unwrap_or_default()
         .to_owned();
-    req.extensions_mut().insert(Caller { driver, token });
+    req.extensions_mut().insert(Caller { lease, token });
     mcp.call(req).await
 }
 
@@ -172,7 +172,7 @@ impl ServerHandler for Session {
         cx: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         let caller = caller(&cx)?;
-        match self.desk.listing(caller.driver, &caller.token).await {
+        match self.desk.listing(caller.lease, &caller.token).await {
             Ok(tools) => Ok(ListToolsResult::with_all_items(
                 tools.into_iter().map(listed).collect(),
             )),
@@ -201,13 +201,13 @@ impl ServerHandler for Session {
             x100_core::tool::ToolCall::ReadFile { file } => Some(*file),
             _ => None,
         };
-        let reply = match self.desk.call(caller.driver, &caller.token, call).await {
+        let reply = match self.desk.call(caller.lease, &caller.token, call).await {
             Ok(reply) => reply,
             Err(why) => return Ok(result(why, true)),
         };
         if let Some(file) = read
             && let Some((media_type, bytes)) =
-                self.desk.image(caller.driver, &caller.token, file).await
+                self.desk.image(caller.lease, &caller.token, file).await
         {
             use base64::Engine as _;
             let data = base64::engine::general_purpose::STANDARD.encode(bytes);

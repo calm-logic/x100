@@ -1,14 +1,14 @@
 use std::collections::BTreeSet;
 
 use x100_core::capacity::Account;
-use x100_core::driver::{
-    BringUnder, Chosen, Incompatible, OverShare, RetireReason, RunPurpose, Unfit,
-};
 use x100_core::effort::Effort;
 use x100_core::fold::{ProjectState, TaskRecord};
 use x100_core::harness::{HarnessModel, ModelChoice, ModelName, Tier};
 use x100_core::id::{AgentId, DriverId, HarnessId, MachineId, TaskId};
 use x100_core::party::Party;
+use x100_core::run::{
+    BringUnder, Chosen, Incompatible, OverShare, RetireReason, RunPurpose, Unfit,
+};
 
 use crate::rank::rank;
 use crate::rules::{self, Ask, Candidate, RULES};
@@ -26,7 +26,7 @@ pub struct Choice {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Warm {
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub carried: BTreeSet<TaskId>,
     pub accepted: bool,
     pub compacted: bool,
@@ -49,18 +49,14 @@ impl Need {
     pub(crate) fn task_in<'a>(&self, project: &'a ProjectState) -> Option<&'a TaskRecord> {
         let concurrency = project.agent(self.agent)?.max_concurrency;
         let current = project.current_task(self.agent).map(|t| t.task.id);
-        project.task(x100_core::driver::acts_for(
-            concurrency,
-            self.task,
-            current,
-        )?)
+        project.task(x100_core::run::acts_for(concurrency, self.task, current)?)
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
     Reuse {
-        driver: DriverId,
+        lease: DriverId,
         compact: Option<Compact>,
     },
     Start {
@@ -77,7 +73,7 @@ pub enum Compact {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ending {
-    pub driver: DriverId,
+    pub lease: DriverId,
     pub why: RetireReason,
     pub over: Option<OverShare>,
 }
@@ -145,14 +141,14 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     }
 
     let warm = need.warm.as_ref().and_then(|warm| {
-        let rec = world.project.driver(warm.driver)?;
+        let rec = world.project.lease(warm.lease)?;
         rec.state.is_live().then_some((warm, rec))
     });
     let task = task.map(|t| t.task.id);
     let mut ending = None;
     let mut reuse = None;
     if let Some((warm, rec)) = warm {
-        let d = &rec.driver;
+        let d = &rec.lease;
         let harness = world.daemon.harness(d.harness);
         let offer = harness.and_then(|h| h.models.iter().find(|m| m.model == d.model));
         let candidate = Candidate {
@@ -171,14 +167,14 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
             Ok(compact) => {
                 reuse = Some(OptionToRun {
                     candidate,
-                    warm: Some((warm.driver, compact)),
+                    warm: Some((warm.lease, compact)),
                 });
                 (RetireReason::Unfit(Unfit::PreferredModel), None)
             }
             Err(retired) => retired,
         };
         ending = Some(Ending {
-            driver: warm.driver,
+            lease: warm.lease,
             why,
             over,
         });
@@ -231,7 +227,7 @@ fn not_offered(world: &World, need: &Need, why: Vec<Incompatible>) -> Vec<Incomp
 fn keep(
     ask: &Ask,
     c: &Candidate,
-    rec: &x100_core::fold::DriverRecord,
+    rec: &x100_core::fold::LeaseRecord,
     warm: &Warm,
     task: Option<TaskId>,
     automatic: bool,
@@ -279,7 +275,7 @@ fn keep(
     }
 }
 
-fn should_compact(world: &World, rec: &x100_core::fold::DriverRecord) -> bool {
+fn should_compact(world: &World, rec: &x100_core::fold::LeaseRecord) -> bool {
     let share = world.daemon.settings().compact_at_context.value();
     if share == 0 {
         return true;
@@ -317,10 +313,10 @@ fn allocate(
         ask.budget().map_err(|why| vec![why])?;
         if list.is_empty()
             && target.is_none()
-            && let Some((driver, compact)) = warm.warm
+            && let Some((lease, compact)) = warm.warm
             && !avoid.contains(&warm.candidate.of())
         {
-            return Ok(Decision::Reuse { driver, compact });
+            return Ok(Decision::Reuse { lease, compact });
         }
     }
     for (i, entry) in list.iter().enumerate() {
@@ -415,8 +411,8 @@ fn first_compatible(
             .enumerate()
             .find_map(|(i, rule)| rule(ask, c).err().map(|r| (i, r)))
         else {
-            if let Some((driver, compact)) = option.warm {
-                return Ok(Decision::Reuse { driver, compact });
+            if let Some((lease, compact)) = option.warm {
+                return Ok(Decision::Reuse { lease, compact });
             }
             return Ok(Decision::Start {
                 choice: Choice {

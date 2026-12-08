@@ -313,13 +313,13 @@ pub struct InterruptTurn {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StopDriver {
     pub project: ProjectId,
-    pub driver: DriverId,
+    pub lease: DriverId,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadStartPack {
     pub project: ProjectId,
-    pub driver: DriverId,
+    pub lease: DriverId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -23,7 +23,7 @@ impl Call {
         let result = match &self.result {
             Some(Ok(r)) => format!("-> {}", clip(r, result_max)),
             Some(Err(e)) => format!("-> refused: {}", clip(e, result_max)),
-            None => "-> still in flight when the last driver stopped".to_owned(),
+            None => "-> still in flight when the last connection stopped".to_owned(),
         };
         format!("- {} {}\n  {result}", self.name(), clip(&input, arg_max))
     }

@@ -4,10 +4,6 @@ use x100_core::action::{ActionKind, AskMeAbout, ClassifiedBy, Decision, Request}
 use x100_core::agent::{Agent, AgentEvent, Position};
 use x100_core::appearance::Appearance;
 use x100_core::comment::{Comment, Target};
-use x100_core::driver::{
-    DriverEvent, Failure, Handoff, HandoffCause, InFlight, PlannedReason, StartReason,
-    TakeoverCause,
-};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::evidence::{Evidence, Shown};
@@ -21,6 +17,9 @@ use x100_core::objective::{
 };
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
+use x100_core::run::{
+    Failure, Handoff, HandoffCause, InFlight, LeaseEvent, PlannedReason, StartReason, TakeoverCause,
+};
 use x100_core::signal::{Reflection, Signal, SignalKind, Strength, Trigger};
 use x100_core::task::{
     Assignment, Opening, Outcome, Report, Task, TaskEvent, TaskFailure, Verdict,
@@ -82,8 +81,8 @@ fn project() -> P {
             max_concurrency: 1,
         }),
     );
-    let dc = b.start_driver(ceo, opus(), Effort::High, StartReason::Wake);
-    let dl = b.start_driver(lead, sonnet(), Effort::High, StartReason::Wake);
+    let dc = b.grant_lease(ceo, opus(), Effort::High, StartReason::Wake);
+    let dl = b.grant_lease(lead, sonnet(), Effort::High, StartReason::Wake);
     P {
         b,
         ceo,
@@ -105,7 +104,7 @@ impl P {
             made = Some(b.delegate_new(dl, "Frontend", title, "Do it.", effort));
         });
         let (task, worker) = made.unwrap();
-        let dw = self.b.start_driver(
+        let dw = self.b.grant_lease(
             worker,
             sonnet(),
             Effort::High,
@@ -173,7 +172,7 @@ impl P {
 }
 
 fn reported(p: &mut P, dw: DriverId, task: TaskId, outcome: Outcome, shown: Shown) {
-    let worker = p.state().driver(dw).unwrap().driver.agent;
+    let worker = p.state().lease(dw).unwrap().lease.agent;
     p.b.turn(dw, 1_000, |b| {
         b.push(
             Actor::Agent(worker),
@@ -203,7 +202,7 @@ fn a_send_back_is_a_signal_on_the_assignee_and_a_second_one_is_stronger() {
     assert_eq!(sent[0].task, Some(task));
     assert_eq!(sent[0].agent, Some(worker));
     assert_eq!(sent[0].words, "The list does not sort.");
-    let model = sent[0].model.as_ref().expect("the worker's driver");
+    let model = sent[0].model.as_ref().expect("the worker's connection");
     assert_eq!(
         (model.model.0.as_str(), model.effort),
         ("claude-sonnet", Effort::High)
@@ -296,7 +295,7 @@ fn an_action_the_builder_denies_is_a_signal_and_one_approved_is_not() {
         b.held(
             lead,
             Request::Command {
-                driver: dl,
+                lease: dl,
                 command: command.into(),
             },
             ActionKind::SendOutside,
@@ -363,12 +362,12 @@ fn the_builders_message_mid_task_steers_it_unless_it_answers_the_chief() {
 fn a_wait_after_a_status_makes_no_question_and_leaves_the_steer_alone() {
     let mut p = project();
     let task = p.builder_task("Build the shop");
-    let (driver, chief) = (p.dc, p.ceo);
+    let (lease, chief) = (p.dc, p.ceo);
     let body = "The old checkout task is discarded.";
     let mut status = None;
-    p.b.turn(driver, 1_000, |b| {
-        let message = b.post_lead(driver, body, None);
-        b.wait(driver, task, "Discarded the old task.", 10);
+    p.b.turn(lease, 1_000, |b| {
+        let message = b.post_lead(lease, body, None);
+        b.wait(lease, task, "Discarded the old task.", 10);
         status = Some(message);
     });
     let status = status.unwrap();
@@ -419,14 +418,14 @@ fn a_wait_after_a_status_makes_no_question_and_leaves_the_steer_alone() {
 }
 
 #[test]
-fn a_takeover_after_a_crash_is_a_signal_on_the_failed_driver_and_a_planned_handoff_is_not() {
+fn a_takeover_after_a_crash_is_a_signal_on_the_failed_connection_and_a_planned_handoff_is_not() {
     let mut p = project();
     let (task, worker, dw) = p.worker_task("Build the list");
     p.b.push(
         Actor::Daemon,
         ProjectEvent::Driver {
-            driver: dw,
-            event: DriverEvent::Failed(Failure::ProcessExited { code: Some(137) }),
+            lease: dw,
+            event: LeaseEvent::Failed(Failure::ProcessExited { code: Some(137) }),
         },
     );
     let handoff = |replaces, cause| {
@@ -440,7 +439,7 @@ fn a_takeover_after_a_crash_is_a_signal_on_the_failed_driver_and_a_planned_hando
         code: Some(137),
     }));
     let next =
-        p.b.start_driver(worker, opus(), Effort::High, handoff(dw, crash));
+        p.b.grant_lease(worker, opus(), Effort::High, handoff(dw, crash));
     let h = p.of(SignalKind::HandedOff);
     assert_eq!(h.len(), 1);
     assert_eq!((h[0].agent, h[0].task), (Some(worker), Some(task)));
@@ -453,19 +452,19 @@ fn a_takeover_after_a_crash_is_a_signal_on_the_failed_driver_and_a_planned_hando
     p.b.push(
         Actor::Daemon,
         ProjectEvent::Driver {
-            driver: next,
-            event: DriverEvent::HandoffStarted(PlannedReason::ContextFull),
+            lease: next,
+            event: LeaseEvent::HandoffStarted(PlannedReason::ContextFull),
         },
     );
     p.b.push(
         Actor::Daemon,
         ProjectEvent::Driver {
-            driver: next,
-            event: DriverEvent::TurnEnded,
+            lease: next,
+            event: LeaseEvent::TurnEnded,
         },
     );
     let planned = HandoffCause::Planned(PlannedReason::ContextFull);
-    p.b.start_driver(worker, sonnet(), Effort::High, handoff(next, planned));
+    p.b.grant_lease(worker, sonnet(), Effort::High, handoff(next, planned));
     assert_eq!(
         p.of(SignalKind::HandedOff).len(),
         1,
@@ -556,7 +555,7 @@ fn failed_tasks_do_not_move_the_usual_cost() {
         let failed = Outcome::Failed(TaskFailure::Assignee {
             reason: "It broke.".into(),
         });
-        let worker = p.state().driver(dw).unwrap().driver.agent;
+        let worker = p.state().lease(dw).unwrap().lease.agent;
         p.b.turn(dw, 500_000, |b| {
             b.push(
                 Actor::Agent(worker),

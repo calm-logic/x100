@@ -1,9 +1,5 @@
 use x100_core::action::{ActionKind, ActionState, AskMeAbout, ClassifiedBy, Risk};
 use x100_core::agent::{AgentState, Waiting};
-use x100_core::driver::{
-    DriverState, EndReason, Failure, HandoffCause, InFlight, PlannedReason, StartReason,
-    TakeoverCause,
-};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{ChatItem, ProjectPart, ProjectState, Record};
@@ -11,6 +7,10 @@ use x100_core::job::JobState;
 use x100_core::money::{Money, Percent};
 use x100_core::party::{Actor, Party};
 use x100_core::process::ProcessName;
+use x100_core::run::{
+    EndReason, Failure, HandoffCause, InFlight, LeaseState, PlannedReason, StartReason,
+    TakeoverCause,
+};
 use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::task::TaskState;
 use x100_core::testing::{Fernleaf, MACHINE, fernleaf, gpt, opus, sonnet};
@@ -30,7 +30,7 @@ fn dollars(micros: u64) -> Money {
 }
 
 #[test]
-fn the_team_tab_shows_the_tree_with_each_agents_task_driver_and_range() {
+fn the_team_tab_shows_the_tree_with_each_agents_task_connection_and_range() {
     let (f, s) = scenario();
     assert_eq!(s.children(f.ceo), vec![f.tech, f.product, f.marketing]);
     assert_eq!(s.children(f.tech), vec![f.backend, f.frontend]);
@@ -43,13 +43,9 @@ fn the_team_tab_shows_the_tree_with_each_agents_task_driver_and_range() {
     assert_eq!(ceo.agent.state, AgentState::Waiting(Waiting::OnWaits));
     assert_eq!(ceo.task.unwrap().task.title, "Launch Fernleaf");
     assert_eq!(ceo.progress, Some(Percent::new(60).unwrap()));
-    let driver = ceo.driver.unwrap();
+    let lease = ceo.lease.unwrap();
     assert_eq!(
-        (
-            driver.driver.harness,
-            &driver.driver.model,
-            driver.driver.effort
-        ),
+        (lease.lease.harness, &lease.lease.model, lease.lease.effort),
         (opus().harness, &opus().model, Effort::High)
     );
     assert_eq!(ceo.effort, EffortRange::FULL);
@@ -59,7 +55,7 @@ fn the_team_tab_shows_the_tree_with_each_agents_task_driver_and_range() {
     assert_eq!(tech.parent, Some(f.ceo));
     assert_eq!(tech.task.unwrap().task.title, "Build the site");
     assert_eq!(tech.progress, Some(Percent::new(75).unwrap()));
-    assert_eq!(tech.driver.unwrap().driver.model, gpt().model);
+    assert_eq!(tech.lease.unwrap().lease.model, gpt().model);
     assert_eq!(tech.effort, range(Effort::Medium, Effort::Max));
 
     let marketing = s.row(f.marketing).unwrap();
@@ -71,10 +67,10 @@ fn the_team_tab_shows_the_tree_with_each_agents_task_driver_and_range() {
     assert_eq!(backend.agent.state, AgentState::Working);
     assert_eq!(backend.task.unwrap().task.title, "Build the API");
     assert_eq!(backend.progress, Some(Percent::new(80).unwrap()));
-    assert_eq!(backend.driver.unwrap().driver.effort, Effort::High);
+    assert_eq!(backend.lease.unwrap().lease.effort, Effort::High);
     assert_eq!(backend.effort, range(Effort::Medium, Effort::Max));
 
-    assert!(s.row(f.research).unwrap().driver.is_none());
+    assert!(s.row(f.research).unwrap().lease.is_none());
     assert_eq!(
         s.trail(f.migrations),
         vec![f.ceo, f.tech, f.backend, f.migrations]
@@ -82,22 +78,22 @@ fn the_team_tab_shows_the_tree_with_each_agents_task_driver_and_range() {
 }
 
 #[test]
-fn an_agents_view_shows_its_drivers_and_why_each_ended() {
+fn an_agents_view_shows_its_connections_and_why_each_ended() {
     let (f, s) = scenario();
     let backend = s.agent(f.backend).unwrap();
     assert_eq!(
-        backend.drivers,
-        vec![f.failed_driver, f.takeover_driver, f.backend_driver]
+        backend.leases,
+        vec![f.failed_lease, f.takeover_lease, f.backend_lease]
     );
-    let failed = s.driver(f.failed_driver).unwrap();
-    assert_eq!(failed.state, DriverState::Failed(Failure::StreamBroke));
+    let failed = s.lease(f.failed_lease).unwrap();
+    assert_eq!(failed.state, LeaseState::Failed(Failure::StreamBroke));
     assert!(failed.ended.is_some());
 
-    let takeover = s.driver(f.takeover_driver).unwrap();
-    let StartReason::Handoff(h) = &takeover.driver.why else {
+    let takeover = s.lease(f.takeover_lease).unwrap();
+    let StartReason::Handoff(h) = &takeover.lease.why else {
         panic!("a handoff");
     };
-    assert_eq!(h.replaces, f.failed_driver);
+    assert_eq!(h.replaces, f.failed_lease);
     assert_eq!(
         h.cause,
         HandoffCause::Takeover(TakeoverCause::Failed(Failure::StreamBroke))
@@ -108,19 +104,19 @@ fn an_agents_view_shows_its_drivers_and_why_each_ended() {
             command: "cargo test".into()
         }
     );
-    assert_ne!(takeover.driver.harness, failed.driver.harness);
+    assert_ne!(takeover.lease.harness, failed.lease.harness);
     assert_eq!(
         takeover.state,
-        DriverState::Ended(EndReason::HandedOff(PlannedReason::EffortChanged))
+        LeaseState::Ended(EndReason::HandedOff(PlannedReason::EffortChanged))
     );
 
-    let current = s.driver(f.backend_driver).unwrap();
-    let StartReason::Handoff(h) = &current.driver.why else {
+    let current = s.lease(f.backend_lease).unwrap();
+    let StartReason::Handoff(h) = &current.lease.why else {
         panic!("a handoff");
     };
-    assert_eq!(h.replaces, f.takeover_driver);
+    assert_eq!(h.replaces, f.takeover_lease);
     assert_eq!(h.cause, HandoffCause::Planned(PlannedReason::EffortChanged));
-    assert_eq!(s.acting_driver(f.backend), Some(f.backend_driver));
+    assert_eq!(s.acting_lease(f.backend), Some(f.backend_lease));
     let _ = backend;
 }
 
@@ -159,18 +155,18 @@ fn an_agents_view_shows_its_skills_and_the_trials_about_them() {
 }
 
 #[test]
-fn the_drivers_list_shows_every_live_driver() {
+fn the_connections_list_shows_every_live_connection() {
     let (f, s) = scenario();
-    let live: Vec<_> = s.live_drivers().map(|d| d.driver.agent).collect();
+    let live: Vec<_> = s.live_leases().map(|d| d.lease.agent).collect();
     let mut expected = vec![f.ceo, f.tech, f.product, f.frontend, f.backend, f.marketing];
     let mut got = live.clone();
     got.sort();
     expected.sort();
     assert_eq!(got, expected);
-    for d in s.live_drivers() {
-        assert_eq!(d.driver.machine, MACHINE);
-        assert_eq!(d.state, DriverState::Warm);
-        if d.driver.agent == f.product {
+    for d in s.live_leases() {
+        assert_eq!(d.lease.machine, MACHINE);
+        assert_eq!(d.state, LeaseState::Warm);
+        if d.lease.agent == f.product {
             assert_eq!(d.context, None);
         } else {
             assert_eq!(d.context.unwrap().window, 200_000);
@@ -178,11 +174,11 @@ fn the_drivers_list_shows_every_live_driver() {
         assert!(d.spent.cost > Money::ZERO);
     }
     let marketing = s
-        .live_drivers()
-        .find(|d| d.driver.agent == f.marketing)
+        .live_leases()
+        .find(|d| d.lease.agent == f.marketing)
         .unwrap();
     assert_eq!(
-        (&marketing.driver.model, marketing.driver.effort),
+        (&marketing.lease.model, marketing.lease.effort),
         (&sonnet().model, Effort::Low)
     );
     assert_eq!(marketing.spent.cost, dollars(5_000_000));
@@ -403,8 +399,8 @@ fn each_event_says_which_parts_of_the_interface_it_changed() {
                     vec![ProjectPart::Log, ProjectPart::Settings]
                 );
             }
-            ProjectEvent::Driver { driver, .. } => {
-                assert!(ch.records.contains(&Record::Driver(*driver)));
+            ProjectEvent::Driver { lease, .. } => {
+                assert!(ch.records.contains(&Record::Driver(*lease)));
                 assert!(!ch.parts.contains(&ProjectPart::Chat));
             }
             _ => {}

@@ -2,7 +2,6 @@ mod common;
 
 use common::*;
 use x100_core::agent::{Agent, Position};
-use x100_core::driver::{BringUnder, Incompatible, RetireReason, RunPurpose, StartReason, Unfit};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::harness::Login;
@@ -11,6 +10,7 @@ use x100_core::id::HarnessId;
 use x100_core::ledger::{BudgetReached, Payer};
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
+use x100_core::run::{BringUnder, Incompatible, RetireReason, RunPurpose, StartReason, Unfit};
 use x100_core::testing::START;
 use x100_router::{Compact, Decision, Ending, Need, choose, slot};
 
@@ -155,7 +155,7 @@ fn run(s: &Setup) -> Expect {
         });
     }
     if let Some(w) = &warm {
-        let harness = p.state().driver(w.driver).unwrap().driver.harness;
+        let harness = p.state().lease(w.lease).unwrap().lease.harness;
         occupancy.take(&slot(&daemon, harness, MACHINE));
     }
     let need = Need {
@@ -272,7 +272,7 @@ fn the_choice_follows_the_table() {
             Expect::Start(mid(), Medium),
         ),
         (
-            "a model whose driver failed on the task is skipped for the next cheapest",
+            "a model whose connection failed on the task is skipped for the next cheapest",
             Setup {
                 avoid: vec![small()],
                 ..base()
@@ -289,7 +289,7 @@ fn the_choice_follows_the_table() {
             Expect::Start(mid(), Medium),
         ),
         (
-            "a skip never makes a driver that fails a rule compatible",
+            "a skip never makes a connection that fails a rule compatible",
             Setup {
                 allowed: vec![CHEAP],
                 cooling: vec![small(), mid()],
@@ -303,7 +303,7 @@ fn the_choice_follows_the_table() {
             ]),
         ),
         (
-            "a login at its cap of terminal drivers is skipped",
+            "a login at its cap of terminal connections is skipped",
             Setup {
                 cheap_login: Some((4, 4)),
                 ..base()
@@ -407,7 +407,7 @@ fn the_choice_follows_the_table() {
             Expect::Waits(vec![budget(BudgetReached::Project)]),
         ),
         (
-            "a compatible warm driver is reused",
+            "a compatible warm connection is reused",
             Setup {
                 warm: Some((mid(), Medium, 10_000)),
                 ..base()
@@ -415,7 +415,7 @@ fn the_choice_follows_the_table() {
             Expect::Reuse,
         ),
         (
-            "a warm driver above the new task's required effort stays warm",
+            "a warm connection above the new task's required effort stays warm",
             Setup {
                 warm: Some((mid(), High, 10_000)),
                 needs: Medium,
@@ -424,7 +424,7 @@ fn the_choice_follows_the_table() {
             Expect::Reuse,
         ),
         (
-            "a task needing more effort than the warm driver has gets a new driver",
+            "a task needing more effort than the warm connection has gets a new connection",
             Setup {
                 warm: Some((small(), Low, 10_000)),
                 needs: High,
@@ -433,7 +433,7 @@ fn the_choice_follows_the_table() {
             Expect::Replace(mid(), High, RetireReason::Unfit(Unfit::EffortChanged)),
         ),
         (
-            "a warm driver below a narrowed range gets a new driver",
+            "a warm connection below a narrowed range gets a new connection",
             Setup {
                 warm: Some((small(), Low, 10_000)),
                 narrow_to: Some((High, Max)),
@@ -442,7 +442,7 @@ fn the_choice_follows_the_table() {
             Expect::Replace(mid(), High, RetireReason::Unfit(Unfit::RangeNarrowed)),
         ),
         (
-            "a warm driver past retire_at_context compacts before its next turn",
+            "a warm connection past retire_at_context compacts before its next turn",
             Setup {
                 warm: Some((mid(), Medium, 150_000)),
                 ..base()
@@ -450,7 +450,7 @@ fn the_choice_follows_the_table() {
             Expect::CompactOverShare,
         ),
         (
-            "a warm driver at exactly retire_at_context is not past it, and is reused",
+            "a warm connection at exactly retire_at_context is not past it, and is reused",
             Setup {
                 warm: Some((mid(), Medium, 100_000)),
                 ..base()
@@ -458,7 +458,7 @@ fn the_choice_follows_the_table() {
             Expect::Reuse,
         ),
         (
-            "a warm driver past retire_at_context whose harness cannot compact is retired for a new one",
+            "a warm connection past retire_at_context whose harness cannot compact is retired for a new one",
             Setup {
                 warm: Some((small(), Low, 150_000)),
                 compaction: false,
@@ -467,7 +467,7 @@ fn the_choice_follows_the_table() {
             Expect::ReplaceOverShare(mid(), Medium, BringUnder::CannotCompact),
         ),
         (
-            "a warm driver still past retire_at_context after compacting is retired for a new one",
+            "a warm connection still past retire_at_context after compacting is retired for a new one",
             Setup {
                 warm: Some((small(), Low, 150_000)),
                 compacted: true,
@@ -476,7 +476,7 @@ fn the_choice_follows_the_table() {
             Expect::ReplaceOverShare(mid(), Medium, BringUnder::StillOver),
         ),
         (
-            "a warm driver past retire_at_context compacts for being past it even after an accepted task",
+            "a warm connection past retire_at_context compacts for being past it even after an accepted task",
             Setup {
                 warm: Some((mid(), Medium, 150_000)),
                 accepted: true,
@@ -485,7 +485,7 @@ fn the_choice_follows_the_table() {
             Expect::CompactOverShare,
         ),
         (
-            "a warm driver whose harness was turned off gets a new driver",
+            "a warm connection whose harness was turned off gets a new connection",
             Setup {
                 warm: Some((large(), Low, 10_000)),
                 allowed: vec![CHEAP],
@@ -494,7 +494,7 @@ fn the_choice_follows_the_table() {
             Expect::Replace(mid(), Medium, RetireReason::Unfit(Unfit::Disallowed)),
         ),
         (
-            "a warm driver whose model cools off gets a new driver",
+            "a warm connection whose model cools off gets a new connection",
             Setup {
                 warm: Some((small(), Low, 10_000)),
                 cooling: vec![small()],
@@ -503,7 +503,7 @@ fn the_choice_follows_the_table() {
             Expect::Replace(mid(), Medium, RetireReason::Unfit(Unfit::CoolingOff)),
         ),
         (
-            "a warm driver on a full machine is still reused: it holds its room",
+            "a warm connection on a full machine is still reused: it holds its room",
             Setup {
                 warm: Some((mid(), Medium, 10_000)),
                 cap: 1,
@@ -512,7 +512,7 @@ fn the_choice_follows_the_table() {
             Expect::Reuse,
         ),
         (
-            "after a task it carried was accepted, a warm driver below compact_at_context is reused without compacting",
+            "after a task it carried was accepted, a warm connection below compact_at_context is reused without compacting",
             Setup {
                 warm: Some((mid(), Medium, 10_000)),
                 accepted: true,
@@ -521,7 +521,7 @@ fn the_choice_follows_the_table() {
             Expect::Reuse,
         ),
         (
-            "after an accepted task, a warm driver at or past compact_at_context compacts before its next turn",
+            "after an accepted task, a warm connection at or past compact_at_context compacts before its next turn",
             Setup {
                 warm: Some((mid(), Medium, 90_000)),
                 accepted: true,
@@ -531,7 +531,7 @@ fn the_choice_follows_the_table() {
             Expect::CompactThenReuse,
         ),
         (
-            "after an accepted task with compact_at_context at 0, even a lightly filled warm driver compacts",
+            "after an accepted task with compact_at_context at 0, even a lightly filled warm connection compacts",
             Setup {
                 warm: Some((mid(), Medium, 10_000)),
                 accepted: true,
@@ -562,7 +562,7 @@ fn the_choice_follows_the_table() {
             Expect::Replace(mid(), Medium, RetireReason::CannotCompact),
         ),
         (
-            "a warm driver takes no turn once the budget is reached",
+            "a warm connection takes no turn once the budget is reached",
             Setup {
                 warm: Some((mid(), Medium, 10_000)),
                 lead_spent: 10_000_000,
@@ -571,7 +571,7 @@ fn the_choice_follows_the_table() {
             Expect::Waits(vec![budget(BudgetReached::Lead(LEAD))]),
         ),
         (
-            "an unfit warm driver is not ended when nothing else would do",
+            "an unfit warm connection is not ended when nothing else would do",
             Setup {
                 warm: Some((small(), Low, 10_000)),
                 needs: Max,
@@ -667,7 +667,7 @@ fn changing_a_range_or_a_budget_changes_the_next_decision() {
 }
 
 #[test]
-fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
+fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_connection() {
     assert_eq!(run(&base()), Expect::Start(mid(), Medium));
 
     assert_eq!(
@@ -841,9 +841,9 @@ fn a_tasks_list_is_followed_in_order_and_fails_over_down_it() {
 }
 
 #[test]
-fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
-    use x100_core::driver::{DriverEvent, StopReason};
+fn a_warm_connection_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
     use x100_core::inbox::InboxItem;
+    use x100_core::run::{LeaseEvent, StopReason};
     let cap = 2;
     let d = daemon(cap, &[]);
     let mut p = Project::new(
@@ -876,15 +876,15 @@ fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
     p.b.push(
         x100_core::party::Actor::Daemon,
         x100_core::event::ProjectEvent::Driver {
-            driver: warm.driver,
-            event: DriverEvent::Stopped(StopReason::ReplacedByBuilder),
+            lease: warm.lease,
+            event: LeaseEvent::Stopped(StopReason::ReplacedByBuilder),
         },
     );
     let without_it = occupied(cap, None);
     let decided = choose(&world(&d, p.state(), &installed, &without_it, START), &need);
     assert!(
         matches!(&decided, Err(why) if why.iter().any(|w| matches!(w, Incompatible::MachineFull { .. }))),
-        "no room is freed for a driver that has gone: {decided:?}"
+        "no room is freed for a connection that has gone: {decided:?}"
     );
     let replace = Need {
         pick: x100_router::Pick {
@@ -899,7 +899,7 @@ fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
     );
     assert!(
         matches!(&decided, Err(why) if why.iter().any(|w| matches!(w, Incompatible::MachineFull { .. }))),
-        "no room is freed for a driver that has gone: {decided:?}"
+        "no room is freed for a connection that has gone: {decided:?}"
     );
 }
 
@@ -993,7 +993,7 @@ impl OneLogin {
         };
         self.p
             .b
-            .start_driver(agent, on, choice.effort, StartReason::Wake);
+            .grant_lease(agent, on, choice.effort, StartReason::Wake);
     }
 
     fn kept() -> Vec<Incompatible> {
@@ -1016,7 +1016,7 @@ impl OneLogin {
 }
 
 #[test]
-fn workers_leave_a_slot_on_the_login_for_each_chief_and_lead_without_a_driver() {
+fn workers_leave_a_slot_on_the_login_for_each_chief_and_lead_without_a_connection() {
     let mut t = OneLogin::new(4, 4, 10);
     let mut refused = Vec::new();
     for w in t.workers.clone() {
@@ -1039,7 +1039,7 @@ fn a_chief_or_lead_is_never_refused_for_the_slots_kept_for_managers() {
             let mut t = OneLogin::new(cap, u128::from(live) + 1, 10);
             for &w in &t.workers.clone()[..live as usize] {
                 let on = small();
-                t.p.b.start_driver(w, on, Low, StartReason::Wake);
+                t.p.b.grant_lease(w, on, Low, StartReason::Wake);
             }
             let waiting = t.workers[live as usize];
             let all = [t.p.state()];
@@ -1111,7 +1111,7 @@ fn another_projects_workers_leave_the_slots_kept_for_managers() {
             Ok(d) => theirs.started(w, d),
             Err(why) => {
                 assert_eq!(why, OneLogin::kept());
-                assert_eq!(theirs.p.state().live_drivers().count(), 4);
+                assert_eq!(theirs.p.state().live_leases().count(), 4);
                 return;
             }
         }

@@ -106,7 +106,7 @@ impl EgressReport {
             .map(|(credential, outcome)| CredentialUse {
                 credential: *credential,
                 agent: self.requester.agent,
-                driver: Some(self.requester.driver),
+                lease: Some(self.requester.lease),
                 via: Via::Proxy {
                     host: self.host.clone(),
                 },
@@ -117,7 +117,7 @@ impl EgressReport {
 
     pub fn request(&self) -> Action {
         Action::Egress {
-            driver: self.requester.driver,
+            lease: self.requester.lease,
             host: self.host.clone(),
             method: self.method.clone(),
             path: self.path.clone(),

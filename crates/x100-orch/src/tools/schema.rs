@@ -582,7 +582,10 @@ pub(crate) fn schema(tool: Tool) -> Value {
         Tool::SetEffort => object(
             &[
                 ("agent", id(AgentId::PREFIX, "The agent.")),
-                ("range", effort_range("The range its drivers may run at.")),
+                (
+                    "range",
+                    effort_range("The range its connections may run at."),
+                ),
             ],
             &[],
         ),
@@ -1587,7 +1590,10 @@ fn lead_spec() -> Value {
         &[
             ("role", text("The lead's role, such as Tech.")),
             ("charter", text("What the lead is for and how it works.")),
-            ("effort", effort_range("The range its drivers may run at.")),
+            (
+                "effort",
+                effort_range("The range its connections may run at."),
+            ),
             ("budget", money("Its budget.")),
         ],
         &[],
