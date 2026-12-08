@@ -25,6 +25,8 @@ const INSTRUCTIONS: &str = "x100 runs teams of coding agents as an organisation,
      act_ held action, cmt_ comment, sdc_ spec document, spc_ specification, fil_ file, evi_ \
      evidence. Credentials are never shown here.";
 
+const RECHECK: std::time::Duration = std::time::Duration::from_secs(5);
+
 #[derive(Clone)]
 pub struct Server {
     daemon: Arc<Daemon>,
@@ -115,6 +117,11 @@ impl ServerHandler for Server {
                 .stale()
                 .map(|s| s.says(x100_client::link::RESTART_MCP))
         };
+        if client.stale().is_some()
+            && let Ok(Some(still)) = tokio::time::timeout(RECHECK, client.recheck()).await
+        {
+            return Ok(result(still.says(x100_client::link::RESTART_MCP), true));
+        }
         if let Some(why) = stale() {
             return Ok(result(why, true));
         }

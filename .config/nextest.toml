@@ -63,6 +63,7 @@ test-group = "real-cli"
 [[profile.default.overrides]]
 filter = """
   (package(x100-jobs) & binary(=real_clock)) |
+  (package(x100-client) & binary(=other_build)) |
   (package(x100d) & binary(=capacity)) |
   (package(x100-orch) & binary(=objective))
 """
