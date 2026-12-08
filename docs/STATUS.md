@@ -5,6 +5,29 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Approval stack (2026-12-08).** On `approval-stack` from main 1c1d30ca, not yet on main.
+  - One dock above the composer (app) and above the input (terminal) holds held approvals, held merges and the
+    lead's questions, one at a time, with "N of M" and arrows. `x100_client::stack` orders them as `waiting()`
+    does (oldest first, ties by key) and its `settle` keeps the item on screen: a new item never changes it, and
+    when it leaves the next one after it shows, else the one before. The held strip, the question card in the
+    composer, the terminal's Held tab and `views/held.rs` are gone.
+  - Keys: Alt+Y approves, Alt+N denies (sends a merge back), both ignored for one second after an item comes on
+    screen, measured on the clock the tests control (gpui's executor in the app, an injected `Clock` in the
+    terminal). Alt+Up and Alt+Down move; digits answer the question on screen when the composer is empty. A plain
+    message answers the question on screen and goes to the lead as an ordinary message when an approval is on
+    screen. MCP and `x100 send` keep the oldest open question. Buttons are disabled while a decision is in
+    flight, and a `wrong_state` answer leaves silently.
+  - The dock is at most 0.4 of the chat column (two fifths of the body in the terminal) with a scrolling body and
+    a fixed header and actions. The fold is kept per item. A request over 4,000 characters shows head and tail
+    with "N characters in the middle are not shown". Task and thread links and the time in `words::when` form
+    are in the app; a held block in an agent's thread has an "Open in chat" link that selects the item.
+  - Checked on Linux under WSL2 only, not verified on macOS. `x100-client` stack tests (13), `x100-app` held and
+    questions (16) and `x100-tui` held, tabs and questions (17) pass. Every new test failed on 1c1d30ca: the
+    client tests did not compile, the ten terminal held tests timed out waiting for the dock, and
+    `tab_keys_and_dots` failed on the Held tab.
+  - Not built: the "Answered: <label>" post text, a terminal Open in chat or Review key, always allow, deny with a
+    note. In the terminal a question's heading is "Decision"; the app uses the question's header. Items with
+    equal times order by key, so fake-clock tests read the order from `stack::items`.
 - **K6-pre, thread and window polish (2026-12-08).** On k6-pre from c2299948 (K4b, not yet on main).
   - Threads: between two text blocks, tool calls, thinking and routine x100 outcomes are one closed work group
     with a summary ("Ran 1 command, used 1 tool and thought 2 times · 1 failed"). The client builds it
