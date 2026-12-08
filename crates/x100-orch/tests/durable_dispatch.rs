@@ -68,6 +68,7 @@ fn steer_script(flag: &Path, closed: &Path) -> String {
     let (wait_flag, wait_closed) = (wait(&flag), wait(&closed));
     let look = r#"{ call = { read_log = { from = 1, limit = 5 } } }"#;
     let unreported = r#"{ call = { read_log = { from = 1, limit = 5 } }, unreported = true }"#;
+    let started = r#"{ call = { update_task = { task = "{{input:Current task}}", progress = { note = "Started.", done = 5 } } } }"#;
     let post = r#"{ call = { post = { to = "{{input:Current task}}", text = "On it." } } }"#;
     let post_unreported = r#"{ call = { post = { to = "{{input:Current task}}", text = "Still on it." } }, unreported = true }"#;
     format!(
@@ -89,8 +90,8 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Steer-closed work" }}
-steps = [{post}, {wait_flag}, {post_unreported}, {wait_closed}, {{ text = "Turn over." }}]
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Current task: " }}
+steps = [{started}, {post}, {wait_flag}, {post_unreported}, {wait_closed}, {{ text = "Turn over." }}]
 {TAIL}"#
     )
 }
@@ -421,8 +422,37 @@ async fn a_steer_confirmed_read_is_not_given_again() {
     w.finish().await;
 }
 
+fn told_back(w: &World, agent: AgentId, task: TaskId, marker: &str) {
+    let (items, read) = steer_items(w, agent, marker);
+    assert_eq!(read, Some(ReadState::Unread));
+    let s = w.state();
+    assert!(
+        s.leases()
+            .filter(|d| d.run.agent == agent && d.run.task == Some(task))
+            .all(|d| s.run(d.lease.run).is_some_and(|r| !r.is_open())),
+        "the steered run is closed"
+    );
+    let waiting: Vec<_> = s.agent(agent).unwrap().inbox.waiting().collect();
+    let back = turns_given(w, &items) == 1 || items.iter().all(|i| waiting.contains(i));
+    assert!(
+        back,
+        "the steer's items are back in the inbox\n{}",
+        w.summary()
+    );
+    let notices: Vec<_> = s
+        .messages()
+        .filter(|m| m.message.route == Route::DaemonToBuilder)
+        .map(|m| m.message.body.clone())
+        .collect();
+    assert!(
+        notices.iter().any(|b| b.contains(marker)),
+        "the builder, who sent the steer, is told: {notices:?}"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn a_steer_unread_when_its_run_closes_goes_back_to_the_inbox_and_its_sender_is_told() {
+async fn a_steer_unread_when_its_run_closes_under_a_turn_that_ends_normally_goes_back_and_its_sender_is_told()
+ {
     let Steered {
         w,
         agent,
@@ -442,33 +472,43 @@ async fn a_steer_unread_when_its_run_closes_goes_back_to_the_inbox_and_its_sende
                 event: cancelled,
             },
         )
-        .expect("the builder cancels the task");
+        .expect("the run closes with no interrupt");
     std::fs::write(&closed, "go").unwrap();
     w.settle().await;
-    let (items, read) = steer_items(&w, agent, "STEER-CLOSED");
-    assert_eq!(read, Some(ReadState::Unread));
-    let s = w.state();
+    told_back(&w, agent, task, "STEER-CLOSED");
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steer_unread_when_the_builder_cancels_its_task_goes_back_and_its_sender_is_told() {
+    let Steered {
+        w,
+        agent,
+        task,
+        _dir,
+        ..
+    } = steered("Start: steer-closed", "STEER-CANCELLED", true).await;
+    let cancel = serde_json::from_value(serde_json::json!({
+        "task": task,
+        "state": "cancel",
+        "reason": "No longer needed.",
+    }))
+    .unwrap();
+    w.orch
+        .update_issue(w.project, cancel)
+        .await
+        .expect("the builder cancels the task");
+    w.settle().await;
+    let interrupted = w.log().iter().any(|e| {
+        matches!(&e.event,
+            ProjectEvent::Lease { lease, event: LeaseEvent::TurnInterrupted }
+                if w.state().lease(*lease).is_some_and(|d| d.run.agent == agent))
+    });
     assert!(
-        s.leases()
-            .filter(|d| d.run.agent == agent && d.run.task == Some(task))
-            .all(|d| s.run(d.lease.run).is_some_and(|r| !r.is_open())),
-        "the steered run is closed"
-    );
-    let waiting: Vec<_> = s.agent(agent).unwrap().inbox.waiting().collect();
-    let back = turns_given(&w, &items) == 1 || items.iter().all(|i| waiting.contains(i));
-    assert!(
-        back,
-        "the steer's items are back in the inbox\n{}",
+        interrupted,
+        "the cancel interrupts the turn\n{}",
         w.summary()
     );
-    let notices: Vec<_> = s
-        .messages()
-        .filter(|m| m.message.route == Route::DaemonToBuilder)
-        .map(|m| m.message.body.clone())
-        .collect();
-    assert!(
-        notices.iter().any(|b| b.contains("STEER-CLOSED")),
-        "the builder, who sent the steer, is told: {notices:?}"
-    );
+    told_back(&w, agent, task, "STEER-CANCELLED");
     w.finish().await;
 }

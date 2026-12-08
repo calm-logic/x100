@@ -196,7 +196,8 @@ impl Actor_ {
                 x100_router::DEFAULT_WARM.max(o)
             });
         let until = blocking(move || {
-            ctx.commit_with_items(|_, clock| {
+            ctx.commit_with_items(|s, clock| {
+                let (told, notes) = turns::steers_unread(s, clock, lease);
                 let until = clock.now() + lifetime;
                 let job = x100_core::job::Job {
                     id: crate::ids::new_id(clock, x100_core::id::JobId::new),
@@ -205,7 +206,7 @@ impl Actor_ {
                         x100_core::job::ProjectRoutine::EndWarmPeriod { lease },
                     ),
                 };
-                let events = vec![
+                let mut events = vec![
                     (
                         Actor::Daemon,
                         ProjectEvent::Lease {
@@ -215,7 +216,9 @@ impl Actor_ {
                     ),
                     (Actor::Daemon, ProjectEvent::JobScheduled(job)),
                 ];
-                (events, ended_item.into_iter().collect(), until)
+                events.extend(told);
+                let items = ended_item.into_iter().chain(notes).collect();
+                (events, items, until)
             })
         })
         .await
