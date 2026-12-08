@@ -1,1 +1,0 @@
-1526de9146b08a41307e7cce2c447ceb640933d5 2026-12-07 K3c: one conversion from harness output to thread items, streaming writes coalesced, a driver's start apart from a model change, restored assertions, docs
