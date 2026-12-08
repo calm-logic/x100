@@ -1818,7 +1818,7 @@ finished tasks covers every task whose branch is finished, shown or not. Sibling
 opened in, so a task never moves as it changes status, and opening the finished work shows it in place, not
 in a list of its own.
 
-**Filtering.** **decided (owner, 2026-12-01)** One filter, `x100_core::task_search::TaskFilter`, says which
+**Filtering.** **decided (owner, 2026-12-01; search reads spec links, plan of record, 2026-12-05, section 19.2)** One filter, `x100_core::task_search::TaskFilter`, says which
 tasks show in both interfaces, in the agents' `search_tasks` and in the builder's MCP `tasks`, and one matcher
 (`task_search::Matcher`, built once per filter with the tasks and agents it names looked up) reads it, so the same
 filter means the same tasks everywhere. Its fields: free text (`query`: every word, ignoring case, in the number,
