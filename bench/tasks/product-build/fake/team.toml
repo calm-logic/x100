@@ -30,9 +30,6 @@ when = { input_contains = "A message from the builder." }
 steps = [
   { call = { raise_task = { title = "Shelf, a web app with an API that keeps track of the office's shared books", ask = "Shelf, a web app with an API that keeps track of the office's shared books.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "- BRD-1: The office keeps track of its shared books." } } },
-  { call = { write_spec = { spec = "prd", status = "draft", body = "- PRD-1: Books are added, lent, returned and searched, on the page and in the API." } } },
-  { call = { write_spec = { spec = "add", status = "draft", body = "- ADD-1: One Python app serves the page and the API." } } },
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds Shelf's page and API.", effort = { min = "low", max = "high" }, budget = 2000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the books", ask = "Adding and listing books, on the page and in the API.", attachments = [] } }, effort = "low" } }, save = "work" },

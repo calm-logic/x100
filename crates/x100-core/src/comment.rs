@@ -97,9 +97,7 @@ impl std::str::FromStr for PostTarget {
             return Ok(PostTarget::Lead);
         }
         s.parse::<Target>().map(PostTarget::from).map_err(|_| {
-            format!(
-                "`{s}` is neither `lead`, a task id (`tsk_...`) nor a file id (`fil_...`)"
-            )
+            format!("`{s}` is neither `lead`, a task id (`tsk_...`) nor a file id (`fil_...`)")
         })
     }
 }

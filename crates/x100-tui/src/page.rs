@@ -16,10 +16,7 @@ pub enum Target {
     Agent(AgentId),
     Lease(Lease),
     Task(TaskId),
-    SpecItem {
-        spec: x100_core::spec::SpecKind,
-        item: String,
-    },
+    SpecFile(String),
     TeamLead(AgentId),
     Setting(Setting),
     DaemonSetting(x100_client::daemon_settings::Field),

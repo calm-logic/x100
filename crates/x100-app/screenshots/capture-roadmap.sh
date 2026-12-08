@@ -52,13 +52,17 @@ task() {
 }
 
 # The shop first, so the window opens on it.
-shop=$(x100 new --name "Fernleaf" "Launch the Fernleaf shop")
+shop=$(x100 new --name "Fernleaf")
+request_spec "$work/projects/fernleaf"
+x100 send --project "$shop" "Launch the Fernleaf shop" >/dev/null
 task "$shop" "Launch copy" Done >/dev/null
 task "$shop" "Add a newsletter link" NewIdea >/dev/null
 deploy=$(task "$shop" Deploy InProgress)
 x100 log --project "$shop" --all -f --until "Ops began waiting" --timeout 120 >/dev/null
 x100 stop task "$deploy" --project "$shop" >/dev/null
-todo=$(x100 new --name "Todo" "Record the todo page")
+todo=$(x100 new --name "Todo")
+request_spec "$work/projects/todo"
+x100 send --project "$todo" "Record the todo page" >/dev/null
 task "$todo" "Build the todo page" Done >/dev/null
 x100 log --project "$todo" --all -f --until "Project lead began waiting for a reply" --timeout 120 >/dev/null
 

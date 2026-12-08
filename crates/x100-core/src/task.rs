@@ -478,10 +478,7 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         (S::Open, E::Cancelled { .. }) => Some(S::Cancelled(None, None)),
         (S::Open, E::Delegated(a)) if a.starts_at_once() => Some(S::InProgress(fresh(a))),
         (S::Open, E::Delegated(a)) => Some(S::Pending(fresh(a))),
-        (
-            S::Open,
-            E::PrioritySet(_) | E::SpecsSet(_) | E::SizeSet { .. },
-        ) => Some(S::Open),
+        (S::Open, E::PrioritySet(_) | E::SpecsSet(_) | E::SizeSet { .. }) => Some(S::Open),
         (S::Pending(a) | S::InProgress(a), E::Delegated(b))
             if b.delegator == Party::Agent(a.assignee) =>
         {

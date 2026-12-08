@@ -905,7 +905,7 @@ fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> 
 
 const REFLECTION_DELEGATES_NOTHING: &str = "A reflection changes notes and skills, never the \
      product, and merges nothing, so no work goes under it: propose what should change with \
-     `propose_change`. Work on the product goes under the task it serves: `raise_task` at the \
+     `propose_change`. Work on the product goes under the task it belongs to: `raise_task` at the \
      top of the tree, then take it up with `start_task`.";
 
 fn held(at: &At) -> String {
@@ -1182,7 +1182,8 @@ pub(super) fn update(
         );
     }
     let relinks = specs.is_some() && effort.is_none();
-    let text_only = effort.is_none() && specs.is_none() && progress.is_some_and(|p| p.done.is_none());
+    let text_only =
+        effort.is_none() && specs.is_none() && progress.is_some_and(|p| p.done.is_none());
     let (assignment, holder) = match at.held_task(task) {
         Ok(assignment) => (Some(assignment), true),
         Err(refusal) => {
@@ -1256,7 +1257,11 @@ pub(super) fn update(
     })
 }
 
-fn relinked(at: &At, task: TaskId, links: &[SpecLink]) -> Result<Option<(Actor, ProjectEvent)>, Refusal> {
+fn relinked(
+    at: &At,
+    task: TaskId,
+    links: &[SpecLink],
+) -> Result<Option<(Actor, ProjectEvent)>, Refusal> {
     at.specs(links)?;
     let rec = at
         .state

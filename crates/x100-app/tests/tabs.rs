@@ -8,7 +8,7 @@ use x100_app::notice::Outcome;
 use x100_app::preview::PreviewView;
 use x100_app::settings::{Control, SettingsModel, SettingsView};
 use x100_app::shell::Shell;
-use x100_app::specs::{SpecModel, SpecsView};
+use x100_app::specs::SpecsView;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_app::tasks::TasksView;
 use x100_client::Client;
@@ -18,7 +18,6 @@ use x100_core::action::AskMeAbout;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::ProjectId;
-use x100_core::spec::SpecKind;
 
 const PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
@@ -189,29 +188,39 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
     let state = o.state();
 
     let specs = o.open::<SpecsView>(Tab::Specs);
-    let mut written = 0;
-    for (kind, selector) in [
-        (SpecKind::Brd, "spec-BRD"),
-        (SpecKind::Prd, "spec-PRD"),
-        (SpecKind::Add, "spec-ADD"),
-    ] {
-        o.click(selector.into());
-        let want = SpecModel::read(&state, kind);
-        written += usize::from(want.is_some());
-        o.pump_until("the spec is shown", |vcx| {
-            vcx.read(|cx| specs.read(cx).shown().cloned()) == want
-        });
-        if let Some(want) = want {
-            assert!(want.revision >= 1 && !want.body.is_empty());
-            assert!(
-                want.author == "Lead" || want.author == "Product" || want.author == "Tech",
-                "{}",
-                want.author
-            );
-        }
-    }
-    assert_eq!(written, state.specs().count());
-    assert!(written >= 2, "the script writes at least the BRD and PRD");
+    let launch = state
+        .tasks()
+        .find(|t| t.task.title == "Launch Fernleaf")
+        .expect("the lead raised the launch");
+    o.pump_until("main's spec file is listed and read", |vcx| {
+        vcx.read(|cx| {
+            let s = specs.read(cx);
+            let listed = s.list().and_then(|l| l.as_ref().ok()).is_some_and(|l| {
+                l.files.len() == 1
+                    && l.files[0].path == "specs/brief.md"
+                    && l.files[0]
+                        .headings
+                        .iter()
+                        .any(|h| h.anchor == "launch" && h.tasks == [launch.task.id])
+                    && l.missing.is_empty()
+            });
+            let read = s
+                .shown()
+                .and_then(|t| t.as_ref().ok())
+                .is_some_and(|t| t.path == "specs/brief.md" && t.text == FERNLEAF_SPEC);
+            listed && read
+        })
+    });
+    assert!(bounds(&mut o.vcx, "spec-file-0").is_some());
+    assert!(
+        bounds(&mut o.vcx, "spec-task-0-1-0").is_some(),
+        "the Launch heading names its task"
+    );
+    o.click("spec-task-0-1-0".into());
+    o.pump_until("the heading's task opens", |vcx| {
+        bounds(vcx, "thread-list-task").is_some()
+    });
+    o.click("thread-close".into());
 
     let tasks = o.open::<TasksView>(Tab::Tasks);
     let want = Roadmap::read(&state, &Folding::default());
@@ -741,10 +750,10 @@ fn with_specs_off_the_specs_tab_is_hidden_and_on_shows_it_again() {
     let set = |o: &Open, on: bool| {
         o.run
             .rt
-            .block_on(o.client.change_setting(
-                o.project,
-                x100_core::project::SettingChange::Specs(on),
-            ))
+            .block_on(
+                o.client
+                    .change_setting(o.project, x100_core::project::SettingChange::Specs(on)),
+            )
             .expect("the setting is taken");
     };
     assert!(bounds(&mut o.vcx, "tab-Specs").is_some());
@@ -760,4 +769,11 @@ fn with_specs_off_the_specs_tab_is_hidden_and_on_shows_it_again() {
     pump_until(&mut o.vcx, "the Specs tab is back", |vcx| {
         bounds(vcx, "tab-Specs").is_some()
     });
+
+    o.open::<x100_app::settings::SettingsView>(Tab::Settings);
+    o.click("project-specs".into());
+    pump_until(&mut o.vcx, "the toggle turns specs off", |vcx| {
+        bounds(vcx, "tab-Specs").is_none()
+    });
+    assert!(!o.state().project().unwrap().settings.specs);
 }

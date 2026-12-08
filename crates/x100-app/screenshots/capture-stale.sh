@@ -69,6 +69,7 @@ ffmpeg -loglevel error -y -f x11grab -video_size 1400x900 -framerate 10 -i "$DIS
   -pix_fmt yuv420p "$work/stale.mp4" </dev/null &
 recorder=$!
 create_from_picker "Review"
+request_spec "$work/projects/review"
 drive click 700 420 sleep 0.5 type "Review the turns." sleep 0.4 key Return
 for _ in $(seq 60); do [[ -n $(x100 projects) ]] && break; sleep 0.5; done
 sleep 3

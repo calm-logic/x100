@@ -1,40 +1,40 @@
 x100 · Fernleaf · 8 agents · Needs you 1 * (Ctrl-W)
- 1 Chat  2 Held  3 Team•  4 Specs•  5 Tasks•  6 Budget•  7 Log•  8 Preview  9 Settings•
-›_ Used 1 tool ▾
-◆ x100 · tool delegate · carried out
-›_ Used 1 tool ▾
-◆ x100 · tool post · carried out
-›_ Used 1 tool ▾
-◆ x100 · tool wait · carried out
-›_ Used 1 tool ▾
-── Turn 1 ended ──
-── Started from a start pack of 28640 characters ──
-── A new connection took over, on fake-brief ──
-── Turn 1 started ──
+ 1 Chat(1)  2 Team•  3 Specs  4 Tasks•  5 Budget•  6 Log•  7 Preview  8 Settings•
+      A landing page for Fernleaf, a plant shop, with a waitlist.
+── Woken by its inbox · 11 Nov 09:00:00 ──
+── Started from a start pack of 21413 characters ──
+── The agent's first connection, on fake-brief ──
 ↳ Input · PREVIEW: none yet. ▾
-↳ Input · A comment from Product (agt_01M74XBRM0X4VBR0XKQVJHPMSM) on the task "Write the PRD". ▾
+↳ Input · A message from the builder. ▾
+›_ Used 3 tools ▾
 
-Agent  Noted Product's question to Tech.
-◆ x100 · tool wait · carried out
+Nov 11, 3:00am
+  Reading the brief, then a team.
+›_ Used 5 tools and took 2 x100 actions ▾
+── Started from a start pack of 27188 characters ──
+── A new connection took over, on fake-brief ──
+↳ Input · PREVIEW: none yet. ▾
+↳ Input · A comment from Product (agt_01M74XBRM0N4HSBB4R8XNSEY58) on the task "Write the PRD". ▾
+›_ Took 1 x100 action ▾
+
+Nov 11, 3:00am
+  Noted Product's question to Tech.
 ›_ Used 1 tool ▾
-── Turn 1 ended ──
-── Turn 2 started ──
 ↳ Input · A report on Build the site: completed. ▾
-›_ Used 1 tool ▾
-◆ x100 · tool review · carried out
-◆ x100 · tool write_spec · carried out
-›_ Used 1 tool ▾
-◆ x100 · tool wait · carried out
-›_ Used 1 tool ▾
-Lead   Fernleaf it is: a waitlist page for a plant shop.
-Lead   Forest greens or ocean blues?  (asks you)
+›_ Used 2 tools ▾
+
+Nov 11, 3:00am
+  Fernleaf it is: a waitlist page for a plant shop.
+
+Nov 11, 3:00am  (asks you)
+  Forest greens or ocean blues?
 
 Working · 1/1 agents active
-Decision · 1 of 1
+Decision · 1 of 1  since Nov 11, 3:00am
 Question
 Forest greens or ocean blues?
 Answer with an option number or write your own answer.
 ┌Message the project lead────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │                                                                                                                                │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-Enter sends · Ctrl-A attaches · PgUp/PgDn scroll  ·  Tab next · p projects · q quits
+Alt+↑/↓ next · Enter sends · Ctrl-A attaches · Ctrl-Y copies a message · PgUp/PgDn scroll  ·  Tab next · p projects · q quits

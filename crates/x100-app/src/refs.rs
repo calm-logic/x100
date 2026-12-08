@@ -58,13 +58,6 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
                 Route::Between { from, .. } => format!("message from {}", role(p, from)),
             }))
         }
-        Ref::Spec(id) => {
-            let s = &p.spec_entity(id)?.spec;
-            Some(link(match &s.code {
-                Some(code) => format!("{code} {}", s.title),
-                None => s.title.clone(),
-            }))
-        }
         Ref::File(id) => p.file(id).map(|f| link(f.file.name.clone())),
         Ref::Evidence(id) => {
             let e = p.evidence(id)?;
@@ -102,7 +95,6 @@ pub fn place(p: &ProjectState, found: Ref) -> Option<Place> {
             Route::Between { from, .. } => Place::Agent(from),
             _ => Place::Chat,
         },
-        Ref::Spec(id) => Place::Thread(Target::Spec(id)),
         Ref::File(id) => Place::Thread(Target::File(id)),
         Ref::Evidence(id) => Place::Task(p.evidence(id)?.item.task),
     })
@@ -124,7 +116,6 @@ pub fn comment(p: &ProjectState, id: CommentId) -> Option<&Comment> {
     p.tasks()
         .find_map(|t| find(&t.thread, id))
         .or_else(|| p.files().find_map(|f| find(&f.thread, id)))
-        .or_else(|| p.spec_entities().find_map(|s| find(&s.thread, id)))
 }
 
 fn party(p: &ProjectState, by: Party) -> String {

@@ -69,6 +69,7 @@ ffmpeg -loglevel error -f lavfi -i "color=c=0x2fd27a:s=160x120" -vf "drawbox=x=4
 printf '# Notes\nForest greens, maybe.\n' >"$work/notes.md"
 
 drive key BackSpace key Return type "Fernleaf" key Return sleep 2
+brief_spec "$work/projects/fernleaf"
 drive click 380 759 type "hi" key Return sleep 5
 shot new-project-hi
 

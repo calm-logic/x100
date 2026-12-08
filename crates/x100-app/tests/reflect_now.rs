@@ -83,6 +83,7 @@ impl Open {
                 .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
                 .await
                 .expect("the client holds it");
+            seed_request(&client, project).await;
             client
                 .send_chat(project, first, vec![], None)
                 .await

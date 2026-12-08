@@ -180,9 +180,9 @@ Core entities (aligned with the 20-entity organisation model; the wire names are
 | `Lease` | One start of a run, `Lease { run, generation }`: one harness running one model at one effort level on one environment/machine (`LeaseGrant`), behind which runs a connection, the harness process and its provider conversation. A takeover, handoff, wake or restart grants the run's next generation, and only the live generation is admitted (`run::admit`). |
 | `Sandbox` | Isolated workspace owned by `(Worker, Option<TaskId>)` running on an `Environment` (`Local` or `Homebox`). |
 | `Environment` | First-class execution/deployment target (`0..*` per project): `Local` or `Homebox` remote, with `purpose` (`Compute`, `Preview`, `Development`, `Staging`, `Production`), optional `url`, and `status`. |
-| `SpecDocument` & `Specification` | Project lead-owned free-form specification documents (`0..*` per project) and individual specifications (`0..*` per doc) with `category`, optional `subcategory`, `order`, `code`, `status`, and comment thread (`Target::Spec`). Legacy BRD/PRD/ADD `SpecWritten` events fold into these seamlessly. |
-| `Task` | Work item with parent in task tree, linked `spec_ids` (and legacy `serves`/`also_serves`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `Queued`, `InProgress`, `InReview`, `Promoting`, `Done`, `Discarded`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging: the task ends `Discarded`, keeping its assignment and report. |
-| `Comment` | Note on a `Task` or `Specification` (`Target::Task`, `Target::Spec`, `Target::SpecItem`; standalone `Target::File` comments are refused for new writes while kept foldable for stored logs), with optional `in_reply_to` and explicit `mentions` / `@Role` parsing. Alerts assignees, supervisor on assignee comment, project lead on spec comment, and mentioned workers. |
+| Spec file | A Markdown file under the project's `spec_dir` (default `specs`) in its repository, read through git at main's head. A spec item is a heading; a `SpecLink` is `path#anchor` (`x100-core/src/spec.rs`). No event or record holds a spec. |
+| `Task` | Work item with parent in task tree, linked `specs` (`Vec<SpecLink>`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `Queued`, `InProgress`, `InReview`, `Promoting`, `Done`, `Discarded`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging: the task ends `Discarded`, keeping its assignment and report. |
+| `Comment` | Note on a `Task` (`Target::Task`; standalone `Target::File` comments are refused for new writes while kept foldable for stored logs), with optional `in_reply_to` and explicit `mentions` / `@Role` parsing. Alerts assignees, supervisor on assignee comment, and mentioned workers. |
 | `EvidenceItem` | First-class verification evidence (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a `Task` and the `Environment` it was captured on (`captured_on`). |
 | `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-`(Task, Codebase)` branches (one per agent that works on the task, `x100/<agent>-<task>`, with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
 | `Vault` & `Secret` (`Credential`) | Explicit `VaultScope::Global` and `VaultScope::Project(ProjectId)` vaults; workers see placeholder refs and scope via `list_secrets` and never raw secret values. |
@@ -714,18 +714,18 @@ was decided. Agents keep it current with `update_task`, and `wait` cannot be cal
 
 ### Threads
 
-**decided (owner, 2026-12-03 and 2026-12-07)** Every run (`kind = run`, including each subagent under it), every task discussion (`kind = task`), every specification discussion (`kind = spec`), and the project lead chat (`kind = lead`) is stored as items in one unified `thread_items` table with an incremental SQLite FTS5 index (`thread_items_fts`) inside the project's single `ProjectStore` write connection.
+**decided (owner, 2026-12-03 and 2026-12-07; spec threads dropped, owner, 2026-12-08, Q7)** Every run (`kind = run`, including each subagent under it), every task discussion (`kind = task`), and the project lead chat (`kind = lead`) is stored as items in one unified `thread_items` table with an incremental SQLite FTS5 index (`thread_items_fts`) inside the project's single `ProjectStore` write connection.
 
-- **Two streams, no leakage (owner decision 19.3).** Run threads (`kind = run`, `visibility = run_private`) hold what a run's connections saw and did: start pack, inputs, model prose, full reasoning, tool calls, tool results, commands, file changes, subagent lifecycle, capture gaps, gate actions, and landings. Task threads (`kind = task`, `visibility = shared`), specification threads (`kind = spec`, `visibility = shared`), and the project lead chat (`kind = lead`, `visibility = shared`) hold deliberate communication and durable records: `post` entries, builder messages, question cards, task openings, reports, reviews, structured progress notes, and evidence. Ordinary model prose, thinking, and tool chatter in a run thread never leak into `kind = task` or `kind = lead`.
+- **Two streams, no leakage (owner decision 19.3).** Run threads (`kind = run`, `visibility = run_private`) hold what a run's connections saw and did: start pack, inputs, model prose, full reasoning, tool calls, tool results, commands, file changes, subagent lifecycle, capture gaps, gate actions, and landings. Task threads (`kind = task`, `visibility = shared`) and the project lead chat (`kind = lead`, `visibility = shared`) hold deliberate communication and durable records: `post` entries, builder messages, question cards, task openings, reports, reviews, structured progress notes, and evidence. Ordinary model prose, thinking, and tool chatter in a run thread never leak into `kind = task` or `kind = lead`.
 - **Atomic projection at ingest.** `ProjectState::project_items` projects project events (gate action steps, landings, task openings, reports, reviews, structured progress, cancellations, merges, posts, evidence, and lead chat messages) into `thread_items` in the same SQLite transaction as the event log commit. A message to an agent (`message { to: agent }` or the builder's steer) is not projected when it is sent: its delivery writes it once, as an input item in the recipient's run thread (a mid-turn steer starts `read_state = unread` and turns `read` only when the harness confirms it), so a run thread holds only what its model was given.
 - **Runs and identity.** Each run (`Run`, `run_...`) has a `RunPurpose` (`Work`, `Review`, or `Lead`) and an optional immediate parent (`Run.parent: Option<RunId>`), and each lease belongs to one run. A run thread is keyed by `ThreadKey { agent, run, call }`, so it continues across the run's lease generations. Each `thread_items` row has a stable `(thread, item_id)` upsert key, monotonic per-thread `position`, `thread_kind`, `run_id`, `lease` (the lease that wrote it), `thread_run`, `parent_call`, `agent_id`, `task_id`, `turn`, `author`, `at`, `visibility`, `streaming`, `read_state`, JSON `body`, and `search_text` indexed into `thread_items_fts` by SQLite triggers.
 - **Full capture and honest gaps (18.2).** All four adapters (Claude Code headless, Claude Code terminal, Codex, and Antigravity) capture full user-visible reasoning (`Thinking`), tool calls and results, subagent lifecycles, and compaction boundaries into `thread_items`, redacted at the storage boundary. A subagent that cannot be joined to a spawning call is kept under `agent:<id>` (`Partial::Unattributed`) and never dropped; any capture gap is recorded as `ItemBody::CaptureGap` (`Partial::Gap` or `Partial::SummaryOnly`). Terminal-only screen interactions stay in `terminal.read`.
-- **`post` for deliberate words.** `post { to: task | spec | spec_item | file | lead, text, attachments, in_reply_to, mentions, question }` writes a post and changes no state. Only the project lead posts `to: lead`, with an optional `question` card for the builder. `message { to: agent }` steers a related run directly. A review request and report evidence go with `report` (`request_review`, `no_evidence`), standalone evidence with `add_evidence` or `record_evidence`, and a turn is interrupted with `agents.interrupt_turn` or `cancel_task`. `update_task` with a `progress` that has `done` records the task's progress; a `progress` without `done`, and no other change, is a `post` on the task. A start pack shows the newest of the two as the task's progress note.
-- **`thread` tool and permissions.** Agents (`thread`) and the builder (`threads.search`) query `thread_items` and `thread_items_fts` directly, with `thread_kind` (`run`, `lead`, `task`, `spec`), `run` (`RunId`), `byte_budget` (default 32768, maximum 262144), and a UTF-8-safe `continuation` cursor. Reading a task thread (and `read_task`) returns `BoundRun` links to the runs bound to that task that the reader may read. One rule decides what a run may read, and it is the SQL `WHERE` clause built from the reader's scope (`x100-store/src/threads.rs`, `push_auth_cond`): rows, FTS snippets and bound-run links all come through it, and nothing is read unscoped and filtered afterwards.
+- **`post` for deliberate words.** `post { to: task | file | lead, text, attachments, in_reply_to, mentions, question }` writes a post and changes no state. Only the project lead posts `to: lead`, with an optional `question` card for the builder. `message { to: agent }` steers a related run directly. A review request and report evidence go with `report` (`request_review`, `no_evidence`), standalone evidence with `add_evidence` or `record_evidence`, and a turn is interrupted with `agents.interrupt_turn` or `cancel_task`. `update_task` with a `progress` that has `done` records the task's progress; a `progress` without `done`, and no other change, is a `post` on the task. A start pack shows the newest of the two as the task's progress note.
+- **`thread` tool and permissions.** Agents (`thread`) and the builder (`threads.search`) query `thread_items` and `thread_items_fts` directly, with `thread_kind` (`run`, `lead`, `task`), `run` (`RunId`), `byte_budget` (default 32768, maximum 262144), and a UTF-8-safe `continuation` cursor. Reading a task thread (and `read_task`) returns `BoundRun` links to the runs bound to that task that the reader may read. One rule decides what a run may read, and it is the SQL `WHERE` clause built from the reader's scope (`x100-store/src/threads.rs`, `push_auth_cond`): rows, FTS snippets and bound-run links all come through it, and nothing is read unscoped and filtered afterwards.
   - A run reads its immediate `parent_run` (`thread: "parent"` or `run: <parent_run>`), never its grandparent.
   - A `RunPurpose::Review` run never reads its parent, and neither it nor any run under it reads a run outside its own lineage, so a reviewer never sees the author's run thread, even through a parent that saw it. A run under a review reads its own Work parent.
   - Reviews today run inside the delegator's own `Work` or `Lead` run, which can read the author's child run. No production path starts a `Review` run yet: K5 dispatches review runs, and only then does reviewer isolation hold end to end. Until K5 it is enforced for `Review` runs and tested on the store.
-- **Protocol and views.** `threads.read` and `threads.subscribe` take a `ThreadAddress` (`Run(ThreadKey)` or `Named("lead" | "tsk_..." | spec)`) and stream rows straight from `thread_items`. A run's thread can be followed from the moment its lease is granted, before its first row. The app's `ThreadPane` (`x100-app/src/team/threads/mod.rs`) and the terminal's `ThreadUi` (`x100-tui/src/thread.rs`) follow `ThreadAddress::lead()` alongside the project lead's runs and enrich live question and report state from `ProjectState`.
+- **Protocol and views.** `threads.read` and `threads.subscribe` take a `ThreadAddress` (`Run(ThreadKey)` or `Named("lead" | "tsk_...")`) and stream rows straight from `thread_items`. A run's thread can be followed from the moment its lease is granted, before its first row. The app's `ThreadPane` (`x100-app/src/team/threads/mod.rs`) and the terminal's `ThreadUi` (`x100-tui/src/thread.rs`) follow `ThreadAddress::lead()` alongside the project lead's runs and enrich live question and report state from `ProjectState`.
 - **Accepted exception: the lead chat's merge.** The lead chat keeps its current look until K6, which interleaves the lead stream with the project lead's run rows by time. Each client does that interleave in `x100_client::thread_view::merge_lead_view`. Serving it from the daemon would need a cursor across two threads that K6 replaces, so the one client-side merge stays until K6.
 
 **proposed** Every fresh connection starts from a **start pack** the daemon builds from those records, split into
@@ -738,9 +738,10 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
   2. Agent-static sections: role name, agent id, position, effort range, charter, and team roster.
 - **Volatile initial context** (prepended once to the connection's first user turn, never frozen in the system
   prompt):
-  1. A compact summary of the project's written specs (headings and line items).
-  2. The current task, its place in the task tree (the tasks above it and the spec sections or line items its
-     branch serves), its progress note, the end of its thread, and main, where its work lands when accepted,
+  1. A compact summary of the spec files at main's head: each file and its top two levels of headings with their
+     `path#anchor` links, within its byte budget (`specs::summary`).
+  2. The current task, its place in the task tree (the tasks above it and the spec links on its
+     branch), its progress note, the end of its thread, and main, where its work lands when accepted,
      with the `git diff --stat <main>...HEAD` and `git diff <main>...HEAD -- <path>` that show the agent's own
      work (none for the builder's task, which lands through the tasks under it). The agent's other open tasks follow, one line
      each with the progress note cut to 160 characters; `read_task` gives one in full. The project lead also receives
@@ -1525,9 +1526,8 @@ follow, each with its limit:
   yet reported says where it stands and that the report will reach its delegator, and promises that to no one else;
   an `update_task` note on a task that is reported or done becomes the caller's comment through the ordinary comment
   path. State changes still follow the state machine.
-- Inputs are normalized and ambiguity is explicit. A spec reference is matched exactly, then with case and
-  punctuation ignored, taking a unique match only; several that match are listed, and one that matches nothing is
-  kept in the task's ask for correction. A task at the top of the tree still needs its link before the project lead takes
+- Inputs are normalized and ambiguity is explicit. A spec link names one heading of one file; one the caller's
+  branch and main both lack is refused with the file's nearest headings. A task at the top of the tree still needs its link before the project lead takes
   it up, unless the builder raised it. `delegate` infers its `parent` only when the caller holds exactly one task,
   and otherwise lists them.
 - A delegator has authority over its own subtree to watch and to talk, not to decide. Any ancestor of a task in the
@@ -1628,7 +1628,6 @@ acts on one of the [API resources](#api-resources):
 | `/tasks/` | `update_task`, `report`, `post`, `search_tasks`, `read_task` | `raise_task`, `discard_task`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`) | `start_task` |
 | `/messages/` | | | `message` (Project lead <-> Builder only; worker DMs disallowed) |
 | Waits & jobs | `wait`, `schedule` (Wake self), `cancel_job` | `schedule` (Wake/Delegate children) | |
-| `/specs/` | `read_spec`, `list_spec_docs`, `read_spec_doc` | | `write_spec`, `write_spec_doc`, `delete_spec_doc`, `upsert_spec`, `delete_spec`, `reorder_specs` |
 | `/codebases/` | `list_codebases` | `add_codebase` | |
 | `/environments/` | `list_environments` | `upsert_environment` | |
 | `/evidence/` & `/files/` | `read_file` (**proposed (Tech, 2026-11-29)**), `add_file`, `record_evidence`, `add_evidence` | | |
@@ -1644,10 +1643,10 @@ screenshot can look at it. A text file comes back as its text, at most 256 KiB, 
 (`name (fil_…), media type, size`); a PNG, JPEG, GIF or WebP image comes back as the image, at most 5 MiB, the
 providers' own limit on one image, as an MCP image block after that line. Any other kind, or a larger file, is
 refused, saying which limit, and so is an id that is no file of the project's: the record is looked up in the
-caller's project and the bytes in its store. It only reads, so the gate rules it as `read_spec` (`tool.recall`).
+caller's project and the bytes in its store. It only reads, so the gate rules it `tool.recall`.
 The fake harness and Antigravity's ACP get the text alone. The builder or the project lead may change any of it.
 
-`update_task` carries the progress note with the share of the task that is done; a note without that share is a `post` on the task. An agent may `message` its immediate manager or any agent below it for steering and questions. The project lead talks to the builder with `post { to: lead }`. Task and specification work stays on its thread. The owner decided this on 2026-12-03. Non-manager workers are refused `create_worker`, `raise_task`, `delegate`, `review`, `update_project_settings`, `add_codebase`, `upsert_environment`, and `schedule(Delegate)`, though their driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
+`update_task` carries the progress note with the share of the task that is done; a note without that share is a `post` on the task. An agent may `message` its immediate manager or any agent below it for steering and questions. The project lead talks to the builder with `post { to: lead }`. Task work stays on its thread. The owner decided this on 2026-12-03; spec threads were dropped on 2026-12-08 (owner, Q7). Non-manager workers are refused `create_worker`, `raise_task`, `delegate`, `review`, `update_project_settings`, `add_codebase`, `upsert_environment`, and `schedule(Delegate)`, though their driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
 
 **proposed** `form_team` names the leads, each with a role, a charter, an effort range and a budget. A lead it
 names is Planned until work reaches it. The first team needs no approval. Any later change to the team (adding a
@@ -1664,34 +1663,29 @@ above it. Small steps of an agent's own work are progress on its task, and a sho
 no task. Every task has a thread holding its comments and all the evidence agents produce for it, and a
 comment on a task at any level, or on a file, steers the agent that owns it. The how below is **proposed**.
 
-**Events.** `Task` carries `parent`, `serves` (the primary `SpecPart`) and `also_serves` (additional `SpecPart`
-entries, defaulting to empty for logs written by earlier builds). A `SpecPart` names `spec` (BRD, PRD or ADD), an
-optional `section` (a Markdown heading), and an optional `item` (a specific numbered, lettered or bulleted line
-item, matched by its stable code such as `BRD-1` or by its text, defaulting to `None`). `TaskEvent::SpecLinksSet`
-updates a task's spec links after it opens via `update_task`. `parent` and `serves` default to `None`, which is
-what a task an earlier build stored means: tasks were a flat list, so every one is a root naming no spec, and the
-fold shows them as they were. A comment is `ProjectEvent::Commented(Comment)`: an id, its target (a task id
-`tsk_...`, a file id `fil_...`, or a spec item `spec:<brd|prd|add>:<item>`), its author (the builder or an agent),
+**Events.** `Task` carries `parent` and `specs`, a list of `SpecLink`s, each `path#anchor` as written.
+`TaskEvent::SpecLinksSet` replaces a task's links after it opens, through `update_task`. A comment is
+`ProjectEvent::Commented(Comment)`: an id, its target (a task id `tsk_...` or a file id `fil_...`), its author (the builder or an agent),
 its text, and the comment it answers in the same thread, if any. The fold refuses a task under a task not in the
 log and a reply to a comment not in its thread; it refuses nothing an earlier build wrote. `ProjectJob::Delegate`
 gains `parent`, the task each firing goes under. The inbox gains `Comment` and `Raised`.
 
 **The tree.** A parent is set when a task opens and never moves, and is opened before its children, so the
 tree has no cycles. Depth names the level: an epic at the top, a story under it, a task below; only the names
-are fixed. Any task at any level may link to one or more specific spec line items or sections across the BRD,
-PRD and ADD via `spec_links` (or `serves` for one link) on `raise_task`, `delegate` and `update_task`, and agents
-inspect the living project specs with `read_spec`. The project lead updates Markdown with `write_spec`. The builder can revise individual specifications. Leads propose new
-specs or updates per their function via `message` or `report`. Who may put a task where:
+are fixed. Any task at any level may link spec headings with `specs` on `raise_task`, `delegate` and
+`update_task`. Agents read and edit the spec files in their checkout like any file, and the edits land through the
+ordinary review and merge; the guide says the specs are the project lead's to change and others propose a change in
+their report. There is no spec tool (owner's plan of record, 2026-12-05, section 19.2). Who may put a task where:
 
 | Opening | Rule, enforced by the daemon |
 |---|---|
-| At the top | The project lead names at least one section or line item of a written spec. The builder may create a task from a title alone. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
-| `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `spec_links` to tie a story or worker task directly to specific PRD, ADD or BRD line items. A raised task is delegated only by whoever holds the task above it, and one at the top only by the project lead, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
+| At the top | While the project's `specs` setting is on, the project lead links at least one spec heading. The builder may create a task from a title alone. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
+| `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `specs` to tie a story or worker task directly to spec headings. A raised task is delegated only by whoever holds the task above it, and one at the top only by the project lead, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
 | `set_task_size` | Project lead and leads (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
-| `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the Tasks tab's filter (see [The roadmap](#the-roadmap), "Filtering"): `query` (every word, ignoring case, in the number, id, title, ask, comments or linked spec codes and text), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (agent ids or roles), `parent` (a task id or `T-` number), `under` (any task above), `spec` (a first-class spec id or code, or a heading or line item a task links to), `priority`, `size`, `level`, `opened_after` and `opened_before`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filter and reuses the same matching in `x100_core::task_search`. |
+| `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the Tasks tab's filter (see [The roadmap](#the-roadmap), "Filtering"): `query` (every word, ignoring case, in the number, id, title, ask, comments or spec links), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (agent ids or roles), `parent` (a task id or `T-` number), `under` (any task above), `spec` (a first-class spec id or code, or a heading or line item a task links to), `priority`, `size`, `level`, `opened_after` and `opened_before`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filter and reuses the same matching in `x100_core::task_search`. |
 | `read_task` | Read-only (`tool.recall`), offered to every agent. Reads one task by id or `T-` number: its ask, status, requestor and owner, progress, parent and subtasks, linked specs, attachments, merge and whole thread, as the fold holds them. The MCP `task` tool reads the same record. |
 | `discard_task` | A manager closes a planned task with a nonempty reason. The project lead can discard anywhere. Other managers can discard in a branch they hold or where they hand out the task. Planned descendants are discarded in the same append. A descendant that was taken up prevents discard. Each task retains its record, comments and reason. |
-| `raise_task` | Project lead and leads only (workers are not offered `raise_task` and calls from workers are refused, directing steps to `update_task` and bugs or follow-ups to their lead). Under any existing task, or at the top for the project lead with spec links. May attach `spec_links` (and `serves`) at any level. Whoever holds the task above it, or the project lead, gets `Raised` in its inbox. |
+| `raise_task` | Project lead and leads only (workers are not offered `raise_task` and calls from workers are refused, directing steps to `update_task` and bugs or follow-ups to their lead). Under any existing task, or at the top for the project lead with spec links. May attach `specs` at any level. Whoever holds the task above it, or the project lead, gets `Raised` in its inbox. |
 | `start_task` | The project lead takes up a planned task at the top, a follow-up under finished work, or a failed builder task left in `InReview`, as the builder's. Under live work the holder delegates it instead. A failed builder task in `InReview` can also be reported directly with `report`, which resumes it into `InProgress` before submitting the new report. |
 | A scheduled delegation | Under the task the scheduler held when it scheduled the job. |
 
@@ -1718,25 +1712,31 @@ last becoming Done: read-only, derived from the log, never stored, and read by n
 event shape, so the stored-log fixtures were regenerated from this build and no migration is needed.
 
 What is left to judgement, guided by the prompts: how big a story or a task is (never a step), whether a
-builder's message joins work under way or is new work, and which spec line items a task serves. A section is
-matched by its heading's words, and a line item is matched by its stable code (such as `BRD-1`, `PRD-2`, `ADD-4`)
-or its text (so rewording an item while keeping its code preserves every link). A revision that drops a section
-or line item leaves the task naming a part the spec no longer has, which `SpecPart::found_in` tells, and the
-task stays where it is.
+builder's message joins work under way or is new work, and which spec headings a task serves.
+
+**Spec links (owner's plan of record, 2026-12-05, section 19.2).** A link is `path#anchor`: the path from the
+repository's root, a Markdown file under the project's `spec_dir`, and the anchor GitHub's slug of a heading,
+lower case with spaces as `-` and punctuation dropped, `-1`, `-2` after a repeated heading (`spec::headings`). An
+anchor also finds the first heading whose text starts with it as a code, a word of letters, `-` and digits followed
+by `-`, `:`, a space or the end: `#prd-12` finds "PRD-12: Signup" after it is reworded, and never "PRD-120"
+(`spec::find`). A link is resolved when it is written, against the caller's committed branch (its task branch
+`x100/<agent>-<task>` when one exists, otherwise `x100/<agent>`) and then main's head, both read through git
+(`x100-orch/src/specs.rs`), and refused with the five nearest headings when neither has it (`spec::offered`). The
+task stores it as written. A link whose heading later goes is listed as missing and is never refused afterwards.
+While `specs` is off every call that carries links is refused, saying to leave them out, and a top-level task
+needs none. Turning `specs` off or on changes no file.
 
 **Threads.** A task's thread holds, in log order, its comments, the recordings made for it (a `FileAdded` whose
 `evidence` names the task) and the reports on it. Evidence shares its thread with its task: posting a comment on
 an evidence file redirects to the task's thread, and clicking evidence in Files opens that task's thread. A
-non-evidence file's thread holds comments only. Each spec item (`Target::SpecItem`) has its own comment thread in
-`SpecRecord.threads`, keyed by stable item code when present (otherwise `"{section} > {clipped}"`), preserved
-across spec revisions. When the builder removes a file, its recording leaves its task's thread, and with it every
+non-evidence file's thread holds comments only. A spec has no thread: its discussion happens on a task that serves
+it or in the lead chat (owner, 2026-12-08, Q7). When the builder removes a file, its recording leaves its task's thread, and with it every
 count above it and the start pack, and a non-evidence file's thread goes with the file. The thread keeps no mark
 of the removal: the log holds the removal, and the Log shows it. A report already made still names the recordings
 it had; its reviewer is told how many of them were removed since. A comment on a file removed before its owner
-reads it says so, and asks nothing of it. A link to a section of a spec is kept as the task named it, and when a
-later revision drops or renames that heading, the start pack says the section is gone.
+reads it says so, and asks nothing of it.
 
-**Routing (Rules 1, 5, 6).** New comments are allowed only on tasks (`Target::Task`) and specifications (`Target::Spec`, `Target::SpecItem`); standalone file comments (`Target::File`) are refused (evidence files redirect to their task's thread, while legacy `Target::File` comments remain foldable from stored logs). A comment fans out alerts in the same append (excluding the author, deduplicated) to: (a) the task's assignee when someone else comments, (b) the task's supervisor/delegator when the assignee comments on their own task, (c) the project lead on any specification comment, and (d) any live worker explicitly listed in `mentions` or `@mentioned` in the comment body (`@Role` or `@agt_...`). A retired target owner falls back up the hierarchy. Comment alerts never force acknowledgment-only replies, preventing ping-pong loops. A comment on finished work reopens nothing: it reaches the owner, which answers, and a change it asks for is raised as new work under the finished task. The project lead remains delegate-only (`branches::hands_out` enforced for Project lead only); non-project-lead managers are encouraged to delegate in prompts without a hard block on editing code.
+**Routing (Rules 1, 5, 6).** New comments are allowed only on tasks (`Target::Task`); standalone file comments (`Target::File`) are refused (evidence files redirect to their task's thread, while legacy `Target::File` comments remain foldable from stored logs). A comment fans out alerts in the same append (excluding the author, deduplicated) to: (a) the task's assignee when someone else comments, (b) the task's supervisor/delegator when the assignee comments on their own task, and (c) any live worker explicitly listed in `mentions` or `@mentioned` in the comment body (`@Role` or `@agt_...`). A retired target owner falls back up the hierarchy. Comment alerts never force acknowledgment-only replies, preventing ping-pong loops. A comment on finished work reopens nothing: it reaches the owner, which answers, and a change it asks for is raised as new work under the finished task. The project lead remains delegate-only (`branches::hands_out` enforced for Project lead only); non-project-lead managers are encouraged to delegate in prompts without a hard block on editing code.
 
 **Roll-up.** `ProjectState::rollup` gives each task's phase over its branch: Active while anything in it is in
 progress, in review or promoting, Planned while nothing is and something is a new idea, Done once all of it is,
@@ -1822,7 +1822,7 @@ in a list of its own.
 tasks show in both interfaces, in the agents' `search_tasks` and in the builder's MCP `tasks`, and one matcher
 (`task_search::Matcher`, built once per filter with the tasks and agents it names looked up) reads it, so the same
 filter means the same tasks everywhere. Its fields: free text (`query`: every word, ignoring case, in the number,
-id, title, ask, comments, or linked spec codes and text), `status` (any of the shown statuses), `assignee` (agent ids
+id, title, ask, comments, or spec links), `status` (any of the shown statuses), `assignee` (agent ids
 or roles), `parent`, `under` (any task above), `spec`, `priority`, `size`, `level` and `opened_after` /
 `opened_before`. A field that takes a list also reads one value alone, as a model or an MCP client often writes it.
 The statuses a control offers are `task_search::ALL`, and the ones the tab opens with `task_search::OPEN`, so a
@@ -1870,30 +1870,16 @@ so comments about the recording live alongside it without opening a second threa
 **Files.** Each card says how many comments its thread has, and opens that thread beside the cards (the task's
 shared thread for evidence recordings, or the file's own thread for non-evidence files), with the same panel.
 
-**Specs.** The Specs tab lists each spec's numbered, lettered and bulleted items under the rendered Markdown, with
-comment counts and linked task codes. Clicking an item (or pressing Enter / `c` in the terminal interface) opens
-its thread beside the spec, routing comments to the project lead.
-
-Whole-document `write_spec` updates first-class records by document and requirement code. It preserves the
-project lead's document title and description and item titles, subcategories and individual approval status. A derived
-`SpecItemRecord.body_curated` flag is set by `SpecificationWritten` and is false for Markdown-generated items.
-Only generated bodies follow whole-document rewrites; individual writes keep ownership of their full body.
-A whole-document rewrite also drops a generated item it leaves out, unless someone wrote it individually, a thread is on it,
-or a task links it by id: those stay, and `delete_spec` removes them. The rewrite keeps the ids and threads of the items it still
-says, and a code it names again comes back once.
-Task spec references (`raise_task`, `delegate`, `update_task` `spec_ids`) take a spec's id or its code, in any case, resolved
-against the specs as they stand when the call is planned, so a spec written earlier in the same turn works. A code that
-names no spec, or more than one, is refused by name. The stored call keeps the reference as it was written; the task stores
-the canonical id. A manager that handed a task on whole may relink it once the work below is accepted; its progress note is
-not recorded over the holder's.
-The flag survives state snapshots and is reconstructed by replaying the existing individual-write events,
-without a new stored event or migration. Order and explicit section headings follow Markdown.
-Explicit item removals leave tombstones in derived
-project state, keyed by id and document/code, so later whole-document writes cannot revive them. Replaying
-the existing removal events rebuilds the tombstones; no event shape changes. A state snapshot keeps them too.
-Both spec-writing tools use one advisory warning rule in their JSON result for open work, build status,
-landing dates and verification paragraphs. The rule leaves the project lead's text intact and accepts the write;
-design marks remain valid specification content.
+**Specs.** `specs.list { project }` returns the Markdown files under `spec_dir` at main's head (`SpecList`): each
+file's headings with their level, text and anchor and the tasks that link each, and the links no file at main has,
+under their task (`missing`). `specs.read { project, path }` returns one file's text and the commit it was read
+at (`SpecText`); a path outside `spec_dir`, or one main lacks, is `NotFound`. Both read git, not a worktree, and
+answer `WrongState` while `specs` is off. The app's Specs tab lists the files and headings with each linking
+task's code beside its heading, and renders the open file with the Markdown renderer (`x100-app/src/specs.rs`);
+the terminal's shows the same as rows and the file as text (`x100-tui/src/views/specs.rs`). A task's links, in its
+thread's header, open the file there. Both reload the list on entering the tab and when tasks or the setting
+change. The tab is hidden while `specs` is off. The builder's MCP has one read-only `specs` tool over the two
+methods.
 
 **A recording's first frame.** GPUI decodes every frame of a GIF before it draws any: 3.7 s for the 138
 frames of a 960 by 617 recording in a debug build, where its first frame alone takes 90 ms
@@ -1912,8 +1898,8 @@ test's own waits, under 40 rows are laid out, and the thread opens with under 60
 columns a level, the title cut to fit and the status at the right; then its number, level, who raised it, the
 roll-up, its signals, its comments and what needs the builder. Five levels deep at 80 columns the title keeps
 48 columns. Keys: Enter opens the thread, `c` comments, Space folds a branch, ← collapses and → opens it, `f`
-shows or folds away finished work, `S` stops or starts it; in Specs Enter opens a spec item's thread and `c`
-comments; in Files Enter opens a file's (or recording's task) thread and `c` comments; Esc leaves a thread. The
+shows or folds away finished work, `S` stops or starts it; in Specs Enter opens a file or a heading's task and Esc
+closes the file; in Files Enter opens a file's (or recording's task) thread and `c` comments; Esc leaves a thread. The
 footer, the tab's own key line and `x100 help` list them.
 
 ## Landing on main
@@ -1997,12 +1983,11 @@ completed report carries its merge request and its coverage, both in the `Report
   and the totals, so what is left out is said. The plan leaves it empty, since it reads no git; the desk fills it
   once the report's commit is made (`summarize_reports` in `desk/carry.rs`, `branches::change_of`). A failed
   report, one the daemon makes, and one that cannot be read have none; the reviewer is told to read the branch.
-- **`coverage`** (`Vec<Covered>`): each requirement of the ask as the worker breaks it down, or a spec item the
-  task links (`spec`, matched by its label, its text, its code or its `spc_` id), with `met`, `how` it was
-  checked, and what shows it: `evi_` ids (checked to exist) or a command it `ran` and its result. A completed
-  report whose coverage leaves out a section or line item the task links now (`TaskRecord::spec_links`, and
-  `spec_ids`) is refused naming each, as a report on page work with no recording is (`tools/coverage.rs`). A
-  link to a whole document names no requirement and is not asked for. An item not met goes through.
+- **`coverage`** (`Vec<Covered>`): each requirement of the ask as the worker breaks it down, or a spec heading
+  the task links (`spec`, the link as written, `#anchor` or the anchor alone), with `met`, `how` it was checked,
+  and what shows it: `evi_` ids (checked to exist) or a command it `ran` and its result. A completed report whose
+  coverage leaves out a heading the task links is refused naming its `path#anchor`, as a report on page work
+  with no recording is (`tools/coverage.rs`). An item not met goes through.
 
 Both default empty, so a log from before reads as having none. The reviewer's inbox item (`pack::items`) shows
 the merge request in a few lines and the coverage with what is not met first; for the two-file converter of
@@ -2016,7 +2001,7 @@ without a read: the owner said not to overanchor on it. The `review` and `report
 guide say the rest: read the merge request before you accept, check the coverage against the ask and the spec,
 send back what is not met, missing or shown by nothing, try a hard case when the work is risky, refuse a diff that
 deletes work outside the task's scope, and report work you cannot see as an x100 blocker. The tools that write an
-ask or a requirement (`delegate`, `raise_task`, `write_spec`, `upsert_spec`, `write_spec_doc`) and the project lead's and
+ask or a requirement (`delegate`, `raise_task`) and the project lead's and
 leads' guides name the inputs that make it hard (`HARD_INPUTS`).
 
 ## Review before merge
@@ -3805,7 +3790,6 @@ memory compaction are removed (clean slate).
     <name>/SKILL.md
 
 <code dir>/                           the project's git repository
-  .x100/specs/  BRD.md PRD.md ADD.md  written from the event log for people to read
   .x100/worktrees/<a>-<t>/            a lead's or a worker's worktree for one task
   .x100/worktrees/<a>/                the project lead's worktree, and an agent's own for work on no task
   .x100/team.toml                     the team, written from the event log for people to read
@@ -3971,7 +3955,7 @@ one tool that returns both, with full-text search and filters by field, and thei
   reads the rows revised after its backlog and joins live delivery, so nothing written meanwhile is missed or
   sent twice.
 - **What a search returns.** Ranked, bounded passages, each with a typed reference: thread kind (agent, task,
-  spec, project lead) and id, agent, task, run, turn, position, author and time. Filters: block kind (message, thinking,
+  project lead) and id, agent, task, run, turn, position, author and time. Filters: block kind (message, thinking,
   tool, subagent), agent, role, task, task state, whether the task's work landed, author and a time range. A read
   is a window around a reference or a page of one thread, forward or back. `kind=subagent` on the caller's thread
   lists the caller's subagents from verified child links, newest first, each with its thread, task, state,
@@ -4076,7 +4060,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   code, and so it never ends a round; a failed report closes it too. One that started by itself shows in the
   Log, not the chat. At most one is open at a time.
 - **A reflection in the tree.** Its task opens at the top naming no spec, which only the daemon does: the project lead's
-  `raise_task` at the top must name a spec, and no tool opens a reflection. No
+  `raise_task` at the top must link a spec while `specs` is on, and no tool opens a reflection. No
   work goes under it, so `delegate` with no `parent` passes over it and one naming it is refused: it merges
   nothing, and work on the product goes under the task it serves. Holding a reflection is not holding the
   builder's work, so a project lead that holds only a reflection and leaves the builder's message unanswered is
@@ -4333,7 +4317,7 @@ close. On Windows the relay (see Protocol) starts it inside WSL in the same way.
   snapshot, `Client::awaiting` says which step the client is on (the connection, the handshake, the snapshot) and
   `Client::last_error` why the last try failed. After `session::SAY_WHY_AFTER` (3 s) the window says that, in
   the words of `x100_client::words::Connecting`.
-- Thread items are too large for the event stream. Each thread (run, lead, task, or spec) is read with `threads.read` and followed with `threads.subscribe` (`ThreadAddress`), opened when its view is.
+- Thread items are too large for the event stream. Each thread (run, lead or task) is read with `threads.read` and followed with `threads.subscribe` (`ThreadAddress`), opened when its view is.
 - The same protocol goes over a network transport later, for other devices.
 
 **decided (owner, 2026-11-14)** A client on Windows reaches a daemon inside WSL2 through a relay. The daemon,
@@ -4450,11 +4434,11 @@ written as paths here. The first four belong to the daemon, the rest to one proj
 | `/threads/` | The threads of a project, an agent or a task: each run's own, across its leases, and each subagent's, with task, model, times, state and whether its capture is partial. Reading one pages it by one cursor over the transcript and the project's log; following it is the live view (`threads.list`, `threads.read`, `threads.subscribe`). |
 | `/runs/{id}/terminal` | A terminal connection's screen, one per lease generation of the run: the bytes its program wrote, recorded and followed live (`terminal.read`, `terminal.subscribe`). |
 | `/runs/` | Every run, open or closed: agent, purpose, task, parent and checkpoint, and each of its leases, live or ended: harness, model, effort, machine, state, context fill, cost, the lease it replaced, and why it ended. Its start pack is the first item of its thread. No builder method stops or replaces a lease. |
-| `/tasks/` | Raised and delegated work, as a tree tied to the specs: what is asked, its parent and the spec sections or line items it serves, delegator, assignee, effort needed, status, progress note, report, and its thread of comments, recordings and reports. |
+| `/tasks/` | Raised and delegated work, as a tree tied to the specs: what is asked, its parent and the spec headings it links (`path#anchor`), delegator, assignee, effort needed, status, progress note, report, and its thread of comments, recordings and reports. |
 | `/messages/` | Messages between agents, and between the builder and the project lead, which is the chat. |
 | `/jobs/` | Scheduled jobs: owner, when and how often, what it does, next firing, state. |
 | `/actions/` | Everything agents asked to do, with kind, risk and decision. Held ones take Approve or Deny. |
-| `/specs/` | BRD, PRD and ADD, with author, revision and status. |
+| `/specs/` | The Markdown files under the project's `spec_dir` at main's head, read through git: each file's headings and the tasks linking each (`specs.list`), and one file's text (`specs.read`). |
 | `/files/` | Files the project holds outside the code, chat attachments included, and evidence: a recording that names the task it shows. Each has a thread of comments. |
 | `/ledger/` | Every charge: lease, agent, lead, tokens, cost. With the budgets on projects and leads, it makes the Budget tab. |
 | `/skills/` | The machine-wide library and the project's overrides, with revisions. Read-only in the agent's view. |
@@ -4532,7 +4516,7 @@ secondary actions) use `widgets::clickable` / `widgets::clickable_active`, resti
 `theme::INTERACTIVE_IDLE_OPACITY` and brightening to full white on hover. The sidebar is resizable by dragging
 between it and the chat panel, shows each project's agent count as a number beside an agent icon, and opens
 Settings for every project from a gear icon in its bottom-left corner. The project lead's Team page reads its rows from `x100_client::team_view`. Worker and project lead
-conversations assemble run blocks and project messages with `x100_client::thread_view`. Task and spec
+conversations assemble run blocks and project messages with `x100_client::thread_view`. Task
 discussions use the same message block and scrolling list in the app. The worker header opens Skills
 and Events beside the thread, keeping the reader's place. A task link stays above the scrolling area.
 `agents.steer` records the builder's message and its inbox delivery in one append under the project writer. For the project lead it is a message in the project's chat, with its history, `@` paths and question tracking.
@@ -4624,7 +4608,7 @@ Neither interface holds logic of its own beyond drawing and input.
   newest at the bottom, aligned to the bottom and following its tail. A run starts at a thin divider that names
   why it was woken and when; there is no run selector. Older runs are read in bounded pages as the reader
   scrolls up, and the list keeps its anchor on the row that was on view, so nothing moves. The same message
-  block, list and composer (`x100-app/src/thread.rs`) draw the project lead's chat and the task and spec discussions.
+  block, list and composer (`x100-app/src/thread.rs`) draw the project lead's chat and the task discussions.
   Skills and Events are icon buttons on the agent's header row; each opens a pane beside the thread, held
   by the view of that agent, so what is open survives refreshes and resets when another agent is opened.
 - The words for log events and an agent's output log live in `x100-client`, so both clients say the same thing.
@@ -4690,9 +4674,9 @@ Neither interface holds logic of its own beyond drawing and input.
   of their own, at most `activity::VISIBLE_STEPS` (25) lines high, scrolled by the turn's `ScrollHandle`, which
   is sent to its foot on each render only while it was there at the last one; a fold button sits under it. A
   step's line is `x100_client::words::step`, which says a verb once when the target already opens with it. `markdown::Markdown::parse_naming`
-  puts each id a message or a comment names (`tsk_`, `agt_`, `cmt_`, `msg_`, `spc_`, `fil_`, `evi_`) by the name
+  puts each id a message or a comment names (`tsk_`, `agt_`, `cmt_`, `msg_`, `fil_`, `evi_`) by the name
   `refs::named` gives it: an agent by its role, a task by its number and title, the others by a short label.
-  Each is a link that `MainPanel::open_ref` opens where `refs::place` says. The chat, the task, file and spec
+  Each is a link that `MainPanel::open_ref` opens where `refs::place` says. The chat, the task and file
   threads (`ThreadView`) and a merge's line comments (`ReviewView`) all draw bodies this way; the threads and
   the review send a click up as an `OpenRef` event. An id the project does not hold, or one among other code
   in backticks, stays as written; an id alone in backticks is drawn by name. Only the window changes: the
@@ -4796,7 +4780,7 @@ None of these blocks work. Each is built as written unless the owner says otherw
 17. Without an OS keychain the vault's key is a file only the builder's user can read.
 18. A round of the objective that ends by its budget or its time merges nothing the project lead has not reported,
     and is scored on main as it stands.
-19. The task tree names only its top two levels, epic and story, and is as deep as the work. The project lead links the work it opens at the top to a written specification. The first setup task names the BRD whole. The builder can create an issue directly at any level.
+19. The task tree names only its top two levels, epic and story, and is as deep as the work. The project lead links the work it opens at the top to a spec heading, `path#anchor`, while `specs` is on (owner's plan of record, 2026-12-05, section 19.2). The builder can create an issue directly at any level.
 20. A comment on finished work reopens nothing. It reaches the owner, which answers; a change it asks for is a
     follow-up the owner raises under the finished task, and the project lead takes it up as new builder's work.
 21. Evidence lives in its own task's thread; an epic counts the recordings under it rather than listing them.

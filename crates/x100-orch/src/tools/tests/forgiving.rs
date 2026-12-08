@@ -251,10 +251,10 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
     };
     for who in [lead, tech, platform] {
         assert!(s.state.task(story).is_some());
-        assert!(s.observes(who, story), "{who} watches the story");
+        assert!(s.watches(who, story), "{who} watches the story");
     }
-    assert!(!s.observes(s.f.product, story));
-    assert!(!s.observes(s.f.frontend, story));
+    assert!(!s.watches(s.f.product, story));
+    assert!(!s.watches(s.f.frontend, story));
     s.refused(migrator, &review(Verdict::Accept));
     for not_the_reviewer in [lead, tech] {
         let why = s.refused(not_the_reviewer, &review(Verdict::Accept));
@@ -296,7 +296,7 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
 }
 
 impl Scene {
-    fn observes(&self, agent: AgentId, task: TaskId) -> bool {
+    fn watches(&self, agent: AgentId, task: TaskId) -> bool {
         let held = self
             .state
             .agent(agent)
@@ -660,10 +660,15 @@ fn opened_by(plan: &crate::tools::Plan) -> x100_core::task::Task {
 fn a_spec_link_is_an_anchor_or_a_code_and_a_missing_one_is_refused_with_the_nearest_headings() {
     let mut s = spec_scene();
     let plan = s
-        .call(s.f.lead, &raise_linking("prd-2-local-storage-cart", "Exact"))
+        .call(
+            s.f.lead,
+            &raise_linking("prd-2-local-storage-cart", "Exact"),
+        )
         .unwrap();
     assert!(plan.reply.is_none(), "linked and quiet");
-    let plan = s.call(s.f.lead, &raise_linking("PRD-2", "By code")).unwrap();
+    let plan = s
+        .call(s.f.lead, &raise_linking("PRD-2", "By code"))
+        .unwrap();
     assert_eq!(opened_by(&plan).specs, [link("specs/prd.md#PRD-2")]);
     let why = s.refused(s.f.lead, &raise_linking("prd-77", "Unlinked"));
     assert!(
@@ -770,10 +775,7 @@ fn a_heading_two_sections_share_takes_githubs_number_and_each_is_linked_apart() 
     let s = spec_with("# PRD\n## Checkout\n- PRD-1: One\n## checkout\n- PRD-2: Two\n");
     for anchor in ["checkout", "checkout-1"] {
         let plan = s.call(s.f.lead, &raise_linking(anchor, "Which")).unwrap();
-        assert_eq!(
-            opened_by(&plan).specs,
-            [link(&format!("{PRD}#{anchor}"))]
-        );
+        assert_eq!(opened_by(&plan).specs, [link(&format!("{PRD}#{anchor}"))]);
     }
     let why = s.refused(s.f.lead, &raise_linking("checkout-2", "Which"));
     assert!(

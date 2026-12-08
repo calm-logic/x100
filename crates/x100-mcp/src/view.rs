@@ -9,9 +9,9 @@ use x100_core::comment::Target;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{ChatItem, DaemonState, ProjectState, WaitingKind};
 use x100_core::id::{AgentId, FileId, ProjectId, TaskId};
-use x100_core::spec::{SpecList, SpecText};
 use x100_core::message::Route;
 use x100_core::party::Party;
+use x100_core::spec::{SpecList, SpecText};
 use x100_core::task_search::{self, TaskStatus};
 use x100_proto::Snapshot;
 
@@ -192,10 +192,10 @@ pub fn chat(p: &ProjectState, after: Option<Seq>) -> String {
 }
 
 pub fn specs(p: &ProjectState, list: &SpecList) -> String {
-    let at = list
-        .commit
-        .as_ref()
-        .map_or_else(|| "main has no commit yet".to_owned(), |c| format!("main at {}", c.0));
+    let at = list.commit.as_ref().map_or_else(
+        || "main has no commit yet".to_owned(),
+        |c| format!("main at {}", c.0),
+    );
     if list.files.is_empty() {
         return format!(
             "No spec files under {}/ on {at}. Specs are Markdown files the project keeps in its \
@@ -238,7 +238,10 @@ pub fn specs(p: &ProjectState, list: &SpecList) -> String {
 }
 
 pub fn spec_text(read: &SpecText) -> String {
-    format!("{} on main at {}\n\n{}", read.path, read.commit.0, read.text)
+    format!(
+        "{} on main at {}\n\n{}",
+        read.path, read.commit.0, read.text
+    )
 }
 
 fn thread_parts(p: &ProjectState, on: Target) -> Option<(String, String)> {
@@ -1186,8 +1189,12 @@ mod lead_tests {
                     &x100_core::spec::listed(
                         "specs",
                         None,
-                        [("specs/brief.md".to_owned(), "# Brief\n## Launch\n".to_owned())],
-                        p.tasks().flat_map(|t| t.task.specs.iter().map(|l| (t.task.id, l))),
+                        [(
+                            "specs/brief.md".to_owned(),
+                            "# Brief\n## Launch\n".to_owned(),
+                        )],
+                        p.tasks()
+                            .flat_map(|t| t.task.specs.iter().map(|l| (t.task.id, l))),
                     ),
                 ),
             ),

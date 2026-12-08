@@ -53,6 +53,8 @@ window() {
     fi
   done
 }
+project=$(x100 new --name "Fernleaf")
+brief_spec "$work/projects/fernleaf"
 RUST_LOG=info "$bin/x100-app" --socket "$sock" >>"$work/app.log" 2>&1 &
 app=$!
 until [[ -n $(window) ]]; do sleep 0.2; done
@@ -65,11 +67,8 @@ shot() {
   echo "captured $out/$1.png"
 }
 
-# The builder starts the project with the brief; the script runs to its end and the agents wait.
-drive click 700 420 sleep 0.5 type "Launch Fernleaf" sleep 0.4 key Return
-for _ in $(seq 60); do [[ -n $(x100 projects) ]] && break; sleep 0.5; done
-project=$(x100 projects | head -1 | cut -f1)
-[[ -n $project ]] || { echo "capture-agent-pages: the message made no project" >&2; exit 1; }
+# The builder sends the brief; the script runs to its end and the agents wait.
+x100 send --project "$project" "Launch Fernleaf" >/dev/null
 sleep "${PAGES_SETTLE:-25}"
 shot team-project-lead
 # Product holds a task: its page is its header over its thread, with the task linked above it.

@@ -1,7 +1,7 @@
 # The Tasks tab as a living roadmap, for the fake harness: two projects, each started by the
 # builder's first message.
 #
-# "Launch the Fernleaf shop": the project lead writes a BRD with four sections, raises Checkout and
+# "Launch the Fernleaf shop": the project lead links the committed request spec, raises Checkout and
 # Reviews as planned epics, and hands four stories under the builder's task to four leads, one at
 # a time. Site finishes its story through a worker, and the project lead raises a follow-up under it;
 # Forms reports that it cannot do its story, which the project lead leaves in review; Copy reports the
@@ -30,15 +30,14 @@ when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Launch the Fern
 steps = [
   { call = { raise_task = { title = "Launch the Fernleaf shop", ask = "Launch the Fernleaf shop: a landing page, a waitlist, checkout and reviews.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Landing page\nThe shop's front.\n## Waitlist\nEmails before launch.\n## Checkout\nPaying for plants.\n## Reviews\nWhat buyers say.\n" } } },
   { call = { form_team = { team_leads = [
       { role = "Site", charter = "Builds the landing page.", effort = { min = "low", max = "high" }, budget = 5000000 },
       { role = "Forms", charter = "Builds the forms.", effort = { min = "low", max = "high" }, budget = 5000000 },
       { role = "Copy", charter = "Writes the words.", effort = { min = "low", max = "high" }, budget = 5000000 },
       { role = "Ops", charter = "Runs the site.", effort = { min = "low", max = "high" }, budget = 5000000 },
     ] } }, save = "team" },
-  { call = { raise_task = { title = "Checkout", ask = "Card payments for plants.", attachments = [], serves = { spec = "brd", section = "Checkout" } } } },
-  { call = { raise_task = { title = "Reviews", ask = "Buyers rate the plants they bought.", attachments = [], serves = { spec = "brd", section = "Reviews" } } } },
+  { call = { raise_task = { title = "Checkout", ask = "Card payments for plants.", attachments = [], specs = ["specs/request.md#request"] } } },
+  { call = { raise_task = { title = "Reviews", ask = "Buyers rate the plants they bought.", attachments = [], specs = ["specs/request.md#request"] } } },
   { call = { delegate = { to = { child = "{{team.Site}}" }, task = { new = { title = "Landing page", ask = "The shop's front page, with the plants of the month.", attachments = [] } }, effort = "low" } }, save = "landing" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Landing page with Site.", done = 10 } } } },
 ]

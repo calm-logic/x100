@@ -145,10 +145,7 @@ pub(crate) fn post_with_options(
             Some(rec) => match &rec.file.evidence {
                 Some(ev) if state.task(ev.task).is_some() => Target::Task(ev.task),
                 _ => {
-                    return Err(
-                        "comments are only allowed on tasks, not standalone files"
-                            .into(),
-                    );
+                    return Err("comments are only allowed on tasks, not standalone files".into());
                 }
             },
             None => return Err(format!("there is no file {f} to comment on")),

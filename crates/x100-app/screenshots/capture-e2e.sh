@@ -176,6 +176,7 @@ lead_since() { x100 chat 2>/dev/null | awk -F'\t' '$2 == "lead"' | tail -n +$((b
 # a connection of its own, without setting it up.
 shot new-project
 create_from_picker "Todo app"
+request_spec "$work/projects/todo-app"
 drive click 785 470 sleep 0.5 type "hi" key Return
 until_true "the project lead to answer hi" 600 '(( $(lead_lines) >= 1 ))'
 sleep 3

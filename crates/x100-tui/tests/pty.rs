@@ -136,6 +136,15 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     capture("first-run", &text);
     x.send("\rFernleaf\r");
     x.wait_for("the project opens", |s| s.contains("x100 · Fernleaf"));
+    let dir = run
+        .rt
+        .block_on(run.client.wait_for(WAIT, |s| {
+            s.projects
+                .values()
+                .find_map(|p| p.project()?.code_dir.clone())
+        }))
+        .expect("the project has its folder");
+    commit_files(&dir, &[("specs/brief.md", FERNLEAF_SPEC)], "The brief");
     x.send("Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.\r");
     let text = x.wait_for("the project lead's answer", |s| {
         s.contains("x100 · Fernleaf") && s.contains("Fernleaf it is")
@@ -163,7 +172,7 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     }
     capture("team", &text);
     x.send("3");
-    let text = x.wait_for("the Specs tab", |s| s.contains("Business requirements"));
+    let text = x.wait_for("the Specs tab", |s| s.contains("#launch"));
     capture("specs", &text);
     x.send("4");
     let text = x.wait_for("the Tasks tab", |s| {

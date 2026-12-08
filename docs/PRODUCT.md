@@ -59,7 +59,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Builder | The person using x100. Say "builder", not "developer". |
 | Project | One body of work with one project lead. Projects are separate from each other. |
 | Worker | A durable member of a project's team: the project lead, a lead, a manager worker, or a leaf worker. It keeps its role, sandbox ownership, and work while its runs' connections come and go. Stored logs preserve the wire id `agt_` and field name `agent`. |
-| Project lead | The project manager-type worker: the single worker a builder talks to in main chat. It owns the outcome, exclusively edits specification documents and specifications, curates tasks, and delegates work. Not "CEO". |
+| Project lead | The project manager-type worker: the single worker a builder talks to in main chat. It owns the outcome, keeps the project's spec files, curates tasks, and delegates work. Not "CEO". |
 | Team lead | A standing lead under the project lead, shown by its role (for example "Tech") and called a team lead where a label is empty, repeated or could be taken for the project lead's. **Decided by the owner, 2026-12-05:** the top agent is the project lead, and standing team leads go in phase 3b of the design, when any agent may delegate and only the project's lead is special. |
 | Manager | A worker allowed to create workers under it, raise tasks, delegate, review reports, and update operational project settings, codebases, and environments: the project lead, leads, and workers created with `manager: true`. |
 | Leaf worker | A non-manager worker (`manager: false`) that executes assigned tasks and reports back. It cannot create workers, raise tasks, delegate, or review reports in x100, though the coding agent driving it may use internal subagents inside its sandbox. |
@@ -73,7 +73,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Model | A provider's LLM that a harness runs, for example a Claude model. |
 | Environment | A first-class local or Homebox remote environment attached to a project for sandbox compute, live preview, dev/staging/production deployment, and evidence capture. |
 | Codebase / Branch / Commit | First-class git repositories (`0..*` per project), per-task branches (one per agent working on the task, `x100/<agent>-<task>`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
-| SpecDocument / Specification | Project lead-owned living specification documents (`0..*` per project) containing free-form categorized, subcategorized, and ordered specifications, each with its own comment thread. |
+| Spec | A Markdown file under the project's spec folder (`specs/` by default) in the repository. A spec item is a heading, linked as `path#anchor`. |
 | Evidence | First-class verification artifacts (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a task and the environment they were captured on. |
 | Vault / Secret | Global vault (shared across projects) and per-project vaults storing encrypted secrets. Workers read only placeholder references via `list_secrets`, never raw values. |
 | Machine | A computer or VM that runs connections. In v1, the builder's own plus Homebox remote environments. |
@@ -96,7 +96,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
 3. The project lead works out the team early, while it talks to the builder about the goal. The builder can direct who is
    on it. There is no fixed roster.
 4. The project lead is a manager-type worker that manages the project and never merges code of its own: it plans,
-   maintains specification documents and specifications, routes, delegates and checks, and talks to the builder in
+   keeps the project's spec files, routes, delegates and checks, and talks to the builder in
    main chat. The project lead may create both manager workers (including leads) and non-manager workers directly under
    it. When a worker's report is incomplete or fails checks, its manager sends it back across as many internal
    rounds as needed until it is finished, or discards a losing competing strategy (`Discard`) without merging,
@@ -162,7 +162,7 @@ Each item is tagged:
   cloned folders live under the projects root. A local folder without Git gets an initial commit
   of its eligible files so agents have a common starting revision. The daemon returns a ready
   project when a harness is available. The project lead starts when the builder sends a message. The
-  builder can ask the project lead to describe an imported codebase in specifications as ordinary work.
+  builder can ask the project lead to describe an imported codebase in spec files as ordinary work.
   - **decided (owner, 2026-11-17)** x100's own repository can be such a folder: its project lead, leads and workers do
     the roadmap's work there under the rules in its `AGENTS.md`.
   - **proposed (R12)** On a repository x100 did not create, x100 adds one line, `.x100/`, to `.git/info/exclude`,
@@ -184,12 +184,13 @@ Each item is tagged:
   model sees. So a screenshot the builder attaches is one the project lead, and any worker it hands it to, can look at.
   Large files and other kinds are refused, saying why.
 - **v1 (owner, 2026-11-28, PRD-92)** Wherever the app shows what an agent or the builder wrote, in the chat and
-  in task, file, spec and merge-line comments, each id it names is drawn as a link to what it names: an agent
-  by its name (`@agt_…` as `@` and the name), a task by its number and title, and a comment, message, spec, file
+  in task, file and merge-line comments, each id it names is drawn as a link to what it names: an agent
+  by its name (`@agt_…` as `@` and the name), a task by its number and title, and a comment, message, file
   or evidence item by a short label. An id the project does not know stays as written. The stored text keeps
   the ids, so agents and the builder's MCP server read them unchanged.
 - **v1** The main panel has tabs, in this order: Team, Specs, Tasks, Budget, Log, Preview, Infra,
-  Settings. The Infra tab is hidden while the project has no Homebox link or non-local environments. Evidence and
+  Settings. The Infra tab is hidden while the project has no Homebox link or non-local environments, and the
+  Specs tab while the project's `specs` setting is off. Evidence and
   attachments live inline inside task comment threads rather than a separate Files tab. A tab shows a dot when
   something in it changed while it was not open.
 - **v1** Multiple projects, listed in the sidebar with a live indicator and an agent count. Projects can be archived
@@ -295,7 +296,7 @@ Each item is tagged:
   under its manager. After the working and waiting agents it shows the most recently used idle agent in grey.
   The ellipsis opens the remaining idle rows. Opening a worker or lead shows its header and full-height thread.
   Its current task stays linked above the thread.
-- **v1** The project lead chat, agent pages and task and spec discussions share thread primitives. Messages can have
+- **v1** The project lead chat, agent pages and task discussions share thread primitives. Messages can have
   attachments. Tool calls, thinking and linked subagent threads appear in agent conversations. Between two
   pieces of text, the agent's tool calls, thinking and x100's routine outcomes for its actions form one work
   group, closed by default, that reads like "Ran 6 commands and used 4 tools · 1 failed". Each call opens to its
@@ -307,14 +308,14 @@ Each item is tagged:
   and time. (Owner, 2026-12-08.)
 - **v1 (owner, 2026-12-08)** In an agent's own thread, the project lead's chat included, messages carry no
   author name: the builder's are set apart by their place and colour, and a report keeps its tag ("Project
-  lead report on T-4"). Task and spec discussions keep each author's name.
+  lead report on T-4"). Task discussions keep each author's name.
 - **v1 (owner, 2026-12-08)** Hovering a message in any thread of the app shows, in a line kept free under it,
   when it was sent with the full time in a tooltip: the time alone within the last 24 hours ("2:30am"), the date
   and time before that ("Dec 2, 2:30pm"), and the year too when it is not this year ("Dec 2, 2025, 2:30pm").
   Beside it a copy icon, with the tooltip "Copy", copies the message's Markdown source and turns into a check
   for a moment. Nothing moves when it shows. In the terminal interface the time, in the same form, is on the
   message's header line, and Ctrl-Y
-  in the chat (`y` in a task, spec or agent thread) copies the selected message through the terminal's
+  in the chat (`y` in a task or agent thread) copies the selected message through the terminal's
   clipboard (OSC 52) where the terminal takes it, and says so where it does not.
 - **v1** Skills and Events open beside the thread. Events shows the
   outcomes recorded about the agent's work. The terminal keys are `k` and `g`.
@@ -372,48 +373,44 @@ Each item is tagged:
 
 ### Specs
 
-- **v1** First-class specification documents (`SpecDocument`, `0..*` per project) and specifications
-  (`Specification`, `0..*` per document). Each specification has a free-form `category`, an optional `subcategory`
-  (up-to-2-tier taxonomy), an explicit `order` for reordering, a revision number, a status of Draft, Approved or Withdrawn,
-  and its own comment thread (`Target::Spec`). The builder and project lead can create documents and revise specifications. The project lead can also reorder or delete them. Other workers list, read, and comment on them (using `@mentions` when
-  needed). Whole-document BRD, PRD and ADD writes update the same records: a code identifies the existing item,
-  curated titles and descriptions stay, and a rewrite cannot revive a deleted specification. Item approval and
-  subcategory stay unless the project lead changes them individually; an explicit Markdown heading changes category.
-  Each specification needs a title. For a Markdown item, the words after its optional code supply the title.
-  The Specs tab and builder MCP show the code and title. When a curated title differs from the document
-  summary, the Specs tab shows both and keeps the links in the summary active.
-  An individual specification write owns its full body, including acceptance criteria. A later document
-  summary cannot replace it. Markdown continues to update bodies generated from that document.
-- **v1** Specs say what the project is and must do. Tasks carry open work, build status, landing dates and
-  verification notes, including Evidence paragraphs and operational login-mount notes. `write_spec` and
-  `upsert_spec` warn on such notes, including whole build-state sections, while still accepting the write.
-  Design marks such as **decided**, **proposed** and the date of an owner's design decision do not warn.
-  A whole-document rewrite drops a generated spec item it leaves out, unless someone wrote it individually, it has a thread,
-  or a task links it; the project lead removes such an item with `delete_spec`.
-- **v1** A task names the specs it serves by their id or their code (for example `PRD-105`), and the Tasks tab shows
-  those specs in the task's row. A manager that handed a task on whole can relink it once the work below is accepted.
-- **v1** Specs always describe the project itself (its business goals, product capabilities and architecture),
-  never a single task or the act of importing or setting up the project. After opening an existing folder, the
-  builder may ask the project lead to inspect the repository and write project-level specs as ordinary work.
-- **v1** The builder can comment directly on individual specifications (and legacy spec line items) by clicking the
-  spec items inline inside the document rather than in separate lists underneath. Spec items with comments unread
-  by the builder show an inline green dot on their bullet or item marker. Opening a spec item shows its thread and
-  any active tasks linked to it, each clickable to open that task's detail. A spec comment routes to the project lead
-  (plus any `@mentioned` workers) and wakes it to revise the spec or update the roadmap and reply in that spec's
-  thread.
-- **later** The builder edits a spec directly and agents pick up the change.
+- **v1** Specs are Markdown files in the project's repository, under one folder that is a project setting
+  (`spec_dir`, `specs` by default; x100 itself keeps its specs in `docs/`). A spec item is a heading. A link to it
+  is `path#anchor`: the path from the repository's root and the anchor GitHub's slug of the heading, with `-1`,
+  `-2` after a repeated heading. An anchor that is a code, such as `#prd-12`, also finds the heading whose text
+  starts with that code followed by `-`, `:`, a space or nothing ("PRD-12: Signup"), so a link outlives a reworded
+  title; it never finds "PRD-120". A link is stored as written. **(Owner's plan of record, 2026-12-05, section
+  19.2; folder setting, owner, 2026-12-08, Q4.)**
+- **v1** Agents edit spec files like any file in their checkout, and the edits land through the ordinary review
+  and merge. The guide says the specs are the project lead's to change; other agents propose a change in their
+  report. There is no spec tool.
+- **v1** Specs say what the project is and must do: its business goals, product capabilities and architecture,
+  never a single task or the act of importing or setting up the project. Tasks carry open work, build status and
+  verification notes. After opening an existing folder, the builder may ask the project lead to inspect the
+  repository and write project-level specs as ordinary work.
+- **v1** The Specs tab, in the app and in the terminal interface, lists the spec files at main's head with their
+  headings, each heading's anchor and the tasks that link it, and links main does not have under their task. A
+  file opens rendered as Markdown. A task's links open there. The builder's MCP has one read-only `specs` tool over
+  the same list and text.
+- **v1** Discussion of a spec happens on a task that serves it or in the project lead's chat; a spec has no thread
+  of its own. **(Owner, 2026-12-08, Q7.)**
+- **v1** The project's `specs` setting turns specs off. Then the Specs tab and task links are hidden, a task takes
+  no links, a top-level task needs none, and the files stay as they are in the repository. Turning it on again
+  shows them as before.
+- **later** The builder edits a spec directly in the app.
 
 ### Tasks
 
-- **v1** Tasks form a tree tied to the specs. **Decided (owner, 2026-11-14 and 2026-11-17).** In the owner's
+- **v1** Tasks form a tree tied to the specs. **Decided (owner, 2026-11-14 and 2026-11-17; the links are
+  `path#anchor` headings of spec files under the owner's plan of record, 2026-12-05, section 19.2).** In the owner's
   words: "high-level epic size task like new product surfaces consisting of multiple story/flow size tasks",
   and "I want tasks to represent meaningful work that is either directly related to a spec or is a subtask or
   descendant of a task that is related to specs". Tasks track work, and any task at any level (epic, story or
-  subtask) can link to one or more specific line items or sections across the BRD, PRD and ADD. A task at the top
-  of the tree is an epic and must link to at least one spec line item or section. Under an epic are stories, a
-  flow or a surface each, and under a story the tasks its lead gives workers. Only the top two levels have names;
-  the tree is as deep as the work. A task that names no spec and has no parent is refused, with words that say
-  what to do. Tasks from before the tree (2026-11-17) stay as they were, at the top, naming no spec.
+  subtask) can link one or more spec headings as `path#anchor`. A task at the top of the tree is an epic and must
+  link at least one spec heading while specs are on. Under an epic are stories, a flow or a surface each, and under
+  a story the tasks its lead gives workers. Only the top two levels have names; the tree is as deep as the work. A
+  task that names no spec and has no parent is refused, with words that say what to do. A link is checked when it
+  is written, against the caller's committed branch and then main, and refused with the nearest headings when
+  neither has it. A link whose heading later goes is shown as missing and is never refused afterwards.
 - **v1** Small steps of an agent's own work are progress on its task, not tasks. A short answer to the builder
   opens no task: the project lead decides, for each message, whether it is answered in the chat, joins work under
   way, or opens new work, and only new work makes a task (the owner: "it shouldnt be one task per user
@@ -423,9 +420,9 @@ Each item is tagged:
   reminder, as many times as a stalled task is nudged; then the chat tells the builder that the project lead ended its
   turns without answering, so they can ask again or read the Log. That notice is all: the daemon never opens the
   request as a task. A message that asks nothing, one that says "No reply needed", never counts as unanswered.
-- **v1** The builder communicates with the team in four modes: comments directly on spec items (routed to the
-  project lead), comments on work items (epics, stories or tasks, routed to the owner), comments on evidence (which
-  share the thread with their task), and the project chat with the project lead. Every task has a thread holding its
+- **v1** The builder communicates with the team in three modes: comments on work items (epics, stories or tasks,
+  routed to the owner), comments on evidence (which share the thread with their task), and the project chat with
+  the project lead. Every task has a thread holding its
   comments (from the builder and from agents), the recordings agents made of its work, and the reports on it, in
   order. A non-evidence file has a thread of comments too. A comment wakes the agent that owns what it is on; the
   agent acts on it and answers in the same thread. The owner calls these steering comments.
@@ -453,7 +450,7 @@ Each item is tagged:
   finished task with a follow-up open under it stays in sight with it, and clearing the filter shows finished tasks
   in place in the tree. Task rows do not have Stop buttons. Any branch collapses and opens, and a collapsed one
   keeps its roll-up and says when something under it needs the builder. Clicking a task opens its detail view
-  covering the entire panel: what it asks, clickable links to its related specs (jumping straight to the Specs tab),
+  covering the entire panel: what it asks, its spec links as `path#anchor` (each opening its file in the Specs tab),
   its comments with inline attached evidence, recordings and reports in order, and a box to leave a comment. The
   terminal interface shows the same with keys. How each status shows, and the rest of the how, is in
   `ARCHITECTURE.md`, "The roadmap", and is **decided (owner, 2026-11-28)** as built in R6b.
@@ -464,7 +461,7 @@ Each item is tagged:
   dropdown (right) which is initially 'table' but lets you switch to 'timeline' or 'chart'". There is no filter
   button. Clicking a column header opens that column's filters: Status (the statuses with their colours), Workers
   (assignees by role, each with its face), and under Task the level, priority, size, the task work is under, the
-  spec it serves and how recently it was opened. A set filter shows on its header as a pill with an x that clears
+  spec link it carries and how recently it was opened. A set filter shows on its header as a pill with an x that clears
   it, and several columns filter at once; a task kept only for what is under it shows dimmed. The row above the view
   stays put while the list scrolls: the search button opens a field that filters as it is typed over titles,
   descriptions and comments (Escape clears it), and the dropdown switches between Table, Timeline and Chart, kept per
@@ -534,9 +531,9 @@ Each item is tagged:
     task it delegated or one under it. Its sandbox's git reads the same commit by its id (`git show`, `git diff`,
     and `git worktree add --detach <dir> <commit>` to run it); another agent's branch is not shown there by name.
   - A completed report carries its coverage: each requirement of the ask as the worker breaks it down, and every
-    spec section or line item the task links, each met or not, how it was checked, and what shows it (an
-    evidence item, or a command and its result). A report that leaves out a linked spec item is refused, naming
-    it; one with an item not met goes, and the reviewer sees what is not met first. The builder's `task` shows the
+    spec heading the task links (`path#anchor`), each met or not, how it was checked, and what shows it (an
+    evidence item, or a command and its result). A report that leaves out a linked spec heading is refused, naming
+    its `path#anchor`; one with an item not met goes, and the reviewer sees what is not met first. The builder's `task` shows the
     same. "The worker should check its own work and record one or more pieces of evidence that indicate all areas
     of the request are covered."
   - Reviewers are told to read the merge request before they accept, check the coverage against the ask and the
@@ -1185,4 +1182,4 @@ Questions 1 (which roles exist), 3 (sharing skills across projects) and 4 (the c
 the owner on 2026-11-28 and are stated where they apply: [Team](#team), [Automatic reflection and
 evolution](#automatic-reflection-and-evolution) and [What x100 is](#what-x100-is).
 
-The builder can enter and edit tasks and specifications directly, including while a project is paused. A new task can begin with just a title. Work assigned to the builder stays with that person until the builder changes it. A completed builder assignment records its evidence on main. The project lead sees each edit in its inbox at its next turn.
+The builder can enter and edit tasks directly, including while a project is paused. A new task can begin with just a title. Work assigned to the builder stays with that person until the builder changes it. A completed builder assignment records its evidence on main. The project lead sees each edit in its inbox at its next turn.

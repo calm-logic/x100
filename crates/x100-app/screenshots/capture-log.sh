@@ -44,7 +44,9 @@ task() {
   fail "no task \"$2\" in $1: $(x100 tasks --project "$1")"
 }
 
-shop=$(x100 new --name "Fernleaf" "Launch the Fernleaf shop")
+shop=$(x100 new --name "Fernleaf")
+request_spec "$work/projects/fernleaf"
+x100 send --project "$shop" "Launch the Fernleaf shop" >/dev/null
 planned=$(task "$shop" "Add a newsletter link" NewIdea)
 RUST_LOG=info "$bin/x100-app" --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &
 app=$!

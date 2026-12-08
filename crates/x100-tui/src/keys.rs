@@ -230,7 +230,11 @@ impl App {
     fn step_tab(&mut self, by: usize) {
         let Some(ui) = self.project_ui() else { return };
         let i = TABS.iter().position(|t| *t == ui.tab).unwrap_or(0);
-        self.set_tab(TABS[(i + by) % TABS.len()]);
+        let next = (1..=TABS.len())
+            .map(|n| TABS[(i + by * n) % TABS.len()])
+            .find(|t| self.shown(*t))
+            .unwrap_or(Tab::Chat);
+        self.set_tab(next);
     }
 
     pub fn ask(&mut self, title: &str, then: Then) {
@@ -464,39 +468,6 @@ impl App {
         }
     }
 
-    fn key_specs(&mut self, key: KeyEvent) {
-        if self.key_thread(key) {
-            return;
-        }
-        match key.code {
-            KeyCode::Enter => {
-                if let Some(Target::SpecItem { spec, item }) = self.selected() {
-                    self.open_thread(x100_core::comment::Target::SpecItem { spec, item });
-                }
-                return;
-            }
-            KeyCode::Char('c') => {
-                if let Some(Target::SpecItem { spec, item }) = self.selected() {
-                    self.ask_comment(x100_core::comment::Target::SpecItem { spec, item });
-                }
-                return;
-            }
-            _ => {}
-        }
-        let kinds = crate::views::specs::KINDS;
-        let Some(ui) = self.project_ui_mut() else {
-            return;
-        };
-        let i = kinds.iter().position(|k| *k == ui.spec).unwrap_or(0);
-        match key.code {
-            KeyCode::Left => ui.spec = kinds[(i + 2) % 3],
-            KeyCode::Right => ui.spec = kinds[(i + 1) % 3],
-            _ => return,
-        }
-        ui.sel.insert(Tab::Specs, 0);
-        ui.off.insert(Tab::Specs, 0);
-    }
-
     fn key_tasks(&mut self, key: KeyEvent) {
         if self.project_ui().is_some_and(|u| u.review.is_some()) {
             self.key_review(key);
@@ -530,7 +501,7 @@ impl App {
         }
     }
 
-    fn key_thread(&mut self, key: KeyEvent) -> bool {
+    pub(crate) fn key_thread(&mut self, key: KeyEvent) -> bool {
         let Some(on) = self.project_ui().and_then(|ui| ui.open_thread()) else {
             return false;
         };
@@ -565,7 +536,7 @@ impl App {
         true
     }
 
-    fn open_thread(&mut self, on: x100_core::comment::Target) {
+    pub(crate) fn open_thread(&mut self, on: x100_core::comment::Target) {
         let task = match &on {
             x100_core::comment::Target::Task(t) => Some(*t),
             _ => None,

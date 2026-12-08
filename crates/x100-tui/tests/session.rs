@@ -54,6 +54,8 @@ fn creation_opens_a_ready_project_and_the_next_run_reopens_it() {
     first.wait_for("ready project", |s| s.contains("x100 · Fernleaf"));
     let id = first.tui.app.project_ui().unwrap().id;
     assert_eq!(run.client.project(id).unwrap().leases().count(), 0);
+    let dir = run.rt.block_on(code_dir(&run.client, id));
+    commit_files(&dir, &[("specs/brief.md", FERNLEAF_SPEC)], "The brief");
     type_brief(&mut first);
     first.press(KeyCode::Enter);
     let text = first.wait_for("the project is open on its chat", |s| {

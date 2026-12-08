@@ -298,7 +298,7 @@ async fn prepared_project(client: &Client, folder: Option<String>) -> ProjectId 
         .await
         .unwrap()
         .project;
-    seed_request(&client, project).await;
+    seed_request(client, project).await;
     say(client, project, "SETUP ENV HTTP").await;
     until(
         client,

@@ -18,7 +18,7 @@ use x100_client::timeline::{self, Timeline};
 use x100_core::comment::Target;
 use x100_core::fold::{ProjectPart, ProjectState, Record};
 use x100_core::id::{AgentId, ProjectId, TaskId};
-use x100_core::spec::SpecKind;
+use x100_core::spec::SpecLink;
 use x100_core::task::Phase;
 use x100_core::task_history::{Range, Series};
 use x100_core::task_search::{TaskFilter, TaskStatus};
@@ -54,11 +54,7 @@ pub(crate) fn status_colour(status: Status) -> Rgba {
 }
 
 pub enum TasksEvent {
-    OpenSpec {
-        spec: SpecKind,
-        section: Option<String>,
-        item: Option<String>,
-    },
+    OpenSpec(SpecLink),
     OpenRef(crate::markdown::Ref),
     OpenRun(x100_core::thread::ThreadKey),
 }
@@ -165,8 +161,9 @@ impl Render for TaskRow {
             None => div().flex_none().w(px(14.)).into_any_element(),
         };
         let mut about = vec![m.code(), m.level.label().to_owned()];
-        if !m.serves.is_empty() {
-            about.push(m.serves.join(", "));
+        if !m.specs.is_empty() {
+            let anchors: Vec<String> = m.specs.iter().map(|a| format!("#{a}")).collect();
+            about.push(anchors.join(", "));
         }
         if m.raised_by != "-" {
             about.push(format!("raised by {}", m.raised_by));
@@ -605,15 +602,7 @@ impl TasksView {
                     this.refresh(cx);
                 }
                 ThreadEvent::Open(on) => this.open_target(on.clone(), cx),
-                ThreadEvent::OpenSpec {
-                    spec,
-                    section,
-                    item,
-                } => cx.emit(TasksEvent::OpenSpec {
-                    spec: *spec,
-                    section: section.clone(),
-                    item: item.clone(),
-                }),
+                ThreadEvent::OpenSpec(link) => cx.emit(TasksEvent::OpenSpec(link.clone())),
                 ThreadEvent::OpenTask(task) => this.open_task(*task, cx),
                 ThreadEvent::Review(task) => this.open_review(*task, cx),
                 ThreadEvent::OpenRef(found) => cx.emit(TasksEvent::OpenRef(*found)),

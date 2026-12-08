@@ -10,12 +10,18 @@ use x100_core::project::SettingChange;
 use x100_core::spec::{SpecLink, SpecList};
 use x100_proto::*;
 
-const PRODUCT: &str = "# Product\n\n## Signup\nA form that takes an email.\n\n## PRD-12: Billing\nBy card.\n";
+const PRODUCT: &str =
+    "# Product\n\n## Signup\nA form that takes an email.\n\n## PRD-12: Billing\nBy card.\n";
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .current_dir(dir)
-        .args(["-c", "user.name=Builder", "-c", "user.email=b@example.invalid"])
+        .args([
+            "-c",
+            "user.name=Builder",
+            "-c",
+            "user.email=b@example.invalid",
+        ])
         .args(args)
         .output()
         .unwrap();
@@ -26,7 +32,6 @@ fn git(dir: &Path, args: &[&str]) -> String {
     );
     String::from_utf8(out.stdout).unwrap().trim().into()
 }
-
 
 struct Opened {
     env: Env,
@@ -44,14 +49,20 @@ async fn open() -> Opened {
     git(&dir, &["init", "-q", "-b", "main"]);
     commit_files(
         &dir,
-        &[("specs/product.md", PRODUCT), ("docs/notes.md", "# Notes\n## Not a spec\n")],
+        &[
+            ("specs/product.md", PRODUCT),
+            ("docs/notes.md", "# Notes\n## Not a spec\n"),
+        ],
         "The specs",
     );
     git(&dir, &["checkout", "-qb", "side"]);
     commit_files(
         &dir,
         &[
-            ("specs/product.md", &format!("{PRODUCT}\n## Branch only\nNot on main.\n")),
+            (
+                "specs/product.md",
+                &format!("{PRODUCT}\n## Branch only\nNot on main.\n"),
+            ),
             ("specs/side.md", "# Side\n"),
         ],
         "A branch's edit",
@@ -138,7 +149,10 @@ fn tasks_under(list: &SpecList, path: &str, anchor: &str) -> Option<Vec<TaskId>>
 async fn the_list_is_mains_spec_files_and_headings_with_the_tasks_that_link_them() {
     let o = open().await;
     let task = o
-        .raise("Signup and billing", &["specs/product.md#signup", "specs/product.md#prd-12"])
+        .raise(
+            "Signup and billing",
+            &["specs/product.md#signup", "specs/product.md#prd-12"],
+        )
         .await;
     let refused = o
         .client
@@ -160,9 +174,15 @@ async fn the_list_is_mains_spec_files_and_headings_with_the_tasks_that_link_them
 
     let list = o.list().await.unwrap();
     let main = git(&o.dir, &["rev-parse", "main"]);
-    assert_eq!(list.commit.as_ref().map(|c| c.0.as_str()), Some(main.as_str()));
     assert_eq!(
-        list.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+        list.commit.as_ref().map(|c| c.0.as_str()),
+        Some(main.as_str())
+    );
+    assert_eq!(
+        list.files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect::<Vec<_>>(),
         ["specs/product.md"],
         "docs/ is not the spec folder and specs/side.md is only on a branch"
     );
@@ -179,12 +199,18 @@ async fn the_list_is_mains_spec_files_and_headings_with_the_tasks_that_link_them
             (2, "PRD-12: Billing", "prd-12-billing"),
         ]
     );
-    assert_eq!(tasks_under(&list, "specs/product.md", "signup"), Some(vec![task]));
+    assert_eq!(
+        tasks_under(&list, "specs/product.md", "signup"),
+        Some(vec![task])
+    );
     assert_eq!(
         tasks_under(&list, "specs/product.md", "prd-12-billing"),
         Some(vec![task])
     );
-    assert_eq!(tasks_under(&list, "specs/product.md", "product"), Some(vec![]));
+    assert_eq!(
+        tasks_under(&list, "specs/product.md", "product"),
+        Some(vec![])
+    );
     assert!(list.missing.is_empty(), "{:?}", list.missing);
 
     let read = o
@@ -219,7 +245,11 @@ async fn the_list_is_mains_spec_files_and_headings_with_the_tasks_that_link_them
     );
     let list = o.list().await.unwrap();
     assert_eq!(
-        tasks_under(&list, "specs/product.md", "prd-12-billing-by-card-or-invoice"),
+        tasks_under(
+            &list,
+            "specs/product.md",
+            "prd-12-billing-by-card-or-invoice"
+        ),
         Some(vec![task]),
         "the code anchor follows the reworded heading"
     );
@@ -267,6 +297,9 @@ async fn with_specs_off_the_list_is_refused_the_files_are_untouched_and_on_shows
     .await;
     assert_eq!(o.list().await.unwrap(), shown);
     let s = caught_up(&o.client, o.project).await;
-    assert!(s.task(raised_without).is_some_and(|t| t.task.specs.is_empty()));
+    assert!(
+        s.task(raised_without)
+            .is_some_and(|t| t.task.specs.is_empty())
+    );
     o.finish().await;
 }

@@ -210,7 +210,11 @@ async fn a_top_level_raise_needs_a_spec_link_only_while_specs_are_on() {
                 "the refusal names the field: {failed:#?}"
             );
         } else {
-            assert_eq!(raised.len(), 1, "with specs off it is admitted: {failed:#?}");
+            assert_eq!(
+                raised.len(),
+                1,
+                "with specs off it is admitted: {failed:#?}"
+            );
             assert!(raised[0].task.specs.is_empty());
         }
         w.finish().await;

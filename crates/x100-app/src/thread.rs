@@ -10,7 +10,7 @@ use x100_client::roadmap::{AttachedEvidence, Entry, Thread, What, Who};
 use x100_core::comment::Target;
 use x100_core::fold::{ProjectPart, Record};
 use x100_core::id::{FileId, ProjectId, TaskId};
-use x100_core::spec::SpecKind;
+use x100_core::spec::SpecLink;
 
 use crate::chat::icons;
 use crate::input::{InputEvent, TextInput};
@@ -18,16 +18,12 @@ use crate::markdown::Markdown;
 use crate::notice::{self, Outcome};
 use crate::select;
 use crate::session::{Session, SessionEvent};
-use crate::{glass, tasks, theme, widgets};
+use crate::{glass, theme, widgets};
 
 pub enum ThreadEvent {
     Close,
     Open(Target),
-    OpenSpec {
-        spec: SpecKind,
-        section: Option<String>,
-        item: Option<String>,
-    },
+    OpenSpec(SpecLink),
     OpenTask(TaskId),
     Review(TaskId),
     OpenRef(crate::markdown::Ref),
@@ -70,18 +66,13 @@ impl ThreadView {
                     let ours = changes.records.iter().any(|r| match (r, &this.on) {
                         (Record::Task(t), Target::Task(on)) => t == on,
                         (Record::File(f), Target::File(on)) => f == on,
-                        (Record::Spec(s), Target::SpecItem { spec, .. }) => s == spec,
-                        (Record::SpecEntity(_), Target::SpecItem { .. } | Target::Spec(_)) => true,
                         _ => false,
                     });
                     if ours
                         || changes.parts.iter().any(|p| {
                             matches!(
                                 p,
-                                ProjectPart::Files
-                                    | ProjectPart::Team
-                                    | ProjectPart::Looks
-                                    | ProjectPart::Specs
+                                ProjectPart::Files | ProjectPart::Team | ProjectPart::Looks
                             )
                         })
                     {
@@ -551,7 +542,7 @@ impl Render for ThreadView {
                     .flatten()
                     .map(|media| preview(&self.session, self.project, file, &media, cx))
             }
-            Target::Task(_) | Target::SpecItem { .. } | Target::Spec(_) => None,
+            Target::Task(_) => None,
         };
         div()
             .size_full()
@@ -587,17 +578,10 @@ impl Render for ThreadView {
                                     .text_color(theme::muted())
                                     .child(select::text(t.about.clone())),
                             )
-                            .when(!t.spec_links.is_empty(), |d| {
+                            .when(!t.specs.is_empty(), |d| {
                                 d.child(div().flex().flex_wrap().gap(px(5.)).pt(px(4.)).children(
-                                    t.spec_links.iter().enumerate().map(|(idx, link)| {
-                                        let label = if link.missing {
-                                            format!("{} (removed from spec)", link.label)
-                                        } else {
-                                            link.label.clone()
-                                        };
-                                        let spec = link.spec;
-                                        let section = link.section.clone();
-                                        let item = link.item.clone();
+                                    t.specs.iter().enumerate().map(|(idx, link)| {
+                                        let open = link.clone();
                                         widgets::clickable(("task-spec-link", idx))
                                             .debug_selector(move || format!("task-spec-link-{idx}"))
                                             .px(px(7.))
@@ -605,19 +589,11 @@ impl Render for ThreadView {
                                             .rounded(px(6.))
                                             .bg(theme::raised())
                                             .text_size(px(theme::TINY))
-                                            .text_color(if link.missing {
-                                                theme::ask()
-                                            } else {
-                                                theme::text()
-                                            })
+                                            .text_color(theme::text())
                                             .on_click(cx.listener(move |_, _, _, cx| {
-                                                cx.emit(ThreadEvent::OpenSpec {
-                                                    spec,
-                                                    section: section.clone(),
-                                                    item: item.clone(),
-                                                });
+                                                cx.emit(ThreadEvent::OpenSpec(open.clone()));
                                             }))
-                                            .child(select::label(label))
+                                            .child(select::label(link.to_string()))
                                     }),
                                 ))
                             })
@@ -661,54 +637,6 @@ impl Render for ThreadView {
                                             ),
                                         )),
                                 )
-                            })
-                            .when(!t.active_tasks.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(4.))
-                                        .pt(px(6.))
-                                        .child(
-                                            div()
-                                                .text_size(px(theme::TINY))
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(theme::dim())
-                                                .child("ACTIVE TASKS"),
-                                        )
-                                        .child(div().flex().flex_wrap().gap(px(5.)).children(
-                                            t.active_tasks.iter().enumerate().map(|(idx, task)| {
-                                                let task_id = task.id;
-                                                let colour = tasks::status_colour(task.status);
-                                                widgets::clickable(("spec-active-task", idx))
-                                                    .debug_selector(move || {
-                                                        format!("spec-active-task-{idx}")
-                                                    })
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(5.))
-                                                    .px(px(7.))
-                                                    .py(px(3.))
-                                                    .rounded(px(6.))
-                                                    .bg(theme::raised())
-                                                    .text_size(px(theme::TINY))
-                                                    .on_click(cx.listener(move |_, _, _, cx| {
-                                                        cx.emit(ThreadEvent::OpenTask(task_id));
-                                                    }))
-                                                    .child(widgets::dot(6., colour))
-                                                    .child(
-                                                        div().text_color(theme::muted()).child(
-                                                            select::label(task.code.clone()),
-                                                        ),
-                                                    )
-                                                    .child(
-                                                        div().text_color(theme::text()).child(
-                                                            select::label(task.title.clone()),
-                                                        ),
-                                                    )
-                                            }),
-                                        )),
-                                )
                             }),
                     )
                     .child(
@@ -745,17 +673,14 @@ impl Render for ThreadView {
                             ),
                     )
                 }
-                Target::File(_) | Target::SpecItem { .. } | Target::Spec(_) => None,
+                Target::File(_) => None,
             }))
             .child(
                 div()
                     .flex_1()
                     .min_h_0()
                     .child(thread_list(
-                        match self.on {
-                            Target::Spec(_) | Target::SpecItem { .. } => "spec",
-                            Target::Task(_) | Target::File(_) => "task",
-                        },
+                        "task",
                         self.list.clone(),
                         cx.processor(|this, i: usize, _, cx| this.entry(i, cx)),
                     ))

@@ -54,7 +54,7 @@ mod lead_tests {
         let pages = [
             ("chat", chat::page(&c, None)),
             ("team", team::page(&c)),
-            ("specs", specs::page(&c, x100_core::spec::SpecKind::Brd)),
+            ("specs", specs::page(&c, &crate::app::SpecsUi::default())),
             ("tasks", tasks::page(&c, &folding)),
             ("budget", budget::page(&c, None)),
             ("settings", settings::page(&c, &integrations)),

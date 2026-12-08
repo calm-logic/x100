@@ -57,7 +57,9 @@ listed() {
 mkdir -p "$work/fernleaf"
 printf '%s\n' '# Fernleaf' '' "The farm's site." 'A farm in the valley, by the river.' 'Open on Saturdays.' \
   >"$work/fernleaf/README.md"
-shop=$(x100 new --dir "$work/fernleaf" "Ship the Fernleaf site")
+shop=$(x100 new --dir "$work/fernleaf")
+request_spec "$work/fernleaf"
+x100 send --project "$shop" "Ship the Fernleaf site" >/dev/null
 x100 log --project "$shop" --all -f --until "Project lead began waiting for a reply" --timeout 120 >/dev/null
 
 RUST_LOG=info "$bin/x100-app" --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &

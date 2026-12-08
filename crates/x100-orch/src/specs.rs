@@ -22,7 +22,11 @@ pub(crate) fn caller_branch(git: &Git, agent: AgentId, task: Option<TaskId>) -> 
         .unwrap_or_else(|| crate::branches::branch(agent))
 }
 
-pub(crate) fn fetch(git: &Git, branch: Option<String>, links: &[SpecLink]) -> Result<Texts, String> {
+pub(crate) fn fetch(
+    git: &Git,
+    branch: Option<String>,
+    links: &[SpecLink],
+) -> Result<Texts, String> {
     let main = crate::branches::main_branch(git)?;
     let mut files = BTreeMap::new();
     for link in links {
@@ -57,7 +61,9 @@ pub(crate) fn check(
         Some(Err(why)) => return Err(why.clone()),
         None => return Err("the daemon did not read the repository for this call".into()),
     };
-    links.iter().try_for_each(|link| found(settings, texts, link))
+    links
+        .iter()
+        .try_for_each(|link| found(settings, texts, link))
 }
 
 fn found(settings: &Settings, texts: &Texts, link: &SpecLink) -> Result<(), String> {
@@ -109,13 +115,27 @@ pub(crate) fn list(ctx: &ProjectCtx) -> Result<SpecList, Refused> {
             .tasks()
             .flat_map(|t| t.task.specs.iter().map(|l| (t.task.id, l.clone())))
             .collect();
-        Ok((crate::ctx::git_of(s), project.settings.spec_dir.clone(), links))
+        Ok((
+            crate::ctx::git_of(s),
+            project.settings.spec_dir.clone(),
+            links,
+        ))
     })?;
     let Some(git) = git else {
-        return Ok(spec::listed(&dir, None, [], links.iter().map(|(t, l)| (*t, l))));
+        return Ok(spec::listed(
+            &dir,
+            None,
+            [],
+            links.iter().map(|(t, l)| (*t, l)),
+        ));
     };
     let Ok(head) = crate::branches::main_head(&git) else {
-        return Ok(spec::listed(&dir, None, [], links.iter().map(|(t, l)| (*t, l))));
+        return Ok(spec::listed(
+            &dir,
+            None,
+            [],
+            links.iter().map(|(t, l)| (*t, l)),
+        ));
     };
     let paths = git
         .files_under(&head.0, &dir)
@@ -149,7 +169,9 @@ pub(crate) fn read(ctx: &ProjectCtx, path: &str) -> Result<SpecText, Refused> {
             "{path} is not a spec: the project's specs are the Markdown files under {dir}/"
         )));
     }
-    let git = git.ok_or(Refused::NotFound("the project has no repository yet".into()))?;
+    let git = git.ok_or(Refused::NotFound(
+        "the project has no repository yet".into(),
+    ))?;
     let commit = crate::branches::main_head(&git).map_err(Refused::NotFound)?;
     let text = git
         .committed_text(&commit.0, path)

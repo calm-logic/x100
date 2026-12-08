@@ -60,6 +60,8 @@ const DEMO_SPEC: &str = "# Demo\n\n## BRD-1: The builder follows the work over M
 
 #[path = "../../x100d/tests/common/binary.rs"]
 mod binary_helper;
+#[path = "../../x100d/tests/common/commit.rs"]
+mod commit;
 fn binary(name: &str) -> PathBuf {
     binary_helper::binary(name)
 }
@@ -205,21 +207,11 @@ fn after(text: &str) -> u64 {
 
 async fn with_request(mcp: &Mcp, daemon: &Daemon, message: &str) -> String {
     let dir = daemon.dir.path().join("projects/fernleaf");
-    std::fs::create_dir_all(dir.join("specs")).unwrap();
-    std::fs::write(
-        dir.join("specs/request.md"),
-        "# Request\n\n## Request\nWhat the builder asked for.\n",
-    )
-    .unwrap();
-    for args in [&["add", "specs"][..], &["commit", "-qm", "The request"][..]] {
-        let out = Command::new("git")
-            .current_dir(&dir)
-            .args(["-c", "user.name=Builder", "-c", "user.email=b@example.invalid"])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    }
+    commit::commit_files(
+        &dir,
+        &[("specs/request.md", commit::REQUEST)],
+        "The request",
+    );
     call(mcp, "send", json!({ "message": message })).await
 }
 
@@ -580,7 +572,9 @@ async fn the_builder_runs_a_project_over_mcp() {
         "{specs}"
     );
     assert!(
-        specs.contains("BRD-4: Who approves a release `specs/demo.md#brd-4-who-approves-a-release`\n"),
+        specs.contains(
+            "BRD-4: Who approves a release `specs/demo.md#brd-4-who-approves-a-release`\n"
+        ),
         "{specs}"
     );
     let demo = call(&mcp, "specs", json!({ "path": "specs/demo.md" })).await;

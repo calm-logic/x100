@@ -56,6 +56,7 @@ pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
         .project_settings(setup, &ctx.task.operator, harness)
         .expect("an x100 arm");
     copy_dir(&ctx.task.start, &ctx.code)?;
+    write_request(&ctx.code, &ctx.task.brief)?;
     let project = client
         .request(CreateProject {
             source: x100_proto::ProjectSource::Local {
@@ -662,6 +663,14 @@ fn reflection_rows(events: &[Envelope<ProjectEvent>], p: &ProjectState) -> Vec<R
             proposals: r.proposals.len(),
         })
         .collect()
+}
+
+fn write_request(code: &Path, brief: &str) -> Result<(), String> {
+    let dir = code.join(x100_core::spec::SPEC_DIR);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let path = dir.join("request.md");
+    std::fs::write(&path, format!("# Request\n\n## Request\n\n{brief}\n"))
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 pub fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {

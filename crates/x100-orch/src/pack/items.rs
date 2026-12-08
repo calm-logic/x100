@@ -680,19 +680,21 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
     let finished = matches!(on, Target::Task(t)
         if state.task(*t).is_some_and(|r| r.state.is_finished()));
     let project_lead = state.project().map(|p| p.lead);
-    text.push_str(if finished && state.comment_route(on.clone()) == project_lead {
-        "\nThat work is finished. Reply in its thread with `post` and `in_reply_to` if a \
+    text.push_str(
+        if finished && state.comment_route(on.clone()) == project_lead {
+            "\nThat work is finished. Reply in its thread with `post` and `in_reply_to` if a \
          response is needed. If the comment asks for a change, raise it with `raise_task` under \
          that task, take it up with `start_task` and delegate it, and say so in your reply."
-    } else if finished {
-        "\nThat work is finished. Reply in its thread with `post` and `in_reply_to` if a \
+        } else if finished {
+            "\nThat work is finished. Reply in its thread with `post` and `in_reply_to` if a \
          response is needed. If the comment asks for a change, raise a follow-up (if you are a \
          manager) or mention your manager on the thread."
-    } else {
-        "\nAct on it in your work, and reply in its thread with `post` and `in_reply_to` if a \
+        } else {
+            "\nAct on it in your work, and reply in its thread with `post` and `in_reply_to` if a \
          response or clarification is needed (no need to post an acknowledgment-only reply if \
          nothing further is required)."
-    });
+        },
+    );
     text
 }
 

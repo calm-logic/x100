@@ -59,7 +59,9 @@ task() {
 python3 -I "$here/clock.py" "$work/data/x100d.sock" "$start" 60000 0.25 "$work/clock.stop" \
   >"$work/clock.log" 2>&1 &
 clock=$!
-shop=$(x100 new --name "Fernleaf" "Launch the Fernleaf shop")
+shop=$(x100 new --name "Fernleaf")
+request_spec "$work/projects/fernleaf"
+x100 send --project "$shop" "Launch the Fernleaf shop" >/dev/null
 x100 log --project "$shop" --all -f --until "Ops began waiting" --timeout 120 >/dev/null
 touch "$work/clock.stop"
 wait "$clock" || fail "the clock stopped early: $(cat "$work/clock.log")"

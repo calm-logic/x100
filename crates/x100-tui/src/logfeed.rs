@@ -224,7 +224,7 @@ mod tests {
 
     const RUN: &str = "Sent 3 read requests to registry.npmjs.org (low risk, by rule).";
 
-    const ROUTINE_ACTIONS: usize = 64;
+    const ROUTINE_ACTIONS: usize = 59;
     const HIDDEN_PER_ACTION: usize = 3;
 
     #[test]

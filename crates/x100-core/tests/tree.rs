@@ -145,7 +145,7 @@ impl Log {
     }
 }
 
-fn task(id: TaskId, parent: Option<TaskId>, serves: Option<SpecLink>) -> Task {
+fn task(id: TaskId, parent: Option<TaskId>, spec: Option<SpecLink>) -> Task {
     Task {
         id,
         title: format!("Task {id}"),
@@ -154,7 +154,7 @@ fn task(id: TaskId, parent: Option<TaskId>, serves: Option<SpecLink>) -> Task {
         raised_by: Party::Agent(LEAD),
         attachments: vec![],
         parent,
-        specs: serves.into_iter().collect(),
+        specs: spec.into_iter().collect(),
         codebases: vec![],
     }
 }

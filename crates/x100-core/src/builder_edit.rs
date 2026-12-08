@@ -1,7 +1,7 @@
 use crate::capacity::Priority;
 use crate::id::TaskId;
-use crate::spec::SpecLink;
 use crate::size::Size;
+use crate::spec::SpecLink;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

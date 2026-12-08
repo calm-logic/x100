@@ -778,7 +778,7 @@ fn a_team_lead_holding_several_tasks_is_on_only_the_one_it_works() {
 }
 
 #[test]
-fn a_task_shows_its_spec_links_as_written_in_its_row_and_thread() {
+fn a_task_shows_its_specs_as_written_in_its_row_and_thread() {
     let mut log = Log::new();
     let epic = TaskId::from_u128(70);
     let links = vec![

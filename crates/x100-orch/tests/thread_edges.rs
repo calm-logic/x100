@@ -119,7 +119,10 @@ fn comment_reached(log: &[Envelope<ProjectEvent>], comment: CommentId) -> Vec<Ag
 
 async fn built() -> World {
     let w = World::new(Setup {
-        files: &[("specs/waitlist.md", "# Waitlist\n\n## Dark mode\nA dark theme.\n")],
+        files: &[(
+            "specs/waitlist.md",
+            "# Waitlist\n\n## Dark mode\nA dark theme.\n",
+        )],
         ..Setup::new(SCRIPT)
     })
     .await;

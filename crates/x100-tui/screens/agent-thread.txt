@@ -1,38 +1,35 @@
 x100 · strategies · 3 agents · Needs you 0 (Ctrl-W)
- 1 Chat•  2 Held  3 Team  4 Specs•  5 Tasks•  6 Budget•  7 Log•  8 Preview  9 Settings•
+ 1 Chat•  2 Team  3 Specs  4 Tasks•  5 Budget•  6 Log•  7 Preview  8 Settings•
 Lead > Tech > Optimizer
 ◐ ⯄ Optimizer [x2]      Waiting on inbox Strategy B              30%  fake-two-runs · fake-small · Low      Low to High
  c agents  [h thread]  w waits and jobs   k skills   g events
 i message agent
 t open task · T message task · Strategy B
-strategies · local · x100/agt_01M74XBRM0YDR0JSP6T34WNTK4-tsk_01M74XBRM0HT4V6ATXAPEEJNVZ · fake-two-runs · fake-small · low
-── Strategy B · 11 Nov 09:00:00 ──
-── Started from a start pack of 10796 characters ──
-── A new connection took over, on fake-small ──
-── Turn 1 started ──
-↳ Input · PROJECT SPECS (living documents about the project; use `read_spec` for full text): ▾
-↳ Input · A task for you: Strategy B ▾
-┃ ● look at the hash · Done · <1s ›
-┃   Explore
-◆ x100 · tool wait · carried out
-
-Agent  Strategy B is under way.
-›_ Used 1 tool ▾
-── Turn 1 ended ──
+strategies · local · x100/agt_01M74XBRM0J9RPTWXNJ6NNX3M8-tsk_01M74XBRM0F1YST94PHV7A6B15 · fake-two-runs · fake-small · low
 ── Strategy A · 11 Nov 09:00:00 ──
-── Started from a start pack of 10389 characters ──
+── Started from a start pack of 11428 characters ──
 ── The agent's first connection, on fake-small ──
-── Turn 1 started ──
-↳ Input · PROJECT SPECS (living documents about the project; use `read_spec` for full text): ▾
+↳ Input · PROJECT SPECS (the Markdown files under the spec folder on main, each heading linked as `path#anchor`; read a file in your working directory): ▾
 ↳ Input · A task for you: Strategy A ▾
-◌ Weighing index scans against a hash. ▾
-◆ x100 · tool wait · carried out
+›_ Took 1 x100 action and thought once ▾
 ┃ ● look at the index · Done · <1s ›
 ┃   Explore
 
-Agent  Strategy A is under way.
+Nov 11, 3:00am
+  Strategy A is under way.
 ›_ Used 1 tool ▾
-── Turn 1 ended ──
+── Strategy B · 11 Nov 09:00:00 ──
+── Started from a start pack of 11835 characters ──
+── A new connection took over, on fake-small ──
+↳ Input · PROJECT SPECS (the Markdown files under the spec folder on main, each heading linked as `path#anchor`; read a file in your working directory): ▾
+↳ Input · A task for you: Strategy B ▾
+›_ Took 1 x100 action ▾
+┃ ● look at the hash · Done · <1s ›
+┃   Explore
+
+Nov 11, 3:00am
+  Strategy B is under way.
+›_ Used 1 tool ▾
 
 Waiting for its next turn · 1/2 agents active
 
@@ -57,4 +54,7 @@ Waiting for its next turn · 1/2 agents active
 
 
 
-Esc back · Enter opens a row or a subagent · i message agent · t its task · T comment on it · R raw terminal · c h w m k g switch  ·  Tab next · p projects · q quits
+
+
+
+Esc back · Enter opens a row or a subagent · y copy · i message agent · t its task · T comment on it · R raw terminal · c h w m k g switch  ·  Tab next · p projects · q quits

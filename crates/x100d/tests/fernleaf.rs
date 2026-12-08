@@ -32,7 +32,6 @@ const DAY: Duration = Duration::from_secs(24 * 3600);
 const RUN: Duration = Duration::from_secs(120);
 const BRIEF: &str = "# Brief\n\n## Launch\nA waitlist page for Fernleaf, a plant shop.\n";
 
-
 struct Run {
     env: Env,
     daemon: DaemonProc,
@@ -287,7 +286,10 @@ async fn fernleaf_runs_through_the_daemon() {
         .tasks()
         .find(|t| t.task.title == "Launch Fernleaf")
         .expect("the epic");
-    assert_eq!(launch.task.specs, [SpecLink::parse("specs/brief.md#launch").unwrap()]);
+    assert_eq!(
+        launch.task.specs,
+        [SpecLink::parse("specs/brief.md#launch").unwrap()]
+    );
     assert_eq!(launch.task.raised_by, Party::Agent(lead));
 
     let asked = s

@@ -72,7 +72,11 @@ fn a_report_that_leaves_out_a_linked_spec_item_is_refused_naming_it() {
         backend,
         &report(
             api,
-            vec![covered("Non-Latin text", Some("specs/export.md#prd-3"), true)],
+            vec![covered(
+                "Non-Latin text",
+                Some("specs/export.md#prd-3"),
+                true,
+            )],
         ),
     );
     assert!(!one.contains("prd-3"), "{one}");
@@ -154,10 +158,18 @@ fn the_reviewer_sees_an_item_not_met_first_and_the_merge_request() {
         false,
     );
     s.state = state;
-    let mut met = covered("Non-Latin text converts", Some("specs/export.md#prd-3"), true);
+    let mut met = covered(
+        "Non-Latin text converts",
+        Some("specs/export.md#prd-3"),
+        true,
+    );
     met.evidence = vec![evidence.id];
     met.ran = None;
-    let unmet = covered("Tables kept", Some("specs/export.md#prd-4-tables-kept"), false);
+    let unmet = covered(
+        "Tables kept",
+        Some("specs/export.md#prd-4-tables-kept"),
+        false,
+    );
     let plan = s
         .call(backend, &report(api, vec![met, unmet]))
         .expect("covered");
@@ -271,10 +283,7 @@ fn the_tool_texts_carry_the_review_coverage_and_hard_input_rules() {
     ] {
         assert!(report.contains(words), "{words:?} is not in: {report}");
     }
-    for tool in [
-        Tool::Delegate,
-        Tool::RaiseTask,
-    ] {
+    for tool in [Tool::Delegate, Tool::RaiseTask] {
         assert!(
             tool.description().contains(HARD_INPUTS),
             "{} does not name the hard inputs",

@@ -69,6 +69,14 @@ pub enum Msg {
         read: Read,
         result: Result<Vec<Envelope<ProjectEvent>>, ClientError>,
     },
+    Specs {
+        project: ProjectId,
+        result: Result<x100_core::spec::SpecList, ClientError>,
+    },
+    SpecText {
+        project: ProjectId,
+        result: Result<x100_core::spec::SpecText, ClientError>,
+    },
     Skills {
         agent: AgentId,
         result: Result<Skills, ClientError>,

@@ -82,6 +82,7 @@ fn started() -> Open {
                 .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ())),
         )
         .expect("the client holds it");
+    run.rt.block_on(seed_request(&run.client, project));
     let mut screen = run.tui(Remember::none());
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Team);

@@ -34,3 +34,20 @@ stop_private_bus() {
 create_from_picker() {
   drive key Return sleep 0.2 type "$1" key Return sleep 2
 }
+
+spec_file() {
+  local dir=$1 path=$2 text=$3
+  until git -C "$dir" rev-parse -q --verify HEAD >/dev/null 2>&1; do sleep 0.2; done
+  mkdir -p "$dir/$(dirname "$path")"
+  printf '%s' "$text" >"$dir/$path"
+  git -C "$dir" add "$path"
+  git -C "$dir" -c user.name=Builder -c user.email=b@example.invalid commit -qm "The spec"
+}
+
+request_spec() {
+  spec_file "$1" specs/request.md $'# Request\n\n## Request\nWhat the builder asked for.\n'
+}
+
+brief_spec() {
+  spec_file "$1" specs/brief.md $'# Brief\n\n## Launch\nA waitlist page for Fernleaf, a plant shop.\n'
+}

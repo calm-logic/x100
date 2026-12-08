@@ -684,8 +684,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     result). The reviewer's inbox item shows both, what is not met first; the builder's `task` too. A report that
     leaves out a section or line item its task links is refused, naming it. `read_merge_request` (managers) reads
     the diff a page at a time, or a file at the reported commit. No gate refuses an accept made without a read.
-  - The guide and the `review`, `report`, `delegate`, `raise_task`, `write_spec`, `upsert_spec` and
-    `write_spec_doc` texts carry the rules; [ARCHITECTURE.md](ARCHITECTURE.md#review-the-merge-request-in-the-report-and-coverage).
+  - The guide and the `review`, `report`, `delegate` and `raise_task` texts, and those of the spec-writing tools
+    K5a removed, carry the rules; [ARCHITECTURE.md](ARCHITECTURE.md#review-the-merge-request-in-the-report-and-coverage).
   - Stored shape: `Report` gains `coverage` and `change`, and `ToolCall` gains `read_merge_request` and
     `report.coverage`, all defaulting empty, so older logs read unchanged and need no migration: the previous
     fixtures (277fcb17) fold to what their build folded under this build. Fixtures replaced from this build
@@ -1291,7 +1291,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   On Linux WSL2 the workspace build, Clippy and fmt passed, as did store git 28/28 (never-created and
   deleted refs) and orch repair_head plus undone_merge 3/3. Network-only bubblewrap, expose and eval cases
   could not run without a network route, and the container backend was SKIPPED. macOS is not verified.
-- **Specification titles and links (T-004, 2026-11-30).** The Specs view shows the code and curated
+- **Spec titles and links (T-004, 2026-11-30).** The Specs view shows the code and curated
   title alongside a distinct Markdown summary. Links by code and ID open the same thread. Spec
   writes reject missing and code-only titles, including wrapped codes. On Linux, workspace build,
   Clippy and formatting passed on `a64f0e21`. The workspace suite recorded 1,459 fully exercised
@@ -1358,7 +1358,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Agents read the project's files (Core worker, tsk_01M8M35NF9CMK5FHQQAM4F3XPA, 2026-11-29, reviewed by Tech).**
   A new agent tool, `read_file { file }`, **proposed (Tech, 2026-11-29)**. A text file comes back as text, at
   most 256 KiB; a PNG, JPEG, GIF or WebP image as an MCP image block, at most 5 MiB. Other kinds, larger files
-  and ids of no file of the project are refused, saying why. Ruled `tool.recall`, like `read_spec`. So a
+  and ids of no file of the project are refused, saying why. Ruled `tool.recall`, like the spec read was. So a
   screenshot or patch the builder attaches can be opened by the project lead and by the worker it is handed to, by the
   id their items now give. The fake harness and Antigravity's ACP get text only. Stored shape: one additive
   `ToolCall` variant; fixtures not regenerated. Tests: x100d `attachments` (fails without the tool) and x100-orch
@@ -2064,14 +2064,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     Project lead-to-builder only; standalone `Target::File` comments refused (evidence redirects to its task thread);
     comment alerting fans out to assignees, supervisor/delegator on assignee comment, Project lead on spec comments,
     and `@mentioned` workers without ping-pong replies.
-  - First-class entities: Project lead-only `SpecDocument` and `Specification` (free-form 2-tier `category` /
+  - First-class entities: Project lead-only spec documents and specifications (free-form 2-tier `category` /
     `subcategory` taxonomy, explicit `order`, `Target::Spec` threads, seamless legacy BRD/PRD/ADD folding),
     multi-`Codebase` (`cdb_`), per-task `Branch` (`brn_`), `CommitRecord`, Local and Homebox remote
     `Environment` (`env_`), first-class `EvidenceItem` (`evi_` across 5 kinds linked to `EnvironmentId`),
     explicit Global vs Project `VaultScope` with read-only `list_secrets`, and Tier-1 operational
     `update_project_settings`.
   - UI and protocol: `crates/x100-proto/PROTOCOL.md` synced; `x100-app` and `x100-tui` updated for Manager and
-    `xN` concurrency badges, first-class `SpecDocument`/`Specification` views, Global/Project vault badges, and
+    `xN` concurrency badges, first-class spec document views, Global/Project vault badges, and
     Local/Homebox environments in Preview.
   - Verified on Linux (WSL2; not verified on macOS): `cargo build --workspace`, `cargo clippy --workspace
     --all-targets -- -D warnings`, `cargo fmt --check`, `cargo test -p x100-store --test stored_logs`, and full
@@ -2168,7 +2168,7 @@ In the order they were accepted.
   `crates/x100-orch/tests/scripts/fernleaf.toml` uses.
 - **M6b, the tools over MCP.** The orchestrator's run, twice, with the in-progress `x100-app` excluded: 270 tests,
   0 failed, clippy and fmt clean. Against the fake provider, the real Claude Code and Codex, each as the project lead's
-  driver, call `write_spec` and `report` over MCP, and the log shows the BRD and the report. Each driver has its
+  driver, call the spec-writing tool and `report` over MCP, and the log shows the BRD and the report. Each driver has its
   own address and token. A call is accepted only from the agent's current live driver, judged on the folded log
   under the writer's lock; a replaced driver's call and a made-up token are refused and change nothing. A project-lead-only
   tool is not in a lead's list, and later milestones' tools are not listed. Every tool's schema is held to its
@@ -2257,7 +2257,7 @@ In the order they were accepted.
   sandboxed, 45 ms not, medians of 15. `start_process`, `stop_process` and `credentials.*` are real.
 - **The gate, wired in (M12 complete).** The orchestrator's run: 517 tests, 0 failed, 10 ignored, clippy and fmt
   clean, nothing left running. `x100d/tests/gate.rs`, daemon as a child process, fake harness and clock,
-  bubblewrap: at "High risk only" a registry read and `write_spec` pass and a hosting-API write is held with
+  bubblewrap: at "High risk only" a registry read and a spec write pass and a hosting-API write is held with
   nothing sent; Approve reaches a replaced driver, whose retry passes once, and the next retry is held again; Deny
   sends nothing and tells the agent; an unknown host goes to a scripted classifier call, which is charged. At
   "Nothing" neither is held, at "Every decision" both are. A held action survives a daemon restart and can then
@@ -2891,7 +2891,7 @@ In the order they were accepted.
     owner's task (it reaches the lead above, which answers; the retired worker is not woken), one on an upload
     no task holds (it reaches the project lead), and a project lead that never calls `start_task` (first recorded as a
     loss, now closed: see below).
-    `SpecPart.section` defaults to the whole document, which a test pins. Each new test failed under a
+    A spec part's section defaults to the whole document, which a test pins. Each new test failed under a
     mutation of the round-2 builder's and passed once it was restored. Crate tests only so far; the
     workspace checks wait for the rebase onto R1.
   - A builder's message cannot be dropped (the coordinator's default of 2026-11-17, proposed for the owner),

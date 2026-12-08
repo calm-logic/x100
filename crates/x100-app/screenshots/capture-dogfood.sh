@@ -48,6 +48,7 @@ printf '/target/\n' >"$repo/.gitignore"
 g add -A && g commit -qm 'The rules'
 printf '# x100\n' >"$repo/README.md"
 g add -A && g commit -qm 'The readme'
+request_spec "$repo"
 g branch feature
 g remote add origin "$work/origin.git"
 fail() { echo "capture-dogfood: $*" >&2; exit 1; }

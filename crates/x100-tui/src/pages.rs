@@ -101,7 +101,7 @@ impl App {
                 Tab::Tasks | Tab::Specs if ui.open_thread().is_some() => {
                     views::tasks::thread(&c, ui.open_thread().expect("open"), &ui.task_runs)
                 }
-                Tab::Specs => views::specs::page(&c, ui.spec),
+                Tab::Specs => views::specs::page(&c, &ui.specs),
                 Tab::Tasks => {
                     views::tasks::page(&c, &self.roadmaps.get(&ui.id).cloned().unwrap_or_default())
                 }

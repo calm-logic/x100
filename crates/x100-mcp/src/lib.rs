@@ -22,8 +22,7 @@ const INSTRUCTIONS: &str = "x100 runs teams of coding agents as an organisation,
      with `send`, and follow the work with `wait`, which returns when something new happens. \
      `inbox` lists what waits for you across projects and which tool settles each item. Ids \
      carry their kind: prj_ project, msg_ message, tsk_ task (or its number, T-004), agt_ agent, \
-     act_ held action, cmt_ comment, sdc_ spec document, spc_ specification, fil_ file, evi_ \
-     evidence. Credentials are never shown here.";
+     act_ held action, cmt_ comment, fil_ file, evi_ evidence. Credentials are never shown here.";
 
 const RECHECK: std::time::Duration = std::time::Duration::from_secs(5);
 

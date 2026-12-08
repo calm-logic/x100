@@ -73,7 +73,8 @@ When a connection hands its work to another, the run's thread and the log show o
 ### Everything in one window
 
 Specs, Tasks, Files, Budget and Log each show the same project from a different side, and Preview links to the
-team's running build. Every tab is a view of one event log, so nothing disagrees with anything else. The Infra
+team's running build. Specs reads the Markdown files under the repository's spec folder on main, and every other
+tab is a view of one event log, so nothing disagrees with anything else. The Infra
 tab is a placeholder: its map of the project's infrastructure comes after v1.
 
 <p align="center"><img src="docs/media/tabs.gif" alt="A tour of the tabs: specs, tasks, raising a task, files, budget, the log, the preview with no build yet, and the Infra placeholder" width="860"></p>

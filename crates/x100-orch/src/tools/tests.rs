@@ -1505,7 +1505,6 @@ fn first_class_codebases_environments_evidence_and_vault_scopes() {
     assert_eq!(names, vec!["Global OpenAI", "Project A Stripe"]);
     assert_eq!(secrets[0]["vault"], "global");
     assert_eq!(secrets[1]["vault"], "project");
-
 }
 
 #[test]
@@ -2000,7 +1999,6 @@ fn post_covers_every_target_and_enforces_lead_and_question_rules() {
         )
         .contains("not standalone files")
     );
-
 }
 
 #[test]

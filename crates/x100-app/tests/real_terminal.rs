@@ -167,10 +167,11 @@ fn the_leads_view_shows_its_terminal_connections_screen_as_recorded() {
             .await
             .unwrap()
             .project;
+        common::seed_request(&client, project).await;
         client
             .send_chat(
                 project,
-                "Write the BRD for a todo app, then report.",
+                "Plan a todo app, then report.",
                 vec![],
                 None,
             )
@@ -189,8 +190,7 @@ fn the_leads_view_shows_its_terminal_connections_screen_as_recorded() {
             .await
             .unwrap();
         for (name, input) in [
-            ("write_spec", json!({"spec":"brd","status":"draft","body":"# Todo app\n## Request\nBuild a todo app."})),
-            ("raise_task", json!({"title":"Todo app","ask":"Write the BRD for a todo app, then report.","attachments":[],"serves":{"spec":"brd","section":"Request"}})),
+            ("raise_task", json!({"title":"Todo app","ask":"Plan a todo app, then report.","attachments":[],"specs":["specs/request.md#request"]})),
             ("start_task", json!({"task":"{{last:\"task\":\"}}"})),
         ] {
             provider.reply(Reply::Tool {name: format!("mcp__x100__{name}"), input});
@@ -217,14 +217,10 @@ fn the_leads_view_shows_its_terminal_connections_screen_as_recorded() {
             .unwrap();
         for reply in [
             Reply::Tool {
-                name: "mcp__x100__write_spec".into(),
-                input: json!({ "spec": "brd", "status": "draft", "body": "# Todo\n" }),
-            },
-            Reply::Tool {
                 name: "mcp__x100__report".into(),
-                input: json!({ "task": task, "outcome": "completed", "summary": "Done.", "coverage": [{"requirement":"Write the BRD","spec":"BRD: Request","met":true,"how":"Read the saved BRD."}] }),
+                input: json!({ "task": task, "outcome": "completed", "summary": "Done.", "coverage": [{"requirement":"Plan the todo app","spec":"specs/request.md#request","met":true,"how":"Read the request."}] }),
             },
-            Reply::Text("The BRD is written.".into()),
+            Reply::Text("The plan is done.".into()),
         ] {
             provider.reply(reply);
         }

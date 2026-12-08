@@ -80,6 +80,7 @@ shot() {
 
 # The first message; the project lead sets the project up as Climb. The message must arrive as typed.
 create_from_picker "Climb"
+request_spec "$work/projects/climb"
 drive click 785 470 sleep 0.5 type "Climb" key shift+Return type "Raise the number in score.txt." key Return
 for _ in $(seq 120); do
   project=$(x100 projects | cut -f1)

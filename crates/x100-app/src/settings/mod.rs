@@ -81,6 +81,8 @@ pub struct SettingsModel {
     pub team_leads: Vec<TeamLeadModel>,
     pub harnesses: Vec<HarnessChoice>,
     pub after_merge: String,
+    pub specs: bool,
+    pub spec_dir: String,
 }
 
 impl SettingsModel {
@@ -166,6 +168,8 @@ impl SettingsModel {
             team_leads: team_leads.into_iter().map(|(_, l)| l).collect(),
             harnesses,
             after_merge: after_merge_words(project),
+            specs: project.settings.specs,
+            spec_dir: project.settings.spec_dir.clone(),
         })
     }
 }
@@ -195,6 +199,7 @@ fn after_merge_words(project: &x100_core::fold::Project) -> String {
 pub enum Control {
     Name,
     Ask,
+    Specs,
     Budget,
     TeamLeadBudget(AgentId),
     Harness(HarnessId),
@@ -424,6 +429,8 @@ impl SettingsView {
                     team_leads: Vec::new(),
                     harnesses: Vec::new(),
                     after_merge: String::new(),
+                    specs: false,
+                    spec_dir: String::new(),
                 }));
             self.model = now;
             self.sync_fields(old.as_ref(), cx);
@@ -547,6 +554,19 @@ impl SettingsView {
             async move {
                 client
                     .change_setting(project, SettingChange::AskMeAbout(level))
+                    .await
+            },
+            cx,
+        );
+    }
+
+    pub fn set_specs(&mut self, on: bool, cx: &mut Context<Self>) {
+        let (client, project) = (self.client(cx), self.project);
+        self.send(
+            Control::Specs,
+            async move {
+                client
+                    .change_setting(project, SettingChange::Specs(on))
                     .await
             },
             cx,
@@ -1085,10 +1105,33 @@ impl Render for SettingsView {
             ui::value_text(m.after_merge.clone(), theme::muted())
                 .debug_selector(|| "after-merge".into()),
         );
+        let specs_on = m.specs;
+        let specs = ui::row(
+            "help-specs",
+            "Specs",
+            Some(SharedString::from(format!(
+                "The Markdown files under {}/ on main. Tasks link their headings as \
+                 `path#anchor` and reports answer each linked heading. Off hides the Specs tab \
+                 and the links; the files stay as they are.",
+                m.spec_dir
+            ))),
+            div()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(6.))
+                .children(outcome(self, Control::Specs))
+                .child(
+                    ui::toggle("project-specs", specs_on, false)
+                        .debug_selector(|| "project-specs".into())
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_specs(!specs_on, cx))),
+                ),
+        );
         let mut project_rows = vec![
             name.into_any_element(),
             code.into_any_element(),
             ask.into_any_element(),
+            specs.into_any_element(),
             budget.into_any_element(),
             after_merge.into_any_element(),
         ];

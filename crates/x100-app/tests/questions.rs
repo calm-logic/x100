@@ -19,6 +19,7 @@ fn three_cards_fold_and_answer_by_number_click_and_free_form_in_order() {
         }))
         .unwrap()
         .project;
+    run.rt.block_on(seed_request(&client, project));
     run.rt
         .block_on(client.send_chat(project, "Ask me three things", vec![], None))
         .unwrap();
@@ -116,6 +117,7 @@ fn choosing_a_card_answered_elsewhere_keeps_the_draft_and_attachments_and_shows_
         }))
         .unwrap()
         .project;
+    run.rt.block_on(seed_request(&client, project));
     run.rt
         .block_on(client.send_chat(project, "Ask me three things", vec![], None))
         .unwrap();

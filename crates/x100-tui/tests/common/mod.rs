@@ -38,6 +38,10 @@ const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../x100-orch/tests/s
 mod binary_helper;
 pub use binary_helper::binary;
 
+#[path = "../../../x100d/tests/common/commit.rs"]
+mod commit;
+#[allow(unused_imports)]
+pub use commit::{FERNLEAF_SPEC, code_dir, commit_files, seed_request};
 #[path = "../../../x100d/tests/common/dump.rs"]
 mod dump;
 #[path = "../../../x100-client/tests/common/held_command.rs"]
@@ -242,10 +246,8 @@ impl Run {
                 .await
                 .expect("the project is created")
                 .project;
-            client
-                .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
-                .await
-                .expect("the client holds it");
+            let dir = code_dir(client, project).await;
+            commit_files(&dir, &[("specs/brief.md", FERNLEAF_SPEC)], "The brief");
             project
         })
     }
@@ -381,14 +383,14 @@ impl Run {
                         matches!(
                             &a.action.request,
                             Request::Tool {
-                                call: ToolCall::WriteSpec { .. },
+                                call: ToolCall::Post { text, .. },
                                 ..
-                            }
+                            } if text.contains("specs/brief.md#launch")
                         )
                     })
                     .map(|a| a.action.id)
             }))
-            .expect("a specification is held");
+            .expect("the post that links the brief is held");
         Stacked {
             project,
             first: plain,

@@ -89,7 +89,11 @@ fn a_request_becomes_an_epic_tied_to_a_spec_with_stories_under_it() {
     let mut s = with_sections();
     s.state = s.folds(
         s.f.lead,
-        &raise("The plant catalogue", None, &["specs/brd.md#plant-catalogue"]),
+        &raise(
+            "The plant catalogue",
+            None,
+            &["specs/brd.md#plant-catalogue"],
+        ),
     );
     let epic = opened(&s.state, "The plant catalogue");
     let rec = s.state.task(epic).unwrap();
@@ -142,15 +146,25 @@ fn a_task_that_names_no_spec_and_has_no_parent_is_refused() {
         "{why}"
     );
 
-    let why = s.refused(s.f.lead, &raise("Dark mode", None, &["specs/brd.md#themes"]));
+    let why = s.refused(
+        s.f.lead,
+        &raise("Dark mode", None, &["specs/brd.md#themes"]),
+    );
     assert!(
-        why.contains("no heading `#themes`") && why.contains("`#plant-catalogue` (Plant catalogue)"),
+        why.contains("no heading `#themes`")
+            && why.contains("`#plant-catalogue` (Plant catalogue)"),
         "the refusal lists the nearest headings there are: {why}"
     );
-    let why = s.refused(s.f.lead, &raise("Dark mode", None, &["specs/prd.md#themes"]));
+    let why = s.refused(
+        s.f.lead,
+        &raise("Dark mode", None, &["specs/prd.md#themes"]),
+    );
     assert!(why.contains("there is no `specs/prd.md`"), "{why}");
 
-    let why = s.refused(s.f.tech, &raise("Dark mode", None, &["specs/brd.md#waitlist"]));
+    let why = s.refused(
+        s.f.tech,
+        &raise("Dark mode", None, &["specs/brd.md#waitlist"]),
+    );
     assert!(
         why.contains("Only the project lead opens work at the top"),
         "{why}"
@@ -266,7 +280,10 @@ fn the_lead_takes_up_work_at_the_top_or_under_finished_work_only() {
     assert!(why.contains("not finished"), "{why}");
     let why = s.refused(s.f.tech, &ToolCall::StartTask { task: gift });
     assert!(why.contains("only the project lead"), "{why}");
-    s.state = s.folds(s.f.lead, &raise("Waitlist", None, &["specs/brd.md#waitlist"]));
+    s.state = s.folds(
+        s.f.lead,
+        &raise("Waitlist", None, &["specs/brd.md#waitlist"]),
+    );
     let epic = opened(&s.state, "Waitlist");
     let to_lead = ToolCall::Delegate {
         to: Delegatee::Child(s.f.tech),
@@ -341,7 +358,10 @@ fn tasks_at_any_level_link_to_several_spec_headings_and_can_update_links() {
     let epic_call = raise(
         "Checkout & cart",
         None,
-        &["specs/brd.md#brd-1", "specs/prd.md#prd-2-local-storage-cart"],
+        &[
+            "specs/brd.md#brd-1",
+            "specs/prd.md#prd-2-local-storage-cart",
+        ],
     );
     s.state = s.folds(s.f.lead, &epic_call);
     let epic = opened(&s.state, "Checkout & cart");
@@ -892,7 +912,10 @@ fn only_the_builder_can_cancel_or_size_a_persons_task_including_under_a_parent()
     use x100_core::party::Actor;
     let mut s = with_sections();
     let project_lead = s.f.lead;
-    s.state = s.folds(project_lead, &raise("Parent", None, &["specs/brd.md#waitlist"]));
+    s.state = s.folds(
+        project_lead,
+        &raise("Parent", None, &["specs/brd.md#waitlist"]),
+    );
     let parent = opened(&s.state, "Parent");
     s.state = s.folds(project_lead, &raise("Person's work", Some(parent), &[]));
     let task = opened(&s.state, "Person's work");

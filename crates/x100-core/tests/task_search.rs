@@ -347,7 +347,12 @@ fn priority_narrows_to_the_tasks_marked_so() {
 #[test]
 fn spec_takes_a_link_its_file_or_its_anchor_as_a_task_writes_it() {
     let log = sample();
-    for named in ["waitlist", "#Waitlist", "specs/brief.md", "specs/brief.md#waitlist"] {
+    for named in [
+        "waitlist",
+        "#Waitlist",
+        "specs/brief.md",
+        "specs/brief.md#waitlist",
+    ] {
         let found = search(
             &log.state,
             TaskFilter {

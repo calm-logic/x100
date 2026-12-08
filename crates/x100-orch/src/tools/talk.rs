@@ -320,7 +320,7 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
                 .lease_task()
                 .or_else(|| at.state.current_task(me).map(|t| t.task.id))
                 .ok_or(
-                    "you hold no task, and a scheduled task is part of the task it serves: \
+                    "you hold no task, and a scheduled task is part of the task it belongs to: \
                  schedule it while you hold that task",
                 )?;
             ProjectJob::Delegate {

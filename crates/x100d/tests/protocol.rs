@@ -1087,7 +1087,10 @@ async fn paused_builder_edits_record_revisions_and_notices_without_starting_a_tu
     let dir = std::path::PathBuf::from(d.env.project_dir("builder-issues"));
     commit_files(
         &dir,
-        &[("specs/release.md", "# Release\n\n## Direct edits\nSave updates.\n")],
+        &[(
+            "specs/release.md",
+            "# Release\n\n## Direct edits\nSave updates.\n",
+        )],
         "The release spec",
     );
     let link = x100_core::spec::SpecLink::parse("specs/release.md#direct-edits").unwrap();

@@ -65,6 +65,7 @@ fn the_toolchain_is_shown_to_the_projects_sandboxes_from_settings_and_cargo_whol
             .await
             .expect("the project is created")
             .project;
+        seed_request(&client, project).await;
         client
             .send_chat(
                 project,

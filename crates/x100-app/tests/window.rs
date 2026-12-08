@@ -124,6 +124,15 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         "no turn runs before the first message"
     );
 
+    let dir = run
+        .rt
+        .block_on(client.wait_for(WAIT, |s| {
+            s.projects
+                .values()
+                .find_map(|p| p.project()?.code_dir.clone())
+        }))
+        .expect("the project has its folder");
+    commit_files(&dir, &[("specs/brief.md", FERNLEAF_SPEC)], "The brief");
     click(&mut vcx, "composer-input");
     vcx.simulate_input(
         "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.",
@@ -253,15 +262,15 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
     let main = main_panel(window, &vcx, project);
     let unseen = vcx.read(|cx| main.read(cx).unseen().clone());
     assert!(
-        unseen.contains(&Tab::Specs) && unseen.contains(&Tab::Tasks),
+        unseen.contains(&Tab::Budget) && unseen.contains(&Tab::Tasks),
         "{unseen:?}"
     );
     assert!(!unseen.contains(&Tab::Team));
-    click(&mut vcx, "tab-Specs");
+    click(&mut vcx, "tab-Budget");
     let (open, unseen) = vcx.read(|cx| (main.read(cx).open_tab(), main.read(cx).unseen().clone()));
-    assert_eq!(open, Tab::Specs);
+    assert_eq!(open, Tab::Budget);
     assert!(
-        !unseen.contains(&Tab::Specs) && unseen.contains(&Tab::Tasks),
+        !unseen.contains(&Tab::Budget) && unseen.contains(&Tab::Tasks),
         "{unseen:?}"
     );
     click(&mut vcx, "tab-Team");

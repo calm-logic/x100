@@ -1,5 +1,5 @@
 x100 · strategies · 3 agents · Needs you 0 (Ctrl-W)
- 1 Chat•  2 Held  3 Team  4 Specs•  5 Tasks•  6 Budget•  7 Log•  8 Preview  9 Settings•
+ 1 Chat•  2 Team  3 Specs  4 Tasks•  5 Budget•  6 Log•  7 Preview  8 Settings•
 [c agents]  h thread   w waits and jobs   k skills   g events
 ◐ ● Lead                Waiting on inbox Compare A and B         10%  fake-two-runs · fake-small · Medium   Medium to High
   ◐ ◆ Tech              Waiting on inbox Try two strategies      20%  fake-two-runs · fake-small · Medium   Low to High

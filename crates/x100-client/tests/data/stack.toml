@@ -18,7 +18,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Second round" }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Launch\n- BRD-1: A waitlist page for Fernleaf, a plant shop." } } },
+  { call = { post = { to = "lead", text = "The brief is linked: specs/brief.md#launch.", attachments = [] } } },
 ]
 
 [[turn]]

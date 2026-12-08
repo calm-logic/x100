@@ -60,6 +60,7 @@ fn shop() -> Open {
             .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
             .await
             .expect("the client holds it");
+        seed_request(&client, project).await;
         client
             .send_chat(project, "Launch the Fernleaf shop", vec![], None)
             .await
@@ -506,8 +507,7 @@ when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from 
 steps = [
   { call = { raise_task = { title = "Build large tree", ask = "Build large tree.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Checkout\n- BRD-1: Checkout flow\n" } } },
-  { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], serves = { spec = "brd", section = "Checkout" } } } },
+  { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], specs = ["specs/request.md#request"] } } },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Planned.", done = 10 } } } },
 ]
 
@@ -534,6 +534,7 @@ steps = [{ text = "Noted." }]
             p.project().map(|_| ())
         })
         .await;
+        seed_request(&client, project).await;
         client
             .send_chat(project, "Build large tree", vec![], None)
             .await

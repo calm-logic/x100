@@ -28,6 +28,7 @@ fn the_budget_tab_shows_a_nearly_spent_window_and_the_queue_in_start_order() {
             .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
             .await
             .expect("the client holds it");
+        seed_request(&client, project).await;
         client
             .send_chat(project, "Start: go", vec![], None)
             .await

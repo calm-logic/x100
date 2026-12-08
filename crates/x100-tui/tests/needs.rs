@@ -150,6 +150,7 @@ fn p_pauses_and_resumes_and_s_stops_the_selected_task_and_starts_it_again() {
 
     let run = Run::scripted(WAITS, &[]);
     let id = project(&run);
+    run.rt.block_on(seed_request(&run.client, id));
     run.rt
         .block_on(run.client.send_chat(id, "KEYS", vec![], None))
         .unwrap();

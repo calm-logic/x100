@@ -19,7 +19,7 @@ struct Held {
     project: ProjectId,
     screen: Screen,
     post: ActionId,
-    spec: ActionId,
+    raise: ActionId,
 }
 
 fn held_call(s: &ProjectState, f: impl Fn(&ToolCall) -> bool) -> Option<ActionId> {
@@ -43,7 +43,7 @@ fn held() -> Held {
     run.rt
         .block_on(run.client.send_chat(project, BRIEF, vec![], None))
         .expect("the first message is sent");
-    let (post, spec) = run
+    let (post, raise) = run
         .rt
         .block_on(run.client.wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
@@ -56,8 +56,8 @@ fn held() -> Held {
                     }
                 )
             })?;
-            let spec = held_call(p, |c| matches!(c, ToolCall::WriteSpec { .. }))?;
-            Some((post, spec))
+            let raise = held_call(p, |c| matches!(c, ToolCall::RaiseTask { .. }))?;
+            Some((post, raise))
         }))
         .expect("two calls are held");
     Held {
@@ -65,7 +65,7 @@ fn held() -> Held {
         project,
         screen,
         post,
-        spec,
+        raise,
     }
 }
 
@@ -85,14 +85,14 @@ fn holds_stay_outside_the_closed_group_through_approval_and_denial() {
         "{text}"
     );
     assert!(!text.contains("Turn 1 started"), "{text}");
-    for (id, decision) in [(h.post, Decision::Approved), (h.spec, Decision::Denied)] {
+    for (id, decision) in [(h.post, Decision::Approved), (h.raise, Decision::Denied)] {
         h.run
             .rt
             .block_on(h.run.client.decide_action(h.project, id, decision))
             .expect("decided");
     }
     let text = h.screen.wait_for("the decisions show", |s| {
-        s.contains("◆ x100 · tool write_spec · denied")
+        s.contains("◆ x100 · tool raise_task · denied")
             && s.contains("◆ x100 · tool post · ")
             && !s.contains("held for you")
     });

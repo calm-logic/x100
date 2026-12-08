@@ -55,6 +55,8 @@ fn a_pipeline_makes_a_project_talks_to_its_lead_and_reads_the_log() {
     assert_eq!(code(&made), 0, "{}", err(&made));
     let id = out(&made).trim().to_owned();
     let project: x100_core::id::ProjectId = id.parse().expect("a project id on stdout");
+    let dir = run.rt.block_on(code_dir(&run.client, project));
+    commit_files(&dir, &[("specs/brief.md", FERNLEAF_SPEC)], "The brief");
     let o = pipeline(
         &run,
         &format!(

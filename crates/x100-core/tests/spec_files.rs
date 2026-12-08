@@ -29,7 +29,10 @@ fn a_code_anchor_resolves_after_the_heading_is_reworded() {
         found(after, "prd-12").as_deref(),
         Some("PRD-12: Sign up with an email address")
     );
-    assert_eq!(found(before, "prd-12-signup").as_deref(), Some("PRD-12: Signup"));
+    assert_eq!(
+        found(before, "prd-12-signup").as_deref(),
+        Some("PRD-12: Signup")
+    );
     assert_eq!(found(after, "prd-12-signup"), None);
 }
 
@@ -38,7 +41,12 @@ fn a_code_anchor_never_takes_a_longer_code() {
     let both = "## PRD-120: Billing\n## PRD-12 Signup\n";
     assert_eq!(found(both, "prd-12").as_deref(), Some("PRD-12 Signup"));
     assert_eq!(found("## PRD-120: Billing\n", "prd-12"), None);
-    for heading in ["PRD-12", "PRD-12: Signup", "PRD-12 - Signup", "PRD-12-Signup"] {
+    for heading in [
+        "PRD-12",
+        "PRD-12: Signup",
+        "PRD-12 - Signup",
+        "PRD-12-Signup",
+    ] {
         assert_eq!(
             found(&format!("## {heading}\n"), "prd-12").as_deref(),
             Some(heading),
@@ -79,7 +87,10 @@ fn a_link_is_a_markdown_path_and_an_anchor_kept_as_written() {
         "specs/product.md#sign up",
     ] {
         assert!(SpecLink::parse(bad).is_err(), "{bad}");
-        assert!(serde_json::from_str::<SpecLink>(&format!("\"{bad}\"")).is_err(), "{bad}");
+        assert!(
+            serde_json::from_str::<SpecLink>(&format!("\"{bad}\"")).is_err(),
+            "{bad}"
+        );
     }
 }
 

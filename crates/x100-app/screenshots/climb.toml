@@ -84,7 +84,7 @@ steps = [
   { call = { raise_task = { title = "Raise a number", ask = "Raise a number.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "Set up. Give me an objective and I will climb it.", attachments = [] } } },
-  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request back from the draft BRD." }] } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
 ]
 
 [[turn]]

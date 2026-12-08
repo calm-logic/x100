@@ -6,7 +6,7 @@ use x100_client::{Change, Client, ClientError};
 use x100_core::file::FileRef;
 use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, CredentialRef, ProjectId};
-use x100_core::spec::SpecKind;
+use x100_core::spec::{SpecList, SpecText};
 use x100_proto::Skills;
 
 use crate::input::Input;
@@ -170,6 +170,13 @@ pub struct AgentUi {
     pub skills: Option<Result<Skills, String>>,
 }
 
+#[derive(Debug, Default)]
+pub struct SpecsUi {
+    pub list: Option<Result<SpecList, String>>,
+    pub open: Option<String>,
+    pub text: Option<Result<SpecText, String>>,
+}
+
 pub struct ProjectUi {
     pub id: ProjectId,
     pub tab: Tab,
@@ -178,7 +185,7 @@ pub struct ProjectUi {
     pub dots: BTreeSet<Tab>,
     pub input: Input,
     pub attachments: Vec<FileRef>,
-    pub spec: SpecKind,
+    pub specs: SpecsUi,
     pub leases: bool,
     pub agent: Option<AgentUi>,
     pub lead_thread: Option<ThreadUi>,
@@ -206,7 +213,7 @@ impl ProjectUi {
             dots: BTreeSet::new(),
             input: Input::default(),
             attachments: Vec::new(),
-            spec: SpecKind::Brd,
+            specs: SpecsUi::default(),
             leases: false,
             agent: None,
             lead_thread: None,
@@ -382,7 +389,14 @@ impl App {
         }
     }
 
+    pub fn shown(&self, tab: Tab) -> bool {
+        tab != Tab::Specs || self.project_ui().is_none_or(|ui| self.specs_on(ui.id))
+    }
+
     pub fn set_tab(&mut self, tab: Tab) {
+        if !self.shown(tab) {
+            return;
+        }
         let Some(ui) = self.project_ui_mut() else {
             return;
         };
@@ -393,6 +407,7 @@ impl App {
         match tab {
             Tab::Log => self.sync_log_for(id),
             Tab::Budget => self.ask_room(std::time::Duration::ZERO),
+            Tab::Specs => self.load_specs(id),
             Tab::Settings => {
                 self.integrations.projects = None;
                 self.look_around();
@@ -502,6 +517,8 @@ impl App {
                 page,
                 result,
             } => self.diff_arrived(project, task, page, result),
+            Msg::Specs { project, result } => self.specs_arrived(project, result),
+            Msg::SpecText { project, result } => self.spec_text_arrived(project, result),
             Msg::Skills { agent, result } => {
                 if let Some(a) = self.agent_ui_mut(agent) {
                     a.skills = Some(result.map_err(|e| e.to_string()));
@@ -626,6 +643,8 @@ impl App {
                 }
             }
             Change::Project { project, changes } => {
+                let parts: Vec<_> = changes.parts.iter().copied().collect();
+                self.specs_changed(*project, &parts);
                 let Some(ui) = self.project_ui_mut() else {
                     return;
                 };

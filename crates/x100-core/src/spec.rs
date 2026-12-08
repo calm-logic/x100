@@ -60,7 +60,10 @@ pub fn file_path(path: &str) -> Result<(), String> {
     if path.is_empty() || path.starts_with('/') || path.contains('\\') {
         return Err("the path is relative to the repository's root".into());
     }
-    if path.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
+    if path
+        .split('/')
+        .any(|part| part.is_empty() || part == "." || part == "..")
+    {
         return Err("the path names each folder on the way, with no `.` or `..`".into());
     }
     if !path.ends_with(".md") {
@@ -74,7 +77,9 @@ pub fn spec_dir(text: &str) -> Result<String, String> {
     if dir.is_empty()
         || dir.starts_with('/')
         || dir.contains('\\')
-        || dir.split('/').any(|p| p.is_empty() || p == "." || p == "..")
+        || dir
+            .split('/')
+            .any(|p| p.is_empty() || p == "." || p == "..")
     {
         return Err(format!(
             "`{text}` is not a folder of the repository: name it from the root, like `specs` or \
@@ -240,7 +245,9 @@ fn distance(a: &[char], b: &[char]) -> usize {
         let mut last = row[0];
         row[0] = i + 1;
         for (j, cb) in b.iter().enumerate() {
-            let next = (last + usize::from(ca != cb)).min(row[j] + 1).min(row[j + 1] + 1);
+            let next = (last + usize::from(ca != cb))
+                .min(row[j] + 1)
+                .min(row[j + 1] + 1);
             last = row[j + 1];
             row[j + 1] = next;
         }
@@ -311,11 +318,14 @@ pub fn listed<'a>(
     read.sort_by(|a, b| a.0.cmp(&b.0));
     let mut missing = Vec::new();
     for (task, link) in links {
-        let at = read.iter_mut().find(|(path, ..)| path == link.path()).and_then(|(_, hs, tasks)| {
-            let found = find(hs, link.anchor())?;
-            let n = hs.iter().position(|h| h == found)?;
-            Some(&mut tasks[n])
-        });
+        let at = read
+            .iter_mut()
+            .find(|(path, ..)| path == link.path())
+            .and_then(|(_, hs, tasks)| {
+                let found = find(hs, link.anchor())?;
+                let n = hs.iter().position(|h| h == found)?;
+                Some(&mut tasks[n])
+            });
         match at {
             Some(tasks) if !tasks.contains(&task) => tasks.push(task),
             Some(_) => {}

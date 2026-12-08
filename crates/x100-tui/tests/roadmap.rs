@@ -48,6 +48,7 @@ fn shop() -> Open {
             .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
             .await
             .expect("the client holds it");
+        seed_request(&client, project).await;
         client
             .send_chat(project, "Launch the Fernleaf shop", vec![], None)
             .await
@@ -285,7 +286,7 @@ fn standalone_file_comments_are_rejected_by_daemon() {
         .expect_err("standalone file comment must be rejected");
     assert!(
         err.to_string()
-            .contains("comments are only allowed on tasks and specifications"),
+            .contains("comments are only allowed on tasks, not standalone files"),
         "{err}"
     );
     assert!(
@@ -314,8 +315,7 @@ when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from 
 steps = [
   { call = { raise_task = { title = "Build deep tree", ask = "Build deep tree.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Checkout\n- BRD-1: Checkout flow\n" } } },
-  { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], serves = { spec = "brd", section = "Checkout" } } }, save = "l0" },
+  { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], specs = ["specs/request.md#request"] } }, save = "l0" },
   { call = { raise_task = { title = "Level 1: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l0.task}}" } }, save = "l1" },
   { call = { raise_task = { title = "Level 2: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l1.task}}" } }, save = "l2" },
   { call = { raise_task = { title = "Level 3: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l2.task}}" } }, save = "l3" },
@@ -347,6 +347,7 @@ steps = [{ text = "Noted." }]
             .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
             .await
             .expect("held");
+        seed_request(&client, project).await;
         client
             .send_chat(project, "Build deep tree", vec![], None)
             .await

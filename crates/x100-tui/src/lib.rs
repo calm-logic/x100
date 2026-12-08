@@ -21,6 +21,7 @@ mod project_picker;
 pub mod remember;
 mod review;
 pub mod run;
+mod specs;
 mod stack;
 pub mod thread;
 pub mod views;

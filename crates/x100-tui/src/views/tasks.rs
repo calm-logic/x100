@@ -85,8 +85,8 @@ fn row(page: &mut Page, width: usize, r: &Row) {
         Target::Task(r.id),
     );
     let mut about = vec![r.code(), r.level.label().to_owned()];
-    if !r.serves.is_empty() {
-        about.push(r.serves.join(", "));
+    if !r.specs.is_empty() {
+        about.push(r.specs.join(", "));
     }
     if r.raised_by != "-" {
         about.push(format!("by {}", r.raised_by));
@@ -126,12 +126,8 @@ pub fn thread(c: &Ctx, on: On, runs: &[x100_core::thread::ThreadInfo]) -> Page {
     };
     page.styled(t.title.clone(), BOLD);
     page.styled(t.about.clone(), DIM);
-    for link in &t.spec_links {
-        if link.missing {
-            page.styled(format!("  [{} (removed from spec)]", link.label), WARN);
-        } else {
-            page.styled(format!("  [{}]", link.label), DIM);
-        }
+    for link in &t.specs {
+        page.styled(format!("  [{link}]"), DIM);
     }
     if let Some(merge) = &t.merge {
         page.styled(format!("{merge} · r reviews the change"), WARN);

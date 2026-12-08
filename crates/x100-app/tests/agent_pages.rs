@@ -258,20 +258,18 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
 }
 
 #[test]
-fn chat_task_spec_and_agent_threads_are_drawn_by_one_list_of_message_blocks() {
+fn chat_task_and_agent_threads_are_drawn_by_one_list_of_message_blocks() {
     let mut o = settled();
     let (agent, task) = product(&o);
-    let prd = x100_core::spec::SpecKind::Prd;
-    let spec = x100_app::specs::SpecModel::read(&o.state(), prd)
-        .and_then(|m| m.items.into_iter().next())
-        .expect("the PRD has an item")
-        .target;
-    for on in [x100_core::comment::Target::Task(task), spec.clone()] {
-        o.run
-            .rt
-            .block_on(o.client.comment(o.project, on, "Said here.", None))
-            .expect("the comment");
-    }
+    o.run
+        .rt
+        .block_on(o.client.comment(
+            o.project,
+            x100_core::comment::Target::Task(task),
+            "Said here.",
+            None,
+        ))
+        .expect("the comment");
 
     assert!(bounds(&mut o.vcx, "thread-list-chat").is_some(), "chat");
     assert!(bounds(&mut o.vcx, "thread-message").is_some());
@@ -282,18 +280,6 @@ fn chat_task_spec_and_agent_threads_are_drawn_by_one_list_of_message_blocks() {
     main.update(&mut o.vcx, |m, cx| m.open_task(task, cx));
     pump_until(&mut o.vcx, "the task's thread is drawn", |vcx| {
         bounds(vcx, "thread-list-task").is_some() && bounds(vcx, "thread-message").is_some()
-    });
-    main.update(&mut o.vcx, |m, cx| m.open_spec(prd, None, None, cx));
-    let specs = o
-        .vcx
-        .read(|cx| {
-            main.read(cx)
-                .tab_view::<x100_app::specs::SpecsView>(Tab::Specs)
-        })
-        .expect("the Specs tab");
-    specs.update(&mut o.vcx, |s, cx| s.show_thread(spec, cx));
-    pump_until(&mut o.vcx, "the spec's thread is drawn", |vcx| {
-        bounds(vcx, "thread-list-spec").is_some() && bounds(vcx, "thread-input").is_some()
     });
 }
 

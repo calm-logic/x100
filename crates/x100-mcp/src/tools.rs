@@ -441,11 +441,7 @@ pub(crate) const TOOLS: &[Spec] = &[
                 a line of the merge diff.",
         params: &[
             PROJECT,
-            req(
-                "to",
-                Kind::Text,
-                "Target: task id, file id, or \"lead\".",
-            ),
+            req("to", Kind::Text, "Target: task id, file id, or \"lead\"."),
             req("text", Kind::Text, "The post text."),
             opt(
                 "attachments",

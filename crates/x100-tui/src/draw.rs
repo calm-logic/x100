@@ -52,6 +52,9 @@ fn tab_bar(app: &App) -> Line<'static> {
     });
     let mut spans = Vec::new();
     for (i, tab) in TABS.iter().enumerate() {
+        if !app.shown(*tab) {
+            continue;
+        }
         let mut name = format!("{} {}", (i + 1) % 10, tab.name());
         if *tab == Tab::Chat && waiting > 0 {
             name.push_str(&format!("({waiting})"));
@@ -108,7 +111,12 @@ fn hints(app: &App) -> String {
                 Tab::Specs if ui.open_thread().is_some() => {
                     "c comment · y copy · ↑/↓ PgUp/PgDn scroll · Esc back"
                 }
-                Tab::Specs => "←/→ switch document · Enter thread · c comment · ↑/↓ scroll",
+                Tab::Specs if ui.specs.open.is_some() => {
+                    "↑/↓ PgUp/PgDn scroll · Esc back to the list"
+                }
+                Tab::Specs => {
+                    "Enter reads a file or opens the task that links a heading · ↑/↓ scroll"
+                }
                 Tab::Tasks if let Some(keys) = &review => keys,
                 Tab::Tasks if ui.open_thread().is_some() => {
                     "c comment · y copy · r review a merge waiting for you · ↑/↓ PgUp/PgDn scroll · Esc back"

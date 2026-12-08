@@ -748,8 +748,14 @@ pub fn samples() -> Vec<Sample> {
                     "# Product\n\n## PRD-12: Save edits\nEach edit is kept.\n".to_owned(),
                 )],
                 [
-                    (tsk, &x100_core::spec::SpecLink::parse("specs/product.md#prd-12").unwrap()),
-                    (tsk, &x100_core::spec::SpecLink::parse("specs/product.md#undo").unwrap()),
+                    (
+                        tsk,
+                        &x100_core::spec::SpecLink::parse("specs/product.md#prd-12").unwrap(),
+                    ),
+                    (
+                        tsk,
+                        &x100_core::spec::SpecLink::parse("specs/product.md#undo").unwrap(),
+                    ),
                 ],
             ),
         ),

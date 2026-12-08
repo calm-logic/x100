@@ -1,5 +1,5 @@
 x100 · Fernleaf · 8 agents · Needs you 1 * (Ctrl-W)
- 1 Chat  2 Held  3 Team  4 Specs•  5 Tasks•  6 Budget•  7 Log•  8 Preview  9 Settings•
+ 1 Chat(1)  2 Team  3 Specs  4 Tasks•  5 Budget•  6 Log•  7 Preview  8 Settings•
 Enter opens an agent.  d lists connections.  x reverts the selected change to the team.
 
 ◐ ● Lead                Waiting on inbox Launch Fernleaf         35%  fake-fernleaf · fake-brief · High     Medium to High
@@ -12,7 +12,7 @@ Enter opens an agent.  d lists connections.  x reverts the selected change to th
     ○ ⛊ Frontend        Idle                                          fake-fernleaf · fake-brief · High     Low to High
 
 HISTORY OF THE TEAM
-  #40 11 Nov 09:00:00 · The project lead formed the team
+  #32 11 Nov 09:00:00 · The project lead formed the team
     added Tech as a lead, added Product as a lead, added Marketing as a lead
     The first team is not reverted: change it with a team change.
 

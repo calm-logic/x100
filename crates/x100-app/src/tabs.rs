@@ -16,7 +16,7 @@ use crate::log::LogView;
 use crate::preview::PreviewView;
 use crate::session::{Session, SessionEvent};
 use crate::settings::SettingsView;
-use crate::specs::{SpecsEvent, SpecsView};
+use crate::specs::SpecsView;
 use crate::tasks::{TasksEvent, TasksView};
 use crate::team::TeamView;
 use crate::{theme, widgets};
@@ -181,14 +181,20 @@ impl MainPanel {
     }
 
     pub fn visible_tabs(&self, cx: &gpui::App) -> Vec<Tab> {
-        let show_infra = self
+        let (show_infra, show_specs) = self
             .session
             .read(cx)
-            .project(self.project, |p, _| infra::has_infra(p))
-            .unwrap_or(false);
+            .project(self.project, |p, _| {
+                (
+                    infra::has_infra(p),
+                    p.project().is_some_and(|p| p.settings.specs),
+                )
+            })
+            .unwrap_or_default();
         Tab::ALL
             .into_iter()
             .filter(|t| *t != Tab::Infra || show_infra)
+            .filter(|t| *t != Tab::Specs || show_specs)
             .collect()
     }
 
@@ -260,28 +266,14 @@ impl MainPanel {
                     tasks.update(cx, |t, cx| t.show_thread(on, cx));
                 }
             }
-            Target::SpecItem { spec, item } => self.open_spec(spec, None, Some(item), cx),
-            Target::Spec(_) => {
-                self.open(Tab::Specs, cx);
-                let view = self.view(Tab::Specs, cx);
-                if let Ok(specs) = view.downcast::<SpecsView>() {
-                    specs.update(cx, |s, cx| s.show_thread(on, cx));
-                }
-            }
         }
     }
 
-    pub fn open_spec(
-        &mut self,
-        spec: x100_core::spec::SpecKind,
-        section: Option<String>,
-        item: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn open_spec(&mut self, link: &x100_core::spec::SpecLink, cx: &mut Context<Self>) {
         self.open(Tab::Specs, cx);
         let view = self.view(Tab::Specs, cx);
-        if let Ok(specs) = view.downcast::<SpecsView>() {
-            specs.update(cx, |s, cx| s.open_spec_link(spec, section, item, cx));
+        if let Ok(view) = view.downcast::<SpecsView>() {
+            view.update(cx, |s, cx| s.open_file(link.path().to_owned(), cx));
         }
     }
 
@@ -329,9 +321,8 @@ impl MainPanel {
             Tab::Team => self.team.clone().into(),
             Tab::Specs => {
                 let entity = cx.new(|cx| SpecsView::new(session, project, cx));
-                let sub = cx.subscribe(&entity, |this, _, event, cx| match event {
-                    SpecsEvent::OpenTask(task) => this.open_task(*task, cx),
-                    SpecsEvent::OpenRef(found) => this.open_ref(*found, cx),
+                let sub = cx.subscribe(&entity, |this, _, task: &x100_core::id::TaskId, cx| {
+                    this.open_task(*task, cx)
                 });
                 self.tab_subs.insert(Tab::Specs, sub);
                 entity.into()
@@ -339,11 +330,7 @@ impl MainPanel {
             Tab::Tasks => {
                 let entity = cx.new(|cx| TasksView::new(session, project, cx));
                 let sub = cx.subscribe(&entity, |this, _, event, cx| match event {
-                    TasksEvent::OpenSpec {
-                        spec,
-                        section,
-                        item,
-                    } => this.open_spec(*spec, section.clone(), item.clone(), cx),
+                    TasksEvent::OpenSpec(link) => this.open_spec(link, cx),
                     TasksEvent::OpenRef(found) => this.open_ref(*found, cx),
                     TasksEvent::OpenRun(key) => this.open_run(key.clone(), cx),
                 });

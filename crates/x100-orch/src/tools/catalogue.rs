@@ -304,10 +304,7 @@ impl Tool {
     pub fn description(self) -> std::borrow::Cow<'static, str> {
         use std::borrow::Cow;
         let mut text = Cow::Borrowed(self.base_description());
-        if matches!(
-            self,
-            Tool::Delegate | Tool::RaiseTask
-        ) {
+        if matches!(self, Tool::Delegate | Tool::RaiseTask) {
             text = Cow::Owned(format!("{text} {HARD_INPUTS}"));
         }
         if matches!(self, Tool::Delegate | Tool::RaiseTask | Tool::SetTaskSize) {

@@ -191,7 +191,12 @@ fn repo(spec: &str) -> Repo {
 fn run_git(repo: &Repo, args: &[&str]) {
     let out = std::process::Command::new("git")
         .current_dir(repo.git.project_dir())
-        .args(["-c", "user.name=Builder", "-c", "user.email=b@example.invalid"])
+        .args([
+            "-c",
+            "user.name=Builder",
+            "-c",
+            "user.email=b@example.invalid",
+        ])
         .args(args)
         .output()
         .unwrap();

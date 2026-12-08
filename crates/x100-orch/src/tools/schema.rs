@@ -306,7 +306,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 (
                     "specs",
-                    spec_links(
+                    linked_specs(
                         "The spec headings this task serves. The project lead's work at the top \
                          of the tree links at least one.",
                     ),
@@ -413,7 +413,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 (
                     "specs",
-                    spec_links("Replaces the spec headings this task serves when provided."),
+                    linked_specs("Replaces the spec headings this task serves when provided."),
                 ),
             ],
         ),
@@ -487,7 +487,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 (
                     "thread",
-                    json!({"type":"string","description":"A thread reference: self, parent, lead, run_..., tsk_..., T-..., spc_..., or agt_.../run_...."}),
+                    json!({"type":"string","description":"A thread reference: self, parent, lead, run_..., tsk_..., T-..., or agt_.../run_...."}),
                 ),
                 ("run", id(RunId::PREFIX, "Run id to read directly.")),
                 ("agent", json!({"type":"string","description":"Agent id."})),
@@ -1251,7 +1251,7 @@ fn delegated() -> Value {
                         ),
                         (
                             "specs",
-                            spec_links("The spec headings this delegated task serves."),
+                            linked_specs("The spec headings this delegated task serves."),
                         ),
                         (
                             "codebases",
@@ -1280,7 +1280,7 @@ fn delegated() -> Value {
     )
 }
 
-fn spec_links(description: &str) -> Value {
+fn linked_specs(description: &str) -> Value {
     array(
         json!({
             "type": "string",
@@ -1439,7 +1439,9 @@ fn covered() -> Value {
         &[
             (
                 "requirement",
-                text("The requirement in a sentence: an item of the ask, or the spec heading's text."),
+                text(
+                    "The requirement in a sentence: an item of the ask, or the spec heading's text.",
+                ),
             ),
             (
                 "met",

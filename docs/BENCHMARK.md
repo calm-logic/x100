@@ -158,8 +158,9 @@ none of the daemon's internals.
 - **The daemon.** On the fake harness the runner starts a daemon of its own on the run's directory, on the fake
   clock and a fixed seed, and stops it at the end. On a real provider it attaches to a daemon the operator started
   for the pilot (`--attach SOCKET`), since that daemon holds the credential the operator connected.
-- **The project.** The runner copies the task's starting state into the run's directory and creates the project
-  on it, with the arm's settings. It sends the brief as the operator's first message. Once the project lead has set the
+- **The project.** The runner copies the task's starting state into the run's directory, writes the brief as the
+  spec `specs/request.md` under the heading "Request", and creates the project on it, with the arm's settings, so
+  the project lead has a spec heading to link its task at the top to. It sends the brief as the operator's first message. Once the project lead has set the
   project up, the runner pauses the project, sets the objective, copies the suite into the objective's hidden
   directory and resumes. The pause makes every arm start the same way: the project lead holds the brief's task when
   round 1 opens, and no round can end before the suite is in place.

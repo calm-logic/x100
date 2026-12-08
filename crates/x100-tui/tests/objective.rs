@@ -55,6 +55,7 @@ fn climb(run: &Run) -> ProjectId {
             .await
             .expect("the project is created")
             .project;
+        seed_request(client, project).await;
         client
             .send_chat(
                 project,

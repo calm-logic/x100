@@ -1000,9 +1000,8 @@ fn reflection_has_no_trial_variant_or_tool() {
 
 #[test]
 fn a_spec_link_names_a_markdown_file_and_a_heading_or_the_schema_and_serde_refuse_it() {
-    let raise = |link: &str| {
-        json!({ "title": "T", "ask": "A", "attachments": [], "specs": [link] })
-    };
+    let raise =
+        |link: &str| json!({ "title": "T", "ask": "A", "attachments": [], "specs": [link] });
     let check = validator(Tool::RaiseTask);
     for good in ["specs/product.md#signup", "docs/specs/a.md#prd-12"] {
         assert!(check.is_valid(&raise(good)), "{good}");
@@ -1043,12 +1042,21 @@ fn with_specs_off_no_schema_offers_a_specs_or_spec_field() {
         .into_iter()
         .filter(|t| names_a_spec(&crate::tools::offered(*t, true)))
         .collect();
-    for tool in [Tool::RaiseTask, Tool::UpdateTask, Tool::Delegate, Tool::Report] {
+    for tool in [
+        Tool::RaiseTask,
+        Tool::UpdateTask,
+        Tool::Delegate,
+        Tool::Report,
+    ] {
         assert!(on.contains(&tool), "{} offers no spec field", tool.name());
     }
     for tool in Tool::ALL {
         let off = crate::tools::offered(tool, false);
-        assert!(!names_a_spec(&off), "{} offers a spec field: {off}", tool.name());
+        assert!(
+            !names_a_spec(&off),
+            "{} offers a spec field: {off}",
+            tool.name()
+        );
         jsonschema::draft202012::new(&off).expect("the stripped schema is valid");
     }
 }

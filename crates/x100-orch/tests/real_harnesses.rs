@@ -273,7 +273,10 @@ impl Run {
             .messages()
             .find(|m| m.message.body == BRD)
             .expect("the brief is posted");
-        assert_eq!(posted.message.route, x100_core::message::Route::LeadToBuilder);
+        assert_eq!(
+            posted.message.route,
+            x100_core::message::Route::LeadToBuilder
+        );
         let Some(TaskState::Done(_, report)) = s.task(task).map(|t| &t.state) else {
             unreachable!()
         };

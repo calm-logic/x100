@@ -205,7 +205,6 @@ pub enum ProjectEvent {
         path: PathBuf,
     },
 
-
     CodebaseAdded(Codebase),
     CodebaseRemoved {
         codebase: CodebaseId,

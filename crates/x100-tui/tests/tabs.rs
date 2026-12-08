@@ -5,7 +5,6 @@ use ratatui::crossterm::event::KeyCode;
 use x100_client::words;
 use x100_core::fold::ProjectState;
 use x100_core::id::ProjectId;
-use x100_core::spec::SpecKind;
 use x100_tui::app::Tab;
 use x100_tui::remember::Remember;
 
@@ -161,28 +160,48 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
     let mut o = script();
     let p = o.state();
 
-    let mut text = o.tab(Tab::Specs);
-    for kind in [SpecKind::Brd, SpecKind::Prd, SpecKind::Add] {
-        let spec = &p.spec(kind).expect("the script wrote it").spec;
-        shows(&text, words::spec_name(kind));
-        shows(&text, &format!("revision {}", spec.revision));
-        shows(&text, &format!("by {}", p.agent(spec.author).unwrap().role));
-        for line in spec.body.lines() {
-            shows(&text, line);
-        }
-        o.screen.press(KeyCode::Right);
-        text = o.screen.text();
-    }
-    shows(&text, "SPEC ITEMS");
-    o.screen.press(KeyCode::Enter);
-    let thread_text = o.screen.text();
-    shows(&thread_text, "A comment reaches Lead");
-    o.screen.press(KeyCode::Char('c'));
-    o.screen.type_text("Include mobile signup too.");
-    o.screen.press(KeyCode::Enter);
-    o.wait("the spec item comment shows", |s| {
-        s.contains("Include mobile signup too.")
+    o.tab(Tab::Specs);
+    let text = o.wait("main's spec files are listed", |s| {
+        s.contains("specs/brief.md")
     });
+    let launch = p
+        .tasks()
+        .find(|t| t.task.title == "Launch Fernleaf")
+        .expect("the lead raised the launch");
+    assert_eq!(
+        launch.task.specs,
+        vec![x100_core::spec::SpecLink::parse("specs/brief.md#launch").unwrap()]
+    );
+    let number = x100_client::roadmap::task_numbers(&p)[&launch.task.id];
+    let code = x100_client::roadmap::task_code(number);
+    let line = text
+        .lines()
+        .find(|l| l.contains("Launch") && l.contains("#launch"))
+        .unwrap_or_else(|| panic!("no Launch heading on\n{text}"));
+    assert!(line.contains(&code), "{code} links the heading: {line}");
+    shows(&text, "Spec files under specs/ on main at ");
+    assert!(!text.contains("LINKS MAIN DOES NOT HAVE"), "{text}");
+
+    assert!(
+        o.screen
+            .select(&x100_tui::page::Target::SpecFile("specs/brief.md".into())),
+        "the file row is selectable"
+    );
+    o.screen.press(KeyCode::Enter);
+    let text = o.wait("the file is read", |s| {
+        s.contains("A waitlist page for Fernleaf, a plant shop.")
+    });
+    shows(&text, "specs/brief.md on main at ");
+    shows(&text, "## Launch");
+    o.screen.press(KeyCode::Esc);
+    o.wait("the list is back", |s| s.contains("#launch"));
+    assert!(
+        o.screen
+            .select(&x100_tui::page::Target::Task(launch.task.id)),
+        "the heading row leads to its task"
+    );
+    o.screen.press(KeyCode::Enter);
+    o.wait("the task's thread opens", |s| s.contains("Launch Fernleaf"));
     o.screen.press(KeyCode::Esc);
 
     let text = o.tab(Tab::Tasks);
@@ -434,10 +453,11 @@ fn with_specs_off_the_specs_tab_is_hidden_and_on_shows_it_again() {
     let set = |o: &Open, on: bool| {
         o.run
             .rt
-            .block_on(o.run.client.change_setting(
-                o.project,
-                x100_core::project::SettingChange::Specs(on),
-            ))
+            .block_on(
+                o.run
+                    .client
+                    .change_setting(o.project, x100_core::project::SettingChange::Specs(on)),
+            )
             .expect("the setting is taken");
     };
     shows(&o.tab(Tab::Team), "3 Specs");

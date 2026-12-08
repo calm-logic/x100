@@ -54,7 +54,9 @@ until_waiting() {
 }
 
 # Alpha first, so the window opens on it.
-x100 new --name "Alpha" "START ALPHA" >/dev/null
+alpha=$(x100 new --name "Alpha")
+request_spec "$work/projects/alpha"
+x100 send --project "$alpha" "START ALPHA" >/dev/null
 until_waiting "Question"
 
 RUST_LOG=info "$bin/x100-app" --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &
@@ -91,9 +93,13 @@ shot() {
 }
 
 # Beta's lead gives its task up after three crashes; Gamma's worker is mid-command.
-beta=$(x100 new --name "Beta" "START BETA")
+beta=$(x100 new --name "Beta")
+request_spec "$work/projects/beta"
+x100 send --project "$beta" "START BETA" >/dev/null
 until_waiting "Stuck"
-gamma=$(x100 new --name "Gamma" "START GAMMA")
+gamma=$(x100 new --name "Gamma")
+request_spec "$work/projects/gamma"
+x100 send --project "$gamma" "START GAMMA" >/dev/null
 for _ in $(seq 240); do
   form=$(x100 tasks --project "$gamma" | awk -F'\t' '$4 == "Build the booking form" && $2 == "InProgress" { print $1 }')
   written=$(x100 tasks --project "$gamma" | awk -F'\t' '$4 == "Write the form" { print $1 }')

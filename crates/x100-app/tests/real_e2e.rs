@@ -18,7 +18,7 @@ use x100_client::{Client, Options};
 use x100_core::agent::{AgentState, Position};
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::message::Route;
-use x100_core::spec::SpecKind;
+use x100_core::spec::SpecLink;
 use x100_core::task::{Outcome, TaskState};
 use x100_harness::testing::{FakeProvider, Reply};
 
@@ -135,12 +135,8 @@ impl Models {
         };
         for (name, input) in [
             (
-                "write_spec",
-                json!({"spec":"brd","status":"draft","body":"# Todo app\n## Request\nBuild a todo app."}),
-            ),
-            (
                 "raise_task",
-                json!({"title":"Todo app","ask":BRIEF,"attachments":[],"serves":{"spec":"brd","section":"Request"}}),
+                json!({"title":"Todo app","ask":BRIEF,"attachments":[],"specs":["specs/request.md#request"]}),
             ),
             ("start_task", json!({"task":"{{last:\"task\":\"}}"})),
         ] {
@@ -200,10 +196,6 @@ impl Models {
                 json!({ "to": "lead", "text": "A todo app with an API. A Tech lead runs it: a worker each for the UI and the API.", "attachments": [] }),
             ),
             tool(
-                "write_spec",
-                json!({ "spec": "brd", "status": "draft", "body": "# Todo\n\nAdd, tick and delete todos, kept by an API; they survive a reload.\n" }),
-            ),
-            tool(
                 "form_team",
                 json!({ "team_leads": [{ "role": "Tech", "charter": "Builds the todo app.", "effort": { "min": "low", "max": "medium" }, "budget": 5000000 }] }),
             ),
@@ -220,7 +212,7 @@ impl Models {
             accept(),
             tool(
                 "report",
-                json!({"task":task,"outcome":"completed","summary":"The todo app is built: index.html and its API, server.js.","coverage":[{"requirement":"Todo app with an API","spec":"BRD: Request","met":true,"how":"Reviewed the accepted UI and API work together."}]}),
+                json!({"task":task,"outcome":"completed","summary":"The todo app is built: index.html and its API, server.js.","coverage":[{"requirement":"Todo app with an API","spec":"specs/request.md#request","met":true,"how":"Reviewed the accepted UI and API work together."}]}),
             ),
             Reply::Text("Done: the todo app is on main. Run node server.js.".into()),
             tool(
@@ -388,6 +380,14 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     let p = client.project(project).expect("the project");
     assert!(p.project().unwrap().code_dir.as_ref().unwrap().is_dir());
     assert_eq!(p.tasks().count(), 0, "a greeting opened a task");
+    common::commit_files(
+        p.project().unwrap().code_dir.as_ref().unwrap(),
+        &[(
+            "specs/request.md",
+            &format!("# Request\n\n## Request\n{BRIEF}\n"),
+        )],
+        "The request",
+    );
 
     models.take_up_brief();
     say(&mut vcx, BRIEF);
@@ -428,8 +428,11 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
         !replies.is_empty(),
         "the project lead never replied in the chat"
     );
-    let brd = p.spec(SpecKind::Brd).expect("a BRD is written");
-    assert!(!brd.spec.body.trim().is_empty());
+    assert_eq!(
+        p.task(task).map(|t| t.task.specs.clone()),
+        Some(vec![SpecLink::parse("specs/request.md#request").unwrap()]),
+        "the brief's task links the request spec"
+    );
     let Some(TaskState::Done(_, report)) = p.task(task).map(|t| &t.state) else {
         panic!("the brief's task is not done: {:?}", p.task(task));
     };

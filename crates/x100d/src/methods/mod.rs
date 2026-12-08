@@ -99,11 +99,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::CheckAgain(p) => out(chat::check_again(hub, p).await),
         Call::UpdateTasks(p) => out(chat::update_tasks(hub, p).await),
         Call::ListSpecs(p) => out(hub.orch.list_specs(p.project).await.map_err(refused)),
-        Call::ReadSpec(p) => out(hub
-            .orch
-            .spec_file(p.project, p.path)
-            .await
-            .map_err(refused)),
+        Call::ReadSpec(p) => out(hub.orch.spec_file(p.project, p.path).await.map_err(refused)),
         Call::CreateTasks(p) => out(chat::create_tasks(hub, p).await),
         Call::ChangeTaskSize(p) => out(chat::set_task_size(hub, p).await),
         Call::ReviewReport(p) => out(chat::review_report(hub, p).await),

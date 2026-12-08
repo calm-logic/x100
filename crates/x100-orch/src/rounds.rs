@@ -139,8 +139,7 @@ fn open(
         && builder_task_open(s, lead).is_none()
     {
         let title = format!("Round {number} of the objective");
-        let (task, (_, opened)) =
-            builder_task(s, clock, lead, title, &ask(objective), Vec::new());
+        let (task, (_, opened)) = builder_task(s, clock, lead, title, &ask(objective), Vec::new());
         events.push((by, opened));
         events.push(deliver(clock, lead, InboxItem::Task { task }));
     }

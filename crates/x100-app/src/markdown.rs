@@ -7,7 +7,7 @@ use gpui::{
     StrikethroughStyle, UnderlineStyle, Window, div, prelude::*,
 };
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
-use x100_core::id::{AgentId, CommentId, EvidenceId, FileId, MessageId, SpecId, TaskId};
+use x100_core::id::{AgentId, CommentId, EvidenceId, FileId, MessageId, TaskId};
 
 use crate::{select, theme};
 
@@ -24,7 +24,6 @@ pub enum Ref {
     Agent(AgentId),
     Comment(CommentId),
     Message(MessageId),
-    Spec(SpecId),
     File(FileId),
     Evidence(EvidenceId),
 }
@@ -40,8 +39,6 @@ impl Ref {
             Ref::Comment(token.parse().ok()?)
         } else if prefix == MessageId::PREFIX {
             Ref::Message(token.parse().ok()?)
-        } else if prefix == SpecId::PREFIX {
-            Ref::Spec(token.parse().ok()?)
         } else if prefix == FileId::PREFIX {
             Ref::File(token.parse().ok()?)
         } else if prefix == EvidenceId::PREFIX {
@@ -51,12 +48,11 @@ impl Ref {
         })
     }
 
-    const PREFIXES: [&str; 7] = [
+    const PREFIXES: [&str; 6] = [
         TaskId::PREFIX,
         AgentId::PREFIX,
         CommentId::PREFIX,
         MessageId::PREFIX,
-        SpecId::PREFIX,
         FileId::PREFIX,
         EvidenceId::PREFIX,
     ];
@@ -394,14 +390,6 @@ impl Markdown {
         self.draw(id, Some(on_ref), list_item)
     }
 
-    pub fn render_with_items(
-        &self,
-        id: &SharedString,
-        render_item: impl FnMut(usize, usize, &str, &Inline, AnyElement) -> AnyElement,
-    ) -> AnyElement {
-        self.draw(id, None, render_item)
-    }
-
     fn draw(
         &self,
         id: &SharedString,
@@ -649,12 +637,11 @@ mod tests {
     #[test]
     fn every_kind_of_id_a_comment_names_is_put_by_name_as_a_link() {
         let id = |prefix: &str, last: char| format!("{prefix}_01JC6Q4ZB0Q1V7XK4N5W1D8M3{last}");
-        let (task, agent, comment, message, spec, file, evidence) = (
+        let (task, agent, comment, message, file, evidence) = (
             id("tsk", 'A'),
             id("agt", 'B'),
             id("cmt", 'C'),
             id("msg", 'D'),
-            id("spc", 'E'),
             id("fil", 'F'),
             id("evi", 'G'),
         );
@@ -664,7 +651,6 @@ mod tests {
                 Ref::Agent(_) => "Tech",
                 Ref::Comment(_) => "comment by Tech",
                 Ref::Message(_) => "the project lead's message",
-                Ref::Spec(_) => "PRD-92 Ids as links",
                 Ref::File(_) => "sketch.png",
                 Ref::Evidence(_) => "Screenshot evidence",
             };
@@ -675,7 +661,7 @@ mod tests {
         };
         let unknown = id("tsk", 'Z');
         let source = format!(
-            "@{agent} see {comment} on {task}, answering {message}. It serves {spec}; \
+            "@{agent} see {comment} on {task}, answering {message}. \
              {file} and {evidence} show it. {unknown} is gone, `{task}` alone is a link, and \
              `cargo test {task}` is code."
         );
@@ -691,7 +677,7 @@ mod tests {
             p.text,
             format!(
                 "@Tech see comment by Tech on T-004 Fix the login, answering the project lead's message. \
-                 It serves PRD-92 Ids as links; sketch.png and Screenshot evidence show it. \
+                 sketch.png and Screenshot evidence show it. \
                  {unknown} is gone, T-004 Fix the login alone is a link, and cargo test {task} is \
                  code."
             ),
@@ -711,7 +697,6 @@ mod tests {
                 ("comment by Tech", of(&comment)),
                 ("T-004 Fix the login", of(&task)),
                 ("the project lead's message", of(&message)),
-                ("PRD-92 Ids as links", of(&spec)),
                 ("sketch.png", of(&file)),
                 ("Screenshot evidence", of(&evidence)),
                 ("T-004 Fix the login", of(&task)),

@@ -63,7 +63,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Launch Fernleaf" }
 steps = [
   { call = { post = { to = "lead", text = "Fernleaf it is: a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Launch\n- BRD-1: A waitlist page for Fernleaf, a plant shop." } } },
+  { call = { raise_task = { title = "Launch Fernleaf", ask = "A waitlist page.", attachments = [], specs = ["specs/request.md#request"] } } },
 ]
 
 [[turn]]
@@ -238,8 +238,10 @@ fn deciding_the_first_of_three_shows_the_next_and_the_last_decision_empties_the_
     click(&mut o.vcx, "dock-deny");
     o.decided(last, ActionState::Denied);
     assert!(
-        o.state().spec(x100_core::spec::SpecKind::Brd).is_none(),
-        "the denied specification was not written"
+        o.state()
+            .messages()
+            .all(|m| !m.message.body.contains("specs/brief.md#launch")),
+        "the denied post reached no one"
     );
     assert!(!o.drawn("dock-error"), "no error was shown");
     pump_until(&mut o.vcx, "the dock is gone", |vcx| {
@@ -518,6 +520,7 @@ fn a_digit_answers_the_question_on_screen_not_the_oldest_and_types_when_the_comp
         }))
         .unwrap()
         .project;
+    run.rt.block_on(seed_request(&client, project));
     run.rt
         .block_on(client.send_chat(project, "Ask me three things", vec![], None))
         .unwrap();
@@ -587,6 +590,7 @@ fn the_answer_button_on_a_questions_post_selects_it_in_the_dock_and_a_digit_answ
         }))
         .unwrap()
         .project;
+    run.rt.block_on(seed_request(&client, project));
     run.rt
         .block_on(client.send_chat(project, "Ask me three things", vec![], None))
         .unwrap();
@@ -791,8 +795,8 @@ fn an_approval_names_its_time_and_the_open_in_chat_link_of_a_held_row_in_an_agen
     });
     let held_row = |vcx: &VisualTestContext| -> Option<usize> {
         let shown: Vec<ItemShown> = vcx.read(|cx| pane.read(cx).items_shown(cx));
-        shown.iter().position(|i| {
-            i.kind == "action" && i.text.contains("write_spec") && i.text.ends_with("held for you")
+        shown.iter().rposition(|i| {
+            i.kind == "action" && i.text.contains("tool post ") && i.text.ends_with("held for you")
         })
     };
     pump_until(&mut o.vcx, "the held row is in the lead's thread", |vcx| {
@@ -805,7 +809,7 @@ fn an_approval_names_its_time_and_the_open_in_chat_link_of_a_held_row_in_an_agen
     click(&mut o.vcx, leak(format!("open-in-chat-{i}")));
     o.shows(3, 3);
     let last = o.stack.last;
-    assert!(o.item(last), "the link selected the held specification");
+    assert!(o.item(last), "the link selected the held post");
 }
 
 fn held_call(s: &ProjectState, f: impl Fn(&ToolCall) -> bool) -> Option<x100_core::id::ActionId> {
@@ -839,6 +843,7 @@ fn asking_every_decision(run: &Run, client: &x100_client::Client) -> x100_core::
             change: SettingChange::AskMeAbout(AskMeAbout::EveryDecision),
         }))
         .expect("the level is set");
+    run.rt.block_on(seed_request(client, project));
     run.rt
         .block_on(client.send_chat(
             project,
@@ -868,8 +873,8 @@ fn holds_in_the_lead_chat_stay_outside_its_work_group_through_approval_and_denia
                     }
                 )
             })?;
-            let spec = held_call(p, |c| matches!(c, ToolCall::WriteSpec { .. }))?;
-            Some((post, spec))
+            let raise = held_call(p, |c| matches!(c, ToolCall::RaiseTask { .. }))?;
+            Some((post, raise))
         }))
         .expect("two calls are held");
     let (window, mut vcx) = run.open(client.clone());
@@ -901,7 +906,7 @@ fn holds_in_the_lead_chat_stay_outside_its_work_group_through_approval_and_denia
         rows.len() == 1 && rows[0].ends_with("held for you")
     };
     shows(&mut vcx, &pane, "both holds show as their own rows", |s| {
-        held(s, "post") && held(s, "write_spec")
+        held(s, "post") && held(s, "raise_task")
     });
     let shown = items(&vcx, &pane);
     assert!(
@@ -917,27 +922,27 @@ fn holds_in_the_lead_chat_stay_outside_its_work_group_through_approval_and_denia
         "an ordinary turn draws no separator: {shown:#?}"
     );
 
-    let (post, spec) = held_ids;
+    let (post, raise) = held_ids;
     run.rt
         .block_on(client.decide_action(project, post, Decision::Approved))
         .expect("approved");
     shows(&mut vcx, &pane, "the approval shows", |s| {
         let rows = action(s, "post");
-        rows.len() == 1 && !rows[0].ends_with("held for you") && held(s, "write_spec")
+        rows.len() == 1 && !rows[0].ends_with("held for you") && held(s, "raise_task")
     });
     run.rt
-        .block_on(client.decide_action(project, spec, Decision::Denied))
+        .block_on(client.decide_action(project, raise, Decision::Denied))
         .expect("denied");
     shows(
         &mut vcx,
         &pane,
         "the denial shows beside the approval",
         |s| {
-            let (posts, specs) = (action(s, "post"), action(s, "write_spec"));
+            let (posts, raises) = (action(s, "post"), action(s, "raise_task"));
             posts.len() == 1
                 && !posts[0].ends_with("held for you")
-                && specs.len() == 1
-                && specs[0].ends_with("denied")
+                && raises.len() == 1
+                && raises[0].ends_with("denied")
         },
     );
 }

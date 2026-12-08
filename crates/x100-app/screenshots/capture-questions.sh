@@ -20,7 +20,9 @@ daemon=$!
 for _ in $(seq 100); do [[ -S $work/data/x100d.sock ]] && break; sleep .1; done
 target/debug/x100-app --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &
 app=$!
-project=$(printf 'Ask me three things' | target/debug/x100 --socket "$work/data/x100d.sock" new -)
+project=$(target/debug/x100 --socket "$work/data/x100d.sock" new --name "Project")
+request_spec "$work/projects/project"
+target/debug/x100 --socket "$work/data/x100d.sock" send --project "$project" "Ask me three things" >/dev/null
 sleep 9
 id=$(xwininfo -root -tree | awk '/"x100/ {print $1;exit}')
 drive() { python3 -I "$here/xtest.py" "$id" "$@"; }

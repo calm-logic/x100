@@ -69,7 +69,16 @@ fn a_mixed_stack_is_decided_in_order_from_the_dock_above_the_input() {
         }))
         .expect("the number answered the question on screen");
     let text = screen.wait_for("the last approval", |t| t.contains("Approval · 1 of 1"));
-    assert!(text.contains("write the business requirements"), "{text}");
+    let shown = stack::items(&state(&run, s.project), &Default::default());
+    let last = shown
+        .iter()
+        .find_map(Item::approval)
+        .expect("the last approval is on screen");
+    assert_eq!(last.action, s.last);
+    assert!(
+        text.contains(&format!("{} wants to {}", last.role, last.what)),
+        "{text}"
+    );
 
     screen.clock.advance(SECOND);
     screen.alt(KeyCode::Char('n'));
@@ -84,9 +93,9 @@ fn a_mixed_stack_is_decided_in_order_from_the_dock_above_the_input() {
     });
     assert!(
         state(&run, s.project)
-            .spec(x100_core::spec::SpecKind::Brd)
-            .is_none(),
-        "the denied call wrote no business requirements\n{text}"
+            .messages()
+            .all(|m| !m.message.body.contains("specs/brief.md#launch")),
+        "the denied post reached no one\n{text}"
     );
 }
 

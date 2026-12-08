@@ -24,6 +24,7 @@ fn cards_show_numbered_options_and_accept_number_then_text() {
         }))
         .unwrap()
         .project;
+    run.rt.block_on(seed_request(&run.client, project));
     run.rt
         .block_on(
             run.client
