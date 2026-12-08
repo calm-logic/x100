@@ -6,7 +6,7 @@ pub mod opening;
 mod pick;
 mod start;
 
-use crate::held::HeldStrip;
+use crate::dock::Dock;
 use crate::session::{Session, SessionEvent};
 use crate::tabs::MainPanel;
 use crate::team::ThreadPane;
@@ -34,7 +34,7 @@ pub struct ChatView {
     project: ProjectId,
     main: WeakEntity<MainPanel>,
     composer: Entity<Composer>,
-    held: Entity<HeldStrip>,
+    dock: Entity<Dock>,
     thread: Option<Entity<ThreadPane>>,
     _subscription: Subscription,
 }
@@ -49,7 +49,9 @@ impl ChatView {
     ) -> Self {
         let composer = cx.new(|cx| Composer::new(session.clone(), project, cx));
         composer.update(cx, |c, cx| c.focus(window, cx));
-        let held = cx.new(|cx| HeldStrip::new(session.clone(), project, cx));
+        let dock =
+            cx.new(|cx| Dock::new(session.clone(), project, composer.clone(), main.clone(), cx));
+        composer.update(cx, |c, cx| c.follow(&dock, cx));
         let subscription = cx.subscribe(&session, |_, _, event, cx| {
             if matches!(event, SessionEvent::Changed(_)) {
                 cx.notify();
@@ -60,7 +62,7 @@ impl ChatView {
             project,
             main,
             composer,
-            held,
+            dock,
             thread: None,
             _subscription: subscription,
         }
@@ -71,13 +73,14 @@ impl ChatView {
     pub fn thread(&self) -> Option<Entity<ThreadPane>> {
         self.thread.clone()
     }
-    pub fn held(&self) -> &Entity<HeldStrip> {
-        &self.held
+    pub fn dock(&self) -> &Entity<Dock> {
+        &self.dock
     }
 }
 
 impl Render for ChatView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dock = self.dock.clone();
         let chief = self
             .session
             .read(cx)
@@ -99,8 +102,19 @@ impl Render for ChatView {
             .size_full()
             .flex()
             .flex_col()
-            .child(div().flex_1().min_h_0().child(thread.clone()))
-            .child(self.held.clone())
+            .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
+                if this.dock.update(cx, |dock, cx| dock.key(e, window, cx)) {
+                    cx.stop_propagation();
+                }
+            }))
+            .child(
+                div()
+                    .debug_selector(|| "chat-thread".into())
+                    .flex_1()
+                    .min_h_0()
+                    .child(thread.clone()),
+            )
+            .child(dock)
             .child(div().flex_none().p(px(14.)).child(self.composer.clone()))
             .into_any_element()
     }

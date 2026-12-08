@@ -6,7 +6,7 @@ use crate::zoom::px;
 use gpui::{
     AnyElement, Bounds, BoxShadow, Context, DispatchPhase, Entity, ExternalPaths, Focusable,
     Modifiers, MouseButton, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, PlatformInput,
-    Subscription, Window, canvas, div, hsla, point, prelude::*,
+    Subscription, WeakEntity, Window, canvas, div, hsla, point, prelude::*,
 };
 use x100_core::file::FileRef;
 use x100_core::id::{MessageId, ProjectId};
@@ -24,9 +24,8 @@ use crate::theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reply {
-    Latest,
+    Shown,
     Nothing,
-    To(MessageId),
 }
 
 enum Adding {
@@ -45,7 +44,7 @@ pub struct Composer {
     attachments: Vec<FileRef>,
     uploading: usize,
     reply: Reply,
-    folded_question: Option<MessageId>,
+    dock: Option<(WeakEntity<crate::dock::Dock>, Subscription)>,
     sending: bool,
     error: Option<String>,
     adding: Adding,
@@ -95,8 +94,8 @@ impl Composer {
             input,
             attachments: Vec::new(),
             uploading: 0,
-            reply: Reply::Latest,
-            folded_question: None,
+            reply: Reply::Shown,
+            dock: None,
             sending: false,
             error: None,
             adding: Adding::Idle,
@@ -301,95 +300,28 @@ impl Composer {
         window.focus(&self.input.focus_handle(cx), cx);
     }
 
-    pub fn answer(&mut self, question: MessageId, cx: &mut Context<Self>) {
-        self.reply = Reply::To(question);
-        cx.notify();
+    pub fn follow(&mut self, dock: &Entity<crate::dock::Dock>, cx: &mut Context<Self>) {
+        let watching = cx.observe(dock, |_, _, cx| cx.notify());
+        self.dock = Some((dock.downgrade(), watching));
+    }
+
+    fn shown_question(&self, cx: &gpui::App) -> Option<x100_client::questions::Card> {
+        let (dock, _) = self.dock.as_ref()?;
+        dock.upgrade()?.read(cx).shown_question().cloned()
+    }
+
+    fn target(&self, cx: &gpui::App) -> Option<MessageId> {
+        match self.reply {
+            Reply::Nothing => None,
+            Reply::Shown => self.shown_question(cx).map(|card| card.id),
+        }
     }
 
     fn answering(&self, cx: &Context<Self>) -> Option<(MessageId, String)> {
-        let reply = self.reply;
-        self.session
-            .read(cx)
-            .project(self.project, |p, _| {
-                let question = match reply {
-                    Reply::Nothing => None,
-                    Reply::Latest => x100_client::waiting::question_answered(p, None),
-                    Reply::To(id) => x100_client::waiting::question_answered(p, Some(id)),
-                }?;
-                Some((question.message.id, question.message.body.clone()))
-            })
-            .flatten()
-    }
-
-    fn card(&self, cx: &Context<Self>) -> Option<(x100_client::questions::Card, usize)> {
-        self.session
-            .read(cx)
-            .project(self.project, |p, _| {
-                let cards = x100_client::questions::cards(p);
-                let count = cards.len();
-                cards.into_iter().next().map(|c| (c, count))
-            })
-            .flatten()
-    }
-
-    fn question_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (card, count) = self.card(cx)?;
-        let id = card.id;
-        let folded = self.folded_question == Some(id);
-        let mut panel = div()
-            .id("question-card")
-            .debug_selector(|| "question-card".into())
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .p(px(10.))
-            .rounded(px(8.))
-            .bg(theme::raised())
-            .child(
-                div()
-                    .id("fold-question")
-                    .debug_selector(|| "fold-question".into())
-                    .cursor_pointer()
-                    .child(format!(
-                        "{} {} · 1 of {}",
-                        if folded { "▸" } else { "▾" },
-                        card.header,
-                        count
-                    ))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.folded_question = if folded { None } else { Some(id) };
-                        cx.notify();
-                    })),
-            );
-        if !folded {
-            panel = panel.child(select::text(card.body));
-            for (i, option) in card.options.into_iter().enumerate() {
-                panel = panel.child(
-                    div()
-                        .id(("question-option", i))
-                        .debug_selector(move || format!("question-option-{}", i + 1))
-                        .cursor_pointer()
-                        .p(px(6.))
-                        .rounded(px(6.))
-                        .hover(|d| d.bg(theme::raised()))
-                        .child(format!(
-                            "○ {}. {}{}",
-                            i + 1,
-                            option.label,
-                            if option.recommended {
-                                " (Recommended)"
-                            } else {
-                                ""
-                            }
-                        ))
-                        .child(div().text_color(theme::muted()).child(option.description))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.choose(id, i + 1, cx);
-                        })),
-                );
-            }
+        match self.reply {
+            Reply::Nothing => None,
+            Reply::Shown => self.shown_question(cx).map(|card| (card.id, card.body)),
         }
-        Some(panel.into_any_element())
     }
 
     pub fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -426,15 +358,20 @@ impl Composer {
     }
 
     pub fn choose(&mut self, question: MessageId, number: usize, cx: &mut Context<Self>) {
-        self.reply = Reply::To(question);
-        self.send_answer(Some(number), cx);
+        self.send_answer(Some(question), Some(number), cx);
     }
 
     pub fn send(&mut self, cx: &mut Context<Self>) {
-        self.send_answer(None, cx);
+        let target = self.target(cx);
+        self.send_answer(target, None, cx);
     }
 
-    fn send_answer(&mut self, choice: Option<usize>, cx: &mut Context<Self>) {
+    fn send_answer(
+        &mut self,
+        target: Option<MessageId>,
+        choice: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
         let mut body = self.input.read(cx).text().trim().to_owned();
         let empty = self.attachments.is_empty();
         if self.sending || (choice.is_none() && body.is_empty() && empty) {
@@ -447,18 +384,10 @@ impl Composer {
         }
         let client = self.session.read(cx).client().clone();
         let files: Vec<_> = self.attachments.iter().map(|f| f.id).collect();
-        let reply = self.reply;
         let prepared = self
             .session
             .read(cx)
             .project(self.project, |p, _| {
-                let target = match reply {
-                    Reply::Nothing => None,
-                    Reply::Latest => {
-                        x100_client::waiting::question_answered(p, None).map(|m| m.message.id)
-                    }
-                    Reply::To(id) => Some(id),
-                };
                 x100_client::questions::prepare(p, target, choice, &body, !empty)
             })
             .unwrap_or_else(|| {
@@ -503,7 +432,7 @@ impl Composer {
                     c.sending = false;
                     c.input.update(cx, |i, cx| i.set_text("", cx));
                     c.attachments.clear();
-                    c.reply = Reply::Latest;
+                    c.reply = Reply::Shown;
                     cx.notify();
                 }
                 Err(e) => {
@@ -720,14 +649,13 @@ impl Render for Composer {
         let can_send = !self.input.read(cx).text().trim().is_empty()
             || !self.attachments.is_empty()
             || self.sending;
-        let card = self.question_card(cx);
         div()
             .id("composer")
             .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
                 if this.input.read(cx).text().is_empty()
                     && e.keystroke.modifiers == gpui::Modifiers::none()
                     && let Ok(n) = e.keystroke.key.parse::<usize>()
-                    && let Some((card, _)) = this.card(cx)
+                    && let Some(card) = this.shown_question(cx)
                     && n > 0
                     && n <= card.options.len()
                 {
@@ -735,7 +663,6 @@ impl Render for Composer {
                     cx.stop_propagation();
                 }
             }))
-            .children(card)
             .relative()
             .w_full()
             .flex()

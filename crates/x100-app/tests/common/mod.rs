@@ -500,6 +500,13 @@ impl Run {
     }
 }
 
+pub fn questions_in_stack_order(p: &ProjectState) -> Vec<x100_client::questions::Card> {
+    x100_client::stack::items(p, &Default::default())
+        .into_iter()
+        .filter_map(|i| i.question().cloned())
+        .collect()
+}
+
 pub fn quiet(s: &ProjectState) -> bool {
     let busy = s.leases().any(|d| {
         matches!(

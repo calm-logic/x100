@@ -366,7 +366,7 @@ fn a_digit_answers_the_question_on_screen_not_the_oldest_and_types_when_the_comp
         .block_on(client.send_chat(project, "Ask me three things", vec![], None))
         .unwrap();
     let cards = run.rt.block_on(until(&client, project, "three cards", |p| {
-        let cards = x100_client::questions::cards(p);
+        let cards = questions_in_stack_order(p);
         (cards.len() == 3).then_some(cards)
     }));
     let (window, mut vcx) = run.open(client.clone());
@@ -435,14 +435,15 @@ fn the_answer_button_on_a_questions_post_selects_it_in_the_dock_and_a_digit_answ
         .block_on(client.send_chat(project, "Ask me three things", vec![], None))
         .unwrap();
     let cards = run.rt.block_on(until(&client, project, "three cards", |p| {
-        let cards = x100_client::questions::cards(p);
+        let cards = questions_in_stack_order(p);
         (cards.len() == 3).then_some(cards)
     }));
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the first card and the third post", |vcx| {
-        bounds(vcx, at(1, 3)).is_some() && bounds(vcx, "answer").is_some()
+        bounds(vcx, at(1, 3)).is_some()
+            && bounds(vcx, leak(format!("answer-{}", cards[2].id))).is_some()
     });
-    click(&mut vcx, "answer");
+    click(&mut vcx, leak(format!("answer-{}", cards[2].id)));
     pump_until(&mut vcx, "the third question is shown", |vcx| {
         bounds(vcx, at(3, 3)).is_some()
     });

@@ -1,9 +1,9 @@
 pub mod budget;
 pub mod chat;
+pub mod dock;
 pub mod face;
 pub mod files;
 pub mod glass;
-pub mod held;
 pub mod infra;
 pub mod input;
 pub mod loading;

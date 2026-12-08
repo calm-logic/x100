@@ -25,7 +25,7 @@ fn three_cards_fold_and_answer_by_number_click_and_free_form_in_order() {
     let original = run
         .rt
         .block_on(until(&client, project, "three decision cards", |p| {
-            let cards = x100_client::questions::cards(p);
+            let cards = questions_in_stack_order(p);
             (cards.len() == 3).then_some(cards)
         }));
     let (window, mut vcx) = run.open(client.clone());
@@ -111,7 +111,7 @@ fn choosing_a_card_answered_elsewhere_keeps_the_draft_and_attachments_and_shows_
         .block_on(client.send_chat(project, "Ask me three things", vec![], None))
         .unwrap();
     let original = run.rt.block_on(until(&client, project, "three cards", |p| {
-        let cards = x100_client::questions::cards(p);
+        let cards = questions_in_stack_order(p);
         (cards.len() == 3).then_some(cards)
     }));
     let (window, mut vcx) = run.open(client.clone());

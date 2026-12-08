@@ -169,7 +169,7 @@ impl Sidebar {
                         || changes.parts.contains(&ProjectPart::Team)
                 }
                 SessionEvent::Changed(_) | SessionEvent::Selected | SessionEvent::Needs => true,
-                SessionEvent::Preview | SessionEvent::Waiting => false,
+                SessionEvent::Preview | SessionEvent::Waiting | SessionEvent::Stack(..) => false,
             };
             if ours {
                 cx.notify();

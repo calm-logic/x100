@@ -272,6 +272,7 @@ impl ThreadPane {
                         crate::chat::attach::preview(file, image)
                     })
                     .collect::<Vec<_>>();
+                let (session, project) = (self.session.clone(), self.project);
                 let block = crate::thread::message_block(post.builder())
                     .children(post.label().map(|label| {
                         div()
@@ -293,12 +294,16 @@ impl ThreadPane {
                             d.child(
                                 div().self_start().child(
                                     crate::glass::primary(button, "Answer")
-                                        .selector("answer")
+                                        .selector(format!("answer-{id}"))
                                         .on_click(move |_, window, cx| {
-                                            composer.update(cx, |c, cx| {
-                                                c.answer(id, cx);
-                                                c.focus(window, cx);
-                                            })
+                                            session.update(cx, |s, cx| {
+                                                s.show_in_stack(
+                                                    project,
+                                                    x100_core::fold::Key::Question(id),
+                                                    cx,
+                                                )
+                                            });
+                                            composer.update(cx, |c, cx| c.focus(window, cx))
                                         }),
                                 ),
                             )
@@ -453,15 +458,37 @@ impl ThreadPane {
                     )
                     .into_any_element()
             }
-            Item::Action(a) => div()
-                .w_full()
-                .child(
-                    row(format!("action-{i}").into(), open)
-                        .debug_selector(move || format!("action-{i}"))
-                        .child(glyph("\u{25c6}"))
-                        .child(line(tv::action_line(&a))),
-                )
-                .into_any_element(),
+            Item::Action(a) => {
+                let held = matches!(a.standing(), x100_core::thread::Step::Held);
+                let (session, project, action) = (self.session.clone(), self.project, a.action);
+                div()
+                    .w_full()
+                    .child(
+                        row(format!("action-{i}").into(), open)
+                            .debug_selector(move || format!("action-{i}"))
+                            .child(glyph("\u{25c6}"))
+                            .child(line(tv::action_line(&a)))
+                            .when(held, |d| {
+                                d.child(
+                                    widgets::clickable(format!("open-in-chat-{i}"))
+                                        .debug_selector(move || format!("open-in-chat-{i}"))
+                                        .flex_none()
+                                        .text_color(theme::link())
+                                        .on_click(move |_, _, cx| {
+                                            session.update(cx, |s, cx| {
+                                                s.show_in_stack(
+                                                    project,
+                                                    x100_core::fold::Key::Action(action),
+                                                    cx,
+                                                )
+                                            })
+                                        })
+                                        .child("Open in chat"),
+                                )
+                            }),
+                    )
+                    .into_any_element()
+            }
             Item::RunBoundary { title: text, .. } => separator(place, text, theme::dim()),
             Item::Separator(at, what) => {
                 let colour = match &what {

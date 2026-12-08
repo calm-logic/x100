@@ -1,0 +1,616 @@
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+use crate::zoom::px;
+use gpui::{
+    AnyElement, Context, Entity, FontWeight, KeyDownEvent, ScrollHandle, Subscription, WeakEntity,
+    Window, div, prelude::*,
+};
+use x100_client::questions::Card;
+use x100_client::stack::{self, Approval, Body, Item};
+use x100_client::{Change, ClientError};
+use x100_core::action::{Decision, Risk};
+use x100_core::fold::{Act, Key, ProjectPart};
+use x100_core::id::{ActionId, ProjectId};
+use x100_proto::ErrorCode;
+
+use crate::chat::Composer;
+use crate::notice::{self, Outcome};
+use crate::session::{Session, SessionEvent};
+use crate::tabs::MainPanel;
+use crate::{glass, select, theme, widgets, words};
+
+pub const SHARE: f32 = 0.4;
+pub const DECIDE_AFTER: Duration = Duration::from_secs(1);
+
+pub struct Dock {
+    session: Entity<Session>,
+    project: ProjectId,
+    composer: Entity<Composer>,
+    main: WeakEntity<MainPanel>,
+    items: Vec<Item>,
+    shown: Option<Key>,
+    appeared: Option<Instant>,
+    folded: HashSet<Key>,
+    outcomes: HashMap<ActionId, Outcome>,
+    sent: usize,
+    scroll: ScrollHandle,
+    _subscription: Subscription,
+}
+
+impl Dock {
+    pub fn new(
+        session: Entity<Session>,
+        project: ProjectId,
+        composer: Entity<Composer>,
+        main: WeakEntity<MainPanel>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
+            SessionEvent::Changed(Change::Project {
+                project, changes, ..
+            }) if *project == this.project => {
+                let ours = [
+                    ProjectPart::HeldActions,
+                    ProjectPart::Chat,
+                    ProjectPart::Tasks,
+                    ProjectPart::Team,
+                    ProjectPart::Looks,
+                ];
+                if ours.iter().any(|p| changes.parts.contains(p)) {
+                    this.refresh(cx);
+                }
+            }
+            SessionEvent::Changed(Change::Reset) => this.refresh(cx),
+            SessionEvent::Stack(project, key) if *project == this.project => {
+                this.refresh(cx);
+                this.show(*key, cx);
+            }
+            _ => {}
+        });
+        let mut dock = Self {
+            session,
+            project,
+            composer,
+            main,
+            items: Vec::new(),
+            shown: None,
+            appeared: None,
+            folded: HashSet::new(),
+            outcomes: HashMap::new(),
+            sent: 0,
+            scroll: ScrollHandle::new(),
+            _subscription: subscription,
+        };
+        dock.refresh(cx);
+        dock
+    }
+
+    pub fn shown_question(&self) -> Option<&Card> {
+        let shown = self.shown?;
+        self.items
+            .iter()
+            .find(|i| i.key == shown)
+            .and_then(Item::question)
+    }
+
+    pub fn decisions_sent(&self) -> usize {
+        self.sent
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let items = self
+            .session
+            .read(cx)
+            .project(self.project, stack::items)
+            .unwrap_or_default();
+        let before: Vec<Key> = self.items.iter().map(|i| i.key).collect();
+        let shown = stack::settle(&items, self.shown, &before);
+        let changed = items != self.items || shown != self.shown;
+        if shown != self.shown {
+            self.appeared = Some(cx.background_executor().now());
+            self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+        }
+        self.shown = shown;
+        self.outcomes.retain(|id, _| {
+            items
+                .iter()
+                .any(|i| i.approval().is_some_and(|a| a.action == *id))
+        });
+        self.items = items;
+        if changed {
+            cx.notify();
+        }
+    }
+
+    fn show(&mut self, key: Key, cx: &mut Context<Self>) {
+        if self.shown == Some(key) || !self.items.iter().any(|i| i.key == key) {
+            return;
+        }
+        self.shown = Some(key);
+        self.appeared = Some(cx.background_executor().now());
+        self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+        cx.notify();
+    }
+
+    fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        if let Some(key) = stack::step(&self.items, self.shown, by) {
+            self.show(key, cx);
+        }
+    }
+
+    fn shown_approval(&self) -> Option<&Approval> {
+        let shown = self.shown?;
+        self.items
+            .iter()
+            .find(|i| i.key == shown)
+            .and_then(Item::approval)
+    }
+
+    pub fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let m = e.keystroke.modifiers;
+        if !m.alt || m.control || m.platform || m.shift || self.items.is_empty() {
+            return false;
+        }
+        match e.keystroke.key.as_str() {
+            "down" => self.step(1, cx),
+            "up" => self.step(-1, cx),
+            "y" => self.decide_by_key(Decision::Approved, window, cx),
+            "n" => self.decide_by_key(Decision::Denied, window, cx),
+            _ => return false,
+        }
+        true
+    }
+
+    fn decide_by_key(&mut self, decision: Decision, window: &mut Window, cx: &mut Context<Self>) {
+        let seen = self
+            .appeared
+            .is_some_and(|at| cx.background_executor().now().duration_since(at) >= DECIDE_AFTER);
+        let Some(action) = self.shown_approval().map(|a| a.action) else {
+            return;
+        };
+        if seen {
+            self.decide(action, decision, window, cx);
+        }
+    }
+
+    fn decide(
+        &mut self,
+        action: ActionId,
+        decision: Decision,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_composer(window, cx);
+        if self.outcomes.contains_key(&action) {
+            return;
+        }
+        self.outcomes.insert(action, Outcome::Working);
+        self.sent += 1;
+        cx.notify();
+        let client = self.session.read(cx).client().clone();
+        let project = self.project;
+        cx.spawn(async move |this, cx| {
+            let result = client.decide_action(project, action, decision).await;
+            let _ = this.update(cx, |this, cx| this.decided(action, result, cx));
+        })
+        .detach();
+    }
+
+    fn decided(
+        &mut self,
+        action: ActionId,
+        result: Result<(), ClientError>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(()) => {}
+            Err(ClientError::Rpc(e)) if e.code == ErrorCode::WrongState => {
+                self.outcomes.remove(&action);
+            }
+            Err(e) => {
+                self.outcomes.insert(action, Outcome::of(&e));
+            }
+        }
+        cx.notify();
+    }
+
+    fn focus_composer(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer.update(cx, |c, cx| c.focus(window, cx));
+    }
+
+    fn open_task(
+        &mut self,
+        task: x100_core::id::TaskId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_composer(window, cx);
+        if let Some(main) = self.main.upgrade() {
+            main.update(cx, |m, cx| m.open_task(task, cx));
+        }
+    }
+
+    fn open_run(
+        &mut self,
+        key: x100_core::thread::ThreadKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_composer(window, cx);
+        if let Some(main) = self.main.upgrade() {
+            main.update(cx, |m, cx| m.open_run(key, cx));
+        }
+    }
+
+    fn review(&mut self, task: x100_core::id::TaskId, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_composer(window, cx);
+        if let Some(main) = self.main.upgrade() {
+            main.update(cx, |m, cx| m.review(task, cx));
+        }
+    }
+}
+
+fn kind_selector(item: &Item) -> &'static str {
+    match &item.body {
+        Body::Approval(a) if a.merge => "dock-kind-merge",
+        Body::Approval(_) => "dock-kind-approval",
+        Body::Question(_) => "dock-kind-question",
+    }
+}
+
+fn off(id: String, label: &'static str) -> impl IntoElement {
+    let selector = id.clone();
+    div()
+        .id(gpui::SharedString::from(id))
+        .debug_selector(move || selector.clone())
+        .flex_none()
+        .px(px(10.))
+        .py(px(5.))
+        .rounded_full()
+        .text_size(px(theme::SMALL))
+        .text_color(theme::muted())
+        .opacity(0.4)
+        .child(label)
+}
+
+impl Dock {
+    fn arrows(&self, at: usize, cx: &mut Context<Self>) -> AnyElement {
+        let (first, last) = (at == 0, at + 1 == self.items.len());
+        let arrow = |id: &'static str,
+                     symbol: &'static str,
+                     ends: bool,
+                     by: isize,
+                     cx: &mut Context<Self>| {
+            if ends {
+                return off(format!("{id}-off"), symbol).into_any_element();
+            }
+            widgets::round_button(id, symbol)
+                .debug_selector(move || id.to_owned())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.focus_composer(window, cx);
+                    this.step(by, cx);
+                }))
+                .into_any_element()
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .child(arrow("dock-prev", "\u{2039}", first, -1, cx))
+            .child(arrow("dock-next", "\u{203a}", last, 1, cx))
+            .into_any_element()
+    }
+
+    fn header(&self, item: &Item, at: usize, folded: bool, cx: &mut Context<Self>) -> AnyElement {
+        let key = item.key;
+        let (n, m) = (at + 1, self.items.len());
+        let kind = kind_selector(item);
+        div()
+            .id("dock-header")
+            .debug_selector(|| "dock-header".into())
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(8.))
+            .child(
+                widgets::clickable("dock-fold")
+                    .debug_selector(|| "dock-fold".into())
+                    .flex_none()
+                    .w(px(16.))
+                    .child(if folded { "\u{25b8}" } else { "\u{25be}" })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.focus_composer(window, cx);
+                        if !this.folded.remove(&key) {
+                            this.folded.insert(key);
+                        }
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .debug_selector(move || kind.into())
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(item.heading().to_owned()),
+            )
+            .child(
+                div()
+                    .debug_selector(move || format!("dock-at-{n}-of-{m}"))
+                    .text_color(theme::muted())
+                    .child(format!("{n} of {m}")),
+            )
+            .child(div().flex_1())
+            .child(self.arrows(at, cx))
+            .into_any_element()
+    }
+
+    fn folded_line(item: &Item) -> String {
+        match &item.body {
+            Body::Approval(a) => format!("{} wants to {}", a.role, a.what),
+            Body::Question(card) => card.body.clone(),
+        }
+    }
+
+    fn approval_body(&self, item: &Item, a: &Approval, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let zone = words::local_zone();
+        let now = x100_core::time::Timestamp::from_millis(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),
+        );
+        let when = words::when(item.since, now, &zone);
+        let link = |id: &'static str, text: String| {
+            widgets::clickable(id)
+                .debug_selector(move || id.to_owned())
+                .text_color(theme::link())
+                .child(text)
+        };
+        let mut meta = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .text_size(px(theme::TINY))
+            .text_color(theme::muted());
+        if let Some((task, title)) = a.task.clone() {
+            meta = meta.child(link("dock-task", title).on_click(
+                cx.listener(move |this, _, window, cx| this.open_task(task, window, cx)),
+            ));
+        }
+        if let Some(run) = a.run.clone() {
+            meta = meta.child(
+                link("dock-thread", format!("{}\u{2019}s thread", a.role)).on_click(
+                    cx.listener(move |this, _, window, cx| this.open_run(run.clone(), window, cx)),
+                ),
+            );
+        }
+        meta = meta.child(div().debug_selector(|| "dock-time".into()).child(when));
+        let mut parts = vec![
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(theme::TEXT))
+                .child(select::text(format!("{} wants to {}", a.role, a.what)))
+                .into_any_element(),
+            meta.into_any_element(),
+        ];
+        if !a.details.is_empty() {
+            parts.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .p(px(8.))
+                    .rounded(px(6.))
+                    .bg(theme::bg())
+                    .font_family(theme::MONO)
+                    .text_size(px(theme::SMALL))
+                    .text_color(theme::body())
+                    .children(a.details.iter().enumerate().map(|(i, line)| {
+                        div()
+                            .debug_selector(move || format!("dock-detail-{i}"))
+                            .min_h(px(theme::SMALL + 3.))
+                            .child(select::text(line.clone()))
+                    }))
+                    .into_any_element(),
+            );
+        }
+        let flagged = match a.risk {
+            Some(risk) => format!("{} \u{b7} {}", words::risk(risk), a.kind),
+            None => "Flagged".into(),
+        };
+        parts.push(
+            div()
+                .text_size(px(theme::TINY))
+                .text_color(if a.risk == Some(Risk::High) {
+                    theme::error()
+                } else {
+                    theme::ask()
+                })
+                .child(select::text(flagged))
+                .into_any_element(),
+        );
+        if !a.why.is_empty() {
+            parts.push(
+                div()
+                    .text_size(px(theme::SMALL))
+                    .text_color(theme::muted())
+                    .child(select::text(a.why.clone()))
+                    .into_any_element(),
+            );
+        }
+        parts
+    }
+
+    fn question_body(&self, card: &Card, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let id = card.id;
+        let mut parts = vec![select::text(card.body.clone()).into_any_element()];
+        for (i, option) in card.options.iter().enumerate() {
+            parts.push(
+                div()
+                    .id(("question-option", i))
+                    .debug_selector(move || format!("question-option-{}", i + 1))
+                    .cursor_pointer()
+                    .p(px(6.))
+                    .rounded(px(6.))
+                    .hover(|d| d.bg(theme::hover()))
+                    .child(format!(
+                        "\u{25cb} {}. {}{}",
+                        i + 1,
+                        option.label,
+                        if option.recommended {
+                            " (Recommended)"
+                        } else {
+                            ""
+                        }
+                    ))
+                    .child(
+                        div()
+                            .text_color(theme::muted())
+                            .child(option.description.clone()),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.composer.update(cx, |c, cx| {
+                            c.choose(id, i + 1, cx);
+                            c.focus(window, cx);
+                        });
+                    }))
+                    .into_any_element(),
+            );
+        }
+        parts
+    }
+
+    fn actions(&self, item: &Item, a: &Approval, cx: &mut Context<Self>) -> AnyElement {
+        let action = a.action;
+        let busy = matches!(self.outcomes.get(&action), Some(Outcome::Working));
+        let mut row = div()
+            .id("dock-actions")
+            .debug_selector(|| "dock-actions".into())
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(8.));
+        for act in item.acts() {
+            row = match act {
+                Act::Review => {
+                    let task = a.task.as_ref().map(|(t, _)| *t);
+                    row.child(
+                        widgets::button("dock-review", "Review")
+                            .debug_selector(|| "dock-review".into())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if let Some(task) = task {
+                                    this.review(task, window, cx);
+                                }
+                            })),
+                    )
+                }
+                Act::Approve if busy => row.child(off("dock-approve-off".into(), "Approve")),
+                Act::Approve => row.child(
+                    glass::primary("dock-approve", "Approve")
+                        .selector("dock-approve")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.decide(action, Decision::Approved, window, cx)
+                        })),
+                ),
+                Act::Deny | Act::SendBack if busy => row.child(off(
+                    "dock-deny-off".into(),
+                    if a.merge { "Send back" } else { "Deny" },
+                )),
+                Act::Deny | Act::SendBack => row.child(
+                    widgets::button("dock-deny", if a.merge { "Send back" } else { "Deny" })
+                        .debug_selector(|| "dock-deny".into())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.decide(action, Decision::Denied, window, cx)
+                        })),
+                ),
+                _ => row,
+            };
+        }
+        row.children(self.outcomes.get(&action).map(|outcome| {
+            let selector = if busy { "dock-working" } else { "dock-error" };
+            notice::line(outcome).debug_selector(move || selector.into())
+        }))
+        .into_any_element()
+    }
+}
+
+impl Render for Dock {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let shown = self
+            .shown
+            .and_then(|key| self.items.iter().position(|i| i.key == key));
+        let Some(at) = shown else {
+            return div().into_any_element();
+        };
+        let item = self.items[at].clone();
+        let folded = self.folded.contains(&item.key);
+        let id = match &item.body {
+            Body::Approval(a) => a.action.to_string(),
+            Body::Question(card) => card.id.to_string(),
+        };
+        let parts = match &item.body {
+            Body::Approval(a) => self.approval_body(&item, a, cx),
+            Body::Question(card) => self.question_body(card, cx),
+        };
+        let mut card = div()
+            .id("dock")
+            .debug_selector(|| "dock".into())
+            .relative()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .rounded(px(12.))
+            .bg(theme::raised())
+            .child(
+                div()
+                    .absolute()
+                    .size(px(1.))
+                    .debug_selector(move || format!("dock-item-{id}")),
+            )
+            .child(self.header(&item, at, folded, cx));
+        if folded {
+            card = card.child(
+                div()
+                    .flex_none()
+                    .px(px(12.))
+                    .pb(px(8.))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_color(theme::muted())
+                    .child(Self::folded_line(&item)),
+            );
+        } else {
+            card = card.child(
+                div()
+                    .id("dock-body")
+                    .debug_selector(|| "dock-body".into())
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .px(px(12.))
+                    .pb(px(6.))
+                    .children(parts),
+            );
+            if let Some(a) = item.approval() {
+                card = card.child(self.actions(&item, a, cx));
+            }
+        }
+        div()
+            .w_full()
+            .flex_none()
+            .max_h(gpui::relative(SHARE))
+            .flex()
+            .flex_col()
+            .px(px(14.))
+            .pt(px(12.))
+            .child(card)
+            .into_any_element()
+    }
+}

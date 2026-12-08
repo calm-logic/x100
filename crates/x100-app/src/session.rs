@@ -15,6 +15,7 @@ pub enum SessionEvent {
     Preview,
     Needs,
     Waiting,
+    Stack(ProjectId, x100_core::fold::Key),
 }
 
 pub const SAY_WHY_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
@@ -348,6 +349,15 @@ impl Session {
         let changed = items != self.needs;
         self.needs = items;
         changed
+    }
+
+    pub fn show_in_stack(
+        &mut self,
+        project: ProjectId,
+        key: x100_core::fold::Key,
+        cx: &mut Context<Self>,
+    ) {
+        cx.emit(SessionEvent::Stack(project, key));
     }
 
     pub fn needs(&self) -> &[Item] {
