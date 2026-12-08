@@ -129,7 +129,8 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
 
 ### Antigravity
 
-Researched and verified against `agy 1.5.14` on the local fake provider (no model was called).
+Researched against `agy 1.5.14` and verified against `agy 1.5.26`, the tested version, on the local fake provider
+(no model was called).
 
 - **Run.** `agy acp --stdio --disable-telemetry --include-default-customizations=false` (plus
   `--dangerously-skip-permissions` when permissions are `AllowAll`). Speaks the Agent Client Protocol (ACP)
@@ -154,8 +155,14 @@ Researched and verified against `agy 1.5.14` on the local fake provider (no mode
   JSON-RPC requests with `toolCall` and `options` (`allow_once` / `reject_once`). The adapter forwards them to
   the daemon and auto-allows `mcp_x100_*` calls since the daemon gates its own tools.
 - **MCP for one run.** Passed in `session/new` and `session/resume` as an HTTP MCP server (`name: "x100"`,
-  `url`, `Authorization: Bearer <token>`). Tools are declared to the model as `mcp_x100_<tool>` (with a
-  required `toolSummary` argument injected by `agy`).
+  `url`, `Authorization: Bearer <token>`), with `_meta.antigravity.eagerMcpServers: ["x100"]` in both. Tools are
+  then declared to the model as `mcp_x100_<tool>` (with a required `toolSummary` argument injected by `agy`).
+  `agy` 1.5.26 loads an ACP client's MCP servers lazily by default: the model is offered one `call_mcp_tool`
+  (`ServerName`, `ToolName`, `Arguments`) and the system prompt lists x100's tools under "Lazy". A child's call to
+  `mcp_x100_ping` then never reached the server either. The `eagerMcpServers` key, which `agy` reads on both
+  methods, lists them under "Eager" and declares each tool. A resumed session without the key falls back to lazy,
+  so it is sent on resume too. The key is in no changelog; it was found in the program's strings and checked
+  against the fake provider.
 - **Provider failures.** When Gemini returns an HTTP error (401, 403, 500, or exhausted 429 retries), `agy`
   emits an `agent_message_chunk` prefixed with `agent executor error:` carrying the HTTP status and RPC status
   (`UNAUTHENTICATED`, `PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, `INTERNAL`) before finishing `session/prompt`.

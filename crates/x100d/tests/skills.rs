@@ -194,10 +194,14 @@ impl Rig {
     }
 
     fn leases(&self) -> usize {
+        self.ceo_leases().len()
+    }
+
+    fn ceo_leases(&self) -> Vec<x100_core::run::Lease> {
         self.client
             .project(self.project)
-            .and_then(|p| p.agent(self.ceo).map(|a| a.leases.len()))
-            .unwrap_or(0)
+            .and_then(|p| p.agent(self.ceo).map(|a| a.leases.clone()))
+            .unwrap_or_default()
     }
 
     async fn events(&self) -> Vec<(Seq, ProjectEvent)> {
@@ -477,7 +481,13 @@ async fn start_pack_lists_on_demand_skills_within_limit_and_has_no_memory_sectio
     let loaded = r.say("LOAD_DEPLOY").await;
     assert!(loaded.contains("Deploy steps."), "{loaded}");
     let before = r.leases();
+    let crashed = r.ceo_leases().last().copied();
     assert_eq!(r.say("CRASH").await, "taken over");
+    assert_eq!(
+        r.ceo_leases().last().copied(),
+        crashed.map(|l| l.next()),
+        "the takeover is the same run's next lease generation"
+    );
     assert_eq!(r.say("PING").await, "pong");
     let next_pack = r.newest_pack(before).await;
     assert!(next_pack.contains("deploy"), "{next_pack}");

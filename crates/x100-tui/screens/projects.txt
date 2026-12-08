@@ -1,4 +1,4 @@
-x100 · projects · Needs you 1 * (Ctrl-W)
+x100 · projects
 
   Fernleaf                    8 agents
 
@@ -37,4 +37,4 @@ x100 · projects · Needs you 1 * (Ctrl-W)
 
 
 
-Enter opens · n new project · Ctrl-G settings for every project · q quits
+Enter opens · n new project · q quits

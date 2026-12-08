@@ -314,7 +314,9 @@ Each item is tagged:
   outcomes recorded about the agent's work. The terminal keys are `k` and `g`.
 - **v1** A worker's composer addresses the agent by default. The builder can instead post on its current task.
   In the terminal, `i` writes to the agent, `t` opens its task and `T` writes to the task.
-- **v1** **decided (owner, 2026-12-03)** Every run of an agent, and every subagent it starts, has a **thread**:
+- **v1** **decided (owner, 2026-12-03; one thread per run across its leases by the owner's plan of record,
+  2026-12-05, and the project lead's one run by the owner's answer of 2026-12-07)** Every run of an agent, and
+  every subagent it starts, has a **thread**, which carries on across the run's leases:
   what it was given, what it thought and said, each tool call with its result, the subagents it started (each a
   link to a thread of its own, joined to the call that started it), and what x100 did about its actions (the gate's
   proposals and rulings, held actions, what was carried out, and landings), in the order they happened, like a

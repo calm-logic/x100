@@ -167,8 +167,10 @@ pub enum Corrupt {
     AgentFull(Lease),
     #[error("lease generation {expected} must be granted next")]
     GenerationOutOfOrder { expected: u32 },
-    #[error("run {0} is closed and gets no new lease")]
+    #[error("run {0} is closed: it gets no new lease and starts no turn")]
     RunClosed(RunId),
+    #[error("run {0} would open for a task its agent no longer holds")]
+    RunOver(RunId),
     #[error(transparent)]
     Fenced(#[from] crate::run::Fenced),
     #[error("a connection at {effort:?} is outside its agent's range {range:?}")]

@@ -11,9 +11,10 @@ use crate::id::{AgentId, InboxItemId, RunId, TaskId};
 use crate::inbox::{Inbox, InboxError, InboxItem};
 use crate::job::{self, JobEvent, JobState, Schedule};
 use crate::party::{Actor, Party};
-use crate::run::{self, Fenced, Lease, LeaseEvent, LeaseState};
+use crate::run::{self, Fenced, Holding, Lease, LeaseEvent, LeaseState, Ungranted};
 use crate::run::{
-    FAILURES_BEFORE_HOLDING, Failure, Incompatible, PlannedReason, RetireReason, StopReason,
+    FAILURES_BEFORE_HOLDING, Failure, Incompatible, NextTask, PlannedReason, RetireReason,
+    StopReason,
 };
 use crate::task::{self, Assignment, Outcome, Report, TaskEvent, TaskFailure, TaskState, Verdict};
 use crate::time::Timestamp;
@@ -22,6 +23,9 @@ type LeaseNext = fn(&LeaseState, &LeaseEvent) -> Result<LeaseState, Rejected>;
 type Admit = fn(Option<Lease>, Lease) -> Result<(), Fenced>;
 type TaskNext = fn(&TaskState, &TaskEvent) -> Result<TaskState, Rejected>;
 type Give = fn(&mut Inbox, &[InboxItemId], Lease) -> Result<(), InboxError>;
+type Over = fn(AgentId, Option<&TaskState>) -> bool;
+type NextLease = fn(Option<(RunId, u32)>, RunId) -> Lease;
+type Grant = fn(&Holding<'_>, u32) -> Result<(), Ungranted>;
 
 #[derive(Clone, Copy)]
 struct Machines {
@@ -29,6 +33,9 @@ struct Machines {
     admit: Admit,
     task: TaskNext,
     give: Give,
+    over: Over,
+    next_lease: NextLease,
+    grant: Grant,
 }
 
 const REAL: Machines = Machines {
@@ -36,12 +43,16 @@ const REAL: Machines = Machines {
     admit: run::admit,
     task: task::next,
     give: Inbox::give,
+    over: run::assignment_over,
+    next_lease: run::next_lease,
+    grant: run::grantable,
 };
 
 const MAX_FAILURES: u8 = 3;
 const NUDGE_LIMIT: u8 = 2;
-const MAX_CONCURRENCY: usize = 1;
+const MAX_CONCURRENCY: u32 = 1;
 const TASK: TaskId = TaskId::from_u128(1);
+const AGENT: AgentId = AgentId::from_u128(1);
 const DELEGATOR: AgentId = AgentId::from_u128(99);
 
 struct Takeover {
@@ -50,6 +61,7 @@ struct Takeover {
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct RunModel {
+    task: Option<TaskId>,
     leases: Vec<LeaseState>,
     open: bool,
 }
@@ -79,7 +91,6 @@ struct State {
     planned: bool,
     sent_back: bool,
     discarded: bool,
-    stale_admitted: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,12 +129,6 @@ fn run_id(index: usize) -> RunId {
     RunId::from_u128(index as u128 + 1)
 }
 
-fn holder(lease: Lease) -> Lease {
-    Lease::first(RunId::from_u128(
-        (lease.run.ulid().0 << 32) | u128::from(lease.generation),
-    ))
-}
-
 impl State {
     fn task_open(&self) -> bool {
         self.task.worked_by().is_some() && !self.gave_up
@@ -158,31 +163,36 @@ impl State {
         self.current.filter(|l| self.lease_state(*l).is_live())
     }
 
-    fn grant(&mut self) {
-        let index = match self.runs.iter().position(|r| r.open) {
-            Some(index) => index,
-            None => {
-                self.runs.push(RunModel {
-                    leases: Vec::new(),
-                    open: true,
-                });
-                self.runs.len() - 1
-            }
-        };
-        let leases = &mut self.runs[index].leases;
-        leases.push(LeaseState::INITIAL);
-        self.current = Some(Lease {
-            run: run_id(index),
-            generation: leases.len() as u32,
-        });
+    fn acting(&self) -> Vec<Lease> {
+        (0..self.runs.len())
+            .filter_map(|i| self.live_of(i))
+            .collect()
     }
 
-    fn close_ended_runs(&mut self) {
-        if matches!(self.task, TaskState::Done(..) | TaskState::Cancelled(..)) {
-            for run in &mut self.runs {
-                run.open = false;
-            }
-        }
+    fn task_runs(&self) -> impl Iterator<Item = &RunModel> {
+        self.runs.iter().filter(|r| r.task == Some(TASK))
+    }
+
+    fn open_run(&self, task: Option<TaskId>) -> Option<usize> {
+        self.runs.iter().position(|r| r.open && r.task == task)
+    }
+
+    fn generations(&self, index: usize) -> Option<(RunId, u32)> {
+        Some((run_id(index), self.runs.get(index)?.leases.len() as u32))
+    }
+
+    fn stale(&self) -> impl Iterator<Item = (usize, Lease)> + '_ {
+        self.runs.iter().enumerate().flat_map(|(i, r)| {
+            (1..r.leases.len() as u32).map(move |generation| {
+                (
+                    i,
+                    Lease {
+                        run: run_id(i),
+                        generation,
+                    },
+                )
+            })
+        })
     }
 
     fn reported_with(&self, outcome: impl Fn(&Outcome) -> bool) -> bool {
@@ -227,6 +237,60 @@ impl State {
 }
 
 impl Takeover {
+    fn run_task(&self, s: &State) -> Option<TaskId> {
+        (!(self.m.over)(AGENT, Some(&s.task))).then_some(TASK)
+    }
+
+    fn task_event(&self, s: &mut State, event: &TaskEvent) -> Option<()> {
+        s.task = (self.m.task)(&s.task, event).ok()?;
+        let over = (self.m.over)(AGENT, Some(&s.task));
+        for run in s.runs.iter_mut().filter(|r| r.task.is_some()) {
+            run.open &= !over;
+        }
+        Some(())
+    }
+
+    fn allocate(&self, s: &mut State) -> Option<()> {
+        let task = self.run_task(s);
+        let open = s.open_run(task);
+        if let Some(live) = s.live_current()
+            && Some(State::run_index(live)) != open
+        {
+            self.apply(
+                s,
+                live,
+                &LeaseEvent::Retired(RetireReason::NextTask(NextTask::Carried)),
+            )?;
+            s.current = None;
+        }
+        let fresh = run_id(s.runs.len());
+        let lease = (self.m.next_lease)(open.and_then(|i| s.generations(i)), fresh);
+        let index = State::run_index(lease);
+        if index == s.runs.len() {
+            s.runs.push(RunModel {
+                task,
+                leases: Vec::new(),
+                open: true,
+            });
+        }
+        let acting = s.acting();
+        let on_task = acting.iter().copied().find(|l| {
+            task.is_some() && l.run != lease.run && s.runs[State::run_index(*l)].task == task
+        });
+        let holding = Holding {
+            open: s.runs.get(index)?.open,
+            generations: s.runs[index].leases.len() as u32,
+            live: s.live_of(index),
+            acting: &acting,
+            on_task,
+            limit: MAX_CONCURRENCY,
+        };
+        (self.m.grant)(&holding, lease.generation).ok()?;
+        s.runs[index].leases.push(LeaseState::INITIAL);
+        s.current = Some(lease);
+        Some(())
+    }
+
     fn daemon_reports(&self, s: &mut State, failure: TaskFailure) {
         s.gave_up = true;
         let report = Report {
@@ -236,13 +300,17 @@ impl Takeover {
             change: None,
             coverage: Vec::new(),
         };
-        if let Ok(task) = (self.m.task)(&s.task, &TaskEvent::Reported(report)) {
-            s.task = task;
+        if self.task_event(s, &TaskEvent::Reported(report)).is_some() {
             s.reported = true;
         }
     }
 
     fn apply(&self, s: &mut State, lease: Lease, event: &LeaseEvent) -> Option<()> {
+        let index = State::run_index(lease);
+        (self.m.admit)(s.live_of(index), lease).ok()?;
+        if !s.runs[index].open && matches!(event, LeaseEvent::TurnStarted { .. }) {
+            return None;
+        }
         let next = (self.m.lease)(s.lease_state(lease), event).ok()?;
         *s.lease_state_mut(lease) = next;
         Some(())
@@ -252,7 +320,7 @@ impl Takeover {
         self.apply(s, lease, &event)?;
         s.current = None;
         if s.in_turn.remove(&lease).is_some() {
-            s.inbox.turn_lost(holder(lease));
+            s.inbox.turn_lost(lease);
         }
         Some(())
     }
@@ -266,7 +334,7 @@ impl Model for Takeover {
         let assignment = Assignment {
             delegator: Party::Agent(DELEGATOR),
             parent_run: None,
-            assignee: AgentId::from_u128(1),
+            assignee: AGENT,
             effort: Effort::High,
             models: vec![],
             parent_tier: None,
@@ -297,7 +365,6 @@ impl Model for Takeover {
             planned: false,
             sent_back: false,
             discarded: false,
-            stale_admitted: false,
         };
         s.deliver(InboxItem::Task { task: TASK })
             .expect("a planned agent accepts its first task");
@@ -339,7 +406,9 @@ impl Model for Takeover {
                     message: crate::id::MessageId::from_u128(1),
                 })?;
             }
-            Step::Allocate if needs_lease => s.grant(),
+            Step::Allocate if s.agent == AgentState::Working && s.has_work() && !s.held => {
+                self.allocate(&mut s)?
+            }
             Step::NothingCompatible if needs_lease && !s.no_room_once => {
                 s.no_room_once = true;
                 s.agent = agent::next(
@@ -376,7 +445,15 @@ impl Model for Takeover {
                 {
                     return None;
                 }
-                (self.m.give)(&mut s.inbox, &items, holder(lease)).ok()?;
+                if fresh && !s.runs[State::run_index(lease)].open {
+                    let refused = Failure::Error {
+                        detail: String::new(),
+                        provider: None,
+                    };
+                    self.fence(&mut s, lease, LeaseEvent::Failed(refused))?;
+                    return Some(s);
+                }
+                (self.m.give)(&mut s.inbox, &items, lease).ok()?;
                 self.apply(
                     &mut s,
                     lease,
@@ -392,7 +469,7 @@ impl Model for Takeover {
                     return None;
                 }
                 self.apply(&mut s, lease, &LeaseEvent::TurnEnded)?;
-                s.inbox.turn_completed(holder(lease));
+                s.inbox.turn_completed(lease);
                 s.handled
                     .extend(s.in_turn.remove(&lease).unwrap_or_default());
                 s.in_a_row = 0;
@@ -405,7 +482,7 @@ impl Model for Takeover {
                             change: None,
                             coverage: Vec::new(),
                         };
-                        s.task = (self.m.task)(&s.task, &TaskEvent::Reported(report)).ok()?;
+                        self.task_event(&mut s, &TaskEvent::Reported(report))?;
                         s.reported = true;
                     }
                     Then::CarryOn if s.task_open() => {
@@ -458,22 +535,13 @@ impl Model for Takeover {
                 )?;
             }
             Step::StaleCall => {
-                let (index, stale) = s.runs.iter().enumerate().find_map(|(i, r)| {
-                    (r.leases.len() >= 2).then(|| {
-                        (
-                            i,
-                            Lease {
-                                run: run_id(i),
-                                generation: r.leases.len() as u32 - 1,
-                            },
-                        )
-                    })
-                })?;
-                if s.stale_admitted {
+                let (index, stale) = s.stale().last()?;
+                let items: Vec<_> = s.inbox.waiting().collect();
+                if items.is_empty() {
                     return None;
                 }
                 (self.m.admit)(s.live_of(index), stale).ok()?;
-                s.stale_admitted = true;
+                (self.m.give)(&mut s.inbox, &items, stale).ok()?;
             }
             Step::PlanHandoff if !s.planned && s.task_open() => {
                 let lease = s.live_current()?;
@@ -485,25 +553,22 @@ impl Model for Takeover {
                 )?;
             }
             Step::Accept if s.reported => {
-                s.task = (self.m.task)(&s.task, &TaskEvent::Reviewed(Verdict::Accept)).ok()?;
-                s.task = (self.m.task)(
-                    &s.task,
+                self.task_event(&mut s, &TaskEvent::Reviewed(Verdict::Accept))?;
+                self.task_event(
+                    &mut s,
                     &TaskEvent::Merged {
                         commit: crate::git::CommitId(String::new()),
                     },
-                )
-                .ok()?;
-                s.close_ended_runs();
+                )?;
             }
             Step::SendBack if s.reported && !s.sent_back => {
-                s.task = (self.m.task)(
-                    &s.task,
+                self.task_event(
+                    &mut s,
                     &TaskEvent::Reviewed(Verdict::SendBack {
                         note: String::new(),
                         effort: None,
                     }),
-                )
-                .ok()?;
+                )?;
                 s.sent_back = true;
                 s.reported = false;
                 s.gave_up = false;
@@ -512,15 +577,13 @@ impl Model for Takeover {
                 s.deliver(InboxItem::Task { task: TASK })?;
             }
             Step::Discard if s.reported && !s.discarded => {
-                s.task = (self.m.task)(
-                    &s.task,
+                self.task_event(
+                    &mut s,
                     &TaskEvent::Reviewed(Verdict::Discard {
                         reason: String::new(),
                     }),
-                )
-                .ok()?;
+                )?;
                 s.discarded = true;
-                s.close_ended_runs();
             }
             Step::Retire if s.agent == AgentState::Idle => {
                 let lease = s.live_current()?;
@@ -539,25 +602,38 @@ impl Model for Takeover {
     fn properties(&self) -> Vec<Property<Self>> {
         vec![
             Property::always(
-                "at most one live lease per run, and at most max_concurrency open runs per agent",
+                "at most one live lease per run, and at most max_concurrency live leases per agent",
                 |_, s: &State| {
                     s.runs
                         .iter()
                         .all(|r| r.leases.iter().filter(|l| l.is_live()).count() <= 1)
-                        && s.runs.iter().filter(|r| r.open).count() <= MAX_CONCURRENCY
+                        && s.acting().len() <= MAX_CONCURRENCY as usize
                 },
             ),
-            Property::always(
-                "a stale lease generation's events are refused",
-                |_, s: &State| !s.stale_admitted,
-            ),
+            Property::always("the live generation is admitted", |m, s: &State| {
+                s.acting()
+                    .into_iter()
+                    .all(|l| (m.m.admit)(Some(l), l).is_ok())
+            }),
+            Property::always("a stale lease generation is refused", |m, s: &State| {
+                s.stale()
+                    .all(|(i, stale)| (m.m.admit)(s.live_of(i), stale).is_err())
+            }),
+            Property::always("a task has at most one run", |_, s: &State| {
+                s.task_runs().count() <= 1
+            }),
             Property::sometimes(
                 "a takeover gives the same run its next lease generation",
-                |_, s: &State| s.runs.len() == 1 && s.runs[0].leases.len() >= 2,
+                |_, s: &State| s.task_runs().any(|r| r.leases.len() >= 2),
             ),
-            Property::sometimes("a send-back continues the same run", |_, s: &State| {
-                s.sent_back && s.runs.len() == 1 && s.live_current().is_some()
-            }),
+            Property::sometimes(
+                "the task is done after a send-back, in its one run",
+                |_, s: &State| {
+                    s.sent_back
+                        && s.done_with(|o| *o == Outcome::Completed)
+                        && s.task_runs().count() == 1
+                },
+            ),
             Property::always(
                 "every delivered item is waiting or was handled by a completed turn",
                 |_, s: &State| {
@@ -662,6 +738,39 @@ fn admits_any_generation(_: Option<Lease>, _: Lease) -> Result<(), Fenced> {
     Ok(())
 }
 
+fn admits_nothing(_: Option<Lease>, lease: Lease) -> Result<(), Fenced> {
+    Err(Fenced::Ended { lease })
+}
+
+fn grants_beside_a_live_lease(h: &Holding<'_>, generation: u32) -> Result<(), Ungranted> {
+    run::grantable(
+        &Holding {
+            live: None,
+            acting: &[],
+            on_task: None,
+            ..*h
+        },
+        generation,
+    )
+}
+
+fn always_a_new_run(_: Option<(RunId, u32)>, fresh: RunId) -> Lease {
+    Lease::first(fresh)
+}
+
+fn over_in_review(agent: AgentId, task: Option<&TaskState>) -> bool {
+    matches!(task, Some(TaskState::InReview(_, _, r)) if !r.workers_turn())
+        || run::assignment_over(agent, task)
+}
+
+fn seeded(name: &str, m: Machines, property: &'static str) {
+    refute(
+        &format!("takeover with bug {name}"),
+        Takeover { m },
+        property,
+    );
+}
+
 #[test]
 fn delegated_work_survives_connection_failures() {
     prove("takeover", Takeover { m: REAL });
@@ -669,13 +778,11 @@ fn delegated_work_survives_connection_failures() {
 
 #[test]
 fn a_task_that_refuses_failure_reports_is_caught() {
-    refute(
-        "takeover with bug rejects_failure_reports",
-        Takeover {
-            m: Machines {
-                task: rejects_failure_reports,
-                ..REAL
-            },
+    seeded(
+        "rejects_failure_reports",
+        Machines {
+            task: rejects_failure_reports,
+            ..REAL
         },
         "every delegated task ends in a report to its delegator",
     );
@@ -683,13 +790,11 @@ fn a_task_that_refuses_failure_reports_is_caught() {
 
 #[test]
 fn a_discard_that_ends_the_task_done_is_caught() {
-    refute(
-        "takeover with bug discard_ends_done",
-        Takeover {
-            m: Machines {
-                task: discard_ends_done,
-                ..REAL
-            },
+    seeded(
+        "discard_ends_done",
+        Machines {
+            task: discard_ends_done,
+            ..REAL
         },
         "a discarded report never ends the task done",
     );
@@ -697,13 +802,11 @@ fn a_discard_that_ends_the_task_done_is_caught() {
 
 #[test]
 fn an_inbox_that_handles_items_when_given_is_caught() {
-    refute(
-        "takeover with bug handled_when_given",
-        Takeover {
-            m: Machines {
-                give: handled_when_given,
-                ..REAL
-            },
+    seeded(
+        "handled_when_given",
+        Machines {
+            give: handled_when_given,
+            ..REAL
         },
         "every delivered item is waiting or was handled by a completed turn",
     );
@@ -711,28 +814,80 @@ fn an_inbox_that_handles_items_when_given_is_caught() {
 
 #[test]
 fn a_stop_that_leaves_the_lease_running_is_caught() {
-    refute(
-        "takeover with bug stop_waits_for_turn",
-        Takeover {
-            m: Machines {
-                lease: stop_waits_for_turn,
-                ..REAL
-            },
+    seeded(
+        "stop_waits_for_turn",
+        Machines {
+            lease: stop_waits_for_turn,
+            ..REAL
         },
-        "at most one live lease per run, and at most max_concurrency open runs per agent",
+        "every delegated task ends in a report to its delegator",
+    );
+}
+
+#[test]
+fn a_grant_beside_a_live_lease_is_caught() {
+    seeded(
+        "grants_beside_a_live_lease",
+        Machines {
+            grant: grants_beside_a_live_lease,
+            ..REAL
+        },
+        "at most one live lease per run, and at most max_concurrency live leases per agent",
     );
 }
 
 #[test]
 fn a_fence_that_admits_a_stale_generation_is_caught() {
-    refute(
-        "takeover with bug admits_any_generation",
-        Takeover {
-            m: Machines {
-                admit: admits_any_generation,
-                ..REAL
-            },
+    let m = Machines {
+        admit: admits_any_generation,
+        ..REAL
+    };
+    seeded(
+        "admits_any_generation",
+        m,
+        "a stale lease generation is refused",
+    );
+    seeded(
+        "admits_any_generation",
+        m,
+        "every inbox item is handled in the end",
+    );
+}
+
+#[test]
+fn a_fence_that_refuses_the_live_generation_is_caught() {
+    let m = Machines {
+        admit: admits_nothing,
+        ..REAL
+    };
+    seeded("admits_nothing", m, "the live generation is admitted");
+    seeded(
+        "admits_nothing",
+        m,
+        "every delegated task ends in a report to its delegator",
+    );
+}
+
+#[test]
+fn a_takeover_that_opens_a_new_run_is_caught() {
+    seeded(
+        "always_a_new_run",
+        Machines {
+            next_lease: always_a_new_run,
+            ..REAL
         },
-        "a stale lease generation's events are refused",
+        "a task has at most one run",
+    );
+}
+
+#[test]
+fn a_run_that_closes_in_review_is_caught() {
+    seeded(
+        "over_in_review",
+        Machines {
+            over: over_in_review,
+            ..REAL
+        },
+        "a task has at most one run",
     );
 }

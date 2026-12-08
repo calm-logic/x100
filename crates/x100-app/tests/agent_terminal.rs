@@ -18,7 +18,7 @@ use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, RunId};
-use x100_core::party::Actor;
+use x100_core::party::{Actor, Party};
 use x100_core::run::{Lease, LeaseEvent, RunPurpose, StopReason, View};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::{FERNLEAF, Fernleaf, LogBuilder, START, daemon_log, fernleaf};
@@ -178,10 +178,13 @@ fn second_research_run(f: &mut Fernleaf, first: Lease) -> Lease {
     let mut b = LogBuilder::after(std::mem::take(&mut f.log));
     let mut grant = b.state().lease(first).unwrap().grant.clone();
     grant.view = View::Terminal;
-    let task = [f.brief, f.site, f.prd]
-        .into_iter()
-        .find(|t| b.state().open_run(f.research, Some(*t)).is_none())
-        .expect("a task Research has no run for");
+    let task = b.open_delegated(
+        Party::Agent(f.product),
+        f.research,
+        "Compare shop prices",
+        "Find what the shops charge.",
+        grant.effort,
+    );
     let lease = b.grant_on(f.research, Some(task), RunPurpose::Work, grant);
     b.push(
         Actor::Daemon,

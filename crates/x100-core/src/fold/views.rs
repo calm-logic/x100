@@ -192,13 +192,8 @@ impl ProjectState {
     }
 
     pub fn next_lease(&self, agent: AgentId, task: Option<TaskId>, fresh: RunId) -> Lease {
-        match self.open_run(agent, self.run_task(agent, task)) {
-            Some(r) => Lease {
-                run: r.run.id,
-                generation: r.generations + 1,
-            },
-            None => Lease::first(fresh),
-        }
+        let open = self.open_run(agent, self.run_task(agent, task));
+        crate::run::next_lease(open.map(|r| (r.run.id, r.generations)), fresh)
     }
 
     pub fn lease_is_live(&self, lease: Lease) -> bool {

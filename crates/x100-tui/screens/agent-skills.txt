@@ -1,26 +1,26 @@
-x100 · strategies · 3 agents · Needs you 0 (Ctrl-W)
- 1 Chat•  2 Held  3 Team  4 Specs•  5 Tasks•  6 Budget•  7 Log•  8 Preview  9 Settings•
-Lead > Tech > Optimizer
+x100 · Strategies · 3 agents · Needs you 1 * (Ctrl-W)
+ 1 Chat•  2 Held  3 Team  4 Specs  5 Tasks•  6 Budget•  7 Log•  8 Preview  9 Settings•
+Chief > Tech > Optimizer
 ◐ ⯄ Optimizer [x2]      Waiting on inbox Strategy B              30%  fake-two-runs · fake-small · Low      Low to High
- c agents   h thread   w waits and jobs  [k skills]  g events
+ c agents   h thread   w waits and jobs   m memory  [k skills]  g events
 n writes a new skill. e rewrites the selected one.
 
-LIBRARY SKILLS
-  brand-kit · version 1 · dabaf6d
-    Find or create the project's brand kit (logo, palette, type) before any UI, page or visual work. Load first on every user-facing task.
-  brand-voice · version 1 · 06a496f
-    Find or write the brand voice for every visible string (headings, buttons, errors, empty states) and cut copy to the fewest plain words.
-  build-and-verify · version 1 · b337466
-    Rules for any task that edits code, config or tests: smallest change, no comments, no third copy, flat code, one build at a time, evidence, short report.
-  design · version 1 · ce738b4
-    Rules for any user-facing page, app, dashboard or UI. Brand kit and voice first, minimal text, no container outlines, flat nesting, real data only, visual check.
-  executive-summary · version 1 · 977fd20
-    How the project lead writes to the builder. Use for every `message` to the builder and for the summary of a report on the builder's task. It does not apply to anything else the project lead
-    writes.
-  orchestrate · version 1 · 7c5b661
-    Run a checked plan graph: claim ready nodes within limits, start each as a child agent, record outcomes, recover after a crash, re-plan when it slips.
-  orchestrate-plan · version 1 · c179b20
-    Before fanning work out to parallel agents: decide whether splitting pays, then write a plan graph (nodes, limits, dependencies) and check it.
+SHARED SKILLS
+  executive-summary · version 1
+    How the chief writes to the builder. Use for every `message` to the builder and for the summary of a report on the builder's task. It does not apply to anything else the chief writes.
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

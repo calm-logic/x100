@@ -202,13 +202,17 @@ fn events_out_of_order_or_before_the_project_exists_are_errors() {
     );
 }
 
-fn opened_then(
+fn granted_on(
     f: &Fernleaf,
     agent: x100_core::id::AgentId,
     task: Option<x100_core::id::TaskId>,
     grant: LeaseGrant,
 ) -> (ProjectState, Envelope<ProjectEvent>) {
-    let run = RunId::from_u128(999);
+    let held = ProjectState::fold(&f.log)
+        .expect("fernleaf folds")
+        .open_run(agent, task)
+        .map(|r| (r.run.id, r.generations + 1));
+    let (run, generation) = held.unwrap_or((RunId::from_u128(999), 1));
     let opened = ProjectEvent::RunOpened(Run {
         id: run,
         agent,
@@ -216,17 +220,18 @@ fn opened_then(
         task,
         parent: None,
     });
+    let granted = ProjectEvent::Run {
+        run,
+        event: RunEvent::LeaseGranted { generation, grant },
+    };
+    if held.is_some() {
+        return appended(f, Actor::Daemon, granted);
+    }
     let (mut state, e) = appended(f, Actor::Daemon, opened);
     state.apply(&e).expect("the run opens");
     let granted = Envelope {
         seq: Seq(e.seq.0 + 1),
-        event: ProjectEvent::Run {
-            run,
-            event: RunEvent::LeaseGranted {
-                generation: 1,
-                grant,
-            },
-        },
+        event: granted,
         ..e
     };
     (state, granted)
@@ -236,7 +241,12 @@ fn opened_then(
 fn a_second_live_lease_for_an_agent_is_an_error() {
     let f = fernleaf();
     let grant = x100_core::testing::grant(opus(), Effort::High, LeaseStart::Wake);
-    let (mut state, e) = opened_then(&f, f.backend, Some(f.smoke), grant.clone());
+    let api = ProjectState::fold(&f.log)
+        .unwrap()
+        .agent(f.backend)
+        .unwrap()
+        .open_tasks[0];
+    let (mut state, e) = granted_on(&f, f.backend, Some(api), grant.clone());
     let err = state.apply(&e).unwrap_err();
     assert_eq!(*err.cause, Corrupt::AgentFull(f.backend_lease));
 
@@ -244,7 +254,7 @@ fn a_second_live_lease_for_an_agent_is_an_error() {
         effort: Effort::Max,
         ..grant
     };
-    let (mut state, e) = opened_then(&f, f.research, Some(f.smoke), low);
+    let (mut state, e) = granted_on(&f, f.research, None, low);
     let err = state.apply(&e).unwrap_err();
     assert_eq!(
         *err.cause,

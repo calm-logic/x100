@@ -389,8 +389,9 @@ objective. Ended and the score are each recorded once, so a round is scored at m
 - No agent can read or change the objective's command or its hidden files, and the command, contained, cannot
   read the builder's home, write outside its scratch space or reach the network unless the builder allows it.
 - An agent has exactly one parent and the tree has one root.
-- At most one lease of a run is live at any time, at most `max_concurrency` runs of an agent are open, and a run
-  acts for one agent only, for its whole life. A stale lease generation is refused.
+- At most one lease of a run is live at any time, at most `max_concurrency` leases of an agent are live, and a
+  run acts for one agent only, for its whole life. A stale lease generation is refused, and the live one is
+  admitted.
 - Every lease is compatible when it is granted: inside its agent's effort range, at or above its task's effort, on
   a harness the builder allows, on a model that harness offers.
 - Nothing delivered to an agent is lost. Every inbox item is handled by a turn that completed.
@@ -418,11 +419,27 @@ This is the centre of the product.
 **decided (owner, 2026-11-11; runs and leases by the owner's plan of record, 2026-12-05, and the project lead's
 one run by the owner's answer of 2026-12-07)** An agent and a run are different things, and the design
 keeps them apart everywhere. Both are first-class: each has its own id, record, events, API resource and place in
-the interface. A run is the durable identity of a piece of an agent's work: one run for each task the agent holds,
+the interface. An agent has its own state machine, as it always had; a run has none, and each of its leases has
+one. A run is the durable identity of a piece of an agent's work: one run for each task the agent holds,
 and one run for the project lead's whole conversation ("One run for the lead"). Each start of a run's work is a
 lease, a numbered generation of the run with its own state machine; a takeover, a handoff, a wake or a restart
 grants the run's next generation. The connection behind a lease, the harness process and its provider
 conversation, is internal to the daemon.
+
+A run opens when its agent's work on its task first starts, and closes, for good, when:
+
+- its task is finished (Done, Cancelled or done by a person);
+- its task is no longer its agent's, unless its agent handed it on whole and it may come back (a review run,
+  whose agent reviews a task it never held, is exempt and closes only when the task is finished);
+- its agent retires.
+
+It stays open through review, a send-back and a hand-on-whole, so the work's next lease is the same run's next
+generation and its thread carries on. The project lead's run never closes. A task that is reopened, or that comes
+back to an agent after its run closed, opens a new run with a new thread. The fold enforces this: a run other
+than a review run is never opened for a task its agent does not hold (`Corrupt::RunOver`), and a closed run gets
+no new lease and starts no turn (`Corrupt::RunClosed`), though its last lease's ending is still recorded.
+`x100_core::run` holds these rules (`run_over`, `assignment_over`, `next_lease`, `grantable`); the fold, the
+orchestrator and the Stateright model of takeover call them.
 
 | Term | Meaning |
 |---|---|
@@ -477,8 +494,11 @@ its own task. A worker takes its tasks in priority order (urgent, normal, later)
 An item about another task (a report on a task it delegated, a comment in another task's thread) goes with its
 own task above that one, or with that task itself when it handed it on whole and its branch for it is still
 active, since the task comes back to it once the work lands. Items on no task of its own (a message, a
-wait that ended) go to a live lease it has, or with its current task's, or with the last task it handed on whole;
-only an agent with none of these takes them on a run for no task, in its own worktree on `x100/<agent>`.
+wait that ended) go to a live lease it has whose run is still open, or with its current task's, or with the last
+task it handed on whole that it still holds; only an agent with none of these takes them on a run for no task, in
+its own worktree on `x100/<agent>`, and an item about a finished task goes there too. A warm connection whose run
+is not the run the turn is for, because its run closed or the agent now holds a task, is carried to that run or
+ended; it never works another run's turn.
 Each turn's input names the task its run was opened for on its "Current task" line. The project lead
 keeps one slot, `(AgentId, None)`, and its own worktree, which nothing lands from (see [Landing on
 main](#landing-on-main)). A manager can configure a durable worker with `max_concurrency > 1` (for
@@ -2386,7 +2406,9 @@ The item is the daemon's, listed once, while any project allows the harness.
 and why the builder is not needed or which item says so:
 
 - *A wait for room past its deadline.* **decided (owner, 2026-12-01): infrastructure never fails a
-  task.** The deadline (`ProjectRoutine::RoomWaitDeadline`, the daemon's default wait past the expected
+  task.** "Room" here is anything a lease waits for before it is granted: a budget, capacity (connections,
+  memory, disk or a usage window), the end of a round, a harness that is blocked, or a setting that allows
+  nothing, as `RoomWait::of` sorts them. The deadline (`ProjectRoutine::RoomWaitDeadline`, the daemon's default wait past the expected
   start) gives nothing up: the agent goes on waiting with its tasks in progress and is tried again whenever
   capacity changes, as any waiting agent is. Its firing marks the wait, which is listed as "waited too long"
   with its reasons until room is found. The delegator was told when the wait began (`InboxItem::NoRoom`,

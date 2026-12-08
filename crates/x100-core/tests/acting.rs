@@ -113,3 +113,94 @@ fn a_second_run_or_live_lease_for_the_same_task_is_refused() {
     let err = state.apply(&skipped).unwrap_err();
     assert_eq!(*err.cause, Corrupt::GenerationOutOfOrder { expected: 2 });
 }
+
+#[test]
+fn a_closed_run_starts_no_turn_and_a_finished_task_opens_no_run() {
+    let (mut b, worker, a, c) = swarm();
+    let on_a = started(&mut b, worker, a);
+    b.push(
+        Actor::Agent(worker),
+        ProjectEvent::Task {
+            task: a,
+            event: x100_core::task::TaskEvent::Cancelled {
+                reason: "Strategy C won.".into(),
+            },
+        },
+    );
+    let state = b.state().clone();
+    assert!(!state.run(on_a.run).unwrap().is_open(), "A's run closed");
+    let last = b.finish();
+    let next = |event| Envelope {
+        seq: Seq(last.len() as u64 + 1),
+        at: last.last().unwrap().at,
+        by: Actor::Daemon,
+        event,
+    };
+    let turn = next(ProjectEvent::Lease {
+        lease: on_a,
+        event: LeaseEvent::TurnStarted { given: vec![] },
+    });
+    let err = state.clone().apply(&turn).unwrap_err();
+    assert_eq!(*err.cause, Corrupt::RunClosed(on_a.run));
+    let ended = next(ProjectEvent::Lease {
+        lease: on_a,
+        event: LeaseEvent::Stopped(x100_core::run::StopReason::DaemonRestarted),
+    });
+    state
+        .clone()
+        .apply(&ended)
+        .expect("a closed run's live lease still ends");
+    let opened = |task, id| {
+        next(ProjectEvent::RunOpened(Run {
+            id: RunId::from_u128(id),
+            agent: worker,
+            purpose: RunPurpose::Work,
+            task: Some(task),
+            parent: None,
+        }))
+    };
+    let err = state.clone().apply(&opened(a, 78)).unwrap_err();
+    assert_eq!(*err.cause, Corrupt::RunOver(RunId::from_u128(78)));
+    state
+        .clone()
+        .apply(&opened(c, 79))
+        .expect("a task the agent holds opens its run");
+}
+
+#[test]
+fn a_review_run_opens_on_a_task_in_review_and_a_work_run_by_the_reviewer_does_not() {
+    let f = fernleaf();
+    let state = x100_core::fold::ProjectState::fold(&f.log).expect("fernleaf folds");
+    let (task, reviewer) = state
+        .tasks()
+        .find_map(|t| match &t.state {
+            x100_core::task::TaskState::InReview(a, ..) => match a.delegator {
+                Party::Agent(d) if d != a.assignee => Some((t.task.id, d)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("a task in review by an agent");
+    let last = f.log.last().unwrap();
+    let opened = |purpose, id| Envelope {
+        seq: Seq(last.seq.0 + 1),
+        at: last.at,
+        by: Actor::Daemon,
+        event: ProjectEvent::RunOpened(Run {
+            id: RunId::from_u128(id),
+            agent: reviewer,
+            purpose,
+            task: Some(task),
+            parent: None,
+        }),
+    };
+    state
+        .clone()
+        .apply(&opened(RunPurpose::Review, 81))
+        .expect("a reviewer's review run opens on the task in review");
+    let err = state
+        .clone()
+        .apply(&opened(RunPurpose::Work, 82))
+        .unwrap_err();
+    assert_eq!(*err.cause, Corrupt::RunOver(RunId::from_u128(82)));
+}

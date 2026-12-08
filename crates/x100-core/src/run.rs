@@ -13,6 +13,7 @@ use crate::ledger::BudgetReached;
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
 use crate::objective::RoundNo;
+use crate::task::TaskState;
 use crate::time::Timestamp;
 
 pub const FAILURES_BEFORE_HOLDING: u32 = 3;
@@ -54,6 +55,73 @@ impl RunEvent {
             RunEvent::LeaseGranted { .. } => "LeaseGranted",
             RunEvent::Checkpointed { .. } => "Checkpointed",
         }
+    }
+}
+
+pub fn assignment_over(agent: AgentId, task: Option<&TaskState>) -> bool {
+    task.is_none_or(|t| {
+        t.is_finished()
+            || t.assignment()
+                .is_none_or(|a| a.assignee != agent && !a.handed_on_by(agent))
+    })
+}
+
+pub fn run_over(run: &Run, task: Option<&TaskState>) -> bool {
+    match run.purpose {
+        RunPurpose::Review => task.is_none_or(TaskState::is_finished),
+        RunPurpose::Work | RunPurpose::Lead => assignment_over(run.agent, task),
+    }
+}
+
+pub fn next_lease(open: Option<(RunId, u32)>, fresh: RunId) -> Lease {
+    match open {
+        Some((run, generations)) => Lease {
+            run,
+            generation: generations + 1,
+        },
+        None => Lease::first(fresh),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Holding<'a> {
+    pub open: bool,
+    pub generations: u32,
+    pub live: Option<Lease>,
+    pub acting: &'a [Lease],
+    pub on_task: Option<Lease>,
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ungranted {
+    RunClosed,
+    OutOfOrder { expected: u32 },
+    Held(Lease),
+    AgentFull(Lease),
+}
+
+pub fn grantable(h: &Holding<'_>, generation: u32) -> Result<(), Ungranted> {
+    if !h.open {
+        return Err(Ungranted::RunClosed);
+    }
+    let expected = h.generations + 1;
+    if generation != expected {
+        return Err(Ungranted::OutOfOrder { expected });
+    }
+    if let Some(live) = h.live {
+        return Err(Ungranted::Held(live));
+    }
+    if let Some(first) = h
+        .acting
+        .first()
+        .filter(|_| h.acting.len() >= h.limit.max(1) as usize)
+    {
+        return Err(Ungranted::AgentFull(*first));
+    }
+    match h.on_task {
+        Some(other) => Err(Ungranted::Held(other)),
+        None => Ok(()),
     }
 }
 
@@ -584,6 +652,35 @@ mod tests {
             serde_json::to_string(&lease).unwrap(),
             format!("\"{text}\"")
         );
+    }
+
+    #[test]
+    fn a_run_is_over_once_its_task_is_finished_or_not_its_agents() {
+        use crate::effort::Effort;
+        use crate::party::Party;
+        use crate::task::Assignment;
+        let (worker, below, other) = (
+            AgentId::from_u128(1),
+            AgentId::from_u128(2),
+            AgentId::from_u128(3),
+        );
+        let own = Assignment::new(Party::Builder, worker, Effort::High);
+        let handed = Assignment {
+            assignee: below,
+            handed_from: Some(Box::new(own.clone())),
+            ..own.clone()
+        };
+        let over = |agent, state: TaskState| assignment_over(agent, Some(&state));
+        assert!(!over(worker, TaskState::InProgress(own.clone())));
+        assert!(
+            !over(worker, TaskState::InProgress(handed.clone())),
+            "a task handed on whole comes back to its run"
+        );
+        assert!(!over(below, TaskState::InProgress(handed.clone())));
+        assert!(over(other, TaskState::InProgress(handed)));
+        assert!(over(worker, TaskState::Cancelled(Some(own), None)));
+        assert!(over(worker, TaskState::Open));
+        assert!(assignment_over(worker, None));
     }
 
     #[test]

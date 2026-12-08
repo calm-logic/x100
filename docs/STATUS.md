@@ -35,6 +35,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - Seen, not changed: in the capture of `threads.toml`, the lead's failed `report` outcome sits in the work
     group before the text that preceded the call. Its place comes from the view's block order, not from the
     grouping.
+- **Antigravity on `agy` 1.5.26 (2026-12-08).**
+  - After `agy` went from 1.5.14 to 1.5.26, two harness tests failed: the model was never offered x100's MCP
+    tools, and a native child could not call them. `agy` 1.5.26 loads an ACP client's MCP servers lazily, behind
+    one `call_mcp_tool`, unless the session's `_meta.antigravity.eagerMcpServers` names them. The adapter now sends
+    `["x100"]` there on `session/new` and `session/resume`, and the tested version is 1.5.26.
+  - The resume test now gives the resumed session the MCP endpoint and asserts `mcp_x100_ping` is declared to the
+    model; without the key on resume it is not.
+  - Checked on Linux/WSL2: `cargo nextest run -p x100-harness`, 144 passed, 6 ignored (real providers and logins,
+    not run), workspace clippy and fmt. Not verified on macOS, on 1.5.14, or against a real Gemini provider.
 
 - **K4b, runs and leases (2026-12-07).**
   - `Run` (an agent's work on one task, or the project lead's one run) and `Lease` (`run_.../N`, a connection's
@@ -46,15 +55,35 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     cycles. Terminals are kept per lease, and `terminal.*` take a run and an optional generation.
   - Removed: the protocol's methods that stopped a process, read its start pack and replaced it on an agent.
     Daemon tests that stopped one now crash the fake connection (`crash = N`) and still assert the takeover.
-  - The takeover model proves one live lease per run, at most `max_concurrency` open runs per agent, that a stale
-    generation's events are refused (refuted by a fence that admits any generation), that a takeover gives the same
-    run its next generation, and that a send-back continues the same run.
+  - The takeover model proves at most one live lease per run and at most `max_concurrency` live leases per
+    agent, that the live generation is admitted and a stale one refused, that a task has at most one run, every
+    inbox item is handled and every delegated task ends in a report. It binds the production rules in
+    `x100_core::run` (`admit`, `assignment_over`, `next_lease`, `grantable`) and gates every lease step on `admit`
+    as the fold does. Each of these is refuted on a seeded bug: a grant beside a live lease, a fence that admits any
+    generation, a fence that admits nothing, a new run at every grant, and a run closed while its task is in
+    review. It shows, but does not prove, that a takeover can give the same run its next generation and that a
+    send-back can finish the task in its one run.
   - Fixtures in `crates/x100-store/tests/stored_logs/5d15fff3/`, saved from stores captured with
     `X100_CAPTURED_STORES`, because `scripts/test.sh` found no JUnit report under a custom `CARGO_TARGET_DIR`.
-  - Not done here: the pool's live map is keyed by (agent, task), not by lease. A warm reuse of a concurrency-1
-    worker for a new task keeps the old lease acting under the old run. `Fenced::Stale` names the live generation,
-    not the live lease. The outbox, prompt-accepted start, unread-steer recovery, review runs and `start_task` are
-    later parts of K4.
+  - Fixed after an independent review (ACCEPT WITH FIXES):
+    - A run closes when its task is finished, when the task is no longer its agent's (unless handed on whole) and
+      when its agent retires; the project lead's run never closes. ARCHITECTURE.md says so under "Agents and
+      runs". The fold refuses a turn or a steer on a closed run (`Corrupt::RunClosed`) and a work run opened for a
+      task its agent does not hold (`Corrupt::RunOver`). A review run needs only an unfinished task.
+    - A warm reuse no longer works a turn on another run's lease. Loose items go to a live lease only when its run
+      is still open, and a concurrency-1 worker holding a task takes them in that task's run. A warm connection
+      whose run is not the turn's is carried to the right run or ended. `crates/x100-orch/tests/run_identity.rs`
+      failed on c2299948 and passes now.
+    - The fake-harness fencing test (`crates/x100-orch/tests/mcp.rs`) checks one thread across both generations.
+      `crates/x100d/tests/process.rs` checks that a crashed connection's processes are gone before its run's next
+      lease takes its message, and that generation 1, headless on the fake, has no terminal to read.
+  - Not done here: the pool's live map is keyed by (agent, task), the slot that also keys the worktree and
+    sandbox, not by run. `RunRecord.checkpoint` is written and read by nothing until K4c. The TUI's `d` list and
+    the app's Budget table still call live leases connections until K6 rebuilds them. The TUI's screen captures
+    were regenerated wholesale in this change; the unrelated ones are restored from 4b44d1fe. The entries below
+    this one keep the names they were written with, drivers included, so the brief's check for old names leaves
+    out `docs/STATUS.md` as it leaves out `docs/V1_PLAN.md`. The outbox, prompt-accepted start, unread-steer
+    recovery, review runs and `start_task` are later parts of K4.
   - Checked on Linux/WSL2 with targeted runs of every changed crate (x100-core with its models, -store, -proto,
     -client, -orch, -harness, -router, -vault, -gate, -mcp, -app, -tui, -bench, -sandbox with its Docker contract,
     and all of x100d's default tests), clippy and fmt. Two Antigravity harness tests fail against the installed
@@ -80,7 +109,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     (`Partial::Unattributed`). One rule, the SQL scope in `push_auth_cond`, decides what a run reads: its
     immediate parent and not its grandparent, and for a `Review` run and the runs under it, never the author's runs.
     No production path starts a `Review` run yet; K4 dispatches them, and until then reviews run in the
-    delegator's `Work` run, which can read the author's child run. Isolation is tested on the store only.
+    delegator's `Work` driver, which can read the author's child run. Isolation is tested on the store only.
   - The protocol has `threads.*` and no `transcript.*`; the builder's MCP has `thread` and `post` (with
     line-anchored merge comments). The lead chat's interleave of the lead stream with the project lead's runs stays
     in the client (`merge_lead_view`) as an accepted exception until K6 rebuilds the chat.
@@ -93,8 +122,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   them; K3c below does.
 
 - **K3c, the K3a review's fixes (2026-12-07).**
-  - A resumed session replayed by a later lease of the same run is stored and charged once: counted sources carry
-    the lease, and a run item is matched by agent and item id across the run's leases.
+  - A resumed session replayed by a later driver of the same run is stored and charged once: counted sources carry
+    the driver, and a run item is matched by agent and item id across the run's drivers.
   - Thread, position and limit filtering run in SQL, so latest, `before`, `after` and around reads reach any
     position of a thread of any length. `before` and `after` need `thread`. Full-text hits keep their rank and are
     no longer dropped when their words fall outside the snippet. The start pack's hint names the thread and the
@@ -106,12 +135,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - A follower reads its backlog on the read-only connection and hands over to live delivery through a per-thread
     `revision`, with no gap and no repeat.
   - One conversion from harness output to thread items (`x100-harness/src/entry.rs`), used by the daemon and the
-    replay tests. A connection's start (`connection_started`) is apart from a harness's model change (`model_change`).
+    replay tests. A driver's start (`driver_started`) is apart from a harness's model change (`model_change`).
   - Removed: `historical`, `RunPurpose::is_execution`, `ItemBody::ToolOutput`, `UpsertMode`, `explain_query_plan`,
     `index_threads`, the forwarding `ProjectStore::commit_with_items` and `AlreadyStored`. The fault hooks are
     behind x100-store's `testing` feature.
   - Fixtures in `crates/x100-store/tests/stored_logs/1526de91/`.
-  - Checked on Linux/WSL2 with targeted runs (x100-store, -core, -harness, -client, -proto, -mcp, -orch, the
+  - Checked on Linux/WSL2 with targeted runs (x100-store, -core, -drivers, -client, -proto, -mcp, -orch, the
     touched app and terminal tests, and x100d's threads, handoff, terminal, process and protocol tests), clippy and
     fmt. Not verified on macOS or against real provider APIs. The full suite is the orchestrator's.
 
@@ -248,7 +277,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
       first batch ended in errors other than the limit and was stopped). 300 s is the structural worst case: 30 steps
       with waits of 5 s each is 150 s, with the start and each step's capture under load.
     - Egress: each harness lists its known telemetry as exact method, host and path (`Harness::telemetry`); the proxy
-      route of that harness's connections drops it before the gate with 202 `{}`, and the log records it under
+      route of that harness's drivers drops it before the gate with 202 `{}`, and the log records it under
       `egress.telemetry_dropped` with a note that it was not sent. Claude Code: `POST
       http-intake.logs.us5.datadoghq.com/api/v2/logs`; Antigravity: `POST play.googleapis.com/log`.
   - **Repairs after the independent review (2026-12-04).**
@@ -269,10 +298,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
       read a path out of a URL in the query, so `/other?next=https://host/log` could be dropped as `/log`; `egress_path`
       now takes the query off first and reads a target as absolute only when it starts with a scheme.
   - **The OpenAI hold, traced from the code (the live logs were not read).** `api.openai.com` is exempt from the gate
-    only on routes of Codex connections (`LOGIN_HOSTS` of the terminal harness, the API key's host for the headless
+    only on routes of Codex drivers (`LOGIN_HOSTS` of the terminal harness, the API key's host for the headless
     one, `provider_hosts` in `x100-orch/src/spec.rs`). The hold can only come from a route of another harness (a
     Claude Code or Antigravity agent calling OpenAI, as a project's own code under test does), which is the rule, so
-    no rule changed. Which connection produced the six holds cannot be read from this checkout.
+    no rule changed. Which driver produced the six holds cannot be read from this checkout.
   - **Historical failures reclassified against the base (not rerun; `blocks.py` needs the live logs).**
     - `wait` 102: every one is a wait that named a target, which the base already refuses (2026-12-01); none can recur,
       so the expected drop is the whole count, not from this change.
@@ -302,7 +331,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     subagents reach it too. Reflection commits corrections, skill changes and compacted notes directly.
   - **Built.** The MCP `thread` tool and `threads.search` return bounded passages with author, time and position
     over an FTS5 index, scoped to the authenticated run (cut 1c, see ARCHITECTURE). A run reads its own agent's
-    connections on its task and landed work of others, never another agent's transcript. A manager's direct message
+    drivers on its task and landed work of others, never another agent's transcript. A manager's direct message
     steers a busy worker inside its turn. Subagent access per harness is in HARNESSES.
   - The builder ran the Trials migration before this change. Its one-off script has been retired.
   - **Checked on read-only `.backup` copies of the live data, 2026-12-04:** the base build's fold and this build's
@@ -331,15 +360,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   own, a subagent as a bordered card, a foot that says what the thread waits on). The Team tab's agent pane shows the
   thread of its current run in the app (`x100-app/src/team/threads.rs`) and in the terminal interface
   (`x100-tui/src/thread.rs`, `views/thread.rs`), both on one set of items and words (`x100_client::thread_view`):
-  messages, thinking, what the connection was given, work folded to a summary row that opens to a row for each call and
+  messages, thinking, what the driver was given, work folded to a summary row that opens to a row for each call and
   then to its input and output, subagent cards that open their own thread with a way back to the run they came from,
-  x100's actions inline, thin rules for a turn or a change of connection, and a foot with the active count. (Since the agent pages
+  x100's actions inline, thin rules for a turn or a change of driver, and a foot with the active count. (Since the agent pages
   change of 2026-12-03 an agent has one seamless thread of every run, with a divider between runs, and no run
   selector.) The raw terminal is a toggle (`Raw terminal` in the app, `R` in the terminal interface), for a
   terminal-harness run only: it is replayed and followed as before, without the program's input box, and is where a
   prompt that no row of the session holds is found. A task's discussion lists the runs that acted for it, each opening
-  its thread. **Removed:** the stacked live-output sessions with their seam, their banner for each new connection and
-  the log writer that fed them (`x100-app/src/team/output.rs`, `x100-tui/src/output.rs`, `x100-tui/src/ansi.rs`, and
+  its thread. **Removed:** the stacked live-output sessions with their seam, their New Driver banner and the log
+  writer that fed them (`x100-app/src/team/output.rs`, `x100-tui/src/output.rs`, `x100-tui/src/ansi.rs`, and
   `x100_client::output_log`'s `Change` and `LogWriter`), and the tests of that layout. The stored log is unchanged, so
   no migration. Checked: interaction tests in the app (`x100-app` `--test agent_terminal`, a scripted daemon: a
   subagent opens and Back returns to the run it came from, not the newest; two runs going switch; a prompt only the
@@ -357,7 +386,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_reverted` (it fails the same way on
   d169f315, built and run in a scratch copy: its own comment says it misses the moment on a machine with no sandbox),
   x100d `terminal` `a_brief_runs_on_codexs_terminal_and_is_followed_live` and
-  `a_codex_terminal_connection_left_by_a_killed_daemon_is_gone_after_a_restart` (the Codex terminal tests the task's
+  `a_codex_terminal_driver_left_by_a_killed_daemon_is_gone_after_a_restart` (the Codex terminal tests the task's
   brief names as flaky under load; not compared on the base), and x100-tui `agent`
   `an_agent_that_runs_agents_shows_its_own_thread_one_switch_away`, whose assertion this run showed to depend on how
   the project lead's calls fell and which was then made not to (it passes). `X100_SKIP` was not set. Not verified on
@@ -372,8 +401,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   not as terminals (`docs/ARCHITECTURE.md`, "Threads"). A transcript entry now names its task, turn, spawning call and
   source (all optional, so older rows read as historical threads with no migration); `Input`, `Thinking` and
   `Subagent` items are new. The Claude Code terminal adapter reads each subagent's file and meta file and joins it to
-  its call by the ids Claude Code writes, and no longer records a subagent's tool call as the connection's or lets its
-  `StopFailure` fail the connection's turn (both seen on this version's first run); the stream adapter does the same from
+  its call by the ids Claude Code writes, and no longer records a subagent's tool call as the driver's or lets its
+  `StopFailure` fail the driver's turn (both seen on this version's first run); the stream adapter does the same from
   `parent_tool_use_id`. The store stores a source once and reads threads through expression indexes. `threads.list`,
   `threads.read` and `threads.subscribe` read and follow a thread over one cursor into the transcript and the project's
   log; the MCP has `thread`, and `task` lists a task's threads. Checked: recorded Claude Code 2.1.333 sessions replayed
@@ -384,14 +413,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   historical threads (`stored_logs` `every_stored_transcript_reads_through_the_thread_reads_as_historical_threads`, and
   `x100-fold-check --threads` on backup copies of the live data: 98,401 entries in 559 threads, all read whole). Fixtures
   are from 6d48a983; `1171188d/refused` and `8ccdd7d4/refused` stay as transcripts written before threads. **Repaired after
-  review (GPT Astra):** a terminal connection charges each request once, under the request's id, so a resumed session read from
+  review (GPT Astra):** a terminal driver charges each request once, under the request's id, so a resumed session read from
   its top charges only the requests it did not hold; a subagent is placed on its meta file's and its call's hook's word
   together (one alone after two seconds), on a clock, and a stopped one is read until its file is whole; stream-json
   calls and results keep the id of their row; a subagent with only a start, a gap or an end is a thread; its start and
   end carry the turn that spawned it; entries say which event of the log they came after, so a follower and a reader
   agree at one millisecond. **Known
-  limits:** a terminal connection does not charge a subagent's own requests (it did not before); a late `Stop` of the
-  connection's own after a subagent's report can still arrive in a later turn; x100's stream adapter (`--bare`) and Codex
+  limits:** a terminal driver does not charge a subagent's own requests (it did not before); a late `Stop` of the
+  driver's own after a subagent's report can still arrive in a later turn; x100's stream driver (`--bare`) and Codex
   (sub-agents off) start no subagents; Antigravity's subagent is the call and result only (not run against a model);
   the app and the terminal interface showed the stacked sessions until cut 1b, which replaces them. Not verified on macOS; no
   real provider was called.
@@ -415,7 +444,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   branch `feat/sandbox-toolchain` from bfc80e9b).** In benchmark project prj_01M8WGNBE1XXNET8GJ7V3HAMYC the
   Implementer spent about five minutes installing Playwright 1.20.2 and an old Chromium (the sandbox's `node`
   was an `nvm` v14), the Evaluator about three installing Chromium again, and the daemon's commit of the
-  Implementer's worktree after a failed connection took 6,536 files of `node_modules` (75 MB) into commit 181d039.
+  Implementer's worktree after a failed driver took 6,536 files of `node_modules` (75 MB) into commit 181d039.
   Now every sandbox shows the newest long-term Node on the machine (or one listed in `sandbox_programs`) and
   Playwright 1.64.1, which the daemon installs once per machine into `~/.cache/x100/toolchain` with its Chromium
   in the builder's Playwright cache, first on `PATH` with `NODE_PATH`, `npm_config_prefix` and `PLAYWRIGHT_BROWSERS_PATH`; the
@@ -446,17 +475,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 - **A worker keeps its conversation from one task to the next (2026-12-02, branch `feat/worker-keeps-context`
   from 3f5826d8).** In benchmark project prj_01M8WGNBE1XXNET8GJ7V3HAMYC each follow-up round Tech gave the
-  Implementer, and each re-check it gave the Evaluator, retired the agent's warm connection in the same second
-  ("another agent needed its connection slot") and started a cold one, which rebuilt 95K to 170K tokens of cache.
-  - Cause: a lead's or a worker's connection is started for one task (`Slot = (agent, Some(task))`), in that task's
+  Implementer, and each re-check it gave the Evaluator, retired the agent's warm driver in the same second
+  ("another agent needed its driver slot") and started a cold one, which rebuilt 95K to 170K tokens of cache.
+  - Cause: a lead's or a worker's driver is started for one task (`Slot = (agent, Some(task))`), in that task's
     worktree and `(agent, task)` sandbox, whose mounts and working directory are fixed when it starts. A new
-    task is a new slot; at `max_concurrency` the loop ended the agent's idle connection with `SlotNeeded` and put the
-    new task to the router with no warm connection at all, so nothing judged whether the old one could go on. The
-    connection cannot move into the new worktree, so its conversation moves instead.
-  - Now the loop gives the router that idle connection as the new task's warm one. Kept, it ends with
-    `RetireReason::NextTask(NextTask::Carried)` and hands its room (`Fleet::hand_over`) to a connection on the new
+    task is a new slot; at `max_concurrency` the loop ended the agent's idle driver with `SlotNeeded` and put the
+    new task to the router with no warm driver at all, so nothing judged whether the old one could go on. The
+    driver cannot move into the new worktree, so its conversation moves instead.
+  - Now the loop gives the router that idle driver as the new task's warm one. Kept, it ends with
+    `RetireReason::NextTask(NextTask::Carried)` and hands its room (`Fleet::hand_over`) to a driver on the new
     task, same harness, model, effort and machine, which resumes its provider session
-    (`LeaseStart::Resumed`) and carries every task it carried. The session's files are copied from the old
+    (`StartReason::Resumed`) and carries every task it carried. The session's files are copied from the old
     sandbox's session folder into the new one (`spec::carry_session`, files named with the session id, no link
     followed), and the first turn opens with a "YOU MOVED ON" note: work in the current directory, not in
     paths named earlier. Past `retire_at_context`, or at `compact_at_context` (moving on counts as an accepted
@@ -464,7 +493,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     fits (another model or effort, the task's list, `retire_after_tasks`, `retire_after_age`, a context
     compacting cannot bring under), with `NextTask::Fresh` when the delegator set `fresh` on `delegate`
     (`Assignment.fresh`), or `NextTask::NoSession` when there is no session to resume; then the task starts
-    clean. `SlotNeeded` is for another agent alone; an agent's own idle connection given up for another of its
+    clean. `SlotNeeded` is for another agent alone; an agent's own idle driver given up for another of its
     tasks' room ends `NextTask::Kept`. The Log says which, and names the new task on the resumed start.
   - Claude Code 2.1.333 resumes a session by id from another working directory when the file is in its config
     directory: checked against a local capture server, no provider (HARNESSES.md).
@@ -474,21 +503,21 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - Tests (fake harness, fake clock), each failing on 3f5826d8: x100-orch `worker_context` (a follow-up resumes
     the last task's conversation, is told it moved and reads from the cache; `fresh` starts clean; another
     model starts clean; a full context compacts first, then carries); `spec::carry_tests` (what is copied, no
-    link followed either way); x100-client `a_connection_given_up_for_its_own_agents_next_task_says_so`. Four
+    link followed either way); x100-client `a_driver_given_up_for_its_own_agents_next_task_says_so`. Four
     x100-orch `router` tests that held the old rule now assert the new one (carried, `EffortChanged`,
     compacted then carried, `PreferredModel`). Another agent needing the slot still ends `SlotNeeded`:
-    `prompt_cache` `warm_connection_is_evicted_on_slot_pressure…`, unchanged.
+    `prompt_cache` `warm_driver_is_evicted_on_slot_pressure…`, unchanged.
   - `one_slot_tasks` read the first task's worktree before the sweep that removes it had run (1 failure in 12
     runs on 3f5826d8, 3 in 12 here); it now waits for the removal, and passed 20 runs in 20.
   - Checked on Linux/WSL2: `cargo build --workspace`, `clippy -D warnings` and `fmt --check` clean; `cargo test
     --workspace --no-fail-fast` (no `X100_SKIP`, none SKIPPED) 1,805 passed, 3 failed, 19 ignored. x100-bench
     `endings` `a_run_past_its_wall_clock_limit_ends_there` and x100d `terminal`
-    `a_brief_runs_on_codexs_terminal…` and `a_codex_terminal_connection_left_by_a_killed_daemon…` failed under the
+    `a_brief_runs_on_codexs_terminal…` and `a_codex_terminal_driver_left_by_a_killed_daemon…` failed under the
     full run and passed alone, in their whole files. Copies of the builder's four projects fold under this build exactly as under
     3f5826d8 (`x100-fold-check --tasks`, every task's status the same).
   - Not checked: real harnesses (no provider calls), so the copy and resume of real Claude Code, Codex and
     Antigravity session files in a real sandbox; the in-process tests run without a sandbox, where every
-    connection shares one session folder. Not verified on macOS.
+    driver shares one session folder. Not verified on macOS.
 
 - **Reviewers see the work, reports show their coverage, and task writers name hard inputs (2026-12-02, owner's
   decisions, branch `feat/review-sees-the-work`).** In benchmark project prj_01M8VYE10M8BQ7V9X5F4EH6D6Z a file
@@ -524,24 +553,24 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **A refused login clears by itself; there is no Try again (2026-12-02, owner's decision, branch
   `fix/key-refused-auto-retry`).** The terminal Claude Code harness was blocked as `key_refused` three times on
   2 Dec while the login was fine, and every Claude agent waited until the builder pressed Try again.
-  - Root cause: a sandbox binds each login file by what its path names when the connection starts. The builder's
-    own Claude Code refreshes by renaming a new `~/.claude/.credentials.json` over the old one, so connections
+  - Root cause: a sandbox binds each login file by what its path names when the driver starts. The builder's
+    own Claude Code refreshes by renaming a new `~/.claude/.credentials.json` over the old one, so drivers
     started before keep the old file, whose refresh token that refresh spent; at expiry their refresh is
-    refused ("Login expired · Please run /login"). New connections read the new file, which is why Try again always
+    refused ("Login expired · Please run /login"). New drivers read the new file, which is why Try again always
     worked at once. Evidence: at 17:20:49 local the file and `~/.claude` were both rewritten (a rename); the
     login's shared lock directory changed at 17:20:53; the first `harness_blocked` is 23:20:54 UTC. The
     bubblewrap test `a_login_file_renamed_over_outside_reaches_only_the_commands_started_after` shows a running
-    command reading the old file and the next the new one. A contained connection now keeps its login files' device
-    and inode (`ShownLogin`); a refusal after they were replaced blocks nothing, and the next connection reads the
+    command reading the old file and the next the new one. A contained driver now keeps its login files' device
+    and inode (`ShownLogin`); a refusal after they were replaced blocks nothing, and the next driver reads the
     current file.
-  - Auto-retry: a blocked harness lets one connection at a time start on it when its try is due, 10 s after the
+  - Auto-retry: a blocked harness lets one driver at a time start on it when its try is due, 10 s after the
     block, doubling to 5 min (`x100-orch` `retry`, `Occupancy::allow_trial`). The first completed turn on it
     records `HarnessUnblocked` by the daemon and the waiting agents start. A change to the login files, as a
     sign-in makes, brings the next try forward. A key refused for 15 minutes (`KEY_REFUSED_LIMIT`) records the
     new `DaemonEvent::HarnessStillBlocked`, which lists it and notifies the desktop with words to sign in again;
     tries go on. A try that fails the same way adds no line. `harnesses.try_again`, the app's button and the
     terminal's `t` are gone; the builder MCP had none.
-  - Tests: x100d `needs_leases` (refused once and cleared; refused past the limit, listed once, cleared),
+  - Tests: x100d `needs_drivers` (refused once and cleared; refused past the limit, listed once, cleared),
     `rating`, x100-tui and x100-app `needs`, x100-core `waiting` and `events`, x100-orch `retry`, `fleet` and
     `sandbox` units, x100-sandbox `contract`. Mutations removing the tries, listing at once, a line per try, the
     unblock on a completed turn and the stale check each failed the tests named for them. Fixture saved from
@@ -549,7 +578,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **"Fix subagents" holds every agent to the chat pick's model, and a turn queued on room starts once room frees
   (2026-12-02, owner's requests, branch `feat/fix-subagents`).**
   - The model picker's bottom left has a "Fix subagents" checkbox (off and disabled on Auto). With it on, every
-    lead, worker and lab connection runs on the picked model (`x100_router::pick_for`, `Chosen::Fixed`), overriding a
+    lead, worker and lab driver runs on the picked model (`x100_router::pick_for`, `Chosen::Fixed`), overriding a
     task's list and tier. Each keeps its own effort; where the model offers no level the agent's range admits,
     as Claude Code's Haiku offers only Low, the turn runs at the model's nearest level rather than wait, and the
     project lead's model-only pick now does the same. A model no allowed harness offers makes the turn wait with
@@ -705,14 +734,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     the old daemon's children (a host after-merge run) are reparented and reaped, not left zombies of the new
     image that `killpg(pid, 0)` would still find. Works with today's `flock` lock and with T-115's `fcntl` one,
     which is not on main yet: the lock goes when the old process ends either way.
-  - Warm connections end as at any stop (`stopped when the daemon restarted`); their agent's next turn is on a new
-    connection, since a provider session is not in the log for the new daemon to resume.
+  - Warm drivers end as at any stop (`stopped when the daemon restarted`); their agent's next turn is on a new
+    driver, since a provider session is not in the log for the new daemon to resume.
   - Clients: unchanged code. The app, the terminal and the MCP server reconnect to a daemon of their build and say
     `Stale::OtherBuild` for another one; the MCP server refuses calls until it is restarted from the new build.
   - Stored shapes: a new daemon event and a new setting with a default, additive; no migration, fixtures not
     replaced (no scenario writes the new event).
   - Tests, x100d `upgrade` (6, real daemon processes run from a folder of the test's own, the program replaced by
-    a rename): a turn running when the program is replaced ends, and its connection was warm when the daemon stopped;
+    a rename): a turn running when the program is replaced ends, and its driver was warm when the daemon stopped;
     with a client and no turn the daemon moves at once and the client follows it; a client whose daemon moves
     onto another build says `Stale::OtherBuild`; a turn that never ends (fake clock) meets the drain's limit
     while a message to another project's project lead starts no turn, then the new daemon answers it; a held `wait`
@@ -729,7 +758,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `a_merge_into_main_runs_the_command_once_on_the_new_main` (reads the scheduled looks once, under load; passed 3
     of 3 alone; not touched here). Not verified on macOS or Windows: the relay carries the same reconnect, unrun.
 - **A lead's accept of a task it handed on before per-task branches merges onto a branch for that task (T-263,
-  2026-12-01, PRD Organisation, ADD Agents and runs).** Merge failure #117716: Tech's accept of T-084 failed
+  2026-12-01, PRD Organisation, ADD Agents and drivers).** Merge failure #117716: Tech's accept of T-084 failed
   with "cannot change to '.../worktrees/<Tech>'". The first start on per-task branches (`branches::adopt`) made
   branches only for tasks an agent still held, then removed its own worktree, so a lead's accept of a task it had
   handed on whole went to `Target::Agent` and ran in the missing worktree.
@@ -802,20 +831,20 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     x100d `access`, `expose` and `objective` and x100-app `access` and `output` were not run on this tree. Not
     verified on macOS or Windows.
 - **Nothing sits stuck silently, and infrastructure fails no task (T-211, 2026-12-01).** PRD-111 part D,
-  items 8 to 12, and ADD-33 item 6, with the owner's rule on top: a wait for a connection past its deadline
+  items 8 to 12, and ADD-33 item 6, with the owner's rule on top: a wait for a driver past its deadline
   reported every open task of the agent failed, so a worker queued behind a weekly usage limit lost its work.
-  - The deadline (`ProjectRoutine::RoomWaitDeadline`) fails nothing now. The agent stays waiting with its
+  - The deadline (`ProjectRoutine::DriverWaitDeadline`) fails nothing now. The agent stays waiting with its
     tasks in progress and is tried again whenever capacity changes; the job's firing marks the wait, listed for
-    the builder as "waited too long" (`Stuck::WaitedTooLong`, was `WaitRanOut`) until a connection is found. The
-    project lead's notice in the chat stays, reworded. `TaskFailure`'s variant for a wait that found no connection is
-    gone: no fixture and neither of this machine's project logs held it.
+    the builder as "waited too long" (`Stuck::WaitedTooLong`, was `WaitRanOut`) until a driver is found. The
+    project lead's notice in the chat stays, reworded. `TaskFailure::NoDriver` is gone: no fixture and neither of this
+    machine's project logs held it.
   - The watchdog (`x100-orch` `watchdog.rs`): one `ProjectRoutine::Watchdog` job per project, due when the next
     piece of work would become stuck or be told again. Its tick promotes what a free slot can take and gives
     each manager one `InboxItem::Stuck { at, work }`, urgent before normal before later, then the oldest:
     reports not reviewed (failed, or with nothing under them going) after `stuck_review_after` (1h), a
     worker's queue after `stuck_queue_after` (2h) with its tasks in promotion order, and an agent waiting for a
-    connection `stuck_connection_after` (1h) past its expected start, or held after its connections kept failing. An
-    agent named as waiting is listed for the builder as "waited too long" too.
+    driver `stuck_driver_after` (1h) past its expected start, or held after its drivers kept failing. An agent
+    named as waiting is listed for the builder as "waited too long" too.
   - Throttle: the same set again only after `stuck_renudge_after` (4h), anything new at once, a set that only
     shrank not at all. The last nudge per manager is folded from its delivery (`ProjectState::stuck_told`), so
     a restart tells nobody again. `ctx::Writer::append` re-arms the job after every append and the loop when a
@@ -823,20 +852,20 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - The four thresholds are daemon settings with defaults, a "Stuck work" group in both clients, refused at
     zero, and in `PROTOCOL.md`.
   - Stored shapes: `InboxItem::Stuck`, `ProjectRoutine::Watchdog` and the four `DaemonSetting`s are new
-    variants, and `DaemonSettings`' new fields read with their defaults; `TaskFailure`'s variant for a wait that found
-    no connection is removed, which no stored log holds. The fold's map of waits that ran out became `room_wait_overdue`
-    and `stuck_told` is new, both derived. No migration and no new fixture.
+    variants, and `DaemonSettings`' new fields read with their defaults; `TaskFailure::NoDriver` is removed,
+    which no stored log holds. The fold's `driver_wait_ran_out` became `driver_wait_overdue` and
+    `stuck_told` is new, both derived. No migration and no new fixture.
   - Tests, each shown failing with its part reverted (twelve reverts, run by a script and restored):
     x100-orch `capacity`
     `a_queued_agent_whose_wait_passes_its_deadline_keeps_its_task_and_starts_when_capacity_returns` and
-    `router` `a_wait_for_a_connection_past_its_deadline_gives_nothing_up` (the old deadline put back); x100-orch
+    `router` `a_wait_for_a_driver_past_its_deadline_gives_nothing_up` (the old deadline put back); x100-orch
     `watchdog` (seven: a queue told with depth, wait and order; reports told urgent first, a failed one
     marked; no re-nudge in the window though a tick fires in it; a new piece told at once; a restart tells
     nobody again and promotes a slot freed meanwhile; a paused project schedules no tick; nothing told and
-    no tick at rest when work flows); `watchdog::tests` (a connection wait past the threshold, a window's wait
+    no tick at rest when work flows); `watchdog::tests` (a driver wait past the threshold, a window's wait
     counted from its reset, the round's end never stuck, the nudge's words); x100-core `waiting`
     `an_agent_the_watchdog_told_its_manager_of_is_listed_as_waiting_too_long`. Updated to the new behaviour:
-    x100-core `waiting` (the deadline and retirement tests), x100d `needs_leases` (the project lead past its
+    x100-core `waiting` (the deadline and retirement tests), x100d `needs_drivers` (the project lead past its
     deadline goes on waiting), x100-store `stored_logs` (`WaitedTooLong` from the `refused` fixture), the
     `verify::takeover` model (a task done after its wait passed its deadline), x100-mcp `builder` (29
     settings).
@@ -881,47 +910,47 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - On Linux (WSL2) at 17f019db with these documents, with no `X100_SKIP`: workspace build, Clippy and fmt
     passed, and `cargo test --workspace --no-fail-fast` passed 1635 with 18 ignored and none failed. An earlier
     full run failed x100d `capacity` `twenty_agents_run_a_scripted_project_to_the_end_within_the_caps` (a
-    worker's connection stuck Running, nothing queued; the base dacc3703 failed the same way 1 run of 8), and one hung
+    worker's driver stuck Running, nothing queued; the base dacc3703 failed the same way 1 run of 8), and one hung
     in x100-orch `objective` `a_change_to_the_working_tree_during_the_eval_does_not_change_the_score`, which
     passed 5 of 5 alone after. Not verified on macOS.
 
-- **A connection failing never fails or abandons work (T-210, 2026-12-01).** PRD-111 part B, with the owner's rule
-  on top: a real task (T-214) was reported failed after its connections failed to start three times, through no
+- **A driver failing never fails or abandons work (T-210, 2026-12-01).** PRD-111 part B, with the owner's rule
+  on top: a real task (T-214) was reported failed after its drivers failed to start three times, through no
   fault of the work.
-  - No connection failure, before or after launch, reports a task failed any more. After three in a row the
-    project's loop holds the agent: no connection starts for it, its task stays in progress with it, and a
-    `ProjectRoutine::RetryHeld` job tries it again after the daemon's cool-off, doubled each hold up to an
+  - No driver failure, before or after launch, reports a task failed any more. After three in a row the
+    project's loop holds the agent: no driver starts for it, its task stays in progress with it, and a
+    `ProjectRoutine::RetryDrivers` job tries it again after the daemon's cool-off, doubled each hold up to an
     hour. Anything new delivered to it releases the hold and calls the job off; word of its own turn failing
     (`InboxItem::is_failure_notice`) does not, so failures cannot start each other.
   - A turn that fails after launch delivers `InboxItem::TurnFailed { task, failure, redoing }` to the agent in
-    the same append as `LeaseEvent::Failed`; `redoing` lists the items the failed turn held, which wait again,
+    the same append as `DriverEvent::Failed`; `redoing` lists the items the failed turn held, which wait again,
     and the turn input names each one. A planned handoff's last turn is not told.
-  - A connection that never started (worktree not ready, sandbox not placed, harness unregistered or not starting)
+  - A driver that never started (worktree not ready, sandbox not placed, harness unregistered or not starting)
     delivers `InboxItem::CouldNotStart { agent, task, failure }` to the delegator of its task, on the first
     such failure since a turn of the agent's completed. A blocked harness and a usage limit tell no one: the
     harness item and the queue already show them.
-  - The builder's list shows a held agent as "Stuck: connections failed" on a task or not, now with the task, the
+  - The builder's list shows a held agent as "Stuck: drivers failed" on a task or not, now with the task, the
     last failure in the daemon's words (redacted as before) and the retry time. It follows the retry job too,
     so a usage limit that came back before its hold's reset, which only the loop counts, is listed.
   - An assignee's own failed report is listed as "given up" until its delegator reviews it (it was skipped
     before), and the delegator's start pack says so under open business.
-  - Stored shapes: `TurnFailed`, `CouldNotStart` and `RetryHeld` are new variants, which older logs never
-    hold. `TaskFailure::ConnectionFailures` stays, since logs hold it (T-214's report among them), though nothing
+  - Stored shapes: `TurnFailed`, `CouldNotStart` and `RetryDrivers` are new variants, which older logs never
+    hold. `TaskFailure::DriverFailures` stays, since logs hold it (T-214's report among them), though nothing
     makes it now. No migration and no new fixture.
   - Tests, each shown failing with its part of the change reverted: x100-orch `failures`
-    `a_task_whose_connection_crashes_is_finished_by_the_next_and_reported` (extended),
-    `a_worker_whose_connections_keep_crashing_is_held_with_its_task_and_tries_again_on_news`,
+    `a_task_whose_driver_crashes_is_finished_by_the_next_and_reported` (extended),
+    `a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_again_on_news`,
     `a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_once_mended`; x100-core `waiting`
     `a_failed_report_waits_until_its_delegator_reviews_it`; x100-orch
     `pack::tests::a_failed_report_stays_in_its_delegators_open_business_until_reviewed`. Updated to the new
     behaviour: x100-orch `failures` (the old give-up test replaced), `prompt_too_long` (two tests: the third
-    refusal and a limit that did not hold now hold Dev), x100d `needs_leases`
-    `a_chief_whose_connections_failed_three_times_is_listed_until_a_turn_of_its_ends`, x100-core `waiting`
-    `an_agent_whose_connections_failed_three_times_waits_until_a_turn_of_its_ends`, x100-app `roadmap` (two
+    refusal and a limit that did not hold now hold Dev), x100d `needs_drivers`
+    `a_chief_whose_drivers_failed_three_times_is_listed_until_a_turn_of_its_ends`, x100-core `waiting`
+    `an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends`, x100-app `roadmap` (two
     tests count the failed Waitlist form as needing the builder), and the `verify::takeover` model (held, then
-    done; a connection failure never reports the task failed).
+    done; a driver failure never reports the task failed).
   - The fake harness's scripts match turn input by words, and the new notice says "waits for you again", so
-    x100-orch `capacity` `a_chief_with_no_task_whose_connections_fail_stops_after_three` now answers "Try once
+    x100-orch `capacity` `a_chief_with_no_task_whose_drivers_fail_stops_after_three` now answers "Try once
     more." instead of "again"; x100-orch `reflection`'s project lead test now keeps its reflection open and is listed
     from the third failure; x100d `process` and `handoff_restart` expect the held agent and the notices.
   - On Linux (WSL2) at 69f12847, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test
@@ -929,71 +958,71 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot`, the known intermittent one,
     which passed alone after (9 of 9). Not verified on macOS.
 
-- **A login keeps a slot for each project lead and lead without a connection (2026-12-01).** Seen in a real project with
-  `terminal_connections_per_login` at 4 to 5 on one Claude login: workers started first and held every slot
+- **A login keeps a slot for each project lead and lead without a driver (2026-12-01).** Seen in a real project with
+  `terminal_drivers_per_login` at 4 to 5 on one Claude login: workers started first and held every slot
   mid-turn, and the lead Tech waited with `LoginFull` to review and merge, so the whole team stalled. Retiring
-  idle warm connections (`SlotNeeded`) could not help, since busy workers never yield.
-  - Rule 6 in `x100_router::rules::machine`: a worker's new connection on a login starts only if, after it, the
-    login still has a free slot for each project lead and lead without a live connection, of every project that may run
-    on the login (allows a harness on it, not paused, the agent not stopped or retired, and with work in reach:
+  idle warm drivers (`SlotNeeded`) could not help, since busy workers never yield.
+  - Rule 6 in `x100_router::rules::machine`: a worker's new driver on a login starts only if, after it, the
+    login still has a free slot for each project lead and lead without a live driver, of every project that may run on
+    the login (allows a harness on it, not paused, the agent not stopped or retired, and with work in reach:
     working, waiting, or an item in its inbox). Otherwise the worker waits
     with the new capacity reason `Incompatible::LoginKeptForManagers { login }`, worded in the Log and in the
-    agent's wait. The project lead and the leads use the whole cap, a warm connection keeps its slot, and a lab
-    connection counts as a worker. At most all but one slot is kept, so a team with as many managers as the cap still
+    agent's wait. The project lead and the leads use the whole cap, a warm driver keeps its slot, and a lab driver
+    counts as a worker. At most all but one slot is kept, so a team with as many managers as the cap still
     gets worker work done. Manager workers (`Position::Worker { manager: true }`) count as workers, as they do
     for the usage-window share.
   - `x100_router::Occupancy` counts the kept slots (`Managers`, `keep_for`, `kept_on`). In the daemon,
     `x100-orch`'s fleet records whose agent holds each slot, and each project's turn loop tells it its
     managers and logins on every pass; a change wakes every project's waiting agents, and a deleted project is
-    forgotten. A worker held back by a login no longer retires a project lead's or a lead's warm connection, which would
+    forgotten. A worker held back by a login no longer retires a project lead's or a lead's warm driver, which would
     only have moved the slot into the kept ones.
-  - Nothing is ended mid-turn. A manager can still wait where the cap is lowered while connections run, where more
+  - Nothing is ended mid-turn. A manager can still wait where the cap is lowered while drivers run, where more
     managers wait than the cap less one, or before a project's loop has passed since a new lead joined; then
-    a connection ending, or a warm worker's connection retired for it, frees a slot.
+    a driver ending, or a warm worker's driver retired for it, frees a slot.
   - No stored event changed shape for an existing log: `LoginKeptForManagers` is a new `Incompatible` variant,
     which older logs never hold. No migration and no new fixture.
   - New tests, each failing with the rule reverted: x100-router `choice`
-    `workers_leave_a_slot_on_the_login_for_each_chief_and_lead_without_a_connection`,
+    `workers_leave_a_slot_on_the_login_for_each_chief_and_lead_without_a_driver`,
     `a_chief_or_lead_is_never_refused_for_the_slots_kept_for_managers` and
     `another_projects_workers_leave_the_slots_kept_for_managers`, and, failing with the work-in-reach filter
     removed, `an_idle_projects_chief_and_lead_keep_no_slots`: an idle project's three managers (as ML Tutor's
     were) would otherwise have kept all but one slot of a cap of 5 from another project's workers. x100-orch's
     unit test
-    `fleet::tests::a_login_keeps_a_slot_for_each_manager_until_its_connection_holds_room` checks the fleet's
+    `fleet::tests::a_login_keeps_a_slot_for_each_manager_until_its_driver_holds_room` checks the fleet's
     bookkeeping. No test drives the whole daemon through the starved state.
   - The loop reads its managers inside the read each pass already makes. A separate read on every pass delayed
-    the loop's own turn-end messages behind a fired warm-period job, which then found the connection still busy and
+    the loop's own turn-end messages behind a fired warm-period job, which then found the driver still busy and
     left it warm: x100-orch `prompt_cache` and `reflection` failed that way, 1 to 2 runs in 10 with the read
     in place and every run with it on a blocking thread, and 0 in 10 on the base or as built. The job's reliance
     on the loop having heard of the turn's end is older than this change and is left as it was.
   - On Linux (WSL2) at e7acd209, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test
     --workspace --no-fail-fast` passed 1618 with 18 ignored and none failed. Not verified on macOS.
 
-- **Every connection's context stays under half its window (2026-11-30).** Decided by the owner: a session forced
-  over 50% is compacted, or reset to a new connection, before its next turn. One rule for the project lead, leads and
+- **Every driver's context stays under half its window (2026-11-30).** Decided by the owner: a session forced
+  over 50% is compacted, or reset to a new driver, before its next turn. One rule for the project lead, leads and
   workers, mid-task or between tasks, in `x100_router::choose`'s `keep`: when the next turn is decided and the
-  warm connection's last reported context is past `retire_at_context` (50%), it compacts first; where its harness
-  cannot compact, or compacting leaves it past the share, it is retired (`ContextFull`) and a new connection takes
-  the turn, mid-task as a planned handoff (`Planned(ContextFull)`) with no last turn on the full connection.
+  warm driver's last reported context is past `retire_at_context` (50%), it compacts first; where its harness
+  cannot compact, or compacting leaves it past the share, it is retired (`ContextFull`) and a new driver takes
+  the turn, mid-task as a planned handoff (`Planned(ContextFull)`) with no last turn on the full driver.
   - The turn's end no longer judges context: the mid-task `ContextFull` handoff with a last turn, and the
     between-tasks `ContextFull` retirement, are gone (`x100_router::hand_off`, `worn`). Compaction clears the
-    connection's recorded context until the harness reports it again, so "still past" is judged on a fresh report.
-  - A `wait` held open (T-055) ends the turn, before anything more is given to it, once the connection is past the
+    driver's recorded context until the harness reports it again, so "still past" is judged on a fresh report.
+  - A `wait` held open (T-055) ends the turn, before anything more is given to it, once the driver is past the
     share (`desk/hold.rs`, `OVER_SHARE`). What it waits for brings the next turn, which the rule above governs.
-  - A connection past the share that gives up its slot leaves no session to resume.
-  - The Log shows each forced compaction or reset in one line, from the new `LeaseEvent::OverShare` (the
+  - A driver past the share that gives up its slot leaves no session to resume.
+  - The Log shows each forced compaction or reset in one line, from the new `DriverEvent::OverShare` (the
     fill, the share, and compact, cannot compact, or still past after compacting).
   - `compact_at_context` stays, as the voluntary threshold after an accepted task, with its default lowered
-    from 50% to 40%, so a warm connection compacts where a task ends before it is forced to mid-task. This resolves
+    from 50% to 40%, so a warm driver compacts where a task ends before it is forced to mid-task. This resolves
     the open question of the start-pack entry below. No stored setting was renamed or removed, so there is no
     migration; the stored-log test lists the changed default.
-  - No stored event changed shape: `OverShare` is a new `LeaseEvent` variant, which older logs never hold. No
+  - No stored event changed shape: `OverShare` is a new `DriverEvent` variant, which older logs never hold. No
     new fixture.
   - New tests, each failing without its fix (checked by reverting each piece): x100-orch `context_share` (3:
-    a worker mid-task compacts; a harness that cannot compact gets a new connection; one still past after
-    compacting gets a new connection, which without its fix compacts again without end and never finishes),
+    a worker mid-task compacts; a harness that cannot compact gets a new driver; one still past after
+    compacting gets a new driver, which without its fix compacts again without end and never finishes),
     x100d `keep_session::a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_before_the_next`,
-    x100-orch `prompt_cache::a_warm_connection_past_the_share_evicted_on_slot_pressure_starts_fresh`, and five
+    x100-orch `prompt_cache::a_warm_driver_past_the_share_evicted_on_slot_pressure_starts_fresh`, and five
     cases in x100-router `choice`. x100-orch `router`'s between-tasks test and x100-router `upkeep`'s tables
     were rewritten for the new rule, and x100d `handoff_planned`'s context case, whose last turn no longer
     exists, was removed.
@@ -1013,7 +1042,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `git diff --stat <branch>...HEAD` and `git diff <branch>...HEAD -- <path>` (`branches::merge_target`),
     and nothing for a task that merges into main.
   - The whole pack takes at most 100,000 characters (`pack::PACK_CHARS`), as the owner asked: keep a
-    connection's context under half its window. The tail takes at most 20,000 and ends with the position to read
+    driver's context under half its window. The tail takes at most 20,000 and ends with the position to read
     back from with the new agent tool `read_transcript`, a low-risk recall of the caller's own transcript, at
     most 200 entries and 20,000 characters a call. Each other open task is one line, its note cut to 160
     characters, pointing to `read_task`. A turn's input takes at most 60,000 characters.
@@ -1029,28 +1058,28 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     removed), and x100-harness `claude_4_models_have_a_200k_window_and_claude_5_models_a_million`.
   - On Linux (WSL2) at 8854515d, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test
     --workspace --no-fail-fast` passed 1610 with 18 ignored and none failed. Not verified on macOS.
-  - With `compact_at_context` also at 50%, a warm connection past half its window between tasks was retired
+  - With `compact_at_context` also at 50%, a warm driver past half its window between tasks was retired
     rather than compacted. Settled by the entry above.
 
 - **Every task of a lead or a worker on its own branch (T-093, 2026-11-30).** Decided by the owner on
   2026-11-28, which changed the decided default in `docs/ARCHITECTURE.md`. Every task a lead or a worker holds
   now runs on its own branch, `x100/<agent>-<task>`, in its own worktree, whatever its `max_concurrency`.
   Accepting a task merges only that task's commits, so no "forward checkpoint" commits are needed. A one-slot
-  agent runs one connection at a time: its idle connection gives up its slot before the next task's starts, and it
+  agent runs one driver at a time: its idle driver gives up its slot before the next task's starts, and it
   takes its tasks by priority, then oldest first. The working directory, checkpoint, start pack, each turn's
   "Current task" line, sandbox, recorded pages, the gate's workspace and merges follow the task, and a
   subtask's branch starts from, and merges back into, the delegator's branch for the task above it. An item
   about a task the agent handed on whole goes to its slot for that task. A done task's worktree, build output
-  and sandbox go once no connection works in it, its agent runs no process and holds the task no more. The branch
+  and sandbox go once no driver works in it, its agent runs no process and holds the task no more. The branch
   stays. On the first start of this build, each lead or worker that has its own worktree and holds tasks with
   no branch has its uncommitted work committed, and each such task's branch starts from its branch
   (`branches::adopt`). Nothing is lost, but the first merge of each of those tasks may still carry the commits
-  the tasks shared. After a restart, each open task whose connection the restart ended is taken over on its own
+  the tasks shared. After a restart, each open task whose driver the restart ended is taken over on its own
   slot, one at a time for a one-slot agent
   (`one_slot_tasks::after_a_restart_mid_task_a_one_slot_worker_takes_up_both_its_tasks_in_turn`). No stored
   event changed shape, so there is no migration and no new fixture. New tests, each failing before the change:
   x100-orch `one_slot_tasks` (4), the unit tests `a_report_on_a_task_handed_on_whole_goes_to_that_tasks_slot`
-  and `a_turn_names_the_task_its_connection_was_started_for`, and x100d `task_sandbox` (1). `task_branches` failed
+  and `a_turn_names_the_task_its_driver_was_started_for`, and x100d `task_sandbox` (1). `task_branches` failed
   5 of 8 copies run side by side before the routing fix, and 0 of 18 after it; main passed 8 of 8.
   `prompt_too_long` and `repair_head`, from main, were rewritten for per-task slots. On Linux (WSL2) at
   615266d5, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test --workspace
@@ -1093,12 +1122,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   MCP views are the sibling task.
 - **"Prompt is too long" is its own failure (T-226, 2026-11-30).** A model refusing a prompt as longer than
   its window fails as `PromptTooLong` on Claude Code, Codex and Antigravity. It holds no login and cools nothing
-  off. The next connection prefers a wider window or gets half the shortenable prompt, and after three refusals the
+  off. The next driver prefers a wider window or gets half the shortenable prompt, and after three refusals the
   task goes to its delegator. A turn's inbox items take at most a quarter of the window; the rest wait,
   unhandled. The Claude terminal reads a limit from its screen only on Claude Code's own notice line, so a typed
   prompt that mentions limits no longer holds the login. A usage limit whose hold did not keep its pair out now
   counts toward the three. The builder's `harnesses.release_window` (MCP `release_window`, `x100
-  release-window`) ends a wrong hold. On Linux with X100_SKIP=browser,containers and no skips: core 277, harness
+  release-window`) ends a wrong hold. On Linux with X100_SKIP=browser,containers and no skips: core 277, drivers
   70, router 39, orch 199, client 64, proto 27, x100d 19, tui 67, mcp 14 and stored_logs 8 passed, as did
   workspace build, Clippy and fmt. Both regressions fail on 17d984e1. The x100-mcp build-mismatch test was
   intermittent (1 of 3 solo). The whole workspace, macOS and Windows were not verified.
@@ -1151,7 +1180,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   suites: 358 passed, 0 failed, no skips. Full workspace on 5ea1e136 with X100_SKIP=browser,containers and
   TMPDIR=/dev/shm: 1453 passed, 8 failed (environment: x100-app access ×2, bubblewrap ×3, x100d expose ×2,
   x100d eval ×1), 18 ignored, 39 skipped (19 browser, 20 container). Not verified on macOS or Windows.
-- **Warm-connection stop and handoff (2026-11-29).** A stopped warm connection's slot stays reserved until
+- **Warm-driver stop and handoff (2026-11-29).** A stopped warm driver's slot stays reserved until
   the project loop receives its exit and prepares the successor's handoff. A wake during cleanup stays
   pending. The held-cleanup regression recorded Wake in all 20 baseline runs and Handoff in all 20
   fixed runs on the worker's test base. On landed main plus the isolated fix, 148 orchestrator and
@@ -1172,7 +1201,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   a wait. Ordinary sends answer the newest open question in chat order, and new threads preserve open
   questions. On the isolated build, all 14 core waiting tests, the MCP and terminal regression, the
   desktop waiting-list test, and all eight stored-log tests passed. Router is handling the separate
-  warm-connection stop and handoff race. macOS and Windows remain unverified.
+  warm-driver stop and handoff race. macOS and Windows remain unverified.
 - **Agents read the project's files (Core worker, tsk_01M8M35NF9CMK5FHQQAM4F3XPA, 2026-11-29, reviewed by Tech).**
   A new agent tool, `read_file { file }`, **proposed (Tech, 2026-11-29)**. A text file comes back as text, at
   most 256 KiB; a PNG, JPEG, GIF or WebP image as an MCP image block, at most 5 MiB. Other kinds, larger files
@@ -1181,35 +1210,35 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   id their items now give. The fake harness and Antigravity's ACP get text only. Stored shape: one additive
   `ToolCall` variant; fixtures not regenerated. Tests: x100d `attachments` (fails without the tool) and x100-orch
   `mcp` `read_file_gives_a_text_file_as_text_and_an_image_as_an_image`. Not verified on macOS.
-- **One-off migration of the model pin (Core worker, tsk_01M8M0Q1VAPF87HY7S0CCTDPCT, 2026-11-29, reviewed by
+- **One-off migration of the driver pin (Core worker, tsk_01M8M0Q1VAPF87HY7S0CCTDPCT, 2026-11-29, reviewed by
   Tech). Touches stored logs. Completed with the daemon stopped and first of the migrations; the executable
   script and one-off test were then deleted under the owner's rule. A project's log is the `events` table of
   `projects/<id>/store.sqlite`, not
-  `events.jsonl`, which is only the fixtures' dump. In every project it replaces each pin-set event and each
-  pin action's events in place with the new additive `ProjectEvent::Removed { migration, what }`, keeping every seq,
+  `events.jsonl`, which is only the fixtures' dump. In every project it replaces each `driver_set` event and each
+  `set_driver` action's events in place with the new additive `ProjectEvent::Removed { migration, what }`, keeping every seq,
   time and actor, so citations of seqs stay exact. The Log names the migration date and what it removed.
-  The migration kept and listed inbox items, waits and lease records that referred to a removed action. A wait on
+  The migration kept and listed inbox items, waits and driver records that referred to a removed action. A wait on
   a removed decision ended at the daemon's next settle. It refused a held daemon or project lock and
   an action link it could not replay. A comment or other text quoting an action id was kept byte for byte.
-  It backed up each changed log beside `store.sqlite`, named for the pin event, with
+  It backed up each changed log to `store.sqlite.pre-driver-set` with
   sqlite's backup API and changes it in one transaction. The owner's
   migration rule (decided 2026-11-29) is in AGENTS.md, CONTRIBUTING.md and ARCHITECTURE. Historical verification was
-  the x100-store pin-migration test on fernleaf with hand-written rows in the pre-PRD-83 shape (not written
+  the x100-store `driver_set_migration` test on fernleaf with hand-written rows in the pre-PRD-83 shape (not written
   by that build): today's build refused them before, opened them after with the same state, and a second run changed
   nothing. The test source and executable migration were deleted after the builder ran them.
-  A connection's effort is checked at admission, using the project lead's sticky chat pick as the override. Older starts
+  Driver effort is checked at admission, using the project lead's sticky chat pick as the override. Older starts
   admitted under the builder-message override still replay, as checked in `x100-core --test fold_replay`
   and the store migration test.
   Not verified on macOS.
   During development, the Core worker's sandbox tokens appeared in its hosted model transcript. The builder
   confirmed the tokens are local to this machine and the planned restart retires them.
-- **A turn queued for a connection now starts once a connection is found or a wait ends (Router worker,
-  tsk_01M8JRAKEYP74HZM6WKJ7KB25K, 2026-11-29, reviewed by Tech). Touches connections and turns.** ML Tutor's project lead
+- **A turn queued for a driver now starts once a driver is found or a wait ends (Router worker,
+  tsk_01M8JRAKEYP74HZM6WKJ7KB25K, 2026-11-29, reviewed by Tech). Touches drivers and turns.** ML Tutor's project lead
   on 02765793: the router ran the project lead at the builder's last chat pick, and the fold let an out-of-range effort
   start only while a builder message waited, so every project lead start that a report, a comment or a wait's end
-  brought was refused three times and given up on silently, after its wait for a connection was marked found. PRD-83's
-  `chat_pick` already fixed the refusal. Now the end of a wait for a connection is written in the same append as the
-  start or the turn; a queued agent is put to the router again when a connection goes warm, so it can take that room;
+  brought was refused three times and given up on silently, after its wait for a driver was marked found. PRD-83's
+  `chat_pick` already fixed the refusal. Now the end of a wait for a driver is written in the same append as the
+  start or the turn; a queued agent is put to the router again when a driver goes warm, so it can take that room;
   the queued-turn tests cover these retries. Not verified on macOS.
 - **Sweep: x100-app, x100-tui, x100-client, x100-mcp (App worker, tsk_01M8JPM3WT20G6C4YFJKHK30DR, 2026-11-29,
   reviewed by Tech).**
@@ -1225,7 +1254,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - The app rig's settle waits on events instead of a 60 s cap. Stale capture scripts `capture-output.sh` and
     `capture-reshape.sh` go.
   - **Gaps found, not changed:** the app has no team History, which PRODUCT promises; "in Files" for a check's
-    full log names something neither client can open; the app works out why a connection ended and never shows it.
+    full log names something neither client can open; the app works out why a driver ended and never shows it.
   - **Checked:** the App worker's whole-workspace run with `X100_SKIP=browser,containers`: 1,369 passed, 9 failed
     (this sandbox's network, access, dogfood and expose tests, which fail on base), 39 SKIPPED and not run.
     On Tech's merge, the tui test `attach` (from the attachment ids) no longer compiled against the sweep's
@@ -1297,13 +1326,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     passed 2 of 2, so the cause depends on the machine's `PATH`. The builder's host failure is taken to be this
     one, which is not confirmed on the host.
   - Not verified on macOS.
-- **x100d capacity's seven live connections on a cap of six, explained and fixed (tsk_01M8J21K21AWCJDCW1KP2QWSP6,
+- **x100d capacity "7 drivers live on a cap of 6", explained and fixed (tsk_01M8J21K21AWCJDCW1KP2QWSP6,
   2026-11-28, built by the Router worker, reviewed by Tech).** The project's job clock fired jobs without the
-  writer lock, so a connection's end, appended with the cancel of its warm-period job, was refused when that job fired
-  between the commit's read and its append. The connection stayed live in the log after its room went back, and later
+  writer lock, so a driver's end, appended with the cancel of its warm-period job, was refused when that job fired
+  between the commit's read and its append. The driver stayed live in the log after its room went back, and later
   starts for its agent were refused "already acts". The job clock now fires under the project writer
-  (`Scheduler::writer`). Also: the router neither reuses nor frees the room of a warm connection that has ended; a swarm
-  connection acts for its own task (`run::acts_for`), which also charges its cost there; no turn starts in a round a
+  (`Scheduler::writer`). Also: the router neither reuses nor frees the room of a warm driver that has ended; a swarm
+  driver acts for its own task (`driver::acts_for`), which also charges its cost there; no turn starts in a round a
   charge has ended; a start the log refuses is retried and is not a failure. Load (32 cores, 48 busy loops, the
   worker's runs): x100d capacity 10 of 10 alone and loaded, orch swarm 20 of 20 and 20 of 20; before the lock fix
   x100d failed 1 in 10 alone. Tech's rerun after the merge: core 238, jobs 21, router 36, orch 273, x100d lib 12,
@@ -1313,7 +1342,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   x100-app `real_e2e` `the_same_run_goes_through_on_the_fake_provider` failed at real_e2e.rs:470 from keep-session's
   merge (a38017d7) on, for two causes. Claude Code 2.1.332 in a terminal moves an MCP call still open after 114 s
   into the background, so a held `wait` stopped holding the turn and the project lead reported the builder's task with
-  its lead's work still open: both Claude Code adapters now set `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0` and
+  its lead's work still open: both Claude Code drivers now set `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0` and
   `CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND=1` (`HELD`). And a turn whose held wait was answered inside it, then
   ended without `report` or `wait`, counted as having waited and was never nudged; it is now a turn without
   progress (`turns::unfinished`). New x100d `done_on_main` checks by commit that a Done builder task's work is on
@@ -1321,7 +1350,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   including the main check; the headless-Chromium step after it was SKIPPED (no `/snap/bin/chromium` in
   sandboxes). Tech's rerun after the merge (`X100_SKIP=browser,containers`, nice'd): x100-harness lib 48 and
   `claude_terminal` 8, x100-orch 271, x100d `done_on_main` 1, `keep_session` 6, `handoff` 4, `review` 8 and
-  `beginning` 1 pass, real_e2e as above with its browser step SKIPPED; clippy on harness, orch and x100d and fmt
+  `beginning` 1 pass, real_e2e as above with its browser step SKIPPED; clippy on drivers, orch and x100d and fmt
   clean. Not checked here: real_e2e's browser step and x100d `dogfood` (needs a network), both for the builder's
   host run. Open: a completed `report` is not refused while a task delegated under it is still open (follow-up
   raised). Not verified on macOS.
@@ -1338,10 +1367,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `the_network_is_there_only_when_asked_for`, `a_served_port_is_reachable_on_the_hosts_loopback_only` at
   contract.rs:945), 20 container tests SKIPPED and not checked; x100d `sandbox` 1 and `daemon_socket` 2 pass. Not
   verified on a real Docker or Podman runtime, nor on macOS: the builder's run is `cargo test -p x100-sandbox --test
-  contract container::` and `--test container_stop`. A connection in a container is still stopped on x100-harness'
+  contract container::` and `--test container_stop`. A driver in a container is still stopped on x100-harness'
   own grace, which may be shorter than the runtime needs (follow-up raised).
 - **A limit nothing gives a reset for backs off instead of holding the account an hour (owner, 2026-11-28, built,
-  reviewed by Tech). Touches connections and logins (how long a spent account is held).** A Gemini key's
+  reviewed by Tech). Touches drivers and logins (how long a spent account is held).** A Gemini key's
   `RESOURCE_EXHAUSTED` 429, or any limit whose words and reported windows give no reset, holds the account 2
   minutes, doubling on each repeat up to `limit_fallback` (60 minutes); a turn that completes on the account resets
   it. Logins follow the same rule, since it applies only when nothing gives a reset. The backoff is recorded with
@@ -1352,7 +1381,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `a_turn_completed_on_the_key_starts_its_cool_off_again_from_two_minutes`, store
   `a_keys_backoff_and_its_reset_read_back_after_a_reopen`. Fixtures `stored_logs/71379007` (expose and dogfood
   left out for want of a network). Rerun by Tech after the merge (`X100_SKIP=browser,containers`): workspace build,
-  clippy and fmt clean; core 236, router 35, store 60, client lib 44, harness 96, orch 271, x100d `capacity` 4,
+  clippy and fmt clean; core 236, router 35, store 60, client lib 44, drivers 96, orch 271, x100d `capacity` 4,
   `process` 12 and `handoff` 4 pass, at load 34 to 86. No whole-workspace test run. Not verified on macOS; no real
   Gemini key was used.
 - **No client answers from a snapshot the daemon has moved on from (2026-11-28, built, reviewed by Tech).**
@@ -1364,23 +1393,23 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   terminal's full screen and the app show the words above everything until their own build is back. Tests:
   x100-mcp `a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot` and
   `the_terminal_and_mcp_list_the_same_waiting_items`, x100-tui and x100-app `stale`; capture `capture-stale.sh`.
-  Rerun by Tech after the merge with the model-pin and per-agent-branch changes: x100-client lib 44, x100-mcp
+  Rerun by Tech after the merge with the driver-pin and per-agent-branch changes: x100-client lib 44, x100-mcp
   `builder` 6, x100-tui `stale` 1, x100-app `stale` 1, `other_build` 1 and `connecting` 3 pass; clippy on the four
   crates and `cargo fmt --check` are clean. The WSL relay is not exercised by a test. Not verified on macOS or
   Windows.
-- **No model pin: a task's list of models, and the chat pick (PRD-83, with T-005 / PRD-13, 2026-11-28, built,
-  reviewed by Tech). Touches connections (routing).** The model pin type, its set action and every pin field are gone,
-  with no compatibility form. `delegate` takes `models`, an ordered list of model and effort pairs checked against what
+- **No driver pin: a task's list of models, and the chat pick (PRD-83, with T-005 / PRD-13, 2026-11-28, built,
+  reviewed by Tech). Touches drivers (routing).** `DriverPin`, `set_driver` and every `driver` field are gone, with
+  no compatibility form. `delegate` takes `models`, an ordered list of model and effort pairs checked against what
   the allowed harnesses offer inside the assignee's range; the router follows it in order, skips pairs that failed
   on the task, fails over on spent, cooling, disallowed or failed entries, and falls back to the cheapest past its
   end. The builder's chat pick belongs to the project (`ChatPickSet`, `Project::chat_pick`), set by `chat.send`
   `pick`, MCP `send` `model`/`effort`/`auto` and the app's picker, which follows it across restarts; it is the
-  project lead's only pin, and Auto keeps the warm picked connection until its warm period ends. Each lease records what chose
-  it (`LeaseGrant::chosen`), and the Log says so. Fixtures: `stored_logs/f1102949` (expose and dogfood left out, no
+  project lead's only pin, and Auto keeps the warm picked driver until its warm period ends. Each driver records what chose
+  it (`Driver::chosen`), and the Log says so. Fixtures: `stored_logs/f1102949` (expose and dogfood left out, no
   network). Evidence: `capture-chat-pick.sh` (Xvfb, OpenGL). Tech's rerun on the merge with PRD-89
   (`X100_SKIP=browser,containers`, none skipped): workspace build, clippy and fmt pass; core 236, router 34, gate
-  80, client 54, mcp 7, proto 27, harness 96, store 59, all pass; x100-orch 268 passed, 1 failed under load
-  (`capacity` `a_chief_with_no_task_whose_connections_fail_stops_after_three`, a 500 ms wall-clock sleep, 6 of 6 alone
+  80, client 54, mcp 7, proto 27, drivers 96, store 59, all pass; x100-orch 268 passed, 1 failed under load
+  (`capacity` `a_chief_with_no_task_whose_drivers_fail_stops_after_three`, a 500 ms wall-clock sleep, 6 of 6 alone
   after); x100d `review`, `keep_session`, `handoff`, `rating`, `beginning`, `protocol`, `process` and `capacity`
   pass. No whole-workspace test run. Not verified on macOS.
 
@@ -1455,9 +1484,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   load, base 0/10. The x100d review wait-on-merge tests (base failed 8 of 9 under load) pass 10/10 under load.
   x100d sandbox (waits only; every containment assertion unchanged), expose, memory and triage wait with `until`;
   two picked the project lead's reply by its place in the chat and now go by id. Not fixed and raised: the restart test,
-  bench climb, the Antigravity adapter test, objective's round-at-budget and the app window test
-  (tsk_01M8JGBG86CAVTDS9FMQ0F1S6H); a product race in per-agent connection slots (tsk_01M8JGBKVQBNGM8HY5D5XVQVK7).
-  The capacity test's seven live connections over a cap of six was not reproduced in 17 runs and is not explained; the
+  bench climb, the antigravity driver test, objective's round-at-budget and the app window test
+  (tsk_01M8JGBG86CAVTDS9FMQ0F1S6H); a product race in per-agent driver slots (tsk_01M8JGBKVQBNGM8HY5D5XVQVK7).
+  The capacity test's "7 drivers live over a cap of 6" was not reproduced in 17 runs and is not explained; the
   test now replays the log and fails on the first state over the cap, naming the events around it.
 - **A delegator above a task handed on whole keeps its wait (2026-11-28, built, reviewed by Tech).** Handing a
   task on, at any depth, takes no wait from anyone above. Every delegator in the chain may `wait` on its report
@@ -1469,7 +1498,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   longer overwrites the worker's; it is the task's note again when the task comes back. Checked by `x100-orch`'s
   `every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it` and
   `a_wait_opened_after_a_report_below_a_hand_on_is_not_over`, which fail on 02765793 and on keep-session alone.
-- **Failure classification and failover (PRD-84, T-011, 2026-11-28, built, reviewed by Tech).** Touches connections
+- **Failure classification and failover (PRD-84, T-011, 2026-11-28, built, reviewed by Tech).** Touches drivers
   and logins. Antigravity's quota notice ("⚠ Third-party quota reached. … Resets in 126h29m45s.", sent as
   assistant text in a Completed turn) is a usage limit, not the agent's answer and not "no progress". It spends a
   "third-party" window over the login's non-Gemini models until the reset read from the packed delay (`d`, `h`,
@@ -1479,10 +1508,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   0.171.0's `warning` "Code Mode is unavailable because … Code mode will fail closed" (seen with
   `codex-code-mode-host` missing, and for any other reason it fails closed) blocks the harness, and its Log line
   says the model cannot reach x100's tools; "Falling back to direct tools" is passed on as a warning only. The
-  model's own words are not classified. A project lead with no task avoids its failed harness and model on its next connection. A usage-limit failure
+  model's own words are not classified. A project lead with no task avoids its failed harness and model on its next driver. A usage-limit failure
   is recorded with its reset, and its Log line names the account, the words and the time. `UsageWindow` has an
   optional `models` scope, checked by round trips through serde, a store reopen and the orchestrator's stored
-  report; fixtures from this build come with the model-pin change. Failure texts with their
+  report; fixtures from this build come with the driver-pin change. Failure texts with their
   sources are in `crates/x100-harness/fixtures/failures/`: the Antigravity one is the builder's recording, the
   Codex one was recorded against x100's fake provider, and the Gemini one is the shape in docs/HARNESSES.md, not a
   recording. Not verified on macOS; no real Antigravity, Gemini or Codex provider call.
@@ -1507,17 +1536,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Agents keep their session while they wait (2026-11-28, built, not yet reviewed).** On Claude Code and
   Codex, headless and in a terminal (`Support::holds_calls`), the desk holds a `wait` open for up to four minutes
   (`x100_orch::WAIT_HOLD`), following the log with no lock held, and answers it with what reached the agent's
-  inbox, given to the running turn (`LeaseEvent::ItemsGiven`), so the agent deals with it in the same turn
+  inbox, given to the running turn (`DriverEvent::ItemsGiven`), so the agent deals with it in the same turn
   instead of ending it and starting another with a new start pack and a branch update. At the bound it answers
   that nothing came yet and the next `wait` on the same thing resumes the open wait; after 30 minutes of nothing
   it tells the agent to end its turn. The bound comes from measurements on the fake provider: Claude Code 2.1.332
   ends a tool call at 60 s unless `MCP_TOOL_TIMEOUT` is set, and Codex 0.171.0's `exec` hands its model a running
   cell at about 31 s unless the call's first line asks for a longer yield (`#[ignore]`d
   `how_long_claude_code_keeps_a_tool_call_open` and `how_long_codex_keeps_a_tool_call_open`, with an MCP tool
-  `hold` added to the fake provider). The adapters now set `MCP_TOOL_TIMEOUT` and `tool_timeout_sec` to ten
+  `hold` added to the fake provider). The drivers now set `MCP_TOOL_TIMEOUT` and `tool_timeout_sec` to ten
   minutes, and the guide asks for the `exec` pragma. A comment from an agent's supervisor or the builder rides
   on its next tool result as a steer. A supervisor's `comment` with `stop`, or the builder's new
-  `agents.interrupt_turn`, ends the running turn (`LeaseEvent::TurnInterrupted`); the comment, marked `stop` on
+  `agents.interrupt_turn`, ends the running turn (`DriverEvent::TurnInterrupted`); the comment, marked `stop` on
   its record, starts the next. Each item given inside a turn is logged with how it came (`ItemsGiven.via`,
   `wait` or `steer`), its kind in the item's `Delivered` as for a turn's first items. `wait` now also takes the task an agent handed on with `delegate` `held`. The fake
   harness holds only for a script with `supports = { holds_calls = true }`, and plays what a held `wait`
@@ -1525,13 +1554,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   is held. `x100d --wait-hold-secs` shortens the hold for fake harnesses only. Checked by
   `x100d --test keep_session` (six tests: a report answering a waiting project lead in one turn, a steer on a busy
   worker's next tool result, a stop, the bound and a resumed wait, a wait in a handed-on task, and the stall
-  rule), `x100-orch`'s `only_the_assignees_supervisor_stops_its_turn`, and the terminal adapters'
+  rule), `x100-orch`'s `only_the_assignees_supervisor_stops_its_turn`, and the terminal drivers'
   `*_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one`. Not built: Stop turn controls in the app,
   the terminal and the builder's MCP server, which have the protocol method to call. Not measured yet: turns per
   hour on this project's own log after the change, which needs the daemon to run this build.
 - **No sandbox can reach the daemon's socket (2026-11-28, built, not yet reviewed).** The builder's own tools were
   kept from agents by the tool catalogue alone, and no test pinned that no sandbox shows the daemon's socket.
-  `x100d --test daemon_socket` runs one probe from inside an agent's, a preview's, a check's and a lab connection's
+  `x100d --test daemon_socket` runs one probe from inside an agent's, a preview's, a check's and a lab driver's
   sandbox, through a real daemon. The socket is not at its path, connecting there fails, no socket anywhere the
   sandbox shows has its device and inode, and nothing of the data directory is shown but the sandbox's own `sb`
   directory, a lab run's own checkout and the proxy's certificate. The same probe on the host finds the live
@@ -1577,7 +1606,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `x100-sandbox --test contract bubblewrap::a_ref_pack_on_the_host_leaves_commits_inside_working` fails on main
   (`ad9e6bed`) and on the first build of this change (`1c663648`) and passes here. x100's own git never packs
   (`gc.auto=0`, `maintenance.auto=false`). Nothing the daemon makes, binds or reads under a path an agent
-  writes is followed through a link (the login's place, the connections' directories and process logs in the home,
+  writes is followed through a link (the login's place, the drivers' directories and process logs in the home,
   the preview's log, the Claude Code session file, the store's refs, `config.worktree`, the Codex socket). A preview shows the checkout's `.git` read-only and none of `.x100/`. Design in ARCHITECTURE,
   "What a sandbox shows of the repository". Checked on Linux (WSL2), bubblewrap, in this agent's sandbox:
   `x100-sandbox --test contract bubblewrap::git_inside_cannot_touch_the_repository` failed on the base commit
@@ -1592,9 +1621,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **A sandbox shows the least of a login (2026-11-28, built, not yet reviewed).** Every agent's and lab's sandbox
   showed every terminal harness's login directory read-write (`~/.claude`, `~/.codex`,
   `~/.gemini/antigravity-cli`, with their session history), seen from inside the project lead's sandbox on 2026-11-27.
-  Now a sandbox shows only the login of the harness its connection runs on, and of it only its token file, bound into
+  Now a sandbox shows only the login of the harness its driver runs on, and of it only its token file, bound into
   a directory of the agent's own where the program's sessions and history go. A sandbox made for one login is
-  made again for another. Codex and Antigravity connections fail at their first token refresh, saying to sign in
+  made again for another. Codex and Antigravity drivers fail at their first token refresh, saying to sign in
   again outside x100. The design and what it leaves (the token is still readable by the agent's commands; the
   agents on a login share one directory for Claude Code's refresh lock) are in ARCHITECTURE, "What a sandbox
   shows of a login". Previews never showed a login. Checked on Linux (WSL2), in this agent's sandbox:
@@ -1706,7 +1735,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   true`; `x100_proto::VERSION` carries it beside `BUILD`. The foot of the app's Settings tab and the last line of
   the terminal's Settings both read `x100_client::words::version_tag()`, such as "x100 0.1.0-dev · build
   511a185bd33d" at this change. Nothing compares or stores the version: the handshake compares builds, the stored-log fixtures
-  hold no version, and the MCP servers' and the Codex adapter's `CARGO_PKG_VERSION` now say 0.1.0-dev. Checked on
+  hold no version, and the MCP servers' and the Codex driver's `CARGO_PKG_VERSION` now say 0.1.0-dev. Checked on
   Linux (WSL2) by `x100-app --test rename`, which asserts the tag from the real constants and that it is drawn
   under Delete project (it failed with the tag's element renamed), and `x100-tui --test version`, which asserts
   the tag is the page's last line on a 200-row screen. Whole workspace in this agent's sandbox, without debuginfo for disk room
@@ -1740,10 +1769,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - Asking an installed program for its models made the program's home directory in the daemon's home
     (`~/.codex`, `~/.claude`, `~/.gemini/antigravity-cli`), and discovery then took that directory for a login. A
     machine with `agy` and no Antigravity login got an Antigravity login harness, a new project allowed it, and
-    the project lead's connection failed to start on it three times and waited for good (`x100-app --test real_e2e`).
+    the project lead's driver failed to start on it three times and waited for good (`x100-app --test real_e2e`).
     Logins are now looked for first, and a program with none is asked in `probe-home` under the data directory.
   - Codex 0.171 deprecates `[features].multi_agent`, warns about it on every start, and offered the model
-    `spawn_agent` and its other sub-agent tools with it off. The Codex adapter writes `[agents] enabled = false` and
+    `spawn_agent` and its other sub-agent tools with it off. The driver writes `[agents] enabled = false` and
     `multi_agent_v2 = false` instead, and `x100-harness --test codex` asserts that no request offers
     `spawn_agent`; it failed on the old configuration.
   - With every model a harness reports open to a project, the project lead in the daemon's real-program tests ran on
@@ -1754,8 +1783,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     take-back and the builder's comment, and with one turn allowed without progress its task failed. It failed 5
     of 12 runs at the last commit too. The worker now waits until the folder is taken back, as the objective's
     test does, and passed 12 of 12.
-  - Observed, not changed: a turn can start on a warm connection between the take-back's commit and the project
-    loop stopping its connections, so it sees the path for that turn until it is stopped.
+  - Observed, not changed: a turn can start on a warm driver between the take-back's commit and the project
+    loop stopping its drivers, so it sees the path for that turn until it is stopped.
   - Verified on Linux (WSL2; not verified on macOS) with Codex 0.171.0: each of the five targets passes alone,
     `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --check` pass, and `cargo test
     --workspace --no-fail-fast` gave 1,293 passed, 2 failed and 16 ignored. The two failures, `x100-tui --test
@@ -1812,9 +1841,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     inline task-thread evidence).
   - Team tab and stitched work log: unified Project lead and sub-worker views into one centered agent detail layout with
     clickable parent breadcrumbs starting at Project lead, added a perimeter wave animation grounded to the agent's outline
-    while working (`face_working`), removed the Stop button from the Team view, and stitched connection transcripts into
-    one continuous log with color-coded inline markers naming each new connection's harness, model, effort and reason.
-  - The work log as one scrolling stream: each connection session is an item of a tail-following GPUI `list`, and the
+    while working (`face_working`), removed the Stop button from the Team view, and stitched driver transcripts into
+    one continuous log with color-coded inline `"New Driver: <harness> · <model> <effort> - <reason>"` markers.
+  - The work log as one scrolling stream: each driver session is an item of a tail-following GPUI `list`, and the
     terminal view is as tall as its scrollback and lines with no scroll of its own, building only the lines on
     view. Scrolling up to the top seam splices the next older sessions in above without moving what is on view,
     and a round button returns to the newest output. The list measures every item, those spliced in included, so
@@ -1836,7 +1865,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `stored_logs::every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded`, and full workspace
     `TMPDIR=/tmp cargo test --workspace --exclude x100-store --no-fail-fast` (1,221 passed in the bulk pass, followed
     by clean targeted re-runs after fixes: `x100-orch --test evidence` 3/3, `--test prompt_cache` 6/6, `--test
-    reflection` 19/19; `x100d --test decision` 3/3, `--test needs_leases` 4/4, `--test protocol` 11/11, `--test
+    reflection` 19/19; `x100d --test decision` 3/3, `--test needs_drivers` 4/4, `--test protocol` 11/11, `--test
     rating` 8/8, `--test terminal` 4/4, `--test integrations` archive/delete; `x100-app --test agent_terminal` 3/3,
     `--test looks` 3/3, `--test objective` 2/2, `--test output` 4/4, `--test reflection` 1/1, `--test roadmap` 7/7,
     `--test window` 3/3; `x100-tui --test objective --test pty --test session` 4/4). Observed pre-existing local CLI
@@ -1869,13 +1898,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     for `write_file` from local `antigravity` CLI).
 - **Architecture alignment (20 entities, 8 rules, 2026-11-26).** Aligned the workspace with the 20-entity
   organisation model and its 8 rules:
-  - Worker vs Agent domain model (preserving the stored wire names `agent`/`agt_` and those of the time for
-    connections), explicit manager capability (`Position::Worker { manager, budget }`), Project lead allowed to create
-    both managers and non-managers directly while remaining delegate-only (`branches::hands_out` for Project lead only),
-    non-project-lead managers encouraged to delegate without a hard code-edit block, and non-manager workers restricted
-    from creating workers, raising tasks, delegating, or reviewing reports (Rule 7).
+  - Worker vs Agent domain model (preserving stored wire names `agent`/`agt_` and `driver`/`drv_`), explicit
+    manager capability (`Position::Worker { manager, budget }`), Project lead allowed to create both managers and
+    non-managers directly while remaining delegate-only (`branches::hands_out` for Project lead only), non-project-lead
+    managers encouraged to delegate without a hard code-edit block, and non-manager workers restricted from
+    creating workers, raising tasks, delegating, or reviewing reports (Rule 7).
   - Swarm concurrency (`max_concurrency > 1` on one durable worker): `Slot = (AgentId, Option<TaskId>)`,
-    `Run.task`, per-`(Worker, Task)` sandboxes, per-task branches (`x100/<task>`), first-class
+    `Driver.task`, per-`(Worker, Task)` sandboxes, per-task branches (`x100/<task>`), first-class
     `CommitRecord`s, and `Verdict::Discard` to close losing strategies without merging. Verified end-to-end in
     `crates/x100-orch/tests/swarm.rs` with 3 concurrent strategies on one `Optimizer` worker (`serial = false`).
   - Communication rules (Rules 1, 2, 5, 6): worker-to-worker DMs (`Recipient::Agent`) disallowed; `message` is
@@ -1955,7 +1984,7 @@ In the order they were accepted.
   once at its time, a repeating job at each interval, a cancelled job never, and a job due across a restart once.
   Property tests over random schedules, cancels, restarts and clock moves hold the job invariants against a real
   store.
-- **M3, connections and harnesses, except its paid check.** 31 tests, a count for the milestone's crate. The fake
+- **M3, drivers and harnesses, except its paid check.** 31 tests, a count for the milestone's crate. The fake
   harness replays a script deterministically, poses as two providers, and is reported Failed with the reason when
   told to crash, and when told to stall only once the timeout passes on the fake clock. The real Claude Code
   2.1.322 and Codex 0.167.1, against a fake provider on localhost: each edits a file, reports usage, keeps context
@@ -1967,58 +1996,58 @@ In the order they were accepted.
 - **M5, daemon and client library.** The orchestrator's run, three times: 219 tests, 0 failed, clippy and fmt
   clean, no daemon or harness process left. With the daemon as a real child process and the client library the
   only way in, a brief to the project lead is answered as events on the fake harness. A daemon killed with SIGKILL while one
-  connection is mid-turn and another is warm restarts with the first Failed (DaemonRestarted), the second Ended, none
-  live and the leftover process group gone, and new messages get replies on new connections. Two clients agree, a
+  driver is mid-turn and another is warm restarts with the first Failed (DaemonRestarted), the second Ended, none
+  live and the leftover process group gone, and new messages get replies on new drivers. Two clients agree, a
   reconnect resumes with no gap or repeat, closing every client stops nothing, a second message reuses the warm
-  connection. 21 protocol methods were real then; the other 16 answered "not available yet" with their milestone, from
+  driver. 21 protocol methods were real then; the other 16 answered "not available yet" with their milestone, from
   one table a test keeps complete.
 - **M6a, the organisation's behaviour.** The orchestrator's run, three times: 246 tests, 0 failed, clippy and fmt
   clean, no process left. The plan's M6 check passes on fake-harness child processes, real stores and git, the
   orchestrator in process and the fake clock: a BRD, three leads, workers under two, a worker with its own worker,
   a lead-to-lead message, a question to the builder answered while the project lead kept working, tasks through every
-  status, a final report, the workers' files on main. No lead's connection starts before its first inbox item. A worker
-  waits on its own job and is woken on a new connection whose start pack holds its progress note. A lead resumes on its
+  status, a final report, the workers' files on main. No lead's driver starts before its first inbox item. A worker
+  waits on its own job and is woken on a new driver whose start pack holds its progress note. A lead resumes on its
   worker's report. A repeating job delegates a fresh task at each firing. A wait past its deadline wakes the agent
-  and says so. An item given to a connection stopped mid-turn reaches the next. A crashed connection's task is finished
-  by the next connection, and three crashes or three turns without progress report the task failed. The run's event
-  kinds are identical over ten runs. Real harnesses had no tools until M6b. Limit at acceptance: scripts reached ids
+  and says so. An item given to a driver stopped mid-turn reaches the next. A crashed driver's task is finished by
+  the next driver, and three crashes or three turns without progress report the task failed. The run's event kinds
+  are identical over ten runs. Real harnesses had no tools until M6b. Limit at acceptance: scripts reached ids
   through a test adapter. Commit e83f5cf replaced it with labelled lines, which
   `crates/x100-orch/tests/scripts/fernleaf.toml` uses.
 - **M6b, the tools over MCP.** The orchestrator's run, twice, with the in-progress `x100-app` excluded: 270 tests,
   0 failed, clippy and fmt clean. Against the fake provider, the real Claude Code and Codex, each as the project lead's
-  connection, call `write_spec` and `report` over MCP, and the log shows the BRD and the report. Each lease has its
-  own address and token. A call is accepted only from the agent's current live connection, judged on the folded log
-  under the writer's lock; a replaced connection's call and a made-up token are refused and change nothing. A project-lead-only
+  driver, call `write_spec` and `report` over MCP, and the log shows the BRD and the report. Each driver has its
+  own address and token. A call is accepted only from the agent's current live driver, judged on the folded log
+  under the writer's lock; a replaced driver's call and a made-up token are refused and change nothing. A project-lead-only
   tool is not in a lead's list, and later milestones' tools are not listed. Every tool's schema is held to its
-  serde form by tests. Shutdown waits for every connection task, which fixed a race CI found on macOS, with a test that
+  serde form by tests. Shutdown waits for every driver task, which fixed a race CI found on macOS, with a test that
   fails without the fix. The MCP server is `rmcp` 3.9.0.
-- **The terminal stream in the contract.** The chunk type and `LeaseGrant.view` (terminal or headless) in core, a
-  recorded terminal per lease in the store, and `terminal.read`, `terminal.subscribe` and `terminal.chunk` in the
+- **The terminal stream in the contract.** The chunk type and `Driver.view` (terminal or headless) in core, a
+  recorded terminal per driver in the store, and `terminal.read`, `terminal.subscribe` and `terminal.chunk` in the
   protocol. Served from M3T on.
 - **M15a, the desktop app's shell, chat and Team tab.** The orchestrator's run: 285 tests across the whole
   workspace with the app in it, clippy and fmt clean on the app, client and protocol, the app's tests twice, no
   process left. Window tests run with no display against a real daemon on the fake clock with the Fernleaf
   script: a brief with two attachments is typed and sent and the main panel opens; the three leads' rows match the
-  client's state; tab dots appear and clear; the connections list matches; clicking down three levels shows each
+  client's state; tab dots appear and clear; the drivers list matches; clicking down three levels shows each
   agent's own agents and the trail; an answer to the project lead redraws one row and not the others; a new client shows
   the same project. The subagent drove the real window under X11 through the X server's test extension and
   captured it in `crates/x100-app/screenshots/`. The orchestrator compared `first-run.png` and `team.png` with a
   render of the site's mock: same three areas, proportions, colours, tab bar with dots, project lead orb, lead rows with
-  meter, connection pill and effort pips. Differs from the mock: no animations, Lato not Manrope, no provider logo in
-  the connection pill, no drawn window bar, a real composer with Attach and "By path".
-- **M8, router, budgets and connection reuse.** The orchestrator's run, twice, in a clean copy of HEAD with only M8's
+  meter, driver pill and effort pips. Differs from the mock: no animations, Lato not Manrope, no provider logo in
+  the driver pill, no drawn window bar, a real composer with Attach and "By path".
+- **M8, router, budgets and driver reuse.** The orchestrator's run, twice, in a clean copy of HEAD with only M8's
   three crates added, because unfinished M3T work stopped the main tree building: 291 tests, clippy and fmt clean.
   The choice is a pure function over one rule table: effort in range, allowed, not cooling off, room on the
   machine and login, budget. Cheapest is the price of three input tokens to one output token, ties broken
   deterministically. Table tests cover ranges, allow-lists, cool-offs and full machines. In process, with the fake
   harness posing as two providers: with nothing compatible the agent waits, its parent is told, and a setting
   change starts it; a lead at its budget starts nothing while others carry on; a project at its total starts
-  nothing; a warm compatible connection is reused; a task after the warm period or needing more effort gets a new
-  connection; a connection past the context threshold between tasks is retired and the next start pack carries the
-  agent's recent tasks; a provider failure cools the model off. `agents.set_budget`, `agents.set_effort`,
+  nothing; a warm compatible driver is reused; a task after the warm period or needing more effort gets a new
+  driver; a driver past the context threshold between tasks is retired and the next start pack carries the agent's
+  recent tasks; a provider failure cools the model off. `agents.set_budget`, `agents.set_effort`,
   `machines.set_cap` and `harnesses.rescan` are real. Until M13, what the agent read in handled messages and
   accepted reports was lost on retiring.
-- **M3T, terminal connections on local logins.** 53 tests in `x100-harness`. Against the fake provider, the real
+- **M3T, terminal drivers on local logins.** 53 tests in `x100-harness`. Against the fake provider, the real
   `claude` and `codex`, each in a pseudo-terminal: a one-file edit, a daemon tool call with the bearer token, a
   second turn that kept context, an interrupt, compaction, a held command, each provider error as the right
   failure, and a stop with nothing left running, a background command in its own session included. A recording
@@ -2031,20 +2060,20 @@ In the order they were accepted.
 - **M15b, the agent's live view, and M16, the remaining tabs.** Verified together in the main tree. Whole
   workspace after M3T, M15b and M16, the orchestrator's run, twice: 355 tests, 0 failed, 5 ignored, build, clippy
   and fmt clean, no process left. The orchestrator looked at `research-handoff.png` (one continuous log across two
-  connections with the takeover marked) and `budget.png`. M15b: a terminal widget that paints cells itself, replays 46
+  drivers with the takeover marked) and `budget.png`. M15b: a terminal widget that paints cells itself, replays 46
   real recordings cell for cell against a bare emulator, and never writes back. Output in one view redraws only
   that view. Opening Migrations three levels down shows its log. Research's view is one output across two
-  connections. Cancelling a job from the view reaches the daemon. Measured by the subagent, under load from other
+  drivers. Cancelling a job from the view reaches the daemon. Measured by the subagent, under load from other
   builds: 8% of one core at recorded speed, 22 to 34% at maximum, 0.3% idle. M16: Specs, Tasks, Files, Budget,
   Log, Preview link, Infra line, Settings with Credentials, held actions above the composer, and an agent's
   memories, skills and trials, each matching the client's state after the Fernleaf script. The Log lays out fewer
   than 60 rows of 20,000 events. Every event has wording, checked at compile time.
-- **Terminal connections wired through the daemon.** The orchestrator's run, twice: 363 tests, 0 failed, 5 ignored,
+- **Terminal drivers wired through the daemon.** The orchestrator's run, twice: 363 tests, 0 failed, 5 ignored,
   clippy and fmt clean, no process left. Through the daemon as a child process, a brief to a project allowing only
   one terminal harness (real `claude` or `codex`, dummy login, fake provider) ends with the BRD written and the
   task reported over MCP. `terminal.subscribe` delivers chunks during the turn, a late subscriber gets every chunk
   from the first, then live, none twice, and a replay matches `terminal.read`. With the cap at 1, a second agent
-  waits with `LoginFull` (in process, fake harness). A killed daemon's Codex terminal connection, both its processes,
+  waits with `LoginFull` (in process, fake harness). A killed daemon's Codex terminal driver, both its processes,
   is gone after restart. In the app with no display, the project lead's view equals a bare replay. This completes M3T's "a
   client following the terminal sees output as it arrives".
 - **The real end-to-end run** (first part). The orchestrator's run of the whole workspace: 365 tests, 0 failed, 6
@@ -2053,9 +2082,9 @@ In the order they were accepted.
   fmt clean. The orchestrator looked at `drilldown.png` and `composer.png`. The terminal is drawn at normal size
   and never shrunk: a viewer sends its pane size (`terminal.resize`, once the size has held 250 ms; with two
   viewers the last wins) and the program redraws. Through the daemon, a resize reaches the real `claude` and
-  `codex` (fake provider) and is recorded among the chunks. A connection starts at 100 by 40. An ended connection's
-  screen keeps its recorded size and scrolls. Opening an agent fills the view with its output, and a project lead with
-  no leads opens straight to it. One "+" button for files, a path field under WSL. The `executive-summary` skill
+  `codex` (fake provider) and is recorded among the chunks. A driver starts at 100 by 40. An ended driver's screen
+  keeps its recorded size and scrolls. Opening an agent fills the view with its output, and a project lead with no leads
+  opens straight to it. One "+" button for files, a path field under WSL. The `executive-summary` skill
   (`crates/x100-memory/skills/executive-summary/SKILL.md`) is in the project lead's start pack only and governs only its
   messages to the builder and its report's summary. The chat shows only `message` calls and reports on a
   builder's task; a turn that ends with no message shows nothing there. An unnamed project shows as "Untitled".
@@ -2063,7 +2092,7 @@ In the order they were accepted.
   ignored, clippy and fmt clean, nothing of x100 left running, nothing written to the real default projects root.
   Through the daemon as a child process, on bubblewrap. `x100d/tests/sandbox.rs`: deleting a stand-in home,
   writing outside the worktree, reaching host loopback and reaching 1.1.1.1 each fail; one project cannot see
-  another's worktree; a server started with `start_process` serves the agent's next connection; a reported task
+  another's worktree; a server started with `start_process` serves the agent's next driver; a reported task
   merges; terminating the daemon leaves no sandbox. `sandbox_real.rs`: the same with the real `claude` and `codex`
   against the fake provider. `vault.rs`: a credential's value reaches only its allowed host, the other host gets
   the reference, both uses are in the log, the echoed value comes back as the reference, and a byte search of the
@@ -2076,12 +2105,12 @@ In the order they were accepted.
 - **The gate, wired in (M12 complete).** The orchestrator's run: 517 tests, 0 failed, 10 ignored, clippy and fmt
   clean, nothing left running. `x100d/tests/gate.rs`, daemon as a child process, fake harness and clock,
   bubblewrap: at "High risk only" a registry read and `write_spec` pass and a hosting-API write is held with
-  nothing sent; Approve reaches a replaced connection, whose retry passes once, and the next retry is held again; Deny
+  nothing sent; Approve reaches a replaced driver, whose retry passes once, and the next retry is held again; Deny
   sends nothing and tells the agent; an unknown host goes to a scripted classifier call, which is charged. At
   "Nothing" neither is held, at "Every decision" both are. A held action survives a daemon restart and can then
   be decided. In process: a merge into main is held at Medium and up; Approve merges and Deny sends the task back.
   In the app against a real daemon, Approve and Deny work from the strip. A turn cut off by a restart is replayed
-  on the next connection and can use a grant approved meanwhile. `AllowAll` is deleted and `InboxItem::Decision`
+  on the next driver and can use a grant approved meanwhile. `AllowAll` is deleted and `InboxItem::Decision`
   gained a result.
 - **M12D, decision models for the classifier.** The orchestrator's run: 532 tests, 0 failed, 13 ignored, clippy and
   fmt clean, nothing left running. `x100d/tests/decision.rs`, daemon as a child process, against a stand-in HTTPS
@@ -2089,7 +2118,7 @@ In the order they were accepted.
   never below the floor; an answer under 70% confidence is raised a level; an error, a refusal and a hang-up each
   hold the action; each call is charged at the provider's price; a spent budget holds without a call; the stand-in
   got the key in the right header, and a search of the data directory, both logs and every reply finds it
-  nowhere. With no model connected, a read goes through, a write is held and no connection starts. Settings has a
+  nowhere. With no model connected, a read goes through, a write is held and no driver starts. Settings has a
   Decision model part, tested against a real daemon. `oneoff.rs` is deleted.
 - **M12I, integrations: Homebox and GitHub.** The orchestrator's run: 549 tests, 0 failed, 13 ignored, clippy and
   fmt clean. All on stand-ins: a Homebox server, `docker`, `gh`, and a bare git remote.
@@ -2100,7 +2129,7 @@ In the order they were accepted.
   chat is held at "High risk only", runs on Approve, and the project lead is told the address or why it failed. A project
   with no repository is created, pushed, added, linked and deployed in one request. Both `auto_deploy` settings
   deploy once. A deploy cut off by the daemon stopping fails on restart. The app's Settings has Integrations and
-  the project's Homebox project. A connection's route to an opened loopback port is still refused.
+  the project's Homebox project. A driver's route to an opened loopback port is still refused.
 - **Agent looks, the first-run opening, glass buttons and the threshold setting.** The orchestrator's run: 564
   tests, 0 failed, 13 ignored, clippy and fmt clean, nothing left running. The orchestrator looked at
   `look-color.png`, `glass-states.png` and `opening-2.png`. Every agent has a look: one of eight outlines, and no
@@ -2126,8 +2155,8 @@ In the order they were accepted.
 - **M13, memory and skills.** The orchestrator's run: 587 tests, 0 failed, 13 ignored, clippy and fmt clean,
   nothing left running. `x100d/tests/memory.rs`, daemon as a child process on the fake harness: `remember`,
   `read_note` and `load_skill` round-trip through the files, each change a git commit and an event carrying it; a
-  note cannot cite an event not in the log; a replaced connection's start pack carries the index, not the note; with
-  1,000 notes the pack's memory section is at most 4 KiB; `search_log` finds a past message; a connection started
+  note cannot cite an event not in the log; a replaced driver's start pack carries the index, not the note; with
+  1,000 notes the pack's memory section is at most 4 KiB; `search_log` finds a past message; a driver started
   while a skill change is only on a trial branch gets main's skill, and one started after the write to main gets
   the new one. The app's agent page shows notes and skills from the daemon. What an agent read is no longer lost
   on retiring, provided it remembered it.
@@ -2135,17 +2164,17 @@ In the order they were accepted.
   and fit the index. The daemon integration test exercises all three changes on a fake harness.
 - **M9, handoff.** The orchestrator's run: 633 tests, 0 failed, 15 ignored, clippy and fmt clean.
   `x100d/tests/handoff*.rs`, daemon as a child process, the fake harness posing as two providers, fake clock. A
-  connection killed mid-task is taken over by the other provider's, which finishes: the worktree keeps the first
-  connection's file, the start pack lists its daemon tool calls, each delegation, message and job is in the log once,
-  and the transcript is one record with the change marked. A daemon call in flight when its connection dies takes
-  effect once and its result is in the start pack. A real MCP call from a replaced connection is refused. A stalled
-  connection is replaced one second past the stall timeout and not before. Each planned reason (context full, effort
-  changed, disallowed, range narrowed) hands off after the old connection updates its progress note. Three failures in
-  a row report the task failed to its delegator, and no fourth connection starts. After a daemon killed mid-task
+  driver killed mid-task is taken over by the other provider's, which finishes: the worktree keeps the first
+  driver's file, the start pack lists its daemon tool calls, each delegation, message and job is in the log once,
+  and the transcript is one record with the change marked. A daemon call in flight when its driver dies takes
+  effect once and its result is in the start pack. A real MCP call from a replaced driver is refused. A stalled
+  driver is replaced one second past the stall timeout and not before. Each planned reason (context full, effort
+  changed, disallowed, range narrowed) hands off after the old driver updates its progress note. Three failures in
+  a row report the task failed to its delegator, and no fourth driver starts. After a daemon killed mid-task
   restarts, both working agents carry on.
 - **M7, the terminal interface.** The orchestrator's run: 661 tests, 0 failed, 15 ignored, clippy and fmt clean.
   `x100-tui/tests`, against a real daemon on the Fernleaf script: every tab's text matches the client's state; an
-  agent three levels down shows its output as it arrives and across a change of connection; quitting and reopening
+  agent three levels down shows its output as it arrives and across a change of driver; quitting and reopening
   shows the same project, in process and as the real binary in a pseudo-terminal; single commands run in bash
   pipelines with pipefail. Screens in `crates/x100-tui/screens/`. A follow-up added looks (`l`), writing a skill,
   and Settings' Integrations with the Homebox link and Deploy now, each tested against a real daemon with
@@ -2171,11 +2200,11 @@ In the order they were accepted.
   heuristic: a longer message sent after the request would name the task.
 - **The agent view folds, and the gate's lookups no longer rescan the log, 2026-11-13.** Both came from the
   owner's first real project.
-  - The Team tab's agent view draws the current connection's session whole. An earlier terminal connection is its marker
+  - The Team tab's agent view draws the current driver's session whole. An earlier terminal driver is its marker
     line until clicked, and memories, skills and trials are a row each until opened. The orchestrator looked at
     `research-handoff.png`: the three rows are folded with counts. Not seen in a real window: an earlier terminal
-    connection's marker and its opened session, which only `tests/agent_terminal.rs` covers. A headless log folded
-    under a later terminal connection has no test.
+    driver's marker and its opened session, which only `tests/agent_terminal.rs` covers. A headless log folded
+    under a later terminal driver has no test.
   - The gate read every action in the project on each egress or command request, to find unused approvals and
     hosts the builder had approved. The fold now keeps both as events arrive. `x100-gate/tests/lookups.rs` keeps
     the old scans as a reference and compares every ruling against them over random histories with restarts. A
@@ -2203,7 +2232,7 @@ In the order they were accepted.
   - By the subagent, not repeated by the orchestrator: Windows' own `curl.exe` fetched an exposed server at
     `127.0.0.1` and `localhost` on both backends. This machine's WSL networking mode is mirrored; NAT mode was
     not tried.
-  - A connection's end does not close the port, since processes outlive connections. A daemon restart ends the sandbox,
+  - A driver's end does not close the port, since processes outlive drivers. A daemon restart ends the sandbox,
     so the address is cleared and not opened again.
   - Not checked: a real agent using it, macOS, and which browser the app's link opens under WSLg. A project of
     static files with no server has no preview address.
@@ -2316,25 +2345,25 @@ In the order they were accepted.
     that the steps show the feature, and that a `no_evidence` reason is true. Not caught: a feature that changes
     only a page's script.
   - Not run: a real model under the rule. Not verified on macOS.
-- **A terminal connection's screen without its program's input box, 2026-11-14.** The owner's decision of that day.
+- **A terminal driver's screen without its program's input box, 2026-11-14.** The owner's decision of that day.
   Built by a subagent. The orchestrator's run, with browser and sandbox tests forced on: 743 passed, 0 failed, 15
   ignored, clippy and fmt clean; it looked at the subagent's before and after captures of the real window and did
   not take its own. `x100-client::chrome`
   says how many rows at the bottom of a Claude Code or Codex screen are the program's box and the hints under it,
   matched by shape and anchored at the bottom, and nothing when the shape is not there or the harness is not one
   of the two. The desktop app does not paint, select or scroll to those rows, the terminal interface does not
-  show them, and both ask a live connection's program for that many rows more than the pane holds. Ended connections'
+  show them, and both ask a live driver's program for that many rows more than the pane holds. Ended drivers'
   screens leave the box out too.
   - The rule was written from screens of the real `claude` 2.1.325 and `codex` 0.167.1, run by the daemon on the
     fake provider (as `x100d/tests/terminal.rs` runs them) and recorded mid-turn and idle, at 100x40, 120x50,
-    100x14, 48x30 and 70x20, and after the connection ended. Sixteen of them, and two whole recordings, are in
+    100x14, 48x30 and 70x20, and after the driver ended. Sixteen of them, and two whole recordings, are in
     `x100-client/tests/data/screens`, with the checkout's path replaced by one of the same length.
   - The subagent's run: the rule's tests find the box at every moment and size of both programs, keep the
     "working" line, and hide nothing on a screen without the box or with rules, dashes, `>` or `›` in its
     output. `x100-app/tests/terminal.rs` replays both recordings into the view: the box is not drawn, the row
     above it is the bottom one in view, a drag below it does not select the box, and the size asked is the
     pane's rows plus five. Undoing the selection clamp and the added rows each failed it.
-    `x100-app/tests/agent_terminal.rs` shows the agent view picks the rule by the connection's harness and that an
+    `x100-app/tests/agent_terminal.rs` shows the agent view picks the rule by the driver's harness and that an
     unknown harness keeps the whole screen. `x100-app/tests/real_terminal.rs`, on the real `claude` and the fake
     provider, now also checks the pane stops above the prompt. The terminal interface's test replays both
     recordings. The subagent's workspace run: 724 passed, 0 failed, 15 ignored, nothing skipped, clippy and
@@ -2478,8 +2507,8 @@ In the order they were accepted.
     clippy and fmt clean. Both failures passed alone and are in the flaky list (`expose.rs` and
     `sandbox_real.rs`). Each round 2 fix failed its test when undone. About 320 hostile inputs to the limit
     parser, with overflow checks on, panicked nowhere. Two logins both at their limit, over 19 simulated hours,
-    kept the same three connections, left the work queued with the earliest reset as its expected start, and after
-    the reset one connection finished the task. A window at 100% with no reset time allowed one start per fallback
+    kept the same three drivers, left the work queued with the earliest reset as its expected start, and after
+    the reset one driver finished the task. A window at 100% with no reset time allowed one start per fallback
     hour. The real window, on a private display, showed both windows, the queue in start order and the
     machine's memory and disk against their floors. Not exercised by it: macOS, any real login.
   - The orchestrator's run on `main` with R9 merged, browser and sandbox tests forced on: 790 passed, 0 failed,
@@ -2494,25 +2523,25 @@ In the order they were accepted.
     and the three start and report urgent, normal, later, none before the reset. The Log says, for each: "Queued
     Urgent's next turn, expected to start at 11 Nov 10:00:00: the fake-subscription account has used 96% of its
     5-hour window and this work starts only below 90%, until it resets at 11 Nov 10:00:00", and after the reset
-    "Found a connection for Urgent again".
+    "Found a driver for Urgent again".
   - The check's second half (`twenty_agents_run_a_scripted_project_to_the_end_within_the_caps`): the project lead, a lead
-    and eighteen workers on the fake harness, each connection in its bubblewrap sandbox, the machine's cap at 6, the
+    and eighteen workers on the fake harness, each driver in its bubblewrap sandbox, the machine's cap at 6, the
     daemon on the real clock. Each worker writes 2 MB of build output into its worktree, works 0.4 s and reports.
-    All 18 reported in 15 s; at most 6 connections were live at once, and the cap refused a start 15 times. Measured by
+    All 18 reported in 15 s; at most 6 drivers were live at once, and the cap refused a start 15 times. Measured by
     sampling `/proc` every 50 ms: the daemon's peak resident memory (`VmHWM`) 55 MB; everything it ran at once
     (sandbox helpers, bubblewrap, fake harnesses and their commands, at most 60 processes) at most 247 MB, about
-    40 MB per live connection; the daemon's data directory 3 MB and the code directories 40 MB, of which 36 MB is the
+    40 MB per live driver; the daemon's data directory 3 MB and the code directories 40 MB, of which 36 MB is the
     workers' build output. Another agent's builds ran on the machine throughout.
-  - What a real connection costs, observed with `ps` on this machine and not in a sandbox: Claude Code processes 200 to
+  - What a real driver costs, observed with `ps` on this machine and not in a sandbox: Claude Code processes 200 to
     520 MB resident, Codex's app-server about 100 MB and its terminal 8 to 33 MB. What a worker's build output
     costs: this worktree's source is 20 MB, and its `target` directory reached 65 GB after one round of workspace
     builds and tests, 116 GB after several. So seven workers of x100 building at once need 450 GB or more, which
     is the 1 TB disk of the incident. The floors' defaults (2 GB of memory, 50 GB of disk) come from these.
   - A limit in Claude Code's words (`x100-orch/tests/capacity.rs`): "You've hit your 5-hour limit · resets 11pm"
     spends the login's 5-hour window until 11pm in the machine's time zone, schedules its reset, cools nothing
-    off, and the work moves to an allowed harness on a key; the subscription starts no other connection. With nothing
+    off, and the work moves to an allowed harness on a key; the subscription starts no other driver. With nothing
     else allowed, "You've hit your weekly limit · resets Nov 16, 11pm" queues the work until then, a day passes
-    with no retry, and at the reset a new connection on the same login finishes it. The floors: with 1 GB of memory
+    with no retry, and at the reset a new driver on the same login finishes it. The floors: with 1 GB of memory
     free against a 3 GB floor the project lead is refused, then with 5 GB of disk against 20 GB, and it starts once both
     recover, found by the 50 ms recheck the test sets.
   - The real case the coordinator saw on 2026-11-17, three builders on one login stopped at once by "You've hit
@@ -2524,9 +2553,9 @@ In the order they were accepted.
     5-hour window, until it resets at 11 Nov 19:20:00"). The first whole-workspace run caught the classifier
     taking Claude Code's "Server is temporarily limiting requests (not your usage limit)" for a usage limit; it
     no longer does.
-  - Found while building and fixed: an agent with no task whose connections failed at once was started again without
+  - Found while building and fixed: an agent with no task whose drivers failed at once was started again without
     end, since its failures were not counted. They now count, and three stop it until something new reaches it
-    (`a_chief_with_no_task_whose_connections_fail_stops_after_three`).
+    (`a_chief_with_no_task_whose_drivers_fail_stops_after_three`).
   - Round 2's whole-workspace run, the subagent's, at `e23c79c` from an empty build directory, with browser and
     sandbox tests forced on and `CARGO_INCREMENTAL=0`: 790 passed, 0 failed, 15 ignored, clippy and fmt clean.
     The run before it, at `cbcc029`, had 19 failures, all timeouts, while the machine's disk stood at 98% full
@@ -2583,7 +2612,7 @@ In the order they were accepted.
       the sandbox, not that a name resolved. Its whole-workspace run could not start the browser (see Resolved
       incidents): 800 passed, 5 failed, all five browser tests; the recorder's and the evidence test passed with
       another Chromium through `CHROME`.
-    - On R9. Both milestones change the router's rules, the wait for a connection and the Budget tab, so a subagent
+    - On R9. Both milestones change the router's rules, the wait for a driver and the Budget tab, so a subagent
       rebased R1 onto R9 (`8c17a83`) and wrote the code where they meet: the round is rule 6, after the
       allowance and the machine; a wait on the round's end alone has no deadline, tells nobody and calls off a
       deadline an earlier capacity reason set; the reason after such a wait is told as a new one; and the
@@ -2605,7 +2634,7 @@ In the order they were accepted.
     that raise `score.txt` by ten a round; the log holds three `Scored` events, 10, 20 and 30, each with its
     round's spend and the project's, and the curve rises. The same run checks that `read_log` and `search_log`
     in the project lead's hands and its start pack never show the command.
-  - The round's budget: a round past its budget ends at the charge that took it there, and no connection or turn
+  - The round's budget: a round past its budget ends at the charge that took it there, and no driver or turn
     starts until its score is in (`x100-orch/tests/objective.rs`, `x100-router/tests/rounds.rs`).
   - Hidden: through the daemon as a child process with bubblewrap, a sandboxed project lead tries to read, list and
     write the hidden directory and the project's store, which holds the command; every attempt fails and
@@ -2632,8 +2661,8 @@ In the order they were accepted.
   - The builder subagent's workspace run on the rebased branch, with browser and sandbox tests forced on: build
     exit 0, 791 passed, 0 failed, 15 ignored, clippy and fmt clean. Not verified on macOS.
   - Round 2, after the first verification failed it. The eval now runs contained, in a sandbox of its own made
-    by the connections' sandbox backend. Through the daemon with bubblewrap (`x100d/tests/objective.rs`), the eval tries
-    to read a file in a stand-in for the builder's home, write beside the projects, into the hidden directory and
+    by the drivers' backend. Through the daemon with bubblewrap (`x100d/tests/objective.rs`), the eval tries to
+    read a file in a stand-in for the builder's home, write beside the projects, into the hidden directory and
     into the project lead's worktree, and reach a port on the host's loopback: only its write into its own copy of
     main works, its `HOME` is not the builder's, and it sees no network interface but loopback. With the
     objective's `network` on, it reaches the host's port and sees the machine's interfaces, and is otherwise
@@ -2689,7 +2718,7 @@ In the order they were accepted.
     and browser required: build exit 0, 776 passed, 0 failed, 15 ignored, clippy and fmt clean.
   - `capture-e2e.sh --dry-run`, on a private Xvfb display the script started: exit 0, 7 tasks as before (the
     brief's epic, Tech's story and its two workers' tasks; the follow-up raised under the epic and taken up by
-    the project lead, Tech's story and its worker's task), no connection failed, the deploy approved and done.
+    the project lead, Tech's story and its worker's task), no driver failed, the deploy approved and done.
   - Not verified: macOS. The Tasks tab still lists tasks flat; drawing the tree and threads is R6b.
   - The first verification, by a separate subagent on `de5b547` after the rebase: FAIL on one must-fix. A file
     the builder removed stayed in its task's thread as a recording, so the roll-up above it still counted it
@@ -2735,7 +2764,7 @@ In the order they were accepted.
     temporary test of its own, and no kept test shows it for a task below the worker's own. Undoing round 1's
     fix failed the thread, count and report tests. Each test of the unanswered rule failed under a break of
     its own, and five cases it ran by hand brought no false reminder: an answer in the same turn, a question
-    to the builder, work opened with no message, a connection killed mid-turn, and two messages read in one turn.
+    to the builder, work opened with no message, a driver killed mid-turn, and two messages read in one turn.
     Its e2e dry run exited 0 with no reminder and no notice in its Log. No fixture of an earlier build shows a
     reminder or a notice. R1's and R9's seven test files are unchanged from `main`. Not exercised by it: a
     daemon restart between a message and the turn's end, a message that arrives while the project lead is queued for
@@ -2774,7 +2803,7 @@ In the order they were accepted.
     and is reflected on, round 2 makes no signal and starts none, and round 3's stall starts a second reflection
     with no Reflect now, whose task carries the stall and not the first one's signals, which the project lead's turn
     read. With no objective, the builder's task accepted starts a reflection in the merge's own append, a new
-    connection's start pack carries its signals, and the builder's next request is taken up and answered while the
+    driver's start pack carries its signals, and the builder's next request is taken up and answered while the
     reflection is still open. The acceptance trigger turned off starts none though there are signals. The
     schedule, set to every 6 hours, fires on the fake clock, starts one reflection, and six hours later finds
     nothing new and starts none.
@@ -2919,11 +2948,11 @@ In the order they were accepted.
     had one failure: fmt, build and clippy exit 0 in all three. First: 926 passed, 1 failed, 15 ignored;
     `x100d/tests/gate.rs` `the_level_decides_what_waits` read an approved action as "approved" where it expected
     "carried out" (line 581). Second: 926 passed, 1 failed, 15 ignored; `x100d/tests/handoff_planned.rs`
-    `a_connection_below_its_agents_narrowed_range_hands_off` found no start pack for the connection after the handoff
+    `a_driver_below_its_agents_narrowed_range_hands_off` found no start pack for the driver after the handoff
     (`handoff/rig.rs` line 293). Third: 927 passed, 0 failed, 15 ignored. Neither failure came back: the gate file
     passed 61 runs of 61 alone and straight after the file before it, and the planned-handoff file 127 of 127, 72 of
     them six at a time. R2 changed neither test and neither the code that carries an approved action out nor the code
-    that starts a connection and records its pack, by the orchestrator's reading of the diff. What R2 does add to the
+    that starts a driver and records its pack, by the orchestrator's reading of the diff. What R2 does add to the
     handoff tests is a reflection that starts once the project lead's report is merged, which the saved `66e0132/handoff` log
     shows, so the project lead has a turn after the point where those tests stop waiting. Whether that plays a part was not
     traced. Both are in the flaky list below. Before R2 the orchestrator's three quiet runs on `main` had no failure,
@@ -2934,22 +2963,22 @@ In the order they were accepted.
 - **R5. A classifier picks the project lead's model and effort, 2026-11-18.** Built by a subagent on branch
   `r5-chief-classifier` on `main` at `d9c0b12`. Its verification passed, and the orchestrator's run is at the
   end of this entry. The design is in `docs/ARCHITECTURE.md` "The
-  project lead's model and effort" and `docs/PRODUCT.md` "Runs and handoff". What now works, by the builder's run:
+  project lead's model and effort" and `docs/PRODUCT.md` "Drivers and handoff". What now works, by the builder's run:
   - The decision model's adapters take any choice questions and return the option picked for each; the classifier's
     two questions moved to `x100-gate/src/classify.rs` unchanged, and the rating's one is in `x100-gate/src/rate.rs`.
     The classifier and the rating share one calling path, `x100-orch/src/oneoff.rs`. Before the project lead's turn on
     the builder's first message the daemon asks once, waits at most five seconds, and appends `ChiefRated` with
-    the call, its charge to the project, the key's use for the project lead with no connection, and the project lead's range set to
-    the rated effort unless its range was set first. The router keeps the project lead's new connections at or above the
+    the call, its charge to the project, the key's use for the project lead with no driver, and the project lead's range set to
+    the rated effort unless its range was set first. The router keeps the project lead's new drivers at or above the
     rated tier (`x100-router/src/tier.rs`), falling back to the highest tier allowed.
   - Scripted ratings through the daemon (`x100d/tests/rating.rs`), on two fake harnesses whose models have other
     names: easy gives the mid model at Low, medium at Medium, hard the top model at High, very hard at Max, on
     either harness, and a hard rating through each of the three providers. The call, its charge of 200 millionths
-    to the project, the project's spend and the key's use are checked, the Log line for the project lead's first
-    connection is checked word for word, and after a restart the project lead keeps its tier and effort with nothing
-    asked again. No decision model, a 500 and a stand-in that answers after eight seconds each give the mid tier at Low
-    (the new project lead's range, Low to Medium) and the project lead starts, the slow one inside eight seconds. A
-    range the builder set before the first message stays.
+    to the project, the project's spend and the key's use are checked, the Log line for the project lead's first driver
+    is checked word for word, and after a restart the project lead keeps its tier and effort with nothing asked again. No
+    decision model, a 500 and a stand-in that answers after eight seconds each give the mid tier at Low (the new
+    project lead's range, Low to Medium) and the project lead starts, the slow one inside eight seconds. A range the builder
+    set before the first message stays.
   - The real Claude Code and Codex catalogues through the router (`x100-router/tests/tiers.rs`): each rating
     gives claude-sonnet-5-5 or gpt-6.1-sol at Low and Medium, claude-opus-5-5 or gpt-6-astra at High and Max;
     allowing nothing on the rated tier falls back, never stops the project lead, and the Log says so
@@ -2968,7 +2997,7 @@ In the order they were accepted.
   - Saved logs from this build at `43146c0`, with the new `rating` scenario.
   - The builder's whole-workspace run at `5b82c92`, browser and sandbox tests forced on, another agent building
     beside it: build exit 0; 946 passed, 1 failed, 15 ignored; clippy and fmt clean. The failure was
-    `x100d/tests/sandbox.rs` `every_connection_runs_contained_in_its_agents_sandbox` waiting 30 seconds for the
+    `x100d/tests/sandbox.rs` `every_driver_runs_contained_in_its_agents_sandbox` waiting 30 seconds for the
     builder's task (line 355), at a load average near 19; the file passed twice alone straight after. Under the
     same load `x100d/tests/lab.rs` `a_compaction_is_committed_only_when_it_is_smaller_fits_the_index_and_answers_every_probe`
     timed out once inside `save-stored-log.sh` and passed three times alone. Neither test is about the rating, and
@@ -2979,11 +3008,11 @@ In the order they were accepted.
     broke each cell of the table in turn (each rating's tier and each one's effort, and "not rated" set to the top and
     to the small tier) and a router test failed for each; stating gpt-6.1-sol as small failed two; removing the
     default of a stored model's tier failed four replay tests, and making that default small failed the new one.
-    Removing the rule that only the project lead is chosen by tier failed its test. Removing the rule that a lab connection is
+    Removing the rule that only the project lead is chosen by tier failed its test. Removing the rule that a lab driver is
     not (`purpose != Work` in `x100-router/src/tier.rs`) failed nothing: that guard has no test.
     - With the real Claude Code and Codex catalogues and a new project's default allowed models (claude-haiku-5-5 and
       gpt-6-luna), by a temporary router test: every rating falls back to the small tier, on either harness or both,
-      and the project lead always gets a connection. Easy runs it at Low, medium at Medium, hard at High and very hard at Max, on
+      and the project lead always gets a driver. Easy runs it at Low, medium at Medium, hard at High and very hard at Max, on
       the cheapest model, for the whole project. Every real catalogue model offers all four levels, so no real
       combination of one allowed model and a rating leaves the project lead waiting. Its judgement: the plan's "the mid tier
       at least" does not hold for a default new project as built, and the owner should settle the default before
@@ -2996,8 +3025,8 @@ In the order they were accepted.
       was cut to 4,000 on a character boundary. A first message of only whitespace, or of only an attachment, still
       spends a rating call. A second message was never rated, and one sent during the wait queued behind the rating.
     - A daemon killed during the wait had appended nothing, asked again after the restart, and recorded and charged
-      the rating once; the provider saw two requests. Killed after the rating's append and before the first connection,
-      it asked nothing again and the project lead started on the rated tier and effort.
+      the rating once; the provider saw two requests. Killed after the rating's append and before the first driver, it
+      asked nothing again and the project lead started on the rated tier and effort.
     - The real window on its own Xvfb display, by the builder's script: the three Log lines, the last cut only after
       "for Project lead to". The effort's line is credited to x100 and does not say the rating caused it; it sits under the
       rating's line. `capture-e2e.sh --dry-run` exited 0.
@@ -3026,10 +3055,10 @@ In the order they were accepted.
   it is open (`notify-rust`); the terminal interface counts and marks it in its title line, opens it with
   Ctrl-W, and has `x100 waiting`, `pause`, `resume`, `stop`, `start-again`, `stop-everything` and `tasks`. A
   pause is stored, holds every turn and every job but a warm period's end, leaves a running turn to end, and on
-  resume moves the deadlines it lived through. A stop is stored before the connections it ends; it holds the agents
+  resume moves the deadlines it lived through. A stop is stored before the drivers it ends; it holds the agents
   of a task's branch, or an agent and its tasks' branches, the desk refuses their calls, their work stays in their
   worktrees and checkpoints, and the delegator is told. Stop everything pauses every project and ends every
-  connection. Merges to review are today's merges the gate holds (`merge.main`, Medium); R7 adds its own source.
+  driver. Merges to review are today's merges the gate holds (`merge.main`, Medium); R7 adds its own source.
   - The builder subagent's run of the whole workspace at `b22aa8c`, browser and sandbox tests forced on: build
     exit 0; 892 passed, 0 failed, 15 ignored; clippy and fmt clean. Its first run, a commit earlier, failed
     three: the protocol's reference and the daemon's method list did not yet name the new methods, and the
@@ -3043,14 +3072,14 @@ In the order they were accepted.
     project lead out of reminders. A paused project starts no turn and resumes where it was: `x100d/tests/control.rs`
     `a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_was` (eleven fake hours with a wake,
     a repeating delegation and two wait deadlines pending, a builder's message, and a SIGKILL restart while
-    paused; then each fires once and the deadlines moved). Stopping a task: `stopping_a_task_ends_its_connections_
+    paused; then each fires once and the deadlines moved). Stopping a task: `stopping_a_task_ends_its_drivers_
     keeps_its_work_and_tells_its_delegator` (a lead and two workers, one mid-turn with an uncommitted file),
-    `a_stop_holds_across_a_daemon_killed_before_its_connections_ended`, `a_stop_ends_a_connection_whose_command_ignores_
+    `a_stop_holds_across_a_daemon_killed_before_its_drivers_ended`, `a_stop_ends_a_driver_whose_command_ignores_
     sigterm`.
   - Mutations by the builder subagent, each restored after: leaving questions out of the list failed the
     waiting test ("timed out until alpha's question is listed"); letting a paused project's loop start turns
-    failed the pause test ("no turn in a pause", 1 against 0); recording a stop without ending its connections
-    failed the stop test (the lead's connection still Warm); telling the delegator something other than the stop
+    failed the pause test ("no turn in a pause", 1 against 0); recording a stop without ending its drivers
+    failed the stop test (the lead's driver still Warm); telling the delegator something other than the stop
     failed it at the delegator's item. `capture-e2e.sh --dry-run` on the private Xvfb, with the app's
     notifications on a bus of the run's own (`X100_APP_BUS`), exited 0.
   - The real window on a private Xvfb (`:93`), by `crates/x100-app/screenshots/capture-needs.sh`: `needs.png`
@@ -3071,25 +3100,25 @@ In the order they were accepted.
     Its notes: a pause between a job's firing and its lookup panicked the job clock; untested rules (the project
     in front, a given-up task the builder answers, a stop committing nothing, the terminal's S and P); a second
     stop of held work recorded twice; a doc comment on the wrong function.
-  - Round 2, by a second builder subagent on the same branch. What a wait for a connection comes to is one function,
-    `RoomWait::of` in `x100-core`, which the orchestrator, the Budget tab's queue and the list ask; a wait is
+  - Round 2, by a second builder subagent on the same branch. What a wait for a driver comes to is one function,
+    `DriverWait::of` in `x100-core`, which the orchestrator, the Budget tab's queue and the list ask; a wait is
     stuck only when no reason clears by itself and none is another item's. A refused key, no login or a missing
     program blocks the harness for every project (`DaemonEvent::HarnessBlocked`, router rule 3), listed once as
     the daemon's until the builder tries it again (`harnesses.try_again`) or gives a credential. A wait that ran
-    out and connections that failed three times running are listed while what reached the agent is unread; the
+    out and drivers that failed three times running are listed while what reached the agent is unread; the
     project lead's ran-out wait is said in the chat, and the agent tries again whenever something could help. The job
     clock reads each job with the due list, and a pause that comes mid-pass holds the rest. Every capture script
     sources `screenshots/lib.sh`, which turns the app's desktop notifications off
     (`X100_DESKTOP_NOTIFICATIONS=off`), and a test fails on a script that starts the app without it. A stop of
     held work is refused; stopping the project lead says in the chat what that means. The terminal shows stopped tasks
-    as stopped. Tests: `x100-core/tests/waiting.rs` (a table over every pair of reasons, wait ran out, connections
-    failed, the harness item, a given-up task the builder answers), `x100d/tests/needs_leases.rs` (a cool-off
+    as stopped. Tests: `x100-core/tests/waiting.rs` (a table over every pair of reasons, wait ran out, drivers
+    failed, the harness item, a given-up task the builder answers), `x100d/tests/needs_drivers.rs` (a cool-off
     and a window nearly spent with a harness disallowed, the round's end with one disallowed, a refused key on
     both harnesses through to the project lead reading the message, three crashes), `x100-jobs/tests/fake_clock.rs`,
     `x100-app/tests/screenshots.rs`, the project in front in `x100-app/tests/needs.rs`, P and S in
     `x100-tui/tests/needs.rs`, the branch head in `x100d/tests/control.rs`, the overlapping stop and the project lead's
     stop in `x100-orch`'s `control` tests, a missing program in `x100-harness/tests/fake_failures.rs` and
-    `x100-orch`'s connection tests. Fixtures saved from `14176b5`. Nineteen mutations by the round-2 builder, each
+    `x100-orch`'s driver tests. Fixtures saved from `14176b5`. Nineteen mutations by the round-2 builder, each
     restored, each failed the test named for it. Its run of the whole workspace at `66951b8`, browser and sandbox
     tests forced on, no `CHROME`: build exit 0; 909 passed, 0 failed, 15 ignored; clippy and fmt clean.
     `capture-needs.sh` on its own Xvfb `:94` with a decoy session bus as the inherited one, watched by
@@ -3101,7 +3130,7 @@ In the order they were accepted.
     samples (now 47 project events), `save-stored-log.sh`'s scenarios, the stored-log tests, the protocol's
     snapshot example, the round's doc comment, and this file, whose top keeps `main`'s words. Broken where no
     conflict showed and fixed: R2's signal wording had no words for R8's `Failure::Unusable`; R2's capacity test
-    read `Incompatible::expected_start`, which R8 replaced, and now reads `RoomWait::of`; the router's table,
+    read `Incompatible::expected_start`, which R8 replaced, and now reads `DriverWait::of`; the router's table,
     its count and the invariants test still said six rules, and R2's text called the round rule 6 (now seven,
     the round rule 7); and R2's `capture-reflection.sh` started the app without sourcing `screenshots/lib.sh`,
     which R8's `screenshots.rs` test found in the whole-workspace run, so it now does and its captures notify
@@ -3114,22 +3143,22 @@ In the order they were accepted.
       work rather than a deadline, is no longer moved by the resume: it fires once after it and the next is an
       interval later. A round's end, a stall or an acceptance that fell due in the pause starts none; its
       signals are given to the next reflection, here the schedule's.
-    - A stopped reflection: stopping it, stopping the project lead and stop everything each end the project lead's
-      connection mid-turn with the reflection still open; Reflect now is refused naming the stopped reflection and
-      saying to start it again; starting it again, or resuming, has a new connection take it over and report it
-      (`a_stopped_reflection_ends_its_connection_holds_the_next_and_carries_on_when_started_again`).
-    - The list counts a reflection as no task, as R6a's reminders do: a project lead whose connections failed three times
+    - A stopped reflection: stopping it, stopping the project lead and stop everything each end the project lead's driver
+      mid-turn with the reflection still open; Reflect now is refused naming the stopped reflection and saying
+      to start it again; starting it again, or resuming, has a new driver take it over and report it
+      (`a_stopped_reflection_ends_its_driver_holds_the_next_and_carries_on_when_started_again`).
+    - The list counts a reflection as no task, as R6a's reminders do: a project lead whose drivers failed three times
       on its only reflection is listed from the third failure on, with no moment it is not
       (`a_chief_holding_only_a_reflection_is_on_no_task_so_drivers_that_failed_are_listed_at_once`), a
       reflection given up is not listed as given up, since its failed report closes it in the same append and
       the item would come and go, and a project lead waiting in its only reflection is listed once its reminders ran
       out (`a_chief_waiting_in_its_only_reflection_is_listed_once_its_reminders_ran_out`).
-    - R8's daemon tests (`control.rs`, `needs_leases.rs`, `waiting.rs`) were run with a temporary line printed
+    - R8's daemon tests (`control.rs`, `needs_drivers.rs`, `waiting.rs`) were run with a temporary line printed
       at every reflection's start, since removed: none of their projects started one, so none races a
       reflection's turn and none was changed. The same line printed in R2's orchestrator tests, so it worked.
     - Seven mutations, each restored, each failed its test: no pause check at all; the pause check for Reflect
       now only (the acceptance in the pause then started one); the resume moving the schedule's job; the
-      stopped reflection's words; the connections-failed rule on `current_task`; a given-up reflection listed; the
+      stopped reflection's words; the drivers-failed rule on `current_task`; a given-up reflection listed; the
       unanswered rule on an idle project lead only.
     - Fixtures saved from `6ba25e8` with the script, the first set holding both R2's reflections and R8's
       pause, stop, start again and blocked harness; every fixture directory of both sides is untouched, and
@@ -3139,12 +3168,12 @@ In the order they were accepted.
       clean. One failure was real, `capture-reflection.sh` above. The other two passed three times of three
       alone: `x100-harness/tests/codex_terminal.rs`
       `codex_in_a_terminal_reports_each_provider_error_as_the_right_failure` ("codex app-server did not open
-      .../app.sock") and `x100d/tests/sandbox_real.rs` `a_claude_code_connection_is_contained_and_its_server_outlives_it`
+      .../app.sock") and `x100d/tests/sandbox_real.rs` `a_claude_code_driver_is_contained_and_its_server_outlives_it`
       (line 178), both now in the flaky list. The run on the branch's last commit is in this subagent's report.
       Not verified on macOS.
   - Second verification, the verifier subagent's run at `debf5de`: FAIL on two must-fixes, with the whole workspace
     green (965 passed, 0 failed, 15 ignored). The app's list test failed 3 of about 12 runs alone, since the
-    project in front could be the one the test had already paused; and moving `RoomWait::of`'s budget arm after
+    project in front could be the one the test had already paused; and moving `DriverWait::of`'s budget arm after
     capacity failed no test. Its notes: nothing tested that the app honours `X100_DESKTOP_NOTIFICATIONS=off`;
     the terminal's footer never named `t`; the chat named a harness by its id; one ARCHITECTURE sentence on the
     round's end was stale; and stop everything on the project lead's only reflection, a stop then a pause of a
@@ -3157,7 +3186,7 @@ In the order they were accepted.
       it fails exactly as the verifier saw ("the project is paused already"), so the reading is confirmed. Alone 40
       times, 40 passed. No other R8 test leans on the order of ids; the window opening on the lowest id is the
       app's choice since `9755b91`, the oldest project, and only ids made in one millisecond tie. A table in
-      `x100-core/tests/waiting.rs` pins `RoomWait::of` by each arm alone and every pair both ways; swapping any
+      `x100-core/tests/waiting.rs` pins `DriverWait::of` by each arm alone and every pair both ways; swapping any
       two adjacent arms fails it, and `x100-orch`'s
       `work_out_of_its_leads_budget_whose_harness_is_also_cooling_off_is_told_to_its_parent` shows what the
       first swap costs the builder: the parent is no longer told.
@@ -3166,10 +3195,10 @@ In the order they were accepted.
       one notification does; making `desktop()` ignore the variable fails it. CI installs `dbus` and sets
       `X100_REQUIRE_SESSION_BUS` on Linux. The terminal's footer in the list starts with the selected item's
       keys (`x100-tui/tests/needs.rs`, at 80 columns). The chat names harnesses by name. ARCHITECTURE's sentence
-      follows `RoomWait`. Three orchestrator tests in `x100-orch/tests/reflection.rs` run the states the
+      follows `DriverWait`. Three orchestrator tests in `x100-orch/tests/reflection.rs` run the states the
       verifier had not.
     - Where R8 meets R5, through the daemon in `x100d/tests/rating.rs`: a pause or a stop landing during the
-      rating's wait used to start the project lead's turn anyway (a turn in the pause, or a connection the halt then
+      rating's wait used to start the project lead's turn anyway (a turn in the pause, or a driver the halt then
       ended); the loop now looks again after the rating, which is kept and asked once. A first message in a
       pause is rated on the resume. A project lead rated hard whose only top-tier harness is blocked waits for it and
       is told of it; a rated effort with no model of the tier lists the project lead until its range is widened.
@@ -3191,19 +3220,19 @@ In the order they were accepted.
     line and passed 3 times of 3 alone. Its second whole run: 994 passed, 0 failed, 15 ignored.
     - The second verification's must-fixes. The list test alone 40 times: no failure, and its fix removed no
       assertion. Every test file R8 added or changed, 5 times each alone: no failure. Swapping each adjacent pair of
-      `RoomWait::of`'s arms failed the table test, and budget after capacity also failed the orchestrator's test of
+      `DriverWait::of`'s arms failed the table test, and budget after capacity also failed the orchestrator's test of
       a parent being told.
     - The notes, each by a mutation that failed a test: `desktop()` ignoring the variable (1 notification against 0,
       with only the test's own call on its bus); the footer's keys emptied; harnesses named by id in the chat; the
       pause check and the stop filter in `evaluate` for the three states nobody had run.
     - Where R8 meets R5: making the loop never look again after a rating failed both the pause test ("no turn in a
-      pause") and the stop test ("no connection while stopped"). It did not mutate the blocked top-tier harness or the
+      pause") and the stop test ("no driver while stopped"). It did not mutate the blocked top-tier harness or the
       effort no model offers, whose mutations are the third builder's.
     - The real window on its own Xvfb display: `capture-needs.sh` exited 0 with five items from three projects, a
       paused project with Resume, a stopped task with Start again, and three notifications on the script's own bus.
       `capture-e2e.sh --dry-run` exited 0.
-    - Its notes, none a must-fix. Once the loop has chosen a connection to start, nothing looks at the pause again, so a
-      pause that lands during a slow sandbox or harness start still begins that connection's first turn; it could not
+    - Its notes, none a must-fix. Once the loop has chosen a driver to start, nothing looks at the pause again, so a
+      pause that lands during a slow sandbox or harness start still begins that driver's first turn; it could not
       stage a slow start on the fake harness, and ARCHITECTURE leaves a turn already running to end. `lib.sh`'s
       private bus could let a notification service it starts draw on the caller's Wayland display. The change to CI
       (`dbus`, and the session-bus flag on Linux) has not run on hosted CI. What it did not run:
@@ -3297,10 +3326,10 @@ In the order they were accepted.
     list; 3 of 3 alone after) and `x100d/tests/signals.rs`
     `a_flat_climb_with_a_work_sent_back_reflects_on_its_stall_by_itself` ("the climb stops at round 4"; then 1 failure
     in 3 runs alone, and none in 40 runs four at a time, 20 on this tree and 20 on the tree without R6b). Second: 1015
-    passed, 1 failed: `x100d/tests/sandbox.rs` `every_connection_runs_contained_in_its_agents_sandbox` ("the task is
-    done: Timeout" at line 355). Run alone, one at a time, on a quiet machine, that test failed 5 of 15 runs on the tree
+    passed, 1 failed: `x100d/tests/sandbox.rs` `every_driver_runs_contained_in_its_agents_sandbox` ("the task is done:
+    Timeout" at line 355). Run alone, one at a time, on a quiet machine, that test failed 5 of 15 runs on the tree
     without R6b and 1 of 15 with it, so it fails on `main` as R8 left it. Third: 1015 passed, 1 failed:
-    `x100d/tests/sandbox_real.rs` `a_codex_connection_is_contained_and_its_server_outlives_it` ("Address already in use",
+    `x100d/tests/sandbox_real.rs` `a_codex_driver_is_contained_and_its_server_outlives_it` ("Address already in use",
     in the flaky list). Fourth: 1015 passed, 1 failed, the sandbox test again. Fifth: 1016 passed, 0 failed, 15
     ignored, at load averages of 5 to 22 with a subagent tracing the sandbox and climb failures beside it. The
     orchestrator scanned the staged diff: no assertion removed from a test file, no `#[ignore]` or `todo!` added, and
@@ -3398,10 +3427,10 @@ In the order they were accepted.
       work, a worker moved since, a charter rewritten since, budgets that would not fit, reverted already, the
       first team), and a lead whose report waits for review is idle, so the revert retires it and its worker;
       the report waits, and the project lead's acceptance merges its branch and the work reaches main.
-    - The climb's script reads Tech's id from the start pack when the project lead's connection is new, so a connection
+    - The climb's script reads Tech's id from the start pack when the project lead's driver is new, so a driver
       started after a restart or a handoff carries on; the captured climb runs past round 13 with no failure
       and the three screenshots are new. Lifting the fake harness's limit would mean keeping saved names per
-      agent outside the connection process, in the harness's own files; nothing stored would change. Not done.
+      agent outside the driver process, in the harness's own files; nothing stored would change. Not done.
     - Fixtures from this build at `2d1e6ab`, every scenario, with `reshape` holding the new kind; `be16546` is
       untouched and still replays.
     - The round's builder's whole-workspace run at `694ded9`, browser and sandbox tests forced on, at load
@@ -3412,7 +3441,7 @@ In the order they were accepted.
   - Second verification, by a fresh verifier's run on `85158ac`: failed on one must-fix. The setting-off test of
     the Check failed in the verifier's whole-workspace run and in 2 of 6 runs alone at load averages of 6 to 8:
     the test killed the daemon as soon as the change was held, before the project lead's turn reported and waited, so
-    the next connection played the turn again, proposed a second time, and waited on that copy while the test
+    the next driver played the turn again, proposed a second time, and waited on that copy while the test
     approved the first. It found holding: the first verification's must-fix (every probe of a cited number
     held, naming it), each bound by its own gate probes, the action kind deciding the hold, the lenient parse
     only at the model's boundary, every revert refusal through the orchestrator, the saved logs replaying, and
@@ -3423,9 +3452,9 @@ In the order they were accepted.
   - Round 3, brought onto `main` with R8, by the round's builder (a subagent). What changed,
     by the builder's run:
     - The setting-off test of the Check kills the daemon once the project lead's turn has ended on its wait for the
-      decision (its connection warm), and asserts the proposal is held once before and after the restart. The
+      decision (its driver warm), and asserts the proposal is held once before and after the restart. The
       verifier's reading was reproduced first: alone beside four copies of itself, it failed once in three runs
-      at load 4, the second connection's copy held while the first was approved. With the fix, 40 runs alone beside
+      at load 4, the second driver's copy held while the first was approved. With the fix, 40 runs alone beside
       four copies at load averages of 3 to 12 passed, and 40 more after the rebase at load averages of 8 to 18;
       with the warm check removed, 2 of 2 failed. Every other R3 test that restarts a daemon or approves a held
       change after a wait, and the two new ones of the stop and the pause, passed 10 of 10 under the same load.
@@ -3445,7 +3474,7 @@ In the order they were accepted.
       holds the project lead's change with "the project is paused", it is listed with why, stays held on resume, and
       approval applies it); the builder's revert in a pause starts no turn and reaches the project lead on resume; an
       agent a stop holds is at work for a team change and a revert; a change the project lead applied is in no list;
-      a retired agent brought back by a revert is not listed for connections that failed before; the capture
+      a retired agent brought back by a revert is not listed for drivers that failed before; the capture
       sources `lib.sh`. Fixtures from this build at `e122e1e`, every scenario of both milestones.
     - The round's builder's whole-workspace run at `a1cfc3f`, browser, sandbox and session-bus tests forced on,
       at load averages of 8 to 35: build exit 0; 1033 passed, 0 failed, 15 ignored, nothing rerun; clippy and
@@ -3464,7 +3493,7 @@ In the order they were accepted.
       restart); the fold's check of a project lead's signals removed; a signal made during the reflection counted; growth
       allowed on a team over six leads; the bound on cited signals and their de-duplication; an approved change
       credited to the project lead; the pause condition taken out of the gate; the stop check on a fold's workers and on a
-      revert's demotion; the clearing of connection failures at retirement. With the one-role rule on, a second copy of a
+      revert's demotion; the clearing of driver failures at retirement. With the one-role rule on, a second copy of a
       retire, a fold, a charter and a promote is each refused by the plan with a reason.
     - The real window on its own Xvfb display: `capture-reshape.sh` exited 0, with the setting on, the project lead's change
       in the history with its round and its signal in words, the revert, "Needs you" at 0 and no failed round.
@@ -3543,7 +3572,7 @@ In the order they were accepted.
       lands or goes back; its report stays refused, naming the wait, until then.
     - A pass is reused at every level for the same tree. Merges into one branch are checked in turn, each on what
       the one before landed; checks into different branches run two at a time on the machine, each only while
-      the machine has the room a connection needs. A check that holds a merge says since when on its task.
+      the machine has the room a driver needs. A check that holds a merge says since when on its task.
     - The writer of a line is found through every merge of the tasks below, so a line from before a Send back
       still reaches its writer. A removed line can be commented on (`LineRef.removed`, `Line.removed`), and the
       comment reaches the agent whose task removed it.
@@ -3774,8 +3803,8 @@ In the order they were accepted.
   `r4-benchmark-runner` from `b542be8`: a new crate, `x100-bench`, and the task directory `bench/tasks/product-build`.
   Nothing in `x100-core`, `x100-proto`, `x100-client`, `x100-orch` or the daemon changed. The design is in
   `docs/BENCHMARK.md`, "The runner, as built in R4". Its verifications and later rounds are at the end of this entry.
-  - What it does. `x100-bench run` runs one arm of a task to its budget: solo outside x100, through x100's own harness
-    adapter and sandbox code, since the project lead always works through a lead; fixed and evolving as projects on a daemon of the
+  - What it does. `x100-bench run` runs one arm of a task to its budget: solo outside x100, through x100's own driver
+    and sandbox code, since the project lead always works through a lead; fixed and evolving as projects on a daemon of the
     runner's own, on the fake clock. It answers what waits for the builder by the task's operator script and counts
     each act, and writes `result.json` and `curve.csv`. `x100-bench report` writes one HTML page with each arm's curve
     drawn as SVG. `x100-bench score` is the eval's command: 25 user flows in headless Chromium. `x100-bench pilot`
@@ -3790,8 +3819,8 @@ In the order they were accepted.
   - The builder's whole-workspace runs at `0593a6e`, browser, sandbox and session-bus tests forced on, no `CHROME`, at
     load averages of 10 to 13 with another builder beside it. First: 1070 passed, 2 failed, 15 ignored, the failures
     being `x100-app/tests/evidence.rs` `a_recorded_page_shows_in_files_as_evidence_of_its_task` (in the flaky list)
-    and `x100d/tests/fernleaf.rs` `fernleaf_runs_through_the_daemon` (no start pack for the new connection, line 365),
-    neither touched by R4; each passed 3 of 3 alone after. Second: 1072 passed, 0 failed, 15 ignored. Build, clippy with
+    and `x100d/tests/fernleaf.rs` `fernleaf_runs_through_the_daemon` ("no start pack for driver", line 365), neither
+    touched by R4; each passed 3 of 3 alone after. Second: 1072 passed, 0 failed, 15 ignored. Build, clippy with
     `-D warnings` and `cargo fmt --check` exit 0.
   - Mutations, each failing its test and restored: the area summed to the budget from every step (2 curve tests
     fail); the report leaving out the solo arm (the report's test fails); the suite copied into the starting state
@@ -3827,7 +3856,7 @@ In the order they were accepted.
     - *The pilot's fairness.* `--pilot` refuses a suite in a git checkout or under the repository and says how to
       make a private one; `--suite` takes one with the same scenarios. The solo agent's key is in a vault of the
       run's own and its requests go through that vault's proxy and the gate's rules at the operator's level, as an
-      x100 connection's do (`tests/fair.rs`). Each round's ending is recorded, the report counts rounds ended by their
+      x100 driver's do (`tests/fair.rs`). Each round's ending is recorded, the report counts rounds ended by their
       budget, and `x100-bench pilot --out` warns of them.
     - *Notes.* The brief now says what the suite relied on (`tests/suite.rs` checks the brief names every
       selector, call and field). A score outside 0 to the suite's size is refused and says so. Idle and wall-clock
@@ -3926,7 +3955,7 @@ In the order they were accepted.
     `X100_REQUIRE_*` set each of these fails by name, and without it they pass as skipped, which cargo's summary
     does not show.
   - **Disk and time for one agent:** 6.6 GB after a build, 57 GB after the tests' build, 2 minutes and 38
-    minutes. Before R12, x100 offered the daemon's floor of 50 GB on starting a connection and nothing else: no
+    minutes. Before R12, x100 offered the daemon's floor of 50 GB on starting a driver and nothing else: no
     reserve per build, nothing removed when work merged, and worktrees kept for ever, so a new worker per task
     meant a new 60 GB build per task.
   - **The four checks as the check command:** the check runs in a sandbox of its own on a fresh copy of the
@@ -3946,8 +3975,8 @@ In the order they were accepted.
     the lab's. A path at, in or holding a credential location, or the daemon's data or the project's folder, is
     refused, and so is a variable x100 sets or whose name says it is a secret. Settings in the app (its own part)
     and the terminal interface (three rows) set it.
-  - Disk: with a build room, a connection starts only while the disk has the floor and the build room for it and each
-    of the project's live connections (`Incompatible::BuildRoom`); a check waits for the floor and one build room.
+  - Disk: with a build room, a driver starts only while the disk has the floor and the build room for it and each
+    of the project's live drivers (`Incompatible::BuildRoom`); a check waits for the floor and one build room.
     When an agent's merge lands and it holds no other task, the files git ignores in its worktree are moved
     aside and removed.
   - Every start pack carries the repository's `AGENTS.md` as committed on main, up to 16 KiB.
@@ -4008,7 +4037,7 @@ In the order they were accepted.
   - **Screenshots.** `capture-dogfood.sh` on a private Xvfb: the Log's first lines ("Opened the repository on main
     at …, with 2 branches and the remote origin"), and the sandboxes part refusing `~/.cargo` whole with its
     reason, then taking the toolchain's parts, `CARGO_HOME` and `RUSTUP_HOME` and 70G. The refusal ran off the
-    left of the row: every Settings notice now wraps (`notice::line`). The capture's key input lacked `=`, `_` and
+    left of the row: every Settings notice now wraps (`notice::line`). The capture's driver lacked `=`, `_` and
     `~`.
   - **The check of x100 in a sandbox**, `x100s_own_repository_by_hand`, data at `/home/ant/.r12d`, the clone and
     its bare `origin` in the builder's scratch folder, nothing else building:
@@ -4223,9 +4252,9 @@ In the order they were accepted.
     item it had not read yet sorted first, and with none read the order was that of the ids, which are random
     within a millisecond. Printed while it ran, the failing takeover was given the reflection, still unread, ahead
     of two items it had read at seq 76 and 77. Ruled out by the same logs: the takeover's turn started and
-    reported every time; the round's end waited on no connection (it was never reached); the eval was not run for
+    reported every time; the round's end waited on no driver (it was never reached); the eval was not run for
     round 2 at all; the script's turns matched in the same order in passes and failures, only the input's order
-    differed. Now the fold records each item's place in the log (`Inbox` keeps it beside the lease holding the
+    differed. Now the fold records each item's place in the log (`Inbox` keeps it beside the driver holding the
     item; folded state only, nothing stored changes) and the loop reads the order from the state; the map is
     gone. New tests: `x100-orch/tests/waits.rs`
     `items_delivered_together_reach_the_turn_in_the_order_they_arrived` delivers two tasks in one append whose
@@ -4264,8 +4293,8 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   no display, a real `x100d` on the real clock with default settings, the builder's local logins. It types "Create
   a todo app as a proof of concept, with a small backend API ..." into the first-run box and waits for the project lead's
   final report. It checks: a reply in the chat, a BRD, the task Done, `index.html` on main with an input, a list
-  and a `fetch(`, `server.js` on main keeping `todos.json`, agents the project lead started, the project lead on a terminal connection
-  with recorded chunks, spend in Budget, the connection choice and report in the Log, nothing left running, and in
+  and a `fetch(`, `server.js` on main keeping `todos.json`, agents the project lead started, the project lead on a terminal driver
+  with recorded chunks, spend in Budget, the driver choice and report in the Log, nothing left running, and in
   headless Chromium, against `node server.js`, a todo that survives a restart of the server. The runs below used
   the brief before 2026-11-14: one `index.html` keeping its todos in `localStorage`.
 - **The orchestrator's run**, on the Codex login only (`claude` taken off the path, since the Claude login was at
@@ -4289,7 +4318,7 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 - **Not shown:** a team. The brief is small, so the project lead worked alone, as rule 4 allowed until 2026-11-14. Leads and workers have met
   only scripted and fake models. The final code was not confirmed end to end on Claude Code, and Claude Code did no
   work in part two. `cleanup-e2e.sh` has not been run against a real Homebox.
-- **Rough in the real window at the time:** a terminal connection's screen was scaled down and hard to read at 1400 by
+- **Rough in the real window at the time:** a terminal driver's screen was scaled down and hard to read at 1400 by
   900 (since changed: the terminal is never shrunk). On Codex the project lead's first chat line arrives only when the turn
   ends, after the report card.
 
@@ -4323,7 +4352,7 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 - **Pending, the owner's: which models a new project allows its project lead.** R5 chooses the project lead's model by tier from
   what the builder allows, but a new project still allows only each terminal harness's cheapest model,
   claude-haiku-5-5 and gpt-6-luna, both below the mid tier (`x100d/src/defaults.rs`, outside R5's crates). So out
-  of the box every rating falls back to the small tier, and the Log line for the project lead's first connection says the
+  of the box every rating falls back to the small tier, and the Log line for the project lead's first driver says the
   builder allows nothing on the rated tier. Allowing each terminal harness's mid and top models by default would
   let the rating choose; on a subscription login they cost nothing extra, though budgets count them at list
   price. R5 also places gpt-6.1-terra below the mid tier by its price, half Sonnet's. The verifier confirmed
@@ -4339,8 +4368,8 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   and for learning across tasks. All of it is proposed and none of it is built.
 - **Pending, the owner's: the benchmark's runner (R4).** Choices R4's builders made for the owner, each marked
   **proposed** in `docs/BENCHMARK.md`:
-  - Solo runs outside x100, as one harness on x100's harness adapter, sandbox, vault, proxy and gate rules, rather than
-    as a project lead told to form no team, which nothing would enforce: the project lead always works through a lead.
+  - Solo runs outside x100, as one harness on x100's driver, sandbox, vault, proxy and gate rules, rather than as a
+    project lead told to form no team, which nothing would enforce: the project lead always works through a lead.
   - The suite has 25 scenarios, not about 60, each checked by hand against a reference solution.
   - The setup pause: once the project lead has set the project up the runner pauses it, sets the objective, puts the suite
     in place and resumes, so every arm's round 1 starts the same way.
@@ -4391,11 +4420,11 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 ## Known limits
 
-- **Sandbox (M10, M11):** a connection can read the token of the login it runs on, and in a Codex or Antigravity
+- **Sandbox (M10, M11):** a driver can read the token of the login it runs on, and in a Codex or Antigravity
   login directory it sees entries made after its sandbox and can make new ones (see ARCHITECTURE, "What a
-  sandbox shows of a login"). A connection can read every committed object of its project, and with
+  sandbox shows of a login"). A driver can read every committed object of its project, and with
   `run_without_sandbox` on it can write any branch. The proxy refuses literal loopback but not a name that
-  resolves to it, so a connection could reach a local Homebox port (where it holds no key). Process logs inside a
+  resolves to it, so a driver could reach a local Homebox port (where it holds no key). Process logs inside a
   sandbox and bytes given to `add_file` are not redacted. A process that exits by itself is not recorded as exited.
 - **Gate (M12):** at "Every decision" every tool call is held, `wait` and `report` included.
 - **The whole-workspace run's length:** the replay of saved logs (`cargo test -p x100-store --test stored_logs`) takes
@@ -4404,8 +4433,8 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 - **Sandbox port mappings:** the daemon takes the sandbox's helper program from beside its own executable and checks
   only that it is there. The tunnel ignores a frame it does not know, so an older helper beside a newer daemon would
   drop the request to stop listening without a word, and the fault fixed on 2026-11-18 would come back; nothing checks
-  the two were built together. Two connections of one agent overlapping in a handoff, and a daemon restart with a
-  connection live, are not tested for their mappings.
+  the two were built together. Two drivers of one agent overlapping in a handoff, and a daemon restart with a driver
+  live, are not tested for their mappings.
 - **What needs the builder, pause and stop (R8):** a merge waits for the builder as the project's review setting
   says (R7), and a check that could not run is listed too. A stopped task is
   started again by the same agents; handing it to someone else is its delegator's, by delegating the work anew,
@@ -4414,24 +4443,24 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   not a harness. Requests on one connection are answered in order, so a stop sent behind a slow request on the
   same connection waits for it. The list is worked out again for a project on each of its events, a pass over
   its actions, chat, agents and tasks; not measured with many busy projects. A program gone from where the daemon
-  found it is told apart by a connection's start and blocks its harness, shown by tests of the connection and the
+  found it is told apart by a driver's start and blocks its harness, shown by tests of the driver and the
   orchestrator, not through the daemon: under the sandbox a run with the fake harness taken away also failed
   with exit 1 before the check saw it. A credential added for anything unblocks a harness refused its key, since
   the log cannot say which credential is which harness's; the next failure blocks it again. Once the loop has
-  chosen a connection to start, nothing looks at the pause or a stop again before that connection's first turn, so one
+  chosen a driver to start, nothing looks at the pause or a stop again before that driver's first turn, so one
   that lands during a slow sandbox or harness start does not hold it; only the wait for a rating is looked at
   again, and no test stages a slow start. Hosted CI has not run since it was changed to install `dbus` and
   require a session bus on Linux.
 - **Integrations (M12I):** the minted Homebox key stays after Disconnect, since an edit key cannot revoke itself.
 - **Memory (M13):** transcripts are not searched. The 1,000-note case writes notes through the crate, not a
   thousand tool calls. Nothing captures what an agent read automatically; the guide tells it to remember.
-- **Lab (M14):** a lab connection on an API-key harness cannot reach its model, since the vault refuses lab connections
+- **Lab (M14):** a lab driver on an API-key harness cannot reach its model, since the vault refuses lab drivers
   every credential. `team.toml` is not written when a team change is approved.
 - **Handoff (M9):** the Stateright model is unchanged; fencing is covered by tests, not the model. A daemon starved
   for over a second could stop reading a dead harness's last line. An interrupted older item is listed after a
   newer one in the next turn's input.
 - **App (M15, M16):** the held strip, a preview address and the memories view were never seen in a real window,
-  since the script produces none. The log wraps mid-word. Facts truncate. A live terminal connection in the drilldown
+  since the script produces none. The log wraps mid-word. Facts truncate. A live terminal driver in the drilldown
   and a resize from the real window are covered by tests only.
 - **Evidence:** a feature that changes only a page's script, not its markup or styles, needs no recording. A
   recording of an app split over two exposed addresses reaches only the one it starts at. A recording's card in
@@ -4440,17 +4469,17 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   project asks first. The usage thresholds are guesses until a real login shows what one turn uses of a window.
   What Claude Code's `StopFailure` and Codex's `usageLimitExceeded` carry at a real limit, and whether Claude
   Code's status line is current at a turn's end, were not seen: no real login was used. The disk floor stops new
-  connections but not a build already running. Not verified on macOS (memory from `sysinfo`, disk from `statvfs`).
+  drivers but not a build already running. Not verified on macOS (memory from `sysinfo`, disk from `statvfs`).
   A limit message is read loosely where its form is unusual, and each such case falls back to the one-hour
   wait: "1,000 minutes" reads as no delay, "5.5 hours" as 5, and a message naming two windows takes the window
   from one and the time from the other. A project lead with no task that hits a limit has no test of its own. The
   test that restarts the daemon on the real clock takes about a minute and allows 20 s for the queue to form.
   The Budget tab's bars for memory and disk show no mark at the floor.
 - **Objective (R1):** with `run_without_sandbox` on, the eval runs uncontained and nothing is hidden from
-  connections. An eval given the network under bubblewrap has the host's own, loopback included. A round that ends
+  drivers. An eval given the network under bubblewrap has the host's own, loopback included. A round that ends
   by its budget or time is scored on main as the project lead last reported it.
   The round machine is checked by an exhaustive table of its states and events, not by a Stateright model. The
-  daemon's message when it reaps a killed daemon's eval calls it a connection.
+  daemon's message when it reaps a killed daemon's eval calls it a driver.
 - **Task tree (R6a):** a builder's message the project lead leaves unanswered is handled by the coordinator's
   rule, which the owner kept on 2026-11-28. A project lead that keeps ignoring one gets as many reminders as a
   stalled task gets nudges, and then the builder is told in the chat; the request itself is still not opened as
@@ -4484,16 +4513,16 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 - **The project lead's rating (R5, and each new task since the owner's decision of 2026-11-28):** a request that is
   neither the first message nor a new task, such as a hard follow-up answered in the chat or work joined to a
   task the project lead holds, is not rated, so the rating of the task in force stands until the next new task. When a
-  rating leaves the project lead's effort as it was, its warm connection is not ended for a new tier. A rated effort that no allowed model of the tier offers (a fake script that lists no `max`,
+  rating leaves the project lead's effort as it was, its warm driver is not ended for a new tier. A rated effort that no allowed model of the tier offers (a fake script that lists no `max`,
   say) leaves the project lead waiting with no effort in its range; Claude Code's and Codex's catalogues offer every
-  level. A warm connection is not ended for its tier, so a project lead that had a connection before the builder's first
-  message (one woken by an objective set first) keeps it while its effort still fits. The confidence of a rating is
+  level. A warm driver is not ended for its tier, so a project lead that had a driver before the builder's first message
+  (one woken by an objective set first) keeps it while its effort still fits. The confidence of a rating is
   recorded and not acted on. The rating's question and its four descriptions are x100's own wording, never put
   to a real decision model. Codex's tiers are read from its prices, not measured. A first message with nothing
   to rate (only whitespace, or only an attachment) still spends the call. A log from before R5 that stops
-  between the builder's first message and the project lead's first connection is rated when that project lead first starts. The
+  between the builder's first message and the project lead's first driver is rated when that project lead first starts. The
   project lead's own `set_effort` can name the project lead, as before R5, so it can move its rated range. The Log's line
-  for the range does not say the rating set it. Nothing tests that a lab connection, started for an arm of a
+  for the range does not say the rating set it. Nothing tests that a lab driver, started for an arm of a
   trial and not for work, is left out of the tier rule. R5 committed no capture script: the one its builder and
   verifier ran is not in the repository.
 - **The project lead reshapes the team (R3):** a charter rewritten while its agent works reaches that agent only at its next
@@ -4501,9 +4530,9 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   change per reflection, within the bounds above; the builder's own `form_team` is not bounded by them. A change the
   project lead applied is in the Log and the history, and in no list of what needs the builder and no desktop notification. A
   revert of a lead's promotion is refused while it holds a task. The fake harness keeps a name saved with `save` only
-  in the connection that saved it, so a script that must survive a new connection reads ids from the start pack. A daemon
-  killed with a connection live can leave the data directory held for a moment, so the daemon's R3 test waits for the
-  killed daemon's connections and sandboxes to end before starting it again. A fold of a lead with many workers is one
+  in the driver that saved it, so a script that must survive a new driver reads ids from the start pack. A daemon
+  killed with a driver live can leave the data directory held for a moment, so the daemon's R3 test waits for the
+  killed daemon's drivers and sandboxes to end before starting it again. A fold of a lead with many workers is one
   change, however many it moves. A swap (retire a lead, add one) at six leads is allowed at every reflection, so churn
   is bounded only by money and one change per reflection. The project lead's `set_budget`, which existed before R3, can raise
   a lead it added at $1 outside a reflection, within the project's total and held at "Medium and up" and "Every
@@ -4556,10 +4585,10 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   request out is judged with no decision model, and the round's budget interrupts its one turn: the full list is in
   `docs/BENCHMARK.md`, "The arms". `x100-bench`'s `team.rs`, `score.rs` and `report.rs` are over 600 lines.
 - **x100 builds x100 (R12):** what the first part left, each with what is recommended.
-  - A reflection's connection failures fail the builder's task. A reflection is the project lead's current task only
-    while it holds no other (`fold/project/signals.rs`), and a connection that fails three times reports the agent's
-    current task failed (`x100-orch/src/project/takeover.rs`, `failed`), so a project lead whose reflection turns fail
-    beside the builder's task sends the builder's task back failed while the reflection stays open. Seen in round 2 in
+  - A reflection's driver failures fail the builder's task. A reflection is the project lead's current task only while it
+    holds no other (`fold/project/signals.rs`), and a driver that fails three times reports the agent's current
+    task failed (`x100-orch/src/project/takeover.rs`, `failed`), so a project lead whose reflection turns fail beside
+    the builder's task sends the builder's task back failed while the reflection stays open. Seen in round 2 in
     the app's `lab.rs`, whose script's reflection could not run; not fixed, as it is R2's design. Recommended:
     the failure goes to the task the failing turn was given.
   - The fake harness runs an agent's commands with no `HOME`, so two of R12's tests fail in a worker's run of the
@@ -4574,7 +4603,7 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   - A Unix socket's path is at most 107 bytes, and an agent's worktree is 47 characters deeper than the
     repository. The daemon tests put sockets under `target/tmp`, so a repository at a path longer than 22
     characters fails them in a worktree. Recommended, and in `docs/DOGFOOD.md`: a clone at a short path.
-  - A long command: a connection that waits on one it started is taken over after six stall timeouts (30 minutes by
+  - A long command: a driver that waits on one it started is taken over after six stall timeouts (30 minutes by
     default), and Claude Code ends a command of its own after ten minutes at most, by its documentation, not tested
     here. Recommended: the builder raises the stall timeout, and the suite runs as the check or with
     `start_process`.
@@ -4585,8 +4614,8 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   - The git directory, `config` included, is shown read-only to every agent: a remote whose address holds a
     password would be visible. None of this repository's does.
   - No cache shared between agents' builds, and no quota on a running build: the build room is reserved before a
-    connection starts, not enforced while it builds.
-- **Files over 600 lines:** `desk.rs`, `pack/mod.rs`, `team/mod.rs`, `settings/mod.rs`, `connection/mod.rs` (613) and
+    driver starts, not enforced while it builds.
+- **Files over 600 lines:** `desk.rs`, `pack/mod.rs`, `team/mod.rs`, `settings/mod.rs`, `driver/mod.rs` (613) and
   two integration test files.
 
 ## Known flaky tests, not traced
@@ -4604,7 +4633,7 @@ Each failed under heavy load and passed alone.
 - `x100d/tests/capacity.rs`, `twenty_agents_run_a_scripted_project_to_the_end_within_the_caps`: "the project
   did not finish" at line 564, also when run alone. Found on 2026-12-01 while building T-210, and present before
   it: on d76fda8d it failed 3 runs in 8 alone, and on T-210's build 7 in 18 (a
-  whole-workspace run, then 1 alone, 5 alone, 3 at once and 8 alone: 1, 1, 0, 0 and 5 failed). Each time one worker's single connection
+  whole-workspace run, then 1 alone, 5 alone, 3 at once and 8 alone: 1, 1, 0, 0 and 5 failed). Each time one worker's single driver
   stays Running with its part's task in progress, nothing failed, and the rest of the project done. Not traced.
 - `x100-orch/tests/merge_review.rs`, `checks_of_merges_into_the_same_branch_run_one_after_another_on_what_landed`: at
   line 1904, "one after another", the two checks' times overlapping, the one holding both files having started first.
@@ -4619,19 +4648,19 @@ Each failed under heavy load and passed alone.
   whole-workspace run on 2026-11-13; five passes alone after.
 - `x100-app/tests/real_e2e.rs`, `the_same_run_goes_through_on_the_fake_provider`: in headless Chromium a todo
   added before a reload was lost after it. Once in a whole-workspace run on 2026-11-13; three passes alone after.
-- `x100d/tests/sandbox.rs`, `every_connection_runs_contained_in_its_agents_sandbox`: no "fetched" reply within the
+- `x100d/tests/sandbox.rs`, `every_driver_runs_contained_in_its_agents_sandbox`: no "fetched" reply within the
   wait. Once in a whole-workspace run on 2026-11-14, where it took 31 s; six passes alone after, under 2 s each.
-- `x100d/tests/process.rs`, `a_connection_killed_with_the_daemon_during_its_handshake_is_reaped_on_the_next_start`:
+- `x100d/tests/process.rs`, `a_driver_killed_with_the_daemon_during_its_handshake_is_reaped_on_the_next_start`:
   two processes still running. Once, in a subagent's run.
 - `x100d/tests/terminal.rs`, a Codex test: no chunk reported during a turn. Once, in a subagent's run.
 - `x100-app/tests/window.rs`, `the_first_message_creates_the_project...` at line 254. Once, in a subagent's run.
 - `x100d/tests/expose.rs`, `at_every_decision_nothing_listens_until_the_builder_approves`: the fetch of the
   exposed page at line 424 did not return the page. Once in a whole-workspace run on 2026-11-14, with a second
   agent's build running beside it; three passes alone after.
-- `x100d/tests/sandbox_real.rs`, `a_codex_connection_is_contained_and_its_server_outlives_it`: the next connection's
-  fetch of the first connection's server was not in its results (line 178). Once in a whole-workspace run on
+- `x100d/tests/sandbox_real.rs`, `a_codex_driver_is_contained_and_its_server_outlives_it`: the next driver's
+  fetch of the first driver's server was not in its results (line 178). Once in a whole-workspace run on
   2026-11-17, with another agent's builds running beside it; three passes alone after.
-- `x100d/tests/handoff.rs`, `a_daemon_call_in_flight_when_its_connection_dies_takes_effect_once`: the connections after
+- `x100d/tests/handoff.rs`, `a_daemon_call_in_flight_when_its_driver_dies_takes_effect_once`: the drivers after
   the crashed one were not the one expected (line 269). Once in a whole-workspace run on 2026-11-15, in the
   project-lead-through-leads subagent's run; its file passed twice alone after. The test's scenario was not changed.
 - `x100d/tests/expose.rs`, the same test as above, failed the same way once more in that run, and passed twice
@@ -4639,13 +4668,13 @@ Each failed under heavy load and passed alone.
 - `x100d/tests/sandbox_real.rs`, the same Codex test, failed another way in R9's second verification on
   2026-11-17: "codex app-server did not open .../app.sock", then a 138 s timeout, with the load average at 11
   to 19; three passes alone after. `expose.rs` above failed in that run too, at line 424.
-- `x100d/tests/sandbox_real.rs`, `a_claude_code_connection_is_contained_and_its_server_outlives_it`: the next
-  connection's fetch of the first connection's server was not in its results (line 178), as in the Codex test above.
-  Once in the whole-workspace run of R8 rebased onto R2, on 2026-11-18, with another agent's build beside it; three
-  passes alone after. Both line-178 failures, by reading and not reproduced (2026-11-18): the test took its server's
-  port from the host's own range and freed it, so a connection's route could be given that port and mapped inside before
+- `x100d/tests/sandbox_real.rs`, `a_claude_code_driver_is_contained_and_its_server_outlives_it`: the next driver's
+  fetch of the first driver's server was not in its results (line 178), as in the Codex test above. Once in the
+  whole-workspace run of R8 rebased onto R2, on 2026-11-18, with another agent's build beside it; three passes
+  alone after. Both line-178 failures, by reading and not reproduced (2026-11-18): the test took its server's port
+  from the host's own range and freed it, so a driver's route could be given that port and mapped inside before
   the server listened there, and the server could not start. The test now holds a port below that range, as
-  `sandbox.rs` does; see "A connection's addresses stayed mapped" under [Resolved incidents](#resolved-incidents).
+  `sandbox.rs` does; see "A driver's addresses stayed mapped" under [Resolved incidents](#resolved-incidents).
 - `x100-harness/tests/codex_terminal.rs`, `codex_in_a_terminal_reports_each_provider_error_as_the_right_failure`:
   "codex app-server did not open .../app.sock". Once in the same run, and once in R1's round 2 run; three passes
   alone after.
@@ -4685,10 +4714,10 @@ Each failed under heavy load and passed alone.
 - `x100-app/tests/agent_terminal.rs`, all three tests: the screen was never drawn and the view did not settle.
   Once each in R2's first builder's whole-workspace run on 2026-11-17, with other agents' builds beside it; all
   three passed alone after.
-- `x100d/tests/handoff_planned.rs`, `a_connection_below_its_agents_narrowed_range_hands_off`: no start pack
-  for the connection after the handoff (`handoff/rig.rs` line 293). Once in the orchestrator's second whole-workspace run
-  with R2 staged on 2026-11-18, with nothing else building; 127 passes of 127 after. A connection writes its pack to the
-  transcript before it can act, so the connection the test took as the new one had not got that far, or never did. Not
+- `x100d/tests/handoff_planned.rs`, `a_driver_below_its_agents_narrowed_range_hands_off`: "no start pack for driver"
+  for the driver after the handoff (`handoff/rig.rs` line 293). Once in the orchestrator's second whole-workspace run
+  with R2 staged on 2026-11-18, with nothing else building; 127 passes of 127 after. A driver writes its pack to the
+  transcript before it can act, so the driver the test took as the new one had not got that far, or never did. Not
   traced.
 
 ## Resolved incidents
@@ -4702,7 +4731,7 @@ One line each, kept because each changed something.
 - **The owner's daemon started by a builder** (R12, 2026-11-19, 07:16): R12's builder ran a shell command whose
   unquoted here-document expanded a backquoted `x100` into a run of the installed `x100`, which found no daemon
   answering and started `~/.cargo/bin/x100d` on the owner's own data directory. The builder saw it 16 seconds
-  later and stopped it by its process id with SIGTERM. It had started no connection (none was recorded and none was
+  later and stopped it by its process id with SIGTERM. It had started no driver (none was recorded and none was
   running) and the builder read nothing of the owner's data; the daemon's log files changed that minute, so it
   wrote something there, most likely its start and what it found installed.
   What changed: the builder's scripts quote every here-document.
@@ -4714,16 +4743,16 @@ One line each, kept because each changed something.
   `sh` writes the file, so the test's process never opens it; with the same slow fork during the write, 5 of 5
   pass. 4 of 800 failed sixteen at a time before, 0 of 800 after; 0 of 60 alone and 0 of 40 four at a time both
   before and after.
-- **A connection's addresses stayed mapped in its sandbox** (traced 2026-11-18): the tunnel never stopped listening
-  inside at an address it mapped. When a connection ended the host freed its route's port, and if the host gave that
-  port to the next connection's route, mapping it failed inside with "Address already in use" and the connection failed.
-  `sandbox_real.rs` failed so ("mapping 127.0.0.1:45038 into the sandbox"). A proxy made to reuse a freed route port
-  failed both `sandbox_real.rs` tests in the one run made of it, and both passed in one run with the fix. Dropping a
-  mapping now stops the listening inside (an `UNLISTEN` frame on the tunnel); a connection holds its route's and its
-  harness's mappings for its life, and a process its route's. `contract.rs` `a_dropped_mapping_frees_its_address_inside`
-  and the last connection's route in `sandbox.rs` hold it. The two tests whose server took a port the host had just
-  freed hold one below the host's range. `sandbox_real.rs`: 0 of 60 alone and 1 of 40 four at a time before (that one
-  "the server outlived its sandbox", not traced), 0 of 60 and 0 of 40 after.
+- **A driver's addresses stayed mapped in its sandbox** (traced 2026-11-18): the tunnel never stopped listening inside
+  at an address it mapped. When a driver ended the host freed its route's port, and if the host gave that port to the
+  next driver's route, mapping it failed inside with "Address already in use" and the driver failed. `sandbox_real.rs`
+  failed so ("mapping 127.0.0.1:45038 into the sandbox"). A proxy made to reuse a freed route port failed both
+  `sandbox_real.rs` tests in the one run made of it, and both passed in one run with the fix. Dropping a mapping now
+  stops the listening inside (an `UNLISTEN` frame on the tunnel); a driver holds its route's and its harness's
+  mappings for its life, and a process its route's. `contract.rs` `a_dropped_mapping_frees_its_address_inside` and the
+  last driver's route in `sandbox.rs` hold it. The two tests whose server took a port the host had just freed hold one
+  below the host's range. `sandbox_real.rs`: 0 of 60 alone and 1 of 40 four at a time before (that one "the server
+  outlived its sandbox", not traced), 0 of 60 and 0 of 40 after.
 - **A test read the client's copy before it held what a request did** (traced 2026-11-18): the daemon queues a
   request's answer at once and each log's events from a task of their own, and the protocol orders the two in no
   way, so an answer can arrive before the events it caused. `x100-tui/tests/reflection.rs` read a project its
@@ -4741,11 +4770,11 @@ One line each, kept because each changed something.
   orchestrator sources of `b542be8` and the host made to reuse a freed route port, both `sandbox_real.rs` tests failed
   with "Address already in use"; with the fix and the same change both passed. With the drop of a mapping made to do
   nothing, `a_dropped_mapping_frees_its_address_inside` failed on bubblewrap and on Docker, and the daemon's sandbox
-  test failed on the last connection's route. The two `sandbox_real.rs` tests passed 20 runs alone and 20 four at a time.
+  test failed on the last driver's route. The two `sandbox_real.rs` tests passed 20 runs alone and 20 four at a time.
   By reading: only the host sends the new frame, the inside end removes only an address it listens at, nothing new is
-  reachable, and no mapping is dropped before its connection, its process or its sandbox ends. With event notices held
+  reachable, and no mapping is dropped before its driver, its process or its sandbox ends. With event notices held
   back 25 ms the reflection and gate tests passed with `caught_up` and failed without it. No assertion was loosened.
-  What it did not run: two connections of one agent overlapping in a handoff and a daemon restart with a connection live,
+  What it did not run: two drivers of one agent overlapping in a handoff and a daemon restart with a driver live,
   which it checked by reading; the builder's reproduction of "Text file busy"; macOS.
 - **The orchestrator's run on `main` with the three staged, 2026-11-18,** browser, sandbox and session-bus tests
   forced on, no `CHROME`, R7's and R4's builders working beside it: one whole-workspace run, at load averages of 10 to
@@ -4758,24 +4787,24 @@ One line each, kept because each changed something.
 - **In-flight call flake:** the fake harness reported a tool result when the daemon answered, not when it read the
   answer. It now reports its own results as the real harnesses do, and a desk test with no timing proves the wait
   for calls in flight. 7 of 129 failures before, 0 of 120 after.
-- **Sandbox test flake:** the test stopped the connection mid-turn, so the next connection never fetched. It now waits
-  for a warm connection. The product was right. 8 of 33 before, 0 of 50 after.
+- **Sandbox test flake:** the test stopped the driver mid-turn, so the next driver never fetched. It now waits for
+  a warm driver. The product was right. 8 of 33 before, 0 of 50 after.
 - **A turn that waited was counted as one without progress** (traced 2026-11-18, branch `flake-trace`): the end
   of a turn judged "waited on" by the waits still open, so when what an agent waited for came before its turn
   ended, the turn counted as one without progress. At the daemon's limit of 3 that is a needless nudge; at the
   limit of 1 every x100d test sets, the task is reported failed. `signals.rs`
   `a_flat_climb_with_a_work_sent_back_reflects_on_its_stall_by_itself` failed so when the sent-back worker, warm,
-  reported before Tech's turn ended: Tech's "Raise the score" failed, its next connections replayed the worker's report
+  reported before Tech's turn ended: Tech's "Raise the score" failed, its next drivers replayed the worker's report
   with no current task, and the project lead had nothing to do with a failed report. In the code since M6a. A sleep after
-  Tech's wait failed it 3 of 3 before and passed 3 of 3 after. The connection now counts the waits its calls opened at
+  Tech's wait failed it 3 of 3 before and passed 3 of 3 after. The driver now counts the waits its calls opened at
   both ends of a turn; `x100-orch/tests/waits.rs` holds the case on the fake clock. 0 of 60 alone and 0 of 40
   four at a time after.
-- **Sandbox test flake, again** (traced 2026-11-18): `every_connection_runs_contained_in_its_agents_sandbox` timed
+- **Sandbox test flake, again** (traced 2026-11-18): `every_driver_runs_contained_in_its_agents_sandbox` timed
   out on "the task is done". Its probe turn matched any input with "ESCAPE", and the task at the time
-  used the first message as its title, so every project lead connection given that task alone failed on
-  `{{input:Home}}`. The test passed only when the third connection's first turn also held Ops's report, a race between
-  agents nothing promises. A sleep before Ops's report failed it 3 of 3. The probe now matches only the message, and the
-  test prints the project on a timeout. 3 of 30 alone and 4 of 40 four at a time before; 0 of 60 and 0 of 40 after.
+  used the first message as its title, so every project lead driver given that task alone failed on `{{input:Home}}`. The
+  test passed only when the third driver's first turn also held Ops's report, a race between agents nothing
+  promises. A sleep before Ops's report failed it 3 of 3. The probe now matches only the message, and the test
+  prints the project on a timeout. 3 of 30 alone and 4 of 40 four at a time before; 0 of 60 and 0 of 40 after.
 - **Both, by the orchestrator's run on `main`, 2026-11-18.** The orchestrator had seen the sandbox test fail 6 of 30
   runs alone before the fix (5 of 15 on `main` as R8 left it, 1 of 15 with R6b), and the climb test fail twice. With
   the fix staged: the new test in `x100-orch/tests/waits.rs` passed, and failed with the count of waits ignored in
@@ -4793,9 +4822,9 @@ One line each, kept because each changed something.
 - **A test wrote outside its sandbox:** before one test had its own projects root, it wrote into the real default
   projects root. Every test daemon now panics unless given a projects root.
 - **Leaked harness processes:** two `codex app-server` processes from an earlier test run were found and stopped.
-  Sandboxed connections now die with the daemon.
+  Sandboxed drivers now die with the daemon.
 - **Harness auto-update:** Claude Code updated itself to 2.1.323 and 13 tests failed on the version check alone.
-  Harness tests no longer assert the exact installed version; another version gets its warning.
+  Driver tests no longer assert the exact installed version; another version gets its warning.
 - **Keys under WSLg:** keys sent through XTEST went to the Windows foreground window, so `xtest.py` sends them with
   `XSendEvent`.
 - **macOS path comparison:** `program_paths` compared a resolved path with an unresolved one.
@@ -4846,7 +4875,7 @@ One line each, kept because each changed something.
   covers it); a token refresh on a real login.
 - **App visuals:** a release build (the debug build's captured opening frames start at the rim stage); a toggle
   mid-slide; the file dialog seen on screen (the Windows session was locked; its window was found and closed
-  through Windows' own calls instead); a terminal connection followed live in the terminal interface
+  through Windows' own calls instead); a terminal driver followed live in the terminal interface
   (only a recorded screen is replayed).
 - **Licence check:** `cargo-deny` is not run locally, including on the terminal interface's new dependencies
   (ratatui, vt100, portable-pty). CI runs it.
@@ -4870,16 +4899,16 @@ One line each, kept because each changed something.
 - **2026-11-12. Local subscriptions.** x100 must run the builder's local agents on their own subscriptions, as
   Orca, herdr and T3 Code do, each in a dedicated terminal reachable from the Team tab by drilldown. This replaced
   "API keys only" and added M3T and the two ways of running a harness in ARCHITECTURE.
-- **2026-11-12. Cap per login:** at most 4 terminal connections at once on one login, by default.
+- **2026-11-12. Cap per login:** at most 4 terminal drivers at once on one login, by default.
 - **2026-11-12. The login inside the sandbox** may be writable.
 - **2026-11-12. An agent's terminal** is for watching only, for now.
 - **2026-11-12. Build M11 and M12 now**, with M10, which they depend on. Homebox follows in its place in the plan,
   not ahead of it.
 - **2026-11-12. The agent view.** The terminal must be readable, not shrunk. A drilldown is the terminal filling
-  the view, with the head and label in the top-left corner. No connections, waiting, jobs and inbox table. Memories and
+  the view, with the head and label in the top-left corner. No drivers, waiting, jobs and inbox table. Memories and
   skills hidden until M13. One "+" button for files.
 - **2026-11-12. The project lead's messages to the builder** are an executive summary: the minimum, unless more is asked for
-  or likely to be useful. This applies to its messages only, not to the connection's own output.
+  or likely to be useful. This applies to its messages only, not to the driver's own output.
 - **2026-11-12. Integrations.** Homebox is the first supported integration, with a project setting that links a
   project to a Homebox project, and project lead tools for x100's own actions such as that link. OAuth as much as possible,
   a pasted token as a last resort. Homebox uses an API key for now, since it has no OAuth yet. The end-to-end run
@@ -4911,7 +4940,7 @@ One line each, kept because each changed something.
 - **2026-11-14. The desktop app has no "Raise a task" button.** "remove the "raise a task" button", given to the
   orchestrator. The button, its form and their two app tests are gone. The terminal interface's `n` and the
   protocol's `tasks.raise` are unchanged.
-- **2026-11-14. A terminal connection's screen hides its program's input box.** "are you able to hide the text input
+- **2026-11-14. A terminal driver's screen hides its program's input box.** "are you able to hide the text input
   and the "bypass permissions on (shift tab tp cycle)" text in the in-app claude / codex / other agent
   windows?", given to the orchestrator. Both interfaces leave out Claude Code's and Codex's box and the hints
   under it, live or ended; a harness or layout that is not known shows its whole screen. There is no setting.
@@ -4984,9 +5013,9 @@ One line each, kept because each changed something.
   added a decided line to ARCHITECTURE's Interface section and the platforms to PRODUCT's chat attachments.
 
 - **2026-12-01. Infrastructure failures never give a task up.** After T-214 was reported failed because its
-  connections failed to start three times, the owner ruled that connection failures, of any kind, must not report a task
+  drivers failed to start three times, the owner ruled that driver failures, of any kind, must not report a task
   failed: the agent is held and shown as stuck with the last error, tried again on anything new and by itself
-  after a backoff (the cool-off, doubled, up to an hour), and a connection that cannot start is told to the
+  after a backoff (the cool-off, doubled, up to an hour), and a driver that cannot start is told to the
   delegator at once. This overrules ARCHITECTURE's default 7 and the proposed limit of three failures (T-210).
 
 ## Decisions that changed a document
@@ -4996,8 +5025,8 @@ One line each, kept because each changed something.
 - **Six state machines**, not five, as the architecture lists.
 - **Task and Trial.** Task says what `report`, accepting and a failed merge do. Trial gained Stopped, which M14's
   check needs.
-- **Lease.** Handing off is entered from Warm, since the turn ends first. "Live" is any state that is not final. A
-  restart fails mid-turn leases and ends warm ones.
+- **Driver.** Handing off is entered from Warm, since the turn ends first. "Live" is any state that is not final. A
+  restart fails mid-turn drivers and ends warm ones.
 - **Action** gained Carried out and Failed, so "a held action never runs before it is approved" can be stated.
 - **Budget invariant.** Cost is known only after a turn, so: no turn starts once its budget is reached. The daemon,
   not a project lead turn, posts budget notices.
@@ -5014,7 +5043,7 @@ One line each, kept because each changed something.
 - **One-off calls** for the gate's classifier and the lab's judge, with where each is charged.
 - **Provider logins and TLS.** A sandboxed harness reaches its provider through the proxy with a vault reference.
   The proxy ends TLS with its own authority. Without a keychain the vault key is a file.
-- **Sandbox endpoints.** A sandbox has no network; the backend maps in the proxy and the connection's tool address.
+- **Sandbox endpoints.** A sandbox has no network; the backend maps in the proxy and the driver's tool address.
   Before M10 a sandbox was a plain worktree.
 - **Layout.** `.x100/` holds the store, files and worktrees and is excluded from the project's repository. Binaries
   are `x100d`, `x100` and `x100-app`. Crate dependencies are stated.
@@ -5024,8 +5053,8 @@ One line each, kept because each changed something.
 
 **From M3's research** (`docs/HARNESSES.md`), where it contradicted the architecture:
 
-- **Logins.** Headless connections take API keys only: Claude Code's isolated mode reads no subscription token and
-  Codex's ChatGPT login is OAuth with refresh. Subscriptions are served by terminal connections.
+- **Logins.** Headless drivers take API keys only: Claude Code's isolated mode reads no subscription token and
+  Codex's ChatGPT login is OAuth with refresh. Subscriptions are served by terminal drivers.
 - **Background processes.** A harness kills its own on stop, so `start_process` and `stop_process` are daemon tools
   and the sandbox owns what they start.
 - **Sandbox endpoints.** Neither harness takes a Unix socket for MCP or its proxy, so bubblewrap needs a loopback
@@ -5036,16 +5065,16 @@ One line each, kept because each changed something.
 - **Retries and compaction.** Harnesses' own retries are set low and their automatic compaction is off.
 - **Codex** is driven through `codex app-server`, not `codex exec`.
 
-**From the wiring of terminal connections:**
+**From the wiring of terminal drivers:**
 
 - **Contract.** Harness kinds for the two terminal harnesses, a login on the harness record, the cap per login as a
-  daemon setting, `Incompatible::LoginFull`, `RetireReason::Unfit` for a warm connection that no longer fits, a
-  deadline routine for an agent's wait for a connection, and an event when a machine's harness list changes, with the
+  daemon setting, `Incompatible::LoginFull`, `RetireReason::Unfit` for a warm driver that no longer fits, a
+  deadline routine for an agent's wait for a driver, and an event when a machine's harness list changes, with the
   harnesses passed over and why (which is how a missing login shows to a client).
 - **Defaults** in `crates/x100d/src/defaults.rs`: a new project allows each terminal harness's cheapest model
   (claude-haiku-5-5, gpt-6-luna) and no headless model, since a key can only come through the vault. The project lead's
   range is Low to Medium. Budget 50 dollars at list price.
-- **What a real connection may do** is one setting in `x100-orch/src/spec.rs`, now allow-all inside the sandbox.
+- **What a real driver may do** is one setting in `x100-orch/src/spec.rs`, now allow-all inside the sandbox.
 
 **From the real end-to-end run:**
 
@@ -5058,7 +5087,7 @@ One line each, kept because each changed something.
 - **Tool schemas carry no example ids** a model could copy. "Share done" is a percentage from 0 to 100.
 - **The Team tab** switches between an agent's own agents and its output, so the project lead's terminal stays reachable
   once it has leads.
-- **Spend under a cent** shows as "<$0.01". The daemon prints harness warnings, the usage-window warning among them.
+- **Spend under a cent** shows as "<$0.01". The daemon prints driver warnings, the usage-window warning among them.
 
 **From how a project begins:**
 

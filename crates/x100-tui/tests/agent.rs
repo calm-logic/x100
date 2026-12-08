@@ -144,7 +144,7 @@ fn shows_trail(text: &str, roles: &[&str]) {
 }
 
 #[test]
-fn a_new_connections_thread_is_a_run_of_its_own_with_the_change_marked() {
+fn a_new_connection_carries_on_in_the_runs_thread_with_the_change_marked() {
     let mut o = started();
     o.run.settle(o.project);
     o.open("Research");

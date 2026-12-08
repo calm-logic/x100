@@ -145,6 +145,14 @@ repeat = true
 steps = [{ text = "about to crash" }, { crash = 3 }]
 
 [[turn]]
+when = { input_contains = "FALL OVER\n\n---\n\nYour last turn failed" }
+repeat = true
+steps = [
+  { run = 'a=$(wc -l < heartbeat); sleep 0.5; b=$(wc -l < heartbeat); if [ "$a" = "$b" ]; then echo reaped; else echo alive; fi > at_takeover' },
+  { call = { post = { to = "lead", text = "taken over", attachments = [] } } },
+]
+
+[[turn]]
 when = { input_contains = "Your last turn failed" }
 repeat = true
 steps = [{ call = { post = { to = "lead", text = "taken over", attachments = [] } } }]
@@ -153,7 +161,8 @@ steps = [{ call = { post = { to = "lead", text = "taken over", attachments = [] 
 when = { input_contains = "FALL OVER" }
 repeat = true
 steps = [
-  { run = "sleep 300 >/dev/null 2>&1 &" },
+  { run = '(while true; do echo beat >> heartbeat; sleep 0.05; done) >/dev/null 2>&1 &' },
+  { run = 'while [ ! -e go ]; do sleep 0.05; done' },
   { text = "falling over" },
   { crash = 3 },
 ]

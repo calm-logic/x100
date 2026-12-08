@@ -105,6 +105,16 @@ fn text_joined(outputs: &[ConnectionOutput]) -> String {
         .collect()
 }
 
+fn declared(body: &serde_json::Value) -> Vec<String> {
+    body["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|t| t["functionDeclarations"].as_array().into_iter().flatten())
+        .filter_map(|d| d["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
 #[tokio::test]
 async fn antigravity_exposes_the_parent_run_mcp_to_a_native_child() {
     let Some(s) = setup().await else { return };
@@ -249,19 +259,12 @@ async fn antigravity_edits_a_file_reports_usage_calls_mcp_and_keeps_context() {
         s.provider.mcp_calls()
     );
 
-    let offered = requests[0].body["tools"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|t| t["functionDeclarations"].as_array().into_iter().flatten())
-        .filter_map(|d| d["name"].as_str())
-        .collect::<Vec<_>>();
-    assert!(offered.contains(&"invoke_subagent"));
+    let offered = declared(&requests[0].body);
+    assert!(offered.iter().any(|name| name == "invoke_subagent"));
     let mcp_tool_name = offered
         .into_iter()
         .find(|name| name.contains("ping"))
-        .expect("x100 ping MCP tool is declared to the model")
-        .to_owned();
+        .expect("x100 ping MCP tool is declared to the model");
 
     s.provider.reply(Reply::Tool {
         name: mcp_tool_name,
@@ -417,10 +420,16 @@ async fn antigravity_compacts_and_resumes_a_session() {
     let mut second_spec = s.spec(4);
     second_spec.session_dir = Some(session_dir);
     second_spec.resume = Some(session_id);
+    second_spec.tools = Some(endpoint(&s.provider.mcp_url()));
     let mut resumed = s.start(second_spec).await;
     resumed.turn("Continue after resume.").await.unwrap();
     let out = until_end(&mut resumed).await;
     assert_eq!(text_joined(&out), "Resumed.");
+    let offered = declared(&s.provider.requests().last().unwrap().body);
+    assert!(
+        offered.iter().any(|name| name == "mcp_x100_ping"),
+        "{offered:?}"
+    );
     assert_eq!(
         out.last(),
         Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed))
