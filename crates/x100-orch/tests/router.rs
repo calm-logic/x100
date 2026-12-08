@@ -302,6 +302,45 @@ async fn one_arriving_after_the_warm_period_gets_a_new_connection() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_connection_whose_warm_period_ended_before_the_project_heard_its_turn_end_is_retired() {
+    let w = world(None, Money::from_dollars(50)).await;
+    w.send("Start: first\nLevel: low").await;
+    w.until("the first task is done", |s| done(s, "first"))
+        .await;
+    w.settle().await;
+    let dev = agent(&w.state(), "Dev");
+    let release = w.orch.hold_turn_end_notices_of(move |a| a == dev);
+    say(&w, "Next: second\nLevel: low").await;
+    w.until(
+        "the developer reported the second task and went warm",
+        |s| {
+            let reported = s
+                .tasks()
+                .any(|t| t.task.title == "second" && matches!(t.state, TaskState::InReview(..)));
+            reported
+                && leases(s, dev)
+                    .last()
+                    .is_some_and(|d| d.state == LeaseState::Warm)
+        },
+    )
+    .await;
+    w.clock_to(START + Duration::from_secs(600)).await;
+    release.send(true).expect("the connection is waiting");
+    w.until("the second task is done", |s| done(s, "second"))
+        .await;
+    w.settle().await;
+    let s = w.state();
+    assert_eq!(
+        leases(&s, dev)
+            .last()
+            .expect("the developer's connection")
+            .state,
+        LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn one_needing_more_effort_than_the_warm_connection_has_gets_a_new_connection() {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: low").await;

@@ -302,6 +302,9 @@ impl Loop {
                         match after {
                             crate::turns::After::Warm { until } => {
                                 self.idle(slot, lease, Some(until));
+                                if self.ctx.clock.now() >= until {
+                                    self.end_warm_period(lease).await;
+                                }
                             }
                             crate::turns::After::Retired => {
                                 if self.pool.live.get(&slot).is_some_and(|l| {
