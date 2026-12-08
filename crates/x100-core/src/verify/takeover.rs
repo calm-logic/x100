@@ -6,37 +6,41 @@ use super::{is_terminal, prove, refute};
 use crate::Rejected;
 use crate::agent::{self, AgentEvent, AgentState, Waiting};
 use crate::driver::{
-    self, DriverEvent, DriverState, FAILURES_BEFORE_HOLDING, Failure, Incompatible, PlannedReason,
-    RetireReason, StopReason,
+    FAILURES_BEFORE_HOLDING, Failure, Incompatible, PlannedReason, RetireReason, StopReason,
 };
 use crate::effort::Effort;
 use crate::event::Seq;
-use crate::id::{AgentId, DriverId, InboxItemId, TaskId};
+use crate::id::{AgentId, DriverId, InboxItemId, RunId, TaskId};
 use crate::inbox::{Inbox, InboxError, InboxItem};
 use crate::job::{self, JobEvent, JobState, Schedule};
 use crate::party::{Actor, Party};
+use crate::run::{self, Fenced, Lease, LeaseEvent, LeaseState};
 use crate::task::{self, Assignment, Outcome, Report, TaskEvent, TaskFailure, TaskState, Verdict};
 use crate::time::Timestamp;
 
-type DriverNext = fn(&DriverState, &DriverEvent) -> Result<DriverState, Rejected>;
+type LeaseNext = fn(&LeaseState, &LeaseEvent) -> Result<LeaseState, Rejected>;
+type Admit = fn(Option<Lease>, Lease) -> Result<(), Fenced>;
 type TaskNext = fn(&TaskState, &TaskEvent) -> Result<TaskState, Rejected>;
 type Give = fn(&mut Inbox, &[InboxItemId], DriverId) -> Result<(), InboxError>;
 
 #[derive(Clone, Copy)]
 struct Machines {
-    driver: DriverNext,
+    lease: LeaseNext,
+    admit: Admit,
     task: TaskNext,
     give: Give,
 }
 
 const REAL: Machines = Machines {
-    driver: driver::next,
+    lease: run::next,
+    admit: run::admit,
     task: task::next,
     give: Inbox::give,
 };
 
 const MAX_FAILURES: u8 = 3;
 const NUDGE_LIMIT: u8 = 2;
+const MAX_CONCURRENCY: usize = 1;
 const TASK: TaskId = TaskId::from_u128(1);
 const DELEGATOR: AgentId = AgentId::from_u128(99);
 
@@ -45,30 +49,37 @@ struct Takeover {
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
+struct RunModel {
+    leases: Vec<LeaseState>,
+    open: bool,
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct State {
     agent: AgentState,
     task: TaskState,
-    drivers: Vec<DriverState>,
-    current: Option<usize>,
+    runs: Vec<RunModel>,
+    current: Option<Lease>,
     inbox: Inbox,
     delivered: u8,
     handled: BTreeSet<InboxItemId>,
-    in_turn: BTreeMap<usize, Vec<InboxItemId>>,
+    in_turn: BTreeMap<Lease, Vec<InboxItemId>>,
     failures: u8,
     in_a_row: u8,
     held: bool,
     was_held: bool,
     gave_up: bool,
     nudges: u8,
-    driver_wait: Option<JobState>,
+    room_wait: Option<JobState>,
     deadline_passed: bool,
     reported: bool,
     message_sent: bool,
-    no_driver_once: bool,
-    replaced: bool,
+    no_room_once: bool,
+    restarted: bool,
     planned: bool,
     sent_back: bool,
     discarded: bool,
+    stale_admitted: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,13 +95,14 @@ enum Step {
     Allocate,
     NothingCompatible,
     CompatibleAgain,
-    DriverWaitDeadline,
+    RoomWaitDeadline,
     StartTurn,
     EndTurn(Then),
     EndLastTurn,
     Fail,
     Retry,
-    Replace,
+    Restart,
+    StaleCall,
     PlanHandoff,
     Accept,
     SendBack,
@@ -102,8 +114,12 @@ fn item(n: u8) -> InboxItemId {
     InboxItemId::from_u128(u128::from(n))
 }
 
-fn driver_id(i: usize) -> DriverId {
-    DriverId::from_u128(i as u128 + 1)
+fn run_id(index: usize) -> RunId {
+    RunId::from_u128(index as u128 + 1)
+}
+
+fn holder(lease: Lease) -> DriverId {
+    DriverId::from_u128((lease.run.ulid().0 << 32) | u128::from(lease.generation))
 }
 
 impl State {
@@ -115,8 +131,56 @@ impl State {
         self.inbox.waiting().next().is_some() || self.task_open()
     }
 
-    fn live_current(&self) -> Option<usize> {
-        self.current.filter(|i| self.drivers[*i].is_live())
+    fn run_index(lease: Lease) -> usize {
+        (lease.run.ulid().0 - 1) as usize
+    }
+
+    fn lease_state(&self, lease: Lease) -> &LeaseState {
+        &self.runs[Self::run_index(lease)].leases[lease.generation as usize - 1]
+    }
+
+    fn lease_state_mut(&mut self, lease: Lease) -> &mut LeaseState {
+        &mut self.runs[Self::run_index(lease)].leases[lease.generation as usize - 1]
+    }
+
+    fn live_of(&self, index: usize) -> Option<Lease> {
+        let leases = &self.runs[index].leases;
+        leases.last().filter(|l| l.is_live())?;
+        Some(Lease {
+            run: run_id(index),
+            generation: leases.len() as u32,
+        })
+    }
+
+    fn live_current(&self) -> Option<Lease> {
+        self.current.filter(|l| self.lease_state(*l).is_live())
+    }
+
+    fn grant(&mut self) {
+        let index = match self.runs.iter().position(|r| r.open) {
+            Some(index) => index,
+            None => {
+                self.runs.push(RunModel {
+                    leases: Vec::new(),
+                    open: true,
+                });
+                self.runs.len() - 1
+            }
+        };
+        let leases = &mut self.runs[index].leases;
+        leases.push(LeaseState::INITIAL);
+        self.current = Some(Lease {
+            run: run_id(index),
+            generation: leases.len() as u32,
+        });
+    }
+
+    fn close_ended_runs(&mut self) {
+        if matches!(self.task, TaskState::Done(..) | TaskState::Cancelled(..)) {
+            for run in &mut self.runs {
+                run.open = false;
+            }
+        }
     }
 
     fn reported_with(&self, outcome: impl Fn(&Outcome) -> bool) -> bool {
@@ -133,21 +197,20 @@ impl State {
         }
         self.delivered += 1;
         let id = item(self.delivered);
-        let was_waiting_for_driver =
-            matches!(self.agent, AgentState::Waiting(Waiting::ForDriver(_)));
+        let was_waiting_for_room = matches!(self.agent, AgentState::Waiting(Waiting::ForDriver(_)));
         self.agent = agent::next(&self.agent, &AgentEvent::Delivered { item: id, what }).ok()?;
         self.inbox.deliver(id, Seq(self.delivered.into())).ok()?;
-        if was_waiting_for_driver {
-            self.end_driver_wait();
+        if was_waiting_for_room {
+            self.end_room_wait();
         }
         Some(())
     }
 
-    fn end_driver_wait(&mut self) {
-        if let Some(job) = self.driver_wait
+    fn end_room_wait(&mut self) {
+        if let Some(job) = self.room_wait
             && let Ok(cancelled) = job::next(&job, &JobEvent::Cancelled { by: Actor::Daemon })
         {
-            self.driver_wait = Some(cancelled);
+            self.room_wait = Some(cancelled);
         }
     }
 
@@ -177,11 +240,17 @@ impl Takeover {
         }
     }
 
-    fn fence(&self, s: &mut State, i: usize, event: DriverEvent) -> Option<()> {
-        s.drivers[i] = (self.m.driver)(&s.drivers[i], &event).ok()?;
+    fn apply(&self, s: &mut State, lease: Lease, event: &LeaseEvent) -> Option<()> {
+        let next = (self.m.lease)(s.lease_state(lease), event).ok()?;
+        *s.lease_state_mut(lease) = next;
+        Some(())
+    }
+
+    fn fence(&self, s: &mut State, lease: Lease, event: LeaseEvent) -> Option<()> {
+        self.apply(s, lease, &event)?;
         s.current = None;
-        if s.in_turn.remove(&i).is_some() {
-            s.inbox.turn_lost(driver_id(i));
+        if s.in_turn.remove(&lease).is_some() {
+            s.inbox.turn_lost(holder(lease));
         }
         Some(())
     }
@@ -205,7 +274,7 @@ impl Model for Takeover {
         let mut s = State {
             agent: AgentState::INITIAL,
             task: TaskState::InProgress(assignment),
-            drivers: Vec::new(),
+            runs: Vec::new(),
             current: None,
             inbox: Inbox::default(),
             delivered: 0,
@@ -217,15 +286,16 @@ impl Model for Takeover {
             was_held: false,
             gave_up: false,
             nudges: 0,
-            driver_wait: None,
+            room_wait: None,
             deadline_passed: false,
             reported: false,
             message_sent: false,
-            no_driver_once: false,
-            replaced: false,
+            no_room_once: false,
+            restarted: false,
             planned: false,
             sent_back: false,
             discarded: false,
+            stale_admitted: false,
         };
         s.deliver(InboxItem::Task { task: TASK })
             .expect("a planned agent accepts its first task");
@@ -238,7 +308,7 @@ impl Model for Takeover {
             Step::Allocate,
             Step::NothingCompatible,
             Step::CompatibleAgain,
-            Step::DriverWaitDeadline,
+            Step::RoomWaitDeadline,
             Step::StartTurn,
             Step::EndTurn(Then::Report),
             Step::EndTurn(Then::CarryOn),
@@ -246,7 +316,8 @@ impl Model for Takeover {
             Step::EndLastTurn,
             Step::Fail,
             Step::Retry,
-            Step::Replace,
+            Step::Restart,
+            Step::StaleCall,
             Step::PlanHandoff,
             Step::Accept,
             Step::SendBack,
@@ -257,7 +328,7 @@ impl Model for Takeover {
 
     fn next_state(&self, s: &State, step: Step) -> Option<State> {
         let mut s = s.clone();
-        let needs_driver =
+        let needs_lease =
             s.agent == AgentState::Working && s.live_current().is_none() && s.has_work() && !s.held;
         match step {
             Step::Message if !s.message_sent => {
@@ -266,28 +337,25 @@ impl Model for Takeover {
                     message: crate::id::MessageId::from_u128(1),
                 })?;
             }
-            Step::Allocate if needs_driver => {
-                s.drivers.push(DriverState::INITIAL);
-                s.current = Some(s.drivers.len() - 1);
-            }
-            Step::NothingCompatible if needs_driver && !s.no_driver_once => {
-                s.no_driver_once = true;
+            Step::Allocate if needs_lease => s.grant(),
+            Step::NothingCompatible if needs_lease && !s.no_room_once => {
+                s.no_room_once = true;
                 s.agent = agent::next(
                     &s.agent,
                     &AgentEvent::NoDriver(vec![Incompatible::NothingAllowed]),
                 )
                 .ok()?;
-                s.driver_wait = Some(JobState::initial(&Schedule::Once {
+                s.room_wait = Some(JobState::initial(&Schedule::Once {
                     at: Timestamp::from_millis(1),
                 }));
             }
             Step::CompatibleAgain => {
                 s.agent = agent::next(&s.agent, &AgentEvent::DriverFound).ok()?;
-                s.end_driver_wait();
+                s.end_room_wait();
             }
-            Step::DriverWaitDeadline => {
-                let job = s.driver_wait?;
-                s.driver_wait = Some(
+            Step::RoomWaitDeadline => {
+                let job = s.room_wait?;
+                s.room_wait = Some(
                     job::next(
                         &job,
                         &JobEvent::Fired {
@@ -299,31 +367,32 @@ impl Model for Takeover {
                 s.deadline_passed = true;
             }
             Step::StartTurn => {
-                let i = s.live_current()?;
-                let fresh = s.drivers[i] == DriverState::Starting;
+                let lease = s.live_current()?;
+                let fresh = *s.lease_state(lease) == LeaseState::Starting;
                 let items: Vec<_> = s.inbox.waiting().collect();
                 if s.agent != AgentState::Working || (items.is_empty() && !(fresh && s.task_open()))
                 {
                     return None;
                 }
-                (self.m.give)(&mut s.inbox, &items, driver_id(i)).ok()?;
-                s.drivers[i] = (self.m.driver)(
-                    &s.drivers[i],
-                    &DriverEvent::TurnStarted {
+                (self.m.give)(&mut s.inbox, &items, holder(lease)).ok()?;
+                self.apply(
+                    &mut s,
+                    lease,
+                    &LeaseEvent::TurnStarted {
                         given: items.clone(),
                     },
-                )
-                .ok()?;
-                s.in_turn.insert(i, items);
+                )?;
+                s.in_turn.insert(lease, items);
             }
             Step::EndTurn(then) => {
-                let i = s.live_current()?;
-                if s.drivers[i] != DriverState::Running {
+                let lease = s.live_current()?;
+                if *s.lease_state(lease) != LeaseState::Running {
                     return None;
                 }
-                s.drivers[i] = (self.m.driver)(&s.drivers[i], &DriverEvent::TurnEnded).ok()?;
-                s.inbox.turn_completed(driver_id(i));
-                s.handled.extend(s.in_turn.remove(&i).unwrap_or_default());
+                self.apply(&mut s, lease, &LeaseEvent::TurnEnded)?;
+                s.inbox.turn_completed(holder(lease));
+                s.handled
+                    .extend(s.in_turn.remove(&lease).unwrap_or_default());
                 s.in_a_row = 0;
                 match then {
                     Then::Report if s.task_open() => {
@@ -352,16 +421,16 @@ impl Model for Takeover {
                 s.go_idle_if_done();
             }
             Step::EndLastTurn => {
-                let i = s.live_current()?;
-                if !matches!(s.drivers[i], DriverState::HandingOff(_)) {
+                let lease = s.live_current()?;
+                if !matches!(s.lease_state(lease), LeaseState::HandingOff(_)) {
                     return None;
                 }
-                self.fence(&mut s, i, DriverEvent::TurnEnded)?;
+                self.fence(&mut s, lease, LeaseEvent::TurnEnded)?;
             }
             Step::Fail if s.failures < MAX_FAILURES => {
-                let i = s.live_current()?;
-                let redoing = s.in_turn.get(&i).cloned();
-                self.fence(&mut s, i, DriverEvent::Failed(Failure::StreamBroke))?;
+                let lease = s.live_current()?;
+                let redoing = s.in_turn.get(&lease).cloned();
+                self.fence(&mut s, lease, LeaseEvent::Failed(Failure::StreamBroke))?;
                 s.failures += 1;
                 s.in_a_row += 1;
                 if let Some(redoing) = redoing {
@@ -377,23 +446,41 @@ impl Model for Takeover {
                 }
             }
             Step::Retry if s.held => s.held = false,
-            Step::Replace if !s.replaced && s.task_open() => {
-                let i = s.live_current()?;
-                s.replaced = true;
+            Step::Restart if !s.restarted && s.task_open() => {
+                let lease = s.live_current()?;
+                s.restarted = true;
                 self.fence(
                     &mut s,
-                    i,
-                    DriverEvent::Stopped(StopReason::ReplacedByBuilder),
+                    lease,
+                    LeaseEvent::Stopped(StopReason::DaemonRestarted),
                 )?;
             }
+            Step::StaleCall => {
+                let (index, stale) = s.runs.iter().enumerate().find_map(|(i, r)| {
+                    (r.leases.len() >= 2).then(|| {
+                        (
+                            i,
+                            Lease {
+                                run: run_id(i),
+                                generation: r.leases.len() as u32 - 1,
+                            },
+                        )
+                    })
+                })?;
+                if s.stale_admitted {
+                    return None;
+                }
+                (self.m.admit)(s.live_of(index), stale).ok()?;
+                s.stale_admitted = true;
+            }
             Step::PlanHandoff if !s.planned && s.task_open() => {
-                let i = s.live_current()?;
+                let lease = s.live_current()?;
                 s.planned = true;
-                s.drivers[i] = (self.m.driver)(
-                    &s.drivers[i],
-                    &DriverEvent::HandoffStarted(PlannedReason::ContextFull),
-                )
-                .ok()?;
+                self.apply(
+                    &mut s,
+                    lease,
+                    &LeaseEvent::HandoffStarted(PlannedReason::ContextFull),
+                )?;
             }
             Step::Accept if s.reported => {
                 s.task = (self.m.task)(&s.task, &TaskEvent::Reviewed(Verdict::Accept)).ok()?;
@@ -404,6 +491,7 @@ impl Model for Takeover {
                     },
                 )
                 .ok()?;
+                s.close_ended_runs();
             }
             Step::SendBack if s.reported && !s.sent_back => {
                 s.task = (self.m.task)(
@@ -430,14 +518,15 @@ impl Model for Takeover {
                 )
                 .ok()?;
                 s.discarded = true;
+                s.close_ended_runs();
             }
             Step::Retire if s.agent == AgentState::Idle => {
-                let i = s.live_current()?;
-                s.drivers[i] = (self.m.driver)(
-                    &s.drivers[i],
-                    &DriverEvent::Retired(RetireReason::WarmTooLong),
-                )
-                .ok()?;
+                let lease = s.live_current()?;
+                self.apply(
+                    &mut s,
+                    lease,
+                    &LeaseEvent::Retired(RetireReason::WarmTooLong),
+                )?;
                 s.current = None;
             }
             _ => return None,
@@ -447,8 +536,25 @@ impl Model for Takeover {
 
     fn properties(&self) -> Vec<Property<Self>> {
         vec![
-            Property::always("at most one driver acts for the agent", |_, s: &State| {
-                s.drivers.iter().filter(|d| d.is_live()).count() <= 1
+            Property::always(
+                "at most one live lease per run, and at most max_concurrency open runs per agent",
+                |_, s: &State| {
+                    s.runs
+                        .iter()
+                        .all(|r| r.leases.iter().filter(|l| l.is_live()).count() <= 1)
+                        && s.runs.iter().filter(|r| r.open).count() <= MAX_CONCURRENCY
+                },
+            ),
+            Property::always(
+                "a stale lease generation's events are refused",
+                |_, s: &State| !s.stale_admitted,
+            ),
+            Property::sometimes(
+                "a takeover gives the same run its next lease generation",
+                |_, s: &State| s.runs.len() == 1 && s.runs[0].leases.len() >= 2,
+            ),
+            Property::sometimes("a send-back continues the same run", |_, s: &State| {
+                s.sent_back && s.runs.len() == 1 && s.live_current().is_some()
             }),
             Property::always(
                 "every delivered item is waiting or was handled by a completed turn",
@@ -473,6 +579,10 @@ impl Model for Takeover {
                 s.failures > 0 && s.done_with(|o| *o == Outcome::Completed)
             }),
             Property::sometimes(
+                "the task is done after a takeover on a daemon restart",
+                |_, s: &State| s.restarted && s.done_with(|o| *o == Outcome::Completed),
+            ),
+            Property::sometimes(
                 "the task is done after a planned handoff",
                 |_, s: &State| s.planned && s.done_with(|o| *o == Outcome::Completed),
             ),
@@ -481,7 +591,7 @@ impl Model for Takeover {
                 |_, s: &State| s.was_held && s.done_with(|o| *o == Outcome::Completed),
             ),
             Property::always(
-                "driver failures never report the task failed",
+                "connection failures never report the task failed",
                 |_, s: &State| {
                     !s.reported_with(|o| {
                         matches!(o, Outcome::Failed(TaskFailure::DriverFailures(_)))
@@ -496,7 +606,7 @@ impl Model for Takeover {
                 s.discarded && matches!(s.task, TaskState::Cancelled(Some(_), Some(_)))
             }),
             Property::sometimes(
-                "the task is done after its wait for a driver passed its deadline",
+                "the task is done after its wait for room passed its deadline",
                 |_, s: &State| s.deadline_passed && s.done_with(|o| *o == Outcome::Completed),
             ),
         ]
@@ -532,22 +642,26 @@ fn discard_ends_done(s: &TaskState, e: &TaskEvent) -> Result<TaskState, Rejected
 fn handled_when_given(
     inbox: &mut Inbox,
     items: &[InboxItemId],
-    driver: DriverId,
+    holder: DriverId,
 ) -> Result<(), InboxError> {
-    inbox.give(items, driver)?;
-    inbox.turn_completed(driver);
+    inbox.give(items, holder)?;
+    inbox.turn_completed(holder);
     Ok(())
 }
 
-fn stop_waits_for_turn(s: &DriverState, e: &DriverEvent) -> Result<DriverState, Rejected> {
+fn stop_waits_for_turn(s: &LeaseState, e: &LeaseEvent) -> Result<LeaseState, Rejected> {
     match (s, e) {
-        (DriverState::Running, DriverEvent::Stopped(_)) => Ok(DriverState::Running),
-        _ => driver::next(s, e),
+        (LeaseState::Running, LeaseEvent::Stopped(_)) => Ok(LeaseState::Running),
+        _ => run::next(s, e),
     }
 }
 
+fn admits_any_generation(_: Option<Lease>, _: Lease) -> Result<(), Fenced> {
+    Ok(())
+}
+
 #[test]
-fn delegated_work_survives_driver_failures() {
+fn delegated_work_survives_connection_failures() {
     prove("takeover", Takeover { m: REAL });
 }
 
@@ -594,15 +708,29 @@ fn an_inbox_that_handles_items_when_given_is_caught() {
 }
 
 #[test]
-fn a_stop_that_leaves_the_driver_running_is_caught() {
+fn a_stop_that_leaves_the_lease_running_is_caught() {
     refute(
         "takeover with bug stop_waits_for_turn",
         Takeover {
             m: Machines {
-                driver: stop_waits_for_turn,
+                lease: stop_waits_for_turn,
                 ..REAL
             },
         },
-        "at most one driver acts for the agent",
+        "at most one live lease per run, and at most max_concurrency open runs per agent",
+    );
+}
+
+#[test]
+fn a_fence_that_admits_a_stale_generation_is_caught() {
+    refute(
+        "takeover with bug admits_any_generation",
+        Takeover {
+            m: Machines {
+                admit: admits_any_generation,
+                ..REAL
+            },
+        },
+        "a stale lease generation's events are refused",
     );
 }

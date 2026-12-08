@@ -2,6 +2,7 @@
 pub enum MachineKind {
     Agent,
     Driver,
+    Lease,
     Job,
     Action,
     Task,

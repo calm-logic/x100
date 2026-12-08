@@ -35,6 +35,7 @@ pub mod process;
 pub mod project;
 pub mod rating;
 pub mod review;
+pub mod run;
 pub mod sandbox;
 pub mod settings;
 pub mod signal;

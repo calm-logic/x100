@@ -3,10 +3,10 @@ use std::collections::BTreeMap;
 use stateright::{Model, Property};
 
 use super::{prove, refute};
-use crate::driver::{self, DriverEvent, DriverState};
 use crate::id::{AgentId, InboxItemId};
 use crate::ledger::{BudgetReached, Budgets, Payer, Spend};
 use crate::money::Money;
+use crate::run::{self, LeaseEvent, LeaseState};
 
 type Admits = fn(&Budgets, &Spend, Payer) -> Result<(), BudgetReached>;
 
@@ -32,7 +32,7 @@ struct Spending {
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct State {
-    drivers: [DriverState; 3],
+    leases: [LeaseState; 3],
     turns: [u8; 3],
     spent: Spend,
     started_past_budget: bool,
@@ -54,7 +54,7 @@ impl Model for Spending {
 
     fn init_states(&self) -> Vec<State> {
         vec![State {
-            drivers: [DriverState::Warm, DriverState::Warm, DriverState::Warm],
+            leases: [LeaseState::Warm, LeaseState::Warm, LeaseState::Warm],
             turns: [0; 3],
             spent: Spend::default(),
             started_past_budget: false,
@@ -63,9 +63,9 @@ impl Model for Spending {
 
     fn actions(&self, s: &State, actions: &mut Vec<Step>) {
         for i in 0..PAYERS.len() {
-            match s.drivers[i] {
-                DriverState::Warm if s.turns[i] < TURNS_EACH => actions.push(Step::Start(i)),
-                DriverState::Running => actions.extend(COSTS.iter().map(|c| Step::End(i, *c))),
+            match s.leases[i] {
+                LeaseState::Warm if s.turns[i] < TURNS_EACH => actions.push(Step::Start(i)),
+                LeaseState::Running => actions.extend(COSTS.iter().map(|c| Step::End(i, *c))),
                 _ => {}
             }
         }
@@ -78,9 +78,9 @@ impl Model for Spending {
             Step::Start(i) => {
                 (self.admits)(&b, &s.spent, PAYERS[i]).ok()?;
                 s.started_past_budget |= reached(&b, &s.spent, PAYERS[i]);
-                s.drivers[i] = driver::next(
-                    &s.drivers[i],
-                    &DriverEvent::TurnStarted {
+                s.leases[i] = run::next(
+                    &s.leases[i],
+                    &LeaseEvent::TurnStarted {
                         given: vec![InboxItemId::from_u128(1)],
                     },
                 )
@@ -88,7 +88,7 @@ impl Model for Spending {
                 s.turns[i] += 1;
             }
             Step::End(i, cost) => {
-                s.drivers[i] = driver::next(&s.drivers[i], &DriverEvent::TurnEnded).ok()?;
+                s.leases[i] = run::next(&s.leases[i], &LeaseEvent::TurnEnded).ok()?;
                 s.spent.charge(PAYERS[i], Money::from_micros(cost));
             }
         }
