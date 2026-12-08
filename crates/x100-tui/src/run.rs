@@ -88,6 +88,12 @@ async fn event_loop(
     let mut tui = Tui::new(client.clone(), tokio::runtime::Handle::current(), remember);
     loop {
         terminal.draw(|f| tui.app.draw(f))?;
+        for text in tui.app.copies.drain(..) {
+            use std::io::Write as _;
+            let mut out = std::io::stdout();
+            out.write_all(crate::clipboard::osc52(&text).as_bytes())?;
+            out.flush()?;
+        }
         if tui.app.quit {
             return Ok(());
         }

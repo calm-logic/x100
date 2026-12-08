@@ -258,6 +258,7 @@ pub struct App {
     pub room: Option<x100_proto::MachineRoom>,
     pub needs: crate::needs::Needs,
     pub roadmaps: HashMap<ProjectId, x100_client::roadmap::Folding>,
+    pub copies: Vec<String>,
 }
 
 impl App {
@@ -284,6 +285,7 @@ impl App {
             room: None,
             needs: Default::default(),
             roadmaps: HashMap::new(),
+            copies: Vec::new(),
         };
         app.refresh_needs();
         app.at = app.opening();
@@ -406,6 +408,20 @@ impl App {
     pub fn info(&mut self, text: impl Into<String>) {
         self.notice = Some(Notice {
             text: text.into(),
+            error: false,
+        });
+    }
+
+    pub fn copy_selected(&mut self) {
+        let Some(crate::page::Target::Message(text)) = self.selected() else {
+            return self.fail("Select a message to copy it");
+        };
+        if !crate::clipboard::available(std::env::var("TERM").ok().as_deref()) {
+            return self.fail("This terminal takes no clipboard copy");
+        }
+        self.copies.push(text);
+        self.notice = Some(Notice {
+            text: "Copied the message".into(),
             error: false,
         });
     }

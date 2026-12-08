@@ -342,6 +342,7 @@ impl App {
             }
             KeyCode::Enter if !key.modifiers.contains(KeyModifiers::ALT) => self.send_chat(),
             KeyCode::Char('a') if ctrl => self.ask("File to attach (a path)", Then::AttachPath),
+            KeyCode::Char('y') if ctrl => self.copy_selected(),
             KeyCode::Esc
                 if ui.chief_thread.as_ref().is_some_and(|t| !t.path.is_empty())
                     && ui.input.is_empty() =>
@@ -555,6 +556,7 @@ impl App {
                 }
             }
             KeyCode::Char('c') => self.ask_comment(on),
+            KeyCode::Char('y') => self.copy_selected(),
             KeyCode::Enter => {
                 if let Some(Target::Run(key)) = self.selected() {
                     self.open_run(key);
@@ -676,6 +678,7 @@ impl App {
             }
             (Some(_), KeyCode::Esc) => self.close_agent(),
             (Some(a), KeyCode::Enter) if a.mode == AgentMode::Thread => self.open_thread_row(),
+            (Some(a), KeyCode::Char('y')) if a.mode == AgentMode::Thread => self.copy_selected(),
             (Some(a), KeyCode::Char('R')) if a.mode == AgentMode::Thread => {
                 self.thread_act(|t, p, d| t.toggle_raw(p, d));
             }

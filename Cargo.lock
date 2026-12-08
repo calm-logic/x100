@@ -3857,6 +3857,7 @@ checksum = "26699905cc795a23e3949585cc7ba3ee8ade090872a27e4316304a777297894a"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb-platform",
  "log",
  "portable-atomic",
  "portable-atomic-util",
@@ -3883,6 +3884,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "jiff-tzdb"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0980fca2cc272465bd60e82397607ba9f33add9e48defd77923301bbd03808f2"
+
+[[package]]
+name = "jiff-tzdb-platform"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "875a5a69ac2bab1a891711cf5eccbec1ce0341ea805560dcd90b7a2e925132e8"
+dependencies = [
+ "jiff-tzdb",
 ]
 
 [[package]]
@@ -8995,6 +9011,7 @@ dependencies = [
 name = "x100-client"
 version = "0.1.0-dev"
 dependencies = [
+ "jiff",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
@@ -9252,6 +9269,7 @@ dependencies = [
 name = "x100-tui"
 version = "0.1.0-dev"
 dependencies = [
+ "base64 0.22.1",
  "portable-pty",
  "ratatui",
  "serde_json",

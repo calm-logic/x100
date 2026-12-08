@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 
+use crate::zoom::px;
 use gpui::{
     Context, Entity, EventEmitter, Focusable, FontWeight, ListAlignment, ListState, ObjectFit,
-    SharedString, Subscription, Window, div, img, list, prelude::*, px,
+    SharedString, Subscription, Window, div, img, list, prelude::*,
 };
 use x100_client::Change;
 use x100_client::roadmap::{AttachedEvidence, Entry, Thread, What, Who};
@@ -44,6 +45,7 @@ pub struct ThreadView {
     input: Entity<TextInput>,
     sending: Option<Outcome>,
     laid: usize,
+    copied: Entity<Copied>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -57,7 +59,9 @@ impl ThreadView {
         cx: &mut Context<Self>,
     ) -> Self {
         let input = cx.new(|cx| TextInput::new("Leave a comment", true, cx));
+        let copied = cx.new(|_| Copied::default());
         let subscriptions = vec![
+            cx.observe(&copied, |_, _, cx| cx.notify()),
             cx.subscribe(&session, |this, _, event, cx| match event {
                 SessionEvent::Changed(Change::Project { project, changes })
                     if *project == this.project =>
@@ -111,6 +115,7 @@ impl ThreadView {
             input,
             sending: None,
             laid: 0,
+            copied,
             _subscriptions: subscriptions,
         };
         view.refresh(cx);
@@ -400,12 +405,22 @@ impl ThreadView {
                     .into_any_element()
             }
         };
+        let hover = Hover {
+            id: format!("entry-{i}").into(),
+            at: e.at,
+            source: e.what.text().to_owned(),
+            builder: matches!(e.who, Who::Builder),
+        };
         div()
             .w_full()
             .px(px(14.))
             .py(px(5.))
-            .child(body)
+            .child(hovered(body, hover, &self.copied, cx))
             .into_any_element()
+    }
+
+    pub fn copied(&self) -> &Entity<Copied> {
+        &self.copied
     }
 }
 
@@ -428,11 +443,6 @@ fn byline(e: &Entry, did: &str) -> gpui::Div {
             div()
                 .text_color(theme::muted())
                 .child(select::text(did.to_owned())),
-        )
-        .child(
-            div()
-                .text_color(theme::dim())
-                .child(select::text(e.at.clone())),
         )
 }
 
@@ -867,6 +877,112 @@ pub(crate) fn message_block(builder: bool) -> gpui::Div {
         .text_color(theme::text())
         .when(builder, |d| d.bg(theme::mine()).self_end())
         .when(!builder, |d| d.self_start())
+}
+
+#[derive(Default)]
+pub struct Copied {
+    shown: Option<SharedString>,
+    clear: Option<gpui::Task<()>>,
+}
+
+impl Copied {
+    pub fn shows(&self, id: &str) -> bool {
+        self.shown.as_deref() == Some(id)
+    }
+
+    fn mark(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        self.shown = Some(id);
+        self.clear = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(1_500))
+                .await;
+            let _ = this.update(cx, |copied, cx| {
+                copied.shown = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+}
+
+pub(crate) struct Hover {
+    pub id: SharedString,
+    pub at: x100_core::time::Timestamp,
+    pub source: String,
+    pub builder: bool,
+}
+
+pub(crate) fn hovered(
+    message: impl IntoElement,
+    hover: Hover,
+    copied: &Entity<Copied>,
+    cx: &gpui::App,
+) -> gpui::AnyElement {
+    let zone = crate::words::local_zone();
+    let now = x100_core::time::Timestamp::from_millis(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),
+    );
+    let when = crate::words::when(hover.at, now, &zone);
+    let full: SharedString = crate::words::when_full(hover.at, &zone).into();
+    let done = copied.read(cx).shows(&hover.id);
+    let group: SharedString = format!("hover-{}", hover.id).into();
+    let (id, source, copied) = (hover.id.clone(), hover.source, copied.clone());
+    let row = div()
+        .debug_selector({
+            let id = id.clone();
+            move || format!("hover-row-{id}")
+        })
+        .absolute()
+        .top(px(2.))
+        .when(hover.builder, |d| d.left(px(4.)))
+        .when(!hover.builder, |d| d.right(px(4.)))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(8.))
+        .py(px(2.))
+        .rounded(px(6.))
+        .bg(theme::raised())
+        .text_size(px(theme::TINY))
+        .text_color(theme::muted())
+        .opacity(0.)
+        .group_hover(group.clone(), |s| s.opacity(1.))
+        .child(
+            div()
+                .id(SharedString::from(format!("hover-time-{id}")))
+                .debug_selector({
+                    let id = id.clone();
+                    move || format!("hover-time-{id}")
+                })
+                .tooltip(move |_, cx| cx.new(|_| widgets::HoverTip(full.clone())).into())
+                .child(when),
+        )
+        .child(
+            widgets::clickable(SharedString::from(format!("hover-copy-{id}")))
+                .debug_selector({
+                    let id = id.clone();
+                    move || format!("hover-copy-{id}")
+                })
+                .w(px(44.))
+                .flex()
+                .justify_center()
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(source.clone()));
+                    copied.update(cx, |c, cx| c.mark(id.clone(), cx));
+                })
+                .child(if done { "Copied" } else { "Copy" }),
+        );
+    div()
+        .relative()
+        .w_full()
+        .flex()
+        .flex_col()
+        .group(group)
+        .child(message)
+        .child(row)
+        .into_any_element()
 }
 
 pub(crate) fn new_list() -> ListState {

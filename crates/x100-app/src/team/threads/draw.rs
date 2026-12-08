@@ -1,10 +1,12 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::zoom::px;
 use gpui::{
-    AnyElement, Context, FontWeight, SharedString, StyleRefinement, Window, div, prelude::*, px,
+    AnyElement, Context, FontWeight, SharedString, StyleRefinement, Window, div, prelude::*,
 };
 use x100_client::thread_view::{
-    self as tv, Item, Separator, SubState, call_input, call_line, call_output, first_line,
+    self as tv, Group, Item, Part, Separator, SubState, call_input, call_line, call_output,
+    first_line,
 };
 
 use x100_core::time::Timestamp;
@@ -246,42 +248,6 @@ impl ThreadPane {
             .is_some_and(tv::live);
         let open = self.is_open(&shown.key);
         let key = shown.key.clone();
-        let row = |id: SharedString| {
-            widgets::clickable_active(id, open)
-                .w_full()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .px(px(6.))
-                .py(px(4.))
-                .rounded(px(6.))
-                .text_size(px(theme::SMALL))
-                .text_color(theme::muted())
-        };
-        let chevron = |open: bool| {
-            div().flex_none().text_size(px(theme::TINY)).child(if open {
-                "\u{25b4}"
-            } else {
-                "\u{25be}"
-            })
-        };
-        let glyph = |g: &'static str| {
-            div()
-                .flex_none()
-                .w(px(18.))
-                .flex()
-                .justify_center()
-                .child(g)
-        };
-        let line = |text: String| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .child(select::label(text))
-        };
         let body = match shown.item {
             Item::Posted(post) => {
                 let id: SharedString = key.clone().into();
@@ -301,16 +267,16 @@ impl ThreadPane {
                         crate::chat::attach::preview(file, image)
                     })
                     .collect::<Vec<_>>();
-                crate::thread::message_block(post.author == "You")
-                    .child(
+                let block = crate::thread::message_block(post.builder())
+                    .children(post.label().map(|label| {
                         div()
                             .text_size(px(theme::TINY))
                             .text_color(theme::dim())
                             .when(key.starts_with("report:"), |d| {
                                 d.debug_selector(|| "report-card".into())
                             })
-                            .child(post.author),
-                    )
+                            .child(label.to_owned())
+                    }))
                     .child(md)
                     .children(previews)
                     .when(post.answered, |d| d.child("Answered"))
@@ -332,15 +298,30 @@ impl ThreadPane {
                                 ),
                             )
                         },
-                    )
-                    .into_any_element()
+                    );
+                let hover = crate::thread::Hover {
+                    id: format!("{i}").into(),
+                    at: post.at,
+                    source: post.text.clone(),
+                    builder: post.builder(),
+                };
+                crate::thread::hovered(block, hover, &self.copied, cx)
             }
-            Item::Message { text, .. } => {
+            Item::Message { at, text } => {
                 let id: SharedString = format!("message-{key}").into();
                 let md = self.markdown(&key, &text).render(&id);
-                crate::thread::message_block(false)
-                    .child(md)
-                    .into_any_element()
+                let hover = crate::thread::Hover {
+                    id: format!("{i}").into(),
+                    at,
+                    source: text,
+                    builder: false,
+                };
+                crate::thread::hovered(
+                    crate::thread::message_block(false).child(md),
+                    hover,
+                    &self.copied,
+                    cx,
+                )
             }
             Item::Input { text, .. } => {
                 let k = key.clone();
@@ -349,7 +330,7 @@ impl ThreadPane {
                     .flex()
                     .flex_col()
                     .child(
-                        row(format!("input-{i}").into())
+                        row(format!("input-{i}").into(), open)
                             .on_click(cx.listener(move |this, _, _, cx| this.toggle(&k, cx)))
                             .child(glyph("\u{21b3}"))
                             .child(line(format!("Input · {}", first_line(&text))))
@@ -358,118 +339,11 @@ impl ThreadPane {
                     .when(open, |d| d.child(text_block(&text, theme::body())))
                     .into_any_element()
             }
-            Item::Thinking { text, .. } => {
-                let k = key.clone();
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        row(format!("thinking-{i}").into())
-                            .debug_selector(move || format!("thinking-{i}"))
-                            .on_click(cx.listener(move |this, _, _, cx| this.toggle(&k, cx)))
-                            .child(glyph("\u{25cc}"))
-                            .child(line(first_line(&text)))
-                            .child(chevron(open)),
-                    )
-                    .when(open, |d| d.child(text_block(&text, theme::muted())))
-                    .into_any_element()
-            }
-            Item::Work(work) => {
-                let k = key.clone();
-                let errors = work.errors();
-                let changes = work
-                    .tools
-                    .iter()
-                    .any(|t| tv::kind(&t.name) == tv::Kind::Change);
-                let mut calls: Vec<AnyElement> = Vec::new();
-                if open {
-                    for (n, t) in work.tools.iter().enumerate() {
-                        let call_key = format!("{key}:call:{}", t.call);
-                        let call_open = self.is_open(&call_key);
-                        let ck = call_key.clone();
-                        let failed = matches!(t.result, Some((_, true)));
-                        calls.push(
-                            div()
-                                .w_full()
-                                .flex()
-                                .flex_col()
-                                .pl(px(18.))
-                                .child(
-                                    row(format!("call-{i}-{n}").into())
-                                        .debug_selector(move || format!("call-{i}-{n}"))
-                                        .on_click(
-                                            cx.listener(move |this, _, _, cx| this.toggle(&ck, cx)),
-                                        )
-                                        .child(glyph(if tv::kind(&t.name) == tv::Kind::Command {
-                                            "\u{203a}_"
-                                        } else {
-                                            "\u{2022}"
-                                        }))
-                                        .child(line(call_line(t)))
-                                        .when(failed, |d| {
-                                            d.child(
-                                                div()
-                                                    .flex_none()
-                                                    .text_color(theme::error())
-                                                    .child("failed"),
-                                            )
-                                        })
-                                        .when(t.result.is_none(), |d| {
-                                            d.child(
-                                                div()
-                                                    .flex_none()
-                                                    .text_color(theme::live())
-                                                    .child("running"),
-                                            )
-                                        })
-                                        .child(chevron(call_open)),
-                                )
-                                .when(call_open, |d| {
-                                    d.child(text_block(&call_input(t), theme::body())).children(
-                                        call_output(t).map(|(out, error)| {
-                                            text_block(
-                                                &tv::clip_chars(out, OPEN_CHARS),
-                                                if error {
-                                                    theme::error()
-                                                } else {
-                                                    theme::muted()
-                                                },
-                                            )
-                                        }),
-                                    )
-                                })
-                                .into_any_element(),
-                        );
-                    }
-                }
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        row(format!("work-{i}").into())
-                            .debug_selector(move || format!("work-{i}"))
-                            .on_click(cx.listener(move |this, _, _, cx| this.toggle(&k, cx)))
-                            .child(glyph(if changes { "\u{270e}" } else { "\u{203a}_" }))
-                            .child(line(work.summary()))
-                            .when(errors > 0, |d| {
-                                d.child(
-                                    div()
-                                        .flex_none()
-                                        .text_color(theme::error())
-                                        .child(format!("{errors} failed")),
-                                )
-                            })
-                            .child(chevron(open)),
-                    )
-                    .children(calls)
-                    .into_any_element()
-            }
+            Item::Group(group) => self.group(i, &key, &group, open, cx),
             Item::Delegated(t) => div()
                 .w_full()
                 .child(
-                    row(format!("delegated-{i}").into())
+                    row(format!("delegated-{i}").into(), open)
                         .child(glyph("\u{2197}"))
                         .child(line(format!("Delegated {}", call_line(&t))))
                         .children(t.result.as_ref().map(|_| {
@@ -577,7 +451,7 @@ impl ThreadPane {
             Item::Action(a) => div()
                 .w_full()
                 .child(
-                    row(format!("action-{i}").into())
+                    row(format!("action-{i}").into(), open)
                         .debug_selector(move || format!("action-{i}"))
                         .child(glyph("\u{25c6}"))
                         .child(line(tv::action_line(&a))),
@@ -586,8 +460,7 @@ impl ThreadPane {
             Item::RunBoundary { title: text, .. } => separator(text, theme::dim()),
             Item::Separator(at, what) => {
                 let colour = match &what {
-                    Separator::TurnEnded(x100_core::thread::TurnEnd::Failed { .. })
-                    | Separator::Error(_) => theme::error(),
+                    Separator::TurnFailed(_) | Separator::Error(_) => theme::error(),
                     _ => theme::dim(),
                 };
                 separator(what.words(at.turn), colour)
@@ -598,6 +471,124 @@ impl ThreadPane {
             ),
         };
         div().w_full().px(px(10.)).child(body).into_any_element()
+    }
+
+    fn group(
+        &self,
+        i: usize,
+        key: &str,
+        group: &Group,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let failures = group.failures();
+        let mut parts: Vec<AnyElement> = Vec::new();
+        if open {
+            for (n, part) in group.parts.iter().enumerate() {
+                parts.push(self.part(i, n, key, part, cx));
+            }
+        }
+        let k = key.to_owned();
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(
+                row(format!("work-{i}").into(), open)
+                    .debug_selector(move || format!("work-{i}"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle(&k, cx)))
+                    .child(glyph(if group.changes() {
+                        "\u{270e}"
+                    } else {
+                        "\u{203a}_"
+                    }))
+                    .child(line(group.summary()))
+                    .when(failures > 0, |d| d.text_color(theme::error()))
+                    .when(group.running(), |d| {
+                        d.child(div().flex_none().text_color(theme::live()).child("running"))
+                    })
+                    .child(chevron(open)),
+            )
+            .children(parts)
+            .into_any_element()
+    }
+
+    fn part(
+        &self,
+        i: usize,
+        n: usize,
+        key: &str,
+        part: &Part,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let part_key = format!("{key}:{}", part.key());
+        let open = self.is_open(&part_key);
+        let failed = part.failed();
+        let k = part_key.clone();
+        let toggle = cx.listener(move |this, _, _, cx| this.toggle(&k, cx));
+        let colour = if failed {
+            theme::error()
+        } else {
+            theme::muted()
+        };
+        let body = match part {
+            Part::Thinking { text, .. } => div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .child(
+                    row(format!("thinking-{i}-{n}").into(), open)
+                        .debug_selector(move || format!("thinking-{i}-{n}"))
+                        .on_click(toggle)
+                        .child(glyph("\u{25cc}"))
+                        .child(line(first_line(text)))
+                        .child(chevron(open)),
+                )
+                .when(open, |d| d.child(text_block(text, theme::muted()))),
+            Part::Call { tool, outcome } => div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .child(
+                    row(format!("call-{i}-{n}").into(), open)
+                        .debug_selector(move || format!("call-{i}-{n}"))
+                        .on_click(toggle)
+                        .child(glyph(if tv::kind(&tool.name) == tv::Kind::Command {
+                            "\u{203a}_"
+                        } else {
+                            "\u{2022}"
+                        }))
+                        .child(line(call_line(tool)))
+                        .when(failed, |d| {
+                            d.child(div().flex_none().text_color(theme::error()).child("failed"))
+                        })
+                        .when(tool.result.is_none(), |d| {
+                            d.child(div().flex_none().text_color(theme::live()).child("running"))
+                        })
+                        .child(chevron(open)),
+                )
+                .children(
+                    outcome
+                        .as_ref()
+                        .filter(|_| open || failed)
+                        .map(|a| outcome_row(i, n, a, colour)),
+                )
+                .when(open, |d| {
+                    d.child(text_block(&call_input(tool), theme::body()))
+                        .children(call_output(tool).map(|(out, error)| {
+                            text_block(
+                                &tv::clip_chars(out, OPEN_CHARS),
+                                if error {
+                                    theme::error()
+                                } else {
+                                    theme::muted()
+                                },
+                            )
+                        }))
+                }),
+            Part::Outcome(a) => div().w_full().child(outcome_row(i, n, a, colour)),
+        };
+        div().w_full().pl(px(18.)).child(body).into_any_element()
     }
 
     fn thread_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -705,6 +696,66 @@ impl ThreadPane {
             )
             .into_any_element()
     }
+}
+
+fn row(id: SharedString, open: bool) -> gpui::Stateful<gpui::Div> {
+    widgets::clickable_active(id, open)
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(6.))
+        .py(px(4.))
+        .rounded(px(6.))
+        .text_size(px(theme::SMALL))
+        .text_color(theme::muted())
+}
+
+fn chevron(open: bool) -> gpui::Div {
+    div()
+        .flex_none()
+        .text_size(px(theme::TINY))
+        .child(if open { "\u{25b4}" } else { "\u{25be}" })
+}
+
+fn glyph(g: &'static str) -> gpui::Div {
+    div()
+        .flex_none()
+        .w(px(18.))
+        .flex()
+        .justify_center()
+        .child(g)
+}
+
+fn line(text: String) -> gpui::Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis()
+        .child(select::label(text))
+}
+
+fn outcome_row(
+    i: usize,
+    n: usize,
+    a: &x100_core::thread::ActionBlock,
+    colour: gpui::Rgba,
+) -> AnyElement {
+    div()
+        .debug_selector(move || format!("outcome-{i}-{n}"))
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .pl(px(24.))
+        .py(px(2.))
+        .text_size(px(theme::TINY))
+        .text_color(colour)
+        .child(glyph("\u{25c6}"))
+        .child(line(tv::outcome_line(a)))
+        .into_any_element()
 }
 
 fn separator(text: String, colour: gpui::Rgba) -> AnyElement {

@@ -1,8 +1,9 @@
 mod common;
 
 use common::*;
-use gpui::VisualTestContext;
-use x100_core::action::{ActionState, AskMeAbout, Request};
+use gpui::{Entity, VisualTestContext};
+use x100_app::team::{ItemShown, ThreadPane};
+use x100_core::action::{ActionState, AskMeAbout, Decision, Request};
 use x100_core::comment::PostTarget;
 use x100_core::fold::ProjectState;
 use x100_core::message::Route;
@@ -243,6 +244,122 @@ fn many_held_actions_scroll_inside_a_strip_that_keeps_its_share_of_the_chat() {
     );
     assert_eq!(bounds(&mut vcx, "held-actions"), Some(strip));
     assert_eq!(bounds(&mut vcx, "composer-input"), Some(composer));
+}
+
+#[test]
+fn holds_in_the_lead_chat_stay_outside_its_work_group_through_approval_and_denial() {
+    let mut run = Run::scripted(SCRIPT);
+    let client = run.client();
+    let project = asking_every_decision(&run, &client);
+    let held_ids = run
+        .rt
+        .block_on(client.wait_for(WAIT, |s| {
+            let p = s.projects.get(&project)?;
+            let post = held_call(p, |c| {
+                matches!(
+                    c,
+                    ToolCall::Post {
+                        to: PostTarget::Lead,
+                        ..
+                    }
+                )
+            })?;
+            let spec = held_call(p, |c| matches!(c, ToolCall::WriteSpec { .. }))?;
+            Some((post, spec))
+        }))
+        .expect("two calls are held");
+    let (window, mut vcx) = run.open(client.clone());
+    let lead_chat = |vcx: &mut VisualTestContext| {
+        vcx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .project(project)?
+                .chat
+                .read(cx)
+                .thread()
+        })
+    };
+    pump_until(&mut vcx, "the lead's chat is drawn", |vcx| {
+        lead_chat(vcx).is_some()
+    });
+    let pane = lead_chat(&mut vcx).unwrap();
+
+    let action = |shown: &[ItemShown], tool: &str| {
+        shown
+            .iter()
+            .filter(|i| i.kind == "action" && i.text.contains(&format!("tool {tool} ")))
+            .map(|i| i.text.clone())
+            .collect::<Vec<_>>()
+    };
+    let held = |s: &[ItemShown], tool: &str| {
+        let rows = action(s, tool);
+        rows.len() == 1 && rows[0].ends_with("held for you")
+    };
+    shows(&mut vcx, &pane, "both holds show as their own rows", |s| {
+        held(s, "post") && held(s, "write_spec")
+    });
+    let shown = items(&vcx, &pane);
+    assert!(
+        shown
+            .iter()
+            .filter(|i| i.kind == "work")
+            .all(|i| !i.text.contains("held")),
+        "{shown:#?}"
+    );
+    assert!(
+        shown.iter().all(|i| !(i.kind == "separator"
+            && (i.text.ends_with("started") || i.text.ends_with("ended")))),
+        "an ordinary turn draws no separator: {shown:#?}"
+    );
+
+    let (post, spec) = held_ids;
+    run.rt
+        .block_on(client.decide_action(project, post, Decision::Approved))
+        .expect("approved");
+    shows(&mut vcx, &pane, "the approval shows", |s| {
+        let rows = action(s, "post");
+        rows.len() == 1 && !rows[0].ends_with("held for you") && held(s, "write_spec")
+    });
+    run.rt
+        .block_on(client.decide_action(project, spec, Decision::Denied))
+        .expect("denied");
+    shows(
+        &mut vcx,
+        &pane,
+        "the denial shows beside the approval",
+        |s| {
+            let (posts, specs) = (action(s, "post"), action(s, "write_spec"));
+            posts.len() == 1
+                && !posts[0].ends_with("held for you")
+                && specs.len() == 1
+                && specs[0].ends_with("denied")
+        },
+    );
+}
+
+fn items(vcx: &VisualTestContext, pane: &Entity<ThreadPane>) -> Vec<ItemShown> {
+    vcx.read(|cx| pane.read(cx).items_shown(cx))
+}
+
+fn shows(
+    vcx: &mut VisualTestContext,
+    pane: &Entity<ThreadPane>,
+    what: &str,
+    mut done: impl FnMut(&[ItemShown]) -> bool,
+) {
+    let until = std::time::Instant::now() + WAIT;
+    loop {
+        pump(vcx);
+        let shown = items(vcx, pane);
+        if done(&shown) {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "timed out waiting until {what}: {shown:#?}"
+        );
+    }
 }
 
 fn leak(s: String) -> &'static str {

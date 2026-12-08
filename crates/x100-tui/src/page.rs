@@ -28,6 +28,7 @@ pub enum Target {
     Grant(std::path::PathBuf),
     Skill(x100_core::skill::SkillScope, x100_core::skill::SkillName),
     Fold(String),
+    Message(String),
     Run(x100_core::thread::ThreadKey),
     Subagent(String),
     TeamChange(x100_core::event::Seq),

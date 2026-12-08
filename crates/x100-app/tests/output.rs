@@ -29,6 +29,16 @@ fn team(
     })
 }
 
+fn turn_done(vcx: &mut VisualTestContext, pane: &Entity<ThreadPane>) -> bool {
+    let waiting = vcx.read(|cx| pane.read(cx).foot(cx).and_then(|f| f.waiting));
+    let worked = items(vcx, pane).iter().any(|i| i.kind == "work");
+    worked
+        && matches!(
+            waiting.as_deref(),
+            Some("Waiting for its next turn" | "Ended")
+        )
+}
+
 fn state(client: &Client, project: ProjectId) -> ProjectState {
     client
         .project(project)
@@ -96,7 +106,7 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
     let mut seen: Vec<Vec<String>> = Vec::new();
     pump_until(&mut vcx, "Migrations' turn is shown", |vcx| {
         let now: Vec<String> = items(vcx, &pane).into_iter().map(|i| i.text).collect();
-        let done = now.iter().any(|t| t == "Turn 1 ended");
+        let done = turn_done(vcx, &pane);
         if seen.last() != Some(&now) {
             seen.push(now);
         }
@@ -113,14 +123,7 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
     assert_eq!(vcx.read(|cx| pane.read(cx).agent()), migrations);
     let shown = items(&vcx, &pane);
     let kinds: Vec<&str> = shown.iter().map(|i| i.kind).collect();
-    let order = [
-        "separator",
-        "separator",
-        "input",
-        "work",
-        "action",
-        "separator",
-    ];
+    let order = ["input", "work"];
     let mut at = 0;
     for part in order {
         let found = kinds[at..]
@@ -167,7 +170,7 @@ fn research_carries_on_in_the_same_run_after_a_change_of_connection() {
     let team = team(window, &vcx, project);
     let pane = pane(&vcx, &team);
     pump_until(&mut vcx, "Research's first turn is shown", |vcx| {
-        items(vcx, &pane).iter().any(|i| i.text == "Turn 1 ended")
+        turn_done(vcx, &pane)
     });
     let first = vcx
         .read(|cx| pane.read(cx).shown_key(cx))
@@ -178,9 +181,12 @@ fn research_carries_on_in_the_same_run_after_a_change_of_connection() {
         .expect("the clock moves");
     run.settle(&client, project);
     pump_until(&mut vcx, "the second connection has reported", |vcx| {
-        items(vcx, &pane)
+        let shown = items(vcx, &pane);
+        let took_over = shown
             .iter()
-            .any(|i| i.text.contains("tool report"))
+            .position(|i| i.text.starts_with("A new connection took over"));
+        let worked = shown.iter().rposition(|i| i.kind == "work");
+        took_over.is_some() && worked > took_over && turn_done(vcx, &pane)
     });
     let work = items(&vcx, &pane)
         .iter()
@@ -207,7 +213,7 @@ fn research_carries_on_in_the_same_run_after_a_change_of_connection() {
             .any(|i| i.kind == "separator" && i.text == "A new connection took over, on fake-brief"),
         "{shown:#?}"
     );
-    let earlier = shown.iter().position(|i| i.text == "Turn 1 ended");
+    let earlier = shown.iter().position(|i| i.kind == "work");
     let separator = shown
         .iter()
         .position(|i| i.kind == "separator" && i.text.starts_with("A new connection took over"));

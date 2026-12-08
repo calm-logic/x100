@@ -413,6 +413,52 @@ pub fn moment(at: Timestamp) -> String {
     )
 }
 
+pub fn local_zone() -> jiff::tz::TimeZone {
+    jiff::tz::TimeZone::system()
+}
+
+fn zoned(at: Timestamp, zone: &jiff::tz::TimeZone) -> jiff::Zoned {
+    let ms = i64::try_from(at.as_millis()).unwrap_or(i64::MAX);
+    jiff::Timestamp::from_millisecond(ms)
+        .unwrap_or(jiff::Timestamp::MAX)
+        .to_zoned(zone.clone())
+}
+
+fn clock(at: &jiff::Zoned) -> String {
+    let hour = at.hour();
+    let half = if hour < 12 { "am" } else { "pm" };
+    let twelve = match hour % 12 {
+        0 => 12,
+        h => h,
+    };
+    format!("{twelve}:{:02}{half}", at.minute())
+}
+
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+pub fn when(at: Timestamp, now: Timestamp, zone: &jiff::tz::TimeZone) -> String {
+    let (at, now) = (zoned(at, zone), zoned(now, zone));
+    let (day, today) = (at.date(), now.date());
+    if day == today {
+        return clock(&at);
+    }
+    if today.yesterday().is_ok_and(|y| y == day) {
+        return format!("Yesterday {}", clock(&at));
+    }
+    let month = MONTHS[usize::try_from(at.month() - 1).unwrap_or(0)];
+    if day.year() == today.year() {
+        return format!("{} {month}", at.day());
+    }
+    format!("{} {month} {}", at.day(), at.year())
+}
+
+pub fn when_full(at: Timestamp, zone: &jiff::tz::TimeZone) -> String {
+    let at = zoned(at, zone);
+    at.strftime("%A %-d %B %Y, %H:%M:%S %Z").to_string()
+}
+
 pub fn direction(d: x100_core::objective::Direction) -> &'static str {
     match d {
         x100_core::objective::Direction::Higher => "higher is better",
@@ -681,6 +727,32 @@ fn word_form(verb: &str, word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_reads_as_a_clock_today_yesterday_or_a_date() {
+        let zone = jiff::tz::TimeZone::fixed(jiff::tz::offset(-5));
+        let at = |s: &str| {
+            let t: jiff::Timestamp = s.parse().unwrap();
+            Timestamp::from_millis(u64::try_from(t.as_millisecond()).unwrap())
+        };
+        let now = at("2026-12-08T22:30:00Z");
+        assert_eq!(when(at("2026-12-08T17:00:00Z"), now, &zone), "12:00pm");
+        assert_eq!(when(at("2026-12-08T05:05:00Z"), now, &zone), "12:05am");
+        assert_eq!(
+            when(at("2026-12-07T21:12:00Z"), now, &zone),
+            "Yesterday 4:12pm"
+        );
+        assert_eq!(
+            when(at("2026-12-08T04:59:00Z"), now, &zone),
+            "Yesterday 11:59pm"
+        );
+        assert_eq!(when(at("2026-12-03T15:00:00Z"), now, &zone), "3 Dec");
+        assert_eq!(when(at("2025-12-03T15:00:00Z"), now, &zone), "3 Dec 2025");
+        assert_eq!(
+            when_full(at("2026-12-08T17:00:05Z"), &zone),
+            "Tuesday 8 December 2026, 12:00:05 -05"
+        );
+    }
 
     #[test]
     fn a_step_says_its_verb_once() {

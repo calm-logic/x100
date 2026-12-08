@@ -17,6 +17,7 @@ name = "x100"
 path = "src/main.rs"
 
 [dependencies]
+base64 = "0.22"
 x100-client = { path = "../x100-client" }
 x100-core = { path = "../x100-core" }
 x100-proto = { path = "../x100-proto" }

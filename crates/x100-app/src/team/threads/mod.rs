@@ -3,9 +3,7 @@ use std::collections::{HashMap, HashSet};
 use gpui::{Context, Entity, FollowMode, ListState, Subscription, Task, prelude::*};
 use x100_client::Change;
 use x100_client::chrome::Chrome;
-use x100_client::thread_view::{
-    self as tv, Item, Shown, call_input, call_line, call_output, first_line,
-};
+use x100_client::thread_view::{self as tv, Item, Part, Shown, call_input, call_line, call_output};
 use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::thread::{ItemBody, Pos, ThreadInfo, ThreadItem, ThreadKey, View};
@@ -75,7 +73,8 @@ pub struct ThreadPane {
     raw_scroll: gpui::ScrollHandle,
     listing: Option<bool>,
     renders: usize,
-    _subscription: Subscription,
+    copied: Entity<crate::thread::Copied>,
+    _subscriptions: [Subscription; 2],
 }
 
 impl ThreadPane {
@@ -103,6 +102,8 @@ impl ThreadPane {
                 this.relist(cx);
             }
         });
+        let copied = cx.new(|_| crate::thread::Copied::default());
+        let copies = cx.observe(&copied, |_, _, cx| cx.notify());
         let list = crate::thread::new_list();
         list.set_scroll_handler(cx.listener(|this, e: &gpui::ListScrollEvent, _, cx| {
             if e.visible_range.start == 0 {
@@ -140,7 +141,8 @@ impl ThreadPane {
             raw_scroll: gpui::ScrollHandle::new(),
             listing: None,
             renders: 0,
-            _subscription: subscription,
+            copied,
+            _subscriptions: [subscription, copies],
         };
         pane.relist(cx);
         pane
@@ -757,11 +759,11 @@ impl ThreadPane {
             if self.is_open(&s.key) {
                 keys.push(s.key.clone());
             }
-            if let Item::Work(w) = &s.item {
+            if let Item::Group(g) = &s.item {
                 keys.extend(
-                    w.tools
+                    g.parts
                         .iter()
-                        .map(|t| format!("{}:call:{}", s.key, t.call))
+                        .map(|p| format!("{}:{}", s.key, p.key()))
                         .filter(|k| self.is_open(k)),
                 );
             }
@@ -835,27 +837,13 @@ impl ThreadPane {
                         text: text.clone(),
                         open: vec![],
                     },
-                    Item::Thinking { text, .. } => ItemShown {
-                        kind: "thinking",
-                        text: first_line(text),
-                        open: if open { vec![text.clone()] } else { vec![] },
-                    },
-                    Item::Work(w) => ItemShown {
+                    Item::Group(g) => ItemShown {
                         kind: "work",
-                        text: w.summary(),
+                        text: g.summary(),
                         open: if open {
-                            w.tools
+                            g.parts
                                 .iter()
-                                .flat_map(|t| {
-                                    let mut rows = vec![call_line(t)];
-                                    if self.is_open(&format!("{}:call:{}", s.key, t.call)) {
-                                        rows.push(call_input(t));
-                                        if let Some((out, _)) = call_output(t) {
-                                            rows.push(out.to_owned());
-                                        }
-                                    }
-                                    rows
-                                })
+                                .flat_map(|part| self.part_lines(&s.key, part))
                                 .collect()
                         } else {
                             vec![]
@@ -898,6 +886,36 @@ impl ThreadPane {
                 }
             })
             .collect()
+    }
+
+    fn part_lines(&self, key: &str, part: &Part) -> Vec<String> {
+        let open = self.is_open(&format!("{key}:{}", part.key()));
+        match part {
+            Part::Thinking { text, .. } => {
+                let mut rows = vec![format!("thinking: {}", tv::first_line(text))];
+                rows.extend(open.then(|| text.clone()));
+                rows
+            }
+            Part::Call { tool, outcome } => {
+                let mut rows = vec![call_line(tool)];
+                rows.extend(
+                    outcome
+                        .as_ref()
+                        .filter(|_| open || part.failed())
+                        .map(tv::outcome_line),
+                );
+                if open {
+                    rows.push(call_input(tool));
+                    rows.extend(call_output(tool).map(|(out, _)| out.to_owned()));
+                }
+                rows
+            }
+            Part::Outcome(a) => vec![tv::outcome_line(a)],
+        }
+    }
+
+    pub fn copied(&self) -> &Entity<crate::thread::Copied> {
+        &self.copied
     }
 
     pub fn latest_thought(&self) -> Option<String> {
