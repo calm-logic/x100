@@ -44,6 +44,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `x100-tui` pass. The workspace has several `SystemClock` types (`x100-jobs`, `x100-store`'s appender,
     `x100-bench`); the terminal's `WallClock` is a fourth. One in `x100-core` would replace them, which is outside
     this change.
+  - Flaky test fixed: the answer-button test assumed the oldest question's post was on screen, but once the dock took its share of the chat that post sat above the list's top. It now scrolls the thread up to the button before clicking (`pump_until_drawn_scrolling_up`); the old form failed about 5 runs in 8 alone, the new one passed 20 of 20.
 - **K4c, durable dispatch (2026-12-08).**
   - The log is the outbox for run dispatch. `RunEvent::LeaseGranted` is the intent; `LeaseEvent::Launched
     { session }` and `LeaseEvent::PromptAccepted` are its receipts (`LeaseRecord::receipts`). A project's loop
