@@ -22,8 +22,11 @@ steps = [{ text = "about to crash" }, { crash = 3 }]"#,
     handle.turn("go").await.unwrap();
     let seen = until_end(&mut handle).await;
     assert_eq!(
-        seen.first(),
-        Some(&ConnectionOutput::Text("about to crash".into()))
+        seen[..2],
+        [
+            ConnectionOutput::InputConfirmed("go".into()),
+            ConnectionOutput::Text("about to crash".into())
+        ]
     );
     assert_eq!(
         seen.last(),
@@ -36,6 +39,29 @@ steps = [{ text = "about to crash" }, { crash = 3 }]"#,
 }
 
 #[tokio::test]
+async fn a_fake_whose_turn_crashes_or_stalls_first_never_accepts_its_prompt() {
+    for first in ["{ crash = 3 }", "{ stall = true }", "{ fail = \"run\" }"] {
+        let s = setup(&format!("[[turn]]\nsteps = [{first}]"));
+        let mut handle = s.harness.start(spec_in(&s.work)).await.unwrap();
+        let control = handle.control();
+        handle.turn("go").await.unwrap();
+        if first.contains("stall") {
+            s.clock.advance(Duration::from_secs(5 * 60 + 1));
+            assert!(control.check_stall().await);
+        }
+        let seen = until_end(&mut handle).await;
+        assert!(
+            seen.iter().all(|o| !o.accepts_prompt()),
+            "{first}: {seen:?}"
+        );
+        assert!(
+            matches!(seen.last(), Some(ConnectionOutput::Failed(_))),
+            "{first}: {seen:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_fake_told_to_stall_fails_once_the_timeout_passes_on_the_fake_clock_and_not_before() {
     let s = setup(
         r#"[[turn]]
@@ -44,6 +70,10 @@ steps = [{ text = "working" }, { stall = true }]"#,
     let mut handle = s.harness.start(spec_in(&s.work)).await.unwrap();
     let control = handle.control();
     handle.turn("go").await.unwrap();
+    assert_eq!(
+        next(&mut handle).await,
+        Some(ConnectionOutput::InputConfirmed("go".into()))
+    );
     assert_eq!(
         next(&mut handle).await,
         Some(ConnectionOutput::Text("working".into()))

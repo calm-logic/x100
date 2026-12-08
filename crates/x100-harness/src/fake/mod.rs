@@ -182,6 +182,7 @@ impl Protocol for FakeProtocol {
                 return;
             }
             FromFake::Sourced { .. } => unreachable!("taken off above"),
+            FromFake::InputConfirmed { text } => ConnectionOutput::InputConfirmed(text),
             FromFake::Text { text, source } => match source {
                 Some(source) => ConnectionOutput::Text(text).placed(None, Some(source)),
                 None => ConnectionOutput::Text(text),

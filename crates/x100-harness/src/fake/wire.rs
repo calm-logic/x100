@@ -12,6 +12,9 @@ pub(crate) enum FromFake {
         #[serde(default)]
         session: Option<String>,
     },
+    InputConfirmed {
+        text: String,
+    },
     Text {
         text: String,
         #[serde(default)]

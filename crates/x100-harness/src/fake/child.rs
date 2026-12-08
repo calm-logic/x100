@@ -167,11 +167,11 @@ impl Player {
     }
 
     async fn turn(&mut self, input: String) -> Flow {
-        let mut flow = self.play_input(input).await;
+        let mut flow = self.play_input(input, true).await;
         while matches!(flow, Flow::Done)
             && let Some(arrived) = self.arrived.take()
         {
-            flow = self.play_input(arrived).await;
+            flow = self.play_input(arrived, false).await;
         }
         if !matches!(flow, Flow::Park) {
             out(&FromFake::TurnEnded {
@@ -188,7 +188,7 @@ impl Player {
         flow
     }
 
-    async fn play_input(&mut self, input: String) -> Flow {
+    async fn play_input(&mut self, input: String, confirm: bool) -> Flow {
         let chosen = self
             .script
             .turns
@@ -214,8 +214,13 @@ impl Player {
         };
         self.used[index] = true;
         self.chosen = Some(index);
-        self.input = input;
         let steps = self.script.turns[index].steps.clone();
+        if confirm && steps.first().is_none_or(Step::takes_its_prompt) {
+            out(&FromFake::InputConfirmed {
+                text: input.clone(),
+            });
+        }
+        self.input = input;
         self.steps(&steps).await
     }
 

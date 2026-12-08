@@ -220,6 +220,12 @@ pub enum Step {
     },
 }
 
+impl Step {
+    pub fn takes_its_prompt(&self) -> bool {
+        !matches!(self, Step::Crash(_) | Step::Stall | Step::Fail { .. })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ChildStep {
     Start { kind: String, description: String },
