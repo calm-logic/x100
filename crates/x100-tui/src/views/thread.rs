@@ -360,7 +360,7 @@ fn group(page: &mut Page, t: &ThreadUi, key: &str, g: &Group, w: usize) {
                 }
             }
             Part::Outcome(a) => {
-                page.styled(clip(&format!("  ◆ {}", tv::outcome_line(a)), w), style);
+                page.styled(clip(&format!("  ◆ {}", tv::action_line(a)), w), style);
             }
         }
     }

@@ -147,6 +147,7 @@ fn a_message_in_the_lead_chat_shows_its_time_and_copies_with_ctrl_y() {
     );
     let text = h.screen.text();
     assert!(text.contains("Copied the message"), "{text}");
+    capture("thread-copied", &text);
     assert_eq!(
         x100_tui::clipboard::osc52(&h.screen.tui.app.copies[0]),
         format!(

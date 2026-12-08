@@ -571,7 +571,7 @@ impl ThreadPane {
                     outcome
                         .as_ref()
                         .filter(|_| open || failed)
-                        .map(|a| outcome_row(i, n, a, colour)),
+                        .map(|a| outcome_row(i, n, tv::outcome_line(a), 24., colour)),
                 )
                 .when(open, |d| {
                     d.child(text_block(&call_input(tool), theme::body()))
@@ -586,7 +586,11 @@ impl ThreadPane {
                             )
                         }))
                 }),
-            Part::Outcome(a) => div().w_full().child(outcome_row(i, n, a, colour)),
+            Part::Outcome(a) => {
+                div()
+                    .w_full()
+                    .child(outcome_row(i, n, tv::action_line(a), 6., colour))
+            }
         };
         div().w_full().pl(px(18.)).child(body).into_any_element()
     }
@@ -737,24 +741,19 @@ fn line(text: String) -> gpui::Div {
         .child(select::label(text))
 }
 
-fn outcome_row(
-    i: usize,
-    n: usize,
-    a: &x100_core::thread::ActionBlock,
-    colour: gpui::Rgba,
-) -> AnyElement {
+fn outcome_row(i: usize, n: usize, text: String, indent: f32, colour: gpui::Rgba) -> AnyElement {
     div()
         .debug_selector(move || format!("outcome-{i}-{n}"))
         .w_full()
         .flex()
         .items_center()
         .gap(px(8.))
-        .pl(px(24.))
+        .pl(px(indent))
         .py(px(2.))
         .text_size(px(theme::TINY))
         .text_color(colour)
         .child(glyph("\u{25c6}"))
-        .child(line(tv::outcome_line(a)))
+        .child(line(text))
         .into_any_element()
 }
 

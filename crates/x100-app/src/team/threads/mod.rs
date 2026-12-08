@@ -910,7 +910,7 @@ impl ThreadPane {
                 }
                 rows
             }
-            Part::Outcome(a) => vec![tv::outcome_line(a)],
+            Part::Outcome(a) => vec![tv::action_line(a)],
         }
     }
 
