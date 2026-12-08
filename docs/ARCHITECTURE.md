@@ -409,10 +409,8 @@ Stateright, plus property tests.
 message, tool description and document that a person or an agent reads says so. The agent's seeded name is "Lead",
 and its role group is "Project lead". The standing leads below it are shown by their role, and called team leads
 where a label is empty, repeated or could be read as the project lead's; they go in phase 3b, when any agent may
-delegate. Identifiers and stored names keep "lead" until a build that renames them: the setting key
-`lead_and_team_leads_below`, `LeadRated` and `LeadRating`, `ChangedBy::Lead`, `ActionKind::TeamChangeByLead`,
-`Role::Lead`, `RoleGroup::Lead`, the rule id `tool.team_change.lead` and the `lead` fields. A test at each
-display and protocol boundary fails on "lead" outside that list.
+delegate. Identifiers and stored names say "lead" too, since K5-0 (2026-12-08) renamed them. A test at each
+display and protocol boundary fails on the retired title, `x100_core::testing::RETIRED_TITLE`.
 
 This is the centre of the product.
 
@@ -1374,9 +1372,9 @@ and verify, and workers do the work. The owner's word for these workers is "buil
 for the person, so the documents and prompts say "workers".
 
 **decided (owner, 2026-11-14)** The project lead works through at least one lead and starts no workers itself. In
-the owner's words: "lets have the project lead always focus on executive work and push him to delegate out to at least
+the owner's words: "lets have the CEO always focus on executive work and push him to delegate out to at least
 one lead - e.g. Tech (for a web app/tech project), Marketing, Data (for a data analysis project), etc so that
-the project lead can focus on task curation and interfacing with the user". So the project lead curates the tasks and talks to
+the CEO can focus on task curation and interfacing with the user". So the project lead curates the tasks and talks to
 the builder, the leads run the work, and workers do it. Before it hands out any work, the project lead forms a lead
 named for the work's area with `form_team`: one is enough for a small project. More leads come as the project
 grows, through a team change the builder approves, or that the project lead applies itself from a

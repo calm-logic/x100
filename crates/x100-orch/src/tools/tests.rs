@@ -951,7 +951,7 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
 mod coverage;
 mod evidence;
 mod forgiving;
-mod no_lead;
+mod no_retired_title;
 mod reflect;
 mod reshape;
 mod search;

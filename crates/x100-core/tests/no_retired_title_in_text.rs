@@ -135,8 +135,9 @@ fn no_string_in_the_source_says_the_retired_title() {
             sources(&src, &mut files);
         }
     }
+    let defined_at = crates.join("x100-core/src/testing/mod.rs");
     let mut hits = Vec::new();
-    for file in files {
+    for file in files.into_iter().filter(|f| *f != defined_at) {
         let text = fs::read_to_string(&file).unwrap();
         for literal in literals(&text) {
             let said = without_placeholders(&literal).to_lowercase();
