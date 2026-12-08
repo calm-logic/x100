@@ -245,7 +245,7 @@ impl Field {
             F::StuckConnectionAfter => "A wait for a connection is stuck after",
             F::StuckRenudgeAfter => "Tell a manager again after",
             F::SandboxPrograms => "Also shown to every sandbox",
-            F::RunWithoutSandbox => "Run connections without a sandbox (unsafe)",
+            F::RunWithoutSandbox => "Run without a sandbox (unsafe)",
             F::BuildSlots => "Builds at once, at most",
             F::BuildSlotsDir => "Build slots' folder",
             F::BuildMemoryFloor => "Free memory before a build",

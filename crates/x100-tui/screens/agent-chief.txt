@@ -1,9 +1,9 @@
-x100 · Strategies · 3 agents · Needs you 1 * (Ctrl-W)
- 1 Chat•  2 Held  3 Team  4 Specs  5 Tasks•  6 Budget•  7 Log•  8 Preview  9 Settings•
-[c agents]  h thread   w waits and jobs   m memory   k skills   g events
-● ● Chief               Working          Try two strategies      10%                                        Medium to High
+x100 · strategies · 3 agents · Needs you 0 (Ctrl-W)
+ 1 Chat•  2 Held  3 Team  4 Specs•  5 Tasks•  6 Budget•  7 Log•  8 Preview  9 Settings•
+[c agents]  h thread   w waits and jobs   k skills   g events
+◐ ● Lead                Waiting on inbox Compare A and B         10%  fake-two-runs · fake-small · Medium   Medium to High
   ◐ ◆ Tech              Waiting on inbox Try two strategies      20%  fake-two-runs · fake-small · Medium   Low to High
-    ● ⯄ Optimizer [x2]  Working          Strategy B              30%  fake-two-runs · fake-small · Low      Low to High
+    ● ⯄ Optimizer [x2]  Working          Strategy B              30%                                        Low to High
 
 
 

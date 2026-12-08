@@ -14,13 +14,14 @@ use x100_app::session::Session;
 use x100_app::team::{RawState, ThreadPane};
 use x100_app::term::{FONT, SETTLE, Size, screen_text};
 use x100_client::{Client, Options};
-use x100_core::event::DaemonEvent;
+use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, RunId};
-use x100_core::run::{Lease, RunPurpose, View};
+use x100_core::party::Actor;
+use x100_core::run::{Lease, LeaseEvent, RunPurpose, StopReason, View};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
-use x100_core::testing::{FERNLEAF, START, daemon_log, fernleaf};
+use x100_core::testing::{FERNLEAF, Fernleaf, LogBuilder, START, daemon_log, fernleaf};
 use x100_core::thread::{
     Capture, InputKind, ItemBody as Item, Pos, SubEnd, ThreadInfo, ThreadItem as Row, ThreadKey,
     ThreadKind, ThreadState, Visibility,
@@ -173,6 +174,26 @@ fn second_run(call: &str) -> Vec<Row> {
     ]
 }
 
+fn second_research_run(f: &mut Fernleaf, first: Lease) -> Lease {
+    let mut b = LogBuilder::after(std::mem::take(&mut f.log));
+    let mut grant = b.state().lease(first).unwrap().grant.clone();
+    grant.view = View::Terminal;
+    let task = [f.brief, f.site, f.prd]
+        .into_iter()
+        .find(|t| b.state().open_run(f.research, Some(*t)).is_none())
+        .expect("a task Research has no run for");
+    let lease = b.grant_on(f.research, Some(task), RunPurpose::Work, grant);
+    b.push(
+        Actor::Daemon,
+        ProjectEvent::Lease {
+            lease,
+            event: LeaseEvent::Stopped(StopReason::StoppedByBuilder),
+        },
+    );
+    f.log = b.finish();
+    lease
+}
+
 fn world() -> World {
     let mut f = fernleaf();
     let folded = ProjectState::fold(&f.log).expect("the log folds");
@@ -187,15 +208,23 @@ fn world() -> World {
             grant.view = View::Terminal;
         }
     }
+    let had = ProjectState::fold(&f.log)
+        .expect("the log folds")
+        .agent(f.research)
+        .unwrap()
+        .leases
+        .clone();
+    assert!(had.len() >= 2, "{had:?}");
+    assert!(had.iter().all(|l| l.run == had[0].run), "{had:?}");
+    let second = second_research_run(&mut f, had[0]);
     let project = ProjectState::fold(&f.log).expect("the log folds");
     let daemon = DaemonState::fold(&daemon_log(START)).expect("the daemon's log folds");
-    let had = project.agent(f.research).unwrap().leases.clone();
-    assert!(had.len() >= 2, "{had:?}");
     assert!(
         had.iter()
+            .chain([&second])
             .all(|d| !project.lease(*d).unwrap().state.is_live())
     );
-    let leases = [had[0], had[1]];
+    let leases = [*had.last().unwrap(), second];
     let hour = 3_600_000;
     let (run1, run2) = (
         ThreadKey::run(f.research, leases[0].run),

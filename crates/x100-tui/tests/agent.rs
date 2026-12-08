@@ -4,6 +4,7 @@ use common::*;
 use ratatui::crossterm::event::KeyCode;
 use x100_core::fold::ProjectState;
 use x100_core::id::AgentId;
+use x100_core::run::Lease;
 use x100_core::time::Timestamp;
 use x100_proto::SetClock;
 use x100_tui::app::{AgentMode, Tab};
@@ -227,7 +228,7 @@ fn an_agent_that_runs_agents_opens_on_its_own_thread() {
 }
 
 #[test]
-fn a_connections_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
+fn a_crashed_connections_work_is_taken_over_by_its_runs_next_lease() {
     let mut o = started();
     o.run.settle(o.project);
     o.open("Research");
@@ -237,7 +238,7 @@ fn a_connections_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
     assert_eq!(before.len(), 1);
 
     let first = before[0];
-    o.screen.press(KeyCode::Char('r'));
+    o.run.daemon.crash(first);
     let client = o.run.client.clone();
     let project = o.project;
     o.wait("the first connection has ended", |_| {
@@ -262,6 +263,14 @@ fn a_connections_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
     assert!(opened.contains("Two of three price per seat."), "{opened}");
     let after = leases(&o);
     assert_eq!(after.len(), 2, "{text}");
+    assert_eq!(
+        after[1],
+        Lease {
+            run: first.run,
+            generation: first.generation + 1
+        },
+        "the run's next lease took over"
+    );
     assert!(o.state().lease(after[1]).unwrap().state.is_live());
 
     o.screen.press(KeyCode::Esc);
@@ -280,17 +289,6 @@ fn a_connections_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
         None
     });
     assert!(row.is_some(), "the live connection is listed");
-    o.screen.press(KeyCode::Char('s'));
-    let (client, project) = (o.run.client.clone(), o.project);
-    o.wait("the connection has stopped", |_| {
-        !client
-            .project(project)
-            .unwrap()
-            .lease(live)
-            .unwrap()
-            .state
-            .is_live()
-    });
 }
 
 #[test]

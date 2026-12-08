@@ -1091,8 +1091,8 @@ async fn an_unsafe_switch_never_turns_on_in_one_call_over_mcp() {
     let ask = Field::RunWithoutSandbox
         .ask_before_on()
         .expect("running without a sandbox asks first");
-    let off = "Run connections without a sandbox (unsafe): Off (the default)";
-    let on_now = "Run connections without a sandbox (unsafe): On (default Off)";
+    let off = "Run without a sandbox (unsafe): Off (the default)";
+    let on_now = "Run without a sandbox (unsafe): On (default Off)";
     let reads = |text: &str| line_of(text, Field::RunWithoutSandbox);
 
     let first = json!({ "name": "run_without_sandbox", "value": "on" });

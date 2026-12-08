@@ -159,7 +159,7 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
 }
 
 #[test]
-fn research_carries_on_in_a_run_of_its_own_after_a_change_of_connection() {
+fn research_carries_on_in_the_same_run_after_a_change_of_connection() {
     let mut run = Run::start();
     let (client, project, window, mut vcx) = started(&mut run);
     run.settle(&client, project);
@@ -178,11 +178,9 @@ fn research_carries_on_in_a_run_of_its_own_after_a_change_of_connection() {
         .expect("the clock moves");
     run.settle(&client, project);
     pump_until(&mut vcx, "the second connection has reported", |vcx| {
-        vcx.read(|cx| pane.read(cx).shown_key(cx))
-            .is_some_and(|key| key != first)
-            && items(vcx, &pane)
-                .iter()
-                .any(|i| i.text.contains("tool report"))
+        items(vcx, &pane)
+            .iter()
+            .any(|i| i.text.contains("tool report"))
     });
     let work = items(&vcx, &pane)
         .iter()
@@ -201,8 +199,7 @@ fn research_carries_on_in_a_run_of_its_own_after_a_change_of_connection() {
         items(&vcx, &pane)
     );
     let second = vcx.read(|cx| pane.read(cx).shown_key(cx)).unwrap();
-    assert_ne!(first, second);
-    assert_eq!(first.agent, second.agent);
+    assert_eq!(first, second, "the run's thread goes on across its leases");
     let shown = items(&vcx, &pane);
     assert!(
         shown
@@ -210,16 +207,17 @@ fn research_carries_on_in_a_run_of_its_own_after_a_change_of_connection() {
             .any(|i| i.kind == "separator" && i.text == "A new connection took over, on fake-brief"),
         "{shown:#?}"
     );
+    let earlier = shown.iter().position(|i| i.text == "Turn 1 ended");
+    let separator = shown
+        .iter()
+        .position(|i| i.kind == "separator" && i.text.starts_with("A new connection took over"));
     assert!(
-        !shown.iter().any(|i| i.text.contains("migrations")),
-        "the first run's thread is not repeated in the second: {shown:#?}"
+        earlier.is_some() && earlier < separator,
+        "the first lease's turn stays above the takeover: {shown:#?}"
     );
-    pump_until(&mut vcx, "both runs are listed", |vcx| {
-        vcx.read(|cx| pane.read(cx).run_keys(cx)).len() == 2
-    });
     let runs = vcx.read(|cx| pane.read(cx).run_keys(cx));
-    assert!(runs.iter().any(|(k, _)| *k == first));
-    assert!(runs.iter().any(|(k, _)| *k == second));
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0].0, first);
 }
 
 #[test]

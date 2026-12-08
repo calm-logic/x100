@@ -49,6 +49,24 @@ pub struct Daemon {
 }
 
 impl Daemon {
+    pub fn crash(&self, lease: x100_core::run::Lease) {
+        let text = std::fs::read_to_string(self.dir.path().join("data/connections.json")).unwrap();
+        let map: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let entries = map[lease.to_string()]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert!(!entries.is_empty(), "{lease} has a process on record");
+        for e in entries {
+            let group = format!("-{}", e["pid"].as_u64().unwrap());
+            let killed = Command::new("kill")
+                .args(["-KILL", "--", &group])
+                .status()
+                .unwrap();
+            assert!(killed.success(), "kill {group}");
+        }
+    }
+
     pub fn fernleaf() -> Daemon {
         Daemon::start(None, &[])
     }
