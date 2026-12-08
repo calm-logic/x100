@@ -167,9 +167,7 @@ pub fn fernleaf() -> Fernleaf {
             part: Some("Website".into()),
             attachments: vec![screenshot],
             parent: site,
-            serves: None,
-            spec_links: vec![],
-            spec_ids: vec![],
+            specs: vec![],
             codebases: vec![],
             size: None,
         };
@@ -181,9 +179,7 @@ pub fn fernleaf() -> Fernleaf {
             raised_by: Party::Agent(frontend),
             attachments: vec![screenshot],
             parent: site,
-            serves: None,
-            also_serves: vec![],
-            spec_ids: vec![],
+            specs: vec![],
             codebases: vec![],
         };
         b.tool(df, call, |b| {

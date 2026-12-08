@@ -19,8 +19,7 @@ pub use project::{
 pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, EvidenceEntry,
     FileRecord, JobRecord, LeaseRecord, LoadedSkill, MessageRecord, Queueing, ReflectionRecord,
-    RunRecord, RunningProcess, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent,
-    TaskOutcome, TaskRecord,
+    RunRecord, RunningProcess, SkillRecord, Spent, TaskOutcome, TaskRecord,
 };
 pub use views::{BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, Slots, TeamRow};
 
@@ -29,12 +28,11 @@ use crate::effort::{Effort, EffortRange};
 use crate::event::Seq;
 use crate::id::{
     ActionId, AgentId, BranchId, CodebaseId, CredentialRef, EnvironmentId, EvidenceId, FileId,
-    HarnessId, JobId, MachineId, MessageId, ProjectId, RunId, SpecDocId, SpecId, TaskId,
+    HarnessId, JobId, MachineId, MessageId, ProjectId, RunId, TaskId,
 };
 use crate::inbox::InboxError;
 use crate::ledger::TeamLeadsOverTotal;
 use crate::run::Lease;
-use crate::spec::SpecKind;
 use crate::team::TeamError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -47,9 +45,6 @@ pub enum Record {
     Message(MessageId),
     Job(JobId),
     Action(ActionId),
-    Spec(SpecKind),
-    SpecDoc(SpecDocId),
-    SpecEntity(SpecId),
     Codebase(CodebaseId),
     Branch(BranchId),
     Environment(EnvironmentId),
@@ -71,9 +66,6 @@ impl fmt::Display for Record {
             Record::Message(id) => write!(f, "message {id}"),
             Record::Job(id) => write!(f, "job {id}"),
             Record::Action(id) => write!(f, "action {id}"),
-            Record::Spec(kind) => write!(f, "spec {kind:?}"),
-            Record::SpecDoc(id) => write!(f, "spec document {id}"),
-            Record::SpecEntity(id) => write!(f, "specification {id}"),
             Record::Codebase(id) => write!(f, "codebase {id}"),
             Record::Branch(id) => write!(f, "branch {id}"),
             Record::Environment(id) => write!(f, "environment {id}"),
@@ -175,8 +167,6 @@ pub enum Corrupt {
     Fenced(#[from] crate::run::Fenced),
     #[error("a connection at {effort:?} is outside its agent's range {range:?}")]
     OutOfRange { effort: Effort, range: EffortRange },
-    #[error("a specification needs a title: {0}")]
-    Untitled(String),
     #[error("the project has no objective")]
     NoObjective,
     #[error("round {expected} must open next")]

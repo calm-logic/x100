@@ -146,50 +146,18 @@ pub(crate) fn post_with_options(
                 Some(ev) if state.task(ev.task).is_some() => Target::Task(ev.task),
                 _ => {
                     return Err(
-                        "comments are only allowed on tasks and specifications, not standalone files"
+                        "comments are only allowed on tasks, not standalone files"
                             .into(),
                     );
                 }
             },
             None => return Err(format!("there is no file {f} to comment on")),
         },
-        Target::SpecItem { spec, item } => {
-            let Some(rec) = state.spec(spec) else {
-                return Err(format!(
-                    "the {spec:?} has not been written yet to comment on"
-                ));
-            };
-            let canonical = if let Some(found) = rec.spec.find_item_by_key(&item) {
-                found.key()
-            } else if let Ok(found) = rec.spec.resolve_item(None, &item) {
-                found.key()
-            } else if state.spec_item_of(spec, &item).is_some() {
-                item
-            } else {
-                return Err(format!(
-                    "there is no line item matching \"{item}\" in the {spec:?} to comment on"
-                ));
-            };
-            Target::SpecItem {
-                spec,
-                item: canonical,
-            }
-        }
-        Target::Spec(s) => {
-            if state.spec_entity(s).is_none() {
-                return Err(format!("there is no specification {s} to comment on"));
-            }
-            Target::Spec(s)
-        }
         Target::Task(t) => Target::Task(t),
     };
     let thread = state.thread(on.clone()).ok_or_else(|| match &on {
         Target::Task(t) => format!("there is no task {t} to comment on"),
         Target::File(f) => format!("there is no file {f} to comment on"),
-        Target::SpecItem { spec, .. } => {
-            format!("the {spec:?} has not been written yet to comment on")
-        }
-        Target::Spec(s) => format!("there is no specification {s} to comment on"),
     })?;
     if let Some(r) = in_reply_to
         && !thread.iter().filter_map(|e| e.comment()).any(|c| c.id == r)
@@ -284,11 +252,6 @@ pub(crate) fn post_with_options(
                             notify(parent);
                         }
                     }
-                }
-            }
-            Target::SpecItem { .. } | Target::Spec(_) => {
-                if let Some(owner) = state.comment_route(on.clone()) {
-                    notify(owner);
                 }
             }
             Target::File(_) => {}

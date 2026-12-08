@@ -4,9 +4,8 @@ use crate::capacity::Priority;
 use crate::comment::Said;
 use crate::fold::ProjectState;
 use crate::fold::TaskRecord;
-use crate::id::{AgentId, SpecId, TaskId};
+use crate::id::{AgentId, TaskId};
 use crate::size::Size;
-use crate::spec::SpecPart;
 use crate::task::{Level, TaskState, task_code};
 use crate::time::Timestamp;
 
@@ -284,7 +283,7 @@ impl Matcher {
             parent: task(&filter.parent)?,
             under: task(&filter.under)?,
             assignees,
-            spec: filter.spec.as_deref().map(|s| SpecMatch::new(state, s)),
+            spec: filter.spec.as_deref().map(SpecMatch::new),
             query: filter
                 .query
                 .as_deref()
@@ -338,7 +337,7 @@ impl Matcher {
             return false;
         }
         if let Some(q) = &self.query
-            && !words_in(state, numbered, q)
+            && !words_in(numbered, q)
         {
             return false;
         }
@@ -378,57 +377,23 @@ fn assignees(state: &ProjectState, named: &str) -> Result<Vec<AgentId>, String> 
     Ok(ids)
 }
 
-struct SpecMatch {
-    ids: Vec<SpecId>,
-    words: String,
-}
+struct SpecMatch(String);
 
 impl SpecMatch {
-    fn new(state: &ProjectState, named: &str) -> SpecMatch {
-        let named = named.trim();
-        let ids: Vec<SpecId> = match named.parse::<SpecId>() {
-            Ok(id) => vec![id],
-            Err(_) => state
-                .spec_entities()
-                .filter(|s| {
-                    s.spec
-                        .code
-                        .as_deref()
-                        .is_some_and(|c| c.eq_ignore_ascii_case(named))
-                })
-                .map(|s| s.spec.id)
-                .collect(),
-        };
-        SpecMatch {
-            ids,
-            words: named.to_lowercase(),
-        }
+    fn new(named: &str) -> SpecMatch {
+        SpecMatch(named.trim().trim_start_matches('#').to_lowercase())
     }
 
     fn matches(&self, task: &TaskRecord) -> bool {
-        if task.task.spec_ids.iter().any(|id| self.ids.contains(id)) {
-            return true;
-        }
-        task.task
-            .spec_links()
-            .iter()
-            .any(|part| part_is(part, &self.words))
+        task.task.specs.iter().any(|link| {
+            [link.as_str(), link.path(), link.anchor()]
+                .iter()
+                .any(|name| name.to_lowercase() == self.0)
+        })
     }
 }
 
-fn part_is(part: &SpecPart, words: &str) -> bool {
-    let heading = part
-        .section
-        .as_deref()
-        .is_some_and(|s| s.to_lowercase() == words);
-    let item = part.item.as_deref().is_some_and(|i| {
-        let i = i.to_lowercase();
-        i == words || i.split_whitespace().next() == Some(words)
-    });
-    heading || item
-}
-
-fn words_in(state: &ProjectState, numbered: Numbered<'_>, query: &str) -> bool {
+fn words_in(numbered: Numbered<'_>, query: &str) -> bool {
     let task = numbered.task;
     let mut text = format!(
         "{} {} {} {}",
@@ -437,22 +402,9 @@ fn words_in(state: &ProjectState, numbered: Numbered<'_>, query: &str) -> bool {
         task.task.title,
         task.task.ask
     );
-    for part in task.task.spec_links() {
-        for s in [part.section.as_deref(), part.item.as_deref()]
-            .into_iter()
-            .flatten()
-        {
-            text.push(' ');
-            text.push_str(s);
-        }
-    }
-    for id in &task.task.spec_ids {
-        if let Some(spec) = state.spec_entity(*id) {
-            text.push(' ');
-            text.push_str(spec.spec.code.as_deref().unwrap_or_default());
-            text.push(' ');
-            text.push_str(&spec.spec.title);
-        }
+    for link in &task.task.specs {
+        text.push(' ');
+        text.push_str(link.as_str());
     }
     for entry in &task.thread {
         match &entry.said {

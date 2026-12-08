@@ -66,6 +66,8 @@ pub fn bare(level: AskMeAbout) -> (ProjectState, AgentId) {
                 sandbox: Default::default(),
 
                 remote_repo: false,
+                specs: true,
+                spec_dir: "specs".into(),
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: [CLAUDE, CODEX].into(),

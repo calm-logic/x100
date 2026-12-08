@@ -7,7 +7,7 @@ use crate::comment::{Said, ThreadEntry};
 use crate::file::FileRef;
 use crate::fold::records::{
     ActionRecord, Answer, ChatEntry, ChatItem, FileRecord, JobRecord, LoadedSkill, MessageRecord,
-    Queueing, SkillRecord, SpecRecord, TaskRecord,
+    Queueing, SkillRecord, TaskRecord,
 };
 use crate::fold::{Corrupt, Fail, Record, on, unknown};
 use crate::git::CommitId;
@@ -18,7 +18,6 @@ use crate::money::Money;
 use crate::party::{Actor, Party};
 use crate::size::SizeChange;
 use crate::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
-use crate::spec::SpecRevision;
 use crate::task::{self, Opening, Task, TaskEvent, TaskState, Verdict};
 use crate::time::Timestamp;
 
@@ -96,25 +95,6 @@ impl ProjectState {
             },
         );
         ch.record(Record::Action(a.id));
-        Ok(())
-    }
-
-    pub(super) fn spec_written(
-        &mut self,
-        s: Stamp,
-        spec: &SpecRevision,
-        ch: &mut Ch,
-    ) -> Result<(), Fail> {
-        self.agent_mut(spec.author)?;
-        self.specs.insert(
-            spec.kind,
-            SpecRecord {
-                spec: spec.clone(),
-                at: s.at,
-            },
-        );
-        self.sync_legacy_spec(s, spec);
-        ch.part(ProjectPart::Specs).record(Record::Spec(spec.kind));
         Ok(())
     }
 
@@ -274,9 +254,7 @@ impl ProjectState {
                 candidate: None,
                 merges: Vec::new(),
                 approved: None,
-                spec_links_override: None,
                 discarded: None,
-                spec_ids_override: None,
             },
         );
         ch.part(ProjectPart::Tasks).record(record);
@@ -420,8 +398,7 @@ impl ProjectState {
                     said: Said::Size(change),
                 });
             }
-            TaskEvent::SpecLinksSet(links) => rec.spec_links_override = Some(links.clone()),
-            TaskEvent::SpecIdsSet(ids) => rec.spec_ids_override = Some(ids.clone()),
+            TaskEvent::SpecsSet(links) => rec.task.specs = links.clone(),
             TaskEvent::Delegated(a) => {
                 rec.stated.get_or_insert(a.effort);
                 if matches!(next, TaskState::Pending(_)) {

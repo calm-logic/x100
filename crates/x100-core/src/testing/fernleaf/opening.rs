@@ -11,7 +11,7 @@ use crate::money::Money;
 use crate::party::{Actor, Party};
 use crate::project::{Identity, Settings};
 use crate::run::{Lease, LeaseEvent, LeaseStart};
-use crate::spec::{SpecKind, SpecPart, SpecStatus};
+use crate::spec::SpecLink;
 use crate::task::{Assignment, Opening as TaskOpening, Task};
 use crate::team::TeamLeadSpec;
 use crate::testing::{CLAUDE, CODEX, LogBuilder, gpt, opus, sonnet};
@@ -53,6 +53,8 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         sandbox: Default::default(),
 
         remote_repo: false,
+        specs: true,
+        spec_dir: "specs".into(),
         after_merge: None,
         reflection: Default::default(),
         allowed: [CLAUDE, CODEX].into(),
@@ -129,13 +131,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                 raised_by: Party::Builder,
                 attachments: vec![sketch],
                 parent: None,
-                serves: Some(SpecPart {
-                    spec: SpecKind::Brd,
-                    section: None,
-                    item: None,
-                }),
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: vec![SpecLink::parse("specs/brief.md#launch").expect("a link")],
                 codebases: vec![],
             },
             opening: TaskOpening::Delegated(Assignment {
@@ -161,12 +157,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     let (mut site, mut prd, mut question) = (brief, brief, brief_message);
     b.turn(dc, 420_000, |b| {
         b.post_lead(dc, "On it: BRD first, then a team.", None);
-        b.write_spec(
-            dc,
-            SpecKind::Brd,
-            SpecStatus::Draft,
-            "# BRD\nA waitlist page.",
-        );
         let specs = [
             ("Tech", range(Effort::Medium, Effort::Max), 15),
             ("Product", range(Effort::Low, Effort::High), 8),
@@ -232,12 +222,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     let (mut api, mut backend, mut landing, mut frontend) = (site, tech, site, tech);
     b.turn(dt, 310_000, |b| {
         b.load_skill(dt, deploy_skill(), 2);
-        b.write_spec(
-            dt,
-            SpecKind::Add,
-            SpecStatus::Draft,
-            "# ADD\nAstro, Tailwind, Workers.",
-        );
         (api, backend) = b.delegate_new(
             dt,
             "Backend",
@@ -288,12 +272,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         b.wait(dt, site, "Waiting on Backend and Frontend.", 10);
     });
     b.turn(dp, 90_000, |b| {
-        b.write_spec(
-            dp,
-            SpecKind::Prd,
-            SpecStatus::Draft,
-            "# PRD\nWaitlist, plant grid.",
-        );
         b.wait(dp, prd, "PRD drafted; waiting on research.", 50);
     });
 
@@ -302,12 +280,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     let mut smoke_job = JobId::from_u128(0);
     let mut copy = brief;
     b.turn(dc, 180_000, |b| {
-        b.write_spec(
-            dc,
-            SpecKind::Brd,
-            SpecStatus::Approved,
-            "# BRD\nForest greens.",
-        );
         copy = b.delegate(
             dc,
             marketing,
@@ -362,7 +334,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     b.turn(dp, 70_000, |b| {
         let merge = b.accept(dp, competitors);
         b.merge(merge, competitors, None);
-        b.write_spec(dp, SpecKind::Prd, SpecStatus::Approved, "# PRD\nApproved.");
         b.report(dp, prd, "PRD approved.");
     });
     b.went_idle(product);

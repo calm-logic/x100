@@ -242,9 +242,7 @@ impl Run {
             raised_by: Party::Builder,
             attachments: Vec::new(),
             parent: None,
-            serves: None,
-            also_serves: Vec::new(),
-            spec_ids: Vec::new(),
+            specs: Vec::new(),
             codebases: Vec::new(),
         };
         let opening = Opening::Delegated(Assignment {

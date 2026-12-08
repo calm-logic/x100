@@ -7,7 +7,6 @@ use x100_core::action::Request;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::run::Lease;
-use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::tool::ToolCall;
 use x100_harness::ToolEndpoint;
 use x100_harness::fake::DaemonTools;
@@ -69,18 +68,12 @@ fn endpoint(w: &World, lease: Lease) -> ToolEndpoint {
     w.endpoints.lock().unwrap()[&lease].clone()
 }
 
-const LEAD_ONLY: [&str; 15] = [
+const LEAD_ONLY: [&str; 9] = [
     "read_log",
     "propose_change",
     "form_team",
     "set_effort",
     "set_budget",
-    "write_spec",
-    "write_spec_doc",
-    "delete_spec_doc",
-    "upsert_spec",
-    "delete_spec",
-    "reorder_specs",
     "list_integrations",
     "link_project",
     "upsert_homebox",
@@ -137,10 +130,10 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     let lead_side = async {
         let info = lead.initialize().await;
         let tools = lead.tools().await.expect("the project lead's tools");
-        let spec = lead
+        let note = lead
             .call(
-                "write_spec",
-                json!({ "spec": "brd", "status": "draft", "body": "# BRD\nFrom the project lead." }),
+                "post",
+                json!({ "to": "lead", "text": "From the project lead." }),
             )
             .await;
         let wait = lead
@@ -152,7 +145,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
                 }),
             )
             .await;
-        (info, tools, spec, wait)
+        (info, tools, note, wait)
     };
     let team_lead_side = async {
         let info = team_lead.initialize().await;
@@ -171,7 +164,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
             .await;
         (info, names, update, form)
     };
-    let ((info, tools, spec, wait), (team_lead_info, team_lead_names, update, form)) =
+    let ((info, tools, note, wait), (team_lead_info, team_lead_names, update, form)) =
         tokio::join!(lead_side, team_lead_side);
 
     for i in [&info, &team_lead_info] {
@@ -211,7 +204,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     );
     assert_eq!(
         lead_names.len(),
-        56,
+        47,
         "every tool is offered to the project lead"
     );
     for name in ["thread", "load_skill", "search_log"] {
@@ -247,7 +240,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
         );
     }
 
-    assert_eq!(parsed(&spec)["revision"], 1);
+    assert!(parsed(&note)["message"].is_string(), "{note:?}");
     assert_eq!(parsed(&update)["task"], json!(tech_task));
     let waited = parsed(&wait);
     assert!(waited["wait"].is_string(), "{waited}");
@@ -259,26 +252,27 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     assert!(form.text.contains("only the project lead"), "{form:?}");
 
     let s = w.state();
-    assert_eq!(
-        s.spec(SpecKind::Brd).unwrap().spec.body,
-        "# BRD\nFrom the project lead."
+    assert!(
+        s.messages()
+            .any(|m| m.message.body == "From the project lead."),
+        "the project lead's post is in the chat"
     );
     assert_eq!(
         s.task(tech_task).unwrap().progress.as_ref().unwrap().note,
         "Half built."
     );
     let lead_calls = calls_by(&s, w.lead);
-    assert!(lead_calls.contains(&(lead_lease, "write_spec".into())));
+    assert!(lead_calls.contains(&(lead_lease, "post".into())));
     assert!(calls_by(&s, tech).contains(&(tech_lease, "update_task".into())));
 
     let seq = s.seq();
     let unknown = lead.call("launch", json!({})).await;
     assert!(unknown.is_error && unknown.text.contains("no tool `launch`"));
     let wrong = lead
-        .call("write_spec", json!({ "spec": "novel", "body": 3 }))
+        .call("form_team", json!({ "team_leads": "novel" }))
         .await;
     assert!(
-        wrong.is_error && wrong.text.contains("do not fit `write_spec`"),
+        wrong.is_error && wrong.text.contains("do not fit `form_team`"),
         "{wrong:?}"
     );
     assert_eq!(w.state().seq(), seq);
@@ -307,20 +301,23 @@ async fn a_crashed_lease_is_fenced_off_and_its_runs_next_generation_acts() {
     let new = endpoint(&w, second);
     let stale_why = format!("the run's live lease is generation {}", second.generation);
 
-    let brd = json!({ "spec": "brd", "status": "draft", "body": "# BRD" });
+    let brd = json!({ "to": "lead", "text": "From the next generation." });
     let seq = w.state().seq();
     let stale = Client::new(&old);
-    let refused = stale.call("write_spec", brd.clone()).await;
+    let refused = stale.call("post", brd.clone()).await;
     assert!(refused.is_error, "{refused:?}");
     assert!(refused.text.contains(&stale_why), "{refused:?}");
     assert!(
         stale.tools().await.is_err(),
         "a fenced connection is offered nothing"
     );
-    let call = ToolCall::WriteSpec {
-        spec: SpecKind::Brd,
-        status: SpecStatus::Draft,
-        body: "# BRD".into(),
+    let call = ToolCall::Post {
+        to: x100_core::comment::PostTarget::Lead,
+        text: "From the next generation.".into(),
+        attachments: vec![],
+        in_reply_to: None,
+        mentions: vec![],
+        question: None,
     };
     let in_process = DaemonTools::call(
         std::sync::Arc::clone(&w.desk),
@@ -332,7 +329,7 @@ async fn a_crashed_lease_is_fenced_off_and_its_runs_next_generation_acts() {
     assert!(in_process.is_err_and(|e| e.contains(&stale_why)));
 
     let made_up = Client::at(&new.url, "not-a-token");
-    let forged = made_up.call("write_spec", brd.clone()).await;
+    let forged = made_up.call("post", brd.clone()).await;
     assert!(
         forged.is_error && forged.text.contains("not given to"),
         "{forged:?}"
@@ -344,10 +341,14 @@ async fn a_crashed_lease_is_fenced_off_and_its_runs_next_generation_acts() {
         ),
         &new.token,
     );
-    assert!(nobody.call("write_spec", brd.clone()).await.is_error);
+    assert!(nobody.call("post", brd.clone()).await.is_error);
 
     assert_eq!(w.state().seq(), seq, "refused calls change nothing");
-    assert!(w.state().spec(SpecKind::Brd).is_none());
+    let posted = |s: &ProjectState| {
+        s.messages()
+            .any(|m| m.message.body == "From the next generation.")
+    };
+    assert!(!posted(&w.state()));
     let refusals = w.desk.refusals();
     for (lease, why) in [
         (first, stale_why.as_str()),
@@ -356,21 +357,21 @@ async fn a_crashed_lease_is_fenced_off_and_its_runs_next_generation_acts() {
     ] {
         assert!(
             refusals.iter().any(|r| r.lease == lease
-                && r.tool.as_deref() == Some("write_spec")
+                && r.tool.as_deref() == Some("post")
                 && r.why.contains(why)),
             "{lease} refused for {why:?}: {refusals:#?}"
         );
     }
 
-    let accepted = Client::new(&new).call("write_spec", brd).await;
-    assert_eq!(parsed(&accepted)["revision"], 1);
+    let accepted = Client::new(&new).call("post", brd).await;
+    assert!(parsed(&accepted)["message"].is_string(), "{accepted:?}");
     let s = w.state();
-    assert_eq!(s.spec(SpecKind::Brd).unwrap().spec.body, "# BRD");
-    assert!(calls_by(&s, w.lead).contains(&(second, "write_spec".into())));
+    assert!(posted(&s));
+    assert!(calls_by(&s, w.lead).contains(&(second, "post".into())));
     assert!(
         !calls_by(&s, w.lead)
             .iter()
-            .any(|(d, t)| *d == first && t == "write_spec")
+            .any(|(d, t)| *d == first && t == "post")
     );
     let written: std::collections::BTreeSet<_> = w
         .store

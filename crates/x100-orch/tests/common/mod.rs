@@ -77,6 +77,7 @@ pub struct Setup<'a> {
     pub serve: bool,
     pub logins: &'a [(usize, &'a str)],
     pub start: Start,
+    pub files: &'a [(&'a str, &'a str)],
     pub serial: bool,
     pub redactor: x100_vault::Redactor,
     pub before_forget: Option<x100_orch::BeforeForget>,
@@ -98,6 +99,7 @@ impl<'a> Setup<'a> {
             serve: false,
             logins: &[],
             start: Start::Fernleaf,
+            files: &[],
             serial: true,
             redactor: x100_vault::Redactor::for_values(&[]),
             before_forget: None,
@@ -315,6 +317,8 @@ impl World {
                 sandbox: Default::default(),
 
                 remote_repo: false,
+                specs: true,
+                spec_dir: "specs".into(),
                 after_merge: None,
                 reflection: setup.reflection,
                 allowed,
@@ -331,6 +335,11 @@ impl World {
                 existing
             }
         };
+        for (path, text) in setup.files {
+            let at = code_dir.join(path);
+            std::fs::create_dir_all(at.parent().expect("a folder")).expect("the folder");
+            std::fs::write(at, text).expect("the file");
+        }
         x100_store::Git::new(code_dir.clone())
             .prepare()
             .expect("a repository");
@@ -531,13 +540,7 @@ impl World {
                 raised_by: x100_core::party::Party::Agent(self.lead),
                 attachments: vec![],
                 parent: None,
-                serves: Some(x100_core::spec::SpecPart {
-                    spec: x100_core::spec::SpecKind::Brd,
-                    section: None,
-                    item: None,
-                }),
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: vec![],
                 codebases: vec![],
             },
             opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {

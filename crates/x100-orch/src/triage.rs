@@ -113,11 +113,6 @@ pub(crate) async fn should_suppress_comment_wake(
                     .task(*t)
                     .map(|r| format!("Task: {}", r.task.title))
                     .unwrap_or_else(|| format!("Task {t}")),
-                CommentTarget::Spec(id) => s
-                    .spec_entity(*id)
-                    .map(|r| format!("Spec: {}", r.spec.title))
-                    .unwrap_or_else(|| format!("Spec {id}")),
-                CommentTarget::SpecItem { spec, item } => format!("{spec:?} item {item}"),
                 CommentTarget::File(f) => format!("File {f}"),
             };
             Some((role, desc))

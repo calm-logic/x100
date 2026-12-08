@@ -404,7 +404,7 @@ fn task_transitions() {
         conflict: "src/lib.rs".into(),
         by: ChangesBy::Conflict,
     };
-    let links = E::SpecLinksSet(vec![]);
+    let links = E::SpecsSet(vec![]);
     let cancelled = E::Cancelled {
         reason: "not needed".into(),
     };

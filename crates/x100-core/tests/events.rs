@@ -42,7 +42,7 @@ use x100_core::run::{
 };
 use x100_core::settings::DaemonSetting;
 use x100_core::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
-use x100_core::spec::{SpecKind, SpecPart, SpecRevision, SpecStatus};
+use x100_core::spec::SpecLink;
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, TaskFailure};
 use x100_core::time::Timestamp;
 use x100_core::tool::{Delegated, Delegatee, ToolCall};
@@ -81,6 +81,8 @@ fn project_events() -> Vec<ProjectEvent> {
         sandbox: Default::default(),
 
         remote_repo: false,
+        specs: true,
+        spec_dir: "specs".into(),
         after_merge: None,
         reflection: Default::default(),
         allowed: BTreeSet::from([hm().harness]),
@@ -407,13 +409,6 @@ fn project_events() -> Vec<ProjectEvent> {
                 task: TaskId::from_u128(5),
             },
         },
-        P::BuilderNotice {
-            agent: agent(1),
-            item: InboxItemId::from_u128(4),
-            what: InboxItem::BuilderDocument {
-                document: x100_core::id::SpecDocId::from_u128(1),
-            },
-        },
         P::Task {
             task: TaskId::from_u128(1),
             event: TaskEvent::BuilderCompleted {
@@ -439,9 +434,7 @@ fn project_events() -> Vec<ProjectEvent> {
                 raised_by: Party::Builder,
                 attachments: vec![FileId::from_u128(1)],
                 parent: None,
-                serves: None,
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: vec![],
                 codebases: vec![],
             },
             opening: Opening::Delegated(assignment.clone()),
@@ -455,13 +448,7 @@ fn project_events() -> Vec<ProjectEvent> {
                 raised_by: Party::Agent(AgentId::from_u128(1)),
                 attachments: vec![],
                 parent: Some(TaskId::from_u128(1)),
-                serves: Some(SpecPart {
-                    spec: SpecKind::Brd,
-                    section: Some("Waitlist".into()),
-                    item: Some("Email waitlist".into()),
-                }),
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: vec![SpecLink::parse("specs/product.md#email-waitlist").unwrap()],
                 codebases: vec![],
             },
             opening: Opening::Raised,
@@ -557,8 +544,7 @@ fn project_events() -> Vec<ProjectEvent> {
                         ask: "Test it.".into(),
                         attachments: vec![],
                         parent: None,
-                        spec_links: vec![],
-                        spec_ids: vec![],
+                        specs: vec![],
                         codebases: vec![],
                     },
                     effort: Effort::Medium,
@@ -592,13 +578,12 @@ fn project_events() -> Vec<ProjectEvent> {
                 error: "connection reset".into(),
             },
         }),
-        P::SpecWritten(SpecRevision {
-            kind: SpecKind::Brd,
-            author: agent(0),
-            revision: 1,
-            status: SpecStatus::Draft,
-            body: "# BRD".into(),
-        }),
+        P::Task {
+            task: TaskId::from_u128(2),
+            event: TaskEvent::SpecsSet(vec![SpecLink::parse("specs/product.md#prd-12").unwrap()]),
+        },
+        P::SettingChanged(SettingChange::Specs(false)),
+        P::SettingChanged(SettingChange::SpecDir("docs".into())),
         P::FileAdded(FileRef {
             id: FileId::from_u128(1),
             name: "sketch.png".into(),
@@ -910,37 +895,6 @@ fn project_events() -> Vec<ProjectEvent> {
         }),
         P::AccessRevoked {
             path: "/home/b/photos".into(),
-        },
-        P::SpecDocumentWritten(x100_core::spec::SpecDocument {
-            id: x100_core::id::SpecDocId::from_u128(1),
-            title: "Product Requirements".into(),
-            description: "Core waitlist flow.".into(),
-            status: SpecStatus::Draft,
-            author: Some(agent(0)),
-            revision: 1,
-        }),
-        P::SpecDocumentRemoved {
-            doc: x100_core::id::SpecDocId::from_u128(1),
-        },
-        P::SpecificationWritten(x100_core::spec::Specification {
-            id: x100_core::id::SpecId::from_u128(1),
-            doc: x100_core::id::SpecDocId::from_u128(1),
-            code: Some("PRD-1".into()),
-            title: "Waitlist signup".into(),
-            body: "Collect an email address.".into(),
-            category: "Onboarding".into(),
-            subcategory: Some("Waitlist".into()),
-            order: 0,
-            status: SpecStatus::Draft,
-            author: Some(agent(0)),
-            revision: 1,
-        }),
-        P::SpecificationRemoved {
-            spec: x100_core::id::SpecId::from_u128(1),
-        },
-        P::SpecificationReordered {
-            doc: x100_core::id::SpecDocId::from_u128(1),
-            order: vec![x100_core::id::SpecId::from_u128(1)],
         },
         P::CodebaseAdded(x100_core::codebase::Codebase {
             id: x100_core::id::CodebaseId::from_u128(1),
@@ -1376,7 +1330,6 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::ActionProposed(_) => "ActionProposed",
         P::RoutineEgress(_) => "RoutineEgress",
         P::Action { .. } => "Action",
-        P::SpecWritten(_) => "SpecWritten",
         P::FileAdded(_) => "FileAdded",
         P::FileRemoved { .. } => "FileRemoved",
         P::SkillLoaded { .. } => "SkillLoaded",
@@ -1394,11 +1347,6 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::TeamChanged(_) => "TeamChanged",
         P::AccessGranted(_) => "AccessGranted",
         P::AccessRevoked { .. } => "AccessRevoked",
-        P::SpecDocumentWritten(_) => "SpecDocumentWritten",
-        P::SpecDocumentRemoved { .. } => "SpecDocumentRemoved",
-        P::SpecificationWritten(_) => "SpecificationWritten",
-        P::SpecificationRemoved { .. } => "SpecificationRemoved",
-        P::SpecificationReordered { .. } => "SpecificationReordered",
         P::CodebaseAdded(_) => "CodebaseAdded",
         P::CodebaseRemoved { .. } => "CodebaseRemoved",
         P::BranchCreated(_) => "BranchCreated",
@@ -1466,7 +1414,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 75);
+    round_trip(&project_events(), project_variant, 69);
 }
 
 #[test]

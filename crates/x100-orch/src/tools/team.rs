@@ -9,19 +9,10 @@ use x100_core::id::{AgentId, FileId};
 use x100_core::ledger::Budgets;
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
-use x100_core::spec::{SpecKind, SpecRevision, SpecStatus};
 use x100_core::team::{TeamLeadSpec, TeamOp};
 
 use super::{At, Plan, Refusal};
 use crate::ids::new_id;
-
-fn lead_only(at: &At, what: &str) -> Result<(), Refusal> {
-    if at.is_lead() {
-        Ok(())
-    } else {
-        Err(format!("only the project lead {what}"))
-    }
-}
 
 fn one(at: &At, event: ProjectEvent) -> Plan {
     Plan {
@@ -203,91 +194,6 @@ pub(super) fn validate_models(
         }
     }
     Ok(models.to_vec())
-}
-
-pub(super) fn read_spec(at: &At, kind: SpecKind) -> Result<Plan, Refusal> {
-    let reply = match at.state.spec(kind) {
-        None => serde_json::json!({
-            "spec": kind,
-            "written": false,
-            "note": format!("The {} has not been written yet.", spec_label(kind)),
-        }),
-        Some(rec) => {
-            let s = &rec.spec;
-            let author = at
-                .state
-                .agent(s.author)
-                .map_or_else(|| s.author.to_string(), |a| a.role.clone());
-            let headings = s.headings();
-            let items: Vec<serde_json::Value> = s
-                .items()
-                .into_iter()
-                .map(|i| {
-                    serde_json::json!({
-                        "section": i.section,
-                        "marker": i.marker,
-                        "code": i.code,
-                        "key": i.key(),
-                        "text": i.text,
-                        "line": i.line,
-                    })
-                })
-                .collect();
-            serde_json::json!({
-                "spec": s.kind,
-                "written": true,
-                "revision": s.revision,
-                "status": s.status,
-                "author": author,
-                "headings": headings,
-                "items": items,
-                "body": s.body,
-            })
-        }
-    };
-    Ok(Plan {
-        reply: Some(reply.to_string()),
-        ..Plan::default()
-    })
-}
-
-fn spec_label(kind: SpecKind) -> &'static str {
-    match kind {
-        SpecKind::Brd => "BRD",
-        SpecKind::Prd => "PRD",
-        SpecKind::Add => "ADD",
-    }
-}
-
-pub(super) fn write_spec(
-    at: &At,
-    kind: SpecKind,
-    status: SpecStatus,
-    body: &str,
-) -> Result<Plan, Refusal> {
-    lead_only(
-        at,
-        "updates the specs: propose new specs or spec updates to the project lead with `message` or in \
-         your `report`",
-    )?;
-    let revision = at.state.spec(kind).map_or(1, |s| s.spec.revision + 1);
-    let spec = SpecRevision {
-        kind,
-        author: at.id(),
-        revision,
-        status,
-        body: body.to_owned(),
-    };
-    if let Some(item) = x100_core::spec::untitled_items(&spec).first() {
-        return Err(format!(
-            "line {} `{}` has no title after its requirement code. Write the title in words after \
-             the code, as in `- BRD-1: The builder controls its team.`, or leave the code out and \
-             write the line as its own title.",
-            item.line,
-            item.text.trim()
-        ));
-    }
-    Ok(one(at, ProjectEvent::SpecWritten(spec)))
 }
 
 pub(super) fn add_file(

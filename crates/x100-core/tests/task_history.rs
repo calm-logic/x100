@@ -62,9 +62,7 @@ impl Log {
                 raised_by: Party::Agent(LEAD),
                 attachments: vec![],
                 parent: None,
-                serves: None,
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: vec![],
                 codebases: vec![],
             },
             opening: match to {
@@ -147,6 +145,8 @@ fn project() -> Log {
             sandbox: Default::default(),
 
             remote_repo: false,
+            specs: true,
+            spec_dir: "specs".into(),
             after_merge: None,
             allowed: BTreeSet::new(),
             reflection: Default::default(),

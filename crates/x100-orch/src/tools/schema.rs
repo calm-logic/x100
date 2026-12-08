@@ -6,14 +6,38 @@ use x100_core::effort::Effort;
 use x100_core::environment::EnvironmentPurpose;
 use x100_core::id::{
     AgentId, CodebaseId, CommentId, EnvironmentId, FileId, HarnessId, JobId, MachineId, MessageId,
-    RunId, SpecDocId, SpecId, TaskId,
+    RunId, TaskId,
 };
-use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::task::Level;
 use x100_core::task_search;
 
 use super::Tool;
 use proposal::proposal;
+
+pub(crate) fn offered(tool: Tool, specs: bool) -> Value {
+    let mut schema = schema(tool);
+    if !specs {
+        without_specs(&mut schema);
+    }
+    schema
+}
+
+fn without_specs(schema: &mut Value) {
+    match schema {
+        Value::Object(map) => {
+            if let Some(Value::Object(properties)) = map.get_mut("properties") {
+                properties.remove("specs");
+                properties.remove("spec");
+            }
+            if let Some(Value::Array(required)) = map.get_mut("required") {
+                required.retain(|name| name != "specs" && name != "spec");
+            }
+            map.values_mut().for_each(without_specs);
+        }
+        Value::Array(items) => items.iter_mut().for_each(without_specs),
+        _ => {}
+    }
+}
 
 pub(crate) fn schema(tool: Tool) -> Value {
     match tool {
@@ -95,7 +119,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     array(
                         covered(),
                         "For completed work: each requirement of the ask as you break it down, \
-                         and every spec item the task links, with whether it is met, how you \
+                         and every spec heading the task links, with whether it is met, how you \
                          checked it and what shows it.",
                     ),
                 ),
@@ -149,7 +173,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     "query",
                     text(
                         "Words that must all appear, ignoring case, in a task's number, id, \
-                         title, ask (its description), comments or linked specs.",
+                         title, ask (its description), comments or spec links.",
                     ),
                 ),
                 (
@@ -179,8 +203,8 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 (
                     "spec",
                     text(
-                        "Only tasks serving this specification: its id, its code (PRD-105), or \
-                         a heading or line item a task links to.",
+                        "Only tasks linking this spec heading: a link (`specs/product.md#signup`), \
+                         a spec file, or an anchor.",
                     ),
                 ),
                 (
@@ -280,21 +304,11 @@ pub(crate) fn schema(tool: Tool) -> Value {
                          out only for the project lead's new work at the top of the tree.",
                     ),
                 ),
-                ("serves", spec_part()),
                 (
-                    "spec_links",
+                    "specs",
                     spec_links(
-                        "One or more spec sections or line items this task serves, across BRD, \
-                         PRD and ADD. Combined with `serves` if both are given.",
-                    ),
-                ),
-                (
-                    "spec_ids",
-                    array(
-                        text(
-                            "A first-class specification this task serves, by its id (`spc_...`) or its code (such as `PRD-105`).",
-                        ),
-                        "First-class specification ids this task serves.",
+                        "The spec headings this task serves. The project lead's work at the top \
+                         of the tree links at least one.",
                     ),
                 ),
                 (
@@ -324,21 +338,18 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     json!({
                         "type": "string",
                         "pattern": format!(
-                            "^lead$|^({}|{}|{})_[0-9A-HJKMNP-TV-Z]{{26}}$|^spec:(brd|prd|add):.+$",
+                            "^lead$|^({}|{})_[0-9A-HJKMNP-TV-Z]{{26}}$",
                             TaskId::PREFIX,
-                            FileId::PREFIX,
-                            SpecId::PREFIX
+                            FileId::PREFIX
                         ),
                         "description": "Where to post: `lead` (project lead only, for the builder), \
-                                        a task id (`tsk_...`), a specification id (`spc_...`), a \
-                                        file id (`fil_...`), or a legacy spec item \
-                                        (`spec:<brd|prd|add>:<item>`).",
+                                        a task id (`tsk_...`), or a file id (`fil_...`).",
                     }),
                 ),
                 (
                     "text",
                     text(
-                        "What to post. On task or spec threads you may @mention workers by @Role or @agt_... id.",
+                        "What to post. On task threads you may @mention workers by @Role or @agt_... id.",
                     ),
                 ),
             ],
@@ -360,7 +371,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     "mentions",
                     array(
                         id(AgentId::PREFIX, "A worker to alert about this post."),
-                        "Optional explicit list of worker ids to alert on task or spec threads.",
+                        "Optional explicit list of worker ids to alert on task threads.",
                     ),
                 ),
                 (
@@ -401,51 +412,10 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     effort("Set only if the task needs a different effort."),
                 ),
                 (
-                    "spec_links",
-                    spec_links(
-                        "Replaces the spec sections or line items this task serves when provided.",
-                    ),
-                ),
-                (
-                    "spec_ids",
-                    array(
-                        text(
-                            "A first-class specification this task serves, by its id (`spc_...`) or its code (such as `PRD-105`).",
-                        ),
-                        "Replaces the first-class specification ids this task serves when provided.",
-                    ),
+                    "specs",
+                    spec_links("Replaces the spec headings this task serves when provided."),
                 ),
             ],
-        ),
-        Tool::ReadSpec => object(
-            &[(
-                "spec",
-                one_of_values(
-                    [SpecKind::Brd, SpecKind::Prd, SpecKind::Add],
-                    "Which spec to read: brd, prd or add.",
-                ),
-            )],
-            &[],
-        ),
-        Tool::WriteSpec => object(
-            &[
-                (
-                    "spec",
-                    one_of_values(
-                        [SpecKind::Brd, SpecKind::Prd, SpecKind::Add],
-                        "Which spec: brd, prd or add.",
-                    ),
-                ),
-                (
-                    "status",
-                    one_of_values(
-                        [SpecStatus::Draft, SpecStatus::Approved],
-                        "Whether this revision is a draft or approved.",
-                    ),
-                ),
-                ("body", text("The whole document, in Markdown.")),
-            ],
-            &[],
         ),
         Tool::ReadFile => object(&[("file", id("fil", "The file to read."))], &[]),
         Tool::AddFile => object(
@@ -509,7 +479,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 (
                     "thread_kind",
-                    json!({"type":"string","description":"run, lead, task or spec."}),
+                    json!({"type":"string","description":"run, lead or task."}),
                 ),
                 (
                     "kind",
@@ -700,108 +670,6 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     }),
                 ),
             ],
-        ),
-        Tool::ListSpecDocs => object(&[], &[]),
-        Tool::ReadSpecDoc => object(
-            &[(
-                "doc",
-                id(SpecDocId::PREFIX, "The specification document to read."),
-            )],
-            &[],
-        ),
-        Tool::WriteSpecDoc => object(
-            &[
-                ("title", text("Title of the specification document.")),
-                (
-                    "status",
-                    one_of_values(
-                        [SpecStatus::Draft, SpecStatus::Approved],
-                        "Whether this document is a draft or approved.",
-                    ),
-                ),
-            ],
-            &[
-                (
-                    "id",
-                    id(
-                        SpecDocId::PREFIX,
-                        "Existing document id to update. Leave out to create a new document.",
-                    ),
-                ),
-                (
-                    "description",
-                    text("Short summary of what this specification document covers."),
-                ),
-            ],
-        ),
-        Tool::DeleteSpecDoc => object(
-            &[(
-                "doc",
-                id(SpecDocId::PREFIX, "The specification document to delete."),
-            )],
-            &[],
-        ),
-        Tool::UpsertSpec => object(
-            &[
-                (
-                    "doc",
-                    id(
-                        SpecDocId::PREFIX,
-                        "The specification document this specification belongs to.",
-                    ),
-                ),
-                ("title", text("Short title of the specification.")),
-                ("body", text("Full requirement or design details.")),
-                (
-                    "category",
-                    text("Free-form tier-1 category within the document."),
-                ),
-                (
-                    "status",
-                    one_of_values(
-                        [SpecStatus::Draft, SpecStatus::Approved],
-                        "Whether this specification is a draft or approved.",
-                    ),
-                ),
-            ],
-            &[
-                (
-                    "id",
-                    id(
-                        SpecId::PREFIX,
-                        "Existing specification id to update. Leave out to create a new one.",
-                    ),
-                ),
-                ("code", text("Optional short code such as REQ-1 or AUTH-2.")),
-                (
-                    "subcategory",
-                    text("Optional free-form tier-2 subcategory within `category`."),
-                ),
-                (
-                    "order",
-                    count("Optional explicit sort order within the document."),
-                ),
-            ],
-        ),
-        Tool::DeleteSpec => object(
-            &[("spec", id(SpecId::PREFIX, "The specification to delete."))],
-            &[],
-        ),
-        Tool::ReorderSpecs => object(
-            &[
-                (
-                    "doc",
-                    id(SpecDocId::PREFIX, "The specification document to reorder."),
-                ),
-                (
-                    "order",
-                    array(
-                        id(SpecId::PREFIX, "Specification id in the desired order."),
-                        "Ordered list of specification ids belonging to `doc`.",
-                    ),
-                ),
-            ],
-            &[],
         ),
         Tool::ListCodebases => object(&[], &[]),
         Tool::AddCodebase => object(
@@ -1382,20 +1250,8 @@ fn delegated() -> Value {
                             ),
                         ),
                         (
-                            "spec_links",
-                            spec_links(
-                                "Specific spec sections or line items this delegated task serves, \
-                                 across BRD, PRD and ADD.",
-                            ),
-                        ),
-                        (
-                            "spec_ids",
-                            array(
-                                text(
-                                    "A first-class specification this task serves, by its id (`spc_...`) or its code (such as `PRD-105`).",
-                                ),
-                                "First-class specification ids this task serves.",
-                            ),
+                            "specs",
+                            spec_links("The spec headings this delegated task serves."),
                         ),
                         (
                             "codebases",
@@ -1424,39 +1280,17 @@ fn delegated() -> Value {
     )
 }
 
-fn spec_part() -> Value {
-    let mut part = object(
-        &[(
-            "spec",
-            one_of_values([SpecKind::Brd, SpecKind::Prd, SpecKind::Add], "Which spec."),
-        )],
-        &[
-            (
-                "section",
-                text(
-                    "A heading of that spec, as it is written there. Leave it out if linking by \
-                     a unique `item` code or text, or for a spec with no headings.",
-                ),
-            ),
-            (
-                "item",
-                text(
-                    "A specific bullet or numbered line item in that spec (by its requirement \
-                     code such as BRD-1 or by its text). Leave it out only to link to a whole \
-                     section.",
-                ),
-            ),
-        ],
-    );
-    part["description"] = json!(
-        "A section or specific line item of a spec this task serves. The project lead's work at the top \
-         of the tree links to at least one, and any subtask may link to specific line items too."
-    );
-    part
-}
-
 fn spec_links(description: &str) -> Value {
-    array(spec_part(), description)
+    array(
+        json!({
+            "type": "string",
+            "pattern": "^[^#/][^#]*\\.md#[^#\\s]+$",
+            "description": "`path#anchor`: a Markdown file in the spec folder, from the \
+                            repository's root, and GitHub's anchor of one of its headings, or \
+                            the code a heading starts with (`specs/product.md#prd-12`).",
+        }),
+        description,
+    )
 }
 
 fn verdict() -> Value {
@@ -1605,7 +1439,7 @@ fn covered() -> Value {
         &[
             (
                 "requirement",
-                text("The requirement in a sentence: an item of the ask, or the spec item's text."),
+                text("The requirement in a sentence: an item of the ask, or the spec heading's text."),
             ),
             (
                 "met",
@@ -1622,9 +1456,8 @@ fn covered() -> Value {
             (
                 "spec",
                 text(
-                    "The spec item it is, as the task names it (such as PRD-3, or \
-                     PRD: Export > Tables), or its `spc_` id. Every one the task links must be \
-                     given.",
+                    "The spec heading it is, as the task links it (`specs/product.md#signup`). \
+                     Every one the task links must be given.",
                 ),
             ),
             (

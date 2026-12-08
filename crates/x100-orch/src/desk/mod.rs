@@ -180,7 +180,11 @@ impl Desk {
             .collect()
     }
 
-    pub(crate) async fn listing(&self, lease: Lease, token: &str) -> Result<Vec<Tool>, String> {
+    pub(crate) async fn listing(
+        &self,
+        lease: Lease,
+        token: &str,
+    ) -> Result<Vec<(Tool, serde_json::Value)>, String> {
         let ctx = self.project_of(lease, token)?;
         let fenced = blocking(move || {
             ctx.store.log.with_state(|s| {
@@ -188,9 +192,11 @@ impl Desk {
                 let pos = s.project().and_then(|p| p.team.position(agent));
                 let lead = matches!(pos, Some(x100_core::agent::Position::Lead { .. }));
                 let manager = pos.is_some_and(x100_core::agent::Position::is_manager);
+                let specs = s.project().is_some_and(|p| p.settings.specs);
                 Ok(Tool::ALL
                     .into_iter()
                     .filter(|t| (lead || !t.lead_only()) && (manager || !t.manager_only()))
+                    .map(|t| (t, crate::tools::offered(t, specs)))
                     .collect())
             })
         })

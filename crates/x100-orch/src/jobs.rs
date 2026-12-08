@@ -57,9 +57,7 @@ pub(crate) fn fired(
                     raised_by: Party::Agent(*scheduled_by),
                     attachments: Vec::new(),
                     parent: parent.filter(|p| state.task(*p).is_some()),
-                    serves: None,
-                    also_serves: Vec::new(),
-                    spec_ids: Vec::new(),
+                    specs: Vec::new(),
                     codebases: Vec::new(),
                 };
                 let assignment = Assignment {

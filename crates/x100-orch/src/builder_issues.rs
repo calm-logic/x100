@@ -34,7 +34,8 @@ impl Orchestrator {
         let ctx = self.ctx(project)?;
         blocking(move || {
             let writer = ctx.writer();
-            let (events, id) = writer.read(|s| create(s, writer.clock(), issue))?;
+            let texts = spec_texts(&writer, &issue.specs);
+            let (events, id) = writer.read(|s| create(s, writer.clock(), issue, texts.as_ref()))?;
             if !events.is_empty() {
                 writer.append(events)?;
             }
@@ -55,10 +56,36 @@ fn receipt(s: &ProjectState, id: TaskId) -> Result<EditedTask, Refused> {
     })
 }
 
+fn spec_texts(
+    writer: &crate::ctx::Writer,
+    links: &[x100_core::spec::SpecLink],
+) -> Option<Result<crate::specs::Texts, String>> {
+    if links.is_empty() {
+        return None;
+    }
+    let git = writer.read(crate::ctx::git_of);
+    Some(match git {
+        Some(git) => crate::specs::fetch(&git, None, links),
+        None => Err("the project has no code directory yet".into()),
+    })
+}
+
+fn linked(
+    s: &ProjectState,
+    texts: Option<&Result<crate::specs::Texts, String>>,
+    links: &[x100_core::spec::SpecLink],
+) -> Result<(), Refused> {
+    let project = s
+        .project()
+        .ok_or_else(|| Refused::NotFound("no project".into()))?;
+    crate::specs::check(&project.settings, texts, links).map_err(Refused::Rejected)
+}
+
 fn create(
     s: &ProjectState,
     clock: &dyn Clock,
     issue: NewIssue,
+    texts: Option<&Result<crate::specs::Texts, String>>,
 ) -> Result<(Events, TaskId), Refused> {
     if issue.request_id.trim().is_empty() {
         return Err(Refused::Rejected("a creation needs a request id".into()));
@@ -77,10 +104,8 @@ fn create(
     {
         return Err(Refused::NotFound(format!("no parent {parent}")));
     }
-    for id in &issue.specs {
-        if s.spec_entity(*id).is_none() {
-            return Err(Refused::NotFound(format!("no specification {id}")));
-        }
+    if !issue.specs.is_empty() {
+        linked(s, texts, &issue.specs)?;
     }
     let project_lead = s
         .project()
@@ -95,9 +120,7 @@ fn create(
         parent: issue.parent,
         part: None,
         attachments: vec![],
-        serves: None,
-        also_serves: vec![],
-        spec_ids: issue.specs,
+        specs: issue.specs,
         codebases: vec![],
     };
     let mut events = vec![(
@@ -144,10 +167,9 @@ fn create(
     Ok((events, id))
 }
 
-use x100_core::builder_edit::{ChangeSpecification, CloseState, NewSpecification, UpdateIssue};
+use x100_core::builder_edit::{CloseState, UpdateIssue};
 use x100_core::comment::{Comment, Target};
-use x100_core::id::{CommentId, SpecId};
-use x100_core::spec::{SpecStatus, Specification};
+use x100_core::id::CommentId;
 
 fn notice(
     s: &ProjectState,
@@ -204,7 +226,11 @@ impl Orchestrator {
             let interrupt = matches!(patch.state, Some(CloseState::Cancel | CloseState::Discard))
                 .then(|| writer.read(|s| s.task(id).and_then(|r| r.state.worked_by())))
                 .flatten();
-            let events = writer.read(|s| update(s, writer.clock(), patch))?;
+            let texts = patch
+                .specs
+                .as_deref()
+                .and_then(|links| spec_texts(&writer, links));
+            let events = writer.read(|s| update(s, writer.clock(), patch, texts.as_ref()))?;
             writer.append(events)?;
             if let Some(worker) = interrupt {
                 ctx.interrupt(worker, Some(id));
@@ -213,114 +239,14 @@ impl Orchestrator {
         })
         .await
     }
-
-    pub async fn create_specification(
-        &self,
-        project: ProjectId,
-        item: NewSpecification,
-    ) -> Result<Specification, Refused> {
-        let ctx = self.ctx(project)?;
-        blocking(move || {
-            let w = ctx.writer();
-            let (events, spec) = w.read(|s| {
-                if s.spec_doc(item.document).is_none() {
-                    return Err(Refused::NotFound(format!("no document {}", item.document)));
-                }
-                let spec = Specification {
-                    id: new_id(w.clock(), SpecId::new),
-                    doc: item.document,
-                    category: item.section.unwrap_or_default(),
-                    title: item.title,
-                    body: item.text,
-                    status: item.status.unwrap_or(SpecStatus::Draft),
-                    author: None,
-                    revision: 1,
-                    code: None,
-                    subcategory: None,
-                    order: s.specs_in_doc(item.document).len() as u32,
-                };
-                write_spec(s, w.clock(), spec)
-            })?;
-            w.append(events)?;
-            Ok(spec)
-        })
-        .await
-    }
-
-    pub async fn patch_specification(
-        &self,
-        project: ProjectId,
-        item: ChangeSpecification,
-    ) -> Result<Specification, Refused> {
-        let ctx = self.ctx(project)?;
-        blocking(move || {
-            let w = ctx.writer();
-            let (events, spec) = w.read(|s| {
-                let mut spec = s
-                    .spec_entity(item.spec)
-                    .ok_or_else(|| Refused::NotFound(format!("no specification {}", item.spec)))?
-                    .spec
-                    .clone();
-                if item.if_revision.is_some_and(|r| r != spec.revision) {
-                    return Err(Refused::Rejected(format!(
-                        "current revision is {}",
-                        spec.revision
-                    )));
-                }
-                if item.title.is_none() && item.text.is_none() && item.status.is_none() {
-                    return Err(Refused::Rejected(
-                        "no specification fields to update".into(),
-                    ));
-                }
-                if let Some(title) = item.title {
-                    spec.title = title;
-                }
-                if let Some(text) = item.text {
-                    spec.body = text;
-                }
-                if let Some(status) = item.status {
-                    spec.status = status;
-                }
-                spec.revision += 1;
-                spec.author = None;
-                write_spec(s, w.clock(), spec)
-            })?;
-            w.append(events)?;
-            Ok(spec)
-        })
-        .await
-    }
 }
 
-fn write_spec(
+fn update(
     s: &ProjectState,
     clock: &dyn Clock,
-    spec: Specification,
-) -> Result<(Events, Specification), Refused> {
-    if spec.title.trim().is_empty()
-        || x100_core::spec::code_only_title(&spec.title, spec.code.as_deref())
-    {
-        return Err(Refused::Rejected(
-            "a specification needs a descriptive title".into(),
-        ));
-    }
-    let mut events = vec![(
-        Actor::Builder,
-        ProjectEvent::SpecificationWritten(spec.clone()),
-    )];
-    events.extend(notice(
-        s,
-        clock,
-        Target::Spec(spec.id),
-        format!(
-            "Builder wrote revision {} of {} ({:?}).",
-            spec.revision, spec.title, spec.status
-        ),
-    )?);
-    Ok((events, spec))
-}
-
-fn update(s: &ProjectState, clock: &dyn Clock, patch: UpdateIssue) -> Result<Events, Refused> {
+    patch: UpdateIssue,
+    texts: Option<&Result<crate::specs::Texts, String>>,
+) -> Result<Events, Refused> {
     let id = patch.task;
     let r = s
         .task(id)
@@ -358,20 +284,11 @@ fn update(s: &ProjectState, clock: &dyn Clock, patch: UpdateIssue) -> Result<Eve
             why: "Builder edited issue size.".into(),
         }));
     }
-    if !patch.link_specs.is_empty() || !patch.unlink_specs.is_empty() {
-        let mut specs = r.spec_ids().to_vec();
-        for spec in patch.link_specs.iter().chain(&patch.unlink_specs) {
-            if s.spec_entity(*spec).is_none() {
-                return Err(Refused::NotFound(format!("no specification {spec}")));
-            }
+    if let Some(specs) = &patch.specs {
+        linked(s, texts, specs)?;
+        if *specs != r.task.specs {
+            events.push(task_event(TaskEvent::SpecsSet(specs.clone())));
         }
-        specs.retain(|spec| !patch.unlink_specs.contains(spec));
-        for spec in &patch.link_specs {
-            if !specs.contains(spec) {
-                specs.push(*spec);
-            }
-        }
-        events.push(task_event(TaskEvent::SpecIdsSet(specs)));
     }
     let body = format!(
         "Builder edited task {}: {}",
@@ -503,42 +420,4 @@ fn update(s: &ProjectState, clock: &dyn Clock, patch: UpdateIssue) -> Result<Eve
     }
     events.extend(notice(s, clock, Target::Task(id), body)?);
     Ok(events)
-}
-
-impl Orchestrator {
-    pub async fn create_spec_document(
-        &self,
-        project: ProjectId,
-        title: String,
-        description: String,
-    ) -> Result<x100_core::spec::SpecDocument, Refused> {
-        if title.trim().is_empty() {
-            return Err(Refused::Rejected("a document needs a title".into()));
-        }
-        let ctx = self.ctx(project)?;
-        blocking(move || {
-            let w = ctx.writer();
-            let doc = x100_core::spec::SpecDocument {
-                id: new_id(w.clock(), x100_core::id::SpecDocId::new),
-                title,
-                description,
-                author: None,
-                status: SpecStatus::Draft,
-                revision: 1,
-            };
-            let project_lead = w
-                .read(|s| s.project().map(|p| p.lead))
-                .ok_or_else(|| Refused::NotFound("no project".into()))?;
-            let notice = InboxItem::BuilderDocument { document: doc.id };
-            w.append(vec![
-                (
-                    Actor::Builder,
-                    ProjectEvent::SpecDocumentWritten(doc.clone()),
-                ),
-                deliver(w.clock(), project_lead, notice),
-            ])?;
-            Ok(doc)
-        })
-        .await
-    }
 }

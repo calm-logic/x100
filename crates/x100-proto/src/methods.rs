@@ -258,15 +258,17 @@ methods! {
     /// Archives or unarchives a project in the sidebar.
     ArchiveProject, "projects.archive", ArchiveProject => Done, [NotFound];
 
-    /// Permanently deletes a project and its local x100 data (event log, specs, files, skills,
+    /// Permanently deletes a project and its local x100 data (event log, files, skills,
     /// worktrees, and project-scoped credentials). Remote Homebox infrastructure and the remote
     /// GitHub repository are preserved unless explicitly requested.
     DeleteProject, "projects.delete", DeleteProject => Done, [NotFound, WrongState, Rejected, Unavailable];
 
     /// Changes a project setting: Ask me about, the total budget, whether a
-    /// harness and model are allowed, whether merges wait for the builder's review, or the check
-    /// command that must pass before a merge, or the command run
-    /// after x100 merges into main (`rejected` if either fails its checks). Turning one off hands
+    /// harness and model are allowed, whether merges wait for the builder's review, the check
+    /// command that must pass before a merge, the command run
+    /// after x100 merges into main (`rejected` if either fails its checks), whether the project
+    /// keeps specs, or the folder its spec files are in (`rejected` if it is not a folder of the
+    /// repository named from its root). Turning specs off leaves the files as they are. Turning one off hands
     /// the work of connections using it on. The
     /// Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the
     /// repository is x100's to record: each is `rejected` here.
@@ -361,9 +363,8 @@ methods! {
     /// granted is `not_found`.
     RevokeAccess, "projects.revoke_access", RevokeAccess => Done, [NotFound];
 
-    /// Comments on a task at any level (evidence shares its task's thread), a specific spec item
-    /// (`spec:<brd|prd|add>:<item>`), or an uploaded file. The agent that owns it (the project lead for
-    /// spec items) is woken to act on the comment and answer in the same thread. With `at`, the
+    /// Comments on a task at any level, or on evidence, which shares its task's thread. The agent
+    /// that owns the task is woken to act on the comment and answer in the same thread. With `at`, the
     /// comment is on a line of the task's merge as `merges.diff` showed it, a line it leaves or,
     /// with `removed`, one it removes, and goes to the agent the branches' history says wrote the
     /// line or removed it. A target that is not in the project is `not_found`; an empty comment,
@@ -394,14 +395,15 @@ methods! {
     /// Applies issue patches in order and returns the outcome of each patch.
     UpdateTasks, "tasks.update", UpdateTasks => Vec<TaskEditResult>, [NotFound, WrongState, Rejected];
 
-    /// Creates a document for first-class specifications.
-    CreateSpecDocument, "specs.create_document", CreateSpecDocument => x100_core::spec::SpecDocument, [NotFound, WrongState, Rejected];
+    /// The project's spec files: each Markdown file under the spec folder at main's head, with its
+    /// headings, their anchors and the tasks that link each, and the links whose heading main no
+    /// longer has. Read through git, not a worktree, so a branch's edit is not listed until it
+    /// lands. With specs off in the project's settings it is `wrong_state`.
+    ListSpecs, "specs.list", ListSpecs => x100_core::spec::SpecList, [NotFound, WrongState, Rejected];
 
-    /// Writes a first specification revision as the builder.
-    CreateSpecification, "specs.create", CreateSpecification => x100_core::spec::Specification, [NotFound, WrongState, Rejected];
-
-    /// Patches a specification and writes a revision as the builder.
-    UpdateSpecification, "specs.update", UpdateSpecification => x100_core::spec::Specification, [NotFound, WrongState, Rejected];
+    /// One spec file's text at main's head and the commit it was read at. A path outside the spec
+    /// folder, or one main does not have, is `not_found`; with specs off, `wrong_state`.
+    ReadSpec, "specs.read", ReadSpec => x100_core::spec::SpecText, [NotFound, WrongState, Rejected];
 
     /// Creates raised tasks in order. The request id identifies a creation across retries.
     CreateTasks, "tasks.create", CreateTasks => Vec<TaskEditResult>, [NotFound, WrongState, Rejected];

@@ -30,6 +30,8 @@ pub struct Settings {
     pub remote_repo: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_merge: Option<AfterMerge>,
+    pub specs: bool,
+    pub spec_dir: String,
 }
 
 impl Settings {
@@ -54,6 +56,8 @@ pub enum SettingChange {
     Check(Option<CheckCommand>),
     Sandbox(SandboxSetup),
     AfterMerge(Option<AfterMerge>),
+    Specs(bool),
+    SpecDir(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -29,6 +29,8 @@ fn created() -> LogBuilder {
                 sandbox: Default::default(),
 
                 remote_repo: false,
+                specs: true,
+                spec_dir: "specs".into(),
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),
@@ -122,9 +124,7 @@ fn builder_task(b: &mut LogBuilder, n: u128) -> TaskId {
                 raised_by: x100_core::party::Party::Builder,
                 attachments: Vec::new(),
                 parent: None,
-                serves: None,
-                also_serves: Vec::new(),
-                spec_ids: Vec::new(),
+                specs: Vec::new(),
                 codebases: Vec::new(),
             },
             opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {

@@ -120,7 +120,7 @@ static TURN_QUESTIONS: [&Choice; 2] = [&TURN_EFFORT, &TURN_INTENT];
 
 const COMMENT_WAKE: Choice = Choice {
     key: "wake",
-    instructions: "An AI worker posted a comment on a task or specification thread. Decide \
+    instructions: "An AI worker posted a comment on a task thread. Decide \
          whether the notified recipient needs to wake up and take action, or whether this \
          comment is purely an FYI or acknowledgment requiring no reply or work. When unsure, \
          choose action_required.",

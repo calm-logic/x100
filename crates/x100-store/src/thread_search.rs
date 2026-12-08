@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use x100_core::comment::Target;
 use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::party::Party;
@@ -189,33 +188,9 @@ impl Scope {
             });
 
         let mut allowed_tasks = BTreeSet::new();
-        let mut allowed_specs = BTreeSet::new();
         for rec in state.tasks() {
             if reader.can_read_task(state, rec.task.id) {
                 allowed_tasks.insert(rec.task.id);
-                for sid in rec.spec_ids() {
-                    allowed_specs.insert(Target::Spec(*sid).to_string());
-                }
-                for link in rec.spec_links() {
-                    if let Some(item) = &link.item {
-                        allowed_specs.insert(
-                            Target::SpecItem {
-                                spec: link.spec,
-                                item: item.clone(),
-                            }
-                            .to_string(),
-                        );
-                    }
-                    if let Some(section) = &link.section {
-                        allowed_specs.insert(
-                            Target::SpecItem {
-                                spec: link.spec,
-                                item: section.clone(),
-                            }
-                            .to_string(),
-                        );
-                    }
-                }
             }
         }
         if let Some(t) = task {
@@ -273,7 +248,6 @@ impl Scope {
             auth: Some(AuthScope {
                 allow_lead,
                 allowed_tasks: allowed_tasks.into_iter().collect(),
-                allowed_specs: allowed_specs.into_iter().collect(),
                 allowed_runs: allowed_runs.into_iter().collect(),
                 allowed_run_threads: allowed_run_threads.into_iter().collect(),
                 own_agent_task,

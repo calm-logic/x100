@@ -40,6 +40,7 @@ mod sandbox;
 mod settle;
 mod shelf;
 mod spec;
+mod specs;
 mod steer;
 mod store;
 #[cfg(feature = "testing")]
@@ -412,6 +413,23 @@ impl Orchestrator {
     ) -> Result<x100_core::review::MergeDiff, Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || builder::merge_diff(&ctx, task, page)).await
+    }
+
+    pub async fn list_specs(
+        &self,
+        project: ProjectId,
+    ) -> Result<x100_core::spec::SpecList, Refused> {
+        let ctx = self.ctx(project)?;
+        blocking(move || specs::list(&ctx)).await
+    }
+
+    pub async fn read_spec(
+        &self,
+        project: ProjectId,
+        path: String,
+    ) -> Result<x100_core::spec::SpecText, Refused> {
+        let ctx = self.ctx(project)?;
+        blocking(move || specs::read(&ctx, &path)).await
     }
 
     pub async fn send_back(

@@ -227,13 +227,6 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             let on = match to {
                 x100_core::comment::PostTarget::Task(t) => title(state, *t),
                 x100_core::comment::PostTarget::File(f) => format!("the file {f}"),
-                x100_core::comment::PostTarget::SpecItem { spec, item } => {
-                    format!("{spec:?} item \"{item}\"")
-                }
-                x100_core::comment::PostTarget::Spec(s) => state.spec_entity(*s).map_or_else(
-                    || format!("specification {s}"),
-                    |spec| format!("specification \"{}\"", shorten(&spec.spec.title, 120)),
-                ),
                 x100_core::comment::PostTarget::Lead => "the lead chat".to_owned(),
             };
             format!("Post on {on}: {}", shorten(text, 200))
@@ -245,8 +238,6 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             size.words(),
             shorten(why, 160)
         ),
-        T::ReadSpec { spec } => format!("Read the {spec:?} document"),
-        T::WriteSpec { spec, .. } => format!("Write the {spec:?} document"),
         T::ReadFile { file } => match state.file(*file) {
             Some(f) => format!("Read the file {}", shorten(&f.file.name, 120)),
             None => format!("Read the file {file}"),
@@ -385,48 +376,6 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
                 format!("Update project settings: {}", changed.join(", "))
             }
         }
-        T::ListSpecDocs {} => "List the project's specification documents".to_owned(),
-        T::ReadSpecDoc { doc } => state.spec_doc(*doc).map_or_else(
-            || format!("Read specification document {doc}"),
-            |d| {
-                format!(
-                    "Read specification document \"{}\"",
-                    shorten(&d.doc.title, 120)
-                )
-            },
-        ),
-        T::WriteSpecDoc { title, .. } => {
-            format!("Write specification document \"{}\"", shorten(title, 120))
-        }
-        T::DeleteSpecDoc { doc } => state.spec_doc(*doc).map_or_else(
-            || format!("Delete specification document {doc}"),
-            |d| {
-                format!(
-                    "Delete specification document \"{}\"",
-                    shorten(&d.doc.title, 120)
-                )
-            },
-        ),
-        T::UpsertSpec {
-            title, category, ..
-        } => format!(
-            "Write specification \"{}\" in {}",
-            shorten(title, 120),
-            shorten(category, 80)
-        ),
-        T::DeleteSpec { spec } => state.spec_entity(*spec).map_or_else(
-            || format!("Delete specification {spec}"),
-            |s| format!("Delete specification \"{}\"", shorten(&s.spec.title, 120)),
-        ),
-        T::ReorderSpecs { doc, .. } => state.spec_doc(*doc).map_or_else(
-            || format!("Reorder specifications in {doc}"),
-            |d| {
-                format!(
-                    "Reorder specifications in \"{}\"",
-                    shorten(&d.doc.title, 120)
-                )
-            },
-        ),
         T::ListCodebases {} => "List the project's codebases".to_owned(),
         T::AddCodebase { name, path, .. } => format!(
             "Add codebase \"{}\" at {}",

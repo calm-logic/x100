@@ -19,8 +19,6 @@ pub(crate) enum Tool {
     StartTask,
     Post,
     UpdateTask,
-    ReadSpec,
-    WriteSpec,
     ReadFile,
     AddFile,
     SetPreview,
@@ -43,13 +41,6 @@ pub(crate) enum Tool {
     CreateWorker,
     ListSecrets,
     UpdateProjectSettings,
-    ListSpecDocs,
-    ReadSpecDoc,
-    WriteSpecDoc,
-    DeleteSpecDoc,
-    UpsertSpec,
-    DeleteSpec,
-    ReorderSpecs,
     ListCodebases,
     AddCodebase,
     ListEnvironments,
@@ -76,7 +67,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 56] = [
+    pub const ALL: [Tool; 47] = [
         Tool::Delegate,
         Tool::Review,
         Tool::ReadMergeRequest,
@@ -93,8 +84,6 @@ impl Tool {
         Tool::StartTask,
         Tool::Post,
         Tool::UpdateTask,
-        Tool::ReadSpec,
-        Tool::WriteSpec,
         Tool::ReadFile,
         Tool::AddFile,
         Tool::SetPreview,
@@ -117,13 +106,6 @@ impl Tool {
         Tool::CreateWorker,
         Tool::ListSecrets,
         Tool::UpdateProjectSettings,
-        Tool::ListSpecDocs,
-        Tool::ReadSpecDoc,
-        Tool::WriteSpecDoc,
-        Tool::DeleteSpecDoc,
-        Tool::UpsertSpec,
-        Tool::DeleteSpec,
-        Tool::ReorderSpecs,
         Tool::ListCodebases,
         Tool::AddCodebase,
         Tool::ListEnvironments,
@@ -153,8 +135,6 @@ impl Tool {
             ToolCall::StartTask { .. } => Tool::StartTask,
             ToolCall::Post { .. } => Tool::Post,
             ToolCall::UpdateTask { .. } => Tool::UpdateTask,
-            ToolCall::ReadSpec { .. } => Tool::ReadSpec,
-            ToolCall::WriteSpec { .. } => Tool::WriteSpec,
             ToolCall::ReadFile { .. } => Tool::ReadFile,
             ToolCall::AddFile { .. } => Tool::AddFile,
             ToolCall::SetPreview { .. } => Tool::SetPreview,
@@ -177,13 +157,6 @@ impl Tool {
             ToolCall::CreateWorker { .. } => Tool::CreateWorker,
             ToolCall::ListSecrets {} => Tool::ListSecrets,
             ToolCall::UpdateProjectSettings { .. } => Tool::UpdateProjectSettings,
-            ToolCall::ListSpecDocs {} => Tool::ListSpecDocs,
-            ToolCall::ReadSpecDoc { .. } => Tool::ReadSpecDoc,
-            ToolCall::WriteSpecDoc { .. } => Tool::WriteSpecDoc,
-            ToolCall::DeleteSpecDoc { .. } => Tool::DeleteSpecDoc,
-            ToolCall::UpsertSpec { .. } => Tool::UpsertSpec,
-            ToolCall::DeleteSpec { .. } => Tool::DeleteSpec,
-            ToolCall::ReorderSpecs { .. } => Tool::ReorderSpecs,
             ToolCall::ListCodebases {} => Tool::ListCodebases,
             ToolCall::AddCodebase { .. } => Tool::AddCodebase,
             ToolCall::ListEnvironments {} => Tool::ListEnvironments,
@@ -219,8 +192,6 @@ impl Tool {
             Tool::Post => "post",
             Tool::UpdateTask => "update_task",
             Tool::SetTaskSize => "set_task_size",
-            Tool::ReadSpec => "read_spec",
-            Tool::WriteSpec => "write_spec",
             Tool::ReadFile => "read_file",
             Tool::AddFile => "add_file",
             Tool::SetPreview => "set_preview",
@@ -243,13 +214,6 @@ impl Tool {
             Tool::CreateWorker => "create_worker",
             Tool::ListSecrets => "list_secrets",
             Tool::UpdateProjectSettings => "update_project_settings",
-            Tool::ListSpecDocs => "list_spec_docs",
-            Tool::ReadSpecDoc => "read_spec_doc",
-            Tool::WriteSpecDoc => "write_spec_doc",
-            Tool::DeleteSpecDoc => "delete_spec_doc",
-            Tool::UpsertSpec => "upsert_spec",
-            Tool::DeleteSpec => "delete_spec",
-            Tool::ReorderSpecs => "reorder_specs",
             Tool::ListCodebases => "list_codebases",
             Tool::AddCodebase => "add_codebase",
             Tool::ListEnvironments => "list_environments",
@@ -265,12 +229,6 @@ impl Tool {
         matches!(
             self,
             Tool::FormTeam
-                | Tool::WriteSpec
-                | Tool::WriteSpecDoc
-                | Tool::DeleteSpecDoc
-                | Tool::UpsertSpec
-                | Tool::DeleteSpec
-                | Tool::ReorderSpecs
                 | Tool::SetEffort
                 | Tool::SetBudget
                 | Tool::ReadLog
@@ -303,18 +261,15 @@ impl Tool {
         matches!(
             self,
             Tool::LoadSkill
-                | Tool::ReadSpec
                 | Tool::ReadFile
                 | Tool::SearchLog
                 | Tool::Thread
                 | Tool::ReadLog
                 | Tool::ListSecrets
-                | Tool::ListSpecDocs
                 | Tool::SearchTasks
                 | Tool::ReadTask
                 | Tool::ReadMergeRequest
                 | Tool::ClassifyBatch
-                | Tool::ReadSpecDoc
                 | Tool::ListCodebases
                 | Tool::ListEnvironments
                 | Tool::Environments
@@ -351,11 +306,7 @@ impl Tool {
         let mut text = Cow::Borrowed(self.base_description());
         if matches!(
             self,
-            Tool::Delegate
-                | Tool::RaiseTask
-                | Tool::WriteSpec
-                | Tool::UpsertSpec
-                | Tool::WriteSpecDoc
+            Tool::Delegate | Tool::RaiseTask
         ) {
             text = Cow::Owned(format!("{text} {HARD_INPUTS}"));
         }
@@ -394,8 +345,8 @@ impl Tool {
                  child managers and a lower tier for leaf workers, choosing by price within each tier. \
                  A new leaf's effort range defaults to Low through High. Nothing \
                  pins an agent to a model; only the builder's pick in the chat pins the project lead. \
-                 Link new delegated tasks to specific BRD, PRD \
-                 or ADD line items with `spec_links` when applicable. Returns the task's id and \
+                 Link a new task to the spec headings it serves with `specs`, each \
+                 `path#anchor` of a Markdown file in the spec folder, while specs are on. Returns the task's id and \
                  the assignee's id. The task goes under the one you hold, as a part of it; \
                  holding more than one, name it as `parent` (the refusal lists the tasks you \
                  hold, and none is guessed). A `size` equal to the one the task has is accepted \
@@ -450,7 +401,8 @@ impl Tool {
                  work is ready. A completed report opens the task's merge request: its branch's \
                  diff against main, for its delegator to accept (land on main as one commit) or \
                  send back. Completed work gives `coverage`: each requirement of the ask, and \
-                 every spec item the task links (a report that leaves one out is refused), met \
+                 every spec heading the task links, by its `path#anchor` in `spec` (a report \
+                 that leaves one out is refused), met \
                  or not, how you checked it with inputs of your own and not only the happy path, \
                  and what shows it: `evi_` ids from `add_evidence` or `record_evidence`, or a \
                  command and its result. A known limit that breaks something the ask requires is \
@@ -504,19 +456,20 @@ impl Tool {
                 "Project lead and team leads only. Write down a planned task nobody holds yet, to delegate \
                  later: a part of the work you plan to hand out, or a follow-up under an existing \
                  epic or story. Put it under the task it belongs to with `parent`. Only the project lead \
-                 puts work at the top of the tree, linking it to one or more specific sections or \
-                 line items of the project's specs via `spec_links` (or `serves`); subtasks may \
-                 also link to specific spec line items. A reference is matched exactly first, \
-                 then with case and punctuation ignored, and one that names several is listed; \
-                 one that matches nothing is kept in the ask for you to correct, and a task at \
-                 the top of the tree needs a link before the project lead takes it up. Give it a \
+                 puts work at the top of the tree, and while specs are on it links each such \
+                 task to the spec headings it serves with `specs`; subtasks may link headings \
+                 too. A link is `path#anchor`: a Markdown file in the spec folder, from the \
+                 repository's root, and GitHub's anchor of one of its headings, or the code a \
+                 heading starts with (`#prd-12` finds \"PRD-12: Signup\"). It is read on your \
+                 branch's last commit and then on main's, and refused, naming the nearest \
+                 headings, when neither has it. Give it a \
                  `size` as you write it down. \
                  Workers do not raise tasks. Returns the new task's id."
             }
             Tool::SearchTasks => {
                 "Find tasks in any state by words in their number, id, title, ask, comments or \
-                 linked specs, and by status, assignee (ids or roles), parent, any task they are \
-                 under, spec (an id or code such as PRD-105), priority, size, level (epic, story, \
+                 spec links, and by status, assignee (ids or roles), parent, any task they are \
+                 under, spec (a link, a file or an anchor), priority, size, level (epic, story, \
                  task) or when they were opened. Every filter is optional and they combine; a \
                  list takes any of its values. The builder's Tasks view filters the same way. \
                  Returns the matches in opening order, each with its stable roadmap number (T-007), \
@@ -526,7 +479,7 @@ impl Tool {
             }
             Tool::ReadTask => {
                 "Read one task by its id or number (T-007): what it asks, its status, owner and \
-                 requestor, progress, parent and subtasks, linked specs, its whole thread and \
+                 requestor, progress, parent and subtasks, spec links, its whole thread and \
                  reports, and its files and evidence. Use it to coordinate on a task another \
                  agent holds."
             }
@@ -557,13 +510,12 @@ impl Tool {
             }
             Tool::Post => {
                 "Post text (and optional file attachments) to a task discussion (`tsk_...`, \
-                 evidence files share their task's thread), a specification (`spc_...` or \
-                 `spec:<brd|prd|add>:<item>`), a file (`fil_...`), or the project lead thread \
+                 evidence files share their task's thread), a file (`fil_...`), or the project lead thread \
                  (`lead`, project lead only, with optional `question` decision cards for the \
                  builder). Carries no state change: use `report` to submit work for review, \
                  `review` to accept or send back, and `update_task` for structured task fields. \
                  Reply to an earlier post or message with `in_reply_to`, and alert workers on \
-                 task or spec threads with `mentions` or `@mentions`. On `lead`, ask one decision \
+                 task threads with `mentions` or `@mentions`. On `lead`, ask one decision \
                  per card (2 to 4 options, recommended first), and end non-question statements \
                  with a full stop or say \"No reply needed\". Returns the comment or message id."
             }
@@ -576,31 +528,10 @@ impl Tool {
             }
             Tool::UpdateTask => {
                 "Update structured fields of a task you hold: structured `progress` (with `done` \
-                 percent), `effort`, `spec_links`, or `spec_ids`. For a text-only note on the \
+                 percent), `effort`, or `specs`, the task's spec links as a whole. For a text-only note on the \
                  task, use `post` instead (a text-only `progress` with no `done` or other field \
                  is recorded as a post on the task thread with no state change). Returns the \
                  task's id."
-            }
-            Tool::ReadSpec => {
-                "Read the latest revision of one of the project's living specs (brd, prd or add), \
-                 returning its revision, status, author, full Markdown body, headings and \
-                 linkable/commentable line items. The project lead calls this before revising a spec \
-                 with `write_spec`; leads call it before proposing spec additions or updates to \
-                 the project lead or when linking tasks to specific spec line items."
-            }
-            Tool::WriteSpec => {
-                "Project lead only. Write a new revision of one of the project's living specs (BRD, PRD \
-                 or ADD), the whole document in Markdown. Only the project lead updates the specs so the \
-                 entire project roadmap stays coherent as the project evolves; leads propose new \
-                 specs or spec updates per their function via `message` or `report`. Every spec \
-                 describes the project itself (its business purpose, product capabilities, or \
-                 architecture), never a single task or project import/setup. Read the latest \
-                 revision with `read_spec` before revising so nothing is lost. Organize \
-                 requirements under clear Markdown headings with numbered, lettered, or bulleted \
-                 line items (optionally prefixed with stable codes such as BRD-1, PRD-1, ADD-1) \
-                 so tasks can link to them and the builder can comment on individual points. \
-                 Returns the revision's number. Advisory `warnings` flag open work, build status \
-                 and verification notes that belong on tasks; the write still succeeds."
             }
             Tool::ReadFile => {
                 "Read one of the project's files by its id (`fil_...`), as a message, a task or a \
@@ -651,18 +582,18 @@ impl Tool {
             Tool::SearchLog => {
                 "Search the project's decisions and scores in its log: what it was set up or \
                  renamed to, the builder's objective (never its command) and each round's \
-                 score. Messages, tasks, reports and specs are in the threads: search them with \
+                 score. Messages, tasks and reports are in the threads: search them with \
                  `thread`. Every word of `query` must appear in an event. Returns the newest \
                  matches first, each with its number."
             }
             Tool::Thread => {
                 "Search or read quoted evidence from the threads this run may see: run threads \
                  (messages, thinking, tool calls), task discussions (plus permitted bound-run \
-                 links), specification threads, and the lead thread. Address a thread with \
-                 `thread` (`self`, `parent`, `lead`, `run_...`, `tsk_...`, `T-...`, `spc_...`, \
+                 links), and the lead thread. Address a thread with \
+                 `thread` (`self`, `parent`, `lead`, `run_...`, `tsk_...`, `T-...`, \
                  or `agt_.../run_...`) or `run` (`run_...`), with `byte_budget` and \
-                 `continuation` for bounded paging. Filters: `thread_kind` (run, lead, task, \
-                 spec), `kind` (message, thinking, tool, subagent), `agent`, `role`, `task`, \
+                 `continuation` for bounded paging. Filters: `thread_kind` (run, lead, \
+                 task), `kind` (message, thinking, tool, subagent), `agent`, `role`, `task`, \
                  `task_state`, `landed`, `author`, `since`, `until`, `around`, `limit`, and \
                  `after` or `before`, which are positions within one `thread`. A direct child run may read its immediate parent run (never its \
                  grandparent); a review run reads the task discussion and never the author's run. \
@@ -769,36 +700,6 @@ impl Tool {
                  Turning it off pauses auto-pull-and-push while keeping the repository recorded. \
                  Guardrail and security settings (budget, approval policy, allowed models, sandbox \
                  rules, merge review, and hidden objective) remain builder-only."
-            }
-            Tool::ListSpecDocs => {
-                "List all specification documents in this project, with each document's id, \
-                 title, status, revision, and specification count."
-            }
-            Tool::ReadSpecDoc => {
-                "Read a specification document and all of its specifications in display order, \
-                 including each specification's id, code, title, body, category, optional \
-                 subcategory, order, and status."
-            }
-            Tool::WriteSpecDoc => {
-                "Project lead only. Create or update a specification document (`id` omitted creates a \
-                 new document; `id` provided updates it). Documents are free-form (not restricted \
-                 to BRD/PRD/ADD)."
-            }
-            Tool::DeleteSpecDoc => {
-                "Project lead only. Delete a specification document and all specifications inside it."
-            }
-            Tool::UpsertSpec => {
-                "Project lead only. Create or update an individual specification inside a specification \
-                 document, with a free-form `category`, optional `subcategory` (up to 2-tier \
-                 taxonomy), optional short `code`, and `order`. Advisory `warnings` flag open \
-                 work, build status and verification notes that belong on tasks; the write still succeeds."
-            }
-            Tool::DeleteSpec => {
-                "Project lead only. Delete an individual specification from its document."
-            }
-            Tool::ReorderSpecs => {
-                "Project lead only. Set the explicit display order of specifications inside a \
-                 specification document."
             }
             Tool::ListCodebases => {
                 "List all git codebases attached to this project along with their active and \

@@ -7,7 +7,6 @@ use x100_core::id::JobId;
 use x100_core::job::{Interval, Schedule};
 use x100_core::money::Money;
 use x100_core::process::ProcessName;
-use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::task::{Progress, Verdict};
 use x100_core::team::{TeamChange, TeamLeadSpec};
 use x100_core::time::Timestamp;
@@ -40,8 +39,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ask: "a".into(),
         attachments: vec![],
         parent: None,
-        spec_links: vec![],
-        spec_ids: vec![],
+        specs: vec![],
         codebases: vec![],
     };
     vec![
@@ -118,9 +116,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 part: None,
                 attachments: vec![],
                 parent: Some(t),
-                serves: None,
-                spec_links: vec![],
-                spec_ids: vec![],
+                specs: vec![],
                 codebases: vec![],
                 size: None,
             },
@@ -143,8 +139,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 task: t,
                 progress: Some(progress()),
                 effort: None,
-                spec_links: None,
-                spec_ids: None,
+                specs: None,
             },
             "tool.routine",
         ),
@@ -157,24 +152,10 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.routine",
         ),
         (
-            ToolCall::ReadSpec {
-                spec: SpecKind::Brd,
-            },
-            "tool.recall",
-        ),
-        (
             ToolCall::ReadFile {
                 file: x100_core::id::FileId::from_u128(1),
             },
             "tool.recall",
-        ),
-        (
-            ToolCall::WriteSpec {
-                spec: SpecKind::Brd,
-                status: SpecStatus::Draft,
-                body: "b".into(),
-            },
-            "tool.routine",
         ),
         (
             ToolCall::AddFile {
@@ -332,7 +313,6 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             },
             "tool.routine",
         ),
-        (ToolCall::ListSpecDocs {}, "tool.recall"),
         (
             ToolCall::SearchTasks {
                 filter: Default::default(),
@@ -364,54 +344,6 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             ToolCall::CancelTask {
                 task: x100_core::id::TaskId::from_u128(1),
                 reason: "Superseded".into(),
-            },
-            "tool.routine",
-        ),
-        (
-            ToolCall::ReadSpecDoc {
-                doc: x100_core::id::SpecDocId::from_u128(1),
-            },
-            "tool.recall",
-        ),
-        (
-            ToolCall::WriteSpecDoc {
-                id: None,
-                title: "Product Requirements".into(),
-                description: "Core flows".into(),
-                status: SpecStatus::Draft,
-            },
-            "tool.routine",
-        ),
-        (
-            ToolCall::DeleteSpecDoc {
-                doc: x100_core::id::SpecDocId::from_u128(1),
-            },
-            "tool.routine",
-        ),
-        (
-            ToolCall::UpsertSpec {
-                id: None,
-                doc: x100_core::id::SpecDocId::from_u128(1),
-                code: Some("PRD-1".into()),
-                title: "Waitlist signup".into(),
-                body: "Collect email address.".into(),
-                category: "Onboarding".into(),
-                subcategory: Some("Waitlist".into()),
-                order: Some(0),
-                status: SpecStatus::Draft,
-            },
-            "tool.routine",
-        ),
-        (
-            ToolCall::DeleteSpec {
-                spec: x100_core::id::SpecId::from_u128(1),
-            },
-            "tool.routine",
-        ),
-        (
-            ToolCall::ReorderSpecs {
-                doc: x100_core::id::SpecDocId::from_u128(1),
-                order: vec![x100_core::id::SpecId::from_u128(1)],
             },
             "tool.routine",
         ),
@@ -498,55 +430,46 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::CancelJob { .. } => 6,
         ToolCall::RaiseTask { .. } => 7,
         ToolCall::UpdateTask { .. } => 8,
-        ToolCall::WriteSpec { .. } => 9,
-        ToolCall::AddFile { .. } => 10,
-        ToolCall::SetPreview { .. } => 11,
-        ToolCall::LoadSkill { .. } => 12,
-        ToolCall::StartProcess { port: None, .. } => 13,
-        ToolCall::StartProcess { port: Some(_), .. } => 14,
-        ToolCall::StopProcess { .. } => 15,
-        ToolCall::FormTeam { .. } => 16,
-        ToolCall::SetEffort { .. } => 17,
-        ToolCall::SetBudget { .. } => 18,
-        ToolCall::ReadLog { .. } => 19,
-        ToolCall::ProposeChange(Proposal::Skill { .. }) => 20,
-        ToolCall::ProposeChange(Proposal::Team { .. }) => 21,
-        ToolCall::ListIntegrations {} => 22,
-        ToolCall::LinkProject { .. } => 23,
-        ToolCall::Deploy { .. } => 24,
-        ToolCall::SearchLog { .. } => 25,
-        ToolCall::RecordEvidence { .. } => 26,
-        ToolCall::StartTask { .. } => 27,
-        ToolCall::Post { .. } => 28,
-        ToolCall::RequestAccess { .. } => 29,
-        ToolCall::ReadSpec { .. } => 30,
-        ToolCall::CreateWorker { .. } => 31,
-        ToolCall::ListSecrets {} => 32,
-        ToolCall::UpdateProjectSettings { .. } => 33,
-        ToolCall::ListSpecDocs {} => 34,
-        ToolCall::ReadSpecDoc { .. } => 35,
-        ToolCall::WriteSpecDoc { .. } => 36,
-        ToolCall::DeleteSpecDoc { .. } => 37,
-        ToolCall::UpsertSpec { .. } => 38,
-        ToolCall::DeleteSpec { .. } => 39,
-        ToolCall::ReorderSpecs { .. } => 40,
-        ToolCall::ListCodebases {} => 41,
-        ToolCall::AddCodebase { .. } => 42,
-        ToolCall::ListEnvironments {} => 43,
-        ToolCall::UpsertEnvironment { .. } => 44,
-        ToolCall::AddEvidence { .. } => 45,
-        ToolCall::UpsertHomebox { .. } => 46,
-        ToolCall::ClassifyBatch { .. } => 47,
-        ToolCall::ReadFile { .. } => 48,
-        ToolCall::SearchTasks { .. } => 49,
-        ToolCall::ReadTask { .. } => 50,
-        ToolCall::CancelTask { .. } => 51,
-        ToolCall::SetTaskSize { .. } => 52,
-        ToolCall::Thread { .. } => 53,
-        ToolCall::ReassignTask { .. } => 54,
-        ToolCall::ReadMergeRequest { .. } => 55,
-        ToolCall::Environments {} => 56,
-        ToolCall::EnvHttp(_) => 57,
+        ToolCall::AddFile { .. } => 9,
+        ToolCall::SetPreview { .. } => 10,
+        ToolCall::LoadSkill { .. } => 11,
+        ToolCall::StartProcess { port: None, .. } => 12,
+        ToolCall::StartProcess { port: Some(_), .. } => 13,
+        ToolCall::StopProcess { .. } => 14,
+        ToolCall::FormTeam { .. } => 15,
+        ToolCall::SetEffort { .. } => 16,
+        ToolCall::SetBudget { .. } => 17,
+        ToolCall::ReadLog { .. } => 18,
+        ToolCall::ProposeChange(Proposal::Skill { .. }) => 19,
+        ToolCall::ProposeChange(Proposal::Team { .. }) => 20,
+        ToolCall::ListIntegrations {} => 21,
+        ToolCall::LinkProject { .. } => 22,
+        ToolCall::Deploy { .. } => 23,
+        ToolCall::SearchLog { .. } => 24,
+        ToolCall::RecordEvidence { .. } => 25,
+        ToolCall::StartTask { .. } => 26,
+        ToolCall::Post { .. } => 27,
+        ToolCall::RequestAccess { .. } => 28,
+        ToolCall::CreateWorker { .. } => 29,
+        ToolCall::ListSecrets {} => 30,
+        ToolCall::UpdateProjectSettings { .. } => 31,
+        ToolCall::ListCodebases {} => 32,
+        ToolCall::AddCodebase { .. } => 33,
+        ToolCall::ListEnvironments {} => 34,
+        ToolCall::UpsertEnvironment { .. } => 35,
+        ToolCall::AddEvidence { .. } => 36,
+        ToolCall::UpsertHomebox { .. } => 37,
+        ToolCall::ClassifyBatch { .. } => 38,
+        ToolCall::ReadFile { .. } => 39,
+        ToolCall::SearchTasks { .. } => 40,
+        ToolCall::ReadTask { .. } => 41,
+        ToolCall::CancelTask { .. } => 42,
+        ToolCall::SetTaskSize { .. } => 43,
+        ToolCall::Thread { .. } => 44,
+        ToolCall::ReassignTask { .. } => 45,
+        ToolCall::ReadMergeRequest { .. } => 46,
+        ToolCall::Environments {} => 47,
+        ToolCall::EnvHttp(_) => 48,
     }
 }
 
@@ -558,7 +481,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..58).collect::<Vec<_>>(),
+        (0..49).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {
@@ -730,8 +653,7 @@ fn delegating_at_max_effort_is_spend() {
                     ask: "a".into(),
                     attachments: vec![],
                     parent: None,
-                    spec_links: vec![],
-                    spec_ids: vec![],
+                    specs: vec![],
                     codebases: vec![],
                 },
                 effort,
@@ -759,8 +681,7 @@ fn delegating_at_max_effort_is_spend() {
                 ask: "a".into(),
                 attachments: vec![],
                 parent: None,
-                spec_links: vec![],
-                spec_ids: vec![],
+                specs: vec![],
                 codebases: vec![],
             },
             effort: Effort::Low,

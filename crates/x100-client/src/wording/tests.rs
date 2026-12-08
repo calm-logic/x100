@@ -139,9 +139,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
                     raised_by: Party::Builder,
                     attachments: vec![],
                     parent: None,
-                    serves: None,
-                    also_serves: vec![],
-                    spec_ids: vec![],
+                    specs: vec![],
                     codebases: vec![],
                 },
                 opening: O::Delegated(Assignment {
@@ -271,6 +269,8 @@ fn the_project_leads_first_connection_after_its_rating_says_its_tier_and_why() {
                     sandbox: Default::default(),
 
                     remote_repo: false,
+                    specs: true,
+                    spec_dir: "specs".into(),
                     after_merge: None,
                     reflection: Default::default(),
                     allowed: Default::default(),
@@ -443,6 +443,8 @@ fn a_connection_stopped_on_a_spent_account_names_the_account_why_and_until_when(
                     sandbox: Default::default(),
 
                     remote_repo: false,
+                    specs: true,
+                    spec_dir: "specs".into(),
                     after_merge: None,
                     reflection: Default::default(),
                     allowed: Default::default(),
@@ -532,6 +534,8 @@ fn the_log_says_what_chose_each_connections_model_and_when_the_pick_changes() {
                 sandbox: Default::default(),
 
                 remote_repo: false,
+                specs: true,
+                spec_dir: "specs".into(),
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),

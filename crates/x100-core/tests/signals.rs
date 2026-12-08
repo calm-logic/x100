@@ -54,6 +54,8 @@ fn project() -> P {
                 sandbox: Default::default(),
 
                 remote_repo: false,
+                specs: true,
+                spec_dir: "specs".into(),
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),
@@ -973,9 +975,7 @@ fn the_builders_comment_on_an_upload_a_task_holds_steers_that_task() {
                 raised_by: Party::Builder,
                 attachments: vec![sketch],
                 parent: None,
-                serves: None,
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: vec![],
                 codebases: vec![],
             },
             opening: Opening::Delegated(Assignment {

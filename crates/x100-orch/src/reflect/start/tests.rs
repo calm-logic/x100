@@ -52,6 +52,8 @@ fn scene(reflection: ReflectionSettings) -> Scene {
                 sandbox: Default::default(),
 
                 remote_repo: false,
+                specs: true,
+                spec_dir: "specs".into(),
                 after_merge: None,
                 reflection,
                 allowed: Default::default(),

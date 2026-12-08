@@ -144,7 +144,6 @@ pub(crate) fn readable(event: &ProjectEvent) -> Option<(&'static str, String)> {
             }
             _ => return None,
         },
-        ProjectEvent::SpecWritten(s) => ("spec", s.body.clone()),
         ProjectEvent::EnvironmentHttpConfigured {
             environment,
             capability,

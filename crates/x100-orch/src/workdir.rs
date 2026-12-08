@@ -4,9 +4,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::id::AgentId;
 use x100_core::party::Actor;
 use x100_core::process::{ProcessEnd, ProcessName};
-use x100_core::spec::SpecKind;
 use x100_sandbox::{Exit, ProcessId};
-use x100_store::Git;
 
 use x100_vault::Requester;
 
@@ -14,20 +12,6 @@ use crate::ctx::ProjectCtx;
 use crate::sandbox::Sandboxes;
 use crate::store::blocking;
 use crate::tools::ProcessPlan;
-
-pub(crate) fn write_spec_file(git: &Git, kind: SpecKind, body: &str) {
-    let name = match kind {
-        SpecKind::Brd => "BRD.md",
-        SpecKind::Prd => "PRD.md",
-        SpecKind::Add => "ADD.md",
-    };
-    let dir = git.project_dir().join(".x100").join("specs");
-    if let Err(e) =
-        std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(name), body))
-    {
-        eprintln!("x100: could not write {name}: {e}");
-    }
-}
 
 pub(crate) struct Carried {
     pub reply: Option<String>,

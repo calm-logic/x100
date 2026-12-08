@@ -5,7 +5,6 @@ use x100_core::file::{ContentHash, FileRef};
 use x100_core::id::{CommentId, FileId, RunId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
-use x100_core::spec::{SpecKind, SpecPart, SpecRevision, SpecStatus};
 use x100_core::task::{Opening, Outcome, Report, Task, TaskEvent};
 use x100_core::testing::{Fernleaf, fernleaf};
 
@@ -173,60 +172,80 @@ fn a_comment_on_a_file_removed_since_says_there_is_nothing_to_answer() {
     );
 }
 
-#[test]
-fn a_task_whose_section_a_revision_dropped_says_so_in_its_place() {
-    let (f, mut s) = scenario();
-    let brd = |body: &str, revision| {
-        ProjectEvent::SpecWritten(SpecRevision {
-            kind: SpecKind::Brd,
-            author: f.lead,
-            revision,
-            status: SpecStatus::Draft,
-            body: body.into(),
-        })
+struct Repo {
+    _dir: tempfile::TempDir,
+    git: Git,
+}
+
+fn repo(spec: &str) -> Repo {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = Repo {
+        git: Git::new(dir.path()),
+        _dir: dir,
     };
+    run_git(&repo, &["init", "-q", "-b", "main"]);
+    commit_spec(&repo, spec);
+    repo
+}
+
+fn run_git(repo: &Repo, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .current_dir(repo.git.project_dir())
+        .args(["-c", "user.name=Builder", "-c", "user.email=b@example.invalid"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+}
+
+fn commit_spec(repo: &Repo, text: &str) {
+    let path = repo.git.project_dir().join("specs/brd.md");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+    run_git(repo, &["add", "-A"]);
+    run_git(repo, &["commit", "-qm", "The BRD"]);
+}
+
+fn linked_task(s: &mut ProjectState, f: &Fernleaf, id: u128, links: &[&str]) -> TaskId {
+    let task = TaskId::from_u128(id);
     push(
-        &mut s,
-        &f,
-        Actor::Agent(f.lead),
-        brd("# BRD\n## Waitlist\n", 7),
-    );
-    let task = TaskId::from_u128(955);
-    push(
-        &mut s,
-        &f,
+        s,
+        f,
         Actor::Builder,
         ProjectEvent::TaskOpened {
             task: Task {
                 id: task,
-                title: "The waitlist".into(),
+                title: "Linked work".into(),
                 ask: "Build it.".into(),
                 part: None,
                 raised_by: Party::Builder,
                 attachments: vec![],
                 parent: None,
-                serves: Some(SpecPart {
-                    spec: SpecKind::Brd,
-                    section: Some("Waitlist".into()),
-                    item: None,
-                }),
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: links
+                    .iter()
+                    .map(|l| x100_core::spec::SpecLink::parse(l).unwrap())
+                    .collect(),
                 codebases: vec![],
             },
             opening: Opening::Raised,
         },
     );
-    assert_eq!(place(&s, task), "Serves: BRD: Waitlist\n");
-    push(
-        &mut s,
-        &f,
-        Actor::Agent(f.lead),
-        brd("# BRD\n## Launch\n", 8),
-    );
+    task
+}
+
+#[test]
+fn a_task_whose_heading_main_lost_says_so_in_its_place() {
+    let (f, mut s) = scenario();
+    let repo = repo("# BRD\n## Waitlist\n");
+    let task = linked_task(&mut s, &f, 955, &["specs/brd.md#waitlist"]);
     assert_eq!(
-        place(&s, task),
-        "Serves: BRD: Waitlist (a section the spec's latest revision no longer has)\n"
+        place(&s, task, Some(&repo.git)),
+        "Spec: specs/brd.md#waitlist\n"
+    );
+    commit_spec(&repo, "# BRD\n## Launch\n");
+    assert_eq!(
+        place(&s, task, Some(&repo.git)),
+        "Spec: specs/brd.md#waitlist (main has no such heading)\n"
     );
 }
 
@@ -442,6 +461,8 @@ fn imported_folder_start_pack_describes_the_scope_of_project_specs() {
                 sandbox: Default::default(),
 
                 remote_repo: false,
+                specs: true,
+                spec_dir: "specs".into(),
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),
@@ -494,59 +515,18 @@ fn imported_folder_start_pack_describes_the_scope_of_project_specs() {
 }
 
 #[test]
-fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
+fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_headings() {
     let (f, mut s) = scenario();
-    let brd = |body: &str, rev| {
-        ProjectEvent::SpecWritten(SpecRevision {
-            kind: SpecKind::Brd,
-            author: f.lead,
-            revision: rev,
-            status: SpecStatus::Draft,
-            body: body.into(),
-        })
-    };
-    push(
+    let repo = repo("# BRD\n## BRD-1: Fast sync\n## BRD-2: Offline mode\n");
+    let task = linked_task(
         &mut s,
         &f,
-        Actor::Agent(f.lead),
-        brd(
-            "# BRD\n## Goals\n- BRD-1: Fast sync\n- BRD-2: Offline mode\n",
-            9,
-        ),
-    );
-    let task = TaskId::from_u128(956);
-    push(
-        &mut s,
-        &f,
-        Actor::Builder,
-        ProjectEvent::TaskOpened {
-            task: Task {
-                id: task,
-                title: "Sync engine".into(),
-                ask: "Build it.".into(),
-                part: None,
-                raised_by: Party::Builder,
-                attachments: vec![],
-                parent: None,
-                serves: Some(SpecPart {
-                    spec: SpecKind::Brd,
-                    section: Some("Goals".into()),
-                    item: Some("BRD-1: Fast sync".into()),
-                }),
-                also_serves: vec![SpecPart {
-                    spec: SpecKind::Brd,
-                    section: Some("Goals".into()),
-                    item: Some("BRD-2: Offline mode".into()),
-                }],
-                spec_ids: vec![],
-                codebases: vec![],
-            },
-            opening: Opening::Raised,
-        },
+        956,
+        &["specs/brd.md#brd-1", "specs/brd.md#brd-2"],
     );
     assert_eq!(
-        place(&s, task),
-        "Serves: BRD: Goals > BRD-1: Fast sync\nServes: BRD: Goals > BRD-2: Offline mode\n"
+        place(&s, task, Some(&repo.git)),
+        "Spec: specs/brd.md#brd-1\nSpec: specs/brd.md#brd-2\n"
     );
 
     let for_ = Pack {
@@ -565,7 +545,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
         &for_,
         None,
         None,
-        None,
+        Some(&repo.git),
         &history::History::default(),
     );
     assert!(
@@ -573,24 +553,54 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
         "volatile spec summary must stay out of static sys prompt"
     );
     assert!(init.contains("PROJECT SPECS"), "{init}");
-    assert!(init.contains("BRD-1: Fast sync"), "{init}");
+    assert!(
+        init.contains("BRD-1: Fast sync (`specs/brd.md#brd-1-fast-sync`)"),
+        "{init}"
+    );
 
-    push(
-        &mut s,
-        &f,
-        Actor::Agent(f.lead),
-        brd("# BRD\n## Goals\n- BRD-1: Fast sync\n", 10),
+    commit_spec(&repo, "# BRD\n## BRD-1: Fast sync\n");
+    let placed = place(&s, task, Some(&repo.git));
+    assert_eq!(
+        placed,
+        "Spec: specs/brd.md#brd-1\nSpec: specs/brd.md#brd-2 (main has no such heading)\n"
     );
-    let placed = place(&s, task);
-    assert!(
-        placed.contains("Serves: BRD: Goals > BRD-1: Fast sync\n"),
-        "{placed}"
-    );
-    assert!(
-        placed
-            .contains("BRD-2: Offline mode (a line item the spec's latest revision no longer has)"),
-        "{placed}"
-    );
+}
+
+#[test]
+fn with_specs_off_the_pack_names_no_specs_and_turned_on_names_them_again() {
+    let (f, mut s) = scenario();
+    let repo = repo("# BRD\n## Waitlist\n");
+    let for_ = Pack {
+        why: LeaseStart::Wake,
+        workspace: "Your working directory is a worktree.".into(),
+        window_tokens: 200_000,
+        share_percent: 50,
+        connection_model: None,
+        allowed_models: String::new(),
+        cap: None,
+        task: None,
+    };
+    let pack = |s: &ProjectState| {
+        let (sys, init) = head_split(
+            s,
+            f.tech,
+            &for_,
+            None,
+            None,
+            Some(&repo.git),
+            &history::History::default(),
+        );
+        format!("{sys}\n{init}")
+    };
+    let on = pack(&s);
+    assert!(on.contains("PROJECT SPECS") && on.contains("Specs. The project's specs"));
+    let specs = |on| ProjectEvent::SettingChanged(x100_core::project::SettingChange::Specs(on));
+    push(&mut s, &f, Actor::Builder, specs(false));
+    let off = pack(&s);
+    assert!(!off.contains("PROJECT SPECS"), "{off}");
+    assert!(!off.contains("`specs`"), "{off}");
+    push(&mut s, &f, Actor::Builder, specs(true));
+    assert_eq!(pack(&s), on);
 }
 
 #[test]
@@ -742,8 +752,7 @@ fn call(n: u128, task: TaskId, note: String) -> history::Call {
             task,
             progress: Some(x100_core::task::Progress { note, done: None }),
             effort: None,
-            spec_links: None,
-            spec_ids: None,
+            specs: None,
         },
         result: Some(Ok("ok".into())),
     }
@@ -959,9 +968,7 @@ fn a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers() {
                 raised_by: Party::Agent(tech),
                 attachments: vec![],
                 parent: Some(f.site),
-                serves: None,
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: vec![],
                 codebases: vec![],
             },
             opening: Opening::Delegated(x100_core::task::Assignment::new(
@@ -1015,7 +1022,9 @@ fn reviewers_read_the_work_and_task_writers_name_the_hard_inputs() {
     let coverage = [
         "check it yourself against each requirement of the ask and each hard input it names, \
          with inputs of your own and not only the happy path",
-        "Give the list as `coverage` on `report`, every spec item the task links among it.",
+        "Give the list as `coverage` on `report`.",
+        "A report gives every linked heading its own `coverage` entry, with `spec` naming the \
+         link.",
         "A known limit that breaks something the ask requires is not met, not a footnote.",
     ];
     let review = [
@@ -1103,7 +1112,7 @@ fn no_guide_says_the_retired_title() {
         guide::Position::Worker,
     ] {
         assert!(
-            !guide::guide(position)
+            !guide::guide(position, true)
                 .to_lowercase()
                 .contains(x100_core::testing::RETIRED_TITLE),
             "the guide of {position:?} says the retired title"

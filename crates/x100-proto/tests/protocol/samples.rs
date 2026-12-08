@@ -117,6 +117,8 @@ pub fn settings() -> Settings {
         sandbox: Default::default(),
 
         remote_repo: false,
+        specs: true,
+        spec_dir: "specs".into(),
         after_merge: None,
         reflection: Default::default(),
         allowed: BTreeSet::from([id(HarnessId::new, 2)]),
@@ -168,19 +170,6 @@ pub fn samples() -> Vec<Sample> {
         deadline_job: job,
     };
 
-    let specification = x100_core::spec::Specification {
-        id: id(SpecId::new, 12),
-        doc: id(SpecDocId::new, 13),
-        title: "Save edits".into(),
-        body: "Persist each edit.".into(),
-        status: x100_core::spec::SpecStatus::Draft,
-        author: None,
-        revision: 1,
-        category: "".into(),
-        subcategory: None,
-        code: None,
-        order: 0,
-    };
     vec![
         s(
             Hello {
@@ -750,48 +739,29 @@ pub fn samples() -> Vec<Sample> {
             )],
         ),
         s(
-            CreateSpecDocument {
-                project: prj,
-                title: "Release".into(),
-                description: String::new(),
-            },
-            x100_core::spec::SpecDocument {
-                id: specification.doc,
-                title: "Release".into(),
-                description: String::new(),
-                status: x100_core::spec::SpecStatus::Draft,
-                author: None,
-                revision: 1,
-            },
+            ListSpecs { project: prj },
+            x100_core::spec::listed(
+                "specs",
+                Some(x100_core::git::CommitId("9f2c".repeat(10))),
+                [(
+                    "specs/product.md".to_owned(),
+                    "# Product\n\n## PRD-12: Save edits\nEach edit is kept.\n".to_owned(),
+                )],
+                [
+                    (tsk, &x100_core::spec::SpecLink::parse("specs/product.md#prd-12").unwrap()),
+                    (tsk, &x100_core::spec::SpecLink::parse("specs/product.md#undo").unwrap()),
+                ],
+            ),
         ),
         s(
-            CreateSpecification {
+            ReadSpec {
                 project: prj,
-                item: x100_core::builder_edit::NewSpecification {
-                    document: specification.doc,
-                    section: None,
-                    title: specification.title.clone(),
-                    text: specification.body.clone(),
-                    status: None,
-                },
+                path: "specs/product.md".into(),
             },
-            specification.clone(),
-        ),
-        s(
-            UpdateSpecification {
-                project: prj,
-                item: x100_core::builder_edit::ChangeSpecification {
-                    spec: specification.id,
-                    if_revision: Some(1),
-                    title: None,
-                    text: None,
-                    status: Some(x100_core::spec::SpecStatus::Withdrawn),
-                },
-            },
-            x100_core::spec::Specification {
-                revision: 2,
-                status: x100_core::spec::SpecStatus::Withdrawn,
-                ..specification
+            x100_core::spec::SpecText {
+                path: "specs/product.md".into(),
+                commit: x100_core::git::CommitId("9f2c".repeat(10)),
+                text: "# Product\n\n## PRD-12: Save edits\nEach edit is kept.\n".into(),
             },
         ),
         s(

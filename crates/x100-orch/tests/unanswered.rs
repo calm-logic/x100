@@ -10,12 +10,12 @@ use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{Answer, ChatItem, ProjectState};
 use x100_core::harness::ModelName;
-use x100_core::id::{AgentId, InboxItemId, MessageId, RunId};
+use x100_core::id::{AgentId, InboxItemId, MessageId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::{Message, Route};
 use x100_core::money::Money;
 use x100_core::objective::{Direction, Objective, RoundEnd, RoundEvent, RoundNo, RoundState};
-use x100_core::party::Actor;
+use x100_core::party::{Actor, Party};
 use x100_core::run::{
     Lease, LeaseEvent, LeaseGrant, LeaseStart, RetireReason, Run, RunEvent, RunPurpose, View,
 };
@@ -422,44 +422,31 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
         Answer::Read,
         "the fold reads it as read and never handled"
     );
-    let doc = x100_core::id::SpecDocId::from_u128(60);
-    let spec = x100_core::id::SpecId::from_u128(61);
+    let waitlist = TaskId::from_u128(61);
     w.store
         .log
-        .append_all(vec![
-            (
-                Actor::Agent(w.lead),
-                ProjectEvent::SpecDocumentWritten(x100_core::spec::SpecDocument {
-                    id: doc,
-                    title: "Waitlist".into(),
-                    description: "Waitlist spec".into(),
-                    author: Some(w.lead),
-                    revision: 1,
-                    status: x100_core::spec::SpecStatus::Draft,
-                }),
-            ),
-            (
-                Actor::Agent(w.lead),
-                ProjectEvent::SpecificationWritten(x100_core::spec::Specification {
-                    id: spec,
-                    doc,
-                    code: None,
+        .append(
+            Actor::Agent(w.lead),
+            ProjectEvent::TaskOpened {
+                task: x100_core::task::Task {
+                    id: waitlist,
                     title: "Waitlist status".into(),
-                    body: "Waitlist must be live.".into(),
-                    category: "Product".into(),
-                    subcategory: None,
-                    order: 0,
-                    author: Some(w.lead),
-                    revision: 1,
-                    status: x100_core::spec::SpecStatus::Draft,
-                }),
-            ),
-        ])
+                    ask: "The waitlist must be live.".into(),
+                    part: None,
+                    raised_by: Party::Agent(w.lead),
+                    attachments: vec![],
+                    parent: None,
+                    specs: vec![],
+                    codebases: vec![],
+                },
+                opening: x100_core::task::Opening::Raised,
+            },
+        )
         .unwrap();
     w.orch
         .comment(
             w.project,
-            Target::Spec(spec),
+            Target::Task(waitlist),
             "Is the waitlist live?".into(),
             None,
             None,

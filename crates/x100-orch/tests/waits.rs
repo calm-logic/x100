@@ -631,9 +631,7 @@ steps = [
                     raised_by: Party::Builder,
                     attachments: vec![],
                     parent: None,
-                    serves: None,
-                    also_serves: vec![],
-                    spec_ids: vec![],
+                    specs: vec![],
                     codebases: vec![],
                 },
                 opening: Opening::Delegated(Assignment {

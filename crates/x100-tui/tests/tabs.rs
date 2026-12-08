@@ -427,3 +427,31 @@ fn tab_keys_and_dots() {
     let text = o.wait("Tasks has a dot", |s| s.contains("4 Tasks•"));
     shows(&text, "4 Tasks•");
 }
+
+#[test]
+fn with_specs_off_the_specs_tab_is_hidden_and_on_shows_it_again() {
+    let mut o = script();
+    let set = |o: &Open, on: bool| {
+        o.run
+            .rt
+            .block_on(o.run.client.change_setting(
+                o.project,
+                x100_core::project::SettingChange::Specs(on),
+            ))
+            .expect("the setting is taken");
+    };
+    shows(&o.tab(Tab::Team), "3 Specs");
+
+    set(&o, false);
+    let text = o.wait("the Specs tab goes", |s| !s.contains("Specs"));
+    shows(&text, "4 Tasks");
+    o.screen.press(KeyCode::Tab);
+    assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Tasks);
+    o.screen.press(KeyCode::Char('3'));
+    assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Tasks);
+
+    set(&o, true);
+    o.wait("the Specs tab is back", |s| s.contains("3 Specs"));
+    o.screen.press(KeyCode::Char('3'));
+    assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Specs);
+}

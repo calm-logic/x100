@@ -279,9 +279,7 @@ fn other_open_tasks_are_a_line_each_with_the_note_cut() {
                 raised_by: Party::Agent(f.tech),
                 attachments: vec![],
                 parent: None,
-                serves: None,
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: vec![],
                 codebases: vec![],
             },
             opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment::new(

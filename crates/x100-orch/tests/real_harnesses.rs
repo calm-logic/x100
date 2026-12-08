@@ -19,7 +19,6 @@ use x100_core::party::Actor;
 use x100_core::project::{SettingChange, Settings as ProjectSettings};
 use x100_core::run::{Lease, LeaseState};
 use x100_core::settings::DaemonSettings;
-use x100_core::spec::SpecKind;
 use x100_core::task::{Outcome, TaskState};
 use x100_core::time::{Clock, FakeClock};
 use x100_core::tool::ToolCall;
@@ -100,6 +99,8 @@ impl Run {
                 sandbox: Default::default(),
 
                 remote_repo: false,
+                specs: true,
+                spec_dir: "specs".into(),
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),
@@ -217,13 +218,7 @@ impl Run {
                 raised_by: x100_core::party::Party::Agent(lead),
                 attachments: vec![],
                 parent: None,
-                serves: Some(x100_core::spec::SpecPart {
-                    spec: SpecKind::Brd,
-                    section: None,
-                    item: None,
-                }),
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: vec![],
                 codebases: vec![],
             },
             opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
@@ -274,9 +269,11 @@ impl Run {
         let lease = leases[0];
         assert_eq!(s.lease(lease).unwrap().grant.harness, HARNESS);
 
-        let brd = s.spec(SpecKind::Brd).expect("the BRD is written");
-        assert_eq!(brd.spec.body, BRD);
-        assert_eq!(brd.spec.author, self.lead);
+        let posted = s
+            .messages()
+            .find(|m| m.message.body == BRD)
+            .expect("the brief is posted");
+        assert_eq!(posted.message.route, x100_core::message::Route::LeadToBuilder);
         let Some(TaskState::Done(_, report)) = s.task(task).map(|t| &t.state) else {
             unreachable!()
         };
@@ -301,17 +298,13 @@ impl Run {
             matches!(
                 calls.as_slice(),
                 [
-                    (d1, ToolCall::WriteSpec { .. }, true),
+                    (d1, ToolCall::Post { .. }, true),
                     (d2, ToolCall::Report { .. }, true),
                 ] if *d1 == lease && *d2 == lease
             ),
             "{calls:#?}"
         );
         assert_eq!(self.desk.refusals(), vec![]);
-        assert_eq!(
-            std::fs::read_to_string(self.dir.path().join("fernleaf/.x100/specs/BRD.md")).unwrap(),
-            BRD
-        );
 
         self.orch.shutdown().await;
         assert_eq!(
@@ -328,7 +321,7 @@ impl Run {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn claude_code_writes_the_brd_and_reports_through_mcp() {
+async fn claude_code_posts_the_brief_and_reports_through_mcp() {
     let Some(program) = available::installed("claude") else {
         return;
     };
@@ -348,8 +341,8 @@ async fn claude_code_writes_the_brd_and_reports_through_mcp() {
         .brief(|task| {
             vec![
                 Reply::Tool {
-                    name: "mcp__x100__write_spec".into(),
-                    input: json!({ "spec": "brd", "status": "draft", "body": BRD }),
+                    name: "mcp__x100__post".into(),
+                    input: json!({ "to": "lead", "text": BRD }),
                 },
                 Reply::Tool {
                     name: "mcp__x100__report".into(),
@@ -367,7 +360,7 @@ async fn claude_code_writes_the_brd_and_reports_through_mcp() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn codex_writes_the_brd_and_reports_through_mcp_from_its_exec_tool() {
+async fn codex_posts_the_brief_and_reports_through_mcp_from_its_exec_tool() {
     let Some(program) = available::installed("codex") else {
         return;
     };
@@ -389,7 +382,7 @@ async fn codex_writes_the_brd_and_reports_through_mcp_from_its_exec_tool() {
     };
     let task = run
         .brief(|task| {
-            let spec = json!({ "spec": "brd", "status": "draft", "body": BRD });
+            let post = json!({ "to": "lead", "text": BRD });
             let report = json!({
                 "task": task,
                 "outcome": "completed",
@@ -397,7 +390,7 @@ async fn codex_writes_the_brd_and_reports_through_mcp_from_its_exec_tool() {
             });
             vec![
                 exec(format!(
-                    "const r = await tools.mcp__x100__write_spec({spec}); text(JSON.stringify(r));"
+                    "const r = await tools.mcp__x100__post({post}); text(JSON.stringify(r));"
                 )),
                 exec(format!(
                     "const r = await tools.mcp__x100__report({report}); text(JSON.stringify(r));"

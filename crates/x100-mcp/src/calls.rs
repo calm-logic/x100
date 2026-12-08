@@ -1539,9 +1539,7 @@ mod tests {
                     raised_by: Party::Agent(f.lead),
                     attachments: vec![],
                     parent: Some(f.brief),
-                    serves: None,
-                    also_serves: vec![],
-                    spec_ids: vec![],
+                    specs: vec![],
                     codebases: vec![],
                 },
                 opening: Opening::Delegated(Assignment::new(

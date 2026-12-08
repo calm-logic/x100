@@ -71,6 +71,8 @@ impl Arm {
             budget: setup.budget,
 
             remote_repo: false,
+            specs: true,
+            spec_dir: "specs".into(),
             after_merge: None,
             allowed: BTreeSet::from([harness]),
             reflection: self.reflection()?,

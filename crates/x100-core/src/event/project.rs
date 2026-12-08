@@ -19,7 +19,7 @@ use crate::git::CommitId;
 use crate::harness::OneOffCall;
 use crate::id::{
     ActionId, AgentId, BranchId, CodebaseId, EnvironmentId, EvidenceId, FileId, JobId, RunId,
-    SpecDocId, SpecId, TaskId,
+    TaskId,
 };
 use crate::job::{Job, JobEvent, ProjectJob};
 use crate::ledger::{BudgetReached, Charge};
@@ -34,7 +34,6 @@ use crate::run::{Lease, LeaseEvent, LeaseGrant, Run, RunEvent};
 use crate::sandbox::BuildOutput;
 use crate::signal::Reflection;
 use crate::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
-use crate::spec::{SpecDocument, SpecRevision, Specification};
 use crate::task::{Opening, Task, TaskEvent};
 use crate::team::TeamChanged;
 
@@ -158,7 +157,6 @@ pub enum ProjectEvent {
     },
     RoutineEgress(RoutineEgress),
 
-    SpecWritten(SpecRevision),
     FileAdded(FileRef),
     FileRemoved {
         file: FileId,
@@ -207,18 +205,6 @@ pub enum ProjectEvent {
         path: PathBuf,
     },
 
-    SpecDocumentWritten(SpecDocument),
-    SpecDocumentRemoved {
-        doc: SpecDocId,
-    },
-    SpecificationWritten(Specification),
-    SpecificationRemoved {
-        spec: SpecId,
-    },
-    SpecificationReordered {
-        doc: SpecDocId,
-        order: Vec<SpecId>,
-    },
 
     CodebaseAdded(Codebase),
     CodebaseRemoved {

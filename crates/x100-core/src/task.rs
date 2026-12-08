@@ -4,14 +4,14 @@ use crate::capacity::Priority;
 use crate::effort::Effort;
 use crate::evidence::Shown;
 use crate::git::CommitId;
-use crate::id::{AgentId, CodebaseId, EvidenceId, FileId, RunId, SpecId, TaskId};
+use crate::id::{AgentId, CodebaseId, EvidenceId, FileId, RunId, TaskId};
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
 use crate::party::Party;
 use crate::review::ChangeSummary;
 use crate::run::Failure;
 use crate::size::Size;
-use crate::spec::SpecPart;
+use crate::spec::SpecLink;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Task {
@@ -23,43 +23,10 @@ pub struct Task {
     pub attachments: Vec<FileId>,
     #[serde(default)]
     pub parent: Option<TaskId>,
-    #[serde(default)]
-    pub serves: Option<SpecPart>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub also_serves: Vec<SpecPart>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub spec_ids: Vec<SpecId>,
+    pub specs: Vec<SpecLink>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub codebases: Vec<CodebaseId>,
-}
-
-impl Task {
-    pub fn spec_links(&self) -> Vec<SpecPart> {
-        let mut out =
-            Vec::with_capacity(usize::from(self.serves.is_some()) + self.also_serves.len());
-        if let Some(first) = &self.serves {
-            out.push(first.clone());
-        }
-        for extra in &self.also_serves {
-            if !out.contains(extra) {
-                out.push(extra.clone());
-            }
-        }
-        out
-    }
-
-    pub fn split_links(links: Vec<SpecPart>) -> (Option<SpecPart>, Vec<SpecPart>) {
-        let mut unique = Vec::with_capacity(links.len());
-        for link in links {
-            if !unique.contains(&link) {
-                unique.push(link);
-            }
-        }
-        let mut iter = unique.into_iter();
-        let serves = iter.next();
-        let also_serves = iter.collect();
-        (serves, also_serves)
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -432,8 +399,7 @@ pub enum TaskEvent {
         size: Size,
         why: String,
     },
-    SpecLinksSet(Vec<SpecPart>),
-    SpecIdsSet(Vec<SpecId>),
+    SpecsSet(Vec<SpecLink>),
     Reported(Report),
     Reviewed(Verdict),
     Merged {
@@ -463,8 +429,7 @@ impl TaskEvent {
             TaskEvent::EffortChanged(_) => "EffortChanged",
             TaskEvent::PrioritySet(_) => "PrioritySet",
             TaskEvent::SizeSet { .. } => "SizeSet",
-            TaskEvent::SpecLinksSet(_) => "SpecLinksSet",
-            TaskEvent::SpecIdsSet(_) => "SpecIdsSet",
+            TaskEvent::SpecsSet(_) => "SpecsSet",
             TaskEvent::Reported(_) => "Reported",
             TaskEvent::Reviewed(Verdict::Accept) => "Reviewed(Accept)",
             TaskEvent::Reviewed(Verdict::SendBack { .. }) => "Reviewed(SendBack)",
@@ -502,7 +467,7 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
     };
     let unchanged = matches!(
         event,
-        E::PrioritySet(_) | E::SizeSet { .. } | E::SpecLinksSet(_) | E::SpecIdsSet(_)
+        E::PrioritySet(_) | E::SizeSet { .. } | E::SpecsSet(_)
     );
     let next = match (state, event) {
         (S::Open, E::BuilderCompleted { commit, note }) => Some(S::PersonDone {
@@ -515,7 +480,7 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         (S::Open, E::Delegated(a)) => Some(S::Pending(fresh(a))),
         (
             S::Open,
-            E::PrioritySet(_) | E::SpecLinksSet(_) | E::SpecIdsSet(_) | E::SizeSet { .. },
+            E::PrioritySet(_) | E::SpecsSet(_) | E::SizeSet { .. },
         ) => Some(S::Open),
         (S::Pending(a) | S::InProgress(a), E::Delegated(b))
             if b.delegator == Party::Agent(a.assignee) =>

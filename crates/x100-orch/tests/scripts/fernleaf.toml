@@ -1,4 +1,4 @@
-# Fernleaf, modelled on the demo: the builder's first message to a new project, a BRD, three leads, workers under each of them and a
+# Fernleaf, modelled on the demo: the builder's first message to a new project, a spec file, three leads, workers under each of them and a
 # worker with a worker of its own, a lead asking another lead, a question to the builder, a worker
 # waiting on a job of its own, a daily job delegating smoke tests, and the final report. Only
 # workers write files: the project lead and the leads hand the work out.
@@ -28,25 +28,24 @@ cache_lifetime_secs = 300
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 
-# The builder asks for work. The project lead records the requirement and takes up the task.
+# The builder asks for work. The builder's brief is the spec file `specs/brief.md`, committed before
+# the project starts; the project lead links its Launch heading and takes up the task.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nLaunch Fernleaf" }
 steps = [
   { call = { post = { to = "lead", text = "Fernleaf it is: a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Launch\n- BRD-1: A waitlist page for Fernleaf, a plant shop." } } },
-  { call = { raise_task = { title = "Launch Fernleaf", ask = "Build a waitlist page for Fernleaf.", attachments = [], serves = { spec = "brd", section = "Launch" } } }, save = "launch" },
+  { call = { raise_task = { title = "Launch Fernleaf", ask = "Build a waitlist page for Fernleaf.", attachments = [], specs = ["specs/brief.md#launch"] } }, save = "launch" },
   { call = { start_task = { task = "{{launch.task}}" } } },
-  { text = "Reading the brief: the BRD first, then a team." },
-  { call = { write_spec = { spec = "prd", status = "draft", body = "# PRD\n- PRD-1: Waitlist signup form and plant showcase." } } },
+  { text = "Reading the brief, then a team." },
   { call = { form_team = { team_leads = [
       { role = "Tech", charter = "Tech for Fernleaf.", effort = { min = "medium", max = "max" }, budget = 15000000 },
       { role = "Product", charter = "Product for Fernleaf.", effort = { min = "low", max = "high" }, budget = 8000000 },
       { role = "Marketing", charter = "Marketing for Fernleaf.", effort = { min = "low", max = "medium" }, budget = 5000000 },
     ] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "An Astro site with a waitlist.", attachments = [] } }, effort = "medium", size = 3 } }, save = "site" },
-  { call = { delegate = { to = { child = "{{team.Product}}" }, task = { new = { title = "Write the PRD", ask = "From the BRD.", attachments = [] } }, effort = "low" } }, save = "prd" },
+  { call = { delegate = { to = { child = "{{team.Product}}" }, task = { new = { title = "Write the PRD", ask = "From the brief.", attachments = [] } }, effort = "low" } }, save = "prd" },
   { call = { post = { to = "lead", text = "Forest greens or ocean blues?", attachments = [] } }, save = "question" },
-  { call = { wait = { task = "{{launch.task}}", progress = { note = "BRD drafted, team formed. Waiting on the palette.", done = 15 } } } },
+  { call = { wait = { task = "{{launch.task}}", progress = { note = "Brief linked, team formed. Waiting on the palette.", done = 15 } } } },
   { usage = { input = 4200, output = 900, cost_micros = 42000 } },
 ]
 
@@ -165,25 +164,22 @@ steps = [
   { usage = { input = 1600, output = 300, cost_micros = 16000 } },
 ]
 
-# The project lead accepts the site while its question to the builder is still open, and records Tech's
-# proposed architecture in the ADD.
+# The project lead accepts the site while its question to the builder is still open.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The site is built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { write_spec = { spec = "add", status = "draft", body = "# ADD\n- ADD-1: Astro, Tailwind, Workers." } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site is in; the PRD is next.", done = 35 } } } },
   { usage = { input = 1000, output = 100, cost_micros = 10000 } },
 ]
 
-# The builder's answer: the BRD is approved, Marketing gets its first work, smoke tests go daily.
+# The builder's answer: Marketing gets its first work, smoke tests go daily.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Forest greens." }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "approved", body = "# BRD\nForest greens." } } },
   { call = { delegate = { to = { child = "{{pack:Team lead Marketing}}" }, task = { new = { title = "Write the launch copy", ask = "Short and warm.", attachments = [] } }, effort = "low" } }, save = "copy" },
   { call = { schedule = { when = { every = { first = 1794394800000, every = { secs = 86400, nanos = 0 } } }, does = { delegate = { to = "{{pack:Team lead Tech}}", title = "Run the smoke tests", ask = "Every morning.", effort = "low" } } } }, save = "smoke" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "BRD approved; smoke tests daily.", done = 40 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Palette chosen; smoke tests daily.", done = 40 } } } },
   { usage = { input = 2000, output = 400, cost_micros = 20000 } },
 ]
 
@@ -237,14 +233,13 @@ steps = [
   { usage = { input = 1000, output = 250, cost_micros = 8000 } },
 ]
 
-# The final report, which updates the PRD with Product's proposal and merges the project lead's branch into
+# The final report, which covers the brief's Launch heading and merges the project lead's branch into
 # the project's main branch.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "PRD proposed for approval" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { write_spec = { spec = "prd", status = "approved", body = "# PRD\n- PRD-1: Waitlist signup form and plant grid." } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Fernleaf is ready: the site, the copy and the PRD are in.", coverage = [{ requirement = "Launch Fernleaf", spec = "BRD: Launch", met = true, how = "Reviewed the site, launch copy and approved PRD." }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Fernleaf is ready: the site, the copy and the PRD are in.", coverage = [{ requirement = "Launch Fernleaf", spec = "specs/brief.md#launch", met = true, how = "Reviewed the site, launch copy and proposed PRD." }] } } },
   { usage = { input = 1200, output = 200, cost_micros = 12000 } },
 ]
 

@@ -60,8 +60,7 @@ async fn a_close_waits_for_a_call_admitted_before_it_which_takes_effect_once() {
             done: Some(Percent::new(90).unwrap()),
         }),
         effort: None,
-        spec_links: None,
-        spec_ids: None,
+        specs: None,
     };
 
     let (locked, is_locked) = mpsc::channel();
@@ -132,4 +131,92 @@ async fn a_close_waits_for_a_call_admitted_before_it_which_takes_effect_once() {
         ["IN-FLIGHT"],
         "once, and the late call not at all"
     );
+}
+
+fn names_specs(schema: &serde_json::Value) -> bool {
+    match schema {
+        serde_json::Value::Object(map) => map
+            .iter()
+            .any(|(key, value)| key == "specs" || key == "spec" || names_specs(value)),
+        serde_json::Value::Array(items) => items.iter().any(names_specs),
+        _ => false,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_specs_off_no_tool_offers_a_specs_field_and_turning_them_on_offers_it_again() {
+    use x100_core::party::Actor;
+    use x100_core::project::SettingChange;
+
+    let f = fernleaf();
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeClock::new(f.log[0].at);
+    let clock: Arc<dyn Clock> = Arc::new(fake.clone());
+    let store = ProjectStore::open(dir.path(), Arc::clone(&clock)).unwrap();
+    for e in &f.log {
+        fake.set(e.at).unwrap();
+        store.log.append(e.by, e.event.clone()).unwrap();
+    }
+    let jobs = Scheduler::new(store.log.clone(), Arc::clone(&clock));
+    let ctx = ProjectCtx::new(
+        ProjectId::from_u128(1),
+        store,
+        dir.path().to_path_buf(),
+        clock,
+        Arc::new(SeededDice::new(7)),
+        Arc::new(DaemonSettings::default),
+        jobs,
+    );
+    let desk = Desk::new(Arc::new(DaemonSettings::default), Redactor::for_values(&[]));
+    let lease = f.backend_lease;
+    let token = desk.issue(lease, Arc::clone(&ctx)).token;
+    let set = |on: bool| {
+        ctx.store
+            .log
+            .append(
+                Actor::Builder,
+                ProjectEvent::SettingChanged(SettingChange::Specs(on)),
+            )
+            .unwrap();
+    };
+
+    let on = desk.listing(lease, &token).await.unwrap();
+    let update = on
+        .iter()
+        .find(|(tool, _)| *tool == Tool::UpdateTask)
+        .expect("the backend may update its task");
+    assert!(
+        update.1["properties"]["specs"].is_object(),
+        "{:#}",
+        update.1
+    );
+
+    set(false);
+    let off = desk.listing(lease, &token).await.unwrap();
+    assert_eq!(
+        off.iter().map(|(t, _)| *t).collect::<Vec<_>>(),
+        on.iter().map(|(t, _)| *t).collect::<Vec<_>>(),
+        "the same tools are offered"
+    );
+    for (tool, schema) in &off {
+        assert!(!names_specs(schema), "{tool:?} offers specs: {schema:#}");
+    }
+    let refused = desk
+        .call(
+            lease,
+            &token,
+            ToolCall::UpdateTask {
+                task: f.api,
+                progress: None,
+                effort: None,
+                specs: Some(vec![]),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(refused.contains("specs are off"), "{refused}");
+
+    set(true);
+    let again = desk.listing(lease, &token).await.unwrap();
+    assert_eq!(again, on);
 }

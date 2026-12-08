@@ -211,6 +211,22 @@ impl Git {
             .then(|| String::from_utf8_lossy(&o.stdout).into_owned()))
     }
 
+    pub fn files_under(&self, rev: &str, dir: &str) -> Result<Vec<String>> {
+        self.sync_in();
+        name_ok(rev)?;
+        name_ok(dir)?;
+        let listed = out(
+            &self.project,
+            ["ls-tree", "-r", "-z", "--name-only", rev, "--", dir],
+            &[],
+        )?;
+        Ok(listed
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+            .collect())
+    }
+
     pub fn merge_base(&self, a: &str, b: &str) -> Result<CommitId> {
         self.sync_in();
         self.merge_base_now(a, b)

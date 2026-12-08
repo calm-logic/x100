@@ -223,7 +223,9 @@ Errors: rejected
               "build_room": null,
               "env": {},
               "show": []
-            }
+            },
+            "spec_dir": "specs",
+            "specs": true
           },
           "team": {
             "lead": "agt_01M74XBRM00000000000000001",
@@ -251,7 +253,6 @@ Errors: rejected
         "seq": 1,
         "signals": [],
         "skills": [],
-        "specs": {},
         "spend": {
           "project": 0,
           "team_leads": {}
@@ -350,7 +351,9 @@ Errors: not_found
               "build_room": null,
               "env": {},
               "show": []
-            }
+            },
+            "spec_dir": "specs",
+            "specs": true
           }
         }
       },
@@ -1418,7 +1421,9 @@ Errors: not_found
         "build_room": null,
         "env": {},
         "show": []
-      }
+      },
+      "spec_dir": "specs",
+      "specs": true
     },
     "team": {
       "lead": "agt_01M74XBRM00000000000000001",
@@ -1446,7 +1451,6 @@ Errors: not_found
   "seq": 1,
   "signals": [],
   "skills": [],
-  "specs": {},
   "spend": {
     "project": 0,
     "team_leads": {}
@@ -1496,7 +1500,9 @@ Errors: rejected, unavailable
       "build_room": null,
       "env": {},
       "show": []
-    }
+    },
+    "spec_dir": "specs",
+    "specs": true
   },
   "source": {
     "kind": "new",
@@ -1551,7 +1557,7 @@ Errors: not_found
 
 ### `projects.delete`
 
-Permanently deletes a project and its local x100 data (event log, specs, files, skills, worktrees, and project-scoped credentials). Remote Homebox infrastructure and the remote GitHub repository are preserved unless explicitly requested.
+Permanently deletes a project and its local x100 data (event log, files, skills, worktrees, and project-scoped credentials). Remote Homebox infrastructure and the remote GitHub repository are preserved unless explicitly requested.
 
 Params type `DeleteProject`, result type `Done`.
 
@@ -1571,7 +1577,7 @@ Errors: not_found, wrong_state, rejected, unavailable
 
 ### `projects.set`
 
-Changes a project setting: Ask me about, the total budget, whether a harness and model are allowed, whether merges wait for the builder's review, or the check command that must pass before a merge, or the command run after x100 merges into main (`rejected` if either fails its checks). Turning one off hands the work of connections using it on. The Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the repository is x100's to record: each is `rejected` here.
+Changes a project setting: Ask me about, the total budget, whether a harness and model are allowed, whether merges wait for the builder's review, the check command that must pass before a merge, the command run after x100 merges into main (`rejected` if either fails its checks), whether the project keeps specs, or the folder its spec files are in (`rejected` if it is not a folder of the repository named from its root). Turning specs off leaves the files as they are. Turning one off hands the work of connections using it on. The Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the repository is x100's to record: each is `rejected` here.
 
 Params type `ChangeProjectSetting`, result type `Done`.
 
@@ -1949,7 +1955,7 @@ Errors: not_found
 
 ### `comments.post`
 
-Comments on a task at any level (evidence shares its task's thread), a specific spec item (`spec:<brd|prd|add>:<item>`), or an uploaded file. The agent that owns it (the project lead for spec items) is woken to act on the comment and answer in the same thread. With `at`, the comment is on a line of the task's merge as `merges.diff` showed it, a line it leaves or, with `removed`, one it removes, and goes to the agent the branches' history says wrote the line or removed it. A target that is not in the project is `not_found`; an empty comment, a reply to a comment not in that thread, or a line not in the merge made ready now, `rejected`.
+Comments on a task at any level, or on evidence, which shares its task's thread. The agent that owns the task is woken to act on the comment and answer in the same thread. With `at`, the comment is on a line of the task's merge as `merges.diff` showed it, a line it leaves or, with `removed`, one it removes, and goes to the agent the branches' history says wrote the line or removed it. A target that is not in the project is `not_found`; an empty comment, a reply to a comment not in that thread, or a line not in the merge made ready now, `rejected`.
 
 Params type `PostComment`, result type `CommentPosted`.
 
@@ -2111,96 +2117,74 @@ Errors: not_found, wrong_state, rejected
 ]
 ```
 
-### `specs.create_document`
+### `specs.list`
 
-Creates a document for first-class specifications.
+The project's spec files: each Markdown file under the spec folder at main's head, with its headings, their anchors and the tasks that link each, and the links whose heading main no longer has. Read through git, not a worktree, so a branch's edit is not listed until it lands. With specs off in the project's settings it is `wrong_state`.
 
-Params type `CreateSpecDocument`, result type `x100_core::spec::SpecDocument`.
-
-Errors: not_found, wrong_state, rejected
-
-```json params
-{
-  "description": "",
-  "project": "prj_01M74XBRM00000000000000001",
-  "title": "Release"
-}
-```
-
-```json result
-{
-  "author": null,
-  "description": "",
-  "id": "sdc_01M74XBRM0000000000000000D",
-  "revision": 1,
-  "status": "draft",
-  "title": "Release"
-}
-```
-
-### `specs.create`
-
-Writes a first specification revision as the builder.
-
-Params type `CreateSpecification`, result type `x100_core::spec::Specification`.
+Params type `ListSpecs`, result type `x100_core::spec::SpecList`.
 
 Errors: not_found, wrong_state, rejected
 
 ```json params
 {
-  "document": "sdc_01M74XBRM0000000000000000D",
-  "project": "prj_01M74XBRM00000000000000001",
-  "section": null,
-  "status": null,
-  "text": "Persist each edit.",
-  "title": "Save edits"
+  "project": "prj_01M74XBRM00000000000000001"
 }
 ```
 
 ```json result
 {
-  "author": null,
-  "body": "Persist each edit.",
-  "category": "",
-  "doc": "sdc_01M74XBRM0000000000000000D",
-  "id": "spc_01M74XBRM0000000000000000C",
-  "order": 0,
-  "revision": 1,
-  "status": "draft",
-  "title": "Save edits"
+  "commit": "9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c",
+  "dir": "specs",
+  "files": [
+    {
+      "headings": [
+        {
+          "anchor": "product",
+          "level": 1,
+          "tasks": [],
+          "text": "Product"
+        },
+        {
+          "anchor": "prd-12-save-edits",
+          "level": 2,
+          "tasks": [
+            "tsk_01M74XBRM00000000000000005"
+          ],
+          "text": "PRD-12: Save edits"
+        }
+      ],
+      "path": "specs/product.md"
+    }
+  ],
+  "missing": [
+    {
+      "link": "specs/product.md#undo",
+      "task": "tsk_01M74XBRM00000000000000005"
+    }
+  ]
 }
 ```
 
-### `specs.update`
+### `specs.read`
 
-Patches a specification and writes a revision as the builder.
+One spec file's text at main's head and the commit it was read at. A path outside the spec folder, or one main does not have, is `not_found`; with specs off, `wrong_state`.
 
-Params type `UpdateSpecification`, result type `x100_core::spec::Specification`.
+Params type `ReadSpec`, result type `x100_core::spec::SpecText`.
 
 Errors: not_found, wrong_state, rejected
 
 ```json params
 {
-  "if_revision": 1,
-  "project": "prj_01M74XBRM00000000000000001",
-  "spec": "spc_01M74XBRM0000000000000000C",
-  "status": "withdrawn",
-  "text": null,
-  "title": null
+  "path": "specs/product.md",
+  "project": "prj_01M74XBRM00000000000000001"
 }
 ```
 
 ```json result
 {
-  "author": null,
-  "body": "Persist each edit.",
-  "category": "",
-  "doc": "sdc_01M74XBRM0000000000000000D",
-  "id": "spc_01M74XBRM0000000000000000C",
-  "order": 0,
-  "revision": 2,
-  "status": "withdrawn",
-  "title": "Save edits"
+  "commit": "9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c",
+  "path": "specs/product.md",
+  "text": "# Product\n\n## PRD-12: Save edits\nEach edit is kept.\n"
 }
 ```
 
@@ -2931,7 +2915,7 @@ The client subscribes with no cursor. The result carries the snapshot: the daemo
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"accounts":[],"build_cleanup_margin":21474836480,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_slots":2,"build_slots_dir":null,"lead_and_team_leads_below":97,"compact_at_context":40,"cool_off":{"nanos":0,"secs":600},"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"gitlab":false,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":50,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"stuck_connection_after":{"nanos":0,"secs":3600},"stuck_queue_after":{"nanos":0,"secs":7200},"stuck_renudge_after":{"nanos":0,"secs":14400},"stuck_review_after":{"nanos":0,"secs":3600},"terminal_connections_per_login":4,"turns_without_progress":3,"upgrade_wait":{"nanos":0,"secs":1200}}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"leases":[],"open_tasks":[],"processes":{},"role":"Lead","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"lead_range_set":false,"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","kind":{"local":{}},"name":"Local","purpose":"compute","status":"active"}},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"leases":{},"messages":{},"project":{"lead":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":{"intent":"","name":"Fernleaf"},"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"ask_me_about":"high_risk_only","budget":50000000,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","reshape_team":false,"when_stalled":false},"remote_repo":false,"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]}},"team":{"lead":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"lead":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"room_wait_overdue":{},"room_wait_since":{},"rounds":{},"runs":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"team_leads":{},"project":0},"stops":[],"tasks":{},"team_history":[],"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
+{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"accounts":[],"build_cleanup_margin":21474836480,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_slots":2,"build_slots_dir":null,"lead_and_team_leads_below":97,"compact_at_context":40,"cool_off":{"nanos":0,"secs":600},"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"gitlab":false,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":50,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"stuck_connection_after":{"nanos":0,"secs":3600},"stuck_queue_after":{"nanos":0,"secs":7200},"stuck_renudge_after":{"nanos":0,"secs":14400},"stuck_review_after":{"nanos":0,"secs":3600},"terminal_connections_per_login":4,"turns_without_progress":3,"upgrade_wait":{"nanos":0,"secs":1200}}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"leases":[],"open_tasks":[],"processes":{},"role":"Lead","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"lead_range_set":false,"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","kind":{"local":{}},"name":"Local","purpose":"compute","status":"active"}},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"leases":{},"messages":{},"project":{"lead":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":{"intent":"","name":"Fernleaf"},"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"ask_me_about":"high_risk_only","budget":50000000,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","reshape_team":false,"when_stalled":false},"remote_repo":false,"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]},"spec_dir":"specs","specs":true},"team":{"lead":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"lead":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"room_wait_overdue":{},"room_wait_since":{},"rounds":{},"runs":{},"seq":1,"signals":[],"skills":[],"spend":{"team_leads":{},"project":0},"stops":[],"tasks":{},"team_history":[],"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
 ```
 
 Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.

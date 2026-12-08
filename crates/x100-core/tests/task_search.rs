@@ -13,7 +13,7 @@ use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::size::Size;
-use x100_core::spec::{SpecKind, SpecPart};
+use x100_core::spec::SpecLink;
 use x100_core::task::{Assignment, Level, Opening, Task, TaskEvent};
 use x100_core::task_search::{self, TaskFilter, TaskStatus};
 use x100_core::time::Timestamp;
@@ -52,6 +52,8 @@ impl Log {
                 sandbox: Default::default(),
 
                 remote_repo: false,
+                specs: true,
+                spec_dir: "specs".into(),
                 after_merge: None,
                 allowed: BTreeSet::new(),
                 reflection: Default::default(),
@@ -119,13 +121,11 @@ impl Log {
                 raised_by: Party::Agent(LEAD),
                 attachments: vec![],
                 parent,
-                serves: parent.is_none().then(|| SpecPart {
-                    spec: SpecKind::Brd,
-                    section: Some("Waitlist".into()),
-                    item: None,
-                }),
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: parent
+                    .is_none()
+                    .then(|| SpecLink::parse("specs/brief.md#waitlist").unwrap())
+                    .into_iter()
+                    .collect(),
                 codebases: vec![],
             },
             opening,
@@ -345,20 +345,30 @@ fn priority_narrows_to_the_tasks_marked_so() {
 }
 
 #[test]
-fn spec_takes_a_legacy_heading_as_a_task_links_it() {
+fn spec_takes_a_link_its_file_or_its_anchor_as_a_task_writes_it() {
     let log = sample();
-    let found = search(
+    for named in ["waitlist", "#Waitlist", "specs/brief.md", "specs/brief.md#waitlist"] {
+        let found = search(
+            &log.state,
+            TaskFilter {
+                spec: Some(named.into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            numbers(&found),
+            vec![1, 4, 5],
+            "every task at the top links the heading: {named}"
+        );
+    }
+    let other = search(
         &log.state,
         TaskFilter {
-            spec: Some("waitlist".into()),
+            spec: Some("specs/other.md".into()),
             ..Default::default()
         },
     );
-    assert_eq!(
-        numbers(&found),
-        vec![1, 4, 5],
-        "every task at the top serves the heading"
-    );
+    assert!(other.matches.is_empty());
     let child = search(
         &log.state,
         TaskFilter {

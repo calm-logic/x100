@@ -11,7 +11,6 @@ mod process;
 mod reflect;
 mod schema;
 mod skills;
-mod spec_curation;
 mod talk;
 mod team;
 mod work;
@@ -35,7 +34,7 @@ pub(crate) use catalogue::{END_THE_TURN, HARD_INPUTS, ON_MAIN, Tool};
 pub(crate) use evidence::RecordJob;
 pub(crate) use process::ProcessPlan;
 pub(crate) use reflect::READ_LOG_MAX;
-pub(crate) use schema::schema;
+pub(crate) use schema::offered;
 pub(crate) use skills::{QUERY_WORDS, RecallPlan};
 pub(crate) use team::{read_as_image, unreadable};
 pub(crate) use work::{merged, promoted, report_failed};
@@ -56,6 +55,7 @@ pub(crate) struct Ctx<'a> {
     pub found: Option<&'a Result<x100_core::access::Found, String>>,
     pub file_read: Option<&'a Result<Vec<u8>, String>>,
     pub merge_request: Option<&'a Result<merge_request::Read, String>>,
+    pub spec_texts: Option<&'a Result<crate::specs::Texts, String>>,
     pub daemon: Option<&'a DaemonState>,
     pub suppress_comment_wake: bool,
 }
@@ -148,14 +148,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ctx,
     };
     if tool.lead_only() && !at.is_lead() {
-        if tool == Tool::WriteSpec {
-            return Err(
-                "only the project lead updates the specs with `write_spec`: propose new specs or spec \
-                 updates to the project lead by posting on a task or spec thread (`post`) or in \
-                 your `report`"
-                    .into(),
-            );
-        }
         return Err(format!("only the project lead calls `{}`", tool.name()));
     }
     if tool.manager_only() && !at.is_manager() {
@@ -214,26 +206,20 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             part,
             attachments,
             parent,
-            serves,
-            spec_links,
-            spec_ids,
+            specs,
             codebases,
             size,
-        } => {
-            let links = crate::tree::combine_links(serves.as_ref(), spec_links);
-            work::raise(
-                &at,
-                title,
-                ask,
-                part,
-                attachments,
-                *parent,
-                &links,
-                spec_ids,
-                codebases,
-                *size,
-            )
-        }
+        } => work::raise(
+            &at,
+            title,
+            ask,
+            part,
+            attachments,
+            *parent,
+            specs,
+            codebases,
+            *size,
+        ),
         ToolCall::SearchTasks { filter } => curate::search(&at, filter),
         ToolCall::ReadTask { task } => curate::read(&at, task),
         ToolCall::CancelTask { task, reason } => curate::cancel(&at, *task, reason),
@@ -286,16 +272,8 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             task,
             progress,
             effort,
-            spec_links,
-            spec_ids,
-        } => work::update(
-            &at,
-            *task,
-            progress.as_ref(),
-            *effort,
-            spec_links.as_deref(),
-            spec_ids.as_deref(),
-        ),
+            specs,
+        } => work::update(&at, *task, progress.as_ref(), *effort, specs.as_deref()),
         ToolCall::Message {
             to,
             body,
@@ -313,9 +291,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ToolCall::FormTeam { team_leads } => team::form(&at, team_leads),
         ToolCall::SetEffort { agent, range } => team::set_effort(&at, *agent, *range),
         ToolCall::SetBudget { team_lead, budget } => team::set_budget(&at, *team_lead, *budget),
-        ToolCall::ReadSpec { spec } => team::read_spec(&at, *spec),
         ToolCall::ReadFile { file } => team::read_file(&at, *file),
-        ToolCall::WriteSpec { spec, status, body } => team::write_spec(&at, *spec, *status, body),
         ToolCall::AddFile {
             name,
             media_type,
@@ -370,39 +346,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             preview.as_deref(),
             *remote_repo,
         ),
-        ToolCall::ListSpecDocs {} => entities::list_spec_docs(&at),
-        ToolCall::ReadSpecDoc { doc } => entities::read_spec_doc(&at, *doc),
-        ToolCall::WriteSpecDoc {
-            id,
-            title,
-            description,
-            status,
-        } => entities::write_spec_doc(&at, *id, title, description, *status),
-        ToolCall::DeleteSpecDoc { doc } => entities::delete_spec_doc(&at, *doc),
-        ToolCall::UpsertSpec {
-            id,
-            doc,
-            code,
-            title,
-            body,
-            category,
-            subcategory,
-            order,
-            status,
-        } => entities::upsert_spec(
-            &at,
-            *id,
-            *doc,
-            code.as_deref(),
-            title,
-            body,
-            category,
-            subcategory.as_deref(),
-            *order,
-            *status,
-        ),
-        ToolCall::DeleteSpec { spec } => entities::delete_spec(&at, *spec),
-        ToolCall::ReorderSpecs { doc, order } => entities::reorder_specs(&at, *doc, order),
         ToolCall::ListCodebases {} => entities::list_codebases(&at),
         ToolCall::AddCodebase {
             name,
@@ -461,6 +404,10 @@ pub(crate) struct At<'a> {
 impl At<'_> {
     pub fn id(&self) -> AgentId {
         self.me.id
+    }
+
+    pub(crate) fn specs(&self, links: &[x100_core::spec::SpecLink]) -> Result<(), String> {
+        crate::specs::check(&self.project.settings, self.ctx.spec_texts, links)
     }
 
     pub(crate) fn lease_tier(&self) -> Option<x100_core::harness::Tier> {
@@ -788,36 +735,6 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             }
             Value::Object(out)
         }
-        ToolCall::WriteSpec { .. } => json!({
-            "revision": events.iter().find_map(|e| match e {
-                ProjectEvent::SpecWritten(s) => Some(s.revision),
-                _ => None,
-            })
-        }),
-        ToolCall::WriteSpecDoc { .. } => events
-            .iter()
-            .find_map(|e| match e {
-                ProjectEvent::SpecDocumentWritten(d) => Some(json!({
-                    "doc": d.id,
-                    "revision": d.revision,
-                })),
-                _ => None,
-            })
-            .unwrap_or_else(|| json!({})),
-        ToolCall::DeleteSpecDoc { doc } => json!({ "doc": doc, "deleted": true }),
-        ToolCall::UpsertSpec { .. } => events
-            .iter()
-            .find_map(|e| match e {
-                ProjectEvent::SpecificationWritten(s) => Some(json!({
-                    "spec": s.id,
-                    "doc": s.doc,
-                    "revision": s.revision,
-                })),
-                _ => None,
-            })
-            .unwrap_or_else(|| json!({})),
-        ToolCall::DeleteSpec { spec } => json!({ "spec": spec, "deleted": true }),
-        ToolCall::ReorderSpecs { doc, order } => json!({ "doc": doc, "count": order.len() }),
         ToolCall::AddCodebase { .. } => events
             .iter()
             .find_map(|e| match e {
@@ -866,9 +783,6 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
         && let Value::Object(e) = extra
     {
         m.extend(e);
-    }
-    if let Some(warning) = spec_curation::warning(call) {
-        out["warnings"] = json!([warning]);
     }
     out.to_string()
 }

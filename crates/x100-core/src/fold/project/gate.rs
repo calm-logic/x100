@@ -191,6 +191,8 @@ mod tests {
                     sandbox: Default::default(),
 
                     remote_repo: false,
+                    specs: true,
+                    spec_dir: "specs".into(),
                     after_merge: None,
                     reflection: Default::default(),
                     allowed: Default::default(),
@@ -218,9 +220,7 @@ mod tests {
                 raised_by: Party::Builder,
                 attachments: Vec::new(),
                 parent: None,
-                serves: None,
-                also_serves: Vec::new(),
-                spec_ids: Vec::new(),
+                specs: Vec::new(),
                 codebases: Vec::new(),
             };
             let opening = Opening::Delegated(Assignment {

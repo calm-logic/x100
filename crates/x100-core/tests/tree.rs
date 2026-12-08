@@ -15,7 +15,7 @@ use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::signal::SignalKind;
-use x100_core::spec::{SpecKind, SpecPart};
+use x100_core::spec::SpecLink;
 use x100_core::task::{
     Assignment, Level, Opening, Outcome, Phase, Report, Task, TaskEvent, TaskFailure, Verdict,
 };
@@ -54,6 +54,8 @@ impl Log {
                 sandbox: Default::default(),
 
                 remote_repo: false,
+                specs: true,
+                spec_dir: "specs".into(),
                 after_merge: None,
                 allowed: BTreeSet::new(),
                 reflection: Default::default(),
@@ -110,11 +112,9 @@ impl Log {
     }
 
     fn open(&mut self, id: TaskId, parent: Option<TaskId>, opening: Opening) {
-        let serves = parent.is_none().then(|| SpecPart {
-            spec: SpecKind::Brd,
-            section: Some("Waitlist".into()),
-            item: None,
-        });
+        let serves = parent
+            .is_none()
+            .then(|| SpecLink::parse("specs/brief.md#waitlist").unwrap());
         let started = matches!(&opening, Opening::Delegated(a) if !a.starts_at_once());
         self.push(ProjectEvent::TaskOpened {
             task: task(id, parent, serves),
@@ -145,7 +145,7 @@ impl Log {
     }
 }
 
-fn task(id: TaskId, parent: Option<TaskId>, serves: Option<SpecPart>) -> Task {
+fn task(id: TaskId, parent: Option<TaskId>, serves: Option<SpecLink>) -> Task {
     Task {
         id,
         title: format!("Task {id}"),
@@ -154,9 +154,7 @@ fn task(id: TaskId, parent: Option<TaskId>, serves: Option<SpecPart>) -> Task {
         raised_by: Party::Agent(LEAD),
         attachments: vec![],
         parent,
-        serves,
-        also_serves: vec![],
-        spec_ids: vec![],
+        specs: serves.into_iter().collect(),
         codebases: vec![],
     }
 }
@@ -228,7 +226,7 @@ fn tasks_form_a_tree_named_by_depth() {
 }
 
 #[test]
-fn the_fernleaf_scenario_folds_into_one_epic_for_the_brd() {
+fn the_fernleaf_scenario_folds_into_one_epic_for_the_brief() {
     let f = fernleaf();
     let s = ProjectState::fold(&f.log).unwrap();
     let roots = s.roots();
@@ -236,8 +234,8 @@ fn the_fernleaf_scenario_folds_into_one_epic_for_the_brd() {
     let epic = roots[0];
     assert_eq!(epic.task.title, "Launch Fernleaf");
     assert_eq!(
-        epic.task.serves.as_ref().map(|p| p.spec),
-        Some(SpecKind::Brd)
+        epic.task.specs,
+        [SpecLink::parse("specs/brief.md#launch").unwrap()]
     );
     let stories: Vec<_> = s
         .subtasks(epic.task.id)

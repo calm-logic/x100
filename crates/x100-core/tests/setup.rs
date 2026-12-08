@@ -27,6 +27,8 @@ fn created() -> ProjectEvent {
             sandbox: Default::default(),
 
             remote_repo: false,
+            specs: true,
+            spec_dir: "specs".into(),
             after_merge: None,
             reflection: Default::default(),
             allowed: Default::default(),

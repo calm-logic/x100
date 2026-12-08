@@ -29,8 +29,7 @@ impl LogBuilder {
             task,
             progress: Some(progress.clone()),
             effort: None,
-            spec_links: None,
-            spec_ids: None,
+            specs: None,
         };
         self.tool(lease, call, |b| {
             b.task_event(
@@ -232,9 +231,7 @@ impl LogBuilder {
             raised_by: from,
             attachments: vec![],
             parent,
-            serves: None,
-            also_serves: vec![],
-            spec_ids: vec![],
+            specs: vec![],
             codebases: vec![],
         };
         let opening = TaskOpening::Delegated(Assignment {
@@ -420,8 +417,7 @@ fn delegate_call(to: Delegatee, title: &str, ask: &str, effort: Effort) -> ToolC
             ask: ask.into(),
             attachments: vec![],
             parent: None,
-            spec_links: vec![],
-            spec_ids: vec![],
+            specs: vec![],
             codebases: vec![],
         },
         effort,

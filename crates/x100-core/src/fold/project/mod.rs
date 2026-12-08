@@ -30,8 +30,7 @@ use self::gate::GateIndex;
 pub use self::rounds::{CurvePoint, ObjectiveRecord, RoundRecord};
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, EvidenceEntry, FileRecord, JobRecord, LeaseRecord,
-    MessageRecord, ReflectionRecord, RunRecord, SkillRecord, SpecDocRecord, SpecItemRecord,
-    SpecRecord, Spent, TaskRecord,
+    MessageRecord, ReflectionRecord, RunRecord, SkillRecord, Spent, TaskRecord,
 };
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
 use crate::after_merge::AfterMergeRecord;
@@ -43,7 +42,7 @@ use crate::environment::Environment;
 use crate::event::{Envelope, ProjectEvent, Seq};
 use crate::id::{
     ActionId, AgentId, BranchId, CodebaseId, EnvironmentId, EvidenceId, FileId, JobId, MessageId,
-    RunId, SpecDocId, SpecId, TaskId,
+    RunId, TaskId,
 };
 use crate::job::ProjectJob;
 use crate::ledger::{Budgets, Spend};
@@ -52,7 +51,6 @@ use crate::objective::RoundNo;
 use crate::party::Actor;
 use crate::project::{Identity, SettingChange, Settings};
 use crate::run::{Lease, RunEvent};
-use crate::spec::SpecKind;
 use crate::team::{Team, TeamOp};
 use crate::time::Timestamp;
 
@@ -115,7 +113,6 @@ pub struct ProjectState {
     pub(super) chat: Vec<ChatEntry>,
     pub(super) jobs: BTreeMap<JobId, JobRecord<ProjectJob>>,
     pub(super) actions: BTreeMap<ActionId, ActionRecord>,
-    pub(super) specs: BTreeMap<SpecKind, SpecRecord>,
     pub(super) files: BTreeMap<FileId, FileRecord>,
     pub(super) skills: Vec<SkillRecord>,
     pub(super) spend: Spend,
@@ -154,12 +151,6 @@ pub struct ProjectState {
     pub(super) team_history: Vec<history::TeamChangeRecord>,
     #[serde(default)]
     pub(super) access: access::AccessIndex,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(super) spec_docs: BTreeMap<SpecDocId, SpecDocRecord>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(super) spec_items: BTreeMap<SpecId, SpecItemRecord>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(super) removed_specs: BTreeMap<SpecId, (SpecDocId, Option<String>)>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) codebases: BTreeMap<CodebaseId, Codebase>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -274,30 +265,6 @@ impl ProjectState {
             return Ok(());
         };
         match &e.event {
-            ProjectEvent::SpecWritten(rev) => {
-                if let Some(item) = crate::spec::untitled_items(rev).first() {
-                    return refuse(Corrupt::Untitled(format!(
-                        "line {} `{}` has no title after its code",
-                        item.line,
-                        item.text.trim()
-                    )));
-                }
-            }
-            ProjectEvent::SpecificationWritten(spec) => {
-                let title = spec.title.trim();
-                let code_only = crate::spec::code_only_title(title, spec.code.as_deref());
-                if title.is_empty() || code_only {
-                    return refuse(Corrupt::Untitled(format!(
-                        "the title is {}; write the title in words, such as `{}: The builder controls its team.`",
-                        if title.is_empty() {
-                            "empty".to_owned()
-                        } else {
-                            format!("only the code {title}")
-                        },
-                        spec.code.as_deref().unwrap_or("BRD-1"),
-                    )));
-                }
-            }
             ProjectEvent::Action {
                 action,
                 event: crate::action::ActionEvent::Allowed | crate::action::ActionEvent::Approved,
@@ -407,7 +374,9 @@ impl ProjectState {
                 | SettingChange::MergeReview(_)
                 | SettingChange::Check(_)
                 | SettingChange::Sandbox(_)
-                | SettingChange::AfterMerge(_),
+                | SettingChange::AfterMerge(_)
+                | SettingChange::Specs(_)
+                | SettingChange::SpecDir(_),
             ) if s.by != Actor::Builder => Err((None, Corrupt::BuildersOnly)),
             P::AfterMergeStarted(_) | P::AfterMergeFinished { .. } if s.by != Actor::Daemon => {
                 Err((None, Corrupt::DaemonsOnly))
@@ -585,7 +554,6 @@ impl ProjectState {
             P::ActionProposed(a) => self.action_proposed(s, a, ch),
             P::Action { action, event } => self.action_event(s.at, *action, event, ch),
             P::RoutineEgress(r) => self.routine_egress(s, r, ch),
-            P::SpecWritten(spec) => self.spec_written(s, spec, ch),
             P::FileAdded(f) => self.file_added(s, f, ch),
             P::FileRemoved { file } => self.file_removed(file, ch),
             P::SkillLoaded {
@@ -613,13 +581,6 @@ impl ProjectState {
             P::TeamChanged(c) => self.team_changed(s, c, ch),
             P::AccessGranted(grant) => self.access_granted(s, grant, ch),
             P::AccessRevoked { path } => self.access_revoked(s, path, ch),
-            P::SpecDocumentWritten(doc) => self.spec_document_written(s, doc, ch),
-            P::SpecDocumentRemoved { doc } => self.spec_document_removed(*doc, ch),
-            P::SpecificationWritten(spec) => self.specification_written(s, spec, ch),
-            P::SpecificationRemoved { spec } => self.specification_removed(*spec, ch),
-            P::SpecificationReordered { doc, order } => {
-                self.specification_reordered(*doc, order, ch)
-            }
             P::CodebaseAdded(c) => self.codebase_added(c, ch),
             P::CodebaseRemoved { codebase } => self.codebase_removed(*codebase, ch),
             P::BranchCreated(b) => self.branch_created(b, ch),
@@ -777,6 +738,8 @@ impl ProjectState {
                 }
                 settings.after_merge = command.clone();
             }
+            SettingChange::Specs(on) => settings.specs = *on,
+            SettingChange::SpecDir(dir) => settings.spec_dir = dir.clone(),
         }
         Budgets::in_force(&settings, &project.team)
             .check_team_leads()
@@ -793,6 +756,9 @@ impl ProjectState {
         ch.part(ProjectPart::Settings);
         if matches!(change, SettingChange::Budget(_)) {
             ch.part(ProjectPart::Budget);
+        }
+        if matches!(change, SettingChange::Specs(_) | SettingChange::SpecDir(_)) {
+            ch.part(ProjectPart::Specs);
         }
         Ok(())
     }

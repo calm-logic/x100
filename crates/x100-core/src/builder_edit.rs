@@ -1,5 +1,6 @@
 use crate::capacity::Priority;
-use crate::id::{SpecId, TaskId};
+use crate::id::TaskId;
+use crate::spec::SpecLink;
 use crate::size::Size;
 use serde::{Deserialize, Serialize};
 
@@ -41,7 +42,7 @@ pub struct NewIssue {
     pub priority: Option<Priority>,
     pub size: Option<Size>,
     #[serde(default)]
-    pub specs: Vec<SpecId>,
+    pub specs: Vec<SpecLink>,
     pub milestone: Option<String>,
     pub assignee: Option<PersonAssignment>,
 }
@@ -84,35 +85,12 @@ pub struct UpdateIssue {
     pub assignee: Option<PersonAssignment>,
     pub priority: Option<Priority>,
     pub size: Option<Size>,
-    #[serde(default)]
-    pub link_specs: Vec<SpecId>,
-    #[serde(default)]
-    pub unlink_specs: Vec<SpecId>,
+    pub specs: Option<Vec<SpecLink>>,
     pub state: Option<CloseState>,
     pub reason: Option<String>,
     pub survivor: Option<TaskId>,
     pub sha: Option<crate::git::CommitId>,
     pub note: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NewSpecification {
-    pub document: crate::id::SpecDocId,
-    pub section: Option<String>,
-    pub title: String,
-    pub text: String,
-    pub status: Option<crate::spec::SpecStatus>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChangeSpecification {
-    pub spec: SpecId,
-    pub if_revision: Option<u32>,
-    pub title: Option<String>,
-    pub text: Option<String>,
-    pub status: Option<crate::spec::SpecStatus>,
 }
 
 fn nullable<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(

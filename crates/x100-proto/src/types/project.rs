@@ -491,26 +491,15 @@ pub struct UpdateTasks {
     pub items: Vec<serde_json::Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CreateSpecification {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListSpecs {
     pub project: ProjectId,
-    #[serde(flatten)]
-    pub item: x100_core::builder_edit::NewSpecification,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct UpdateSpecification {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadSpec {
     pub project: ProjectId,
-    #[serde(flatten)]
-    pub item: x100_core::builder_edit::ChangeSpecification,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CreateSpecDocument {
-    pub project: ProjectId,
-    pub title: String,
-    #[serde(default)]
-    pub description: String,
+    pub path: String,
 }
 
 impl TryFrom<TaskEditRequest> for CreateTasks {

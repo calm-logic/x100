@@ -14,15 +14,20 @@ use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::message::Route;
 use x100_core::party::Party;
 use x100_core::run::{EndReason, LeaseEvent, LeaseState, RetireReason};
-use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
+use x100_core::spec::SpecLink;
 use x100_core::task::{Opening, Outcome, Phase, TaskState};
 use x100_core::wait::WaitEnd;
 
 const SCRIPT: &str = include_str!("scripts/fernleaf.toml");
 const DAY: Duration = Duration::from_secs(24 * 3600);
+const BRIEF: &str = "# Brief\n\n## Launch\nA waitlist page for Fernleaf, a plant shop.\n";
 
 async fn run() -> World {
-    let w = World::new(Setup::new(SCRIPT)).await;
+    let w = World::new(Setup {
+        files: &[("specs/brief.md", BRIEF)],
+        ..Setup::new(SCRIPT)
+    })
+    .await;
     w.say("Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.")
         .await;
     w.settle().await;
@@ -77,10 +82,11 @@ async fn fernleaf_runs_as_an_organisation() {
     let role = |r: &str| agent(&s, r);
     let (tech, product, marketing) = (role("Tech"), role("Product"), role("Marketing"));
 
-    let brd = s.spec(SpecKind::Brd).expect("a BRD");
-    assert_eq!((brd.spec.author, brd.spec.revision), (lead, 2));
-    assert_eq!(brd.spec.status, SpecStatus::Approved);
-    assert!(s.spec(SpecKind::Prd).is_some() && s.spec(SpecKind::Add).is_some());
+    assert_eq!(
+        std::fs::read_to_string(w.project_dir().join("specs/brief.md")).unwrap(),
+        BRIEF,
+        "the spec file is the builder's, as it was"
+    );
 
     let team = &s.project().unwrap().team;
     let team_leads: BTreeSet<_> = team
@@ -327,12 +333,8 @@ async fn fernleaf_runs_as_an_organisation() {
     assert_eq!(roots.len(), 1, "one epic");
     let epic = roots[0].task.id;
     assert_eq!(
-        roots[0].task.serves,
-        Some(SpecPart {
-            spec: SpecKind::Brd,
-            section: Some("Launch".into()),
-            item: None,
-        })
+        roots[0].task.specs,
+        [SpecLink::parse("specs/brief.md#launch").unwrap()]
     );
     for t in s.tasks() {
         assert_eq!(
@@ -559,9 +561,10 @@ fn print_summary(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
             t.task.title,
             t.state.name(),
             t.task
-                .serves
-                .as_ref()
-                .map_or(String::new(), |p| format!(", serves the {p}"))
+                .specs
+                .iter()
+                .map(|l| format!(", links {l}"))
+                .collect::<String>()
         );
         for c in s.subtasks(t.task.id) {
             tasks(s, c, depth + 1);

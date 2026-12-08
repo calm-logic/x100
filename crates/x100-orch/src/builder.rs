@@ -13,7 +13,6 @@ use x100_core::message::{Message, Route};
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Identity;
-use x100_core::spec::SpecPart;
 use x100_core::task::{Assignment, Opening, Task, TaskState};
 use x100_core::team::TeamOp;
 use x100_core::time::Clock;
@@ -64,7 +63,6 @@ pub(crate) fn builder_task(
     title: String,
     ask: &str,
     attachments: Vec<FileId>,
-    serves: Option<SpecPart>,
 ) -> (TaskId, (Actor, ProjectEvent)) {
     let id = new_id(clock, TaskId::new);
     let task = Task {
@@ -75,9 +73,7 @@ pub(crate) fn builder_task(
         raised_by: Party::Builder,
         attachments,
         parent: None,
-        serves,
-        also_serves: Vec::new(),
-        spec_ids: Vec::new(),
+        specs: Vec::new(),
         codebases: Vec::new(),
     };
     let opening = Opening::Delegated(Assignment {
@@ -292,9 +288,9 @@ pub(crate) fn comment(
                     Err(e) => return refused(Refused::Rejected(e)),
                 }
             }
-            (Some(_), Target::File(_) | Target::SpecItem { .. } | Target::Spec(_)) => {
+            (Some(_), Target::File(_)) => {
                 return refused(Refused::Rejected(
-                    "a line is commented on in a task's merge, not a file or specification".into(),
+                    "a line is commented on in a task's merge, not a file".into(),
                 ));
             }
         };

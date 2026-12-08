@@ -10,7 +10,7 @@ use x100_core::money::{Money, Percent};
 use x100_core::process::ProcessName;
 use x100_core::run::{Incompatible, Lease};
 use x100_core::skill::{SkillChange, SkillName};
-use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
+use x100_core::spec::SpecLink;
 use x100_core::task::{Progress, Verdict};
 use x100_core::team::{TeamChange, TeamLeadSpec};
 use x100_core::time::Timestamp;
@@ -104,17 +104,10 @@ fn every_tool_call_round_trips_inside_an_action() {
             part: None,
             attachments: vec![FileId::from_u128(2)],
             parent: Some(TaskId::from_u128(1)),
-            serves: Some(SpecPart {
-                spec: SpecKind::Prd,
-                section: Some("Checkout".into()),
-                item: Some("PRD-1: Payment button".into()),
-            }),
-            spec_links: vec![SpecPart {
-                spec: SpecKind::Add,
-                section: Some("UI".into()),
-                item: None,
-            }],
-            spec_ids: vec![],
+            specs: vec![
+                SpecLink::parse("specs/product.md#prd-1").unwrap(),
+                SpecLink::parse("specs/design.md#ui").unwrap(),
+            ],
             codebases: vec![],
             size: None,
         },
@@ -135,20 +128,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             task: TaskId::from_u128(1),
             progress: Some(progress),
             effort: Some(Effort::Max),
-            spec_links: Some(vec![SpecPart {
-                spec: SpecKind::Brd,
-                section: Some("Goals".into()),
-                item: Some("BRD-1".into()),
-            }]),
-            spec_ids: None,
-        },
-        ToolCall::ReadSpec {
-            spec: SpecKind::Prd,
-        },
-        ToolCall::WriteSpec {
-            spec: SpecKind::Add,
-            status: SpecStatus::Approved,
-            body: "# ADD".into(),
+            specs: Some(vec![SpecLink::parse("specs/brief.md#goals").unwrap()]),
         },
         ToolCall::AddFile {
             name: "shot.png".into(),

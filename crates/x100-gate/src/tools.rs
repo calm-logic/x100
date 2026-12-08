@@ -80,16 +80,13 @@ pub fn rule(
             }
         }
         T::SetBudget { team_lead, budget } => return budget_rule(state, *team_lead, *budget),
-        T::ReadSpec { .. }
-        | T::ReadFile { .. }
+        T::ReadFile { .. }
         | T::SearchLog { .. }
         | T::Thread { .. }
         | T::ListSecrets {}
-        | T::ListSpecDocs {}
         | T::SearchTasks { .. }
         | T::ReadTask { .. }
         | T::ReadMergeRequest { .. }
-        | T::ReadSpecDoc { .. }
         | T::ListCodebases {}
         | T::ListEnvironments {}
         | T::Environments {} => &rule::RECALL,
@@ -127,18 +124,12 @@ pub fn rule(
         | T::Post { .. }
         | T::UpdateTask { .. }
         | T::SetTaskSize { .. }
-        | T::WriteSpec { .. }
         | T::AddFile { .. }
         | T::SetPreview { .. }
         | T::LoadSkill { .. }
         | T::StopProcess { .. }
         | T::ReadLog { .. }
         | T::UpdateProjectSettings { .. }
-        | T::WriteSpecDoc { .. }
-        | T::DeleteSpecDoc { .. }
-        | T::UpsertSpec { .. }
-        | T::DeleteSpec { .. }
-        | T::ReorderSpecs { .. }
         | T::AddCodebase { .. }
         | T::UpsertEnvironment { .. }
         | T::AddEvidence { .. } => &rule::ROUTINE,

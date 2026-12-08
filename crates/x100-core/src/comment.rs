@@ -2,10 +2,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::event::Seq;
 use crate::git::CommitId;
-use crate::id::{AgentId, CommentId, EvidenceId, FileId, MessageId, SpecId, TaskId};
+use crate::id::{AgentId, CommentId, EvidenceId, FileId, MessageId, TaskId};
 use crate::party::Party;
 use crate::review::{CheckRun, Remade};
-use crate::spec::SpecKind;
 use crate::task::Report;
 use crate::time::Timestamp;
 
@@ -13,8 +12,6 @@ use crate::time::Timestamp;
 pub enum Target {
     Task(TaskId),
     File(FileId),
-    SpecItem { spec: SpecKind, item: String },
-    Spec(SpecId),
 }
 
 impl std::fmt::Display for Target {
@@ -22,15 +19,6 @@ impl std::fmt::Display for Target {
         match self {
             Target::Task(t) => t.fmt(f),
             Target::File(x) => x.fmt(f),
-            Target::Spec(s) => s.fmt(f),
-            Target::SpecItem { spec, item } => {
-                let kind = match spec {
-                    SpecKind::Brd => "brd",
-                    SpecKind::Prd => "prd",
-                    SpecKind::Add => "add",
-                };
-                write!(f, "spec:{kind}:{item}")
-            }
         }
     }
 }
@@ -42,32 +30,11 @@ impl std::str::FromStr for Target {
         if let Ok(t) = s.parse::<TaskId>() {
             return Ok(Target::Task(t));
         }
-        if let Ok(sp) = s.parse::<SpecId>() {
-            return Ok(Target::Spec(sp));
-        }
         if let Ok(f) = s.parse::<FileId>() {
             return Ok(Target::File(f));
         }
-        if let Some(rest) = s.strip_prefix("spec:")
-            && let Some((kind, item)) = rest.split_once(':')
-            && !item.trim().is_empty()
-        {
-            let spec = match kind {
-                "brd" => Some(SpecKind::Brd),
-                "prd" => Some(SpecKind::Prd),
-                "add" => Some(SpecKind::Add),
-                _ => None,
-            };
-            if let Some(spec) = spec {
-                return Ok(Target::SpecItem {
-                    spec,
-                    item: item.to_owned(),
-                });
-            }
-        }
         Err(format!(
-            "`{s}` is neither a task id (`tsk_...`), a specification id (`spc_...`), a file id \
-             (`fil_...`), nor a legacy spec item target (`spec:<brd|prd|add>:<item>`)"
+            "`{s}` is neither a task id (`tsk_...`) nor a file id (`fil_...`)"
         ))
     }
 }
@@ -90,8 +57,6 @@ impl<'de> Deserialize<'de> for Target {
 pub enum PostTarget {
     Task(TaskId),
     File(FileId),
-    SpecItem { spec: SpecKind, item: String },
-    Spec(SpecId),
     Lead,
 }
 
@@ -100,8 +65,6 @@ impl PostTarget {
         match self {
             PostTarget::Task(t) => Some(Target::Task(t)),
             PostTarget::File(f) => Some(Target::File(f)),
-            PostTarget::SpecItem { spec, item } => Some(Target::SpecItem { spec, item }),
-            PostTarget::Spec(s) => Some(Target::Spec(s)),
             PostTarget::Lead => None,
         }
     }
@@ -112,8 +75,6 @@ impl From<Target> for PostTarget {
         match t {
             Target::Task(t) => PostTarget::Task(t),
             Target::File(f) => PostTarget::File(f),
-            Target::SpecItem { spec, item } => PostTarget::SpecItem { spec, item },
-            Target::Spec(s) => PostTarget::Spec(s),
         }
     }
 }
@@ -124,12 +85,6 @@ impl std::fmt::Display for PostTarget {
             PostTarget::Lead => f.write_str("lead"),
             PostTarget::Task(t) => t.fmt(f),
             PostTarget::File(x) => x.fmt(f),
-            PostTarget::Spec(s) => s.fmt(f),
-            PostTarget::SpecItem { spec, item } => Target::SpecItem {
-                spec: *spec,
-                item: item.clone(),
-            }
-            .fmt(f),
         }
     }
 }
@@ -143,8 +98,7 @@ impl std::str::FromStr for PostTarget {
         }
         s.parse::<Target>().map(PostTarget::from).map_err(|_| {
             format!(
-                "`{s}` is neither `lead`, a task id (`tsk_...`), a specification id (`spc_...`), \
-                 a file id (`fil_...`), nor a legacy spec item target (`spec:<brd|prd|add>:<item>`)"
+                "`{s}` is neither `lead`, a task id (`tsk_...`) nor a file id (`fil_...`)"
             )
         })
     }

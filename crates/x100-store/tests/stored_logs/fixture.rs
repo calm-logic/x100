@@ -476,7 +476,7 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
                 "progress": t.progress.is_some(),
                 "merged": t.merged.is_some(),
                 "parent": t.task.parent.map(|p| p.to_string()),
-                "serves": t.task.serves.as_ref().map(|p| p.to_string()),
+                "specs": t.task.specs.iter().map(|l| l.to_string()).collect::<Vec<_>>(),
                 "thread": t.thread.len(),
             }))
         })),
@@ -503,11 +503,6 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "request": name(&a.action.request),
             "state": a.state.name(),
             "error": a.error,
-        })))),
-        "specs": keyed(s.specs().map(|sp| (name(&sp.spec.kind).to_string(), json!({
-            "author": sp.spec.author.to_string(),
-            "revision": sp.spec.revision,
-            "status": serde_json::to_value(sp.spec.status).unwrap(),
         })))),
         "files": keyed(s.files().map(|f| (f.file.id.to_string(), json!({
             "name": f.file.name,

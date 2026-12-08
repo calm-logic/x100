@@ -6,30 +6,9 @@ use crate::party::{Actor, Party};
 use crate::process::{Process, ProcessEnd, ProcessName};
 use crate::run::Lease;
 use crate::skill::{SkillName, SkillOrigin, SkillVersion};
-use crate::spec::{SpecKind, SpecRevision, SpecStatus};
 use crate::testing::LogBuilder;
 use crate::tool::{JobRequest, ToolCall};
 impl LogBuilder {
-    pub fn write_spec(&mut self, lease: Lease, kind: SpecKind, status: SpecStatus, body: &str) {
-        let author = self.agent_of(lease);
-        let revision = self.state().spec(kind).map_or(1, |s| s.spec.revision + 1);
-        let call = ToolCall::WriteSpec {
-            spec: kind,
-            status,
-            body: body.into(),
-        };
-        self.tool(lease, call, |b| {
-            let spec = SpecRevision {
-                kind,
-                author,
-                revision,
-                status,
-                body: body.into(),
-            };
-            b.push(Actor::Agent(author), ProjectEvent::SpecWritten(spec));
-        });
-    }
-
     pub fn add_file(&mut self, lease: Lease, name: &str, size: u64) -> FileId {
         let agent = self.agent_of(lease);
         let hash = ContentHash(format!("sha256:{name}"));

@@ -11,7 +11,7 @@ use x100_core::job::{Interval, Schedule};
 use x100_core::money::{Money, Percent};
 use x100_core::process::ProcessName;
 use x100_core::settings::DaemonSettings;
-use x100_core::spec::{SpecKind, SpecStatus};
+use x100_core::spec::SpecLink;
 use x100_core::task::{Progress, TaskState, Verdict};
 use x100_core::team::TeamLeadSpec;
 use x100_core::testing::{Fernleaf, fernleaf};
@@ -27,6 +27,7 @@ struct Scene {
     dice: SeededDice,
     settings: DaemonSettings,
     pages: Vec<String>,
+    texts: Option<Result<crate::specs::Texts, String>>,
 }
 
 fn signal() -> Seq {
@@ -44,6 +45,22 @@ fn scene() -> Scene {
         dice: SeededDice::new(7),
         settings: DaemonSettings::default(),
         pages: Vec::new(),
+        texts: None,
+    }
+}
+
+fn link(text: &str) -> SpecLink {
+    SpecLink::parse(text).expect("a link")
+}
+
+fn launch_covered() -> x100_core::task::Covered {
+    x100_core::task::Covered {
+        requirement: "The launch".into(),
+        spec: Some("specs/brief.md#launch".into()),
+        met: true,
+        how: "Opened the page.".into(),
+        evidence: vec![],
+        ran: None,
     }
 }
 
@@ -65,10 +82,22 @@ impl Scene {
             found: None,
             file_read: None,
             merge_request: None,
+            spec_texts: self.texts.as_ref(),
             daemon: None,
             suppress_comment_wake: false,
         };
         plan(&self.state, &ctx, call)
+    }
+
+    fn with_spec(&mut self, path: &str, text: &str) {
+        let texts = self
+            .texts
+            .get_or_insert_with(|| Ok(crate::specs::Texts::default()));
+        texts
+            .as_mut()
+            .expect("the scene reads its specs")
+            .files
+            .insert(path.into(), [None, Some(text.into())]);
     }
 
     fn refused(&self, agent: AgentId, call: &ToolCall) -> String {
@@ -260,8 +289,7 @@ fn new_task(title: &str) -> Delegated {
         ask: "Do it.".into(),
         attachments: vec![],
         parent: None,
-        spec_links: vec![],
-        spec_ids: vec![],
+        specs: vec![],
         codebases: vec![],
     }
 }
@@ -272,8 +300,7 @@ fn under(parent: TaskId, title: &str) -> Delegated {
             title,
             ask,
             attachments,
-            spec_links,
-            spec_ids,
+            specs,
             codebases,
             ..
         } => Delegated::New {
@@ -281,8 +308,7 @@ fn under(parent: TaskId, title: &str) -> Delegated {
             ask,
             attachments,
             parent: Some(parent),
-            spec_links,
-            spec_ids,
+            specs,
             codebases,
         },
         other => other,
@@ -803,8 +829,7 @@ fn only_the_assignee_reports_updates_or_waits_on_its_task() {
         task: s.f.api,
         progress: Some(progress()),
         effort: None,
-        spec_links: None,
-        spec_ids: None,
+        specs: None,
     };
     assert!(s.refused(s.f.tech, &update).contains("not yours"));
     let wait = ToolCall::Wait {
@@ -817,28 +842,8 @@ fn only_the_assignee_reports_updates_or_waits_on_its_task() {
 }
 
 #[test]
-fn specs_files_and_previews_follow_their_rules() {
+fn files_and_previews_follow_their_rules() {
     let s = scene();
-    let spec = |spec| ToolCall::WriteSpec {
-        spec,
-        status: SpecStatus::Draft,
-        body: "# Draft".into(),
-    };
-    assert!(
-        s.refused(s.f.tech, &spec(SpecKind::Brd))
-            .contains("only the project lead updates the specs")
-    );
-    assert!(
-        s.refused(s.f.tech, &spec(SpecKind::Add))
-            .contains("only the project lead updates the specs")
-    );
-    assert!(
-        s.refused(s.f.backend, &spec(SpecKind::Prd))
-            .contains("only the project lead updates the specs")
-    );
-    let after = s.folds(s.f.lead, &spec(SpecKind::Add));
-    let before = s.state.spec(SpecKind::Add).map_or(0, |r| r.spec.revision);
-    assert_eq!(after.spec(SpecKind::Add).unwrap().spec.revision, before + 1);
     let file = ToolCall::AddFile {
         name: "shot.png".into(),
         media_type: "image/png".into(),
@@ -854,9 +859,7 @@ fn specs_files_and_previews_follow_their_rules() {
         part: None,
         attachments,
         parent: Some(s.f.brief),
-        serves: None,
-        spec_links: vec![],
-        spec_ids: vec![],
+        specs: vec![],
         codebases: vec![],
         size: None,
     };
@@ -930,6 +933,7 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
         dice: s.dice.clone(),
         settings: DaemonSettings::default(),
         pages: Vec::new(),
+        texts: None,
     };
     assert!(
         running
@@ -956,8 +960,6 @@ mod reflect;
 mod reshape;
 mod search;
 mod skills;
-mod spec_curation;
-mod spec_refs;
 mod tree;
 
 #[test]
@@ -1086,7 +1088,7 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
         summary: "Launched.".into(),
         no_evidence: None,
         evidence: vec![],
-        coverage: Vec::new(),
+        coverage: vec![launch_covered()],
     };
     let refused = s.refused(lead, &report(AgentOutcome::Completed));
     let (site, copy) = (s.f.site, s.f.copy);
@@ -1123,9 +1125,7 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
             part: None,
             attachments: vec![],
             parent: Some(epic),
-            serves: None,
-            spec_links: vec![],
-            spec_ids: vec![],
+            specs: vec![],
             codebases: vec![],
             size: None,
         },
@@ -1188,8 +1188,7 @@ fn lead_can_resume_or_report_a_failed_builder_task_from_in_review() {
             task: epic,
             progress: Some(progress()),
             effort: None,
-            spec_links: None,
-            spec_ids: None,
+            specs: None,
         },
     );
     assert!(
@@ -1215,7 +1214,7 @@ fn lead_can_resume_or_report_a_failed_builder_task_from_in_review() {
         summary: "All tests pass and the work is ready.".into(),
         no_evidence: None,
         evidence: vec![],
-        coverage: Vec::new(),
+        coverage: vec![launch_covered()],
     };
     let refused = s.refused(lead, &report);
     assert!(
@@ -1300,6 +1299,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
             found: None,
             file_read: None,
             merge_request: None,
+            spec_texts: None,
             daemon: Some(&daemon),
             suppress_comment_wake: false,
         };
@@ -1346,7 +1346,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
 }
 
 #[test]
-fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes() {
+fn first_class_codebases_environments_evidence_and_vault_scopes() {
     use x100_core::credential::{Credential, CredentialScope, Projects, VaultScope};
     use x100_core::environment::{EnvironmentKind, EnvironmentPurpose, EnvironmentStatus};
     use x100_core::event::DaemonEvent;
@@ -1357,117 +1357,6 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
     let mut s = scene();
     let project_a = ProjectId::from_u128(0xAA);
     let project_b = ProjectId::from_u128(0xBB);
-
-    let write_doc = ToolCall::WriteSpecDoc {
-        id: None,
-        title: "Architecture".into(),
-        description: "Core architecture specs".into(),
-        status: SpecStatus::Draft,
-    };
-    let err = s.refused(s.f.tech, &write_doc);
-    assert!(err.contains("only the project lead"), "{err}");
-    let err = s.refused(s.f.backend, &write_doc);
-    assert!(err.contains("only the project lead"), "{err}");
-
-    s.state = s.folds(s.f.lead, &write_doc);
-    let doc_id = s
-        .state
-        .spec_docs()
-        .find(|d| d.doc.title == "Architecture")
-        .expect("doc created")
-        .doc
-        .id;
-
-    let upsert_a = ToolCall::UpsertSpec {
-        id: None,
-        doc: doc_id,
-        code: Some("ARCH-1".into()),
-        title: "Event log".into(),
-        body: "All state derives from append-only events.".into(),
-        category: "Storage".into(),
-        subcategory: Some("Durability".into()),
-        order: Some(0),
-        status: SpecStatus::Approved,
-    };
-    let upsert_b = ToolCall::UpsertSpec {
-        id: None,
-        doc: doc_id,
-        code: Some("ARCH-2".into()),
-        title: "Sandbox".into(),
-        body: "Workers run inside isolated sandboxes.".into(),
-        category: "Security".into(),
-        subcategory: None,
-        order: Some(1),
-        status: SpecStatus::Draft,
-    };
-    s.state = s.folds(s.f.lead, &upsert_a);
-    s.state = s.folds(s.f.lead, &upsert_b);
-    let specs = s.state.specs_in_doc(doc_id);
-    assert_eq!(specs.len(), 2);
-    let (spec_a, spec_b) = (specs[0].spec.id, specs[1].spec.id);
-
-    let reorder = ToolCall::ReorderSpecs {
-        doc: doc_id,
-        order: vec![spec_b, spec_a],
-    };
-    assert!(
-        s.refused(s.f.tech, &reorder)
-            .contains("only the project lead")
-    );
-    s.state = s.folds(s.f.lead, &reorder);
-    let reordered: Vec<_> = s
-        .state
-        .specs_in_doc(doc_id)
-        .into_iter()
-        .map(|r| r.spec.id)
-        .collect();
-    assert_eq!(reordered, vec![spec_b, spec_a]);
-
-    let list_plan = s
-        .call(s.f.backend, &ToolCall::ListSpecDocs {})
-        .expect("worker can list spec docs");
-    let list_val: serde_json::Value =
-        serde_json::from_str(list_plan.reply.as_deref().unwrap()).unwrap();
-    assert_eq!(list_val["spec_docs"].as_array().unwrap().len(), 4);
-    let read_plan = s
-        .call(s.f.backend, &ToolCall::ReadSpecDoc { doc: doc_id })
-        .expect("worker can read spec doc");
-    let read_val: serde_json::Value =
-        serde_json::from_str(read_plan.reply.as_deref().unwrap()).unwrap();
-    assert_eq!(read_val["specs"].as_array().unwrap().len(), 2);
-
-    let comment_plan = s
-        .call(
-            s.f.backend,
-            &ToolCall::Post {
-                to: x100_core::comment::PostTarget::Spec(spec_a),
-                text: "@Tech should we compress snapshots?".into(),
-                attachments: vec![],
-                in_reply_to: None,
-                mentions: vec![],
-                question: None,
-            },
-        )
-        .expect("worker can post on spec");
-    let delivered: Vec<_> = comment_plan
-        .events
-        .iter()
-        .filter_map(|(_, e)| match e {
-            x100_core::event::ProjectEvent::Agent {
-                agent,
-                event: x100_core::agent::AgentEvent::Delivered { .. },
-            } => Some(*agent),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        delivered.contains(&s.f.lead),
-        "Project lead alerted on spec comment"
-    );
-    assert!(
-        delivered.contains(&s.f.tech),
-        "@Tech alerted on spec comment"
-    );
 
     let add_cb = ToolCall::AddCodebase {
         name: "mobile-app".into(),
@@ -1601,6 +1490,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         found: None,
         file_read: None,
         merge_request: None,
+        spec_texts: None,
         daemon: Some(&daemon),
         suppress_comment_wake: false,
     };
@@ -1616,20 +1506,6 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
     assert_eq!(secrets[0]["vault"], "global");
     assert_eq!(secrets[1]["vault"], "project");
 
-    let del_spec = ToolCall::DeleteSpec { spec: spec_a };
-    assert!(
-        s.refused(s.f.tech, &del_spec)
-            .contains("only the project lead")
-    );
-    s.state = s.folds(s.f.lead, &del_spec);
-    assert_eq!(s.state.specs_in_doc(doc_id).len(), 1);
-    let del_doc = ToolCall::DeleteSpecDoc { doc: doc_id };
-    assert!(
-        s.refused(s.f.tech, &del_doc)
-            .contains("only the project lead")
-    );
-    s.state = s.folds(s.f.lead, &del_doc);
-    assert!(s.state.spec_doc(doc_id).is_none());
 }
 
 #[test]
@@ -1798,8 +1674,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
                 done: Some(Percent::new(50).unwrap()),
             }),
             effort: None,
-            spec_links: None,
-            spec_ids: None,
+            specs: None,
         },
     );
     s.state = s.settles(tech, &wait(story, "Tech: still waiting."));
@@ -1982,7 +1857,6 @@ fn post_covers_every_target_and_enforces_lead_and_question_rules() {
     use x100_core::comment::{PostTarget, Target};
     use x100_core::event::ProjectEvent;
     use x100_core::message::{Choice, Question};
-    use x100_core::spec::SpecStatus;
 
     let mut s = scene();
     let question = Question {
@@ -2127,84 +2001,6 @@ fn post_covers_every_target_and_enforces_lead_and_question_rules() {
         .contains("not standalone files")
     );
 
-    s.state = s.folds(
-        s.f.lead,
-        &ToolCall::WriteSpec {
-            spec: SpecKind::Brd,
-            status: SpecStatus::Draft,
-            body: "# BRD\n- BRD-1 Waitlist\n".into(),
-        },
-    );
-    let on_spec_item = s
-        .call(
-            s.f.tech,
-            &ToolCall::Post {
-                to: PostTarget::SpecItem {
-                    spec: SpecKind::Brd,
-                    item: "BRD-1".into(),
-                },
-                text: "Spec item note".into(),
-                attachments: vec![],
-                in_reply_to: None,
-                mentions: vec![],
-                question: None,
-            },
-        )
-        .expect("spec_item post");
-    assert!(on_spec_item.events.iter().any(|(_, e)| matches!(
-        e,
-        ProjectEvent::Commented(c)
-            if c.on == Target::SpecItem { spec: SpecKind::Brd, item: "BRD-1".into() }
-    )));
-
-    s.state = s.folds(
-        s.f.lead,
-        &ToolCall::WriteSpecDoc {
-            id: None,
-            title: "Design".into(),
-            description: String::new(),
-            status: SpecStatus::Draft,
-        },
-    );
-    let doc = s
-        .state
-        .spec_docs()
-        .find(|d| d.doc.title == "Design")
-        .unwrap()
-        .doc
-        .id;
-    s.state = s.folds(
-        s.f.lead,
-        &ToolCall::UpsertSpec {
-            id: None,
-            doc,
-            category: "Core".into(),
-            subcategory: None,
-            code: Some("D-1".into()),
-            title: "Rule".into(),
-            body: "Keep it simple.".into(),
-            status: SpecStatus::Draft,
-            order: None,
-        },
-    );
-    let spec_id = s.state.specs_in_doc(doc)[0].spec.id;
-    let on_spec = s
-        .call(
-            s.f.tech,
-            &ToolCall::Post {
-                to: PostTarget::Spec(spec_id),
-                text: "Spec note".into(),
-                attachments: vec![],
-                in_reply_to: None,
-                mentions: vec![],
-                question: None,
-            },
-        )
-        .expect("spec post");
-    assert!(on_spec.events.iter().any(|(_, e)| matches!(
-        e,
-        ProjectEvent::Commented(c) if c.on == Target::Spec(spec_id)
-    )));
 }
 
 #[test]
@@ -2222,8 +2018,7 @@ fn text_only_update_task_posts_without_changing_task_state() {
                     done: None,
                 }),
                 effort: None,
-                spec_links: None,
-                spec_ids: None,
+                specs: None,
             },
         )
         .expect("text-only progress becomes a task post");

@@ -44,9 +44,7 @@ fn a_task_discarded_at_review_and_later_reopened_folds_in_progress() {
                 raised_by: Party::Agent(f.tech),
                 attachments: vec![],
                 parent: site,
-                serves: None,
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: vec![],
                 codebases: vec![],
             },
             opening: Opening::Delegated(Assignment::new(

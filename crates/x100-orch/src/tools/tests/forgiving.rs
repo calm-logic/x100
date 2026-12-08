@@ -4,9 +4,8 @@ use x100_core::event::ProjectEvent;
 use x100_core::evidence::{EvidenceDraft, EvidenceKind};
 use x100_core::message::Route;
 use x100_core::party::Party;
-use x100_core::spec::SpecPart;
 use x100_core::task::{ReviewState, TaskEvent};
-use x100_core::tool::{Recipient, SpecRef, Subject};
+use x100_core::tool::{Recipient, Subject};
 
 use super::*;
 
@@ -278,6 +277,7 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
         dice: s.dice.clone(),
         settings: DaemonSettings::default(),
         pages: Vec::new(),
+        texts: None,
     };
     let second = again.call(platform, &review(Verdict::Accept)).unwrap();
     assert!(
@@ -332,6 +332,7 @@ fn an_early_review_explains_the_state_and_promises_the_report_only_to_its_review
         dice: s.dice.clone(),
         settings: DaemonSettings::default(),
         pages: Vec::new(),
+        texts: None,
     };
     let task = s
         .state
@@ -473,8 +474,7 @@ fn a_late_progress_note_becomes_the_callers_comment_and_changes_no_state() {
             done: None,
         }),
         effort: None,
-        spec_links: None,
-        spec_ids: None,
+        specs: None,
     };
     let plan = s.call(worker, &note).expect("a late note is not refused");
     let comments: Vec<_> = plan
@@ -531,9 +531,7 @@ fn delegating_a_raised_task_at_the_size_it_has_records_no_second_size() {
         part: None,
         attachments: vec![],
         parent: Some(s.f.site),
-        serves: None,
-        spec_links: vec![],
-        spec_ids: vec![],
+        specs: vec![],
         codebases: vec![],
         size: Some(x100_core::size::Size::new(3).unwrap()),
     };
@@ -623,105 +621,71 @@ fn a_parent_is_inferred_only_when_one_candidate_remains_and_otherwise_listed() {
     );
 }
 
-fn spec_scene() -> Scene {
+const PRD: &str = "specs/prd.md";
+
+fn spec_with(body: &str) -> Scene {
     let mut s = scene();
-    s.state = s.folds(
-        s.f.lead,
-        &ToolCall::WriteSpec {
-            spec: SpecKind::Prd,
-            status: SpecStatus::Draft,
-            body: "# PRD\n## Checkout\n- PRD-1: Single-step form\n- PRD-2: Local storage cart\n"
-                .into(),
-        },
-    );
+    s.with_spec(PRD, body);
     s
 }
 
-fn raise_linking(item: &str, title: &str) -> ToolCall {
+fn spec_scene() -> Scene {
+    spec_with("# PRD\n## Checkout\n### PRD-1: Single-step form\n### PRD-2: Local storage cart\n")
+}
+
+fn raise_linking(anchor: &str, title: &str) -> ToolCall {
     ToolCall::RaiseTask {
         title: title.into(),
         ask: "Do it.".into(),
         part: None,
         attachments: vec![],
         parent: None,
-        serves: None,
-        spec_links: vec![SpecPart {
-            spec: SpecKind::Prd,
-            section: None,
-            item: Some(item.into()),
-        }],
-        spec_ids: vec![],
+        specs: vec![link(&format!("{PRD}#{anchor}"))],
         codebases: vec![],
         size: None,
     }
 }
 
-#[test]
-fn a_spec_reference_is_exact_then_normalized_and_an_unresolved_one_is_kept_for_correction() {
-    let mut s = spec_scene();
-    let plan = s.call(s.f.lead, &raise_linking("PRD-2", "Exact")).unwrap();
-    assert!(plan.reply.is_none(), "linked and quiet");
-    let plan = s.call(s.f.lead, &raise_linking("prd 2", "Loose")).unwrap();
-    let opened = plan
-        .events
+fn opened_by(plan: &crate::tools::Plan) -> x100_core::task::Task {
+    plan.events
         .iter()
         .find_map(|(_, e)| match e {
             ProjectEvent::TaskOpened { task, .. } => Some(task.clone()),
             _ => None,
         })
-        .unwrap();
-    assert_eq!(opened.spec_ids.len(), 1, "{opened:?}");
+        .expect("a task is opened")
+}
+
+#[test]
+fn a_spec_link_is_an_anchor_or_a_code_and_a_missing_one_is_refused_with_the_nearest_headings() {
+    let mut s = spec_scene();
     let plan = s
-        .call(s.f.lead, &raise_linking("PRD-77", "Unlinked"))
+        .call(s.f.lead, &raise_linking("prd-2-local-storage-cart", "Exact"))
         .unwrap();
-    assert_eq!(json(&plan)["unresolved"][0], "PRD-77");
-    s.state = s.folds(s.f.lead, &raise_linking("PRD-77", "Unlinked"));
-    let unlinked = s
+    assert!(plan.reply.is_none(), "linked and quiet");
+    let plan = s.call(s.f.lead, &raise_linking("PRD-2", "By code")).unwrap();
+    assert_eq!(opened_by(&plan).specs, [link("specs/prd.md#PRD-2")]);
+    let why = s.refused(s.f.lead, &raise_linking("prd-77", "Unlinked"));
+    assert!(
+        why.contains("`specs/prd.md#prd-77`") && why.contains("`#prd-1-single-step-form`"),
+        "{why}"
+    );
+    assert!(
+        !s.state.tasks().any(|t| t.task.title == "Unlinked"),
+        "a refused link opens nothing"
+    );
+    s.state = s.folds(s.f.lead, &raise_linking("prd-1", "Linked"));
+    let linked = s
         .state
         .tasks()
-        .find(|t| t.task.title == "Unlinked")
+        .find(|t| t.task.title == "Linked")
         .unwrap()
         .task
         .id;
-    let why = s.refused(s.f.lead, &ToolCall::StartTask { task: unlinked });
-    assert!(why.contains("not linked to a spec yet"), "{why}");
-    let link = ToolCall::UpdateTask {
-        task: unlinked,
-        progress: Some(progress()),
-        effort: None,
-        spec_links: Some(vec![SpecPart {
-            spec: SpecKind::Prd,
-            section: None,
-            item: Some("PRD-1".into()),
-        }]),
-        spec_ids: None,
-    };
-    s.state = s.folds(s.f.lead, &link);
     assert!(
-        s.call(s.f.lead, &ToolCall::StartTask { task: unlinked })
+        s.call(s.f.lead, &ToolCall::StartTask { task: linked })
             .is_ok()
     );
-    let mut dup = spec_scene();
-    let write = |code: &str, title: &str| ToolCall::UpsertSpec {
-        id: None,
-        doc: x100_core::id::SpecDocId::legacy(SpecKind::Prd),
-        code: Some(code.into()),
-        title: title.into(),
-        body: "b".into(),
-        category: "C".into(),
-        subcategory: None,
-        order: None,
-        status: SpecStatus::Approved,
-    };
-    dup.state = dup.folds(dup.f.lead, &write("ZED-1", "Twin"));
-    dup.state = dup.folds(dup.f.lead, &write("ZED_1", "Twin two"));
-    let why = dup.refused(dup.f.lead, &raise_linking("zed 1", "Collides"));
-    assert!(why.contains("more than one specification"), "{why}");
-    assert!(
-        why.contains("ZED-1 (") && why.contains("ZED_1 ("),
-        "the candidates: {why}"
-    );
-    let _ = SpecRef("x".into());
 }
 
 #[test]
@@ -801,100 +765,19 @@ impl Scene {
     }
 }
 
-fn spec_with(body: &str) -> Scene {
-    let mut s = scene();
-    s.state = s.folds(
-        s.f.lead,
-        &ToolCall::WriteSpec {
-            spec: SpecKind::Prd,
-            status: SpecStatus::Draft,
-            body: body.into(),
-        },
-    );
-    s
-}
-
 #[test]
-fn a_heading_two_sections_share_is_refused_with_both_places_not_guessed() {
+fn a_heading_two_sections_share_takes_githubs_number_and_each_is_linked_apart() {
     let s = spec_with("# PRD\n## Checkout\n- PRD-1: One\n## checkout\n- PRD-2: Two\n");
-    let call = ToolCall::RaiseTask {
-        title: "Which".into(),
-        ask: "Do it.".into(),
-        part: None,
-        attachments: vec![],
-        parent: None,
-        serves: None,
-        spec_links: vec![SpecPart {
-            spec: SpecKind::Prd,
-            section: Some("Checkout".into()),
-            item: None,
-        }],
-        spec_ids: vec![],
-        codebases: vec![],
-        size: None,
-    };
-    let why = s.refused(s.f.lead, &call);
-    assert!(why.contains("2 headings"), "{why}");
+    for anchor in ["checkout", "checkout-1"] {
+        let plan = s.call(s.f.lead, &raise_linking(anchor, "Which")).unwrap();
+        assert_eq!(
+            opened_by(&plan).specs,
+            [link(&format!("{PRD}#{anchor}"))]
+        );
+    }
+    let why = s.refused(s.f.lead, &raise_linking("checkout-2", "Which"));
     assert!(
-        why.contains("\"Checkout\" at line 2") && why.contains("\"checkout\" at line 4"),
+        why.contains("`#checkout` (Checkout)") && why.contains("`#checkout-1` (checkout)"),
         "{why}"
-    );
-}
-
-#[test]
-fn an_exact_specification_id_is_taken_before_a_line_item_that_mentions_it() {
-    let doc = x100_core::id::SpecDocId::legacy(SpecKind::Prd);
-    let first = x100_core::spec::Specification::legacy_id(doc, "PRD-1");
-    let s = spec_with(&format!(
-        "# PRD\n## Checkout\n- PRD-1: One\n- PRD-2: Two, see {first} for why\n"
-    ));
-    assert!(
-        s.state.spec_entity(first).is_some(),
-        "the legacy item is a specification"
-    );
-    let plan = s
-        .call(s.f.lead, &raise_linking(&first.to_string(), "By id"))
-        .unwrap();
-    let opened = plan
-        .events
-        .iter()
-        .find_map(|(_, e)| match e {
-            ProjectEvent::TaskOpened { task, .. } => Some(task.clone()),
-            _ => None,
-        })
-        .unwrap();
-    assert_eq!(opened.spec_ids, vec![first]);
-    assert!(
-        opened.serves.is_none() && opened.also_serves.is_empty(),
-        "{opened:?}"
-    );
-}
-
-#[test]
-fn an_unresolved_reference_is_kept_with_the_candidates_the_lookup_offered() {
-    let s = spec_scene();
-    let plan = s
-        .call(s.f.lead, &raise_linking("PRD-77", "Offered"))
-        .unwrap();
-    let reply = json(&plan);
-    assert!(
-        reply["offered"][0]
-            .as_str()
-            .unwrap()
-            .contains("PRD-1: Single-step form"),
-        "{reply}"
-    );
-    let opened = plan
-        .events
-        .iter()
-        .find_map(|(_, e)| match e {
-            ProjectEvent::TaskOpened { task, .. } => Some(task.clone()),
-            _ => None,
-        })
-        .unwrap();
-    assert!(
-        opened.ask.contains("PRD-2: Local storage cart"),
-        "{}",
-        opened.ask
     );
 }

@@ -12,7 +12,7 @@ use crate::event::Seq;
 use crate::evidence::EvidenceItem;
 use crate::file::FileRef;
 use crate::git::CommitId;
-use crate::id::{ActionId, AgentId, InboxItemId, MessageId, SpecId, TaskId, WaitId};
+use crate::id::{ActionId, AgentId, InboxItemId, MessageId, TaskId, WaitId};
 use crate::inbox::{Inbox, InboxItem};
 use crate::job::{Job, JobState};
 use crate::message::Message;
@@ -24,7 +24,6 @@ use crate::sandbox::BuildOutput;
 use crate::signal::Reflection;
 use crate::size::{Size, SizeChange};
 use crate::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
-use crate::spec::{SpecDocument, SpecRevision, Specification};
 use crate::task::{Progress, Report, Task, TaskState};
 use crate::time::Timestamp;
 use crate::wait::Wait;
@@ -190,11 +189,7 @@ pub struct TaskRecord {
     #[serde(default)]
     pub approved: Option<Approved>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spec_links_override: Option<Vec<crate::spec::SpecPart>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discarded: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spec_ids_override: Option<Vec<SpecId>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -224,20 +219,6 @@ impl TaskRecord {
             marks.push(size.badge());
         }
         marks.join(", ")
-    }
-
-    pub fn spec_links(&self) -> Vec<crate::spec::SpecPart> {
-        match &self.spec_links_override {
-            Some(links) => links.clone(),
-            None => self.task.spec_links(),
-        }
-    }
-
-    pub fn spec_ids(&self) -> &[SpecId] {
-        match &self.spec_ids_override {
-            Some(ids) => ids.as_slice(),
-            None => self.task.spec_ids.as_slice(),
-        }
     }
 }
 
@@ -318,28 +299,6 @@ pub struct ActionRecord {
     pub classification: Option<Classification>,
     pub decided: Option<Timestamp>,
     pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SpecRecord {
-    pub spec: SpecRevision,
-    pub at: Timestamp,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SpecDocRecord {
-    pub doc: SpecDocument,
-    pub at: Timestamp,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SpecItemRecord {
-    pub spec: Specification,
-    pub at: Timestamp,
-    #[serde(default)]
-    pub body_curated: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub thread: Vec<ThreadEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

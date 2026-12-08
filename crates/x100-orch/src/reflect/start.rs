@@ -141,7 +141,7 @@ fn opening(
     let from = s.reflections().last().map_or(1, |r| (r.seq.0 + 1).min(to));
     let title = given::title(s, trigger);
     let ask = given::ask(s, trigger, &title, Seq(from), Seq(to));
-    let (task, (_, opened)) = builder_task(s, clock, p.lead, title, &ask, Vec::new(), None);
+    let (task, (_, opened)) = builder_task(s, clock, p.lead, title, &ask, Vec::new());
     let by = if trigger.automatic() {
         Actor::Daemon
     } else {

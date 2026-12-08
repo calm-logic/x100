@@ -1179,6 +1179,8 @@ mod tests {
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(50),
             remote_repo: false,
+            specs: true,
+            spec_dir: "specs".into(),
             after_merge: None,
             allowed: BTreeSet::from([claude]),
             reflection: Default::default(),

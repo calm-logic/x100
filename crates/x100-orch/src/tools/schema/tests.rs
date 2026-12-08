@@ -12,7 +12,7 @@ use x100_core::job::{Interval, Schedule};
 use x100_core::money::{Money, Percent};
 use x100_core::process::ProcessName;
 use x100_core::skill::{SkillChange, SkillName};
-use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
+use x100_core::spec::SpecLink;
 use x100_core::task::{Progress, Verdict};
 use x100_core::task_search::{TaskFilter, TaskStatus};
 use x100_core::team::{TeamChange, TeamLeadSpec};
@@ -44,6 +44,10 @@ fn team_lead() -> TeamLeadSpec {
     }
 }
 
+fn link(text: &str) -> SpecLink {
+    SpecLink::parse(text).expect("a link")
+}
+
 fn skill() -> SkillName {
     SkillName("deploy".into())
 }
@@ -59,14 +63,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     ask: "All of it.".into(),
                     attachments: vec![FileId::from_u128(3)],
                     parent: Some(task),
-                    spec_links: vec![SpecPart {
-                        spec: SpecKind::Prd,
-                        section: Some("Auth".into()),
-                        item: Some("PRD-1".into()),
-                    }],
-                    spec_ids: vec![x100_core::tool::SpecRef(
-                        x100_core::id::SpecId::from_u128(11).to_string(),
-                    )],
+                    specs: vec![link("specs/product.md#prd-1")],
                     codebases: vec![x100_core::id::CodebaseId::from_u128(12)],
                 },
                 effort: Effort::Medium,
@@ -316,9 +313,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 part: Some("Site".into()),
                 attachments: vec![],
                 parent: Some(task),
-                serves: None,
-                spec_links: vec![],
-                spec_ids: vec![],
+                specs: vec![],
                 codebases: vec![],
                 size: Some(x100_core::size::Size::new(1).unwrap()),
             },
@@ -328,19 +323,10 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 part: None,
                 attachments: vec![FileId::from_u128(3)],
                 parent: None,
-                serves: Some(SpecPart {
-                    spec: SpecKind::Prd,
-                    section: Some("Themes".into()),
-                    item: Some("PRD-2".into()),
-                }),
-                spec_links: vec![SpecPart {
-                    spec: SpecKind::Add,
-                    section: Some("Styling".into()),
-                    item: None,
-                }],
-                spec_ids: vec![x100_core::tool::SpecRef(
-                    x100_core::id::SpecId::from_u128(11).to_string(),
-                )],
+                specs: vec![
+                    link("specs/product.md#prd-2-themes"),
+                    link("docs/specs/design.md#styling"),
+                ],
                 codebases: vec![x100_core::id::CodebaseId::from_u128(12)],
                 size: None,
             },
@@ -350,13 +336,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 part: None,
                 attachments: vec![],
                 parent: None,
-                serves: Some(SpecPart {
-                    spec: SpecKind::Add,
-                    section: None,
-                    item: None,
-                }),
-                spec_links: vec![],
-                spec_ids: vec![],
+                specs: vec![link("specs/a.md#a")],
                 codebases: vec![],
                 size: None,
             },
@@ -380,25 +360,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 question: None,
             },
             ToolCall::Post {
-                to: PostTarget::SpecItem {
-                    spec: SpecKind::Prd,
-                    item: "PRD-1".into(),
-                },
-                text: "Updated the PRD item.".into(),
-                attachments: vec![],
-                in_reply_to: Some(ReplyId::Comment(CommentId::from_u128(2))),
-                mentions: vec![],
-                question: None,
-            },
-            ToolCall::Post {
-                to: PostTarget::Spec(x100_core::id::SpecId::from_u128(11)),
-                text: "Clarified acceptance criteria.".into(),
-                attachments: vec![],
-                in_reply_to: None,
-                mentions: vec![agent(2)],
-                question: None,
-            },
-            ToolCall::Post {
                 to: PostTarget::Lead,
                 text: "Forest greens or ocean blues?".into(),
                 attachments: vec![FileId::from_u128(3)],
@@ -412,43 +373,27 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 task,
                 progress: Some(progress(Some(60))),
                 effort: Some(Effort::High),
-                spec_links: Some(vec![SpecPart {
-                    spec: SpecKind::Brd,
-                    section: Some("Goals".into()),
-                    item: Some("BRD-1".into()),
-                }]),
-                spec_ids: Some(vec![x100_core::tool::SpecRef(
-                    x100_core::id::SpecId::from_u128(11).to_string(),
-                )]),
+                specs: Some(vec![link("specs/brd.md#goals")]),
+            },
+            ToolCall::UpdateTask {
+                task,
+                progress: None,
+                effort: None,
+                specs: Some(vec![]),
             },
             ToolCall::UpdateTask {
                 task,
                 progress: Some(progress(None)),
                 effort: None,
-                spec_links: None,
-                spec_ids: None,
+                specs: None,
             },
             ToolCall::UpdateTask {
                 task,
                 progress: None,
                 effort: Some(Effort::Low),
-                spec_links: None,
-                spec_ids: None,
+                specs: None,
             },
         ],
-        Tool::ReadSpec => [SpecKind::Brd, SpecKind::Prd, SpecKind::Add]
-            .into_iter()
-            .map(|spec| ToolCall::ReadSpec { spec })
-            .collect(),
-        Tool::WriteSpec => [SpecKind::Brd, SpecKind::Prd, SpecKind::Add]
-            .into_iter()
-            .zip([SpecStatus::Draft, SpecStatus::Approved, SpecStatus::Draft])
-            .map(|(spec, status)| ToolCall::WriteSpec {
-                spec,
-                status,
-                body: "# Spec".into(),
-            })
-            .collect(),
         Tool::ReadFile => vec![ToolCall::ReadFile {
             file: FileId::from_u128(3),
         }],
@@ -531,61 +476,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 remote_repo: Some(true),
             },
         ],
-        Tool::ListSpecDocs => vec![ToolCall::ListSpecDocs {}],
-        Tool::ReadSpecDoc => vec![ToolCall::ReadSpecDoc {
-            doc: x100_core::id::SpecDocId::from_u128(1),
-        }],
-        Tool::WriteSpecDoc => vec![
-            ToolCall::WriteSpecDoc {
-                id: None,
-                title: "Product Requirements".into(),
-                description: "Core waitlist flow.".into(),
-                status: SpecStatus::Draft,
-            },
-            ToolCall::WriteSpecDoc {
-                id: Some(x100_core::id::SpecDocId::from_u128(1)),
-                title: "Product Requirements".into(),
-                description: String::new(),
-                status: SpecStatus::Approved,
-            },
-        ],
-        Tool::DeleteSpecDoc => vec![ToolCall::DeleteSpecDoc {
-            doc: x100_core::id::SpecDocId::from_u128(1),
-        }],
-        Tool::UpsertSpec => vec![
-            ToolCall::UpsertSpec {
-                id: None,
-                doc: x100_core::id::SpecDocId::from_u128(1),
-                code: Some("PRD-1".into()),
-                title: "Waitlist signup".into(),
-                body: "Collect email address.".into(),
-                category: "Onboarding".into(),
-                subcategory: Some("Waitlist".into()),
-                order: Some(0),
-                status: SpecStatus::Draft,
-            },
-            ToolCall::UpsertSpec {
-                id: Some(x100_core::id::SpecId::from_u128(1)),
-                doc: x100_core::id::SpecDocId::from_u128(1),
-                code: None,
-                title: "Waitlist signup".into(),
-                body: "Collect email address.".into(),
-                category: "Onboarding".into(),
-                subcategory: None,
-                order: None,
-                status: SpecStatus::Approved,
-            },
-        ],
-        Tool::DeleteSpec => vec![ToolCall::DeleteSpec {
-            spec: x100_core::id::SpecId::from_u128(1),
-        }],
-        Tool::ReorderSpecs => vec![ToolCall::ReorderSpecs {
-            doc: x100_core::id::SpecDocId::from_u128(1),
-            order: vec![
-                x100_core::id::SpecId::from_u128(1),
-                x100_core::id::SpecId::from_u128(2),
-            ],
-        }],
         Tool::ListCodebases => vec![ToolCall::ListCodebases {}],
         Tool::AddCodebase => vec![
             ToolCall::AddCodebase {
@@ -1106,4 +996,59 @@ fn reflection_has_no_trial_variant_or_tool() {
             .parse(json!({"trial":{"change":{},"eval":{}}}))
             .is_err()
     );
+}
+
+#[test]
+fn a_spec_link_names_a_markdown_file_and_a_heading_or_the_schema_and_serde_refuse_it() {
+    let raise = |link: &str| {
+        json!({ "title": "T", "ask": "A", "attachments": [], "specs": [link] })
+    };
+    let check = validator(Tool::RaiseTask);
+    for good in ["specs/product.md#signup", "docs/specs/a.md#prd-12"] {
+        assert!(check.is_valid(&raise(good)), "{good}");
+        Tool::RaiseTask.parse(raise(good)).expect(good);
+    }
+    for bad in [
+        "specs/product.md",
+        "specs/product.md#",
+        "specs/product.txt#signup",
+        "/specs/product.md#signup",
+        "#signup",
+        "specs/product.md#sign up",
+    ] {
+        assert!(!check.is_valid(&raise(bad)), "the schema takes {bad:?}");
+        assert!(
+            Tool::RaiseTask.parse(raise(bad)).is_err(),
+            "serde takes {bad:?}"
+        );
+    }
+}
+
+#[test]
+fn with_specs_off_no_schema_offers_a_specs_or_spec_field() {
+    fn names_a_spec(schema: &Value) -> bool {
+        match schema {
+            Value::Object(map) => map.iter().any(|(key, value)| {
+                (key == "properties"
+                    && value
+                        .as_object()
+                        .is_some_and(|p| p.contains_key("specs") || p.contains_key("spec")))
+                    || names_a_spec(value)
+            }),
+            Value::Array(items) => items.iter().any(names_a_spec),
+            _ => false,
+        }
+    }
+    let on: Vec<Tool> = Tool::ALL
+        .into_iter()
+        .filter(|t| names_a_spec(&crate::tools::offered(*t, true)))
+        .collect();
+    for tool in [Tool::RaiseTask, Tool::UpdateTask, Tool::Delegate, Tool::Report] {
+        assert!(on.contains(&tool), "{} offers no spec field", tool.name());
+    }
+    for tool in Tool::ALL {
+        let off = crate::tools::offered(tool, false);
+        assert!(!names_a_spec(&off), "{} offers a spec field: {off}", tool.name());
+        jsonschema::draft202012::new(&off).expect("the stripped schema is valid");
+    }
 }

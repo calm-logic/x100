@@ -441,7 +441,6 @@ pub(crate) fn fts_expression(query: &str) -> String {
 pub(crate) struct AuthScope {
     pub allow_lead: bool,
     pub allowed_tasks: Vec<TaskId>,
-    pub allowed_specs: Vec<String>,
     pub allowed_runs: Vec<RunId>,
     pub allowed_run_threads: Vec<String>,
     pub own_agent_task: Option<(AgentId, TaskId)>,
@@ -465,17 +464,6 @@ fn push_auth_cond(
             .collect();
         branches.push(format!(
             "(t.thread_kind = 'task' AND t.task_id IN ({}))",
-            placeholders.join(", ")
-        ));
-    }
-    if !scope.allowed_specs.is_empty() {
-        let placeholders: Vec<String> = scope
-            .allowed_specs
-            .iter()
-            .map(|s| format!("?{}", push(s.clone().into())))
-            .collect();
-        branches.push(format!(
-            "(t.thread_kind = 'spec' AND t.thread IN ({}))",
             placeholders.join(", ")
         ));
     }

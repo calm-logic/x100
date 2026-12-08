@@ -92,22 +92,10 @@ ids! {
     CommentId => "cmt";
     OneOffCallId => "one";
     CredentialRef => "ref";
-    SpecDocId => "sdc";
-    SpecId => "spc";
     CodebaseId => "cdb";
     BranchId => "brn";
     EnvironmentId => "env";
     EvidenceId => "evi";
-}
-
-impl SpecDocId {
-    pub const fn legacy(kind: crate::spec::SpecKind) -> Self {
-        match kind {
-            crate::spec::SpecKind::Brd => Self::from_u128(1),
-            crate::spec::SpecKind::Prd => Self::from_u128(2),
-            crate::spec::SpecKind::Add => Self::from_u128(3),
-        }
-    }
 }
 
 impl CodebaseId {

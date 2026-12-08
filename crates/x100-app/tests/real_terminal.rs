@@ -151,6 +151,8 @@ fn the_leads_view_shows_its_terminal_connections_screen_as_recorded() {
             sandbox: Default::default(),
 
             remote_repo: false,
+            specs: true,
+            spec_dir: "specs".into(),
             after_merge: None,
             reflection: Default::default(),
             allowed: Default::default(),

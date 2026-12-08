@@ -55,19 +55,6 @@ impl ProjectState {
                 Record::File(*f),
                 ProjectPart::Files,
             ),
-            Target::SpecItem { spec, item } => match self.spec_item_of(*spec, item) {
-                Some(id) => (
-                    self.spec_items.get_mut(&id).map(|r| &mut r.thread),
-                    Record::SpecEntity(id),
-                    ProjectPart::Specs,
-                ),
-                None => (None, Record::Spec(*spec), ProjectPart::Specs),
-            },
-            Target::Spec(spec) => (
-                self.spec_items.get_mut(spec).map(|r| &mut r.thread),
-                Record::SpecEntity(*spec),
-                ProjectPart::Specs,
-            ),
         };
         let thread = thread.ok_or(unknown(record))?;
         let has = |id| {
@@ -211,14 +198,6 @@ impl ProjectState {
                     }
                 }
             }
-            Target::SpecItem { spec, .. } => {
-                self.specs.get(&spec)?;
-                Some(project.lead)
-            }
-            Target::Spec(spec) => {
-                self.spec_items.get(&spec)?;
-                Some(project.lead)
-            }
         };
         let live = |a: AgentId| {
             self.agents
@@ -236,11 +215,6 @@ impl ProjectState {
         match on {
             Target::Task(t) => self.tasks.get(&t).map(|r| r.thread.as_slice()),
             Target::File(f) => self.files.get(&f).map(|r| r.thread.as_slice()),
-            Target::SpecItem { spec, item } => self
-                .spec_item_of(spec, &item)
-                .and_then(|id| self.spec_items.get(&id))
-                .map(|r| r.thread.as_slice()),
-            Target::Spec(spec) => self.spec_items.get(&spec).map(|r| r.thread.as_slice()),
         }
     }
 

@@ -8,22 +8,16 @@ use crate::event::Seq;
 use crate::evidence::{EvidenceDraft, EvidenceKind, Step, Target};
 use crate::file::ContentHash;
 use crate::harness::ModelChoice;
-use crate::id::{
-    AgentId, CodebaseId, EnvironmentId, FileId, JobId, MessageId, SpecDocId, SpecId, TaskId,
-};
+use crate::id::{AgentId, CodebaseId, EnvironmentId, FileId, JobId, MessageId, TaskId};
 use crate::job::Schedule;
 use crate::money::Money;
 use crate::process::ProcessName;
 use crate::size::Size;
 use crate::skill::{SkillChange, SkillName};
-use crate::spec::{SpecKind, SpecPart, SpecStatus};
+use crate::spec::SpecLink;
 use crate::task::{Covered, Progress, Verdict};
 use crate::team::{TeamChange, TeamLeadSpec};
 use crate::time::Timestamp;
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct SpecRef(pub String);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -96,12 +90,8 @@ pub enum ToolCall {
         attachments: Vec<FileId>,
         #[serde(default)]
         parent: Option<TaskId>,
-        #[serde(default)]
-        serves: Option<SpecPart>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        spec_links: Vec<SpecPart>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        spec_ids: Vec<SpecRef>,
+        specs: Vec<SpecLink>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         codebases: Vec<CodebaseId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -149,17 +139,7 @@ pub enum ToolCall {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<Effort>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        spec_links: Option<Vec<SpecPart>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        spec_ids: Option<Vec<SpecRef>>,
-    },
-    ReadSpec {
-        spec: SpecKind,
-    },
-    WriteSpec {
-        spec: SpecKind,
-        status: SpecStatus,
-        body: String,
+        specs: Option<Vec<SpecLink>>,
     },
     ReadFile {
         file: FileId,
@@ -251,43 +231,6 @@ pub enum ToolCall {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         remote_repo: Option<bool>,
     },
-    ListSpecDocs {},
-    ReadSpecDoc {
-        doc: SpecDocId,
-    },
-    WriteSpecDoc {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<SpecDocId>,
-        title: String,
-        #[serde(default)]
-        description: String,
-        status: SpecStatus,
-    },
-    DeleteSpecDoc {
-        doc: SpecDocId,
-    },
-    UpsertSpec {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<SpecId>,
-        doc: SpecDocId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        code: Option<String>,
-        title: String,
-        body: String,
-        category: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        subcategory: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        order: Option<u32>,
-        status: SpecStatus,
-    },
-    DeleteSpec {
-        spec: SpecId,
-    },
-    ReorderSpecs {
-        doc: SpecDocId,
-        order: Vec<SpecId>,
-    },
     ListCodebases {},
     AddCodebase {
         name: String,
@@ -361,9 +304,7 @@ pub enum Delegated {
         #[serde(default)]
         parent: Option<TaskId>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        spec_links: Vec<SpecPart>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        spec_ids: Vec<SpecRef>,
+        specs: Vec<SpecLink>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         codebases: Vec<CodebaseId>,
     },

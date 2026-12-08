@@ -17,7 +17,7 @@ use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::run::{Lease, LeaseEvent, LeaseGrant, LeaseStart, Run, RunEvent, RunPurpose, View};
 use x100_core::size::{MEANINGS, Size, SizeChange};
-use x100_core::spec::{SpecKind, SpecPart};
+use x100_core::spec::SpecLink;
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, Verdict};
 use x100_core::time::Timestamp;
 
@@ -72,13 +72,11 @@ impl Log {
                     raised_by: Party::Agent(raised_by),
                     attachments: vec![],
                     parent,
-                    serves: parent.is_none().then(|| SpecPart {
-                        spec: SpecKind::Brd,
-                        section: Some("Waitlist".into()),
-                        item: None,
-                    }),
-                    also_serves: vec![],
-                    spec_ids: vec![],
+                    specs: parent
+                        .is_none()
+                        .then(|| SpecLink::parse("specs/brief.md#waitlist").unwrap())
+                        .into_iter()
+                        .collect(),
                     codebases: vec![],
                 },
                 opening: Opening::Raised,
@@ -162,6 +160,8 @@ fn project() -> Log {
                 sandbox: Default::default(),
 
                 remote_repo: false,
+                specs: true,
+                spec_dir: "specs".into(),
                 after_merge: None,
                 allowed: BTreeSet::new(),
                 reflection: Default::default(),

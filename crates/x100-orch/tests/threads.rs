@@ -110,13 +110,6 @@ steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The form asks for the email only." } } },
 ]
-
-# A comment on a specification reaches the project lead, which answers in the spec's thread.
-[[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Is this the final copy?" }
-steps = [
-  { call = { post = { to = "{{input:On}}", text = "Yes, that is the final copy.", in_reply_to = "{{input:Comment}}" } } },
-]
 "#;
 
 fn task(s: &ProjectState, title: &str) -> TaskId {
@@ -264,69 +257,11 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
         .await
         .expect_err("standalone file comments are refused");
     assert!(
-        refused.to_string().contains("tasks and specifications"),
+        refused.to_string().contains("only allowed on tasks"),
         "{refused}"
     );
 
-    let doc = x100_core::id::SpecDocId::from_u128(92);
-    let spec = x100_core::id::SpecId::from_u128(93);
-    w.store
-        .log
-        .append_all(vec![
-            (
-                Actor::Agent(w.lead),
-                ProjectEvent::SpecDocumentWritten(x100_core::spec::SpecDocument {
-                    id: doc,
-                    title: "Copy".into(),
-                    description: "Launch copy.".into(),
-                    author: Some(w.lead),
-                    revision: 1,
-                    status: x100_core::spec::SpecStatus::Draft,
-                }),
-            ),
-            (
-                Actor::Agent(w.lead),
-                ProjectEvent::SpecificationWritten(x100_core::spec::Specification {
-                    id: spec,
-                    doc,
-                    code: None,
-                    title: "Hero copy".into(),
-                    body: "Grow something.".into(),
-                    category: "Copy".into(),
-                    subcategory: None,
-                    order: 0,
-                    author: Some(w.lead),
-                    revision: 1,
-                    status: x100_core::spec::SpecStatus::Draft,
-                }),
-            ),
-        ])
-        .unwrap();
-    let on_spec = w
-        .orch
-        .comment(
-            w.project,
-            Target::Spec(spec),
-            "Is this the final copy?".into(),
-            None,
-            None,
-        )
-        .await
-        .unwrap();
-    w.settle().await;
     let s = w.state();
-    assert_eq!(comment_reached(&w.log(), on_spec), [w.lead]);
-    assert_eq!(
-        comments(&s, Target::Spec(spec)),
-        [
-            (Party::Builder, None, "Is this the final copy?".to_owned()),
-            (
-                Party::Agent(w.lead),
-                Some(on_spec),
-                "Yes, that is the final copy.".to_owned()
-            ),
-        ]
-    );
     let builder_items = s.tasks().filter(|t| t.task.raised_by == Party::Builder);
     assert_eq!(
         builder_items.count(),

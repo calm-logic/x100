@@ -350,7 +350,6 @@ impl ProjectState {
                     }
                 }
             }
-            Target::SpecItem { .. } | Target::Spec(_) => (None, self.project.as_ref()?.lead),
         };
         let finished = task
             .and_then(|t| self.task_state(t))

@@ -5,11 +5,10 @@ use x100_core::id::{EnvironmentId, EvidenceId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::{Actor, Party};
 use x100_core::review::{ChangeSummary, Changed, FileStatus};
-use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{Covered, Ran, TaskEvent};
 use x100_core::tool::{AgentOutcome, ToolCall};
 
-use super::{Scene, scene};
+use super::{Scene, link, scene};
 
 fn report(task: TaskId, coverage: Vec<Covered>) -> ToolCall {
     ToolCall::Report {
@@ -19,14 +18,6 @@ fn report(task: TaskId, coverage: Vec<Covered>) -> ToolCall {
         no_evidence: None,
         evidence: vec![],
         coverage,
-    }
-}
-
-fn item(text: &str) -> SpecPart {
-    SpecPart {
-        spec: SpecKind::Prd,
-        section: Some("Export".into()),
-        item: Some(text.into()),
     }
 }
 
@@ -48,8 +39,8 @@ fn linked(s: &mut Scene) {
     let mut state = s.state.clone();
     let mut seq = state.seq().unwrap().0;
     let links = vec![
-        item("PRD-3 Non-Latin text converts"),
-        item("PRD-4 Tables kept"),
+        link("specs/export.md#prd-3"),
+        link("specs/export.md#prd-4-tables-kept"),
     ];
     s.append(
         &mut state,
@@ -58,7 +49,7 @@ fn linked(s: &mut Scene) {
             Actor::Agent(s.f.tech),
             ProjectEvent::Task {
                 task: s.f.api,
-                event: TaskEvent::SpecLinksSet(links),
+                event: TaskEvent::SpecsSet(links),
             },
         )],
         false,
@@ -73,19 +64,22 @@ fn a_report_that_leaves_out_a_linked_spec_item_is_refused_naming_it() {
     let (backend, api) = (s.f.backend, s.f.api);
     let refused = s.refused(backend, &report(api, vec![]));
     assert!(
-        refused.contains("\"PRD: Export > PRD-3 Non-Latin text converts\"")
-            && refused.contains("\"PRD: Export > PRD-4 Tables kept\""),
+        refused.contains("\"specs/export.md#prd-3\"")
+            && refused.contains("\"specs/export.md#prd-4-tables-kept\""),
         "{refused}"
     );
     let one = s.refused(
         backend,
-        &report(api, vec![covered("Non-Latin text", Some("PRD-3"), true)]),
+        &report(
+            api,
+            vec![covered("Non-Latin text", Some("specs/export.md#prd-3"), true)],
+        ),
     );
-    assert!(!one.contains("PRD-3"), "{one}");
-    assert!(one.contains("PRD-4 Tables kept"), "{one}");
+    assert!(!one.contains("prd-3"), "{one}");
+    assert!(one.contains("specs/export.md#prd-4-tables-kept"), "{one}");
     let both = vec![
-        covered("Non-Latin text", Some("PRD-3"), true),
-        covered("Tables", Some("prd-4"), false),
+        covered("Non-Latin text", Some("specs/export.md#prd-3"), true),
+        covered("Tables", Some("#PRD-4-tables-kept"), false),
     ];
     s.call(backend, &report(api, both.clone()))
         .expect("every linked item is covered");
@@ -104,6 +98,30 @@ fn a_report_that_leaves_out_a_linked_spec_item_is_refused_naming_it() {
         coverage: vec![],
     };
     s.call(backend, &failed).expect("a failed report goes");
+}
+
+#[test]
+fn with_specs_off_a_report_needs_no_spec_coverage() {
+    use x100_core::project::SettingChange;
+    let mut s = scene();
+    linked(&mut s);
+    let mut state = s.state.clone();
+    let mut seq = state.seq().unwrap().0;
+    s.append(
+        &mut state,
+        &mut seq,
+        vec![(
+            Actor::Builder,
+            ProjectEvent::SettingChanged(SettingChange::Specs(false)),
+        )],
+        false,
+    );
+    let (backend, api) = (s.f.backend, s.f.api);
+    let refused = s.refused(backend, &report(api, vec![]));
+    assert!(refused.contains("specs/export.md#prd-3"), "{refused}");
+    s.state = state;
+    s.call(backend, &report(api, vec![]))
+        .expect("with specs off no linked heading is asked for");
 }
 
 #[test]
@@ -136,10 +154,10 @@ fn the_reviewer_sees_an_item_not_met_first_and_the_merge_request() {
         false,
     );
     s.state = state;
-    let mut met = covered("Non-Latin text converts", Some("PRD-3"), true);
+    let mut met = covered("Non-Latin text converts", Some("specs/export.md#prd-3"), true);
     met.evidence = vec![evidence.id];
     met.ran = None;
-    let unmet = covered("Tables kept", Some("PRD-4"), false);
+    let unmet = covered("Tables kept", Some("specs/export.md#prd-4-tables-kept"), false);
     let plan = s
         .call(backend, &report(api, vec![met, unmet]))
         .expect("covered");
@@ -181,9 +199,11 @@ fn the_reviewer_sees_an_item_not_met_first_and_the_merge_request() {
     let mut seq = state.seq().unwrap().0;
     s.append(&mut state, &mut seq, events, false);
     let text = crate::pack::describe(&state, tech, &InboxItem::Report { task: api });
-    let unmet_at = text.find("NOT MET: Tables kept (PRD-4)").expect(&text);
+    let unmet_at = text
+        .find("NOT MET: Tables kept (specs/export.md#prd-4-tables-kept)")
+        .expect(&text);
     let met_at = text
-        .find("met: Non-Latin text converts (PRD-3)")
+        .find("met: Non-Latin text converts (specs/export.md#prd-3)")
         .expect(&text);
     assert!(unmet_at < met_at, "the item not met comes first: {text}");
     for words in [
@@ -244,7 +264,8 @@ fn the_tool_texts_carry_the_review_coverage_and_hard_input_rules() {
     let report = Tool::Report.description();
     for words in [
         "Completed work gives `coverage`",
-        "every spec item the task links (a report that leaves one out is refused)",
+        "every spec heading the task links, by its `path#anchor` in `spec` (a report that \
+         leaves one out is refused)",
         "with inputs of your own and not only the happy path",
         "A known limit that breaks something the ask requires is not met, not a footnote.",
     ] {
@@ -253,9 +274,6 @@ fn the_tool_texts_carry_the_review_coverage_and_hard_input_rules() {
     for tool in [
         Tool::Delegate,
         Tool::RaiseTask,
-        Tool::WriteSpec,
-        Tool::UpsertSpec,
-        Tool::WriteSpecDoc,
     ] {
         assert!(
             tool.description().contains(HARD_INPUTS),

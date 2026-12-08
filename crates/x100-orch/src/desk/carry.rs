@@ -154,6 +154,16 @@ pub(super) fn plan(
         ),
         _ => None,
     };
+    let spec_texts = linked(call).map(|links| {
+        w.read(|s| {
+            let git = git_of(s).ok_or("the project has no code directory yet")?;
+            Ok::<_, String>((git, s.lease(*lease).and_then(|l| l.run.task)))
+        })
+        .and_then(|(git, task)| {
+            let branch = crate::specs::caller_branch(&git, action.agent, task);
+            crate::specs::fetch(&git, Some(branch), links)
+        })
+    });
     let daemon = using.shared.as_ref().map(|s| s.daemon.state());
     let (clock, dice) = (w.clock(), w.dice());
     w.read(|s| {
@@ -173,11 +183,27 @@ pub(super) fn plan(
             found: found.as_ref(),
             file_read: file_read.as_ref(),
             merge_request: merge_request.as_ref(),
+            spec_texts: spec_texts.as_ref(),
             daemon: daemon.as_ref(),
             suppress_comment_wake: using.suppress_comment_wake,
         };
         tools::plan(s, &ctx, call)
     })
+}
+
+fn linked(call: &ToolCall) -> Option<&[x100_core::spec::SpecLink]> {
+    let links = match call {
+        ToolCall::RaiseTask { specs, .. } => specs.as_slice(),
+        ToolCall::UpdateTask {
+            specs: Some(specs), ..
+        } => specs.as_slice(),
+        ToolCall::Delegate {
+            task: x100_core::tool::Delegated::New { specs, .. },
+            ..
+        } => specs.as_slice(),
+        _ => return None,
+    };
+    (!links.is_empty()).then_some(links)
 }
 
 pub(super) fn execute(
@@ -433,9 +459,6 @@ pub(super) fn execute(
             reply
         }
     };
-    if let (ToolCall::WriteSpec { spec, body, .. }, Some(git)) = (call, &git) {
-        crate::workdir::write_spec_file(git, *spec, body);
-    }
     if let Some(agent) = plan.interrupt {
         ctx.interrupt(
             agent,

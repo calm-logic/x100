@@ -32,7 +32,6 @@ pub enum ThreadKind {
     Lead,
     Run,
     Task,
-    Spec,
 }
 
 impl ThreadKind {
@@ -41,7 +40,6 @@ impl ThreadKind {
             ThreadKind::Lead => "lead",
             ThreadKind::Run => "run",
             ThreadKind::Task => "task",
-            ThreadKind::Spec => "spec",
         }
     }
 }
@@ -54,7 +52,6 @@ impl FromStr for ThreadKind {
             "lead" => Ok(ThreadKind::Lead),
             "run" => Ok(ThreadKind::Run),
             "task" => Ok(ThreadKind::Task),
-            "spec" => Ok(ThreadKind::Spec),
             other => Err(format!("unknown thread kind {other:?}")),
         }
     }
@@ -628,33 +625,6 @@ impl NewThreadItem {
             parent_call: None,
             agent_id,
             task_id,
-            turn: None,
-            author: author.into(),
-            at,
-            visibility: Visibility::Shared,
-            streaming: false,
-            read_state: None,
-            body,
-        }
-    }
-
-    pub fn for_spec(
-        thread: impl Into<String>,
-        item_id: impl Into<String>,
-        agent_id: Option<AgentId>,
-        author: impl Into<String>,
-        at: Timestamp,
-        body: ItemBody,
-    ) -> Self {
-        Self {
-            thread: thread.into(),
-            thread_kind: ThreadKind::Spec,
-            item_id: item_id.into(),
-            run_id: None,
-            lease: None,
-            parent_call: None,
-            agent_id,
-            task_id: None,
             turn: None,
             author: author.into(),
             at,

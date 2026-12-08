@@ -76,6 +76,8 @@ impl Log {
                 sandbox: Default::default(),
 
                 remote_repo: false,
+                specs: true,
+                spec_dir: "specs".into(),
                 after_merge: None,
                 allowed: BTreeSet::new(),
                 reflection: Default::default(),
@@ -591,9 +593,7 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
                 raised_by: Party::Builder,
                 attachments: vec![],
                 parent: None,
-                serves: None,
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: vec![],
                 codebases: vec![],
             },
             opening: Opening::Delegated(Assignment {
@@ -1153,9 +1153,7 @@ fn queued(log: &mut Log) {
                 raised_by: Party::Agent(LEAD),
                 attachments: vec![],
                 parent: Some(SITE),
-                serves: None,
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: vec![],
                 codebases: vec![],
             },
             opening: Opening::Delegated(Assignment {

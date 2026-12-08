@@ -67,20 +67,12 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist is live." } } },
 ]
 
-# The builder's upload is on no task, so a comment on it reaches the project lead.
-[[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Use this logo" }
-steps = [
-  { call = { post = { to = "{{input:On}}", text = "Noted: the logo goes in with the next change to the page.", in_reply_to = "{{input:Comment}}" } } },
-]
-
 # Woken because the builder's request has had no answer, the project lead opens it as work and takes it
 # up. Listed first: the reminder quotes the request, which the next entry also matches.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "- Add a dark mode" }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# Waitlist\n## Dark mode\nA dark theme." } } },
-  { call = { raise_task = { title = "Dark mode", ask = "A dark theme for the page.", attachments = [], serves = { spec = "brd", section = "Dark mode" } } }, save = "dark" },
+  { call = { raise_task = { title = "Dark mode", ask = "A dark theme for the page.", attachments = [], specs = ["specs/waitlist.md#dark-mode"] } }, save = "dark" },
   { call = { start_task = { task = "{{dark.task}}" } } },
   { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Theme the page", ask = "Dark colours.", attachments = [], parent = "{{dark.task}}" } }, effort = "low" } }, save = "theme" },
   { call = { wait = { task = "{{dark.task}}", progress = { note = "With Tech.", done = 10 } } } },
@@ -96,7 +88,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The page is dark." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dark mode is live.", coverage = [{ requirement = "A dark theme", spec = "BRD: Dark mode", met = true, how = "opened the page", ran = { command = "open index.html", result = "dark" } }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dark mode is live.", coverage = [{ requirement = "A dark theme", spec = "specs/waitlist.md#dark-mode", met = true, how = "opened the page", ran = { command = "open index.html", result = "dark" } }] } } },
 ]
 
 # A project lead that hands new work straight to a lead, never taking it up with `start_task`, and ends
@@ -126,7 +118,11 @@ fn comment_reached(log: &[Envelope<ProjectEvent>], comment: CommentId) -> Vec<Ag
 }
 
 async fn built() -> World {
-    let w = World::new(Setup::new(SCRIPT)).await;
+    let w = World::new(Setup {
+        files: &[("specs/waitlist.md", "# Waitlist\n\n## Dark mode\nA dark theme.\n")],
+        ..Setup::new(SCRIPT)
+    })
+    .await;
     w.send("Build the waitlist").await;
     w.settle().await;
     let s = w.state();
@@ -139,7 +135,7 @@ async fn built() -> World {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_the_lead() {
+async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_is_refused() {
     let w = built().await;
     let (tech, ui) = (w.agent("Tech"), w.agent("UI"));
     let form = w
@@ -219,63 +215,12 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
         .await
         .expect_err("standalone file comments are refused");
     assert!(
-        refused.to_string().contains("tasks and specifications"),
+        refused.to_string().contains("only allowed on tasks"),
         "{refused}"
     );
 
-    let doc = x100_core::id::SpecDocId::from_u128(93);
-    let spec = x100_core::id::SpecId::from_u128(94);
-    w.store
-        .log
-        .append_all(vec![
-            (
-                Actor::Agent(w.lead),
-                ProjectEvent::SpecDocumentWritten(x100_core::spec::SpecDocument {
-                    id: doc,
-                    title: "Branding".into(),
-                    description: "Visual branding requirements.".into(),
-                    author: Some(w.lead),
-                    revision: 1,
-                    status: x100_core::spec::SpecStatus::Draft,
-                }),
-            ),
-            (
-                Actor::Agent(w.lead),
-                ProjectEvent::SpecificationWritten(x100_core::spec::Specification {
-                    id: spec,
-                    doc,
-                    code: None,
-                    title: "Page logo".into(),
-                    body: "Display the Fernleaf logo in the header.".into(),
-                    category: "Branding".into(),
-                    subcategory: None,
-                    order: 0,
-                    author: Some(w.lead),
-                    revision: 1,
-                    status: x100_core::spec::SpecStatus::Draft,
-                }),
-            ),
-        ])
-        .unwrap();
-    let on_spec = w
-        .orch
-        .comment(
-            w.project,
-            Target::Spec(spec),
-            "Use this logo on the page.".into(),
-            None,
-            None,
-        )
-        .await
-        .unwrap();
     w.settle().await;
     let s = w.state();
-    assert_eq!(comment_reached(&w.log(), on_spec), [w.lead]);
-    let thread = s.thread(Target::Spec(spec)).unwrap();
-    assert!(
-        answered(thread, on_spec),
-        "the project lead answered on the spec"
-    );
     assert_eq!(s.tasks().count(), 3, "no comment opened a task");
     w.finish().await;
 }

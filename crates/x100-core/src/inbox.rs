@@ -15,9 +15,6 @@ use crate::wait::WaitEnd;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InboxItem {
-    BuilderDocument {
-        document: crate::id::SpecDocId,
-    },
     Task {
         task: TaskId,
     },

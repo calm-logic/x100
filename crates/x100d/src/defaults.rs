@@ -20,6 +20,8 @@ pub fn settings(daemon: &DaemonState, scripted: bool) -> Settings {
         sandbox: Default::default(),
 
         remote_repo: false,
+        specs: true,
+        spec_dir: "specs".into(),
         after_merge: None,
         reflection: x100_core::signal::ReflectionSettings::NEW_PROJECT,
         allowed: allowed(daemon, scripted),

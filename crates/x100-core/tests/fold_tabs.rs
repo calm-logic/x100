@@ -11,7 +11,6 @@ use x100_core::run::{
     EndReason, Failure, HandoffCause, InFlight, LeaseStart, LeaseState, PlannedReason,
     TakeoverCause,
 };
-use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::task::TaskState;
 use x100_core::testing::{Fernleaf, MACHINE, fernleaf, gpt, opus, sonnet};
 
@@ -353,20 +352,9 @@ fn held_actions_show_what_they_are_why_and_how_they_were_decided() {
 #[test]
 fn specs_settings_preview_and_the_sidebar() {
     let (f, s) = scenario();
-    let brd = s.spec(SpecKind::Brd).unwrap();
     assert_eq!(
-        (brd.spec.author, brd.spec.revision, brd.spec.status),
-        (f.lead, 2, SpecStatus::Approved)
-    );
-    let prd = s.spec(SpecKind::Prd).unwrap();
-    assert_eq!(
-        (prd.spec.author, prd.spec.revision, prd.spec.status),
-        (f.product, 2, SpecStatus::Approved)
-    );
-    let add = s.spec(SpecKind::Add).unwrap();
-    assert_eq!(
-        (add.spec.author, add.spec.revision, add.spec.status),
-        (f.tech, 1, SpecStatus::Draft)
+        s.task(f.brief).unwrap().task.specs,
+        [x100_core::spec::SpecLink::parse("specs/brief.md#launch").unwrap()]
     );
 
     let project = s.project().unwrap();
@@ -377,6 +365,8 @@ fn specs_settings_preview_and_the_sidebar() {
     );
     assert_eq!(project.settings.ask_me_about, AskMeAbout::MediumAndUp);
     assert_eq!(project.settings.allowed.len(), 2);
+    assert!(project.settings.specs);
+    assert_eq!(project.settings.spec_dir, "specs");
     assert_eq!(project.preview.as_deref(), Some("http://localhost:4321"));
 
     assert!(s.is_live());

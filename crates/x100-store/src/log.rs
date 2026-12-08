@@ -310,7 +310,6 @@ impl Folded for ProjectState {
                         .file(*file)
                         .and_then(|f| f.file.evidence.as_ref())
                         .map(|ev| ev.task),
-                    Target::Spec(_) | Target::SpecItem { .. } => None,
                 };
                 let (agent_id, author) = party_parts(c.by);
                 let item_id = format!("comment:{}", c.id);
@@ -323,26 +322,15 @@ impl Folded for ProjectState {
                     evidence: c.evidence.clone(),
                     line: c.at.clone(),
                 };
-                match (task, &c.on) {
-                    (Some(task), _) => out.push(NewThreadItem::for_task(
+                if let Some(task) = task {
+                    out.push(NewThreadItem::for_task(
                         task,
                         item_id,
                         agent_id,
                         author,
                         envelope.at,
                         body,
-                    )),
-                    (None, Target::Spec(_) | Target::SpecItem { .. }) => {
-                        out.push(NewThreadItem::for_spec(
-                            c.on.to_string(),
-                            item_id,
-                            agent_id,
-                            author,
-                            envelope.at,
-                            body,
-                        ))
-                    }
-                    (None, _) => {}
+                    ));
                 }
             }
             ProjectEvent::MessageSent(m) => {

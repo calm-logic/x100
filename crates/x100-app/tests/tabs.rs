@@ -734,3 +734,30 @@ fn a_log_of_many_pages_is_read_by_the_page_and_laid_out_by_the_screenful(o: &mut
     );
     assert_eq!(lines[0], seq);
 }
+
+#[test]
+fn with_specs_off_the_specs_tab_is_hidden_and_on_shows_it_again() {
+    let mut o = script();
+    let set = |o: &Open, on: bool| {
+        o.run
+            .rt
+            .block_on(o.client.change_setting(
+                o.project,
+                x100_core::project::SettingChange::Specs(on),
+            ))
+            .expect("the setting is taken");
+    };
+    assert!(bounds(&mut o.vcx, "tab-Specs").is_some());
+
+    set(&o, false);
+    pump_until(&mut o.vcx, "the Specs tab goes", |vcx| {
+        bounds(vcx, "tab-Specs").is_none()
+    });
+    assert!(bounds(&mut o.vcx, "tab-Tasks").is_some());
+    assert!(!o.state().project().unwrap().settings.specs);
+
+    set(&o, true);
+    pump_until(&mut o.vcx, "the Specs tab is back", |vcx| {
+        bounds(vcx, "tab-Specs").is_some()
+    });
+}

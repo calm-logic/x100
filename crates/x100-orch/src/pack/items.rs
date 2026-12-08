@@ -290,7 +290,6 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             }
             None => format!("A report on a task that is not in the log.\nReport on: {task}"),
         },
-        InboxItem::BuilderDocument { document } => format!("Builder created document {document}."),
         InboxItem::Raised { task } => match state.task(*task) {
             Some(t) if t.assigned_to_builder => format!(
                 "The builder is doing {}. Leave it assigned to the builder.\nTask: {task}",
@@ -403,7 +402,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                  neither answered nor taken up as work, and the builder is still waiting.\n{}\n\
                  Answer it now. A question or a small request is answered in a line with \
                  `message` to the builder. New work is opened: `raise_task` at the top of the \
-                 tree with `serves`, take it up with `start_task`, then delegate its parts to \
+                 tree, take it up with `start_task`, then delegate its parts to \
                  your leads, and tell the builder.",
                 said.join("\n")
             )
@@ -650,42 +649,6 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
         Target::File(f) => state
             .file(*f)
             .map_or(format!("file {f}"), |r| format!("the file {}", r.file.name)),
-        Target::SpecItem { spec, item } => {
-            let name = match spec {
-                x100_core::spec::SpecKind::Brd => "BRD",
-                x100_core::spec::SpecKind::Prd => "PRD",
-                x100_core::spec::SpecKind::Add => "ADD",
-            };
-            match state
-                .spec(*spec)
-                .and_then(|s| s.spec.find_item_by_key(item))
-            {
-                Some(found) => match found.section {
-                    Some(sec) => format!("the {name} item \"{}\" (under \"{sec}\")", found.text),
-                    None => format!("the {name} item \"{}\"", found.text),
-                },
-                None => format!("the {name} item \"{item}\""),
-            }
-        }
-        Target::Spec(s) => match state.spec_entity(*s) {
-            Some(rec) => {
-                let doc_title = state
-                    .spec_doc(rec.spec.doc)
-                    .map(|d| d.doc.title.as_str())
-                    .unwrap_or("Spec");
-                match &rec.spec.subcategory {
-                    Some(sub) => format!(
-                        "specification \"{}\" ({doc_title} / {} / {sub})",
-                        rec.spec.title, rec.spec.category
-                    ),
-                    None => format!(
-                        "specification \"{}\" ({doc_title} / {})",
-                        rec.spec.title, rec.spec.category
-                    ),
-                }
-            }
-            None => format!("specification {s}"),
-        },
     };
     if let Some(line) = &c.at {
         return line_comment_text(state, on, c, line, &thread[..at]);
@@ -717,12 +680,7 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
     let finished = matches!(on, Target::Task(t)
         if state.task(*t).is_some_and(|r| r.state.is_finished()));
     let project_lead = state.project().map(|p| p.lead);
-    text.push_str(if matches!(on, Target::SpecItem { .. } | Target::Spec(_)) {
-        "\nReview this comment on the specification. If it changes the requirement, update the \
-         spec (with `upsert_spec` or `write_spec` as project lead) and update any affected tasks or notify \
-         the relevant worker via task comments, then reply in this thread with `post` and \
-         `in_reply_to` if a response is needed."
-    } else if finished && state.comment_route(on.clone()) == project_lead {
+    text.push_str(if finished && state.comment_route(on.clone()) == project_lead {
         "\nThat work is finished. Reply in its thread with `post` and `in_reply_to` if a \
          response is needed. If the comment asks for a change, raise it with `raise_task` under \
          that task, take it up with `start_task` and delegate it, and say so in your reply."
@@ -750,7 +708,6 @@ fn line_comment_text(
             format!("the task \"{}\"", r.task.title)
         }),
         Target::File(f) => format!("file {f}"),
-        Target::SpecItem { .. } | Target::Spec(_) => on.to_string(),
     };
     let into = "the project's main branch";
     let (which, did) = match &line.removed {

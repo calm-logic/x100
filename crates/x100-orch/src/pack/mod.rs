@@ -343,7 +343,8 @@ fn head_split(
                 format!("You are {}, no longer on the team.", a.role),
             ),
         };
-        let _ = write!(sys, "\nHOW YOU WORK:\n{}", guide::guide(position));
+        let specs = state.project().is_some_and(|p| p.settings.specs);
+        let _ = write!(sys, "\nHOW YOU WORK:\n{}", guide::guide(position, specs));
         let _ = write!(sys, "\nYOUR WORKING DIRECTORY:\n{}\n", for_.workspace);
         if position == guide::Position::Lead
             && let Some(objective) = crate::rounds::standing(state)
@@ -476,11 +477,15 @@ fn head_split(
              harnesses so the task can fail over.",
         );
     }
-    let specs_overview = specs_summary(state);
-    if !specs_overview.is_empty() {
+    let overview = state
+        .project()
+        .zip(git)
+        .and_then(|(p, git)| crate::specs::summary(git, &p.settings, SPECS_CHARS));
+    if let Some(overview) = overview {
         let _ = write!(
             init,
-            "\nPROJECT SPECS (living documents about the project; use `read_spec` for full text):\n{specs_overview}"
+            "\nPROJECT SPECS (the Markdown files under the spec folder on main, each heading \
+             linked as `path#anchor`; read a file in your working directory):\n{overview}"
         );
     }
     if is_manager && !for_.allowed_models.trim().is_empty() {
@@ -520,7 +525,7 @@ fn head_split(
             t.priority.name(),
             t.size.map_or("not set".to_owned(), |s| s.words()),
         );
-        init.push_str(&place(state, t.task.id));
+        init.push_str(&place(state, t.task.id, git));
         let _ = writeln!(
             init,
             "{}{}",
@@ -650,7 +655,7 @@ fn head(
     format!("{sys}\n{init}")
 }
 
-fn place(state: &ProjectState, task: TaskId) -> String {
+fn place(state: &ProjectState, task: TaskId, git: Option<&Git>) -> String {
     let ancestry = state.ancestry(task);
     let mut out = String::new();
     let above: Vec<String> = ancestry
@@ -663,86 +668,35 @@ fn place(state: &ProjectState, task: TaskId) -> String {
     if !above.is_empty() {
         let _ = writeln!(out, "Part of: {}", above.join(" > "));
     }
-    let links: Vec<x100_core::spec::SpecPart> = ancestry
+    let links = ancestry
         .iter()
-        .find_map(|t| {
-            let l = state.task(*t)?.spec_links();
-            (!l.is_empty()).then_some(l)
-        })
-        .unwrap_or_default();
-    for part in links {
-        let gone = state
-            .spec(part.spec)
-            .is_some_and(|latest| !part.found_in(&latest.spec));
-        let note = if gone {
-            if part.item.is_some() {
-                " (a line item the spec's latest revision no longer has)"
-            } else {
-                " (a section the spec's latest revision no longer has)"
-            }
-        } else {
-            ""
+        .filter_map(|t| state.task(*t))
+        .map(|t| &t.task.specs)
+        .find(|l| !l.is_empty());
+    for link in links.into_iter().flatten() {
+        let note = match git.map(|g| on_main(g, link)) {
+            Some(false) => " (main has no such heading)",
+            _ => "",
         };
-        let _ = writeln!(out, "Serves: {part}{note}");
+        let _ = writeln!(out, "Spec: {link}{note}");
     }
     out
 }
 
-fn specs_summary(state: &ProjectState) -> String {
-    use x100_core::spec::{SpecKind, SpecStatus};
-    const MAX_CHARS: usize = 3_500;
-    const MAX_ITEMS_PER_SPEC: usize = 12;
-    let mut out = String::new();
-    for kind in [SpecKind::Brd, SpecKind::Prd, SpecKind::Add] {
-        let Some(rec) = state.spec(kind) else {
-            continue;
-        };
-        let s = &rec.spec;
-        let label = match kind {
-            SpecKind::Brd => "BRD",
-            SpecKind::Prd => "PRD",
-            SpecKind::Add => "ADD",
-        };
-        let status = match s.status {
-            SpecStatus::Draft => "Draft",
-            SpecStatus::Approved => "Approved",
-            SpecStatus::Withdrawn => "Withdrawn",
-        };
-        let headings = s.headings();
-        let heading_list = if headings.is_empty() {
-            String::new()
-        } else {
-            format!("; sections: {}", headings.join(", "))
-        };
-        let _ = writeln!(
-            out,
-            "- {label} (rev {}, {status}){heading_list}",
-            s.revision
-        );
-        let items = s.items();
-        for item in items.iter().take(MAX_ITEMS_PER_SPEC) {
-            let sec = item.section.map(|h| format!("[{h}] ")).unwrap_or_default();
-            let text = match item.text.char_indices().nth(100) {
-                Some((end, _)) => format!("{}…", item.text[..end].trim_end()),
-                None => item.text.to_owned(),
-            };
-            let line = format!("  * {sec}{text}\n");
-            if out.len() + line.len() > MAX_CHARS {
-                out.push_str("  * [truncated; call `read_spec` for full list]\n");
-                return out;
-            }
-            out.push_str(&line);
+fn on_main(git: &Git, link: &x100_core::spec::SpecLink) -> bool {
+    let Ok(main) = branches::main_branch(git) else {
+        return true;
+    };
+    match git.committed_text(&main, link.path()) {
+        Ok(Some(text)) => {
+            x100_core::spec::find(&x100_core::spec::headings(&text), link.anchor()).is_some()
         }
-        if items.len() > MAX_ITEMS_PER_SPEC {
-            let _ = writeln!(
-                out,
-                "  * ... and {} more items (call `read_spec` for full list)",
-                items.len() - MAX_ITEMS_PER_SPEC
-            );
-        }
+        Ok(None) => false,
+        Err(_) => true,
     }
-    out
 }
+
+const SPECS_CHARS: usize = 3_500;
 
 fn marked(t: &x100_core::fold::TaskRecord) -> String {
     match t.marks() {
@@ -817,12 +771,12 @@ fn epics(state: &ProjectState) -> String {
             Some(Phase::Planned) => "planned",
             _ => "done",
         };
-        let links = t.spec_links();
+        let links = &t.task.specs;
         let serves = if links.is_empty() {
             String::new()
         } else {
             format!(
-                ", serves {}",
+                ", specs {}",
                 links
                     .iter()
                     .map(ToString::to_string)

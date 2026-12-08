@@ -59,9 +59,7 @@ impl Log {
                     raised_by: Party::Agent(tech),
                     attachments: vec![],
                     parent,
-                    serves: None,
-                    also_serves: vec![],
-                    spec_ids: vec![],
+                    specs: vec![],
                     codebases: vec![],
                 },
                 opening: Opening::Delegated(Assignment::new(

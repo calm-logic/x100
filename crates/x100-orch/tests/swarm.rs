@@ -19,28 +19,23 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# Project lead creates first-class specs, registers local + Homebox environments, forms Tech, and
-# delegates the optimization task linked to the latency specification.
+# Project lead registers local + Homebox environments, forms Tech, and delegates the optimization
+# task linked to the latency heading of the builder's spec file.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Optimize the query engine" }
 steps = [
-  { call = { write_spec_doc = { title = "Query Engine Performance", description = "Latency and memory targets.", status = "approved" } }, save = "doc" },
-  { call = { upsert_spec = { doc = "{{doc.doc}}", code = "PERF-1", title = "P99 query latency", body = "Keep p99 latency under 20ms.", category = "Performance", subcategory = "Latency", order = 0, status = "approved" } }, save = "lat" },
-  { call = { upsert_spec = { doc = "{{doc.doc}}", code = "PERF-2", title = "Heap overhead", body = "Keep heap overhead under 64MB.", category = "Performance", subcategory = "Memory", order = 1, status = "approved" } }, save = "mem" },
   { call = { upsert_environment = { name = "local-bench", kind = { local = {} }, purpose = "compute", status = "active" } }, save = "env_local" },
   { call = { upsert_environment = { name = "staging-homebox", kind = { homebox = { instance = "https://hb.example", project_id = "hb_1", project_name = "query-engine", environment = "staging" } }, purpose = "staging", url = "https://staging.hb.example", status = "active" } }, save = "env_hb" },
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs performance engineering.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Optimize query engine", ask = "Benchmark three strategies in parallel and land the fastest.", attachments = [], spec_ids = ["{{lat.spec}}"] } }, effort = "medium" } }, save = "opt" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Specs and environments recorded; Tech is running strategy swarm.", done = 20 } } } },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Optimize query engine", ask = "Benchmark three strategies in parallel and land the fastest.", attachments = [], specs = ["specs/perf.md#perf-1"] } }, effort = "medium" } }, save = "opt" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Environments recorded; Tech is running strategy swarm.", done = 20 } } } },
 ]
 
-# Tech attempts a non-lead spec write (refused), creates one durable Optimizer worker with
+# Tech creates one durable Optimizer worker with
 # max_concurrency = 3, and delegates 3 competing strategies concurrently to that single worker.
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Optimize query engine" }
 steps = [
-  { call = { write_spec_doc = { title = "Unauthorized", description = "Should fail.", status = "draft" } } },
-  { call = { list_spec_docs = {} } },
   { call = { create_worker = { role = "Optimizer", charter = "Implements and benchmarks one query optimization strategy per task.", manager = false, max_concurrency = 3 } }, save = "opt" },
   { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { title = "Strategy A: index scan", ask = "Implement strategy_a.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { title = "Strategy B: vectorized hash", ask = "Implement strategy_b.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "b" },
@@ -108,7 +103,7 @@ steps = [
   { call = { review = { task = "{{a.task}}", verdict = { discard = { reason = "Slower than vectorized hash (42ms vs 11ms)." } } } } },
   { call = { review = { task = "{{c.task}}", verdict = { discard = { reason = "Slower than vectorized hash (68ms vs 11ms)." } } } } },
   { call = { review = { task = "{{b.task}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Strategy B won at 11ms p99 and is merged; A and C discarded.", coverage = [{ requirement = "P99 query latency under 20ms", spec = "PERF-1", met = true, how = "benchmarked the three strategies", ran = { command = "cargo bench", result = "B at 11ms p99" } }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Strategy B won at 11ms p99 and is merged; A and C discarded.", coverage = [{ requirement = "P99 query latency under 20ms", spec = "specs/perf.md#perf-1", met = true, how = "benchmarked the three strategies", ran = { command = "cargo bench", result = "B at 11ms p99" } }] } } },
 ]
 
 [[turn]]
@@ -119,10 +114,14 @@ steps = [
 ]
 "#;
 
+const PERF: &str = "# Query engine performance\n\n## PERF-1: P99 query latency\nKeep p99 latency \
+                    under 20ms.\n\n## PERF-2: Heap overhead\nKeep heap overhead under 64MB.\n";
+
 #[tokio::test(flavor = "multi_thread")]
 async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_losers() {
     let mut setup = Setup::new(SCRIPT);
     setup.serial = false;
+    setup.files = &[("specs/perf.md", PERF)];
     let w = World::new(setup).await;
     let epic = w.send("Optimize the query engine").await;
     w.settle().await;
@@ -208,23 +207,19 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
         ));
     }
 
-    let docs: Vec<_> = s.spec_docs().collect();
-    assert_eq!(docs.len(), 1);
-    assert_eq!(docs[0].doc.title, "Query Engine Performance");
-    let specs = s.specs_in_doc(docs[0].doc.id);
-    assert_eq!(specs.len(), 2);
-    assert_eq!(specs[0].spec.code.as_deref(), Some("PERF-1"));
-    assert_eq!(specs[0].spec.category, "Performance");
-    assert_eq!(specs[0].spec.subcategory.as_deref(), Some("Latency"));
-    assert_eq!(specs[1].spec.code.as_deref(), Some("PERF-2"));
-    assert_eq!(specs[1].spec.subcategory.as_deref(), Some("Memory"));
-
-    assert!(
-        s.actions().any(|a| a.action.agent == tech
-            && a.error
-                .as_deref()
-                .is_some_and(|e| e.contains("only the project lead"))),
-        "non-lead spec doc write must be refused"
+    let optimize = s
+        .tasks()
+        .find(|t| t.task.title == "Optimize query engine")
+        .expect("the delegated task");
+    assert_eq!(
+        optimize.task.specs,
+        [x100_core::spec::SpecLink::parse("specs/perf.md#perf-1").unwrap()]
+    );
+    assert_eq!(optimize.state.assignment().map(|a| a.assignee), Some(tech));
+    let report = optimize.state.report().expect("Tech's report");
+    assert_eq!(
+        report.coverage[0].spec.as_deref(),
+        Some("specs/perf.md#perf-1")
     );
 
     assert!(s.environments().any(|e| {

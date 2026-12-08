@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use super::project::{Project, ProjectState};
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, FileRecord, JobRecord, LeaseRecord, MessageRecord,
-    RunRecord, SkillRecord, SpecRecord, Spent, TaskRecord,
+    RunRecord, SkillRecord, Spent, TaskRecord,
 };
 use crate::action::{ActionState, Permit};
 use crate::agent::{AgentState, Position};
@@ -16,7 +16,6 @@ use crate::message::Route;
 use crate::money::{Money, Percent, Usage};
 use crate::party::Party;
 use crate::run::{Lease, LeaseStart};
-use crate::spec::SpecKind;
 use crate::task::{ReviewState, TaskState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -257,14 +256,6 @@ impl ProjectState {
 
     pub fn ever_assigned(&self, agent: AgentId) -> bool {
         self.gate.was_assigned(agent)
-    }
-
-    pub fn specs(&self) -> impl Iterator<Item = &SpecRecord> {
-        self.specs.values()
-    }
-
-    pub fn spec(&self, kind: SpecKind) -> Option<&SpecRecord> {
-        self.specs.get(&kind)
     }
 
     pub fn files(&self) -> impl Iterator<Item = &FileRecord> {

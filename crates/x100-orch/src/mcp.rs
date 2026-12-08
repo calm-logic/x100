@@ -23,7 +23,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use x100_core::run::Lease;
 
 use crate::Desk;
-use crate::tools::{Tool, schema};
+use crate::tools::Tool;
 
 const INSTRUCTIONS: &str = "The x100 daemon's tools. You are one agent of a team: your \
      instructions and each turn's input name your task, your id and what reached your inbox. Act \
@@ -143,8 +143,8 @@ fn caller(cx: &RequestContext<RoleServer>) -> Result<Caller, ErrorData> {
         .ok_or_else(|| ErrorData::internal_error("the request did not say who is calling", None))
 }
 
-fn listed(tool: Tool) -> rmcp::model::Tool {
-    let Value::Object(schema) = schema(tool) else {
+fn listed((tool, schema): (Tool, Value)) -> rmcp::model::Tool {
+    let Value::Object(schema) = schema else {
         unreachable!("every tool's schema is an object")
     };
     rmcp::model::Tool::new(tool.name(), tool.description(), schema)

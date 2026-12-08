@@ -35,7 +35,7 @@ pub(super) fn post_to_lead(
         return Err("a post needs some text".into());
     }
     if !mentions.is_empty() {
-        return Err("`mentions` are for task and specification posts, not `lead`".into());
+        return Err("`mentions` are for task posts, not `lead`".into());
     }
     if let Some(q) = question {
         q.validate()?;

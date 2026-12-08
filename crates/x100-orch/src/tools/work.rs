@@ -10,7 +10,7 @@ use x100_core::id::{ActionId, AgentId, FileId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::{Actor, Party};
 use x100_core::size::Size;
-use x100_core::spec::SpecPart;
+use x100_core::spec::SpecLink;
 use x100_core::task::{
     Assignment, ChangesBy, Covered, Opening, Outcome, Progress, Report, ReviewState, Task,
     TaskEvent, TaskFailure, TaskState, Verdict,
@@ -116,15 +116,16 @@ pub(super) fn delegate(
             ask,
             attachments,
             parent,
-            spec_links,
-            spec_ids,
+            specs,
             codebases,
         } => {
             if title.trim().is_empty() {
                 return Err("a task needs a title".into());
             }
             at.files_exist(attachments)?;
-            let spec_ids = &crate::tree::resolve_spec_refs(at.state, spec_ids)?;
+            if !specs.is_empty() {
+                at.specs(specs)?;
+            }
             for cid in codebases {
                 if at.state.codebase(*cid).is_none() {
                     return Err(format!("there is no codebase {cid}"));
@@ -132,8 +133,6 @@ pub(super) fn delegate(
             }
             let parent = delegated_parent(at, *parent)?;
             events.extend(started_by(at, parent));
-            let links = crate::tree::spec_parts(at.state, spec_links)?;
-            let (serves, also_serves) = Task::split_links(links);
             let id = new_id(at.ctx.clock, TaskId::new);
             let task = Task {
                 id,
@@ -143,9 +142,7 @@ pub(super) fn delegate(
                 raised_by: Party::Agent(me),
                 attachments: attachments.clone(),
                 parent: Some(parent),
-                serves,
-                also_serves,
-                spec_ids: spec_ids.clone(),
+                specs: specs.clone(),
                 codebases: codebases.clone(),
             };
             events.push((
@@ -889,9 +886,9 @@ fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> 
         [] if work.len() < at.me.open_tasks.len() => Err(REFLECTION_DELEGATES_NOTHING.into()),
         [] if at.is_lead() => Err(
             "You hold no task, and delegated work is always part of the \
-             task it serves. Open the work first: `raise_task` at the top of the tree with \
-             `serves`, the part of a spec it is for, then take it up with `start_task`, then \
-             delegate its parts under it."
+             task it serves. Open the work first: `raise_task` at the top of the tree, linked \
+             with `specs` to the spec headings it is for, then take it up with `start_task`, \
+             then delegate its parts under it."
                 .into(),
         ),
         [] => Err(
@@ -909,7 +906,7 @@ fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> 
 const REFLECTION_DELEGATES_NOTHING: &str = "A reflection changes notes and skills, never the \
      product, and merges nothing, so no work goes under it: propose what should change with \
      `propose_change`. Work on the product goes under the task it serves: `raise_task` at the \
-     top of the tree with `serves`, then take it up with `start_task`.";
+     top of the tree, then take it up with `start_task`.";
 
 fn held(at: &At) -> String {
     let tasks: Vec<String> = at
@@ -934,8 +931,7 @@ pub(super) fn raise(
     part: &Option<String>,
     attachments: &[FileId],
     parent: Option<TaskId>,
-    spec_links: &[SpecPart],
-    spec_ids: &[x100_core::tool::SpecRef],
+    specs: &[SpecLink],
     codebases: &[x100_core::id::CodebaseId],
     size: Option<Size>,
 ) -> Result<Plan, Refusal> {
@@ -943,58 +939,33 @@ pub(super) fn raise(
         return Err("a task needs a title".into());
     }
     at.files_exist(attachments)?;
-    let mut named_ids = crate::tree::resolve_spec_refs(at.state, spec_ids)?;
     for cid in codebases {
         if at.state.codebase(*cid).is_none() {
             return Err(format!("there is no codebase {cid}"));
         }
     }
-    let linked = crate::tree::link_specs(at.state, spec_links)?;
-    for id in &linked.ids {
-        if !named_ids.contains(id) {
-            named_ids.push(*id);
-        }
-    }
-    let spec_ids = &named_ids;
-    let (parent, links) = crate::tree::raised(
+    let parent = crate::tree::raised(
         at.state,
         at.id(),
         parent,
-        &linked.parts,
-        spec_ids,
-        !linked.unresolved.is_empty(),
+        at.project.settings.specs,
+        !specs.is_empty(),
     )?;
-    let (serves, also_serves) = Task::split_links(links);
-    let ask = if linked.unresolved.is_empty() {
-        ask.to_owned()
-    } else {
-        let list: Vec<String> = linked
-            .unresolved
-            .iter()
-            .map(|(r, offered)| format!("\"{r}\": {offered}"))
-            .collect();
-        format!(
-            "{ask}\n\nSpec reference to correct, matched no line item or specification, so \
-             the task is not linked to it yet. Link it with `update_task` `spec_links` or \
-             `spec_ids`. {}",
-            list.join(" ")
-        )
-    };
+    if !specs.is_empty() {
+        at.specs(specs)?;
+    }
     let task = Task {
         id: new_id(at.ctx.clock, TaskId::new),
         title: title.to_owned(),
-        ask,
+        ask: ask.to_owned(),
         part: part.clone(),
         raised_by: Party::Agent(at.id()),
         attachments: attachments.to_vec(),
         parent,
-        serves,
-        also_serves,
-        spec_ids: spec_ids.to_vec(),
+        specs: specs.to_vec(),
         codebases: codebases.to_vec(),
     };
     let id = task.id;
-    let unresolved = linked.unresolved.clone();
     let mut events = vec![(
         Actor::Agent(at.id()),
         ProjectEvent::TaskOpened {
@@ -1017,20 +988,8 @@ pub(super) fn raise(
     {
         events.push(deliver(at.ctx.clock, owner, InboxItem::Raised { task: id }));
     }
-    let reply = (!unresolved.is_empty()).then(|| {
-        serde_json::json!({
-            "task": id,
-            "unresolved": unresolved.iter().map(|(r, _)| r).collect::<Vec<_>>(),
-            "offered": unresolved.iter().map(|(_, o)| o).collect::<Vec<_>>(),
-            "note": "The task is raised with those spec references left unlinked and noted in \
-                     its ask. Link it with `update_task` when you know the item; a task at the \
-                     top of the tree needs a link before the project lead takes it up.",
-        })
-        .to_string()
-    });
     Ok(Plan {
         events,
-        reply,
         ..Plan::default()
     })
 }
@@ -1083,19 +1042,6 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
         .state
         .task(task)
         .ok_or_else(|| format!("there is no task {task}"))?;
-    if matches!(rec.state, TaskState::Open)
-        && rec.task.parent.is_none()
-        && rec.task.raised_by != Party::Builder
-        && rec.spec_links().is_empty()
-        && rec.spec_ids().is_empty()
-        && at.state.reflection_of(task).is_none()
-    {
-        return Err(format!(
-            "task {task} is at the top of the tree and not linked to a spec yet, which its \
-             raise left to correct (see its ask). Link it with `update_task` `spec_links` or \
-             `spec_ids`, then take it up"
-        ));
-    }
     match &rec.state {
         TaskState::Pending(a) if a.assignee == at.id() => {
             return Ok(Plan {
@@ -1226,21 +1172,17 @@ pub(super) fn update(
     task: TaskId,
     progress: Option<&Progress>,
     effort: Option<Effort>,
-    spec_links: Option<&[SpecPart]>,
-    spec_ids: Option<&[x100_core::tool::SpecRef]>,
+    specs: Option<&[SpecLink]>,
 ) -> Result<Plan, Refusal> {
-    if progress.is_none() && effort.is_none() && spec_links.is_none() && spec_ids.is_none() {
+    if progress.is_none() && effort.is_none() && specs.is_none() {
         return Err(
-            "nothing to update: set `progress` (with `done`), `effort`, `spec_links`, or \
-             `spec_ids`, or use `post` for a text note on the task"
+            "nothing to update: set `progress` (with `done`), `effort` or `specs`, or use `post` \
+             for a text note on the task"
                 .into(),
         );
     }
-    let relinks = (spec_links.is_some() || spec_ids.is_some()) && effort.is_none();
-    let text_only = effort.is_none()
-        && spec_links.is_none()
-        && spec_ids.is_none()
-        && progress.is_some_and(|p| p.done.is_none());
+    let relinks = specs.is_some() && effort.is_none();
+    let text_only = effort.is_none() && specs.is_none() && progress.is_some_and(|p| p.done.is_none());
     let (assignment, holder) = match at.held_task(task) {
         Ok(assignment) => (Some(assignment), true),
         Err(refusal) => {
@@ -1305,42 +1247,36 @@ pub(super) fn update(
             ));
         }
     }
-    if let Some(raw_links) = spec_links {
-        let links = crate::tree::spec_parts(at.state, raw_links)?;
-        let rec = at
-            .state
-            .task(task)
-            .ok_or_else(|| format!("there is no task {task}"))?;
-        let is_top_product_epic = rec.task.parent.is_none()
-            && at.state.reflection_of(task).is_none()
-            && !rec.spec_links().is_empty();
-        if is_top_product_epic && links.is_empty() {
-            return Err(
-                "a task at the top of the tree stays linked to at least one spec section or line \
-                 item: pass at least one entry in `spec_links`"
-                    .into(),
-            );
-        }
-        if links != rec.spec_links() {
-            events.push(task_event(
-                Actor::Agent(at.id()),
-                task,
-                TaskEvent::SpecLinksSet(links),
-            ));
-        }
-    }
-    if let Some(named) = spec_ids {
-        let sids = crate::tree::resolve_spec_refs(at.state, named)?;
-        events.push(task_event(
-            Actor::Agent(at.id()),
-            task,
-            TaskEvent::SpecIdsSet(sids),
-        ));
+    if let Some(links) = specs {
+        events.extend(relinked(at, task, links)?);
     }
     Ok(Plan {
         events,
         ..Plan::default()
     })
+}
+
+fn relinked(at: &At, task: TaskId, links: &[SpecLink]) -> Result<Option<(Actor, ProjectEvent)>, Refusal> {
+    at.specs(links)?;
+    let rec = at
+        .state
+        .task(task)
+        .ok_or_else(|| format!("there is no task {task}"))?;
+    let top = rec.task.parent.is_none() && at.state.reflection_of(task).is_none();
+    if top && links.is_empty() && !rec.task.specs.is_empty() {
+        return Err(
+            "a task at the top of the tree stays linked to at least one spec heading: pass at \
+             least one `path#anchor` in `specs`"
+                .into(),
+        );
+    }
+    Ok((links != rec.task.specs.as_slice()).then(|| {
+        task_event(
+            Actor::Agent(at.id()),
+            task,
+            TaskEvent::SpecsSet(links.to_vec()),
+        )
+    }))
 }
 
 pub(crate) fn merged(
