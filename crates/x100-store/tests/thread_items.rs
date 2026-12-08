@@ -193,6 +193,57 @@ fn a_steer_read_event_marks_its_thread_item_read_in_the_same_commit() {
 }
 
 #[test]
+fn an_item_from_a_lease_that_is_not_its_runs_live_one_is_not_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fernleaf();
+    let clock = FakeClock::new(f.log[0].at);
+    let store = ProjectStore::open(dir.path(), Arc::new(clock.clone())).unwrap();
+    for e in &f.log {
+        clock.set(e.at).unwrap();
+        store.log.append(e.by, e.event.clone()).unwrap();
+    }
+    let (lease, end) = store
+        .log
+        .with_state(|s| {
+            s.live_leases()
+                .find(|d| d.run.agent == f.ceo)
+                .map(|d| (d.lease, x100_core::run::at_restart(&d.state, d.receipts)))
+        })
+        .expect("the chief's live connection");
+    let thread = ThreadKey::run(f.ceo, lease.run).to_string();
+    let at = f.log.last().unwrap().at.as_millis();
+    let said =
+        |id: &str, text: &str| run_item(f.ceo, lease, id, at, ItemBody::Text { text: text.into() });
+    store
+        .threads
+        .upsert_from_live(said("live:1", "while live"))
+        .expect("the live lease writes its thread");
+    store
+        .log
+        .append(
+            Actor::Daemon,
+            ProjectEvent::Lease {
+                lease,
+                event: end.expect("a live lease ends at a restart"),
+            },
+        )
+        .unwrap();
+    let late = store
+        .threads
+        .upsert_from_live(said("late:1", "after its end"));
+    assert!(late.is_err(), "{late:?}");
+    let ids: Vec<String> = store
+        .threads
+        .read_thread(&thread, None, 1000)
+        .unwrap()
+        .into_iter()
+        .map(|i| i.item_id)
+        .collect();
+    assert!(ids.contains(&"live:1".to_owned()), "{ids:?}");
+    assert!(!ids.contains(&"late:1".to_owned()), "{ids:?}");
+}
+
+#[test]
 fn crash_between_item_write_and_event_commit_leaves_neither_and_project_state_unchanged() {
     let dir = tempfile::tempdir().unwrap();
     let f = fernleaf();

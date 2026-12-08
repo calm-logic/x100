@@ -92,7 +92,7 @@ impl Actor_ {
             return Recorded::Failed;
         };
         let ctx = Arc::clone(&self.ctx);
-        match blocking(move || ctx.store.threads.upsert(item)).await {
+        match blocking(move || ctx.store.threads.upsert_from_live(item)).await {
             Ok((UpsertOutcome::Duplicate(_), _)) => Recorded::Duplicate,
             Ok(_) => Recorded::Stored,
             Err(e) => {

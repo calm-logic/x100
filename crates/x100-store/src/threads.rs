@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use x100_core::id::{AgentId, RunId, TaskId};
+use x100_core::run;
 use x100_core::thread::{
     NewThreadItem, Pos, ReadState, ThreadItem, ThreadKey, ThreadKind, UNATTRIBUTED_PREFIX,
 };
@@ -191,7 +192,14 @@ impl ThreadStore {
     }
 
     pub fn upsert(&self, item: NewThreadItem) -> Result<(UpsertOutcome, ThreadItem)> {
+        self.write(item, false)
+    }
+
+    fn write(&self, item: NewThreadItem, fenced: bool) -> Result<(UpsertOutcome, ThreadItem)> {
         let mut sh = self.log.shared();
+        if let Some(lease) = item.lease.filter(|_| fenced) {
+            run::admit(sh.state.live_lease_of(lease.run), lease).map_err(Error::Fenced)?;
+        }
         let hidden = sh.state.hidden_commands();
         let redactor = sh.redactor.clone();
         let mut local_next = HashMap::new();
@@ -216,6 +224,10 @@ impl ThreadStore {
             sh.notify_item(&stored);
         }
         Ok((outcome, stored))
+    }
+
+    pub fn upsert_from_live(&self, item: NewThreadItem) -> Result<(UpsertOutcome, ThreadItem)> {
+        self.write(item, true)
     }
 
     pub fn unread_steers(&self, thread: &str) -> Result<Vec<ThreadItem>> {
