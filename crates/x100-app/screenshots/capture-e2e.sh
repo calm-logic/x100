@@ -173,7 +173,7 @@ ceo_since() { x100 chat 2>/dev/null | awk -F'\t' '$2 == "chief"' | tail -n +$((b
 # Part one.
 #
 # No project: the box for the first message. "hi" creates the project, which the chief answers on
-# a driver of its own, without setting it up.
+# a connection of its own, without setting it up.
 shot new-project
 create_from_picker "Todo app"
 drive click 785 470 sleep 0.5 type "hi" key Return
@@ -182,7 +182,7 @@ sleep 3
 shot new-project-hi
 
 # The brief, in the chat's box. The chief sets the project up from it, which makes its code
-# directory, and goes on in its worktree on a new driver.
+# directory, and goes on in its worktree on the next lease of its run.
 drive click 380 815 sleep 0.5 type "$brief" sleep 0.5
 shot brief
 drive key Return
@@ -190,9 +190,9 @@ until_true "the chief to set the project up" 600 'compgen -G "$work/projects/*/.
 project=$(compgen -G "$work/projects/*" | head -1)
 shot named
 
-# The chief at work, once a driver is on the brief's task: the Team tab opened on it, then its live
+# The chief at work, once a connection is on the brief's task: the Team tab opened on it, then its live
 # terminal a little later. A small brief can be done in under half a minute.
-until_true "a driver for the brief" 300 'x100 log --all 2>/dev/null | grep -q "Chose "'
+until_true "a connection for the brief" 300 'x100 log --all 2>/dev/null | grep -q "Chose "'
 sleep 6
 shot team
 sleep 6

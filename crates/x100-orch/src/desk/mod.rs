@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tokio::sync::Notify;
 use x100_core::action::{Action, Request};
 use x100_core::fold::ProjectState;
-use x100_core::id::{ActionId, AgentId, DriverId};
+use x100_core::id::{ActionId, AgentId};
+use x100_core::run::{self, Lease};
 use x100_core::tool::ToolCall;
 use x100_harness::ToolEndpoint;
 use x100_harness::fake::{DaemonTools, Pending};
@@ -39,13 +40,13 @@ struct Pass {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
-    pub lease: DriverId,
+    pub lease: Lease,
     pub tool: Option<String>,
     pub why: String,
 }
 
 pub struct Desk {
-    passes: Mutex<HashMap<DriverId, Pass>>,
+    passes: Mutex<HashMap<Lease, Pass>>,
     answered: Notify,
     refusals: Mutex<VecDeque<Refusal>>,
     address: OnceLock<String>,
@@ -60,7 +61,7 @@ pub struct Desk {
 
 struct Ticket {
     desk: Arc<Desk>,
-    lease: DriverId,
+    lease: Lease,
     ctx: Arc<ProjectCtx>,
 }
 
@@ -148,12 +149,12 @@ impl Desk {
             .and_then(|a| a.parse().ok())
     }
 
-    pub(crate) fn issue(&self, lease: DriverId, ctx: Arc<ProjectCtx>) -> ToolEndpoint {
+    pub(crate) fn issue(&self, lease: Lease, ctx: Arc<ProjectCtx>) -> ToolEndpoint {
         let token = new_token();
         let url = self
             .address
             .get()
-            .map(|base| format!("{base}/connections/{lease}/mcp"))
+            .map(|base| format!("{base}/runs/{}/{}/mcp", lease.run, lease.generation))
             .unwrap_or_default();
         self.passes.lock().expect("desk lock").insert(
             lease,
@@ -178,7 +179,7 @@ impl Desk {
             .collect()
     }
 
-    pub(crate) async fn listing(&self, lease: DriverId, token: &str) -> Result<Vec<Tool>, String> {
+    pub(crate) async fn listing(&self, lease: Lease, token: &str) -> Result<Vec<Tool>, String> {
         let ctx = self.project_of(lease, token)?;
         let fenced = blocking(move || {
             ctx.store.log.with_state(|s| {
@@ -196,7 +197,7 @@ impl Desk {
         fenced.map_err(|why| self.refuse(lease, None, why))
     }
 
-    pub fn call(self: &Arc<Self>, lease: DriverId, token: &str, call: ToolCall) -> Pending {
+    pub fn call(self: &Arc<Self>, lease: Lease, token: &str, call: ToolCall) -> Pending {
         let tool = Tool::of(&call);
         let admitted = self.admit(lease, token, tool);
         let desk = Arc::clone(self);
@@ -330,7 +331,7 @@ impl Desk {
         }
     }
 
-    fn admit(self: &Arc<Self>, lease: DriverId, token: &str, tool: Tool) -> Result<Ticket, String> {
+    fn admit(self: &Arc<Self>, lease: Lease, token: &str, tool: Tool) -> Result<Ticket, String> {
         let mut passes = self.passes.lock().expect("desk lock");
         let Some(pass) = passes.get_mut(&lease).filter(|p| same(&p.token, token)) else {
             drop(passes);
@@ -338,8 +339,16 @@ impl Desk {
             return Err(self.refuse(lease, Some(tool), why));
         };
         if pass.closed {
+            let ctx = Arc::clone(&pass.ctx);
             drop(passes);
-            let why = format!("{lease} has stopped acting for its agent: its calls are refused");
+            let fenced = ctx
+                .store
+                .log
+                .with_state(|s| run::admit(s.live_lease_of(lease.run), lease).err());
+            let why = match fenced {
+                Some(f) => format!("{f}: its calls are refused"),
+                None => format!("{lease} has stopped acting for its agent: its calls are refused"),
+            };
             return Err(self.refuse(lease, Some(tool), why));
         }
         pass.in_flight += 1;
@@ -352,7 +361,7 @@ impl Desk {
 
     pub(crate) async fn image(
         &self,
-        lease: DriverId,
+        lease: Lease,
         token: &str,
         file: x100_core::id::FileId,
     ) -> Option<(String, Vec<u8>)> {
@@ -371,7 +380,7 @@ impl Desk {
         .await
     }
 
-    fn project_of(&self, lease: DriverId, token: &str) -> Result<Arc<ProjectCtx>, String> {
+    fn project_of(&self, lease: Lease, token: &str) -> Result<Arc<ProjectCtx>, String> {
         let found = self
             .passes
             .lock()
@@ -385,7 +394,7 @@ impl Desk {
         })
     }
 
-    pub(crate) async fn close(&self, lease: DriverId) -> Option<(ActionId, Tool)> {
+    pub(crate) async fn close(&self, lease: Lease) -> Option<(ActionId, Tool)> {
         loop {
             let answered = self.answered.notified();
             tokio::pin!(answered);
@@ -463,7 +472,7 @@ impl Desk {
         }
     }
 
-    fn refuse(&self, lease: DriverId, tool: Option<Tool>, why: String) -> String {
+    fn refuse(&self, lease: Lease, tool: Option<Tool>, why: String) -> String {
         let what = tool.map_or("a listing of the tools", Tool::name);
         eprintln!("x100: refused {what} from {lease}: {why}");
         let mut kept = self.refusals.lock().expect("desk lock");
@@ -482,7 +491,7 @@ impl Desk {
 impl DaemonTools for Desk {
     fn call(
         self: Arc<Self>,
-        lease: DriverId,
+        lease: Lease,
         endpoint: Option<ToolEndpoint>,
         call: ToolCall,
     ) -> Pending {
@@ -517,17 +526,13 @@ async fn filled(ctx: &Arc<ProjectCtx>, using: &Using, call: ToolCall) -> ToolCal
     }
 }
 
-fn fence(state: &ProjectState, lease: DriverId) -> Result<AgentId, String> {
+fn fence(state: &ProjectState, lease: Lease) -> Result<AgentId, String> {
     let record = state
         .lease(lease)
         .ok_or_else(|| format!("{lease} is not in its project's log"))?;
-    let agent = record.lease.agent;
-    if !record.state.is_live() {
-        return Err(format!(
-            "{lease} has ended ({:?}) and acts for nobody: its calls are refused",
-            record.state
-        ));
-    }
+    let agent = record.run.agent;
+    run::admit(state.live_lease_of(lease.run), lease)
+        .map_err(|f| format!("{f}: its calls are refused"))?;
     if state.stop_holding(agent).is_some() {
         return Err(format!(
             "the builder stopped {agent}'s work, so {lease}'s calls are refused"

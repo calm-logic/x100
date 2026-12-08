@@ -39,9 +39,9 @@ impl AgentModel {
         let lease = row.lease.map(|d| {
             format!(
                 "{} · {} · {}",
-                words::harness(daemon, d.lease.harness),
-                d.lease.model.0,
-                words::effort(d.lease.effort)
+                words::harness(daemon, d.grant.harness),
+                d.grant.model.0,
+                words::effort(d.grant.effort)
             )
         });
         Some(AgentModel {
@@ -55,7 +55,7 @@ impl AgentModel {
             doing,
             progress: row.progress.map(|p| p.value()),
             lease,
-            lease_effort: row.lease.map(|d| d.lease.effort),
+            lease_effort: row.lease.map(|d| d.grant.effort),
             range: row.effort,
             agents: p.children(agent).len(),
             builds: words::builds(

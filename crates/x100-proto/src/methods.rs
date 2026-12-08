@@ -112,8 +112,9 @@ methods! {
     /// first from a point.
     ReadLog, "events.read", ReadLog => LogPage, [NotFound];
 
-    /// Lists the threads of a project, or of one agent or task: each connection's own and each
-    /// subagent's under it, with its task, model, times, state and whether its capture is partial.
+    /// Lists the threads of a project, or of one agent or task: each run's own, across its lease
+    /// generations, and each subagent's under it, with its task, model, times, state and whether
+    /// its capture is partial.
     ListThreads, "threads.list", ListThreads => ThreadList, [NotFound];
 
     /// Searches thread passages or reads a bounded window around a typed reference.
@@ -128,20 +129,21 @@ methods! {
     /// `thread_items` gains them, with none missed or repeated.
     SubscribeThread, "threads.subscribe", SubscribeThread => ThreadSubscribed, [NotFound];
 
-    /// Reads a page of a terminal connection's terminal, after a position.
+    /// Reads a page of a run's terminal, after a position. Each lease generation of the run has its
+    /// own terminal: `generation` names one, and without it the run's latest generation is read.
     ReadTerminal, "terminal.read", ReadTerminal => TerminalPage, [NotFound];
 
-    /// Follows a terminal connection's terminal: the chunks after `after` are notified first, then new
-    /// ones as they are written, with none missed or repeated. A connection with no terminal is
-    /// `not_found`.
+    /// Follows the terminal of one lease generation of a run, the latest when `generation` is left
+    /// out: the chunks after `after` are notified first, then new ones as they are written, with
+    /// none missed or repeated. A generation with no terminal is `not_found`.
     SubscribeTerminal, "terminal.subscribe", SubscribeTerminal => TerminalSubscribed, [NotFound];
 
-    /// Sets a live terminal connection's terminal to `cols` by `rows`, the cells a viewer's pane
-    /// holds, and its program redraws itself at that size. The resize is recorded among the
-    /// connection's chunks where the program's output starts to follow it, and a size the terminal
-    /// has already records nothing. It is the only thing a viewer sends a terminal. A connection with
-    /// no terminal is `not_found`, one that has ended `wrong_state`, and a size outside 20 by 5 to
-    /// 1000 by 500 `rejected`.
+    /// Sets the terminal of a run's live lease to `cols` by `rows`, the cells a viewer's pane holds,
+    /// and its program redraws itself at that size. The resize is recorded among the lease's chunks
+    /// where the program's output starts to follow it, and a size the terminal has already records
+    /// nothing. It is the only thing a viewer sends a terminal. A run with no terminal is
+    /// `not_found`, one with no live lease `wrong_state`, and a size outside 20 by 5 to 1000 by 500
+    /// `rejected`.
     ResizeTerminal, "terminal.resize", ResizeTerminal => Done, [NotFound, WrongState, Rejected];
 
     /// The daemon's state as a one-off read, for a command that does not subscribe.
@@ -488,9 +490,6 @@ methods! {
     /// `wrong_state` with why. The first team is not reverted.
     RevertTeamChange, "team.revert", RevertTeamChange => Done, [NotFound, WrongState];
 
-    /// Replaces the connection acting for an agent. The work hands off the way any handoff does.
-    ReplaceDriver, "agents.replace_driver", ReplaceDriver => Done, [NotFound, WrongState];
-
     /// Sends a builder message to the named agent through its inbox. The project lead is spoken to in the
     /// project's chat, so a message to it is the same as `chat.send`.
     SteerAgent, "agents.steer", SteerAgent => Done, [NotFound, Rejected];
@@ -506,15 +505,9 @@ methods! {
     /// The agent's wait on its inbox, if it has one, with its deadline.
     ReadWaits, "agents.waits", ReadWaits => Waits, [NotFound];
 
-    /// Stops a connection. Its work is handed to another.
-    StopDriver, "connections.stop", StopDriver => Done, [NotFound, WrongState];
-
     /// Stops an agent's running turn now, keeping its connection. What the turn was given waits for
     /// its next turn. `wrong_state` when no turn of the agent's is running.
     InterruptTurn, "agents.interrupt_turn", InterruptTurn => Done, [NotFound, WrongState];
-
-    /// The start pack a connection was given.
-    ReadStartPack, "connections.start_pack", ReadStartPack => StartPack, [NotFound];
 
     /// Skills with their text, origin, revision and shadowing: resolved for a project, or one scope's.
     ListSkills, "skills.list", ListSkills => Skills, [NotFound, Rejected];

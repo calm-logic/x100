@@ -37,7 +37,8 @@ async fn edit_and_recall(
     let work = dir.path().join("work");
     std::fs::create_dir(&work).unwrap();
     let mut spec = spec(1, &work, model, Effort::Low);
-    spec.state = state.join(x100_core::id::DriverId::from_u128(1).to_string());
+    spec.state =
+        state.join(x100_core::run::Lease::first(x100_core::id::RunId::from_u128(1)).to_string());
     spec.login = Some(x100_harness::LoginPlace::same(login));
     let handle = match harness.start(spec).await {
         Ok(handle) => handle,
@@ -72,7 +73,8 @@ async fn edit_and_recall(
         "the second turn lost the first: {second:#?}"
     );
     w.assert_replay_matches().await;
-    let lease = state.join(x100_core::id::DriverId::from_u128(1).to_string());
+    let lease =
+        state.join(x100_core::run::Lease::first(x100_core::id::RunId::from_u128(1)).to_string());
     eprintln!("usage as the login reports it: {}", usage(&lease).await);
     let warnings: Vec<_> = first
         .iter()

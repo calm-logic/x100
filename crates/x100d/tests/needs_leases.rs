@@ -305,7 +305,7 @@ fn blocked_since(rig: &Rig, harness: HarnessId) -> Timestamp {
 
 async fn tried(rig: &Rig, n: usize) {
     rig.until(&format!("the chief had {n} connections"), |p| {
-        let leases: Vec<_> = p.leases().filter(|d| d.lease.agent == rig.ceo).collect();
+        let leases: Vec<_> = p.leases().filter(|d| d.run.agent == rig.ceo).collect();
         (leases.len() == n && leases.iter().all(|d| !d.state.is_live())).then_some(())
     })
     .await;

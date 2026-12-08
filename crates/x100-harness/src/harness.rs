@@ -10,7 +10,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use x100_core::effort::Effort;
 use x100_core::harness::{HarnessKind, ModelName, ModelOffer, Support};
-use x100_core::id::DriverId;
+use x100_core::run::Lease;
 use x100_core::run::{Failure, View};
 use x100_core::settings::DaemonSettings;
 
@@ -64,7 +64,7 @@ impl LoginPlace {
 
 #[derive(Debug, Clone)]
 pub struct ConnectionSpec {
-    pub lease: DriverId,
+    pub lease: Lease,
     pub model: ModelName,
     pub effort: Effort,
     pub dir: PathBuf,
@@ -299,7 +299,7 @@ pub const DEFAULT_INHERITED_ENV: &[&str] = &[
 #[cfg(test)]
 pub(crate) fn test_spec() -> ConnectionSpec {
     ConnectionSpec {
-        lease: x100_core::id::DriverId::from_u128(1),
+        lease: x100_core::run::Lease::first(x100_core::id::RunId::from_u128(1)),
         model: x100_core::harness::ModelName("m".into()),
         effort: x100_core::effort::Effort::Low,
         dir: "/work".into(),

@@ -1,7 +1,8 @@
 use x100_core::fold::ProjectState;
+use x100_core::id::AgentId;
 use x100_core::ledger::{BudgetReached, Budgets, Charge, ChargeSource, CostBasis, Payer, Spend};
 use x100_core::money::{Money, Usage};
-use x100_core::run::Driver;
+use x100_core::run::Lease;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Billed {
@@ -11,13 +12,14 @@ pub struct Billed {
 
 pub fn bill(
     project: &ProjectState,
-    lease: &Driver,
+    lease: Lease,
+    agent: AgentId,
     usage: Usage,
     cost: Money,
     basis: CostBasis,
 ) -> Option<Billed> {
     let p = project.project()?;
-    let payer = p.team.payer(lease.agent)?;
+    let payer = p.team.payer(agent)?;
     let budgets = Budgets::in_force(&p.settings, &p.team);
     let view = project.budget()?;
     let mut spend = Spend {
@@ -30,10 +32,7 @@ pub fn bill(
     Some(Billed {
         charge: Charge {
             payer,
-            source: ChargeSource::Turn {
-                lease: lease.id,
-                agent: lease.agent,
-            },
+            source: ChargeSource::Turn { lease, agent },
             usage,
             cost,
             basis,

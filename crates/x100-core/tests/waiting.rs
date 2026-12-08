@@ -5,7 +5,6 @@ use x100_core::agent::AgentEvent;
 use x100_core::control::{Stop, StopTarget};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{Key, ProjectState, Stuck, WaitingKind};
-use x100_core::id::DriverId;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::ledger::BudgetReached;
 use x100_core::message::{Message, Route};
@@ -13,6 +12,7 @@ use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::run::Incompatible;
+use x100_core::run::Lease;
 use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure, TaskState, Verdict};
 use x100_core::testing::{LogBuilder, fernleaf};
 
@@ -24,12 +24,8 @@ fn has(s: &ProjectState, key: Key) -> bool {
     keys(s).contains(&key)
 }
 
-fn some_lease(s: &ProjectState) -> DriverId {
-    s.leases()
-        .next()
-        .expect("fernleaf has connections")
-        .lease
-        .id
+fn some_lease(s: &ProjectState) -> Lease {
+    s.leases().next().expect("fernleaf has connections").lease
 }
 
 #[test]
@@ -615,16 +611,16 @@ fn an_agent_waiting_for_a_connection_is_stuck_only_when_every_reason_needs_a_set
 fn chief_without_leases(f: &x100_core::testing::Fernleaf) -> LogBuilder {
     use x100_core::run::{Failure, LeaseEvent};
     let mut b = LogBuilder::after(f.log.clone());
-    let live: Vec<DriverId> = b
+    let live: Vec<Lease> = b
         .state()
         .leases()
-        .filter(|d| d.lease.agent == f.ceo && d.state.is_live())
-        .map(|d| d.lease.id)
+        .filter(|d| d.run.agent == f.ceo && d.state.is_live())
+        .map(|d| d.lease)
         .collect();
     for lease in live {
         b.push(
             Actor::Daemon,
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 lease,
                 event: LeaseEvent::Failed(Failure::DaemonRestarted),
             },
@@ -634,7 +630,7 @@ fn chief_without_leases(f: &x100_core::testing::Fernleaf) -> LogBuilder {
 }
 
 fn on_of(s: &ProjectState) -> x100_core::harness::HarnessModel {
-    let d = &s.leases().next().expect("fernleaf has connections").lease;
+    let d = &s.leases().next().expect("fernleaf has connections").grant;
     x100_core::harness::HarnessModel {
         harness: d.harness,
         model: d.model.clone(),
@@ -661,7 +657,7 @@ fn room_wait_deadline_passes(b: &mut LogBuilder, agent: x100_core::id::AgentId) 
 #[test]
 fn an_agent_that_waited_for_a_connection_past_its_deadline_is_listed_until_a_connection_is_found() {
     use x100_core::inbox::InboxItem;
-    use x100_core::run::StartReason;
+    use x100_core::run::LeaseStart;
     let f = fernleaf();
     let mut b = chief_without_leases(&f);
     let late = Key::WaitedTooLong(f.ceo);
@@ -714,19 +710,14 @@ fn an_agent_that_waited_for_a_connection_past_its_deadline_is_listed_until_a_con
         },
     );
     let on = on_of(b.state());
-    b.grant_lease(
-        f.ceo,
-        on,
-        x100_core::effort::Effort::High,
-        StartReason::Wake,
-    );
+    b.grant_lease(f.ceo, on, x100_core::effort::Effort::High, LeaseStart::Wake);
     assert!(!has(b.state(), late), "{:?}", keys(b.state()));
 }
 
 #[test]
 fn an_agent_whose_connections_failed_three_times_waits_until_a_turn_of_its_ends() {
     use x100_core::inbox::InboxItem;
-    use x100_core::run::{Failure, LeaseEvent, StartReason};
+    use x100_core::run::{Failure, LeaseEvent, LeaseStart};
     let f = fernleaf();
     let mut b = chief_without_leases(&f);
     let on = on_of(b.state());
@@ -735,11 +726,11 @@ fn an_agent_whose_connections_failed_three_times_waits_until_a_turn_of_its_ends(
             agent,
             on.clone(),
             x100_core::effort::Effort::High,
-            StartReason::Wake,
+            LeaseStart::Wake,
         );
         b.push(
             Actor::Daemon,
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 lease: d,
                 event: LeaseEvent::Failed(failure),
             },
@@ -878,12 +869,7 @@ fn an_agent_whose_connections_failed_three_times_waits_until_a_turn_of_its_ends(
     assert!(!has(b.state(), failed), "it tries again");
     fail(&mut b, agent, Failure::StreamBroke);
     assert!(has(b.state(), failed), "and stops again");
-    let d = b.grant_lease(
-        agent,
-        on,
-        x100_core::effort::Effort::High,
-        StartReason::Wake,
-    );
+    let d = b.grant_lease(agent, on, x100_core::effort::Effort::High, LeaseStart::Wake);
     assert!(!has(b.state(), failed), "a live connection is trying");
     b.turn(d, 10, |_| {});
     assert!(!has(b.state(), failed), "{:?}", keys(b.state()));
@@ -897,7 +883,7 @@ fn a_blocked_harness_is_the_daemons_item_while_a_project_allows_it() {
     let f = fernleaf();
     let project = ProjectState::fold(&f.log).unwrap();
     let mut daemon = x100_core::testing::daemon_log(x100_core::time::Timestamp::from_millis(1));
-    let harness = project.leases().next().unwrap().lease.harness;
+    let harness = project.leases().next().unwrap().grant.harness;
     let mut push = |event: DaemonEvent| {
         let seq = x100_core::event::Seq(daemon.len() as u64 + 1);
         let at = daemon.last().unwrap().at;
@@ -1000,7 +986,7 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_chief() 
 #[test]
 fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_before() {
     use x100_core::inbox::InboxItem;
-    use x100_core::run::{Failure, LeaseEvent, StartReason};
+    use x100_core::run::{Failure, LeaseEvent, LeaseStart};
     let f = fernleaf();
     let mut b = chief_without_leases(&f);
     let on = on_of(b.state());
@@ -1028,11 +1014,11 @@ fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_bef
             agent,
             on.clone(),
             x100_core::effort::Effort::High,
-            StartReason::Wake,
+            LeaseStart::Wake,
         );
         b.push(
             Actor::Daemon,
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 lease: d,
                 event: LeaseEvent::Failed(Failure::StreamBroke),
             },

@@ -13,9 +13,10 @@ use x100_core::environment::http::{
 use x100_core::event::ProjectEvent;
 use x100_core::evidence::{EvidenceItem, EvidenceKind};
 use x100_core::fold::{ActionRecord, ProjectState};
-use x100_core::id::{ActionId, DriverId, ProjectId};
+use x100_core::id::{ActionId, ProjectId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::{Actor, Party};
+use x100_core::run::Lease;
 use x100_core::time::{Clock, Timestamp};
 use x100_core::tool::ToolCall;
 use x100_vault::{DaemonCall, Proxy, Requester};
@@ -67,20 +68,19 @@ impl Binding {
     fn of(
         ctx: &ProjectCtx,
         state: &ProjectState,
-        lease: DriverId,
+        lease: Lease,
         input: &HttpInput,
     ) -> Result<Self, String> {
         let actor = fence(state, lease)?;
-        let run = state.lease(lease).expect("fenced run");
-        let task = run.task.ok_or("environment HTTP needs an active task")?;
+        let record = state.lease(lease).expect("fenced lease");
+        let task = record.task.ok_or("environment HTTP needs an active task")?;
         let env = state.environment(input.environment);
         let operation = HttpOperation {
             project: ctx.id,
             actor,
             task,
-            run: lease,
-            generation: run.started,
-            executor: run.lease.machine,
+            lease,
+            executor: record.grant.machine,
             environment: input.environment,
             purpose: env.map(|e| e.purpose),
             revision: env.and_then(|e| e.http.as_ref()).map(|http| http.revision),
@@ -94,7 +94,7 @@ impl Binding {
             project: ctx.id,
             agent: actor,
             lease,
-            purpose: run.lease.purpose,
+            purpose: record.run.purpose,
         };
         Ok(Self {
             operation,
@@ -151,7 +151,7 @@ impl Desk {
         Ok(())
     }
 
-    pub(super) async fn discard_environment_calls(&self, ctx: Arc<ProjectCtx>, lease: DriverId) {
+    pub(super) async fn discard_environment_calls(&self, ctx: Arc<ProjectCtx>, lease: Lease) {
         let project = ctx.id;
         let ids = blocking(move || {
             let w = ctx.writer();
@@ -159,7 +159,7 @@ impl Desk {
                 let mut ids = Vec::new();
                 let mut events = Vec::new();
                 for record in s.held_actions() {
-                    if matches!(&record.action.request, Request::EnvironmentHttp(op) if op.run == lease) {
+                    if matches!(&record.action.request, Request::EnvironmentHttp(op) if op.lease == lease) {
                         ids.push(record.action.id);
                         events.extend(refused_events(record, w.clock(), "the run grant ended".into()));
                     }
@@ -196,7 +196,7 @@ impl Desk {
                 {
                     for env in state
                         .environments()
-                        .filter(|env| env.http_available_on(run.lease.machine))
+                        .filter(|env| env.http_available_on(run.grant.machine))
                     {
                         let Some(http) = &env.http else { continue };
                         let config = &http.config;
@@ -469,7 +469,7 @@ impl Desk {
             .err()
             .or_else(|| {
                 let pass = passes
-                    .get(&op.run)
+                    .get(&op.lease)
                     .filter(|pass| !pass.closed && pass.ctx.id == op.project);
                 match (pass, held.get(&key)) {
                     (Some(pass), Some(pending))
@@ -485,7 +485,7 @@ impl Desk {
             });
         let mut once = x100_gate::AllowedOnce::new();
         once.grant(&record.action, Some(op.task));
-        let task = w.read(|s| s.lease(op.run).and_then(|r| r.task));
+        let task = w.read(|s| s.lease(op.lease).and_then(|r| r.task));
         let failure = failure.or_else(|| {
             (once.take(op.actor, task, &record.action.request) != Some(id))
                 .then(|| "the approval is for a different task".into())
@@ -690,7 +690,7 @@ async fn dispatch(
                 ProjectEvent::CredentialUsed(CredentialUse {
                     credential: reference,
                     agent: op.actor,
-                    lease: Some(op.run),
+                    lease: Some(op.lease),
                     via: Via::Proxy { host },
                     outcome,
                 }),
@@ -918,7 +918,7 @@ mod tests {
         for (id, reason) in [
             (expiry, "expired"),
             (revision, "capability changed"),
-            (task, "task or run grant ended"),
+            (task, "task or lease ended"),
         ] {
             assert!(!held.contains_key(&(project, id)));
             w.read(|s| {

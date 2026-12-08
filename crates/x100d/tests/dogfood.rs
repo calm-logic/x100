@@ -14,7 +14,7 @@ use x100_core::review::{CheckCommand, CheckOutcome, CheckRun};
 use x100_core::sandbox::SandboxSetup;
 use x100_core::task::TaskState;
 use x100_core::thread::ItemBody as Item;
-use x100_proto::{CreateProject, ListProjects, ReadFile, ReadStartPack};
+use x100_proto::{CreateProject, ListProjects, ReadFile};
 
 const SCRIPT: &str = r#"
 [harness]
@@ -461,15 +461,9 @@ async fn builds_itself(
     }
 
     let lease = *worker.leases.first().expect("the worker had a connection");
-    let pack = run
-        .client
-        .request(ReadStartPack {
-            project: run.project,
-            lease,
-        })
+    let pack = common::start_pack(&run.client, run.project, lease)
         .await
-        .unwrap()
-        .text;
+        .expect("a start pack");
     let rules = run.repo.join("AGENTS.md");
     let first_rule = std::fs::read_to_string(rules)
         .unwrap()

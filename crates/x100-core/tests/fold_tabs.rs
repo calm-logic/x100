@@ -8,7 +8,7 @@ use x100_core::money::{Money, Percent};
 use x100_core::party::{Actor, Party};
 use x100_core::process::ProcessName;
 use x100_core::run::{
-    EndReason, Failure, HandoffCause, InFlight, LeaseState, PlannedReason, StartReason,
+    EndReason, Failure, HandoffCause, InFlight, LeaseStart, LeaseState, PlannedReason,
     TakeoverCause,
 };
 use x100_core::spec::{SpecKind, SpecStatus};
@@ -45,7 +45,7 @@ fn the_team_tab_shows_the_tree_with_each_agents_task_connection_and_range() {
     assert_eq!(ceo.progress, Some(Percent::new(60).unwrap()));
     let lease = ceo.lease.unwrap();
     assert_eq!(
-        (lease.lease.harness, &lease.lease.model, lease.lease.effort),
+        (lease.grant.harness, &lease.grant.model, lease.grant.effort),
         (opus().harness, &opus().model, Effort::High)
     );
     assert_eq!(ceo.effort, EffortRange::FULL);
@@ -55,7 +55,7 @@ fn the_team_tab_shows_the_tree_with_each_agents_task_connection_and_range() {
     assert_eq!(tech.parent, Some(f.ceo));
     assert_eq!(tech.task.unwrap().task.title, "Build the site");
     assert_eq!(tech.progress, Some(Percent::new(75).unwrap()));
-    assert_eq!(tech.lease.unwrap().lease.model, gpt().model);
+    assert_eq!(tech.lease.unwrap().grant.model, gpt().model);
     assert_eq!(tech.effort, range(Effort::Medium, Effort::Max));
 
     let marketing = s.row(f.marketing).unwrap();
@@ -67,7 +67,7 @@ fn the_team_tab_shows_the_tree_with_each_agents_task_connection_and_range() {
     assert_eq!(backend.agent.state, AgentState::Working);
     assert_eq!(backend.task.unwrap().task.title, "Build the API");
     assert_eq!(backend.progress, Some(Percent::new(80).unwrap()));
-    assert_eq!(backend.lease.unwrap().lease.effort, Effort::High);
+    assert_eq!(backend.lease.unwrap().grant.effort, Effort::High);
     assert_eq!(backend.effort, range(Effort::Medium, Effort::Max));
 
     assert!(s.row(f.research).unwrap().lease.is_none());
@@ -90,7 +90,7 @@ fn an_agents_view_shows_its_connections_and_why_each_ended() {
     assert!(failed.ended.is_some());
 
     let takeover = s.lease(f.takeover_lease).unwrap();
-    let StartReason::Handoff(h) = &takeover.lease.why else {
+    let LeaseStart::Handoff(h) = &takeover.grant.why else {
         panic!("a handoff");
     };
     assert_eq!(h.replaces, f.failed_lease);
@@ -104,14 +104,14 @@ fn an_agents_view_shows_its_connections_and_why_each_ended() {
             command: "cargo test".into()
         }
     );
-    assert_ne!(takeover.lease.harness, failed.lease.harness);
+    assert_ne!(takeover.grant.harness, failed.grant.harness);
     assert_eq!(
         takeover.state,
         LeaseState::Ended(EndReason::HandedOff(PlannedReason::EffortChanged))
     );
 
     let current = s.lease(f.backend_lease).unwrap();
-    let StartReason::Handoff(h) = &current.lease.why else {
+    let LeaseStart::Handoff(h) = &current.grant.why else {
         panic!("a handoff");
     };
     assert_eq!(h.replaces, f.takeover_lease);
@@ -157,16 +157,16 @@ fn an_agents_view_shows_its_skills_and_the_trials_about_them() {
 #[test]
 fn the_connections_list_shows_every_live_connection() {
     let (f, s) = scenario();
-    let live: Vec<_> = s.live_leases().map(|d| d.lease.agent).collect();
+    let live: Vec<_> = s.live_leases().map(|d| d.run.agent).collect();
     let mut expected = vec![f.ceo, f.tech, f.product, f.frontend, f.backend, f.marketing];
     let mut got = live.clone();
     got.sort();
     expected.sort();
     assert_eq!(got, expected);
     for d in s.live_leases() {
-        assert_eq!(d.lease.machine, MACHINE);
+        assert_eq!(d.grant.machine, MACHINE);
         assert_eq!(d.state, LeaseState::Warm);
-        if d.lease.agent == f.product {
+        if d.run.agent == f.product {
             assert_eq!(d.context, None);
         } else {
             assert_eq!(d.context.unwrap().window, 200_000);
@@ -175,10 +175,10 @@ fn the_connections_list_shows_every_live_connection() {
     }
     let marketing = s
         .live_leases()
-        .find(|d| d.lease.agent == f.marketing)
+        .find(|d| d.run.agent == f.marketing)
         .unwrap();
     assert_eq!(
-        (&marketing.lease.model, marketing.lease.effort),
+        (&marketing.grant.model, marketing.grant.effort),
         (&sonnet().model, Effort::Low)
     );
     assert_eq!(marketing.spent.cost, dollars(5_000_000));
@@ -288,7 +288,9 @@ fn the_log_has_a_line_for_every_event_with_who_and_when() {
         .log
         .iter()
         .filter(|e| {
-            matches!(&e.event, ProjectEvent::DriverStarted(d) if matches!(d.why, StartReason::Handoff(_)))
+            e.event
+                .granted()
+                .is_some_and(|(_, g)| matches!(g.why, LeaseStart::Handoff(_)))
         })
         .count();
     assert_eq!(handoffs, 2);
@@ -399,8 +401,8 @@ fn each_event_says_which_parts_of_the_interface_it_changed() {
                     vec![ProjectPart::Log, ProjectPart::Settings]
                 );
             }
-            ProjectEvent::Driver { lease, .. } => {
-                assert!(ch.records.contains(&Record::Driver(*lease)));
+            ProjectEvent::Lease { lease, .. } => {
+                assert!(ch.records.contains(&Record::Lease(*lease)));
                 assert!(!ch.parts.contains(&ProjectPart::Chat));
             }
             _ => {}

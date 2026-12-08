@@ -110,7 +110,7 @@ fn fold(events: Vec<ProjectEvent>) -> Result<ProjectState, Corrupt> {
             by: Actor::Daemon,
             event,
         };
-        state.apply(&envelope).map_err(|e| e.cause)?;
+        state.apply(&envelope).map_err(|e| *e.cause)?;
     }
     Ok(state)
 }

@@ -5,9 +5,10 @@ use x100_core::event::ProjectEvent;
 use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::{AgentId, TaskId};
 use x100_core::run::{
-    EndReason, LeaseEvent, LeaseState, NextTask, RetireReason, StartReason, Unfit,
+    EndReason, Lease, LeaseEvent, LeaseStart, LeaseState, NextTask, RetireReason, Unfit,
 };
 use x100_core::task::TaskState;
+use x100_core::thread::ItemBody;
 
 const SCRIPT: &str = r#"
 [harness]
@@ -63,6 +64,7 @@ when = { start_pack_contains = "ROLE: Implementer\n", input_contains = "A task f
 steps = [
   { usage = { input = 1000, output = 100, cache_write_short = 900 } },
   {FIRST}
+  { text = "session {{session}}" },
   { write = "d1.txt", content = "D1 to D4\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Fixed D1-D4." } } },
 ]
@@ -71,6 +73,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Implementer\n", initial_context_contains = "YOU MOVED ON", input_contains = "A task for you: Fix D5-D9", resumed = true }
 steps = [
   { usage = { input = 100, output = 100, cache_read = 1000 } },
+  { text = "session {{session}}" },
   { write = "d5.txt", content = "D5 to D9, carrying on\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Carried on to D5-D9." } } },
 ]
@@ -79,6 +82,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Implementer\n", input_contains = "A task for you: Fix D5-D9", resumed = false }
 steps = [
   { usage = { input = 1100, output = 100, cache_write_short = 1000 } },
+  { text = "session {{session}}" },
   { write = "d5.txt", content = "D5 to D9, from scratch\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Started D5-D9 cold." } } },
 ]
@@ -118,6 +122,34 @@ fn leases_of(s: &ProjectState, agent: AgentId) -> Vec<LeaseRecord> {
         .collect()
 }
 
+fn session_of(lease: Lease) -> String {
+    format!("session fake-session-{}-{}", lease.run, lease.generation)
+}
+
+fn sessions(w: &World, leases: &[Lease]) -> Vec<String> {
+    let items = w
+        .store
+        .threads
+        .read_agent(w.agent("Implementer"), None, 10_000)
+        .unwrap();
+    leases
+        .iter()
+        .map(|lease| {
+            items
+                .iter()
+                .find_map(|(_, i)| match &i.body {
+                    ItemBody::Text { text }
+                        if i.lease == Some(*lease) && text.starts_with("session ") =>
+                    {
+                        Some(text.clone())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{lease} said no session"))
+        })
+        .collect()
+}
+
 async fn two_rounds(script: &str) -> (World, ProjectState, Vec<LeaseRecord>) {
     let w = World::new(Setup::new(script)).await;
     w.send("Fix the defects").await;
@@ -128,7 +160,7 @@ async fn two_rounds(script: &str) -> (World, ProjectState, Vec<LeaseRecord>) {
     let leases = leases_of(&s, w.agent("Implementer"));
     assert_eq!(leases.len(), 2, "a connection for each round: {leases:#?}");
     assert_eq!(
-        leases.iter().map(|d| d.lease.task).collect::<Vec<_>>(),
+        leases.iter().map(|d| d.run.task).collect::<Vec<_>>(),
         [
             Some(task_titled(&s, "Fix D1-D4")),
             Some(task_titled(&s, "Fix D5-D9"))
@@ -148,18 +180,26 @@ async fn a_workers_follow_up_task_resumes_the_conversation_of_its_last() {
         )))
     );
     assert_eq!(
-        leases[1].lease.why,
-        StartReason::Resumed {
-            from: leases[0].lease.id
+        leases[1].grant.why,
+        LeaseStart::Resumed {
+            from: leases[0].lease
         }
     );
     assert_eq!(
-        (&leases[1].lease.model, leases[1].lease.harness),
-        (&leases[0].lease.model, leases[0].lease.harness),
+        (&leases[1].grant.model, leases[1].grant.harness),
+        (&leases[0].grant.model, leases[0].grant.harness),
         "the same harness and model"
     );
     assert_eq!(second_summary(&s), "Carried on to D5-D9.");
     assert_eq!(leases[1].spent.usage.cache_read, 1000);
+    let (a, b) = (leases[0].lease, leases[1].lease);
+    assert_ne!(b.run, a.run, "the carried conversation is a new run");
+    assert_eq!(b, Lease::first(b.run), "its first lease");
+    assert_eq!(
+        sessions(&w, &[a, b]),
+        [session_of(a), session_of(a)],
+        "the new run's first lease goes on in the old run's session"
+    );
     w.finish().await;
 }
 
@@ -171,12 +211,19 @@ async fn a_follow_up_delegated_fresh_starts_clean() {
         LeaseState::Ended(EndReason::Retired(RetireReason::NextTask(NextTask::Fresh)))
     );
     assert_eq!(
-        leases[1].lease.why,
-        StartReason::NewTask {
+        leases[1].grant.why,
+        LeaseStart::NewTask {
             task: task_titled(&s, "Fix D5-D9")
         }
     );
     assert_eq!(second_summary(&s), "Started D5-D9 cold.");
+    let (a, b) = (leases[0].lease, leases[1].lease);
+    assert_ne!(b.run, a.run);
+    assert_eq!(
+        sessions(&w, &[a, b]),
+        [session_of(a), session_of(b)],
+        "a fresh follow-up starts a session of its own"
+    );
     w.finish().await;
 }
 
@@ -184,16 +231,16 @@ async fn a_follow_up_delegated_fresh_starts_clean() {
 async fn a_follow_up_on_another_model_starts_clean() {
     let (w, s, leases) =
         two_rounds(&script(r#", models = [{ model = "big", effort = "low" }]"#)).await;
-    assert_eq!(leases[0].lease.model.0, "small");
+    assert_eq!(leases[0].grant.model.0, "small");
     assert_eq!(
         leases[0].state,
         LeaseState::Ended(EndReason::Retired(RetireReason::Unfit(Unfit::OffTheList)))
     );
-    assert_eq!(leases[1].lease.model.0, "big");
+    assert_eq!(leases[1].grant.model.0, "big");
     assert!(
-        !matches!(leases[1].lease.why, StartReason::Resumed { .. }),
+        !matches!(leases[1].grant.why, LeaseStart::Resumed { .. }),
         "{:?}",
-        leases[1].lease.why
+        leases[1].grant.why
     );
     assert_eq!(second_summary(&s), "Started D5-D9 cold.");
     w.finish().await;
@@ -209,11 +256,11 @@ async fn a_full_conversation_is_compacted_before_it_goes_on() {
         .replace("{FIRST}", "{ context = 90000 },")
         .replace("{NEXT}", "");
     let (w, s, leases) = two_rounds(&script).await;
-    let first = leases[0].lease.id;
+    let first = leases[0].lease;
     let compacted = w.log().iter().any(|e| {
         matches!(
             &e.event,
-            ProjectEvent::Driver { lease, event: LeaseEvent::Compacted } if *lease == first
+            ProjectEvent::Lease { lease, event: LeaseEvent::Compacted } if *lease == first
         )
     });
     assert!(
@@ -226,7 +273,7 @@ async fn a_full_conversation_is_compacted_before_it_goes_on() {
             NextTask::Carried
         )))
     );
-    assert_eq!(leases[1].lease.why, StartReason::Resumed { from: first });
+    assert_eq!(leases[1].grant.why, LeaseStart::Resumed { from: first });
     assert_eq!(second_summary(&s), "Carried on to D5-D9.");
     w.finish().await;
 }

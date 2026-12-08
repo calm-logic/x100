@@ -12,7 +12,7 @@ use nix::sys::stat::Mode;
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::harness::{HarnessModel, ModelName, ProviderFailure};
 use x100_core::id::JobId;
-use x100_core::run::{HandoffCause, StartReason, StopReason, TakeoverCause};
+use x100_core::run::{Failure, HandoffCause, LeaseStart, LeaseState, TakeoverCause};
 
 const SCRIPT: &str = r#"
 [harness]
@@ -103,7 +103,7 @@ async fn shutdown_returns_only_once_every_connection_task_has_finished() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stopped_warm_connections_successor_waits_for_its_handoff() {
+async fn a_crashed_connections_successor_waits_for_its_handoff() {
     let script = r#"
 [harness]
 name = "fake-stop"
@@ -132,11 +132,15 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "Check the build." }
+when = { input_contains = "Check the build.", start_pack_contains = "which failed" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794423600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Check it again." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The build is still queued.", done = 25 } } } },
 ]
+
+[[turn]]
+when = { input_contains = "Check the build." }
+steps = [{ text = "checking" }, { crash = 3 }]
 "#;
     let w = World::new(Setup::new(script)).await;
     let cool_off = w.daemon.with_state(|s| {
@@ -163,27 +167,45 @@ steps = [
     let lease = w.state().acting_lease(w.ceo).expect("a warm connection");
     let (reader, _) = hold_the_next_write(&w.dir.path().join("connections.part"));
 
-    w.orch.stop_driver(w.project, lease).await.expect("stopped");
     w.clock_to(START + HOUR).await;
+    let turns = w.state().lease(lease).unwrap().turns;
+    w.until("the lead's check starts", |s| {
+        s.lease(lease).unwrap().turns > turns
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
     let running = w.orch.leases_running(w.project).await;
+    assert_eq!(
+        w.state().agent(w.ceo).unwrap().leases,
+        [lease],
+        "no successor starts while the crashed connection cleans up"
+    );
     let _ = tokio::task::spawn_blocking(move || read_all(reader))
         .await
         .unwrap();
-
+    w.until("the lead's connection failed", |s| {
+        matches!(s.lease(lease).unwrap().state, LeaseState::Failed(_))
+    })
+    .await;
     w.settle().await;
     let s = w.state();
     let leases = &s.agent(w.ceo).unwrap().leases;
     assert_eq!(leases.len(), 2);
-    let why = &s.lease(leases[1]).unwrap().lease.why;
+    assert_eq!(
+        (leases[1].run, leases[1].generation),
+        (lease.run, lease.generation + 1),
+        "the takeover is the same run's next lease generation"
+    );
+    let why = &s.lease(leases[1]).unwrap().grant.why;
     assert!(
-        matches!(why, StartReason::Handoff(h) if h.replaces == lease
-            && h.cause == HandoffCause::Takeover(TakeoverCause::Stopped(StopReason::ReplacedByBuilder))),
+        matches!(why, LeaseStart::Handoff(h) if h.replaces == lease
+            && h.cause == HandoffCause::Takeover(TakeoverCause::Failed(Failure::ProcessExited { code: Some(3) }))),
         "expected a handoff from {lease}, got {why:?}"
     );
     assert_eq!(
         running,
         Some(1),
-        "only the stopped connection is still cleaning up"
+        "only the crashed connection is still cleaning up"
     );
     w.finish().await;
 }

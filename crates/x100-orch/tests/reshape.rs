@@ -752,11 +752,13 @@ async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reach
             .filter(|e| {
                 matches!(
                     e.event,
-                    ProjectEvent::DriverStarted(_)
-                        | ProjectEvent::Driver {
-                            event: x100_core::run::LeaseEvent::TurnStarted { .. },
-                            ..
-                        }
+                    ProjectEvent::Run {
+                        event: x100_core::run::RunEvent::LeaseGranted { .. },
+                        ..
+                    } | ProjectEvent::Lease {
+                        event: x100_core::run::LeaseEvent::TurnStarted { .. },
+                        ..
+                    }
                 )
             })
             .count()
@@ -771,7 +773,7 @@ async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reach
     let given = w.log().into_iter().any(|e| {
         matches!(
             e.event,
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 event: x100_core::run::LeaseEvent::TurnStarted { ref given },
                 ..
             } if given.contains(&told)

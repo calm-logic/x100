@@ -160,7 +160,7 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
     let lease_tasks: BTreeSet<_> = opt_rec
         .leases
         .iter()
-        .filter_map(|d| s.lease(*d).and_then(|r| r.lease.task))
+        .filter_map(|d| s.lease(*d).and_then(|r| r.run.task))
         .collect();
     assert_eq!(
         lease_tasks,

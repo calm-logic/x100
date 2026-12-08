@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::id::{DriverId, ProjectId};
+use x100_core::id::{ProjectId, RunId};
 use x100_core::terminal::{Chunk, TermPos};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -81,7 +81,9 @@ pub enum LogPage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadTerminal {
     pub project: ProjectId,
-    pub lease: DriverId,
+    pub run: RunId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<u32>,
     pub after: Option<TermPos>,
     pub limit: u32,
 }
@@ -100,7 +102,9 @@ pub struct TerminalPage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubscribeTerminal {
     pub project: ProjectId,
-    pub lease: DriverId,
+    pub run: RunId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<u32>,
     pub after: Option<TermPos>,
 }
 
@@ -112,7 +116,7 @@ pub struct TerminalSubscribed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResizeTerminal {
     pub project: ProjectId,
-    pub lease: DriverId,
+    pub run: RunId,
     pub cols: u16,
     pub rows: u16,
 }

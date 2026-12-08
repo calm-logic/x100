@@ -12,7 +12,7 @@ use x100_core::ledger::{Budgets, Payer, Spend};
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::SettingChange;
-use x100_core::run::{LeaseEvent, RetireReason, StartReason};
+use x100_core::run::{LeaseEvent, LeaseStart, RetireReason};
 use x100_core::testing::START;
 use x100_router::{Decision, Need, Occupancy, Warm, choose, needs};
 
@@ -243,7 +243,7 @@ impl Run {
         match decision {
             Ok(Decision::Reuse { lease: d, .. }) => {
                 prop_assert_eq!(Some(d), warm.map(|w| w.lease));
-                let rec = &self.state().lease(d).unwrap().lease;
+                let rec = &self.state().lease(d).unwrap().grant;
                 let of = HarnessModel {
                     harness: rec.harness,
                     model: rec.model.clone(),
@@ -270,7 +270,7 @@ impl Run {
                 let d = self
                     .p
                     .b
-                    .grant_lease(agent, of, choice.effort, StartReason::Wake);
+                    .grant_lease(agent, of, choice.effort, LeaseStart::Wake);
                 self.run_turn(d);
             }
             Err(why) => {
@@ -280,7 +280,7 @@ impl Run {
                         .any(|e| offered(of, *e) && fits(of, *e, false))
                 });
                 let warm_fits = warm.is_some_and(|w| {
-                    let rec = &self.state().lease(w.lease).unwrap().lease;
+                    let rec = &self.state().lease(w.lease).unwrap().grant;
                     fits(
                         &HarnessModel {
                             harness: rec.harness,
@@ -299,18 +299,18 @@ impl Run {
         Ok(())
     }
 
-    fn end(&mut self, lease: x100_core::id::DriverId, why: RetireReason) {
-        let event = ProjectEvent::Driver {
+    fn end(&mut self, lease: x100_core::run::Lease, why: RetireReason) {
+        let event = ProjectEvent::Lease {
             lease,
             event: LeaseEvent::Retired(why),
         };
         self.p.b.push(Actor::Daemon, event);
     }
 
-    fn run_turn(&mut self, lease: x100_core::id::DriverId) {
-        let agent = self.state().lease(lease).unwrap().lease.agent;
+    fn run_turn(&mut self, lease: x100_core::run::Lease) {
+        let agent = self.state().lease(lease).unwrap().run.agent;
         let given = self.state().agent(agent).unwrap().inbox.waiting().collect();
-        let ev = |event| ProjectEvent::Driver { lease, event };
+        let ev = |event| ProjectEvent::Lease { lease, event };
         self.p
             .b
             .push(Actor::Daemon, ev(LeaseEvent::TurnStarted { given }));
@@ -339,10 +339,7 @@ fn compatible(
     let rule1 = range.admits(effort, needs(state, agent, range));
     let rule2 = project.settings.allowed.contains(&of.harness);
     let rule4 = daemon.cooling_off(of).is_none();
-    let others = state
-        .live_leases()
-        .filter(|d| d.lease.agent != agent)
-        .count() as u32;
+    let others = state.live_leases().filter(|d| d.run.agent != agent).count() as u32;
     let rule6 = holds_slot || others < CAP;
     let view = state.budget().unwrap();
     let spend = Spend {

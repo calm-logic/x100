@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 use serde_json::Value;
-use x100_core::fold::LeaseRecord;
-use x100_core::id::{AgentId, DriverId, RunId, TaskId};
+use x100_core::fold::{LeaseRecord, ProjectState};
+use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::run::{LeaseState, View};
 use x100_core::thread::{
     Capture, ItemBody, Partial, Pos, Slice, SubEnd, ThreadAddress, ThreadInfo, ThreadItem,
@@ -60,8 +60,8 @@ pub fn info(store: &ProjectStore, key: &ThreadKey) -> Result<ThreadInfo, RpcErro
         return Ok(found);
     }
     let record = store.log.with_state(|s| {
-        s.lease(key.lease)
-            .filter(|d| d.lease.agent == key.agent && key.call.is_none())
+        latest(s, key.run)
+            .filter(|d| d.run.agent == key.agent && key.call.is_none())
             .cloned()
     });
     let Some(record) = record else {
@@ -69,8 +69,8 @@ pub fn info(store: &ProjectStore, key: &ThreadKey) -> Result<ThreadInfo, RpcErro
     };
     let empty = ThreadSummary {
         thread: key.to_string(),
-        lease: key.lease,
-        run: Some(record.lease.run),
+        key: key.clone(),
+        run: Some(key.run),
         call: None,
         entries: 0,
         first: Pos(0),
@@ -122,7 +122,7 @@ pub fn read(
 
 fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadInfo>> {
     let mut summaries = store.threads.list_threads(agent)?;
-    let mut lifecycles: BTreeMap<DriverId, Vec<ThreadItem>> = BTreeMap::new();
+    let mut lifecycles: BTreeMap<RunId, Vec<ThreadItem>> = BTreeMap::new();
     for summary in summaries.iter().filter(|t| t.call.is_none()) {
         let mut events = store
             .threads
@@ -138,9 +138,9 @@ fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadI
                 .read_thread_kind(&summary.thread, "capture_gap")?,
         );
         events.sort_by_key(|i| i.position);
-        lifecycles.insert(summary.lease, events);
+        lifecycles.insert(summary.key.run, events);
     }
-    for (lease, events) in &lifecycles {
+    for (run, events) in &lifecycles {
         let mut calls: Vec<String> = events
             .iter()
             .filter_map(|e| subagent_call(&e.body).map(str::to_owned))
@@ -150,7 +150,7 @@ fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadI
         for call in calls {
             if summaries
                 .iter()
-                .any(|t| t.lease == *lease && t.call.as_deref() == Some(call.as_str()))
+                .any(|t| t.key.run == *run && t.call.as_deref() == Some(call.as_str()))
             {
                 continue;
             }
@@ -163,9 +163,10 @@ fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadI
                 ItemBody::SubagentStart { child_run, .. } => *child_run,
                 _ => None,
             });
+            let key = ThreadKey::run(agent, *run).child(&call);
             summaries.push(ThreadSummary {
-                thread: ThreadKey::lease(agent, *lease).child(&call).to_string(),
-                lease: *lease,
+                thread: key.to_string(),
+                key,
                 run: child_run,
                 call: Some(call),
                 entries: 0,
@@ -179,14 +180,10 @@ fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadI
     }
     let mut out = Vec::new();
     for summary in &summaries {
-        let key = ThreadKey {
-            agent,
-            lease: summary.lease,
-            call: summary.call.clone(),
-        };
-        let record = store.log.with_state(|s| s.lease(summary.lease).cloned());
+        let key = summary.key.clone();
+        let record = store.log.with_state(|s| latest(s, key.run).cloned());
         let own = lifecycles
-            .get(&summary.lease)
+            .get(&key.run)
             .map(Vec::as_slice)
             .unwrap_or_default();
         out.push(match &summary.call {
@@ -195,6 +192,10 @@ fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadI
         });
     }
     Ok(out)
+}
+
+fn latest(s: &ProjectState, run: RunId) -> Option<&LeaseRecord> {
+    s.lease(s.run(run)?.latest()?)
 }
 
 fn subagent_call(body: &ItemBody) -> Option<&str> {
@@ -234,12 +235,12 @@ fn lease_thread(
     };
     ThreadInfo {
         key,
-        run: summary.run.or_else(|| record.map(|r| r.lease.run)),
-        task: summary.task.or(record.and_then(|r| r.lease.task)),
-        harness: record.map(|r| r.lease.harness),
-        model: record.map(|r| r.lease.model.0.clone()),
-        effort: record.map(|r| r.lease.effort),
-        started: Some(record.map_or(summary.started, |r| r.started)),
+        run: summary.run.or(Some(summary.key.run)),
+        task: summary.task.or(record.and_then(|r| r.run.task)),
+        harness: record.map(|r| r.grant.harness),
+        model: record.map(|r| r.grant.model.0.clone()),
+        effort: record.map(|r| r.grant.effort),
+        started: Some(summary.started),
         ended: record.and_then(|r| r.ended),
         state,
         how,
@@ -251,7 +252,7 @@ fn lease_thread(
         },
         kind: None,
         description: None,
-        terminal: record.is_some_and(|r| r.lease.view == View::Terminal),
+        terminal: record.is_some_and(|r| r.grant.view == View::Terminal),
     }
 }
 
@@ -266,10 +267,10 @@ fn child_thread(
         key,
         run: summary
             .run
-            .or_else(|| record.map(|r| RunId::subagent(r.lease.run, call))),
-        task: summary.task.or(record.and_then(|r| r.lease.task)),
-        harness: record.map(|r| r.lease.harness),
-        model: record.map(|r| r.lease.model.0.clone()),
+            .or_else(|| Some(RunId::subagent(summary.key.run, call))),
+        task: summary.task.or(record.and_then(|r| r.run.task)),
+        harness: record.map(|r| r.grant.harness),
+        model: record.map(|r| r.grant.model.0.clone()),
         effort: None,
         started: Some(summary.started),
         ended: None,
@@ -279,7 +280,7 @@ fn child_thread(
         capture: Capture::Whole,
         kind: None,
         description: None,
-        terminal: record.is_some_and(|r| r.lease.view == View::Terminal),
+        terminal: record.is_some_and(|r| r.grant.view == View::Terminal),
     };
     let mut why = Vec::new();
     for entry in lifecycle

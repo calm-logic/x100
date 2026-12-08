@@ -6,12 +6,12 @@ use crate::event::{ProjectEvent, Seq};
 use crate::evidence::Shown;
 use crate::fold::records::{ChatItem, ReflectionRecord};
 use crate::fold::{Corrupt, Fail, Record, unknown};
-use crate::id::{AgentId, TaskId};
+use crate::id::{AgentId, RunId, TaskId};
 use crate::message::Route;
 use crate::money::Money;
 use crate::objective::{RoundEvent, RoundNo, RoundState, Scored};
 use crate::party::{Actor, Party};
-use crate::run::{Failure, HandoffCause, StartReason, TakeoverCause};
+use crate::run::{Failure, HandoffCause, LeaseGrant, LeaseStart, RunEvent, TakeoverCause};
 use crate::signal::{
     ModelUse, Reflection, SIGNAL_WORDS, STALL_ROUNDS, Signal, SignalKind, Stall, Strength,
 };
@@ -120,7 +120,10 @@ impl ProjectState {
                 self.builder_said(s, m).into_iter().collect()
             }
             ProjectEvent::Commented(c) => self.builder_commented(s, c).into_iter().collect(),
-            ProjectEvent::DriverStarted(d) => self.taken_over(s, d).into_iter().collect(),
+            ProjectEvent::Run {
+                run,
+                event: RunEvent::LeaseGranted { grant, .. },
+            } => self.taken_over(s, *run, grant).into_iter().collect(),
             ProjectEvent::Round {
                 round,
                 event: RoundEvent::Scored(scored),
@@ -148,9 +151,9 @@ impl ProjectState {
                 .rev()
                 .find_map(|d| self.leases.get(d))
                 .map(|d| ModelUse {
-                    harness: d.lease.harness,
-                    model: d.lease.model.clone(),
-                    effort: d.lease.effort,
+                    harness: d.grant.harness,
+                    model: d.grant.model.clone(),
+                    effort: d.grant.effort,
                 })
         });
         Signal {
@@ -381,8 +384,9 @@ impl ProjectState {
         }
     }
 
-    fn taken_over(&self, s: Stamp, d: &crate::run::Driver) -> Option<Signal> {
-        let StartReason::Handoff(h) = &d.why else {
+    fn taken_over(&self, s: Stamp, run: RunId, grant: &LeaseGrant) -> Option<Signal> {
+        let agent = self.runs.get(&run)?.run.agent;
+        let LeaseStart::Handoff(h) = &grant.why else {
             return None;
         };
         let HandoffCause::Takeover(TakeoverCause::Failed(f)) = &h.cause else {
@@ -391,19 +395,19 @@ impl ProjectState {
         if !f.counts_against_harness() {
             return None;
         }
-        let task = self.agents.get(&d.agent)?.open_tasks.last().copied();
+        let task = self.agents.get(&agent)?.open_tasks.last().copied();
         let mut signal = self.about(
             s,
             SignalKind::HandedOff,
             Strength::Weak,
-            Some(d.agent),
+            Some(agent),
             task,
             &connection_failure(f),
         );
         signal.model = self.leases.get(&h.replaces).map(|old| ModelUse {
-            harness: old.lease.harness,
-            model: old.lease.model.clone(),
-            effort: old.lease.effort,
+            harness: old.grant.harness,
+            model: old.grant.model.clone(),
+            effort: old.grant.effort,
         });
         Some(signal)
     }

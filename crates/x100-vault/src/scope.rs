@@ -1,12 +1,12 @@
 use x100_core::credential::{Credential, Refusal, Via};
-use x100_core::id::{AgentId, DriverId, ProjectId};
-use x100_core::run::RunPurpose;
+use x100_core::id::{AgentId, ProjectId};
+use x100_core::run::{Lease, RunPurpose};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Requester {
     pub project: ProjectId,
     pub agent: AgentId,
-    pub lease: DriverId,
+    pub lease: Lease,
     pub purpose: RunPurpose,
 }
 
@@ -77,7 +77,7 @@ mod tests {
         Requester {
             project: ProjectId::from_u128(7),
             agent: AgentId::from_u128(8),
-            lease: DriverId::from_u128(9),
+            lease: Lease::first(x100_core::id::RunId::from_u128(9)),
             purpose,
         }
     }

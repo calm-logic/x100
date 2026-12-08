@@ -12,9 +12,7 @@ use crate::decision::DecisionProvider;
 use crate::effort::{Effort, EffortRange};
 use crate::event::{Envelope, ProjectEvent};
 use crate::harness::{ModelName, OneOffCall, OneOffPurpose};
-use crate::id::{
-    ActionId, AgentId, CredentialRef, DriverId, FileId, JobId, MessageId, OneOffCallId, TaskId,
-};
+use crate::id::{ActionId, AgentId, CredentialRef, FileId, JobId, MessageId, OneOffCallId, TaskId};
 use crate::inbox::InboxItem;
 use crate::job::JobEvent;
 use crate::ledger::{BudgetReached, Charge, ChargeSource, CostBasis, Payer};
@@ -22,8 +20,8 @@ use crate::money::{Money, Usage};
 use crate::party::{Actor, Party};
 use crate::project::SettingChange;
 use crate::run::{
-    Failure, Handoff, HandoffCause, InFlight, LeaseEvent, PlannedReason, RetireReason, StartReason,
-    TakeoverCause,
+    Failure, Handoff, HandoffCause, InFlight, Lease, LeaseEvent, LeaseStart, PlannedReason,
+    RetireReason, RunEvent, TakeoverCause,
 };
 use crate::skill::SkillName;
 use crate::task::{Opening as TaskOpening, Task};
@@ -61,9 +59,9 @@ pub struct Fernleaf {
     pub sketch: FileId,
     pub competitors_png: FileId,
     pub screenshot: FileId,
-    pub failed_lease: DriverId,
-    pub takeover_lease: DriverId,
-    pub backend_lease: DriverId,
+    pub failed_lease: Lease,
+    pub takeover_lease: Lease,
+    pub backend_lease: Lease,
 }
 
 pub const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
@@ -110,7 +108,7 @@ pub fn fernleaf() -> Fernleaf {
         backend,
         gpt(),
         Effort::Medium,
-        StartReason::NewTask { task: api },
+        LeaseStart::NewTask { task: api },
     );
     let (mut schema, mut migrations) = (api, backend);
     b.turn(db, 150_000, |b| {
@@ -127,7 +125,7 @@ pub fn fernleaf() -> Fernleaf {
         migrations,
         gpt(),
         Effort::Medium,
-        StartReason::NewTask { task: schema },
+        LeaseStart::NewTask { task: schema },
     );
     b.turn(dg, 25_000, |b| {
         b.report(dg, schema, "Three tables, two indexes.")
@@ -155,7 +153,7 @@ pub fn fernleaf() -> Fernleaf {
         frontend,
         opus(),
         Effort::High,
-        StartReason::NewTask { task: landing },
+        LeaseStart::NewTask { task: landing },
     );
     let (mut screenshot, mut bug) = (sketch, landing);
     b.turn(df, 260_000, |b| {
@@ -224,9 +222,11 @@ pub fn fernleaf() -> Fernleaf {
     b.lease_event(db, LeaseEvent::Failed(Failure::StreamBroke));
     b.push(
         Actor::Daemon,
-        ProjectEvent::Checkpointed {
-            agent: backend,
-            commit: commit("checkpoint"),
+        ProjectEvent::Run {
+            run: db.run,
+            event: RunEvent::Checkpointed {
+                commit: commit("checkpoint"),
+            },
         },
     );
     let handoff = Handoff {
@@ -240,7 +240,7 @@ pub fn fernleaf() -> Fernleaf {
         backend,
         sonnet(),
         Effort::Medium,
-        StartReason::Handoff(handoff),
+        LeaseStart::Handoff(handoff),
     );
     b.turn(db2, 90_000, |b| {
         b.report(db2, api, "Five routes, auth, tests pass.")
@@ -306,7 +306,7 @@ pub fn fernleaf() -> Fernleaf {
         cause: HandoffCause::Planned(reason),
         in_flight: InFlight::Nothing,
     };
-    let db3 = b.grant_lease(backend, opus(), Effort::High, StartReason::Handoff(handoff));
+    let db3 = b.grant_lease(backend, opus(), Effort::High, LeaseStart::Handoff(handoff));
     b.turn(db3, 140_000, |b| {
         b.update(db3, api, "Rate limiting on two of three routes.", 80)
     });
@@ -315,7 +315,7 @@ pub fn fernleaf() -> Fernleaf {
         marketing,
         sonnet(),
         Effort::Low,
-        StartReason::NewTask { task: copy },
+        LeaseStart::NewTask { task: copy },
     );
     let mut email = deploy;
     b.turn(dm, 2_000_000, |b| {

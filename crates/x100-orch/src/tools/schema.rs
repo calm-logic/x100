@@ -517,7 +517,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 (
                     "thread",
-                    json!({"type":"string","description":"A thread reference: self, parent, lead, run_..., tsk_..., T-..., spc_..., or agt_.../drv_...."}),
+                    json!({"type":"string","description":"A thread reference: self, parent, lead, run_..., tsk_..., T-..., spc_..., or agt_.../run_...."}),
                 ),
                 ("run", id(RunId::PREFIX, "Run id to read directly.")),
                 ("agent", json!({"type":"string","description":"Agent id."})),

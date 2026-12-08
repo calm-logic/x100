@@ -29,7 +29,7 @@ out=$root/crates/x100-store/tests/stored_logs/$name
 scenarios="
 fernleaf       fernleaf      fernleaf_runs_through_the_daemon
 held           gate          a_held_action_survives_a_restart_and_can_be_decided
-terminal       threads       what_a_terminal_driver_showed_only_on_its_screen_is_not_in_the_thread_but_is_in_its_terminal
+terminal       threads       what_a_terminal_connection_showed_only_on_its_screen_is_not_in_the_thread_but_is_in_its_terminal
 "
 
 mkdir -p "$root/target/tmp"

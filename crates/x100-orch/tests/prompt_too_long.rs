@@ -181,10 +181,10 @@ async fn a_prompt_too_long_holds_nothing_and_the_next_connection_has_a_wider_win
     let s = w.state();
     let ds = devs(&s);
     assert_eq!(ds.len(), 2, "one connection refused, one took over");
-    assert_eq!(ds[0].lease.model.0, "narrow");
+    assert_eq!(ds[0].grant.model.0, "narrow");
     assert!(refused(ds[0]), "{:?}", ds[0].state);
-    assert_eq!(ds[1].lease.harness, w.harnesses[1]);
-    assert_eq!(ds[1].lease.model.0, "wide");
+    assert_eq!(ds[1].grant.harness, w.harnesses[1]);
+    assert_eq!(ds[1].grant.model.0, "wide");
     nothing_held(&w);
     w.finish().await;
 }
@@ -202,7 +202,7 @@ async fn with_no_wider_model_each_connection_gets_less_and_the_third_refusal_hol
         ds.iter().all(|d| refused(d)),
         "every connection was refused"
     );
-    assert!(ds.iter().all(|d| d.lease.model.0 == "narrow"));
+    assert!(ds.iter().all(|d| d.grant.model.0 == "narrow"));
     let LeaseState::Failed(last) = ds[2].state.clone() else {
         panic!("{:?}", ds[2].state);
     };

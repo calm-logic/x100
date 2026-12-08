@@ -5,10 +5,11 @@ use serde::{Deserialize, Serialize};
 use crate::capacity::Account;
 use crate::effort::Effort;
 use crate::harness::HarnessModel;
-use crate::id::{AgentId, DriverId, JobId, TaskId, WaitId};
+use crate::id::{AgentId, JobId, TaskId, WaitId};
 use crate::machine::{MachineKind, Rejected};
 use crate::objective::RoundNo;
 use crate::party::Actor;
+use crate::run::Lease;
 use crate::time::Timestamp;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -86,7 +87,7 @@ pub enum ProjectJob {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectRoutine {
-    EndWarmPeriod { lease: DriverId },
+    EndWarmPeriod { lease: Lease },
     WaitDeadline { agent: AgentId, wait: WaitId },
     RoomWaitDeadline { agent: AgentId },
     RoundTime { round: RoundNo },

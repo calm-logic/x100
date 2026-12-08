@@ -6,13 +6,13 @@ use x100_core::agent::AgentState;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::harness::{HarnessModel, ProviderFailure};
-use x100_core::id::{AgentId, DriverId, JobId, TaskId};
+use x100_core::id::{AgentId, JobId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::party::{Actor, Party};
 use x100_core::run::{
-    EndReason, FAILURES_BEFORE_HOLDING, Failure, Handoff, HandoffCause, InFlight, LeaseState,
-    StopReason, TakeoverCause,
+    EndReason, FAILURES_BEFORE_HOLDING, Failure, Handoff, HandoffCause, InFlight, Lease,
+    LeaseState, StopReason, TakeoverCause,
 };
 use x100_core::time::Clock;
 
@@ -41,7 +41,7 @@ impl Loop {
         &mut self,
         agent: AgentId,
         slot_task: Option<TaskId>,
-        lease: DriverId,
+        lease: Lease,
         exit: Exit,
     ) {
         let slot = (agent, slot_task);
@@ -77,8 +77,8 @@ impl Loop {
         let (task, of) = blocking(move || {
             ctx.store.log.with_state(|s| {
                 let of = s.lease(lease).map(|d| HarnessModel {
-                    harness: d.lease.harness,
-                    model: d.lease.model.clone(),
+                    harness: d.grant.harness,
+                    model: d.grant.model.clone(),
                 });
                 (slot_task.or(s.current_task(agent).map(|t| t.task.id)), of)
             })
@@ -166,7 +166,7 @@ impl Loop {
                     let mut last: HashMap<Option<TaskId>, &x100_core::fold::LeaseRecord> =
                         HashMap::new();
                     for d in a.leases.iter().filter_map(|d| s.lease(*d)) {
-                        let task = match d.lease.task {
+                        let task = match d.run.task {
                             None if !hands_out => current,
                             t => t,
                         };
@@ -190,7 +190,7 @@ impl Loop {
                             continue;
                         }
                         let handoff = Handoff {
-                            replaces: d.lease.id,
+                            replaces: d.lease,
                             cause: HandoffCause::Takeover(cause),
                             in_flight: InFlight::Nothing,
                         };
@@ -203,12 +203,12 @@ impl Loop {
         .await;
         for ((agent, task), handoff) in restarted {
             let ctx = Arc::clone(&self.ctx);
+            let run = handoff.replaces.run;
             let checkpointed = blocking(move || {
                 let Some(commit) = connection::checkpoint(&ctx, agent, task) else {
                     return Ok(());
                 };
-                let event = ProjectEvent::Checkpointed { agent, commit };
-                ctx.commit(|_, _| (vec![(Actor::Daemon, event)], ()))
+                ctx.commit(|_, _| (vec![connection::checkpointed(run, commit)], ()))
             })
             .await;
             if let Err(e) = checkpointed {

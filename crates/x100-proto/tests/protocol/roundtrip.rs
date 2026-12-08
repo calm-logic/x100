@@ -176,13 +176,16 @@ fn every_notification_round_trips() {
         ItemBody::TurnEnded {
             how: TurnEnd::Interrupted,
         },
-        ItemBody::DriverStarted {
+        ItemBody::ConnectionStarted {
             from: None,
             model: "claude-sonnet-5-5".into(),
             effort: x100_core::effort::Effort::High,
         },
-        ItemBody::DriverStarted {
-            from: Some(id(x100_core::id::DriverId::new, 2)),
+        ItemBody::ConnectionStarted {
+            from: Some(x100_core::run::Lease::first(id(
+                x100_core::id::RunId::new,
+                2,
+            ))),
             model: "gpt-6".into(),
             effort: x100_core::effort::Effort::Low,
         },
@@ -216,7 +219,7 @@ fn every_notification_round_trips() {
         }),
     ];
     let agt = id(x100_core::id::AgentId::new, 2);
-    let drv = id(x100_core::id::DriverId::new, 2);
+    let drv = x100_core::run::Lease::first(id(x100_core::id::RunId::new, 2));
     for (i, item) in items.into_iter().enumerate() {
         let pos = Pos(i as u64 + 1);
         notices.push(Notice::ThreadRows(ThreadNotice {

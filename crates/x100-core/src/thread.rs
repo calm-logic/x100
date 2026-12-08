@@ -9,11 +9,12 @@ use crate::comment::Line;
 use crate::effort::Effort;
 use crate::event::Seq;
 use crate::id::{
-    ActionId, AgentId, CommentId, DriverId, EvidenceId, FileId, HarnessId, InboxItemId, MessageId,
-    RunId, TaskId,
+    ActionId, AgentId, CommentId, EvidenceId, FileId, HarnessId, InboxItemId, MessageId, RunId,
+    TaskId,
 };
 use crate::message::{Question, Route};
 use crate::money::{Percent, Usage};
+use crate::run::Lease;
 use crate::task::{Outcome, Verdict};
 use crate::time::Timestamp;
 
@@ -335,9 +336,9 @@ pub enum ItemBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
     },
-    DriverStarted {
+    ConnectionStarted {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        from: Option<DriverId>,
+        from: Option<Lease>,
         model: String,
         effort: Effort,
     },
@@ -441,7 +442,7 @@ impl ItemBody {
             ItemBody::SubagentEnd { .. } => "subagent_end",
             ItemBody::Action { .. } => "action",
             ItemBody::Compaction { .. } => "compaction",
-            ItemBody::DriverStarted { .. } => "lease_started",
+            ItemBody::ConnectionStarted { .. } => "connection_started",
             ItemBody::ModelChange { .. } => "model_change",
             ItemBody::Warning { .. } => "warning",
             ItemBody::Error { .. } => "error",
@@ -532,7 +533,7 @@ pub struct NewThreadItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_id: Option<RunId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver_id: Option<DriverId>,
+    pub lease: Option<Lease>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_call: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -554,17 +555,22 @@ pub struct NewThreadItem {
 impl NewThreadItem {
     pub fn for_run(
         key: &ThreadKey,
+        lease: Lease,
         run_id: RunId,
         item_id: impl Into<String>,
         at: Timestamp,
         body: ItemBody,
     ) -> Self {
+        assert_eq!(
+            lease.run, key.run,
+            "a run thread holds only its run's leases"
+        );
         Self {
             thread: key.to_string(),
             thread_kind: ThreadKind::Run,
             item_id: item_id.into(),
             run_id: Some(run_id),
-            driver_id: Some(key.lease),
+            lease: Some(lease),
             parent_call: key.call.clone(),
             agent_id: Some(key.agent),
             task_id: None,
@@ -591,7 +597,7 @@ impl NewThreadItem {
             thread_kind: ThreadKind::Task,
             item_id: item_id.into(),
             run_id: None,
-            driver_id: None,
+            lease: None,
             parent_call: None,
             agent_id,
             task_id: Some(task),
@@ -618,7 +624,7 @@ impl NewThreadItem {
             thread_kind: ThreadKind::Lead,
             item_id: item_id.into(),
             run_id: None,
-            driver_id: None,
+            lease: None,
             parent_call: None,
             agent_id,
             task_id,
@@ -645,7 +651,7 @@ impl NewThreadItem {
             thread_kind: ThreadKind::Spec,
             item_id: item_id.into(),
             run_id: None,
-            driver_id: None,
+            lease: None,
             parent_call: None,
             agent_id,
             task_id: None,
@@ -666,7 +672,7 @@ impl NewThreadItem {
             position,
             item_id: self.item_id,
             run_id: self.run_id,
-            driver_id: self.driver_id,
+            lease: self.lease,
             parent_call: self.parent_call,
             agent_id: self.agent_id,
             task_id: self.task_id,
@@ -690,7 +696,7 @@ pub struct ThreadItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_id: Option<RunId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver_id: Option<DriverId>,
+    pub lease: Option<Lease>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_call: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -712,16 +718,16 @@ pub struct ThreadItem {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ThreadKey {
     pub agent: AgentId,
-    pub lease: DriverId,
+    pub run: RunId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<String>,
 }
 
 impl ThreadKey {
-    pub fn lease(agent: AgentId, lease: DriverId) -> Self {
+    pub fn run(agent: AgentId, run: RunId) -> Self {
         Self {
             agent,
-            lease,
+            run,
             call: None,
         }
     }
@@ -753,7 +759,7 @@ impl ThreadKey {
 
 impl fmt::Display for ThreadKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}/{}", self.agent, self.lease)?;
+        write!(f, "{}/{}", self.agent, self.run)?;
         if let Some(call) = &self.call {
             write!(f, "/{call}")?;
         }
@@ -766,14 +772,14 @@ impl FromStr for ThreadKey {
 
     fn from_str(s: &str) -> Result<Self, String> {
         let mut parts = s.trim().splitn(3, '/');
-        let (Some(agent), Some(lease)) = (parts.next(), parts.next()) else {
+        let (Some(agent), Some(run)) = (parts.next(), parts.next()) else {
             return Err(format!(
-                "{s:?} is not a thread: write agt_…/drv_… and, for a subagent, /<call id>"
+                "{s:?} is not a thread: write agt_…/run_… and, for a subagent, /<call id>"
             ));
         };
         Ok(Self {
             agent: agent.parse().map_err(|e| format!("{agent:?}: {e}"))?,
-            lease: lease.parse().map_err(|e| format!("{lease:?}: {e}"))?,
+            run: run.parse().map_err(|e| format!("{run:?}: {e}"))?,
             call: parts.next().filter(|c| !c.is_empty()).map(str::to_owned),
         })
     }
@@ -913,7 +919,7 @@ pub enum Block {
     CaptureGap(Stamp, Partial),
     TurnStarted(Stamp),
     TurnEnded(Stamp, TurnEnd),
-    DriverStarted(Stamp, Option<DriverId>, String),
+    ConnectionStarted(Stamp, Option<Lease>, String),
     ModelChanged(Stamp, String, Option<Effort>),
     LeadMessage {
         at: Timestamp,
@@ -1169,8 +1175,8 @@ impl View {
             ItemBody::Compaction { detail } => {
                 self.upsert_block(key, Block::Compaction(stamp, detail));
             }
-            ItemBody::DriverStarted { from, model, .. } => {
-                self.upsert_block(key, Block::DriverStarted(stamp, from, model));
+            ItemBody::ConnectionStarted { from, model, .. } => {
+                self.upsert_block(key, Block::ConnectionStarted(stamp, from, model));
             }
             ItemBody::ModelChange { model, effort } => {
                 self.upsert_block(key, Block::ModelChanged(stamp, model, effort));
@@ -1321,13 +1327,15 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::id::{AgentId, DriverId};
+    use crate::id::AgentId;
 
     fn item(pos: u64, id: &str, body: ItemBody) -> ThreadItem {
-        let key = ThreadKey::lease(AgentId::from_u128(1), DriverId::from_u128(1));
+        let run = RunId::from_u128(1);
+        let key = ThreadKey::run(AgentId::from_u128(1), run);
         NewThreadItem::for_run(
             &key,
-            RunId::from_u128(1),
+            Lease::first(run),
+            run,
             id,
             Timestamp::from_millis(pos),
             body,
@@ -1338,11 +1346,11 @@ mod tests {
     #[test]
     fn a_key_reads_back_whatever_the_call_holds() {
         let agent = AgentId::from_u128(3);
-        let lease = DriverId::from_u128(4);
+        let run = RunId::from_u128(4);
         for call in [None, Some("toolu_01"), Some("agent:ab12"), Some("a/b:c")] {
             let key = ThreadKey {
                 agent,
-                lease,
+                run,
                 call: call.map(str::to_owned),
             };
             assert_eq!(key.to_string().parse::<ThreadKey>().unwrap(), key);

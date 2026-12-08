@@ -660,7 +660,7 @@ impl Tool {
                  (messages, thinking, tool calls), task discussions (plus permitted bound-run \
                  links), specification threads, and the lead thread. Address a thread with \
                  `thread` (`self`, `parent`, `lead`, `run_...`, `tsk_...`, `T-...`, `spc_...`, \
-                 or `agt_.../drv_...`) or `run` (`run_...`), with `byte_budget` and \
+                 or `agt_.../run_...`) or `run` (`run_...`), with `byte_budget` and \
                  `continuation` for bounded paging. Filters: `thread_kind` (run, lead, task, \
                  spec), `kind` (message, thinking, tool, subagent), `agent`, `role`, `task`, \
                  `task_state`, `landed`, `author`, `since`, `until`, `around`, `limit`, and \

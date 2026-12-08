@@ -8,7 +8,7 @@ use x100_core::id::{InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::{Actor, Party};
-use x100_core::run::{EndReason, LeaseEvent, LeaseState, StopReason};
+use x100_core::run::{Failure, Lease, LeaseEvent, LeaseState};
 use x100_core::task::{Assignment, Opening, TaskState};
 use x100_core::thread::{ItemBody, TurnEnd};
 use x100_core::wait::WaitEnd;
@@ -261,7 +261,7 @@ steps = [
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_agent_whose_connection_is_stopped_during_a_long_wait_resumes_from_its_start_pack() {
+async fn an_agent_whose_connection_crashes_during_a_long_wait_resumes_from_its_start_pack() {
     let script = script(
         r#"
 [[turn]]
@@ -271,9 +271,20 @@ steps = [
 ]
 
 [[turn]]
+when = { start_pack_contains = "which failed", input_contains = "Ping." }
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for the morning check.", done = 25 } } } },
+]
+
+[[turn]]
+when = { input_contains = "Ping." }
+steps = [{ text = "pinged" }, { crash = 3 }]
+
+[[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Morning check" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Time for the morning check." } } } }, save = "morning" },
+  { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Ping." } } } }, save = "ping" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for the morning check.", done = 25 } } } },
 ]
 "#,
@@ -284,18 +295,13 @@ steps = [
     let first = w.state().agent(w.ceo).unwrap().leases[0];
     assert_eq!(w.state().lease(first).unwrap().state, LeaseState::Warm);
 
-    w.orch.stop_driver(w.project, first).await.expect("stopped");
+    w.clock_to(START + HOUR).await;
     w.settle().await;
     let s = w.state();
     assert_eq!(
         s.lease(first).unwrap().state,
-        LeaseState::Ended(EndReason::Stopped(StopReason::ReplacedByBuilder))
+        LeaseState::Failed(Failure::ProcessExited { code: Some(3) })
     );
-    assert!(s.acting_lease(w.ceo).is_none());
-    assert!(matches!(
-        s.agent(w.ceo).unwrap().state,
-        AgentState::Waiting(_)
-    ));
     assert!(s.jobs().all(|j| !matches!(j.job.does,
         ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { lease }) if lease == first)
         || j.state == JobState::Cancelled));
@@ -305,30 +311,35 @@ steps = [
     let s = w.state();
     let leases = &s.agent(w.ceo).unwrap().leases;
     assert_eq!(leases.len(), 2);
-    let pack = w
-        .orch
-        .start_pack(w.project, leases[1])
-        .expect("a start pack");
+    assert_eq!(
+        leases[1],
+        Lease {
+            run: first.run,
+            generation: first.generation + 1
+        },
+        "the takeover is the same run's next lease generation"
+    );
+    let pack = w.start_pack(leases[1]).expect("a start pack");
     assert!(pack.contains("Waiting for the morning check."), "{pack}");
-    assert!(pack.contains("which the builder replaced"), "{pack}");
+    assert!(pack.contains("which failed"), "{pack}");
     assert!(pack.contains("DAEMON TOOL CALLS IN THIS TASK"), "{pack}");
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_item_given_to_a_connection_stopped_before_its_turn_completes_reaches_the_next() {
+async fn an_item_given_to_a_connection_that_crashes_before_its_turn_completes_reaches_the_next() {
     let script = script(
         r#"
 [[turn]]
-when = { start_pack_contains = "which the builder replaced" }
+when = { start_pack_contains = "which failed" }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done on the next connection." } } },
 ]
 
 [[turn]]
 when = { input_contains = "Long job" }
-steps = [{ text = "Starting the long job." }, { stall = true }]
+steps = [{ text = "Starting the long job." }, { sleep_ms = 500 }, { crash = 3 }]
 "#,
     );
     let w = World::new(Setup::new(&script)).await;
@@ -351,16 +362,16 @@ steps = [{ text = "Starting the long job." }, { stall = true }]
         "it is held by the turn"
     );
 
-    w.orch.stop_driver(w.project, first).await.expect("stopped");
     w.settle().await;
 
     let s = w.state();
     let leases = s.agent(w.ceo).unwrap().leases.clone();
     assert_eq!(leases.len(), 2);
+    assert_eq!(leases[1].run, first.run, "the takeover continues the run");
     let log = w.log();
     let given_to = |lease| {
         log.iter().any(|e| matches!(&e.event,
-            ProjectEvent::Driver { lease: d, event: LeaseEvent::TurnStarted { given } } if *d == lease && given.contains(&item)))
+            ProjectEvent::Lease { lease: d, event: LeaseEvent::TurnStarted { given } } if *d == lease && given.contains(&item)))
     };
     assert!(given_to(leases[0]) && given_to(leases[1]));
     assert!(
@@ -369,14 +380,16 @@ steps = [{ text = "Starting the long job." }, { stall = true }]
     );
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
     let entries = w.store.threads.read_agent(w.ceo, None, 1000).unwrap();
-    assert!(entries.iter().any(|(_, e)| e.driver_id == Some(first)
-        && e.body
-            == ItemBody::TurnEnded {
-                how: TurnEnd::Interrupted
-            }));
+    assert!(entries.iter().any(|(_, e)| e.lease == Some(first)
+        && matches!(
+            e.body,
+            ItemBody::TurnEnded {
+                how: TurnEnd::Failed { .. }
+            }
+        )));
     assert!(entries.iter().any(|(_, e)| {
-        e.driver_id == Some(leases[1])
-            && matches!(e.body, ItemBody::DriverStarted { from: Some(f), .. } if f == first)
+        e.lease == Some(leases[1])
+            && matches!(e.body, ItemBody::ConnectionStarted { from: Some(f), .. } if f == first)
     }));
     w.finish().await;
 }
@@ -659,7 +672,7 @@ steps = [
     })
     .await;
     let given = w.log().into_iter().find_map(|e| match e.event {
-        ProjectEvent::Driver {
+        ProjectEvent::Lease {
             event: LeaseEvent::TurnStarted { given },
             ..
         } if given.contains(&first_item) => Some(given),

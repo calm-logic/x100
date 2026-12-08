@@ -14,13 +14,12 @@ use x100_core::action::{
 };
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{ActionRecord, ProjectState};
-use x100_core::id::{ActionId, AgentId, DriverId, ProjectId};
+use x100_core::id::{ActionId, AgentId, ProjectId};
 use x100_core::project::SettingChange;
+use x100_core::run::Lease;
 use x100_core::spec::SpecKind;
 use x100_core::thread::ItemBody as Item;
-use x100_proto::{
-    ChangeProjectSetting, DecideAction, ErrorCode, LogId, LogPage, Page, ReadLog, StopDriver,
-};
+use x100_proto::{ChangeProjectSetting, DecideAction, ErrorCode, LogId, LogPage, Page, ReadLog};
 
 const DEPLOY_HOST: &str = "api.vercel.com";
 const REGISTRY_HOST: &str = "registry.npmjs.org";
@@ -94,6 +93,14 @@ steps = [
 when = { input_contains = "held action was Denied" }
 repeat = true
 steps = [{ text = "told: {{input}}" }]
+
+[[turn]]
+when = { input_contains = "CRASH", start_pack_contains = "which failed" }
+steps = [{ text = "taken over" }]
+
+[[turn]]
+when = { input_contains = "CRASH" }
+steps = [{ crash = 3 }]
 
 [[turn]]
 repeat = true
@@ -251,14 +258,14 @@ async fn decide(client: &Client, p: &Project, action: ActionId, decision: Decisi
         .expect("the decision is taken");
 }
 
-async fn said(client: &Client, p: &Project, needle: &str) -> (DriverId, String) {
+async fn said(client: &Client, p: &Project, needle: &str) -> (Lease, String) {
     let until = Instant::now() + WAIT;
     loop {
         let entries = x100_client::thread_view::read_agent_items(client, p.id, p.ceo)
             .await
             .unwrap();
         let hit = entries.into_iter().find_map(|e| match e.body {
-            Item::Text { text } if text.contains(needle) => Some((e.driver_id?, text)),
+            Item::Text { text } if text.contains(needle) => Some((e.lease?, text)),
             _ => None,
         });
         if let Some(hit) = hit {
@@ -382,13 +389,7 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
     };
 
     settled(&client, &p).await;
-    client
-        .request(StopDriver {
-            project: p.id,
-            lease: proposer,
-        })
-        .await
-        .unwrap();
+    say(&client, &p, "CRASH").await;
     client
         .wait_for(WAIT, |s| {
             let st = s.projects.get(&p.id)?;
@@ -399,9 +400,13 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
 
     decide(&client, &p, held.action.id, Decision::Approved).await;
     let (lease, text) = said(&client, &p, "approved: ").await;
-    assert_ne!(
-        lease, proposer,
-        "the decision reached the connection that replaced it"
+    assert_eq!(
+        lease,
+        x100_core::run::Lease {
+            run: proposer.run,
+            generation: proposer.generation + 1
+        },
+        "the decision reached the run's next lease generation"
     );
     assert!(text.contains(&held.action.id.to_string()), "{text}");
     assert_eq!(lines(&p.work, "deploy.txt", 3).await, ["403", "200", "403"]);

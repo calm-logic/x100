@@ -9,9 +9,9 @@ use x100_app::term::{Size, screen_text};
 use x100_client::Client;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, DriverId, ProjectId};
+use x100_core::id::{AgentId, ProjectId};
 use x100_core::message::Route;
-use x100_core::run::LeaseEvent;
+use x100_core::run::{Lease, LeaseEvent};
 use x100_core::terminal::ChunkKind;
 use x100_proto::{LogId, LogPage, Page, ReadLog, ReadTerminal};
 
@@ -39,7 +39,7 @@ impl Account {
             .filter(|e| {
                 matches!(
                     e,
-                    ProjectEvent::Driver {
+                    ProjectEvent::Lease {
                         event: LeaseEvent::TurnStarted { .. },
                         ..
                     }
@@ -53,11 +53,11 @@ impl Account {
             .map(|d| {
                 format!(
                     "{} for {}: {} {} at {:?}, {} turns, {:?}",
-                    d.lease.id,
-                    role(d.lease.agent),
-                    x100_app::words::harness(&daemon, d.lease.harness),
-                    d.lease.model.0,
-                    d.lease.effort,
+                    d.lease,
+                    role(d.run.agent),
+                    x100_app::words::harness(&daemon, d.grant.harness),
+                    d.grant.model.0,
+                    d.grant.effort,
                     d.turns,
                     d.state
                 )
@@ -150,7 +150,7 @@ pub fn read_terminal(
     rt: &tokio::runtime::Runtime,
     client: &Client,
     project: ProjectId,
-    lease: DriverId,
+    lease: Lease,
 ) -> Vec<ChunkKind> {
     let mut out = Vec::new();
     let mut after = None;
@@ -158,7 +158,8 @@ pub fn read_terminal(
         let page = rt
             .block_on(client.request(ReadTerminal {
                 project,
-                lease,
+                run: lease.run,
+                generation: Some(lease.generation),
                 after,
                 limit: 1000,
             }))
@@ -192,8 +193,8 @@ pub fn keep_records(
         let _ = std::fs::write(dir.join(format!("transcript-{}.jsonl", a.role)), lines);
     }
     for d in p.leases() {
-        let screen = last_screen(&read_terminal(rt, client, project, d.lease.id));
-        let _ = std::fs::write(dir.join(format!("terminal-{}.txt", d.lease.id)), screen);
+        let screen = last_screen(&read_terminal(rt, client, project, d.lease));
+        let _ = std::fs::write(dir.join(format!("terminal-{}.txt", d.lease)), screen);
     }
 }
 

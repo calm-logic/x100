@@ -2,13 +2,13 @@ mod common;
 
 use common::*;
 use x100_core::agent::{Agent, Position};
-use x100_core::effort::{Effort, EffortRange};
+use x100_core::effort::EffortRange;
 use x100_core::event::ProjectEvent;
-use x100_core::id::{AgentId, DriverId};
+use x100_core::id::{AgentId, RunId};
 use x100_core::ledger::{BudgetReached, ChargeSource, CostBasis, Payer};
 use x100_core::money::{Money, Usage};
 use x100_core::party::Actor;
-use x100_core::run::{Driver, RunPurpose, StartReason, View};
+use x100_core::run::Lease;
 use x100_router::bill;
 
 fn worker(p: &mut Project, id: u128, parent: AgentId) -> AgentId {
@@ -32,23 +32,7 @@ fn worker(p: &mut Project, id: u128, parent: AgentId) -> AgentId {
     id
 }
 
-fn lease(agent: AgentId, purpose: RunPurpose) -> Driver {
-    Driver {
-        id: DriverId::from_u128(77),
-        run: x100_core::id::RunId::from_u128(77),
-        parent_run: None,
-        agent,
-        harness: CHEAP,
-        model: small().model,
-        effort: Effort::Low,
-        machine: MACHINE,
-        purpose,
-        view: View::Headless,
-        why: StartReason::Wake,
-        chosen: Default::default(),
-        task: None,
-    }
-}
+const LEASE: Lease = Lease::first(RunId::from_u128(77));
 
 fn project() -> Project {
     Project::new(
@@ -67,14 +51,13 @@ fn each_turn_is_charged_to_the_line_that_pays_for_its_agent() {
     let below_that = worker(&mut p, 11, under_lead);
     let under_ceo = worker(&mut p, 12, ceo);
     let cases = [
-        (ceo, RunPurpose::Work, Payer::Project),
-        (lead, RunPurpose::Work, Payer::Lead(lead)),
-        (under_lead, RunPurpose::Work, Payer::Lead(lead)),
-        (below_that, RunPurpose::Work, Payer::Lead(lead)),
-        (under_ceo, RunPurpose::Work, Payer::Project),
+        (ceo, Payer::Project),
+        (lead, Payer::Lead(lead)),
+        (under_lead, Payer::Lead(lead)),
+        (below_that, Payer::Lead(lead)),
+        (under_ceo, Payer::Project),
     ];
-    for (agent, purpose, payer) in cases {
-        let d = lease(agent, purpose);
+    for (agent, payer) in cases {
         let usage = Usage {
             input: 10,
             output: 2,
@@ -82,7 +65,8 @@ fn each_turn_is_charged_to_the_line_that_pays_for_its_agent() {
         };
         let billed = bill(
             p.state(),
-            &d,
+            LEASE,
+            agent,
             usage,
             Money::from_micros(5),
             CostBasis::Listed,
@@ -91,7 +75,10 @@ fn each_turn_is_charged_to_the_line_that_pays_for_its_agent() {
         assert_eq!(billed.charge.payer, payer, "{agent}");
         assert_eq!(
             billed.charge.source,
-            ChargeSource::Turn { lease: d.id, agent }
+            ChargeSource::Turn {
+                lease: LEASE,
+                agent
+            }
         );
         assert_eq!(
             (billed.charge.cost, billed.charge.basis, billed.charge.usage),
@@ -104,11 +91,11 @@ fn each_turn_is_charged_to_the_line_that_pays_for_its_agent() {
 fn a_charge_that_reaches_a_budget_says_so_once() {
     let mut p = project();
     let lead = p.lead;
-    let d = lease(lead, RunPurpose::Work);
     let charge = |p: &Project, micros| {
         bill(
             p.state(),
-            &d,
+            LEASE,
+            lead,
             Usage::default(),
             Money::from_micros(micros),
             CostBasis::Reported,
@@ -126,10 +113,10 @@ fn a_charge_that_reaches_a_budget_says_so_once() {
         charge(&p, 1).reached.is_empty(),
         "a budget already reached is not reached again"
     );
-    let ceo = lease(p.ceo, RunPurpose::Work);
     let to_total = bill(
         p.state(),
-        &ceo,
+        LEASE,
+        p.ceo,
         Usage::default(),
         Money::from_dollars(40),
         CostBasis::Reported,

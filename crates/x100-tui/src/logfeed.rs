@@ -148,8 +148,9 @@ mod tests {
         Action, ActionEvent, ActionKind, Classification, ClassifiedBy, Ended, Request, Risk,
         RoutineEgress,
     };
-    use x100_core::id::{ActionId, DriverId};
+    use x100_core::id::{ActionId, RunId};
     use x100_core::party::Actor;
+    use x100_core::run::Lease;
     use x100_core::testing::fernleaf;
     use x100_core::time::Timestamp;
 
@@ -161,7 +162,11 @@ mod tests {
         let mut state = ProjectState::fold(&log).expect("the scenario folds");
         for n in 0..3 {
             let id = ActionId::from_u128(20_000 + n);
-            let (lease, host, method) = (DriverId::from_u128(900), "registry.npmjs.org", "GET");
+            let (lease, host, method) = (
+                Lease::first(RunId::from_u128(900)),
+                "registry.npmjs.org",
+                "GET",
+            );
             let why = "Downloads packages.";
             let events = if one_event {
                 let r = RoutineEgress {
@@ -281,9 +286,11 @@ mod hidden_page_tests {
                 seq: Seq(seq),
                 at: x100_core::time::Timestamp::from_millis(seq),
                 by: x100_core::party::Actor::Daemon,
-                event: ProjectEvent::Checkpointed {
-                    agent: f.ceo,
-                    commit: x100_core::testing::commit("checkpoint"),
+                event: ProjectEvent::Run {
+                    run: f.backend_lease.run,
+                    event: x100_core::run::RunEvent::Checkpointed {
+                        commit: x100_core::testing::commit("checkpoint"),
+                    },
                 },
             })
             .collect();

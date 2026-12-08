@@ -79,7 +79,6 @@ macro_rules! ids {
 ids! {
     ProjectId => "prj";
     AgentId => "agt";
-    DriverId => "drv";
     RunId => "run";
     HarnessId => "hns";
     MachineId => "mch";
@@ -144,10 +143,6 @@ impl EvidenceId {
 }
 
 impl RunId {
-    pub const fn from_driver(lease: DriverId) -> Self {
-        Self::new(lease.ulid())
-    }
-
     pub fn subagent(parent: RunId, call: &str) -> Self {
         let mut h: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
         for b in parent

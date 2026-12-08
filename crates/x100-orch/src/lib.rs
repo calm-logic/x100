@@ -59,11 +59,12 @@ use x100_core::dice::Dice;
 use x100_core::effort::EffortRange;
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{
-    ActionId, AgentId, DriverId, FileId, HarnessId, JobId, MachineId, MessageId, ProjectId, TaskId,
+    ActionId, AgentId, FileId, HarnessId, JobId, MachineId, MessageId, ProjectId, TaskId,
 };
 use x100_core::job::{DaemonJob, Job, ProjectJob};
 use x100_core::money::Money;
 use x100_core::party::Actor;
+use x100_core::run::Lease;
 use x100_core::settings::DaemonSettings;
 use x100_core::time::{Clock, Timestamp};
 use x100_core::wait::Wait;
@@ -209,12 +210,8 @@ pub enum PreviewError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum DriverError {
-    #[error("no such connection")]
-    NotFound,
-    #[error("the connection has already ended")]
-    NotLive,
-}
+#[error("the connection has already ended")]
+pub struct NotLive;
 
 struct ProjectHandle {
     ctx: Arc<ProjectCtx>,
@@ -550,43 +547,22 @@ impl Orchestrator {
             .with_state(|s| s.agent(agent).map(|a| a.waits.values().cloned().collect()))
     }
 
-    pub fn start_pack(&self, project: ProjectId, lease: DriverId) -> Option<String> {
-        let ctx = self.ctx(project).ok()?;
-        pack::recorded(&ctx.store, lease)
-    }
-
-    pub async fn replace_driver(
-        &self,
-        project: ProjectId,
-        agent: AgentId,
-    ) -> Result<DriverId, DriverError> {
-        let ctx = self.ctx(project).map_err(|_| DriverError::NotFound)?;
-        let acting = ctx.store.log.with_state(|s| {
-            s.agent(agent)
-                .map(|_| s.acting_lease(agent))
-                .ok_or(DriverError::NotFound)
-        })?;
-        let lease = acting.ok_or(DriverError::NotLive)?;
-        self.stop_driver(project, lease).await?;
-        Ok(lease)
-    }
-
     pub async fn interrupt_turn(
         &self,
         project: ProjectId,
         agent: x100_core::id::AgentId,
-    ) -> Result<(), DriverError> {
-        let ctl = self.ctl(project).ok_or(DriverError::NotFound)?;
+    ) -> Result<(), NotLive> {
+        let ctl = self.ctl(project).ok_or(NotLive)?;
         let (ack, done) = oneshot::channel();
         ctl.send(project::Ctl::Interrupt {
             agent,
             task: None,
             ack,
         })
-        .map_err(|_| DriverError::NotLive)?;
+        .map_err(|_| NotLive)?;
         match done.await {
             Ok(true) => Ok(()),
-            _ => Err(DriverError::NotLive),
+            _ => Err(NotLive),
         }
     }
 
@@ -629,34 +605,19 @@ impl Orchestrator {
         self.hold_turns(true).await
     }
 
-    pub async fn stop_driver(
-        &self,
-        project: ProjectId,
-        lease: DriverId,
-    ) -> Result<(), DriverError> {
-        let ctl = self.ctl(project).ok_or(DriverError::NotFound)?;
-        let (ack, done) = oneshot::channel();
-        ctl.send(project::Ctl::Stop { lease, ack })
-            .map_err(|_| DriverError::NotLive)?;
-        match done.await {
-            Ok(true) => Ok(()),
-            _ => Err(DriverError::NotLive),
-        }
-    }
-
     pub async fn resize_terminal(
         &self,
         project: ProjectId,
-        lease: DriverId,
+        lease: Lease,
         size: Size,
-    ) -> Result<(), DriverError> {
-        let ctl = self.ctl(project).ok_or(DriverError::NotFound)?;
+    ) -> Result<(), NotLive> {
+        let ctl = self.ctl(project).ok_or(NotLive)?;
         let (ack, done) = oneshot::channel();
         ctl.send(project::Ctl::Resize { lease, size, ack })
-            .map_err(|_| DriverError::NotLive)?;
+            .map_err(|_| NotLive)?;
         match done.await {
             Ok(true) => Ok(()),
-            _ => Err(DriverError::NotLive),
+            _ => Err(NotLive),
         }
     }
 

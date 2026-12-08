@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use x100_core::credential::Projects;
-use x100_core::id::{AgentId, DriverId, HarnessId};
-use x100_core::run::RunPurpose;
+use x100_core::id::{AgentId, HarnessId};
+use x100_core::run::{Lease, RunPurpose};
 use x100_harness::{ConnectionSpec, Harness, Permissions, SpawnHook, StallPolicy};
 use x100_router::Choice;
 use x100_vault::Requester;
@@ -101,7 +101,7 @@ pub(crate) fn build(
     shared: &Shared,
     ctx: &Arc<ProjectCtx>,
     harness: &dyn Harness,
-    lease: DriverId,
+    lease: Lease,
     choice: &Choice,
     dir: PathBuf,
     start_pack: String,
@@ -147,7 +147,7 @@ pub(crate) async fn place(
     shared: &Shared,
     ctx: &Arc<ProjectCtx>,
     agent: AgentId,
-    lease: DriverId,
+    lease: Lease,
     task: Option<x100_core::id::TaskId>,
     harness_id: HarnessId,
     harness: &dyn Harness,

@@ -1,15 +1,16 @@
 use crate::event::ProjectEvent;
 use crate::file::{ContentHash, FileRef};
-use crate::id::{DriverId, FileId, JobId};
+use crate::id::{FileId, JobId};
 use crate::job::{Job, ProjectJob, Schedule};
 use crate::party::{Actor, Party};
 use crate::process::{Process, ProcessEnd, ProcessName};
+use crate::run::Lease;
 use crate::skill::{SkillName, SkillOrigin, SkillVersion};
 use crate::spec::{SpecKind, SpecRevision, SpecStatus};
 use crate::testing::LogBuilder;
 use crate::tool::{JobRequest, ToolCall};
 impl LogBuilder {
-    pub fn write_spec(&mut self, lease: DriverId, kind: SpecKind, status: SpecStatus, body: &str) {
+    pub fn write_spec(&mut self, lease: Lease, kind: SpecKind, status: SpecStatus, body: &str) {
         let author = self.agent_of(lease);
         let revision = self.state().spec(kind).map_or(1, |s| s.spec.revision + 1);
         let call = ToolCall::WriteSpec {
@@ -29,7 +30,7 @@ impl LogBuilder {
         });
     }
 
-    pub fn add_file(&mut self, lease: DriverId, name: &str, size: u64) -> FileId {
+    pub fn add_file(&mut self, lease: Lease, name: &str, size: u64) -> FileId {
         let agent = self.agent_of(lease);
         let hash = ContentHash(format!("sha256:{name}"));
         let id = self.id(FileId::new);
@@ -55,7 +56,7 @@ impl LogBuilder {
         id
     }
 
-    pub fn schedule(&mut self, lease: DriverId, when: Schedule, does: JobRequest) -> JobId {
+    pub fn schedule(&mut self, lease: Lease, when: Schedule, does: JobRequest) -> JobId {
         let by = self.agent_of(lease);
         let id = self.id(JobId::new);
         let job = Job {
@@ -89,7 +90,7 @@ impl LogBuilder {
         id
     }
 
-    pub fn process(&mut self, lease: DriverId, name: &str, command: Option<&str>) {
+    pub fn process(&mut self, lease: Lease, name: &str, command: Option<&str>) {
         let agent = self.agent_of(lease);
         let name = ProcessName(name.into());
         let (call, event) = match command {
@@ -117,7 +118,7 @@ impl LogBuilder {
         self.tool(lease, call, |b| b.push(Actor::Daemon, event));
     }
 
-    pub fn load_skill(&mut self, lease: DriverId, skill: SkillName, version: u32) {
+    pub fn load_skill(&mut self, lease: Lease, skill: SkillName, version: u32) {
         let agent = self.agent_of(lease);
         self.tool(
             lease,

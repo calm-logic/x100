@@ -24,7 +24,9 @@ use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use x100_client::{Client, Options};
 use x100_core::fold::{LeaseRecord, ProjectState};
-use x100_core::id::{DriverId, ProjectId};
+use x100_core::id::ProjectId;
+use x100_core::run::Lease;
+use x100_core::thread::{InputKind, ItemBody, ThreadAddress, ThreadKey};
 use x100_proto::{CreateProject, Snapshot};
 
 pub const WAIT: Duration = Duration::from_secs(30);
@@ -44,6 +46,35 @@ pub async fn caught_up(client: &Client, project: ProjectId) -> ProjectState {
         })
         .await
         .expect("the client catches up with the daemon")
+}
+
+pub async fn start_pack(client: &Client, project: ProjectId, lease: Lease) -> Option<String> {
+    let agent = caught_up(client, project).await.lease(lease)?.run.agent;
+    let thread = ThreadAddress::Run(ThreadKey::run(agent, lease.run));
+    let mut after = None;
+    loop {
+        let page = client
+            .request(x100_proto::ReadThread {
+                project,
+                thread: thread.clone(),
+                after,
+                limit: 500,
+            })
+            .await
+            .ok()?;
+        let found = page.slice.rows.into_iter().find_map(|r| match r.body {
+            ItemBody::Input {
+                kind: InputKind::StartPack,
+                text,
+                ..
+            } if r.lease == Some(lease) => Some(text),
+            _ => None,
+        });
+        if found.is_some() || !page.slice.more {
+            return found;
+        }
+        after = page.slice.cursor;
+    }
 }
 
 pub fn server_port() -> (Port, u16) {
@@ -106,6 +137,20 @@ steps = [
   { run = "sleep 300 >/dev/null 2>&1 &" },
   { text = "going to sleep" },
   { sleep_ms = 120000 },
+]
+
+[[turn]]
+when = { input_contains = "FALL OVER", start_pack_contains = "which failed" }
+repeat = true
+steps = [{ call = { post = { to = "lead", text = "taken over", attachments = [] } } }]
+
+[[turn]]
+when = { input_contains = "FALL OVER" }
+repeat = true
+steps = [
+  { run = "sleep 300 >/dev/null 2>&1 &" },
+  { text = "falling over" },
+  { crash = 3 },
 ]
 
 [[turn]]
@@ -272,23 +317,44 @@ impl Env {
     }
 
     fn recorded(&self) -> Vec<(String, u32)> {
-        let Ok(text) = std::fs::read_to_string(self.data.join("connections.json")) else {
-            return Vec::new();
-        };
-        let map: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-        map.as_object()
-            .map(|m| {
-                m.iter()
-                    .flat_map(|(k, v)| {
-                        let entries = v.as_array().cloned().unwrap_or_default();
-                        entries
-                            .into_iter()
-                            .map(move |e| (k.clone(), e["pid"].as_u64().unwrap() as u32))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+        recorded_in(&self.data)
     }
+}
+
+fn recorded_in(data: &Path) -> Vec<(String, u32)> {
+    let Ok(text) = std::fs::read_to_string(data.join("connections.json")) else {
+        return Vec::new();
+    };
+    let map: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    map.as_object()
+        .map(|m| {
+            m.iter()
+                .flat_map(|(k, v)| {
+                    let entries = v.as_array().cloned().unwrap_or_default();
+                    entries
+                        .into_iter()
+                        .map(move |e| (k.clone(), e["pid"].as_u64().unwrap() as u32))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn lease_pids(data: &Path, lease: Lease) -> Vec<u32> {
+    recorded_in(data)
+        .into_iter()
+        .filter(|(owner, _)| *owner == lease.to_string())
+        .map(|(_, pid)| pid)
+        .collect()
+}
+
+pub fn crash(data: &Path, lease: Lease) -> Vec<u32> {
+    let pids = lease_pids(data, lease);
+    assert!(!pids.is_empty(), "{lease} has a process on record");
+    for pid in &pids {
+        let _ = nix::sys::signal::killpg(Pid::from_raw(*pid as i32), Signal::SIGKILL);
+    }
+    pids
 }
 
 impl Drop for Env {
@@ -511,8 +577,8 @@ pub fn ceo_lease(p: &ProjectState) -> Option<&LeaseRecord> {
     p.agent(ceo)?.leases.last().and_then(|d| p.lease(*d))
 }
 
-pub fn only_lease(s: &Snapshot, project: ProjectId) -> Option<DriverId> {
-    leases(s, project).first().map(|d| d.lease.id)
+pub fn only_lease(s: &Snapshot, project: ProjectId) -> Option<Lease> {
+    leases(s, project).first().map(|d| d.lease)
 }
 
 pub fn path(p: &str) -> &Path {

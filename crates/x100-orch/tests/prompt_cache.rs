@@ -7,7 +7,7 @@ use x100_core::event::DaemonEvent;
 use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::AgentId;
 use x100_core::party::Actor;
-use x100_core::run::{EndReason, LeaseState, RetireReason, StartReason};
+use x100_core::run::{EndReason, LeaseStart, LeaseState, RetireReason};
 use x100_core::task::TaskState;
 
 fn agent(s: &ProjectState, role: &str) -> AgentId {
@@ -111,9 +111,9 @@ async fn a_warm_connection_past_the_share_evicted_on_slot_pressure_starts_fresh(
         LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
     );
     assert!(
-        !matches!(ceo_ds[1].lease.why, StartReason::Resumed { .. }),
+        !matches!(ceo_ds[1].grant.why, LeaseStart::Resumed { .. }),
         "{:?}",
-        ceo_ds[1].lease.why
+        ceo_ds[1].grant.why
     );
     w.finish().await;
 }
@@ -147,9 +147,9 @@ async fn warm_connection_is_evicted_on_slot_pressure_and_resumes_before_cache_ex
         LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
     );
     assert_eq!(
-        ceo_ds[1].lease.why,
-        StartReason::Resumed {
-            from: ceo_ds[0].lease.id,
+        ceo_ds[1].grant.why,
+        LeaseStart::Resumed {
+            from: ceo_ds[0].lease,
         }
     );
     assert_eq!(ceo_ds[1].spent.usage.cache_read, 1400);
@@ -264,9 +264,9 @@ steps = [
     .await;
     let s = w.state();
     assert!(
-        !matches!(leases(&s, ceo)[2].lease.why, StartReason::Resumed { .. }),
+        !matches!(leases(&s, ceo)[2].grant.why, LeaseStart::Resumed { .. }),
         "expired cache starts fresh, not resumed: {:?}",
-        leases(&s, ceo)[2].lease.why
+        leases(&s, ceo)[2].grant.why
     );
     w.finish().await;
 }
@@ -473,12 +473,12 @@ price = {{ input = 5.0, output = 25.0 }}
     );
     for d in &ceo_ds {
         assert_eq!(
-            d.lease.model,
+            d.grant.model,
             ModelName("dear".into()),
             "chief must keep the builder's chosen model on followup turns"
         );
         assert_eq!(
-            d.lease.effort,
+            d.grant.effort,
             Effort::High,
             "chief must keep the builder's chosen effort on followup turns"
         );
@@ -506,7 +506,7 @@ price = {{ input = 5.0, output = 25.0 }}
         .copied()
         .expect("latest chief connection");
     assert_eq!(
-        last.lease.model,
+        last.grant.model,
         ModelName("cheap".into()),
         "selecting Auto restores cheapest routing"
     );
@@ -657,9 +657,9 @@ price = {price}
     let s = w.state();
     let first = leases(&s, ceo);
     assert_eq!(first.len(), 1);
-    assert_eq!(first[0].lease.model, ModelName("dear".into()));
-    assert_eq!(first[0].lease.effort, Effort::High);
-    assert_eq!(first[0].lease.chosen, Chosen::Pick);
+    assert_eq!(first[0].grant.model, ModelName("dear".into()));
+    assert_eq!(first[0].grant.effort, Effort::High);
+    assert_eq!(first[0].grant.chosen, Chosen::Pick);
 
     w.clock_to(START + Duration::from_secs(30)).await;
     w.orch
@@ -698,8 +698,8 @@ price = {price}
     let s = w.state();
     let all = leases(&s, ceo);
     assert_eq!(all.len(), 2, "{all:?}");
-    assert_eq!(all[1].lease.model, ModelName("cheap".into()));
-    assert_eq!(all[1].lease.chosen, Chosen::Router);
+    assert_eq!(all[1].grant.model, ModelName("cheap".into()));
+    assert_eq!(all[1].grant.chosen, Chosen::Router);
     let picks: Vec<_> = w
         .store
         .log

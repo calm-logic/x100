@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use common::{DaemonProc, Env, WAIT, create_project};
 use x100_client::Client;
 use x100_core::event::{ProjectEvent, Seq};
-use x100_core::id::{AgentId, DriverId, MessageId, ProjectId};
+use x100_core::id::{AgentId, MessageId, ProjectId};
 use x100_core::message::Route;
 use x100_core::skill::{SkillName, SkillOrigin, SkillScope};
-use x100_proto::{LogId, LogPage, Page, ReadLog, ReadStartPack, StopDriver};
+use x100_proto::{LogId, LogPage, Page, ReadLog};
 use x100_skills::SKILLS_LIMIT;
 
 const SCRIPT: &str = r#"
@@ -21,6 +21,14 @@ model = "fake-small"
 context_window = 200000
 efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "CRASH", start_pack_contains = "which failed" }
+steps = [{ call = { post = { to = "lead", text = "taken over", attachments = [] } } }]
+
+[[turn]]
+when = { input_contains = "CRASH" }
+steps = [{ crash = 3 }]
 
 [[turn]]
 when = { input_contains = "LOAD_BRAND_KIT" }
@@ -163,30 +171,6 @@ impl Rig {
         .await
     }
 
-    async fn replace_driver(&self) -> DriverId {
-        let old = self
-            .client
-            .wait_for(WAIT, |s| {
-                let p = s.projects.get(&self.project)?;
-                let a = p.agent(self.ceo)?;
-                let d = p.lease(*a.leases.last()?)?;
-                (a.inbox.is_empty()
-                    && d.state.is_live()
-                    && d.state != x100_core::run::LeaseState::Running)
-                    .then_some(d.lease.id)
-            })
-            .await
-            .expect("the CEO's connection is between turns");
-        self.client
-            .request(StopDriver {
-                project: self.project,
-                lease: old,
-            })
-            .await
-            .unwrap();
-        old
-    }
-
     async fn newest_pack(&self, after: usize) -> String {
         let lease = self
             .client
@@ -198,20 +182,14 @@ impl Rig {
             .expect("a new connection starts");
         let until = std::time::Instant::now() + WAIT;
         loop {
-            match self
-                .client
-                .request(ReadStartPack {
-                    project: self.project,
-                    lease,
-                })
-                .await
-            {
-                Ok(pack) => return pack.text,
-                Err(e) => {
-                    assert!(std::time::Instant::now() < until, "no start pack: {e}");
-                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                }
+            if let Some(pack) = common::start_pack(&self.client, self.project, lease).await {
+                return pack;
             }
+            assert!(
+                std::time::Instant::now() < until,
+                "no start pack for {lease}"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
     }
 
@@ -498,8 +476,8 @@ async fn start_pack_lists_on_demand_skills_within_limit_and_has_no_memory_sectio
 
     let loaded = r.say("LOAD_DEPLOY").await;
     assert!(loaded.contains("Deploy steps."), "{loaded}");
-    r.replace_driver().await;
     let before = r.leases();
+    assert_eq!(r.say("CRASH").await, "taken over");
     assert_eq!(r.say("PING").await, "pong");
     let next_pack = r.newest_pack(before).await;
     assert!(next_pack.contains("deploy"), "{next_pack}");

@@ -497,7 +497,7 @@ async fn with_no_decision_model_a_read_goes_and_a_write_waits_and_nothing_is_sta
     assert!(c.why.contains("classifier.not_connected.read"), "{}", c.why);
     assert_eq!(lines(&p.work, "read.txt", 1).await, ["200"]);
 
-    let leases = |s: &ProjectState| -> Vec<_> { s.leases().map(|d| d.lease.id).collect() };
+    let leases = |s: &ProjectState| -> Vec<_> { s.leases().map(|d| d.lease).collect() };
     let before = leases(&r.client.project(p.id).unwrap());
     let write = one(&r, &p, "MAIL").await;
     let c = write.classification.clone().unwrap();

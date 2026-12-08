@@ -1,5 +1,6 @@
 use tokio::sync::oneshot;
-use x100_core::id::{AgentId, DriverId, TaskId};
+use x100_core::id::{AgentId, TaskId};
+use x100_core::run::Lease;
 use x100_harness::terminal::Size;
 
 use crate::connection::{Cmd, How};
@@ -7,22 +8,6 @@ use crate::connection::{Cmd, How};
 use super::{LiveState, Loop};
 
 impl Loop {
-    pub(super) fn stop(&mut self, lease: DriverId, ack: oneshot::Sender<bool>) {
-        let Some(stopped) = self
-            .pool
-            .live
-            .values_mut()
-            .find(|l| l.lease == lease)
-            .and_then(|l| l.stop(How::Builder))
-        else {
-            let _ = ack.send(false);
-            return;
-        };
-        tokio::spawn(async move {
-            let _ = ack.send(stopped.await.is_ok());
-        });
-    }
-
     pub(super) fn halt(&mut self, agents: Option<&[AgentId]>, ack: oneshot::Sender<()>) {
         let mut ending = Vec::new();
         for ((agent, _), live) in &mut self.pool.live {
@@ -70,7 +55,7 @@ impl Loop {
         });
     }
 
-    pub(super) fn resize(&self, lease: DriverId, size: Size, ack: oneshot::Sender<bool>) {
+    pub(super) fn resize(&self, lease: Lease, size: Size, ack: oneshot::Sender<bool>) {
         match self.pool.live.values().find(|l| l.lease == lease) {
             Some(live) => {
                 let _ = live.cmds.send(Cmd::Resize(size, ack));

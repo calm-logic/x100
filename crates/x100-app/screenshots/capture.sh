@@ -95,9 +95,9 @@ drive click 1205 76 sleep 1.5
 shot drilldown
 drive click 1132 76 sleep 1 click 999 156 sleep 1 click 999 156 sleep 1.5
 shot output
-# The CEO in Migrations' trail, then the drivers.
+# The CEO in Migrations' trail, then the connections.
 drive click 752 76 sleep 0.7 click 1349 76 sleep 1
-shot drivers
+shot connections
 
 # The builder answers the CEO's question; Marketing gets its first task.
 drive click 1287 76 sleep 0.5 click 380 815 type "Forest greens." key Return sleep 6

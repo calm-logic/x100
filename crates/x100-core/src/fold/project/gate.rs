@@ -98,10 +98,11 @@ mod tests {
     use crate::effort::{Effort, EffortRange};
     use crate::event::{Envelope, ProjectEvent, Seq};
     use crate::fold::ProjectState;
-    use crate::id::{ActionId, AgentId, DriverId, TaskId};
+    use crate::id::{ActionId, AgentId, RunId, TaskId};
     use crate::money::Money;
     use crate::party::{Actor, Party};
     use crate::project::Settings;
+    use crate::run::Lease;
     use crate::task::{Assignment, Opening, Task};
     use crate::time::Timestamp;
 
@@ -138,7 +139,7 @@ mod tests {
 
     const CEO: AgentId = AgentId::from_u128(1);
     const STRANGER: AgentId = AgentId::from_u128(2);
-    const LEASE: DriverId = DriverId::from_u128(3);
+    const LEASE: Lease = Lease::first(RunId::from_u128(3));
 
     fn command(command: &str) -> Request {
         Request::Command {

@@ -166,7 +166,7 @@ pub struct WrapOutput {
 #[derive(Debug, thiserror::Error)]
 pub enum WrapError {
     #[error("refused: {:?}", .0.outcome)]
-    Refused(CredentialUse),
+    Refused(Box<CredentialUse>),
     #[error("no credential {0}")]
     Unknown(CredentialRef),
     #[error("{0}")]
@@ -234,7 +234,7 @@ impl Wrapper {
             via: via.clone(),
             outcome,
         };
-        let refused = |r| WrapError::Refused(event(UseOutcome::Refused(r)));
+        let refused = |r| WrapError::Refused(Box::new(event(UseOutcome::Refused(r))));
         if general_runner(&req.command) {
             return Err(refused(Refusal::CommandNotAllowed));
         }

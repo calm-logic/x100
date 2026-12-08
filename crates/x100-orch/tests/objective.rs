@@ -207,7 +207,7 @@ async fn three_rounds_are_scored_with_their_spend_and_the_best_score_rises() {
     assert!(said.contains("round 3: 30; best 30"), "{said}");
     assert!(!said.contains("xyzzy"), "an agent read the command: {said}");
     let lease = s.agent(w.ceo).unwrap().leases.last().copied().unwrap();
-    let pack = w.orch.start_pack(w.project, lease).unwrap();
+    let pack = w.start_pack(lease).unwrap();
     assert!(pack.contains("OBJECTIVE:"), "{pack}");
     assert!(!pack.contains("xyzzy"));
     w.finish().await;
@@ -261,11 +261,13 @@ async fn a_round_at_its_budget_ends_and_no_turn_starts_until_it_is_scored() {
     let started_between = log[ended..scored_at].iter().any(|e| {
         matches!(
             &e.event,
-            ProjectEvent::DriverStarted(_)
-                | ProjectEvent::Driver {
-                    event: LeaseEvent::TurnStarted { .. },
-                    ..
-                }
+            ProjectEvent::Run {
+                event: x100_core::run::RunEvent::LeaseGranted { .. },
+                ..
+            } | ProjectEvent::Lease {
+                event: LeaseEvent::TurnStarted { .. },
+                ..
+            }
         )
     });
     assert!(

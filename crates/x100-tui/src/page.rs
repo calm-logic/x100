@@ -1,6 +1,7 @@
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use x100_core::id::{ActionId, AgentId, CredentialRef, DriverId, TaskId};
+use x100_core::id::{ActionId, AgentId, CredentialRef, TaskId};
+use x100_core::run::Lease;
 
 pub const DIM: Style = Style::new().fg(Color::DarkGray);
 pub const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
@@ -13,7 +14,7 @@ pub const BAD: Style = Style::new().fg(Color::Red);
 pub enum Target {
     IdleAgents,
     Agent(AgentId),
-    Driver(DriverId),
+    Lease(Lease),
     Task(TaskId),
     SpecItem {
         spec: x100_core::spec::SpecKind,

@@ -12,14 +12,13 @@ use x100_core::effort::EffortRange;
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::harness::{HarnessKind, Machine, ModelOffer, Support};
-use x100_core::id::{
-    AgentId, DriverId, FileId, HarnessId, MachineId, MessageId, ProjectId, TaskId,
-};
+use x100_core::id::{AgentId, FileId, HarnessId, MachineId, MessageId, ProjectId, TaskId};
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::Settings as ProjectSettings;
-use x100_core::run::LeaseState;
+use x100_core::run::{Lease, LeaseState};
 use x100_core::settings::{DaemonSetting, DaemonSettings};
+use x100_core::thread::{InputKind, ItemBody};
 use x100_core::time::{Clock, FakeClock, Timestamp};
 use x100_harness::fake::{DaemonTools, FakeHarness};
 use x100_harness::{ConnectionHandle, ConnectionSpec, Harness, StartError, ToolEndpoint};
@@ -57,7 +56,7 @@ pub struct World {
 
 pub type OnRoom = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
 
-pub type Endpoints = Arc<Mutex<HashMap<DriverId, ToolEndpoint>>>;
+pub type Endpoints = Arc<Mutex<HashMap<Lease, ToolEndpoint>>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
@@ -438,6 +437,27 @@ impl World {
         self.store.log.state()
     }
 
+    pub fn start_pack(&self, lease: Lease) -> Option<String> {
+        let agent = self.state().lease(lease)?.run.agent;
+        let mut after = None;
+        loop {
+            let page = self.store.threads.read_agent(agent, after, 200).ok()?;
+            let (last, _) = page.last()?;
+            after = Some(*last);
+            let found = page.into_iter().find_map(|(_, item)| match item.body {
+                ItemBody::Input {
+                    kind: InputKind::StartPack,
+                    text,
+                    ..
+                } if item.lease == Some(lease) => Some(text),
+                _ => None,
+            });
+            if found.is_some() {
+                return found;
+            }
+        }
+    }
+
     pub fn project_dir(&self) -> PathBuf {
         self.state()
             .project()
@@ -698,7 +718,7 @@ impl World {
         }
         for d in s.leases() {
             if let LeaseState::Failed(f) = &d.state {
-                out.push_str(&format!("connection {} failed: {f:?}\n", d.lease.id));
+                out.push_str(&format!("connection {} failed: {f:?}\n", d.lease));
             }
         }
         let failed: Vec<_> = s.actions().filter_map(|a| a.error.clone()).collect();
@@ -759,7 +779,7 @@ pub fn kind(e: &ProjectEvent) -> String {
     };
     match e {
         ProjectEvent::Agent { event, .. } => format!("Agent.{}", event.name()),
-        ProjectEvent::Driver { event, .. } => format!("Connection.{}", event.name()),
+        ProjectEvent::Lease { event, .. } => format!("Connection.{}", event.name()),
         ProjectEvent::Task { event, .. } => format!("Task.{}", event.name()),
         ProjectEvent::Job { event, .. } => format!("Job.{}", event.name()),
         ProjectEvent::Action { event, .. } => format!("Action.{}", event.name()),

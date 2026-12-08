@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use x100_core::event::ProjectEvent;
 use x100_core::git::CommitId;
-use x100_core::id::{DriverId, RunId};
+use x100_core::id::RunId;
 use x100_core::party::Actor;
+use x100_core::run::Lease;
 use x100_core::task::{Progress, TaskEvent};
 use x100_core::testing::{Fernleaf, fernleaf};
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ThreadKey};
@@ -27,7 +28,7 @@ fn store_of(f: &Fernleaf) -> (tempfile::TempDir, ProjectStore) {
 
 fn million(_f: &Fernleaf, task: Option<TaskId>) -> Pack {
     Pack {
-        why: StartReason::Wake,
+        why: LeaseStart::Wake,
         workspace: String::new(),
         window_tokens: 1_000_000,
         share_percent: 50,
@@ -40,8 +41,9 @@ fn million(_f: &Fernleaf, task: Option<TaskId>) -> Pack {
 
 fn said(f: &Fernleaf, i: usize, text: String) -> NewThreadItem {
     NewThreadItem::for_run(
-        &ThreadKey::lease(f.backend, f.backend_lease),
-        RunId::from_driver(f.backend_lease),
+        &ThreadKey::run(f.backend, f.backend_lease.run),
+        f.backend_lease,
+        f.backend_lease.run,
         format!("said-{i}"),
         f.log.last().unwrap().at,
         ItemBody::Text { text },
@@ -227,8 +229,9 @@ fn a_transcript_of_a_start_pack_alone_has_no_tail() {
     let f = fernleaf();
     let (_store_dir, store) = store_of(&f);
     let pack = NewThreadItem::for_run(
-        &ThreadKey::lease(f.backend, f.backend_lease),
-        RunId::from_driver(f.backend_lease),
+        &ThreadKey::run(f.backend, f.backend_lease.run),
+        f.backend_lease,
+        f.backend_lease.run,
         "start-pack",
         f.log.last().unwrap().at,
         ItemBody::Input {
@@ -336,14 +339,15 @@ fn a_turns_input_has_an_absolute_cap() {
 fn the_earlier_entries_hint_names_the_thread_of_an_earlier_connection() {
     let f = fernleaf();
     let (_store_dir, store) = store_of(&f);
-    let earlier = DriverId::from_u128(77_001);
-    let earlier_thread = ThreadKey::lease(f.backend, earlier);
+    let earlier = Lease::first(RunId::from_u128(77_001));
+    let earlier_thread = ThreadKey::run(f.backend, earlier.run);
     for i in 0..3 {
         store
             .threads
             .upsert(NewThreadItem::for_run(
                 &earlier_thread,
-                RunId::from_driver(earlier),
+                earlier,
+                earlier.run,
                 format!("earlier-{i}"),
                 f.log.last().unwrap().at,
                 ItemBody::Text {

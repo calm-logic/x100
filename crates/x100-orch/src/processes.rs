@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use serde::{Deserialize, Serialize};
-use x100_core::id::DriverId;
+use x100_core::run::Lease;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Entry {
@@ -57,11 +57,11 @@ impl ProcessRegistry {
         Ok((registry, reaped))
     }
 
-    pub fn record(&self, lease: DriverId, pid: u32) -> std::io::Result<()> {
+    pub fn record(&self, lease: Lease, pid: u32) -> std::io::Result<()> {
         self.record_named(&lease.to_string(), pid)
     }
 
-    pub fn forget(&self, lease: DriverId) -> std::io::Result<()> {
+    pub fn forget(&self, lease: Lease) -> std::io::Result<()> {
         self.forget_named(&lease.to_string())
     }
 

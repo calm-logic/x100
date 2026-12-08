@@ -16,13 +16,13 @@ use x100_core::evidence::{Evidence, Shown};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, CommentId, FileId, TaskId};
-use x100_core::id::{DriverId, InboxItemId};
+use x100_core::id::InboxItemId;
+use x100_core::id::{AgentId, CommentId, FileId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
-use x100_core::run::{Driver, Failure, LeaseEvent, RunPurpose, StartReason, View};
+use x100_core::run::{Failure, Lease, LeaseEvent, LeaseStart, RunPurpose, View};
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{
     Assignment, Opening, Outcome, Phase, Report, ReviewState, Task, TaskEvent, TaskFailure,
@@ -214,32 +214,43 @@ impl Log {
         item
     }
 
-    fn grant_lease(&mut self, agent: AgentId, task: Option<TaskId>) -> DriverId {
-        let id = DriverId::from_u128(2_000 + u128::from(self.seq));
+    fn grant_lease(&mut self, agent: AgentId, task: Option<TaskId>) -> Lease {
+        let id = self
+            .state
+            .next_lease(agent, task, RunId::from_u128(2_000 + u128::from(self.seq)));
         let on = opus();
-        self.push(ProjectEvent::DriverStarted(Driver {
-            id,
-            run: x100_core::id::RunId::from_driver(id),
-            parent_run: None,
-            agent,
-            harness: on.harness,
-            model: on.model,
-            effort: Effort::Medium,
-            machine: MACHINE,
-            purpose: RunPurpose::Work,
-            view: View::Headless,
-            why: StartReason::Wake,
-            chosen: Default::default(),
-            task,
-        }));
+        if self.state.run(id.run).is_none() {
+            self.push(ProjectEvent::RunOpened(x100_core::run::Run {
+                id: id.run,
+                agent,
+                purpose: RunPurpose::Work,
+                task,
+                parent: None,
+            }));
+        }
+        self.push(ProjectEvent::Run {
+            run: id.run,
+            event: x100_core::run::RunEvent::LeaseGranted {
+                generation: id.generation,
+                grant: x100_core::run::LeaseGrant {
+                    harness: on.harness,
+                    model: on.model,
+                    effort: Effort::Medium,
+                    machine: MACHINE,
+                    view: View::Headless,
+                    why: LeaseStart::Wake,
+                    chosen: Default::default(),
+                },
+            },
+        });
         id
     }
 
-    fn lease(&mut self, lease: DriverId, event: LeaseEvent) {
-        self.push(ProjectEvent::Driver { lease, event });
+    fn lease(&mut self, lease: Lease, event: LeaseEvent) {
+        self.push(ProjectEvent::Lease { lease, event });
     }
 
-    fn turn_on(&mut self, agent: AgentId, task: TaskId) -> DriverId {
+    fn turn_on(&mut self, agent: AgentId, task: TaskId) -> Lease {
         let item = self.deliver(agent, task);
         let lease = self.grant_lease(agent, Some(task));
         self.lease(lease, LeaseEvent::TurnStarted { given: vec![item] });

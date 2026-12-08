@@ -146,7 +146,7 @@ impl Rig {
                 let busy = p.leases().any(|d| {
                     d.state.is_live()
                         && (d.state == x100_core::run::LeaseState::Running
-                            || d.lease.purpose == x100_core::run::RunPurpose::Review)
+                            || d.run.purpose == x100_core::run::RunPurpose::Review)
                 });
                 (ceo.inbox.is_empty() && !busy).then_some(())
             })

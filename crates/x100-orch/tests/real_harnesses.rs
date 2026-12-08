@@ -13,11 +13,11 @@ use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::harness::{HarnessKind, ModelOffer, Support};
 use x100_core::harness::{HarnessModel, ModelName};
-use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId, TaskId};
+use x100_core::id::{AgentId, HarnessId, ProjectId, TaskId};
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::{SettingChange, Settings as ProjectSettings};
-use x100_core::run::LeaseState;
+use x100_core::run::{Lease, LeaseState};
 use x100_core::settings::DaemonSettings;
 use x100_core::spec::SpecKind;
 use x100_core::task::{Outcome, TaskState};
@@ -269,10 +269,10 @@ impl Run {
         })
         .await;
         let s = self.store.log.state();
-        let leases: Vec<DriverId> = s.agent(self.ceo).unwrap().leases.clone();
+        let leases: Vec<Lease> = s.agent(self.ceo).unwrap().leases.clone();
         assert_eq!(leases.len(), 1, "one connection did it all");
         let lease = leases[0];
-        assert_eq!(s.lease(lease).unwrap().lease.harness, HARNESS);
+        assert_eq!(s.lease(lease).unwrap().grant.harness, HARNESS);
 
         let brd = s.spec(SpecKind::Brd).expect("the BRD is written");
         assert_eq!(brd.spec.body, BRD);
@@ -283,7 +283,7 @@ impl Run {
         assert_eq!(report.outcome, Outcome::Completed);
         assert_eq!(report.summary, "The BRD is written.");
         let log = self.store.log.read_after(None, 10_000).unwrap();
-        let calls: Vec<(DriverId, &ToolCall, bool)> = log
+        let calls: Vec<(Lease, &ToolCall, bool)> = log
             .iter()
             .filter_map(|e| match &e.event {
                 ProjectEvent::ActionProposed(a) => Some(a),

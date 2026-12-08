@@ -12,7 +12,7 @@ use x100_core::objective::{
 };
 use x100_core::party::{Actor, Party};
 use x100_core::project::{Identity, SettingChange, Settings};
-use x100_core::run::StartReason;
+use x100_core::run::LeaseStart;
 use x100_core::signal::{AutoTrigger, ReflectEvery, ReflectionSettings, SignalKind, Trigger};
 use x100_core::task::TaskEvent;
 use x100_core::testing::{LogBuilder, START, commit, opus};
@@ -76,7 +76,7 @@ fn scene(reflection: ReflectionSettings) -> Scene {
         ceo,
         opus(),
         Effort::High,
-        StartReason::NewTask { task: work },
+        LeaseStart::NewTask { task: work },
     );
     b.builder_says("Make it green.", None);
     Scene { b, ceo, work }

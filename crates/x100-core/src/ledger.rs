@@ -2,9 +2,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::{AgentId, DriverId, OneOffCallId};
+use crate::id::{AgentId, OneOffCallId};
 use crate::money::{Money, Usage};
 use crate::project::Settings;
+use crate::run::Lease;
 use crate::team::Team;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -33,7 +34,7 @@ pub enum CostBasis {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChargeSource {
-    Turn { lease: DriverId, agent: AgentId },
+    Turn { lease: Lease, agent: AgentId },
     OneOff { call: OneOffCallId },
 }
 

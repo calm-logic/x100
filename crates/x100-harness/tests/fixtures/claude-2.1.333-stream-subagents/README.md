@@ -12,6 +12,6 @@ the fake provider on localhost: no model was called.
 - The parent's own `result` totals the usage of its subagents too, and comes before the late
   subagent's last message. The parent then starts turns of its own, one for each subagent's report.
 
-x100's own stream driver passes `--bare`, which leaves the program no `Agent` tool, so it starts no
+x100's own stream adapter passes `--bare`, which leaves the program no `Agent` tool, so it starts no
 subagents today. `clean.py` makes `stream.jsonl` from a recording. The test is in
 `src/claude/stream.rs`.

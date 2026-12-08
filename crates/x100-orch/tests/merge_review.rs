@@ -960,7 +960,7 @@ async fn the_repositorys_rules_reach_every_roles_start_pack() {
     let s = w.state();
     for role in ["Lead", "Tech", "Site"] {
         let lease = s.agent(agent(&s, role)).unwrap().leases[0];
-        let pack = w.orch.start_pack(w.project, lease).unwrap();
+        let pack = w.start_pack(lease).unwrap();
         assert!(
             pack.contains(
                 "\nTHE REPOSITORY'S RULES (AGENTS.md on main; follow them in all your work \

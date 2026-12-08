@@ -3,7 +3,8 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use x100_core::id::{AgentId, DriverId, RunId};
+use x100_core::id::{AgentId, RunId};
+use x100_core::run::Lease;
 use x100_core::thread::{ItemBody, NewThreadItem, ThreadKey};
 use x100_core::time::{FakeClock, Timestamp};
 
@@ -14,14 +15,15 @@ fn open() -> (tempfile::TempDir, ProjectStore, ThreadKey) {
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1_000)));
     let store = ProjectStore::open(dir.path(), clock).unwrap();
-    let key = ThreadKey::lease(AgentId::from_u128(1), DriverId::from_u128(1));
+    let key = ThreadKey::run(AgentId::from_u128(1), RunId::from_u128(1));
     (dir, store, key)
 }
 
 fn said(key: &ThreadKey, id: &str, text: &str, streaming: bool) -> NewThreadItem {
     let mut item = NewThreadItem::for_run(
         key,
-        RunId::from_driver(key.lease),
+        Lease::first(key.run),
+        key.run,
         id,
         Timestamp::from_millis(1_000),
         ItemBody::Text { text: text.into() },

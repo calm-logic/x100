@@ -7,14 +7,12 @@ use crate::common::*;
 use x100_client::Client;
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{LeaseRecord, ProjectState};
-use x100_core::id::{AgentId, DriverId, ProjectId, TaskId};
-use x100_core::run::LeaseState;
+use x100_core::id::{AgentId, ProjectId, TaskId};
+use x100_core::run::{Lease, LeaseState};
 use x100_core::settings::DaemonSetting;
 use x100_core::thread::{ItemBody as Item, ThreadItem as Entry};
 use x100_core::time::Timestamp;
-use x100_proto::{
-    CreateProject, LogId, LogPage, Page, ReadLog, ReadStartPack, SetClock, SetDaemonSetting,
-};
+use x100_proto::{CreateProject, LogId, LogPage, Page, ReadLog, SetClock, SetDaemonSetting};
 
 pub const START: Timestamp = Timestamp::from_millis(1_794_000_000_000);
 
@@ -183,7 +181,7 @@ impl Rig {
                 let leases: Vec<_> = self
                     .state()
                     .leases()
-                    .map(|d| (d.lease.id, d.state.clone()))
+                    .map(|d| (d.lease, d.state.clone()))
                     .collect();
                 panic!("timed out waiting until {what}; connections: {leases:?}")
             }
@@ -202,8 +200,8 @@ impl Rig {
             .unwrap_or_default()
     }
 
-    pub fn provider(&self, lease: DriverId) -> String {
-        let harness = self.state().lease(lease).unwrap().lease.harness;
+    pub fn provider(&self, lease: Lease) -> String {
+        let harness = self.state().lease(lease).unwrap().grant.harness;
         self.client
             .with_state(|s| s.daemon.harness(harness).map(|h| h.kind.clone()))
             .map(|kind| match kind {
@@ -218,7 +216,7 @@ impl Rig {
         agent: AgentId,
         n: usize,
         f: impl Fn(&LeaseState) -> bool,
-    ) -> DriverId {
+    ) -> Lease {
         self.until(&format!("connection {n} of {agent}"), |p| {
             let d = *p.agent(agent)?.leases.get(n - 1)?;
             f(&p.lease(d)?.state).then_some(d)
@@ -226,7 +224,7 @@ impl Rig {
         .await
     }
 
-    pub async fn begins(&self, agent: AgentId, name: &str) -> DriverId {
+    pub async fn begins(&self, agent: AgentId, name: &str) -> Lease {
         self.recorded(
             agent,
             &format!("{agent} begins {name}"),
@@ -235,18 +233,18 @@ impl Rig {
         .await
     }
 
-    pub async fn wrote(&self, agent: AgentId, item: &Item) -> DriverId {
+    pub async fn wrote(&self, agent: AgentId, item: &Item) -> Lease {
         self.recorded(agent, &format!("{agent} writes {item:?}"), |e| {
             e.body == *item
         })
         .await
     }
 
-    async fn recorded(&self, agent: AgentId, what: &str, f: impl Fn(&Entry) -> bool) -> DriverId {
+    async fn recorded(&self, agent: AgentId, what: &str, f: impl Fn(&Entry) -> bool) -> Lease {
         let until = std::time::Instant::now() + WAIT;
         loop {
             if let Some(e) = self.transcript(agent).await.iter().find(|e| f(e))
-                && let Some(lease) = e.driver_id
+                && let Some(lease) = e.lease
             {
                 return lease;
             }
@@ -255,28 +253,17 @@ impl Rig {
         }
     }
 
-    pub fn leases_since(&self, agent: AgentId, first: DriverId) -> Vec<LeaseRecord> {
+    pub fn leases_since(&self, agent: AgentId, first: Lease) -> Vec<LeaseRecord> {
         let all = self.leases_of(agent);
         let at = all
             .iter()
-            .position(|d| d.lease.id == first)
+            .position(|d| d.lease == first)
             .expect("the connection is the agent's");
         all[at..].to_vec()
     }
 
-    pub fn kill(&self, lease: DriverId) {
-        let pids: Vec<u32> = self
-            .env
-            .recorded_pids()
-            .into_iter()
-            .filter(|(owner, _)| *owner == lease.to_string())
-            .map(|(_, pid)| pid)
-            .collect();
-        assert!(!pids.is_empty(), "{lease} has a process on record");
-        for pid in pids {
-            let group = nix::unistd::Pid::from_raw(pid as i32);
-            let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
-        }
+    pub fn kill(&self, lease: Lease) {
+        crash(&self.env.data, lease);
     }
 
     pub async fn transcript(&self, agent: AgentId) -> Vec<Entry> {
@@ -285,15 +272,10 @@ impl Rig {
             .unwrap()
     }
 
-    pub async fn start_pack(&self, lease: DriverId) -> String {
-        self.client
-            .request(ReadStartPack {
-                project: self.project,
-                lease,
-            })
+    pub async fn start_pack(&self, lease: Lease) -> String {
+        crate::common::start_pack(&self.client, self.project, lease)
             .await
             .expect("a start pack")
-            .text
     }
 
     pub async fn log(&self) -> Vec<Envelope<ProjectEvent>> {
@@ -325,7 +307,7 @@ impl Rig {
 
     pub fn worktree(&self, agent: AgentId) -> PathBuf {
         let git = x100_store::Git::new(&self.dir);
-        match self.leases_of(agent).last().and_then(|d| d.lease.task) {
+        match self.leases_of(agent).last().and_then(|d| d.run.task) {
             Some(t) => git.task_worktree_path(agent, t),
             None => git.worktree_path(agent),
         }

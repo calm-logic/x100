@@ -17,13 +17,13 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{ChatItem, Key, ProjectState, Stuck, WaitingKind};
 use x100_core::harness::{HarnessKind, OneOffPurpose, Tier};
-use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId, TaskId};
+use x100_core::id::{AgentId, HarnessId, ProjectId, TaskId};
 use x100_core::ledger::{ChargeSource, Payer};
 use x100_core::message::{ChatPick, Route};
 use x100_core::money::Money;
 use x100_core::project::SettingChange;
 use x100_core::rating::{Difficulty, Rated, Rates};
-use x100_core::run::{Incompatible, RoomWait};
+use x100_core::run::{Incompatible, Lease, RoomWait};
 use x100_core::signal::AutoTrigger;
 use x100_core::task::TaskState;
 use x100_proto::{
@@ -187,7 +187,7 @@ async fn first_message(r: &Rig, id: ProjectId, body: &str) -> (String, Effort) {
     let d = r
         .client
         .wait_for(WAIT, move |s| {
-            ceo_lease(s.projects.get(&id)?).map(|d| d.lease.clone())
+            ceo_lease(s.projects.get(&id)?).map(|d| d.grant.clone())
         })
         .await
         .expect("the chief's first connection starts");
@@ -226,7 +226,7 @@ async fn choice_line(r: &Rig, id: ProjectId) -> String {
     log(&r.client, id)
         .await
         .iter()
-        .find(|e| matches!(&e.event, ProjectEvent::DriverStarted(d) if d.id == first))
+        .find(|e| matches!(&e.event, ProjectEvent::Run { run, event: x100_core::run::RunEvent::LeaseGranted { generation, .. } } if x100_core::run::Lease { run: *run, generation: *generation } == first))
         .map(|e| line(e, &names).text)
         .expect("the connection's start is in the log")
 }
@@ -338,7 +338,7 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
         .project(id)
         .unwrap()
         .leases()
-        .map(|d| d.lease.id)
+        .map(|d| d.lease)
         .collect();
     r.daemon.terminate();
     r.daemon = spawn_daemon(&r.env, &r.standin);
@@ -352,8 +352,8 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
         .wait_for(WAIT, move |s| {
             let p = s.projects.get(&id)?;
             ceo_lease(p)
-                .filter(|d| !before.contains(&d.lease.id))
-                .map(|d| d.lease.clone())
+                .filter(|d| !before.contains(&d.lease))
+                .map(|d| d.grant.clone())
         })
         .await
         .unwrap_or_else(|e| {
@@ -363,7 +363,7 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
                 "the chief did not start again ({e:?}): {:?} {:?}",
                 p.agent(ceo).map(|a| (&a.state, a.inbox.waiting().count())),
                 p.leases()
-                    .map(|d| (&d.lease.model, &d.state))
+                    .map(|d| (&d.grant.model, &d.state))
                     .collect::<Vec<_>>()
             )
         });
@@ -622,7 +622,7 @@ async fn each_new_builder_task_is_rated_while_the_picker_is_on_automatic() {
         .await
         .unwrap();
     let os = held(&r, id, "Operating system").await;
-    let before: Vec<DriverId> = chief_leases(&r, id).iter().map(|d| d.0).collect();
+    let before: Vec<Lease> = chief_leases(&r, id).iter().map(|d| d.0).collect();
     answer_and_finish(&r, id, os).await;
     assert_eq!(ratings_asked(&r), 2, "the new task was rated");
     assert_eq!(ratings_recorded(&r, id).await, 2);
@@ -692,28 +692,24 @@ fn chief_of(r: &Rig, id: ProjectId) -> AgentId {
     r.client.project(id).unwrap().project().unwrap().ceo
 }
 
-fn chief_leases(r: &Rig, id: ProjectId) -> Vec<(DriverId, String, Effort)> {
+fn chief_leases(r: &Rig, id: ProjectId) -> Vec<(Lease, String, Effort)> {
     let p = r.client.project(id).unwrap();
     let ceo = p.project().unwrap().ceo;
     p.leases()
-        .filter(|d| d.lease.agent == ceo)
-        .map(|d| (d.lease.id, d.lease.model.0.clone(), d.lease.effort))
+        .filter(|d| d.run.agent == ceo)
+        .map(|d| (d.lease, d.grant.model.0.clone(), d.grant.effort))
         .collect()
 }
 
-async fn next_chief_lease(
-    r: &Rig,
-    id: ProjectId,
-    before: &[DriverId],
-) -> (DriverId, String, Effort) {
+async fn next_chief_lease(r: &Rig, id: ProjectId, before: &[Lease]) -> (Lease, String, Effort) {
     let before = before.to_vec();
     r.client
         .wait_for(WAIT, move |s| {
             let p = s.projects.get(&id)?;
             let ceo = p.project()?.ceo;
             p.leases()
-                .find(|d| d.lease.agent == ceo && !before.contains(&d.lease.id))
-                .map(|d| (d.lease.id, d.lease.model.0.clone(), d.lease.effort))
+                .find(|d| d.run.agent == ceo && !before.contains(&d.lease))
+                .map(|d| (d.lease, d.grant.model.0.clone(), d.grant.effort))
         })
         .await
         .expect("the chief starts a connection")
@@ -854,7 +850,7 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
         })
         .await
         .unwrap();
-    let before: Vec<DriverId> = chief_leases(&r, id).into_iter().map(|d| d.0).collect();
+    let before: Vec<Lease> = chief_leases(&r, id).into_iter().map(|d| d.0).collect();
     let (_, model, effort) = next_chief_lease(&r, id, &before).await;
     assert_eq!((model.as_str(), effort), (a_top, Effort::High));
     r.client

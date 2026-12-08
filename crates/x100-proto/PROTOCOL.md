@@ -104,7 +104,7 @@ Errors: rejected
           "secs": 300
         },
         "start_pack_share": 50,
-        "stuck_driver_after": {
+        "stuck_connection_after": {
           "nanos": 0,
           "secs": 3600
         },
@@ -120,7 +120,7 @@ Errors: rejected
           "nanos": 0,
           "secs": 3600
         },
-        "terminal_drivers_per_login": 4,
+        "terminal_connections_per_login": 4,
         "turns_without_progress": 3,
         "upgrade_wait": {
           "nanos": 0,
@@ -142,13 +142,13 @@ Errors: rejected
               "outline": "circle"
             },
             "charter": "Own Fernleaf's launch, from brief to a live site.",
-            "drivers": [],
             "id": "agt_01M74XBRM00000000000000001",
             "inbox": {
               "items": {}
             },
             "items": {},
             "joined": 1794387601000,
+            "leases": [],
             "open_tasks": [],
             "processes": {},
             "role": "Lead",
@@ -170,9 +170,6 @@ Errors: rejected
         "budgets_reached": [],
         "chat": [],
         "chief_range_set": false,
-        "driver_wait_overdue": {},
-        "driver_wait_since": {},
-        "drivers": {},
         "environments": {
           "env_00000000000000000000000001": {
             "id": "env_00000000000000000000000001",
@@ -188,6 +185,7 @@ Errors: rejected
         "files": {},
         "first_message": "awaited",
         "jobs": {},
+        "leases": {},
         "messages": {},
         "project": {
           "ceo": "agt_01M74XBRM00000000000000001",
@@ -246,7 +244,10 @@ Errors: rejected
         },
         "reflections": [],
         "reminded": [],
+        "room_wait_overdue": {},
+        "room_wait_since": {},
         "rounds": {},
+        "runs": {},
         "seq": 1,
         "signals": [],
         "skills": [],
@@ -372,7 +373,7 @@ Errors: not_found
 
 ### `threads.list`
 
-Lists the threads of a project, or of one agent or task: each driver's own and each subagent's under it, with its task, model, times, state and whether its capture is partial.
+Lists the threads of a project, or of one agent or task: each run's own, across its lease generations, and each subagent's under it, with its task, model, times, state and whether its capture is partial.
 
 Params type `ListThreads`, result type `ThreadList`.
 
@@ -397,7 +398,7 @@ Errors: not_found
       "harness": "hns_01M74XBRM00000000000000003",
       "key": {
         "agent": "agt_01M74XBRM00000000000000002",
-        "driver": "drv_01M74XBRM00000000000000004"
+        "run": "run_01M74XBRM00000000000000004"
       },
       "model": "claude-sonnet-5-5",
       "run": "run_01M74XBRM00000000000000004",
@@ -419,7 +420,7 @@ Errors: not_found
       "key": {
         "agent": "agt_01M74XBRM00000000000000002",
         "call": "toolu_01",
-        "driver": "drv_01M74XBRM00000000000000004"
+        "run": "run_01M74XBRM00000000000000004"
       },
       "kind": "Explore",
       "model": "claude-sonnet-5-5",
@@ -469,7 +470,7 @@ Errors: not_found
   "project": "prj_01M74XBRM00000000000000001",
   "thread": {
     "agent": "agt_01M74XBRM00000000000000002",
-    "driver": "drv_01M74XBRM00000000000000004"
+    "run": "run_01M74XBRM00000000000000004"
   }
 }
 ```
@@ -485,7 +486,7 @@ Errors: not_found
     "harness": "hns_01M74XBRM00000000000000003",
     "key": {
       "agent": "agt_01M74XBRM00000000000000002",
-      "driver": "drv_01M74XBRM00000000000000004"
+      "run": "run_01M74XBRM00000000000000004"
     },
     "model": "claude-sonnet-5-5",
     "run": "run_01M74XBRM00000000000000004",
@@ -506,12 +507,12 @@ Errors: not_found
           "text": "Reading the migration first.",
           "type": "thinking"
         },
-        "driver_id": "drv_01M74XBRM00000000000000004",
         "item_id": "msg_41",
+        "lease": "run_01M74XBRM00000000000000004/1",
         "position": 41,
         "run_id": "run_01M74XBRM00000000000000004",
         "streaming": false,
-        "thread": "agt_01M74XBRM00000000000000002/drv_01M74XBRM00000000000000004",
+        "thread": "agt_01M74XBRM00000000000000002/run_01M74XBRM00000000000000004",
         "thread_kind": "run",
         "visibility": "run_private"
       },
@@ -535,12 +536,12 @@ Errors: not_found
           ],
           "type": "action"
         },
-        "driver_id": "drv_01M74XBRM00000000000000004",
         "item_id": "action:57",
+        "lease": "run_01M74XBRM00000000000000004/1",
         "position": 42,
         "run_id": "run_01M74XBRM00000000000000004",
         "streaming": false,
-        "thread": "agt_01M74XBRM00000000000000002/drv_01M74XBRM00000000000000004",
+        "thread": "agt_01M74XBRM00000000000000002/run_01M74XBRM00000000000000004",
         "thread_kind": "run",
         "visibility": "run_private"
       }
@@ -563,7 +564,7 @@ Errors: not_found
   "thread": {
     "agent": "agt_01M74XBRM00000000000000002",
     "call": "toolu_01",
-    "driver": "drv_01M74XBRM00000000000000004"
+    "run": "run_01M74XBRM00000000000000004"
   }
 }
 ```
@@ -583,7 +584,7 @@ Errors: not_found
     "key": {
       "agent": "agt_01M74XBRM00000000000000002",
       "call": "toolu_01",
-      "driver": "drv_01M74XBRM00000000000000004"
+      "run": "run_01M74XBRM00000000000000004"
     },
     "kind": "Explore",
     "model": "claude-sonnet-5-5",
@@ -599,7 +600,7 @@ Errors: not_found
 
 ### `terminal.read`
 
-Reads a page of a terminal driver's terminal, after a position.
+Reads a page of a run's terminal, after a position. Each lease generation of the run has its own terminal: `generation` names one, and without it the run's latest generation is read.
 
 Params type `ReadTerminal`, result type `TerminalPage`.
 
@@ -608,9 +609,10 @@ Errors: not_found
 ```json params
 {
   "after": null,
-  "driver": "drv_01M74XBRM00000000000000004",
+  "generation": 1,
   "limit": 100,
-  "project": "prj_01M74XBRM00000000000000001"
+  "project": "prj_01M74XBRM00000000000000001",
+  "run": "run_01M74XBRM00000000000000004"
 }
 ```
 
@@ -644,7 +646,7 @@ Errors: not_found
 
 ### `terminal.subscribe`
 
-Follows a terminal driver's terminal: the chunks after `after` are notified first, then new ones as they are written, with none missed or repeated. A driver with no terminal is `not_found`.
+Follows the terminal of one lease generation of a run, the latest when `generation` is left out: the chunks after `after` are notified first, then new ones as they are written, with none missed or repeated. A generation with no terminal is `not_found`.
 
 Params type `SubscribeTerminal`, result type `TerminalSubscribed`.
 
@@ -653,8 +655,8 @@ Errors: not_found
 ```json params
 {
   "after": 2,
-  "driver": "drv_01M74XBRM00000000000000004",
-  "project": "prj_01M74XBRM00000000000000001"
+  "project": "prj_01M74XBRM00000000000000001",
+  "run": "run_01M74XBRM00000000000000004"
 }
 ```
 
@@ -666,7 +668,7 @@ Errors: not_found
 
 ### `terminal.resize`
 
-Sets a live terminal driver's terminal to `cols` by `rows`, the cells a viewer's pane holds, and its program redraws itself at that size. The resize is recorded among the driver's chunks where the program's output starts to follow it, and a size the terminal has already records nothing. It is the only thing a viewer sends a terminal. A driver with no terminal is `not_found`, one that has ended `wrong_state`, and a size outside 20 by 5 to 1000 by 500 `rejected`.
+Sets the terminal of a run's live lease to `cols` by `rows`, the cells a viewer's pane holds, and its program redraws itself at that size. The resize is recorded among the lease's chunks where the program's output starts to follow it, and a size the terminal has already records nothing. It is the only thing a viewer sends a terminal. A run with no terminal is `not_found`, one with no live lease `wrong_state`, and a size outside 20 by 5 to 1000 by 500 `rejected`.
 
 Params type `ResizeTerminal`, result type `Done`.
 
@@ -675,9 +677,9 @@ Errors: not_found, wrong_state, rejected
 ```json params
 {
   "cols": 104,
-  "driver": "drv_01M74XBRM00000000000000004",
   "project": "prj_01M74XBRM00000000000000001",
-  "rows": 48
+  "rows": 48,
+  "run": "run_01M74XBRM00000000000000004"
 }
 ```
 
@@ -759,7 +761,7 @@ Errors: none
       "secs": 300
     },
     "start_pack_share": 50,
-    "stuck_driver_after": {
+    "stuck_connection_after": {
       "nanos": 0,
       "secs": 3600
     },
@@ -775,7 +777,7 @@ Errors: none
       "nanos": 0,
       "secs": 3600
     },
-    "terminal_drivers_per_login": 4,
+    "terminal_connections_per_login": 4,
     "turns_without_progress": 3,
     "upgrade_wait": {
       "nanos": 0,
@@ -828,7 +830,7 @@ Errors: wrong_state, rejected
 
 ### `machines.set_cap`
 
-Sets the most live drivers a machine may run.
+Sets the most live connections a machine may run.
 
 Params type `SetMachineCap`, result type `Done`.
 
@@ -847,7 +849,7 @@ Errors: not_found
 
 ### `machines.room`
 
-The machine's free memory and disk now, and its live drivers. A client polls it while it shows them: room is measured, not recorded.
+The machine's free memory and disk now, and its live connections. A client polls it while it shows them: room is measured, not recorded.
 
 Params type `GetRoom`, result type `MachineRoom`.
 
@@ -910,7 +912,7 @@ Errors: not_found, wrong_state
 
 ```json result
 {
-  "limit": "Waiting for driver: Login 7-day usage limit 100%, resets Dec 1, 1am",
+  "limit": "Waiting for connection: Login 7-day usage limit 100%, resets Dec 1, 1am",
   "resets_at": 1796101200000,
   "used": 100
 }
@@ -1335,13 +1337,13 @@ Errors: not_found
         "outline": "circle"
       },
       "charter": "Own Fernleaf's launch, from brief to a live site.",
-      "drivers": [],
       "id": "agt_01M74XBRM00000000000000001",
       "inbox": {
         "items": {}
       },
       "items": {},
       "joined": 1794387601000,
+      "leases": [],
       "open_tasks": [],
       "processes": {},
       "role": "Lead",
@@ -1363,9 +1365,6 @@ Errors: not_found
   "budgets_reached": [],
   "chat": [],
   "chief_range_set": false,
-  "driver_wait_overdue": {},
-  "driver_wait_since": {},
-  "drivers": {},
   "environments": {
     "env_00000000000000000000000001": {
       "id": "env_00000000000000000000000001",
@@ -1381,6 +1380,7 @@ Errors: not_found
   "files": {},
   "first_message": "awaited",
   "jobs": {},
+  "leases": {},
   "messages": {},
   "project": {
     "ceo": "agt_01M74XBRM00000000000000001",
@@ -1439,7 +1439,10 @@ Errors: not_found
   },
   "reflections": [],
   "reminded": [],
+  "room_wait_overdue": {},
+  "room_wait_since": {},
   "rounds": {},
+  "runs": {},
   "seq": 1,
   "signals": [],
   "skills": [],
@@ -1568,7 +1571,7 @@ Errors: not_found, wrong_state, rejected, unavailable
 
 ### `projects.set`
 
-Changes a project setting: Ask me about, the total budget, whether a harness and model are allowed, whether merges wait for the builder's review, or the check command that must pass before a merge, or the command run after x100 merges into main (`rejected` if either fails its checks). Turning one off hands the work of drivers using it on. The Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the repository is x100's to record: each is `rejected` here.
+Changes a project setting: Ask me about, the total budget, whether a harness and model are allowed, whether merges wait for the builder's review, or the check command that must pass before a merge, or the command run after x100 merges into main (`rejected` if either fails its checks). Turning one off hands the work of connections using it on. The Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the repository is x100's to record: each is `rejected` here.
 
 Params type `ChangeProjectSetting`, result type `Done`.
 
@@ -1807,7 +1810,7 @@ Errors: not_found, wrong_state, unavailable
 
 ### `projects.pause`
 
-The builder pauses a project: no turn starts and no driver is started until it is resumed, and the jobs that would start one wait. A turn already running is left to end. Refused if it is paused already.
+The builder pauses a project: no turn starts and no connection is started until it is resumed, and the jobs that would start one wait. A turn already running is left to end. Refused if it is paused already.
 
 Params type `PauseProject`, result type `Done`.
 
@@ -1843,7 +1846,7 @@ Errors: not_found, wrong_state
 
 ### `projects.stop`
 
-The builder stops a task with its whole branch of the tree, or an agent with every task it holds. Every driver working under it ends at once, its work stays on its branch and in its worktree, and the task's delegator is told. Answered once those drivers have ended.
+The builder stops a task with its whole branch of the tree, or an agent with every task it holds. Every connection working under it ends at once, its work stays on its branch and in its worktree, and the task's delegator is told. Answered once those connections have ended.
 
 Params type `StopWork`, result type `Done`.
 
@@ -1885,7 +1888,7 @@ Errors: not_found, wrong_state
 
 ### `daemon.stop_everything`
 
-The builder stops everything: every project is paused and every driver ends at once. Resuming a project starts its work again. Answered once every driver has ended.
+The builder stops everything: every project is paused and every connection ends at once. Resuming a project starts its work again. Answered once every connection has ended.
 
 Params type `StopEverything`, result type `Done`.
 
@@ -1927,7 +1930,7 @@ Errors: not_found, rejected
 
 ### `projects.revoke_access`
 
-The builder takes back a path given to the project's agents, named as the grant names it. Answered once every driver of the project that might see it has ended, a turn under way too, and every sandbox that showed it is gone; each agent goes on in a new one. A path not granted is `not_found`.
+The builder takes back a path given to the project's agents, named as the grant names it. Answered once every connection of the project that might see it has ended, a turn under way too, and every sandbox that showed it is gone; each agent goes on in a new one. A path not granted is `not_found`.
 
 Params type `RevokeAccess`, result type `Done`.
 
@@ -2563,7 +2566,7 @@ Errors: not_found, rejected
 
 ### `agents.set_effort`
 
-Sets an agent's effort range. A driver outside the new range is handed on.
+Sets an agent's effort range. A connection outside the new range is handed on.
 
 Params type `SetEffortRange`, result type `Done`.
 
@@ -2626,25 +2629,6 @@ Errors: not_found, wrong_state
 {}
 ```
 
-### `agents.replace_driver`
-
-Replaces the driver acting for an agent. The work hands off the way any handoff does.
-
-Params type `ReplaceDriver`, result type `Done`.
-
-Errors: not_found, wrong_state
-
-```json params
-{
-  "agent": "agt_01M74XBRM00000000000000002",
-  "project": "prj_01M74XBRM00000000000000001"
-}
-```
-
-```json result
-{}
-```
-
 ### `agents.steer`
 
 Sends a builder message to the named agent through its inbox. The project lead is spoken to in the project's chat, so a message to it is the same as `chat.send`.
@@ -2667,7 +2651,7 @@ Errors: not_found, rejected
 
 ### `agents.inbox`
 
-What has been delivered to an agent and not yet handled. Among the items, `turn_failed` tells an agent that a turn of its own failed after its driver started, with the driver's failure in the daemon's own words and the items that turn held, which wait again; and `could_not_start` tells a delegator that a driver for the agent it gave a task could not start, with the failure; and `stuck` is the watchdog's word to a manager of work under it stuck past the daemon's thresholds, each piece with since when, most urgent first.
+What has been delivered to an agent and not yet handled. Among the items, `turn_failed` tells an agent that a turn of its own failed after its connection started, with the connection's failure in the daemon's own words and the items that turn held, which wait again; and `could_not_start` tells a delegator that a connection for the agent it gave a task could not start, with the failure; and `stuck` is the watchdog's word to a manager of work under it stuck past the daemon's thresholds, each piece with since when, most urgent first.
 
 Params type `ReadInbox`, result type `Inbox`.
 
@@ -2723,28 +2707,9 @@ Errors: not_found
 }
 ```
 
-### `drivers.stop`
-
-Stops a driver. Its work is handed to another.
-
-Params type `StopDriver`, result type `Done`.
-
-Errors: not_found, wrong_state
-
-```json params
-{
-  "driver": "drv_01M74XBRM00000000000000004",
-  "project": "prj_01M74XBRM00000000000000001"
-}
-```
-
-```json result
-{}
-```
-
 ### `agents.interrupt_turn`
 
-Stops an agent's running turn now, keeping its driver. What the turn was given waits for its next turn. `wrong_state` when no turn of the agent's is running.
+Stops an agent's running turn now, keeping its connection. What the turn was given waits for its next turn. `wrong_state` when no turn of the agent's is running.
 
 Params type `InterruptTurn`, result type `Done`.
 
@@ -2759,27 +2724,6 @@ Errors: not_found, wrong_state
 
 ```json result
 {}
-```
-
-### `drivers.start_pack`
-
-The start pack a driver was given.
-
-Params type `ReadStartPack`, result type `StartPack`.
-
-Errors: not_found
-
-```json params
-{
-  "driver": "drv_01M74XBRM00000000000000004",
-  "project": "prj_01M74XBRM00000000000000001"
-}
-```
-
-```json result
-{
-  "text": "# Charter\n..."
-}
 ```
 
 ### `skills.list`
@@ -2925,12 +2869,12 @@ Rows of a followed thread, on a thread subscription.
         ],
         "type": "action"
       },
-      "driver_id": "drv_01M74XBRM00000000000000004",
       "item_id": "action:57",
+      "lease": "run_01M74XBRM00000000000000004/1",
       "position": 43,
       "run_id": "run_01M74XBRM00000000000000004",
       "streaming": false,
-      "thread": "agt_01M74XBRM00000000000000002/drv_01M74XBRM00000000000000004",
+      "thread": "agt_01M74XBRM00000000000000002/run_01M74XBRM00000000000000004",
       "thread_kind": "run",
       "visibility": "run_private"
     }
@@ -2941,7 +2885,7 @@ Rows of a followed thread, on a thread subscription.
 
 ### `terminal.chunk`
 
-One chunk of a driver's terminal, on a terminal subscription.
+One chunk of a connection's terminal, on a terminal subscription.
 
 ```json notice
 {
@@ -2987,7 +2931,7 @@ The client subscribes with no cursor. The result carries the snapshot: the daemo
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"accounts":[],"build_cleanup_margin":21474836480,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_slots":2,"build_slots_dir":null,"chief_and_leads_below":97,"compact_at_context":40,"cool_off":{"nanos":0,"secs":600},"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"gitlab":false,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":50,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"stuck_driver_after":{"nanos":0,"secs":3600},"stuck_queue_after":{"nanos":0,"secs":7200},"stuck_renudge_after":{"nanos":0,"secs":14400},"stuck_review_after":{"nanos":0,"secs":3600},"terminal_drivers_per_login":4,"turns_without_progress":3,"upgrade_wait":{"nanos":0,"secs":1200}}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"open_tasks":[],"processes":{},"role":"Lead","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"chief_range_set":false,"driver_wait_overdue":{},"driver_wait_since":{},"drivers":{},"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","kind":{"local":{}},"name":"Local","purpose":"compute","status":"active"}},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":{"intent":"","name":"Fernleaf"},"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"ask_me_about":"high_risk_only","budget":50000000,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","reshape_team":false,"when_stalled":false},"remote_repo":false,"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]}},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"rounds":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"leads":{},"project":0},"stops":[],"tasks":{},"team_history":[],"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
+{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"accounts":[],"build_cleanup_margin":21474836480,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_slots":2,"build_slots_dir":null,"chief_and_leads_below":97,"compact_at_context":40,"cool_off":{"nanos":0,"secs":600},"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"gitlab":false,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":50,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"stuck_connection_after":{"nanos":0,"secs":3600},"stuck_queue_after":{"nanos":0,"secs":7200},"stuck_renudge_after":{"nanos":0,"secs":14400},"stuck_review_after":{"nanos":0,"secs":3600},"terminal_connections_per_login":4,"turns_without_progress":3,"upgrade_wait":{"nanos":0,"secs":1200}}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"leases":[],"open_tasks":[],"processes":{},"role":"Lead","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"chief_range_set":false,"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","kind":{"local":{}},"name":"Local","purpose":"compute","status":"active"}},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"leases":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":{"intent":"","name":"Fernleaf"},"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"ask_me_about":"high_risk_only","budget":50000000,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","reshape_team":false,"when_stalled":false},"remote_repo":false,"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]}},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"room_wait_overdue":{},"room_wait_since":{},"rounds":{},"runs":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"leads":{},"project":0},"stops":[],"tasks":{},"team_history":[],"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
 ```
 
 Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.
@@ -3003,15 +2947,15 @@ Every event after the snapshot follows as a notification, in order, once. The ne
 The builder opens an agent. The client follows its thread from the start. The same connection carries both subscriptions.
 
 ```json client
-{"jsonrpc":"2.0","id":3,"method":"threads.subscribe","params":{"project":"prj_01M74XBRM00000000000000001","thread":{"agent":"agt_01M74XBRM00000000000000001","driver":"drv_01M74XBRM00000000000000004"}}}
+{"jsonrpc":"2.0","id":3,"method":"threads.subscribe","params":{"project":"prj_01M74XBRM00000000000000001","thread":{"agent":"agt_01M74XBRM00000000000000001","run":"run_01M74XBRM00000000000000004"}}}
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":3,"result":{"info":{"capture":{"type":"whole"},"description":"Find where the log is read","effort":"medium","ended":1794387640000,"entries":9,"harness":"hns_01M74XBRM00000000000000003","how":"completed","key":{"agent":"agt_01M74XBRM00000000000000002","call":"toolu_01","driver":"drv_01M74XBRM00000000000000004"},"kind":"Explore","model":"claude-sonnet-5-5","run":"run_297R22BPBNZE150MX02NVQJWKT","started":1794387620000,"state":"ended","task":"tsk_01M74XBRM00000000000000005","terminal":false},"subscription":4}}
+{"jsonrpc":"2.0","id":3,"result":{"info":{"capture":{"type":"whole"},"description":"Find where the log is read","effort":"medium","ended":1794387640000,"entries":9,"harness":"hns_01M74XBRM00000000000000003","how":"completed","key":{"agent":"agt_01M74XBRM00000000000000002","call":"toolu_01","run":"run_01M74XBRM00000000000000004"},"kind":"Explore","model":"claude-sonnet-5-5","run":"run_297R22BPBNZE150MX02NVQJWKT","started":1794387620000,"state":"ended","task":"tsk_01M74XBRM00000000000000005","terminal":false},"subscription":4}}
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","method":"threads.rows","params":{"cursor":43,"rows":[{"agent_id":"agt_01M74XBRM00000000000000002","at":1794387632000,"author":"agt_01M74XBRM00000000000000002","body":{"action":"act_01M74XBRM00000000000000006","brief":{"kind":"command","text":"cargo test"},"steps":[{"at":1794387632000,"step":{"type":"held"}}],"type":"action"},"driver_id":"drv_01M74XBRM00000000000000004","item_id":"action:57","position":43,"run_id":"run_01M74XBRM00000000000000004","streaming":false,"thread":"agt_01M74XBRM00000000000000002/drv_01M74XBRM00000000000000004","thread_kind":"run","visibility":"run_private"}],"subscription":4}}
+{"jsonrpc":"2.0","method":"threads.rows","params":{"cursor":43,"rows":[{"agent_id":"agt_01M74XBRM00000000000000002","at":1794387632000,"author":"agt_01M74XBRM00000000000000002","body":{"action":"act_01M74XBRM00000000000000006","brief":{"kind":"command","text":"cargo test"},"steps":[{"at":1794387632000,"step":{"type":"held"}}],"type":"action"},"item_id":"action:57","lease":"run_01M74XBRM00000000000000004/1","position":43,"run_id":"run_01M74XBRM00000000000000004","streaming":false,"thread":"agt_01M74XBRM00000000000000002/run_01M74XBRM00000000000000004","thread_kind":"run","visibility":"run_private"}],"subscription":4}}
 ```
 
 The builder denies an action that was already decided. The daemon answers with a typed error.

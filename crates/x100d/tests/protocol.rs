@@ -7,7 +7,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use x100_client::{Change, Client, ClientError, Options};
 use x100_core::event::ProjectEvent;
-use x100_core::id::ProjectId;
+use x100_core::id::{ProjectId, RunId};
 use x100_core::message::{Message as ChatMessage, Route};
 use x100_core::party::Actor;
 use x100_proto::*;
@@ -384,10 +384,7 @@ fn every_method_is_real_and_listed_here() {
         "agents.inbox",
         "agents.steer",
         "agents.waits",
-        "connections.start_pack",
-        "connections.stop",
         "agents.interrupt_turn",
-        "agents.replace_driver",
         "daemon.set_clock",
         "machines.set_cap",
         "machines.room",
@@ -719,13 +716,14 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     assert!(inbox.items.len() <= 2, "{:?}", inbox.items);
 
     let lease = s.agent(ceo).unwrap().leases[0];
-    let pack = c.request(ReadStartPack { project, lease }).await.unwrap();
+    let pack = common::start_pack(&c, project, lease)
+        .await
+        .expect("the lead's run thread holds its start pack");
     assert!(
-        pack.text.starts_with("PROJECT:") && pack.text.contains("ROLE: Lead\n"),
-        "{}",
-        pack.text
+        pack.starts_with("PROJECT:") && pack.contains("ROLE: Lead\n"),
+        "{pack}"
     );
-    assert!(pack.text.contains("A site for plants."), "{}", pack.text);
+    assert!(pack.contains("A site for plants."), "{pack}");
     let waits = c
         .request(ReadWaits {
             project,
@@ -734,14 +732,16 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .await
         .unwrap();
     assert!(waits.waits.is_empty(), "the fake's CEO never waits");
-    let no_pack = c
-        .request(ReadStartPack {
+    assert!(
+        common::start_pack(
+            &c,
             project,
-            lease: x100_core::id::DriverId::from_u128(9),
-        })
+            x100_core::run::Lease::first(RunId::from_u128(9))
+        )
         .await
-        .unwrap_err();
-    assert_eq!(rpc_code(no_pack), ErrorCode::NotFound);
+        .is_none(),
+        "a lease the log does not hold has no start pack"
+    );
     d.finish().await;
 }
 
@@ -1073,7 +1073,7 @@ async fn send_chat_with_effort_override_starts_chief_outside_standing_range() {
         .expect("chief replies on the effort override turn");
     let lease = s.agent(ceo).unwrap().leases[0];
     assert_eq!(
-        s.lease(lease).unwrap().lease.effort,
+        s.lease(lease).unwrap().grant.effort,
         x100_core::effort::Effort::Low
     );
     d.finish().await;

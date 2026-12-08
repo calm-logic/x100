@@ -7,9 +7,9 @@ use serde_json::Value;
 use crate::action::Decision;
 use crate::event::Seq;
 use crate::id::{
-    ActionId, AgentId, CredentialRef, DriverId, EnvironmentId, EvidenceId, MachineId, ProjectId,
-    TaskId,
+    ActionId, AgentId, CredentialRef, EnvironmentId, EvidenceId, MachineId, ProjectId, TaskId,
 };
+use crate::run::Lease;
 use crate::time::Timestamp;
 
 use super::EnvironmentPurpose;
@@ -157,8 +157,7 @@ pub struct HttpOperation {
     pub project: ProjectId,
     pub actor: AgentId,
     pub task: TaskId,
-    pub run: DriverId,
-    pub generation: Timestamp,
+    pub lease: Lease,
     pub executor: MachineId,
     pub environment: EnvironmentId,
     pub purpose: Option<EnvironmentPurpose>,

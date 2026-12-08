@@ -10,7 +10,7 @@ use x100_core::id::HarnessId;
 use x100_core::ledger::{BudgetReached, Payer};
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
-use x100_core::run::{BringUnder, Incompatible, RetireReason, RunPurpose, StartReason, Unfit};
+use x100_core::run::{BringUnder, Incompatible, LeaseStart, RetireReason, RunPurpose, Unfit};
 use x100_core::testing::START;
 use x100_router::{Compact, Decision, Ending, Need, choose, slot};
 
@@ -155,7 +155,7 @@ fn run(s: &Setup) -> Expect {
         });
     }
     if let Some(w) = &warm {
-        let harness = p.state().lease(w.lease).unwrap().lease.harness;
+        let harness = p.state().lease(w.lease).unwrap().grant.harness;
         occupancy.take(&slot(&daemon, harness, MACHINE));
     }
     let need = Need {
@@ -875,9 +875,9 @@ fn a_warm_connection_that_has_ended_is_neither_reused_nor_its_room_freed_again()
     ));
     p.b.push(
         x100_core::party::Actor::Daemon,
-        x100_core::event::ProjectEvent::Driver {
+        x100_core::event::ProjectEvent::Lease {
             lease: warm.lease,
-            event: LeaseEvent::Stopped(StopReason::ReplacedByBuilder),
+            event: LeaseEvent::Stopped(StopReason::StoppedByBuilder),
         },
     );
     let without_it = occupied(cap, None);
@@ -993,7 +993,7 @@ impl OneLogin {
         };
         self.p
             .b
-            .grant_lease(agent, on, choice.effort, StartReason::Wake);
+            .grant_lease(agent, on, choice.effort, LeaseStart::Wake);
     }
 
     fn kept() -> Vec<Incompatible> {
@@ -1039,7 +1039,7 @@ fn a_chief_or_lead_is_never_refused_for_the_slots_kept_for_managers() {
             let mut t = OneLogin::new(cap, u128::from(live) + 1, 10);
             for &w in &t.workers.clone()[..live as usize] {
                 let on = small();
-                t.p.b.grant_lease(w, on, Low, StartReason::Wake);
+                t.p.b.grant_lease(w, on, Low, LeaseStart::Wake);
             }
             let waiting = t.workers[live as usize];
             let all = [t.p.state()];

@@ -6,10 +6,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use x100_core::action::AskMeAbout;
 use x100_core::effort::EffortRange;
 use x100_core::event::ProjectEvent;
-use x100_core::id::{AgentId, DriverId, RunId, Ulid};
+use x100_core::id::{AgentId, RunId, Ulid};
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::Settings;
+use x100_core::run::Lease;
 use x100_core::thread::{ItemBody, NewThreadItem, ThreadKey};
 use x100_core::time::{Clock, Timestamp};
 use x100_store::ProjectStore;
@@ -53,7 +54,7 @@ fn main() {
         };
         store.log.append(Actor::Builder, created).expect("created");
     }
-    let lease = DriverId::new(Ulid::from_parts(1, 1));
+    let lease = Lease::first(RunId::new(Ulid::from_parts(1, 1)));
     let mut out = std::io::stdout().lock();
     let mut i = 0usize;
     loop {
@@ -73,10 +74,11 @@ fn main() {
             writeln!(out, "event {}", e.seq.0).expect("stdout");
         }
         out.flush().expect("flush");
-        let key = ThreadKey::lease(ceo, lease);
+        let key = ThreadKey::run(ceo, lease.run);
         let entry = NewThreadItem::for_run(
             &key,
-            RunId::from_driver(lease),
+            lease,
+            lease.run,
             format!("appender:{i}:{}", SystemClock.now().as_millis()),
             SystemClock.now(),
             ItemBody::Text {

@@ -18,13 +18,15 @@ use crate::event::{Envelope, ProjectEvent, Seq};
 use crate::fold::ProjectState;
 use crate::git::CommitId;
 use crate::harness::HarnessModel;
-use crate::id::{ActionId, AgentId, DriverId, InboxItemId, JobId, TaskId, Ulid, WaitId};
+use crate::id::{ActionId, AgentId, InboxItemId, JobId, RunId, TaskId, Ulid, WaitId};
 use crate::inbox::InboxItem;
 use crate::job::{Job, JobEvent, ProjectJob, ProjectRoutine, Schedule};
 use crate::ledger::{Charge, ChargeSource, CostBasis};
 use crate::money::{Money, Percent, Usage};
 use crate::party::Actor;
-use crate::run::{ContextFill, Driver, LeaseEvent, RunPurpose, StartReason, View};
+use crate::run::{
+    ContextFill, Lease, LeaseEvent, LeaseGrant, LeaseStart, Run, RunEvent, RunPurpose, View,
+};
 use crate::task::{Progress, TaskEvent};
 use crate::time::Timestamp;
 use crate::tool::ToolCall;
@@ -110,8 +112,8 @@ impl LogBuilder {
         self.push(Actor::Daemon, ProjectEvent::Agent { agent, event });
     }
 
-    fn lease_event(&mut self, lease: DriverId, event: LeaseEvent) {
-        self.push(Actor::Daemon, ProjectEvent::Driver { lease, event });
+    fn lease_event(&mut self, lease: Lease, event: LeaseEvent) {
+        self.push(Actor::Daemon, ProjectEvent::Lease { lease, event });
     }
 
     fn task_event(&mut self, by: Actor, task: TaskId, event: TaskEvent) {
@@ -122,11 +124,11 @@ impl LogBuilder {
         self.push(by, ProjectEvent::Action { action, event });
     }
 
-    fn agent_of(&self, lease: DriverId) -> AgentId {
+    fn agent_of(&self, lease: Lease) -> AgentId {
         self.state
             .lease(lease)
             .expect("a known connection")
-            .lease
+            .run
             .agent
     }
 
@@ -173,8 +175,8 @@ impl LogBuilder {
         agent: AgentId,
         on: HarnessModel,
         effort: Effort,
-        why: StartReason,
-    ) -> DriverId {
+        why: LeaseStart,
+    ) -> Lease {
         self.start(agent, on, effort, RunPurpose::Work, why)
     }
 
@@ -184,42 +186,60 @@ impl LogBuilder {
         on: HarnessModel,
         effort: Effort,
         purpose: RunPurpose,
-        why: StartReason,
-    ) -> DriverId {
-        let id = self.id(DriverId::new);
-        let run = match &why {
-            StartReason::Handoff(h) => self
-                .state
-                .lease(h.replaces)
-                .map_or_else(|| crate::id::RunId::from_driver(id), |d| d.lease.run),
-            StartReason::Resumed { from } => self
-                .state
-                .lease(*from)
-                .map_or_else(|| crate::id::RunId::from_driver(id), |d| d.lease.run),
-            _ => crate::id::RunId::from_driver(id),
+        why: LeaseStart,
+    ) -> Lease {
+        let existing = match &why {
+            LeaseStart::Handoff(h) => Some(h.replaces.run),
+            LeaseStart::Resumed { from } => Some(from.run),
+            _ => None,
         };
-        let lease = Driver {
-            id,
-            run,
-            parent_run: None,
-            agent,
-            harness: on.harness,
-            model: on.model,
-            effort,
-            machine: MACHINE,
-            purpose,
-            view: View::Headless,
-            why,
-            chosen: Default::default(),
-            task: None,
-        };
-        self.push(Actor::Daemon, ProjectEvent::DriverStarted(lease));
-        id
+        let grant = grant(on, effort, why);
+        match existing {
+            Some(run) => self.grant_in(run, grant),
+            None => self.grant_on(agent, None, purpose, grant),
+        }
     }
 
-    pub fn turn(&mut self, lease: DriverId, cost: u64, work: impl FnOnce(&mut Self)) {
+    pub fn grant_on(
+        &mut self,
+        agent: AgentId,
+        task: Option<TaskId>,
+        purpose: RunPurpose,
+        grant: LeaseGrant,
+    ) -> Lease {
+        let run = match self.state.open_run(agent, task) {
+            Some(r) => r.run.id,
+            None => {
+                let id = self.id(RunId::new);
+                let run = Run {
+                    id,
+                    agent,
+                    purpose,
+                    task,
+                    parent: None,
+                };
+                self.push(Actor::Daemon, ProjectEvent::RunOpened(run));
+                id
+            }
+        };
+        self.grant_in(run, grant)
+    }
+
+    pub fn grant_in(&mut self, run: RunId, grant: LeaseGrant) -> Lease {
+        let generation = self.state.run(run).map_or(1, |r| r.generations + 1);
+        self.push(
+            Actor::Daemon,
+            ProjectEvent::Run {
+                run,
+                event: RunEvent::LeaseGranted { generation, grant },
+            },
+        );
+        Lease { run, generation }
+    }
+
+    pub fn turn(&mut self, lease: Lease, cost: u64, work: impl FnOnce(&mut Self)) {
         let record = self.state.lease(lease).expect("a known connection");
-        let agent = record.lease.agent;
+        let agent = record.run.agent;
         let turns = u64::from(record.turns) + 1;
         let given = {
             let a = self.state.agent(agent).expect("a known agent");
@@ -264,7 +284,7 @@ impl LogBuilder {
 
     pub fn tool(
         &mut self,
-        lease: DriverId,
+        lease: Lease,
         call: ToolCall,
         effects: impl FnOnce(&mut Self),
     ) -> ActionId {
@@ -349,7 +369,7 @@ impl LogBuilder {
         );
     }
 
-    pub fn wait(&mut self, lease: DriverId, task: TaskId, note: &str, done: u8) {
+    pub fn wait(&mut self, lease: Lease, task: TaskId, note: &str, done: u8) {
         let agent = self.agent_of(lease);
         let progress = Progress {
             note: note.into(),
@@ -394,11 +414,50 @@ impl LogBuilder {
     }
 }
 
-fn record_harness(b: &LogBuilder, lease: DriverId) -> crate::id::HarnessId {
+pub fn grant(on: HarnessModel, effort: Effort, why: LeaseStart) -> LeaseGrant {
+    LeaseGrant {
+        harness: on.harness,
+        model: on.model,
+        effort,
+        machine: MACHINE,
+        view: View::Headless,
+        why,
+        chosen: Default::default(),
+    }
+}
+
+pub fn grants_mut(
+    log: &mut [Envelope<ProjectEvent>],
+) -> impl Iterator<Item = (Lease, &mut LeaseGrant)> {
+    log.iter_mut().filter_map(|e| match &mut e.event {
+        ProjectEvent::Run {
+            run,
+            event: RunEvent::LeaseGranted { generation, grant },
+        } => Some((
+            Lease {
+                run: *run,
+                generation: *generation,
+            },
+            grant,
+        )),
+        _ => None,
+    })
+}
+
+pub fn runs_of(log: &[Envelope<ProjectEvent>], agent: AgentId) -> Vec<RunId> {
+    log.iter()
+        .filter_map(|e| match &e.event {
+            ProjectEvent::RunOpened(r) if r.agent == agent => Some(r.id),
+            _ => None,
+        })
+        .collect()
+}
+
+fn record_harness(b: &LogBuilder, lease: Lease) -> crate::id::HarnessId {
     b.state
         .lease(lease)
         .expect("a known connection")
-        .lease
+        .grant
         .harness
 }
 

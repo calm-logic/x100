@@ -11,9 +11,10 @@ use x100_core::appearance::Appearance;
 use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
-use x100_core::id::{ActionId, AgentId, DriverId, TaskId};
+use x100_core::id::{ActionId, AgentId, RunId, TaskId};
 use x100_core::party::{Actor, Party};
 use x100_core::project::SettingChange;
+use x100_core::run::Lease;
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, TaskState};
 use x100_core::testing::{START, fernleaf};
 use x100_gate::{AllowedOnce, Grant, Verdict, assess};
@@ -76,7 +77,7 @@ const HOSTS: [&str; 4] = [
 ];
 const METHODS: [&str; 2] = ["POST", "GET"];
 
-fn requests(lease: DriverId) -> Vec<Request> {
+fn requests(lease: Lease) -> Vec<Request> {
     let commands = COMMANDS.iter().map(|c| Request::Command {
         lease,
         command: (*c).into(),
@@ -338,7 +339,7 @@ fn same_as_the_old_scan(run: &Run, seen: &mut Seen) {
     let old_once = old::allowed_once(state);
     for &agent in &run.agents {
         let task = state.current_task(agent).map(|task| task.task.id);
-        for request in requests(DriverId::from_u128(9_000)) {
+        for request in requests(Lease::first(RunId::from_u128(9_000))) {
             let new_once = AllowedOnce::for_request(state, agent, &request);
             let want = x100_core::action::Permit::of(&request);
             let old_grants: Vec<Grant> = old_once
@@ -422,7 +423,7 @@ fn pick<T: Copy>(from: &[T], n: u8) -> Option<T> {
 }
 
 fn apply(run: &mut Run, op: Op) {
-    let all = requests(DriverId::from_u128(77));
+    let all = requests(Lease::first(RunId::from_u128(77)));
     match op {
         Op::Decide {
             agent,
@@ -499,13 +500,13 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
         command: "npm publish".into(),
     };
     let post = |host: &str| Request::Egress {
-        lease: DriverId::from_u128(77),
+        lease: Lease::first(RunId::from_u128(77)),
         host: host.into(),
         method: "POST".into(),
         path: String::new(),
         git: None,
     };
-    let retry = DriverId::from_u128(9_000);
+    let retry = Lease::first(RunId::from_u128(9_000));
     let grants = |run: &Run, agent, request: &Request| {
         takes(
             AllowedOnce::for_request(&run.state, agent, request),
@@ -515,8 +516,8 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
         )
     };
 
-    let first = run.decide(newcomer, publish(DriverId::from_u128(77)), true);
-    let second = run.decide(newcomer, publish(DriverId::from_u128(77)), true);
+    let first = run.decide(newcomer, publish(Lease::first(RunId::from_u128(77))), true);
+    let second = run.decide(newcomer, publish(Lease::first(RunId::from_u128(77))), true);
     assert_eq!(grants(&run, newcomer, &publish(retry)), vec![first, second]);
     assert!(grants(&run, backend, &publish(retry)).is_empty());
     let near = Request::Command {
@@ -536,7 +537,7 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
     run.allow(backend, unknown.clone());
     assert_eq!(egress_rule(&run.state, backend, &unknown), None);
     let read = Request::Egress {
-        lease: DriverId::from_u128(77),
+        lease: Lease::first(RunId::from_u128(77)),
         host: "api.acme.example".into(),
         method: "GET".into(),
         path: String::new(),

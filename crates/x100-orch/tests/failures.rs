@@ -240,7 +240,7 @@ async fn a_task_whose_connection_crashes_is_finished_by_the_next_and_reported() 
     let failed = log
         .iter()
         .position(|e| {
-            matches!(&e.event, ProjectEvent::Driver { lease, event: LeaseEvent::Failed(f) }
+            matches!(&e.event, ProjectEvent::Lease { lease, event: LeaseEvent::Failed(f) }
                 if *lease == leases[0] && *f == crashed)
         })
         .expect("the first connection's failure");
@@ -255,7 +255,7 @@ async fn a_task_whose_connection_crashes_is_finished_by_the_next_and_reported() 
         .read_agent(worker, None, 1000)
         .unwrap()
         .into_iter()
-        .filter(|(_, e)| e.driver_id == Some(leases[1]))
+        .filter(|(_, e)| e.lease == Some(leases[1]))
         .filter_map(|(_, e)| match e.body {
             ItemBody::Text { text } => Some(text),
             _ => None,

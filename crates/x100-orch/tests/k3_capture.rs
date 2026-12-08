@@ -160,7 +160,7 @@ async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
         )
         .await
         .unwrap();
-    let (driver_id, token) = {
+    let (lease, token) = {
         let eps = w.endpoints.lock().unwrap();
         let (id, ep) = eps.iter().next().expect("connection endpoint");
         (*id, ep.token.clone())
@@ -168,7 +168,7 @@ async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
     let reply = w
         .desk
         .call(
-            driver_id,
+            lease,
             &token,
             ToolCall::ReadLog {
                 from: Seq(1),
@@ -184,7 +184,7 @@ async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
     let before_crash = w.store.threads.read_agent(w.ceo, None, 1_000).unwrap();
     assert!(
         before_crash.iter().any(|(_, i)| {
-            i.driver_id == Some(driver_id)
+            i.lease == Some(lease)
                 && i.read_state == Some(ReadState::Unread)
                 && matches!(
                     &i.body,
@@ -200,7 +200,7 @@ async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
 
     std::fs::write(&flag, "go").unwrap();
     w.until("first connection failed with process exit", |s| {
-        s.lease(driver_id)
+        s.lease(lease)
             .is_some_and(|d| matches!(d.state, LeaseState::Failed(_)))
     })
     .await;
@@ -210,7 +210,7 @@ async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
     let steers: Vec<_> = items
         .iter()
         .filter(|(_, i)| {
-            i.driver_id == Some(driver_id)
+            i.lease == Some(lease)
                 && matches!(
                     &i.body,
                     ItemBody::Input {
@@ -232,9 +232,9 @@ async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
         "unconfirmed steer must remain Unread after crash"
     );
     assert!(
-        items.iter().any(|(_, i)| {
-            i.driver_id == Some(driver_id) && matches!(i.body, ItemBody::Error { .. })
-        }),
+        items
+            .iter()
+            .any(|(_, i)| { i.lease == Some(lease) && matches!(i.body, ItemBody::Error { .. }) }),
         "failure must record Error item"
     );
     w.finish().await;
@@ -257,9 +257,9 @@ async fn delegation_records_parent_run_on_assignment_and_lead_uses_lead_purpose(
     let s = w.state();
     let ceo_lease = s
         .leases()
-        .find(|d| d.lease.agent == w.ceo)
+        .find(|d| d.run.agent == w.ceo)
         .expect("ceo connection");
-    assert_eq!(ceo_lease.lease.purpose, RunPurpose::Lead);
+    assert_eq!(ceo_lease.run.purpose, RunPurpose::Lead);
     let task = s
         .tasks()
         .find(|t| t.task.title == "Child work")
@@ -269,10 +269,10 @@ async fn delegation_records_parent_run_on_assignment_and_lead_uses_lead_purpose(
     let worker = s.agents().find(|a| a.role == "Worker").unwrap().id;
     let worker_lease = s
         .leases()
-        .find(|d| d.lease.agent == worker)
+        .find(|d| d.run.agent == worker)
         .expect("worker connection");
-    assert_eq!(worker_lease.lease.purpose, RunPurpose::Work);
-    assert_eq!(worker_lease.lease.parent_run, Some(ceo_lease.lease.run));
+    assert_eq!(worker_lease.run.purpose, RunPurpose::Work);
+    assert_eq!(worker_lease.run.parent, Some(ceo_lease.lease.run));
     assert_ne!(worker_lease.lease.run, ceo_lease.lease.run);
     w.finish().await;
 }
@@ -321,7 +321,7 @@ steps = [
 async fn a_resumed_session_replayed_from_its_top_is_stored_and_charged_once() {
     use x100_core::event::DaemonEvent;
     use x100_core::party::Actor;
-    use x100_core::run::StartReason;
+    use x100_core::run::LeaseStart;
     use x100_core::task::TaskState;
 
     let w = World::new(Setup::new(REPLAYING_RESUME)).await;
@@ -347,9 +347,9 @@ async fn a_resumed_session_replayed_from_its_top_is_stored_and_charged_once() {
     let leases: Vec<_> = chief.leases.iter().filter_map(|d| s.lease(*d)).collect();
     assert_eq!(leases.len(), 2, "the chief was evicted and resumed");
     assert_eq!(
-        leases[1].lease.why,
-        StartReason::Resumed {
-            from: leases[0].lease.id
+        leases[1].grant.why,
+        LeaseStart::Resumed {
+            from: leases[0].lease
         }
     );
     assert_eq!(

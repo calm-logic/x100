@@ -6,7 +6,8 @@ use x100_client::chrome::Chrome;
 use x100_client::thread_view as tv;
 use x100_client::{Client, ClientError};
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::id::{AgentId, DriverId, ProjectId};
+use x100_core::id::{AgentId, ProjectId};
+use x100_core::run::Lease;
 use x100_core::terminal::{Chunk, ChunkKind};
 use x100_core::thread::{ItemBody, Pos, ThreadInfo, ThreadItem, ThreadKey, View};
 use x100_proto::{ErrorCode, ListThreads};
@@ -16,7 +17,7 @@ use crate::msg::Msg;
 const DEFAULT_SIZE: (u16, u16) = (40, 100);
 
 pub struct Screen {
-    pub lease: DriverId,
+    pub lease: Lease,
     pub parser: vt100::Parser,
     chrome: Option<Chrome>,
     pub state: ScreenState,
@@ -81,7 +82,7 @@ pub struct ThreadUi {
     pub screen: Option<Screen>,
     screen_follow: Option<JoinHandle<()>>,
     listing: Option<bool>,
-    sized: Option<(DriverId, (u16, u16))>,
+    sized: Option<(Lease, (u16, u16))>,
 }
 
 fn backoff(tries: u32) -> std::time::Duration {
@@ -193,8 +194,7 @@ impl ThreadUi {
                 new.is_some() && old == new
             });
             self.infos = threads;
-            self.infos
-                .sort_by_key(|info| (info.started, info.key.lease));
+            self.infos.sort_by_key(|info| (info.started, info.key.run));
             self.sync(p, d);
         }
         if again {
@@ -574,7 +574,11 @@ impl ThreadUi {
             self.screen = None;
             return;
         };
-        if self.screen.as_ref().is_some_and(|s| s.lease == root.lease) {
+        let Some(lease) = p.run(root.run).and_then(|r| r.latest()) else {
+            self.screen = None;
+            return;
+        };
+        if self.screen.as_ref().is_some_and(|s| s.lease == lease) {
             return;
         }
         if let Some(f) = self.screen_follow.take() {
@@ -590,7 +594,6 @@ impl ThreadUi {
             .and_then(|h| d.harness(h))
             .and_then(|h| Chrome::of(&h.kind));
         let (rows, cols) = DEFAULT_SIZE;
-        let lease = root.lease;
         self.screen = Some(Screen {
             lease,
             parser: vt100::Parser::new(rows, cols, 0),
@@ -634,13 +637,13 @@ impl ThreadUi {
         }));
     }
 
-    pub fn terminal_opened(&mut self, lease: DriverId) {
+    pub fn terminal_opened(&mut self, lease: Lease) {
         if let Some(s) = self.screen.as_mut().filter(|s| s.lease == lease) {
             s.state = ScreenState::Following;
         }
     }
 
-    pub fn chunk(&mut self, lease: DriverId, chunk: Chunk) {
+    pub fn chunk(&mut self, lease: Lease, chunk: Chunk) {
         let Some(s) = self.screen.as_mut().filter(|s| s.lease == lease) else {
             return;
         };
@@ -650,7 +653,7 @@ impl ThreadUi {
         }
     }
 
-    pub fn terminal_refused(&mut self, lease: DriverId, no_terminal: bool, error: &str) {
+    pub fn terminal_refused(&mut self, lease: Lease, no_terminal: bool, error: &str) {
         let line = if no_terminal {
             "This run has no terminal to show.".to_owned()
         } else {
@@ -687,7 +690,7 @@ impl ThreadUi {
         self.sized = Some((lease, (cols, rows)));
         let (client, project) = (self.client.clone(), self.project);
         self.handle.spawn(async move {
-            let _ = client.resize_terminal(project, lease, cols, rows).await;
+            let _ = client.resize_terminal(project, lease.run, cols, rows).await;
         });
     }
 }
@@ -695,6 +698,7 @@ impl ThreadUi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use x100_core::id::RunId;
 
     #[test]
     fn a_recorded_terminal_becomes_the_screen_rows() {
@@ -704,7 +708,7 @@ mod tests {
         ))
         .expect("the recording");
         let mut screen = Screen {
-            lease: DriverId::from_u128(1),
+            lease: Lease::first(RunId::from_u128(1)),
             parser: vt100::Parser::new(40, 120, 0),
             chrome: Some(Chrome::ClaudeCode),
             state: ScreenState::Following,
@@ -722,7 +726,7 @@ mod tests {
             env!("CARGO_MANIFEST_DIR")
         );
         let mut screen = Screen {
-            lease: DriverId::from_u128(1),
+            lease: Lease::first(RunId::from_u128(1)),
             parser: vt100::Parser::new(40, 100, 0),
             chrome,
             state: ScreenState::Following,

@@ -1,6 +1,6 @@
 use gpui::{Context, Entity, Subscription, Task};
 use x100_client::ClientError;
-use x100_core::id::DriverId;
+use x100_core::run::Lease;
 use x100_core::terminal::{Chunk, ChunkKind};
 use x100_proto::ErrorCode;
 
@@ -9,7 +9,7 @@ use crate::term::TerminalView;
 pub const DEFAULT_SIZE: (usize, usize) = (100, 40);
 
 pub struct Raw {
-    pub lease: DriverId,
+    pub lease: Lease,
     pub view: Entity<TerminalView>,
     pub state: RawState,
     pub _follow: Task<()>,
@@ -25,7 +25,7 @@ pub enum RawState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawShown {
-    pub lease: DriverId,
+    pub lease: Lease,
     pub state: RawState,
     pub text: String,
     pub screen: Vec<String>,

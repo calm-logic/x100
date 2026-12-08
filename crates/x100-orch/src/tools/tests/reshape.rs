@@ -4,7 +4,7 @@ use x100_core::agent::{AgentEvent, Position};
 use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{ChangedBy, Corrupt, ProjectState};
-use x100_core::id::{AgentId, InboxItemId, JobId};
+use x100_core::id::{AgentId, InboxItemId, JobId, RunId};
 use x100_core::inbox::InboxItem;
 use x100_core::money::Money;
 use x100_core::party::Actor;
@@ -43,7 +43,7 @@ fn push(state: &mut ProjectState, by: Actor, event: ProjectEvent) -> Result<Seq,
     state
         .apply(&Envelope { seq, at, by, event })
         .map(|_| seq)
-        .map_err(|e| e.cause)
+        .map_err(|e| *e.cause)
 }
 
 fn change(s: &mut Scene, changes: Vec<TeamChange>) -> Seq {
@@ -303,7 +303,7 @@ fn carried(s: &mut Scene, steps: Vec<TeamStep>) -> (x100_core::id::ActionId, Tea
         id,
         agent: s.f.ceo,
         request: x100_core::action::Request::Tool {
-            lease: x100_core::id::DriverId::from_u128(1),
+            lease: x100_core::run::Lease::first(RunId::from_u128(1)),
             call: propose(vec![]),
         },
     };

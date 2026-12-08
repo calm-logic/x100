@@ -8,9 +8,10 @@ use x100_client::{Client, Options, TerminalStream};
 use x100_core::action::{ActionState, AskMeAbout, Request};
 use x100_core::fold::ProjectState;
 use x100_core::harness::{HarnessKind, ModelName};
-use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId};
+use x100_core::id::{AgentId, HarnessId, ProjectId, RunId};
 use x100_core::money::Money;
 use x100_core::project::{SettingChange, Settings};
+use x100_core::run::Lease;
 use x100_core::terminal::{Chunk, TermPos};
 use x100_core::time::Timestamp;
 use x100_harness::testing::FakeProvider;
@@ -303,10 +304,19 @@ async fn connect(data: &std::path::Path) -> Client {
     Client::connect(options).await.expect("the daemon answers")
 }
 
-pub async fn read_all(
+pub async fn read_all(client: &Client, project: ProjectId, lease: Lease) -> Vec<(TermPos, Chunk)> {
+    read_terminal(client, project, lease.run, Some(lease.generation)).await
+}
+
+pub async fn read_latest(client: &Client, project: ProjectId, run: RunId) -> Vec<(TermPos, Chunk)> {
+    read_terminal(client, project, run, None).await
+}
+
+async fn read_terminal(
     client: &Client,
     project: ProjectId,
-    lease: DriverId,
+    run: RunId,
+    generation: Option<u32>,
 ) -> Vec<(TermPos, Chunk)> {
     let mut out: Vec<(TermPos, Chunk)> = Vec::new();
     loop {
@@ -314,7 +324,8 @@ pub async fn read_all(
         let page = client
             .request(ReadTerminal {
                 project,
-                lease,
+                run,
+                generation,
                 after,
                 limit: 1000,
             })

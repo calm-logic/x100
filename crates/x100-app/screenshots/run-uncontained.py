@@ -1,6 +1,6 @@
-"""Turns the daemon's `run_without_sandbox` setting on, over its socket, for a capture whose drivers are
+"""Turns the daemon's `run_without_sandbox` setting on, over its socket, for a capture whose connections are
 the fake harness: `python3 -I run-uncontained.py SOCKET`. Where no sandbox can be made, such as under
-WSL, no driver would start otherwise. The daemon refuses a hello from another build and gives its
+WSL, no connection would start otherwise. The daemon refuses a hello from another build and gives its
 own in the error, which is what this one sends next."""
 import json
 import socket

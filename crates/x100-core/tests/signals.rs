@@ -9,7 +9,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::evidence::{Evidence, Shown};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, CommentId, DriverId, FileId, TaskId};
+use x100_core::id::{AgentId, CommentId, FileId, TaskId};
 use x100_core::money::Money;
 use x100_core::objective::{
     Direction, EvalFailure, EvalOutcome, Objective, Round, RoundEnd, RoundEvent, RoundNo, Score,
@@ -18,7 +18,8 @@ use x100_core::objective::{
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::run::{
-    Failure, Handoff, HandoffCause, InFlight, LeaseEvent, PlannedReason, StartReason, TakeoverCause,
+    Failure, Handoff, HandoffCause, InFlight, Lease, LeaseEvent, LeaseStart, PlannedReason,
+    TakeoverCause,
 };
 use x100_core::signal::{Reflection, Signal, SignalKind, Strength, Trigger};
 use x100_core::task::{
@@ -31,8 +32,8 @@ struct P {
     b: LogBuilder,
     ceo: AgentId,
     lead: AgentId,
-    dc: DriverId,
-    dl: DriverId,
+    dc: Lease,
+    dl: Lease,
 }
 
 fn project() -> P {
@@ -81,8 +82,8 @@ fn project() -> P {
             max_concurrency: 1,
         }),
     );
-    let dc = b.grant_lease(ceo, opus(), Effort::High, StartReason::Wake);
-    let dl = b.grant_lease(lead, sonnet(), Effort::High, StartReason::Wake);
+    let dc = b.grant_lease(ceo, opus(), Effort::High, LeaseStart::Wake);
+    let dl = b.grant_lease(lead, sonnet(), Effort::High, LeaseStart::Wake);
     P {
         b,
         ceo,
@@ -93,27 +94,24 @@ fn project() -> P {
 }
 
 impl P {
-    fn worker_task(&mut self, title: &str) -> (TaskId, AgentId, DriverId) {
+    fn worker_task(&mut self, title: &str) -> (TaskId, AgentId, Lease) {
         self.worker_task_at(title, Effort::High)
     }
 
-    fn worker_task_at(&mut self, title: &str, effort: Effort) -> (TaskId, AgentId, DriverId) {
+    fn worker_task_at(&mut self, title: &str, effort: Effort) -> (TaskId, AgentId, Lease) {
         let dl = self.dl;
         let mut made = None;
         self.b.turn(dl, 1_000, |b| {
             made = Some(b.delegate_new(dl, "Frontend", title, "Do it.", effort));
         });
         let (task, worker) = made.unwrap();
-        let dw = self.b.grant_lease(
-            worker,
-            sonnet(),
-            Effort::High,
-            StartReason::NewTask { task },
-        );
+        let dw = self
+            .b
+            .grant_lease(worker, sonnet(), Effort::High, LeaseStart::NewTask { task });
         (task, worker, dw)
     }
 
-    fn report(&mut self, dw: DriverId, task: TaskId, cost: u64) {
+    fn report(&mut self, dw: Lease, task: TaskId, cost: u64) {
         self.b.turn(dw, cost, |b| b.report(dw, task, "Done."));
     }
 
@@ -171,8 +169,8 @@ impl P {
     }
 }
 
-fn reported(p: &mut P, dw: DriverId, task: TaskId, outcome: Outcome, shown: Shown) {
-    let worker = p.state().lease(dw).unwrap().lease.agent;
+fn reported(p: &mut P, dw: Lease, task: TaskId, outcome: Outcome, shown: Shown) {
+    let worker = p.state().lease(dw).unwrap().run.agent;
     p.b.turn(dw, 1_000, |b| {
         b.push(
             Actor::Agent(worker),
@@ -423,13 +421,13 @@ fn a_takeover_after_a_crash_is_a_signal_on_the_failed_connection_and_a_planned_h
     let (task, worker, dw) = p.worker_task("Build the list");
     p.b.push(
         Actor::Daemon,
-        ProjectEvent::Driver {
+        ProjectEvent::Lease {
             lease: dw,
             event: LeaseEvent::Failed(Failure::ProcessExited { code: Some(137) }),
         },
     );
     let handoff = |replaces, cause| {
-        StartReason::Handoff(Handoff {
+        LeaseStart::Handoff(Handoff {
             replaces,
             cause,
             in_flight: InFlight::Nothing,
@@ -451,14 +449,14 @@ fn a_takeover_after_a_crash_is_a_signal_on_the_failed_connection_and_a_planned_h
     p.b.turn(next, 1_000, |_| {});
     p.b.push(
         Actor::Daemon,
-        ProjectEvent::Driver {
+        ProjectEvent::Lease {
             lease: next,
             event: LeaseEvent::HandoffStarted(PlannedReason::ContextFull),
         },
     );
     p.b.push(
         Actor::Daemon,
-        ProjectEvent::Driver {
+        ProjectEvent::Lease {
             lease: next,
             event: LeaseEvent::TurnEnded,
         },
@@ -555,7 +553,7 @@ fn failed_tasks_do_not_move_the_usual_cost() {
         let failed = Outcome::Failed(TaskFailure::Assignee {
             reason: "It broke.".into(),
         });
-        let worker = p.state().lease(dw).unwrap().lease.agent;
+        let worker = p.state().lease(dw).unwrap().run.agent;
         p.b.turn(dw, 500_000, |b| {
             b.push(
                 Actor::Agent(worker),

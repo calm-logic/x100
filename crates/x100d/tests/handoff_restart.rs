@@ -10,7 +10,7 @@ use x100_core::id::{AgentId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::Party;
-use x100_core::run::{Failure, HandoffCause, LeaseState, StartReason, TakeoverCause};
+use x100_core::run::{Failure, HandoffCause, LeaseStart, LeaseState, TakeoverCause};
 use x100_core::task::{Report, TaskState};
 
 fn reported(p: &ProjectState, task: TaskId) -> Option<Report> {
@@ -74,13 +74,13 @@ async fn three_failures_in_a_row_hold_the_agent_with_its_task_and_list_it() {
         .await;
 
     let leases = rig.leases_of(crasher);
-    let providers: Vec<String> = leases.iter().map(|d| rig.provider(d.lease.id)).collect();
+    let providers: Vec<String> = leases.iter().map(|d| rig.provider(d.lease)).collect();
     assert_eq!(providers, [CHEAP, DEAR, CHEAP]);
     for pair in leases.windows(2) {
-        let StartReason::Handoff(h) = &pair[1].lease.why else {
-            panic!("a takeover: {:?}", pair[1].lease.why)
+        let LeaseStart::Handoff(h) = &pair[1].grant.why else {
+            panic!("a takeover: {:?}", pair[1].grant.why)
         };
-        assert_eq!(h.replaces, pair[0].lease.id);
+        assert_eq!(h.replaces, pair[0].lease);
         assert!(matches!(
             h.cause,
             HandoffCause::Takeover(TakeoverCause::Failed(Failure::ProcessExited { .. }))
@@ -123,7 +123,7 @@ async fn three_failures_in_a_row_hold_the_agent_with_its_task_and_list_it() {
     assert!(
         rig.state()
             .leases()
-            .all(|d| d.lease.agent != crasher || !d.state.is_live())
+            .all(|d| d.run.agent != crasher || !d.state.is_live())
     );
     rig.finish().await;
 }
@@ -211,8 +211,8 @@ async fn killing_the_daemon_mid_task_every_working_agent_carries_on_after_the_re
         leases[0].state,
         LeaseState::Failed(Failure::DaemonRestarted)
     );
-    let StartReason::Handoff(h) = &leases[1].lease.why else {
-        panic!("A's work is taken over: {:?}", leases[1].lease.why)
+    let LeaseStart::Handoff(h) = &leases[1].grant.why else {
+        panic!("A's work is taken over: {:?}", leases[1].grant.why)
     };
     assert_eq!(h.replaces, first);
     assert_eq!(
@@ -223,7 +223,7 @@ async fn killing_the_daemon_mid_task_every_working_agent_carries_on_after_the_re
         std::fs::read_to_string(rig.worktree(a).join("a.txt")).unwrap(),
         "part A, before the restart"
     );
-    let pack = rig.start_pack(leases[1].lease.id).await;
+    let pack = rig.start_pack(leases[1].lease).await;
     assert!(
         pack.contains("the daemon restarted while it was working"),
         "{pack}"

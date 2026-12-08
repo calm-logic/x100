@@ -7,12 +7,12 @@ use x100_core::agent::AgentEvent;
 use x100_core::codebase::BranchStatus;
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
-use x100_core::id::{AgentId, DriverId, TaskId};
+use x100_core::id::{AgentId, TaskId};
 use x100_core::job::{Job, ProjectJob};
 use x100_core::objective::{RoundEvent, RoundNo, RoundState};
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
-use x100_core::run::{Handoff, LeaseEvent};
+use x100_core::run::{Handoff, Lease, LeaseEvent};
 use x100_core::task::{TaskEvent, Verdict};
 use x100_core::time::Timestamp;
 use x100_harness::terminal::Size;
@@ -35,12 +35,8 @@ use dispatch::could_help;
 use pool::{Live, LiveState, Pool};
 
 pub(crate) enum Ctl {
-    Stop {
-        lease: DriverId,
-        ack: oneshot::Sender<bool>,
-    },
     Resize {
-        lease: DriverId,
+        lease: Lease,
         size: Size,
         ack: oneshot::Sender<bool>,
     },
@@ -68,30 +64,30 @@ pub(crate) enum Ctl {
 pub(crate) enum Msg {
     TurnHeld {
         agent: AgentId,
-        lease: DriverId,
+        lease: Lease,
         task: Option<TaskId>,
     },
     Session {
         agent: AgentId,
-        lease: DriverId,
+        lease: Lease,
         task: Option<TaskId>,
         session: String,
         dir: Option<std::path::PathBuf>,
     },
     TurnEnded {
         agent: AgentId,
-        lease: DriverId,
+        lease: Lease,
         task: Option<TaskId>,
         after: crate::turns::After,
     },
     Compacted {
         agent: AgentId,
-        lease: DriverId,
+        lease: Lease,
         task: Option<TaskId>,
     },
     Exited {
         agent: AgentId,
-        lease: DriverId,
+        lease: Lease,
         task: Option<TaskId>,
         exit: Exit,
     },
@@ -110,7 +106,7 @@ struct Loop {
     room_wait: bool,
     held: HashMap<AgentId, takeover::Hold>,
     delivered: HashMap<AgentId, u64>,
-    failed_at: HashMap<DriverId, u64>,
+    failed_at: HashMap<Lease, u64>,
     failing: HashMap<AgentId, takeover::Failing>,
     handoffs: HashMap<Slot, Handoff>,
     failed_on: HashMap<AgentId, (Option<TaskId>, BTreeSet<HarnessModel>)>,
@@ -228,7 +224,7 @@ impl Loop {
                                 self.release(*agent).await;
                             }
                         }
-                        ProjectEvent::Driver { lease, event: LeaseEvent::Failed(_) } => {
+                        ProjectEvent::Lease { lease, event: LeaseEvent::Failed(_) } => {
                             self.failed_at.insert(*lease, event.seq.0);
                         }
                         ProjectEvent::Task { task, event: TaskEvent::Reviewed(Verdict::Accept) } => {
@@ -358,7 +354,6 @@ impl Loop {
                     }
                 }
                 Some(c) = ctl.recv() => match c {
-                    Ctl::Stop { lease, ack } => self.stop(lease, ack),
                     Ctl::Resize { lease, size, ack } => self.resize(lease, size, ack),
                     Ctl::Interrupt { agent, task, ack } => self.interrupt(agent, task, ack),
                     Ctl::Halt { agents, ack } => self.halt(agents.as_deref(), ack),

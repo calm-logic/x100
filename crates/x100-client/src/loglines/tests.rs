@@ -7,8 +7,9 @@ use x100_core::action::{
 use x100_core::comment::{Comment, Target};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::id::{ActionId, AgentId, CommentId, DriverId, TaskId};
+use x100_core::id::{ActionId, AgentId, CommentId, RunId, TaskId};
 use x100_core::party::{Actor, Party};
+use x100_core::run::Lease;
 use x100_core::skill::{SkillName, SkillOrigin, SkillVersion};
 use x100_core::testing::{commit, fernleaf};
 use x100_core::time::Timestamp;
@@ -16,7 +17,7 @@ use x100_core::tool::ToolCall;
 
 use super::*;
 
-const LEASE: DriverId = DriverId::from_u128(900);
+const LEASE: Lease = Lease::first(RunId::from_u128(900));
 
 struct Log {
     state: ProjectState,
@@ -742,7 +743,7 @@ fn housekeeping_selectors_hide_only_the_named_typed_records() {
     use x100_core::job::{Job, JobEvent, ProjectJob, ProjectRoutine, Schedule};
     use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
     use x100_core::money::{Money, Usage};
-    use x100_core::run::{ContextFill, LeaseEvent};
+    use x100_core::run::{ContextFill, LeaseEvent, RunEvent};
     let mut log = Log::new();
     let warm = JobId::from_u128(90_001);
     let user = JobId::from_u128(90_002);
@@ -780,16 +781,18 @@ fn housekeeping_selectors_hide_only_the_named_typed_records() {
     }
     let mut events = log.events[log.from..].to_vec();
     for event in [
-        ProjectEvent::Checkpointed {
-            agent: log.ceo,
-            commit: commit("1234"),
+        ProjectEvent::Run {
+            run: LEASE.run,
+            event: RunEvent::Checkpointed {
+                commit: commit("1234"),
+            },
         },
         ProjectEvent::BranchRefreshed {
             agent: log.ceo,
             from: Party::Builder,
             commit: commit("1234"),
         },
-        ProjectEvent::Driver {
+        ProjectEvent::Lease {
             lease: LEASE,
             event: LeaseEvent::ContextReported(ContextFill {
                 used: 1,

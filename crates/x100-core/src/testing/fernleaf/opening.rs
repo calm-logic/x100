@@ -3,14 +3,14 @@ use crate::agent::{Agent, Position};
 use crate::effort::{Effort, EffortRange};
 use crate::event::ProjectEvent;
 use crate::file::{ContentHash, FileRef};
-use crate::id::{AgentId, DriverId, FileId, JobId, MessageId, TaskId};
+use crate::id::{AgentId, FileId, JobId, MessageId, TaskId};
 use crate::inbox::InboxItem;
 use crate::job::{Interval, Schedule};
 use crate::message::{Message, Route};
 use crate::money::Money;
 use crate::party::{Actor, Party};
 use crate::project::{Identity, Settings};
-use crate::run::{LeaseEvent, StartReason};
+use crate::run::{Lease, LeaseEvent, LeaseStart};
 use crate::spec::{SpecKind, SpecPart, SpecStatus};
 use crate::task::{Assignment, Opening as TaskOpening, Task};
 use crate::team::LeadSpec;
@@ -39,8 +39,8 @@ pub(super) struct Opening {
     pub(super) recheck_job: JobId,
     pub(super) sketch: FileId,
     pub(super) competitors_png: FileId,
-    pub(super) dc: DriverId,
-    pub(super) dt: DriverId,
+    pub(super) dc: Lease,
+    pub(super) dt: Lease,
 }
 
 pub(super) fn opening(b: &mut LogBuilder) -> Opening {
@@ -155,7 +155,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         ceo,
         opus(),
         Effort::High,
-        StartReason::NewTask { task: brief },
+        LeaseStart::NewTask { task: brief },
     );
     let mut leads = Vec::new();
     let (mut site, mut prd, mut question) = (brief, brief, brief_message);
@@ -221,7 +221,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         tech,
         gpt(),
         Effort::Medium,
-        StartReason::NewTask { task: site },
+        LeaseStart::NewTask { task: site },
     );
     let (mut api, mut backend, mut landing, mut frontend) = (site, tech, site, tech);
     b.turn(dt, 310_000, |b| {
@@ -253,7 +253,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         product,
         sonnet(),
         Effort::Low,
-        StartReason::NewTask { task: prd },
+        LeaseStart::NewTask { task: prd },
     );
     let (mut competitors, mut research, mut lead_question) = (prd, product, question);
     b.turn(dp, 120_000, |b| {
@@ -327,7 +327,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         research,
         sonnet(),
         Effort::Low,
-        StartReason::NewTask { task: competitors },
+        LeaseStart::NewTask { task: competitors },
     );
     let mut competitors_png = sketch;
     let mut recheck_job = smoke_job;
@@ -346,7 +346,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     b.warm_period_ends(dr, 5 * MINUTE);
     b.advance(60 * MINUTE);
     b.fire(recheck_job);
-    let dr2 = b.grant_lease(research, sonnet(), Effort::Low, StartReason::Wake);
+    let dr2 = b.grant_lease(research, sonnet(), Effort::Low, LeaseStart::Wake);
     b.turn(dr2, 30_000, |b| {
         b.report(dr2, competitors, "Two of three price per seat.")
     });

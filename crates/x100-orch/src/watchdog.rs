@@ -450,10 +450,10 @@ mod tests {
         let live = b
             .state()
             .live_leases()
-            .find(|d| d.lease.agent == manager)
-            .map(|d| d.lease.id);
+            .find(|d| d.run.agent == manager)
+            .map(|d| d.lease);
         let d = live.unwrap_or_else(|| {
-            let backend = b.state().lease(f.backend_lease).unwrap().lease.clone();
+            let backend = b.state().lease(f.backend_lease).unwrap().grant.clone();
             let on = x100_core::harness::HarnessModel {
                 harness: backend.harness,
                 model: backend.model,
@@ -466,7 +466,7 @@ mod tests {
                 .effort(manager)
                 .unwrap()
                 .min();
-            b.grant_lease(manager, on, effort, x100_core::run::StartReason::Wake)
+            b.grant_lease(manager, on, effort, x100_core::run::LeaseStart::Wake)
         });
         b.turn(d, 1_000, |_| {});
         let settles = b.state().stuck_told(manager).unwrap().at + super::SETTLE;

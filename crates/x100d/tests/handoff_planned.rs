@@ -9,7 +9,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::id::TaskId;
 use x100_core::project::SettingChange;
 use x100_core::run::{
-    EndReason, HandoffCause, InFlight, LeaseEvent, LeaseState, PlannedReason, StartReason,
+    EndReason, HandoffCause, InFlight, LeaseEvent, LeaseStart, LeaseState, PlannedReason,
 };
 use x100_core::task::TaskState;
 use x100_core::tool::ToolCall;
@@ -73,17 +73,17 @@ async fn planned(
     let log = rig.log().await;
     let started = log
         .iter()
-        .position(|e| matches!(&e.event, ProjectEvent::Driver { event: LeaseEvent::HandoffStarted(r), .. } if *r == reason))
+        .position(|e| matches!(&e.event, ProjectEvent::Lease { event: LeaseEvent::HandoffStarted(r), .. } if *r == reason))
         .unwrap_or_else(|| {
             let leases: Vec<_> = rig
                 .leases_of(ceo)
                 .into_iter()
-                .map(|d| (d.lease.effort, d.lease.why, d.state))
+                .map(|d| (d.grant.effort, d.grant.why, d.state))
                 .collect();
             let task = rig.state().task(task).cloned();
             panic!("no planned handoff began: {leases:#?}\n{task:#?}")
         });
-    let ProjectEvent::Driver { lease: old, .. } = log[started].event else {
+    let ProjectEvent::Lease { lease: old, .. } = log[started].event else {
         unreachable!()
     };
     let note = log
@@ -97,7 +97,7 @@ async fn planned(
         .enumerate()
         .skip(note)
         .find_map(|(i, e)| {
-            matches!(&e.event, ProjectEvent::Driver { lease, event: LeaseEvent::TurnEnded } if *lease == old)
+            matches!(&e.event, ProjectEvent::Lease { lease, event: LeaseEvent::TurnEnded } if *lease == old)
                 .then_some(i)
         })
         .expect("the last turn ends");
@@ -108,7 +108,7 @@ async fn planned(
         .expect("a new connection");
     let new_started = log
         .iter()
-        .position(|e| matches!(&e.event, ProjectEvent::DriverStarted(d) if d.id == new.lease.id))
+        .position(|e| matches!(&e.event, ProjectEvent::Run { run, event: x100_core::run::RunEvent::LeaseGranted { generation, .. } } if x100_core::run::Lease { run: *run, generation: *generation } == new.lease))
         .unwrap();
     assert!(
         started < note && note < ended && ended < new_started,
@@ -118,16 +118,16 @@ async fn planned(
         rig.state().lease(old).unwrap().state,
         LeaseState::Ended(EndReason::HandedOff(reason))
     );
-    let StartReason::Handoff(h) = &new.lease.why else {
+    let LeaseStart::Handoff(h) = &new.grant.why else {
         panic!(
             "the new connection's record names the handoff: {:?}",
-            new.lease.why
+            new.grant.why
         )
     };
     assert_eq!(h.replaces, old);
     assert_eq!(h.cause, HandoffCause::Planned(reason));
     assert_eq!(h.in_flight, InFlight::Nothing);
-    let pack = rig.start_pack(new.lease.id).await;
+    let pack = rig.start_pack(new.lease).await;
     assert!(
         pack.contains(&format!(
             "Progress note (60% done): {word}-HANDOFF-NOTE: the work is half done"
@@ -151,7 +151,7 @@ async fn a_connection_below_its_tasks_new_effort_hands_off() {
         .unwrap()
         .effort;
     assert_eq!(needs, Effort::Max);
-    assert_eq!(new.lease.effort, Effort::Max);
+    assert_eq!(new.grant.effort, Effort::Max);
     rig.finish().await;
 }
 
@@ -184,7 +184,7 @@ async fn a_connection_whose_harness_the_builder_disallows_hands_off() {
         Some(disallow as fn(&Rig) -> Change<'_>),
     )
     .await;
-    assert_eq!(rig.provider(new.lease.id), DEAR);
+    assert_eq!(rig.provider(new.lease), DEAR);
     rig.finish().await;
 }
 
@@ -206,6 +206,6 @@ async fn a_connection_below_its_agents_narrowed_range_hands_off() {
         Some(narrow as fn(&Rig) -> Change<'_>),
     )
     .await;
-    assert_eq!(new.lease.effort, Effort::Max);
+    assert_eq!(new.grant.effort, Effort::Max);
     rig.finish().await;
 }

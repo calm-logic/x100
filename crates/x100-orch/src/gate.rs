@@ -28,9 +28,9 @@ pub(crate) fn workspace(state: &ProjectState, action: &Action) -> Option<String>
         | Request::Command { lease, .. }
         | Request::Egress { lease, .. } => Some(*lease),
         Request::Merge { .. } => None,
-        Request::EnvironmentHttp(op) => Some(op.run),
+        Request::EnvironmentHttp(op) => Some(op.lease),
     };
-    let task = lease.and_then(|d| state.lease(d)?.lease.task);
+    let task = lease.and_then(|d| state.lease(d)?.run.task);
     git_of(state).map(|g| {
         crate::branches::worktree_dir(&g, action.agent, task)
             .display()

@@ -404,7 +404,8 @@ impl Manager {
             }) => {
                 let request = SubscribeTerminal {
                     project: *project,
-                    lease: *lease,
+                    run: lease.run,
+                    generation: Some(lease.generation),
                     after: *last,
                 };
                 self.rpc(conn, request).await.map(|done| done.subscription)

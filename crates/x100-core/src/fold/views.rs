@@ -3,19 +3,19 @@ use std::collections::BTreeMap;
 use super::project::{Project, ProjectState};
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, FileRecord, JobRecord, LeaseRecord, MessageRecord,
-    SkillRecord, SpecRecord, Spent, TaskRecord,
+    RunRecord, SkillRecord, SpecRecord, Spent, TaskRecord,
 };
 use crate::action::{ActionState, Permit};
 use crate::agent::{AgentState, Position};
 use crate::effort::EffortRange;
 use crate::event::Seq;
-use crate::id::{ActionId, AgentId, DriverId, FileId, JobId, MessageId, TaskId};
+use crate::id::{ActionId, AgentId, FileId, JobId, MessageId, RunId, TaskId};
 use crate::job::{JobState, ProjectJob};
 use crate::ledger::{Budgets, Payer};
 use crate::message::Route;
 use crate::money::{Money, Percent, Usage};
 use crate::party::Party;
-use crate::run::StartReason;
+use crate::run::{Lease, LeaseStart};
 use crate::spec::SpecKind;
 use crate::task::{ReviewState, TaskState};
 
@@ -160,8 +160,56 @@ impl ProjectState {
         self.leases.values()
     }
 
-    pub fn lease(&self, id: DriverId) -> Option<&LeaseRecord> {
+    pub fn lease(&self, id: Lease) -> Option<&LeaseRecord> {
         self.leases.get(&id)
+    }
+
+    pub fn runs(&self) -> impl Iterator<Item = &RunRecord> {
+        self.runs.values()
+    }
+
+    pub fn run(&self, id: RunId) -> Option<&RunRecord> {
+        self.runs.get(&id)
+    }
+
+    pub fn leases_of_run(&self, id: RunId) -> impl Iterator<Item = &LeaseRecord> {
+        let first = Lease::first(id);
+        self.leases
+            .range(first..)
+            .take_while(move |(l, _)| l.run == id)
+            .map(|(_, r)| r)
+    }
+
+    pub fn open_run(&self, agent: AgentId, task: Option<TaskId>) -> Option<&RunRecord> {
+        self.runs
+            .values()
+            .find(|r| r.is_open() && r.run.agent == agent && r.run.task == task)
+    }
+
+    pub fn run_task(&self, agent: AgentId, task: Option<TaskId>) -> Option<TaskId> {
+        let lead = self.project().is_some_and(|p| p.team.ceo() == agent);
+        task.filter(|_| !lead)
+    }
+
+    pub fn next_lease(&self, agent: AgentId, task: Option<TaskId>, fresh: RunId) -> Lease {
+        match self.open_run(agent, self.run_task(agent, task)) {
+            Some(r) => Lease {
+                run: r.run.id,
+                generation: r.generations + 1,
+            },
+            None => Lease::first(fresh),
+        }
+    }
+
+    pub fn lease_is_live(&self, lease: Lease) -> bool {
+        self.leases.get(&lease).is_some_and(|r| r.state.is_live())
+    }
+
+    pub fn live_lease_of(&self, run: RunId) -> Option<Lease> {
+        self.runs
+            .get(&run)?
+            .latest()
+            .filter(|l| self.lease_is_live(*l))
     }
 
     pub fn tasks(&self) -> impl Iterator<Item = &TaskRecord> {
@@ -236,7 +284,7 @@ impl ProjectState {
         &self.skills
     }
 
-    pub fn acting_lease(&self, agent: AgentId) -> Option<DriverId> {
+    pub fn acting_lease(&self, agent: AgentId) -> Option<Lease> {
         let a = self.agents.get(&agent)?;
         a.leases
             .iter()
@@ -245,7 +293,7 @@ impl ProjectState {
             .find(|d| self.leases.get(d).is_some_and(|r| r.state.is_live()))
     }
 
-    pub fn acting_leases(&self, agent: AgentId) -> Vec<DriverId> {
+    pub fn acting_leases(&self, agent: AgentId) -> Vec<Lease> {
         let Some(a) = self.agents.get(&agent) else {
             return Vec::new();
         };
@@ -256,7 +304,7 @@ impl ProjectState {
             .collect()
     }
 
-    pub fn acting_lease_for(&self, agent: AgentId, task: Option<TaskId>) -> Option<DriverId> {
+    pub fn acting_lease_for(&self, agent: AgentId, task: Option<TaskId>) -> Option<Lease> {
         let a = self.agents.get(&agent)?;
         a.leases.iter().rev().copied().find(|d| {
             self.leases
@@ -478,7 +526,7 @@ impl ProjectState {
             agent.leases.iter().any(|d| {
                 self.leases.get(d).is_some_and(|r| {
                     r.state.is_live()
-                        && acts_for(agent.max_concurrency, r.lease.task, current) == Some(task)
+                        && acts_for(agent.max_concurrency, r.run.task, current) == Some(task)
                 })
             })
         };
@@ -593,7 +641,7 @@ impl ProjectState {
         let mut resumed_starts = 0u32;
 
         for rec in self.leases.values() {
-            let idx = match team.position(rec.lease.agent) {
+            let idx = match team.position(rec.run.agent) {
                 Some(Position::Ceo { .. }) => 0,
                 Some(Position::Lead { .. }) => 1,
                 _ => 2,
@@ -601,7 +649,7 @@ impl ProjectState {
             let bucket = &mut by_role[idx];
             bucket.usage += rec.spent.usage;
             bucket.leases = bucket.leases.saturating_add(1);
-            let is_resumed = matches!(rec.lease.why, StartReason::Resumed { .. });
+            let is_resumed = matches!(rec.grant.why, LeaseStart::Resumed { .. });
             if is_resumed {
                 bucket.resumed = bucket.resumed.saturating_add(1);
                 resumed_starts = resumed_starts.saturating_add(1);
@@ -646,7 +694,7 @@ mod tests {
     use crate::id::{HarnessId, MachineId};
     use crate::ledger::{Charge, ChargeSource, CostBasis};
     use crate::party::Actor;
-    use crate::run::{Driver, LeaseEvent, RetireReason, View};
+    use crate::run::{LeaseEvent, LeaseGrant, RetireReason, RunEvent, View};
     use crate::testing::fernleaf;
 
     #[test]
@@ -655,11 +703,21 @@ mod tests {
         let mut s = ProjectState::fold(&f.log).expect("fernleaf folds");
         let mut seq = s.seq().unwrap().0;
         let at = f.log.last().unwrap().at;
-        let live: Vec<DriverId> = s
+        let live: Vec<Lease> = s
             .leases()
             .filter(|d| d.state.is_live())
-            .map(|d| d.lease.id)
+            .map(|d| d.lease)
             .collect();
+        let next_of = |agent| {
+            let run = s.open_run(agent, None).expect("an open run");
+            Lease {
+                run: run.run.id,
+                generation: run.generations + 1,
+            }
+        };
+        let d_ceo_1 = next_of(f.ceo);
+        let d_ceo_2 = d_ceo_1.next();
+        let d_lead = next_of(f.tech);
         let mut push = |event: ProjectEvent| {
             seq += 1;
             s.apply(&Envelope {
@@ -671,48 +729,41 @@ mod tests {
             .unwrap();
         };
         for id in live {
-            push(ProjectEvent::Driver {
+            push(ProjectEvent::Lease {
                 lease: id,
                 event: LeaseEvent::Retired(RetireReason::WarmTooLong),
             });
         }
 
-        let d_ceo_1 = DriverId::from_u128(9001);
-        let d_ceo_2 = DriverId::from_u128(9002);
-        let d_lead = DriverId::from_u128(9003);
-        let mk = |id, agent, why| Driver {
-            id,
-            run: crate::id::RunId::from_driver(id),
-            parent_run: None,
-            agent,
-            harness: HarnessId::from_u128(1),
-            model: ModelName("m".into()),
-            effort: Effort::Medium,
-            machine: MachineId::from_u128(1),
-            purpose: crate::run::RunPurpose::Work,
-            view: View::Headless,
-            why,
-            chosen: Default::default(),
-            task: None,
+        let mk = |lease: Lease, why| ProjectEvent::Run {
+            run: lease.run,
+            event: RunEvent::LeaseGranted {
+                generation: lease.generation,
+                grant: LeaseGrant {
+                    harness: HarnessId::from_u128(1),
+                    model: ModelName("m".into()),
+                    effort: Effort::Medium,
+                    machine: MachineId::from_u128(1),
+                    view: View::Headless,
+                    why,
+                    chosen: Default::default(),
+                },
+            },
         };
-        push(ProjectEvent::DriverStarted(mk(
-            d_ceo_1,
-            f.ceo,
-            StartReason::Wake,
-        )));
-        push(ProjectEvent::Driver {
+        push(mk(d_ceo_1, LeaseStart::Wake));
+        push(ProjectEvent::Lease {
             lease: d_ceo_1,
             event: LeaseEvent::TurnStarted { given: vec![] },
         });
-        push(ProjectEvent::Driver {
+        push(ProjectEvent::Lease {
             lease: d_ceo_1,
             event: LeaseEvent::TurnEnded,
         });
-        push(ProjectEvent::Driver {
+        push(ProjectEvent::Lease {
             lease: d_ceo_1,
             event: LeaseEvent::TurnStarted { given: vec![] },
         });
-        push(ProjectEvent::Driver {
+        push(ProjectEvent::Lease {
             lease: d_ceo_1,
             event: LeaseEvent::TurnEnded,
         });
@@ -732,33 +783,25 @@ mod tests {
             cost: Money::from_micros(100),
             basis: CostBasis::Reported,
         }));
-        push(ProjectEvent::Driver {
+        push(ProjectEvent::Lease {
             lease: d_ceo_1,
             event: LeaseEvent::Retired(RetireReason::SlotNeeded),
         });
-        push(ProjectEvent::DriverStarted(mk(
-            d_ceo_2,
-            f.ceo,
-            StartReason::Resumed { from: d_ceo_1 },
-        )));
-        push(ProjectEvent::Driver {
+        push(mk(d_ceo_2, LeaseStart::Resumed { from: d_ceo_1 }));
+        push(ProjectEvent::Lease {
             lease: d_ceo_2,
             event: LeaseEvent::TurnStarted { given: vec![] },
         });
-        push(ProjectEvent::Driver {
+        push(ProjectEvent::Lease {
             lease: d_ceo_2,
             event: LeaseEvent::TurnEnded,
         });
-        push(ProjectEvent::DriverStarted(mk(
-            d_lead,
-            f.tech,
-            StartReason::Wake,
-        )));
-        push(ProjectEvent::Driver {
+        push(mk(d_lead, LeaseStart::Wake));
+        push(ProjectEvent::Lease {
             lease: d_lead,
             event: LeaseEvent::TurnStarted { given: vec![] },
         });
-        push(ProjectEvent::Driver {
+        push(ProjectEvent::Lease {
             lease: d_lead,
             event: LeaseEvent::TurnEnded,
         });

@@ -6,7 +6,7 @@ use tokio::net::UnixListener;
 use tokio::sync::{broadcast, mpsc};
 use x100_client::{Client, Options};
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::id::{AgentId, DriverId};
+use x100_core::id::{AgentId, RunId};
 use x100_core::testing::{FERNLEAF, START, daemon_log, fernleaf};
 use x100_core::thread::{
     Capture, ItemBody as Item, Pos, ThreadInfo, ThreadItem as Row, ThreadKey, ThreadKind,
@@ -43,7 +43,7 @@ pub fn row(pos: u64, body: Item) -> Row {
         run_id: None,
         task_id: None,
         agent_id: None,
-        driver_id: None,
+        lease: None,
         parent_call: None,
         turn: Some(1),
         author: "agent".into(),
@@ -65,7 +65,7 @@ pub fn world(runs: usize) -> (World, Vec<ThreadKey>) {
     let project = ProjectState::fold(&f.log).expect("the log folds");
     let daemon = DaemonState::fold(&daemon_log(START)).expect("the daemon's log folds");
     let keys: Vec<ThreadKey> = (0..runs)
-        .map(|i| ThreadKey::lease(f.research, DriverId::from_u128(0x9000 + i as u128)))
+        .map(|i| ThreadKey::run(f.research, RunId::from_u128(0x9000 + i as u128)))
         .collect();
     let infos = keys
         .iter()

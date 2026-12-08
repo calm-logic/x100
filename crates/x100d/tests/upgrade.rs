@@ -12,10 +12,10 @@ use x100_client::Client;
 use x100_core::after_merge::{AfterMerge, AfterMergeOutcome};
 use x100_core::event::{DaemonEvent, ProjectEvent, Upgrade};
 use x100_core::fold::ProjectState;
-use x100_core::id::{DriverId, ProjectId};
+use x100_core::id::ProjectId;
 use x100_core::message::Route;
 use x100_core::project::SettingChange;
-use x100_core::run::{EndReason, Failure, LeaseEvent, LeaseState, StopReason};
+use x100_core::run::{EndReason, Failure, Lease, LeaseEvent, LeaseState, StopReason};
 use x100_core::settings::DaemonSetting;
 use x100_core::time::{FakeClock, Timestamp};
 use x100_proto::{BUILD, SetClock, SetDaemonSetting};
@@ -258,17 +258,17 @@ fn args(env: &Env, extra: &[&str]) -> Vec<std::ffi::OsString> {
     args
 }
 
-fn chief_running(p: &ProjectState) -> Option<DriverId> {
+fn chief_running(p: &ProjectState) -> Option<Lease> {
     let ceo = p.project()?.ceo;
     p.agent(ceo)?
         .leases
         .iter()
         .filter_map(|d| p.lease(*d))
         .find(|d| d.state == LeaseState::Running)
-        .map(|d| d.lease.id)
+        .map(|d| d.lease)
 }
 
-fn state_of(p: &ProjectState, lease: DriverId) -> LeaseState {
+fn state_of(p: &ProjectState, lease: Lease) -> LeaseState {
     p.lease(lease)
         .expect("the connection is recorded")
         .state
@@ -286,7 +286,7 @@ fn turns_started(events: &[ProjectEvent]) -> usize {
         .filter(|e| {
             matches!(
                 e,
-                ProjectEvent::Driver {
+                ProjectEvent::Lease {
                     event: LeaseEvent::TurnStarted { .. },
                     ..
                 }

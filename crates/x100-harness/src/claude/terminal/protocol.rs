@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use x100_core::capacity::UsageWindow;
 use x100_core::harness::ProviderFailure;
-use x100_core::id::DriverId;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
+use x100_core::run::Lease;
 use x100_core::run::{ContextFill, Failure};
 use x100_core::thread::SubEnd;
 
@@ -48,7 +48,7 @@ enum Waiting {
 }
 
 pub(crate) struct Setup {
-    pub lease: DriverId,
+    pub lease: Lease,
     pub version: String,
     pub warnings: Vec<String>,
     pub session: String,
@@ -620,7 +620,7 @@ mod tests {
         let status = dir.path().join("status.json");
         let price = crate::claude::models()[3].levels[0].1;
         let setup = Setup {
-            lease: DriverId::from_u128(1),
+            lease: Lease::first(x100_core::id::RunId::from_u128(1)),
             version: "2.1.322".into(),
             warnings: Vec::new(),
             session: "s".into(),
@@ -680,7 +680,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let price = crate::claude::models()[3].levels[0].1;
         let setup = Setup {
-            lease: DriverId::from_u128(1),
+            lease: Lease::first(x100_core::id::RunId::from_u128(1)),
             version: "2.1.322".into(),
             warnings: Vec::new(),
             session: "s".into(),
@@ -777,7 +777,7 @@ mod tests {
     fn a_start_that_never_shows_the_prompt_fails_with_the_screen_it_showed() {
         let dir = tempfile::tempdir().unwrap();
         let setup = Setup {
-            lease: DriverId::from_u128(1),
+            lease: Lease::first(x100_core::id::RunId::from_u128(1)),
             version: "2.1.322".into(),
             warnings: Vec::new(),
             session: "s".into(),
@@ -825,7 +825,7 @@ mod tests {
             },
             &mut fx,
         );
-        let lease = DriverId::from_u128(1);
+        let lease = Lease::first(x100_core::id::RunId::from_u128(1));
         assert!(fx.emit.iter().any(|o| matches!(
             o,
             ConnectionOutput::Placed { source: Some(s), output, .. }
@@ -845,7 +845,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let price = crate::claude::models()[3].levels[0].1;
         let setup = Setup {
-            lease: DriverId::from_u128(1),
+            lease: Lease::first(x100_core::id::RunId::from_u128(1)),
             version: "2.1.322".into(),
             warnings: Vec::new(),
             session: "s".into(),

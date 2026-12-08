@@ -361,7 +361,7 @@ pub async fn ceo_saw(r: &Rig, p: &Project, needle: &str) -> String {
             r.client.project(p.id).map(|s| {
                 (
                     s.leases()
-                        .map(|d| (d.lease.id, d.state.clone()))
+                        .map(|d| (d.lease, d.state.clone()))
                         .collect::<Vec<_>>(),
                     s.actions()
                         .map(|a| (a.action.id, a.state, a.error.clone()))

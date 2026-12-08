@@ -14,11 +14,11 @@ use x100_app::session::Session;
 use x100_app::team::{RawState, ThreadPane};
 use x100_app::term::{FONT, SETTLE, Size, screen_text};
 use x100_client::{Client, Options};
-use x100_core::event::{DaemonEvent, ProjectEvent};
+use x100_core::event::DaemonEvent;
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::harness::HarnessKind;
-use x100_core::id::{AgentId, DriverId};
-use x100_core::run::{RunPurpose, View};
+use x100_core::id::{AgentId, RunId};
+use x100_core::run::{Lease, RunPurpose, View};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::{FERNLEAF, START, daemon_log, fernleaf};
 use x100_core::thread::{
@@ -38,8 +38,8 @@ const WAIT: Duration = Duration::from_secs(20);
 struct World {
     snapshot: Snapshot,
     research: AgentId,
-    leases: [DriverId; 2],
-    live: (AgentId, DriverId),
+    leases: [Lease; 2],
+    live: (AgentId, Lease),
     recording: Vec<Chunk>,
     infos: Vec<ThreadInfo>,
     rows: HashMap<ThreadKey, Vec<Row>>,
@@ -80,7 +80,7 @@ fn row(pos: u64, ms: u64, body: Item) -> Row {
         run_id: None,
         task_id: None,
         agent_id: None,
-        driver_id: None,
+        lease: None,
         parent_call: None,
         turn: Some(1),
         author: "agent".into(),
@@ -100,11 +100,14 @@ fn info(
     terminal: bool,
     w: &ProjectState,
 ) -> ThreadInfo {
-    let record = w.lease(key.lease);
+    let record = w
+        .run(key.run)
+        .and_then(|r| r.latest())
+        .and_then(|l| w.lease(l));
     ThreadInfo {
-        run: record.map(|d| d.lease.run),
+        run: Some(key.run),
         task: None,
-        harness: record.map(|d| d.lease.harness),
+        harness: record.map(|d| d.grant.harness),
         model: Some("fake-brief".into()),
         effort: None,
         started: Some(at(ms)),
@@ -175,14 +178,13 @@ fn world() -> World {
     let folded = ProjectState::fold(&f.log).expect("the log folds");
     let live = folded
         .live_leases()
-        .find(|d| matches!(d.lease.purpose, RunPurpose::Work | RunPurpose::Lead))
-        .map(|d| (d.lease.agent, d.lease.id))
+        .find(|d| matches!(d.run.purpose, RunPurpose::Work | RunPurpose::Lead))
+        .map(|d| (d.run.agent, d.lease))
         .expect("a live connection at the end of the run");
-    for e in &mut f.log {
-        if let ProjectEvent::DriverStarted(d) = &mut e.event
-            && (d.agent == f.research || d.id == live.1)
-        {
-            d.view = View::Terminal;
+    let research = x100_core::testing::runs_of(&f.log, f.research);
+    for (lease, grant) in x100_core::testing::grants_mut(&mut f.log) {
+        if research.contains(&lease.run) || lease == live.1 {
+            grant.view = View::Terminal;
         }
     }
     let project = ProjectState::fold(&f.log).expect("the log folds");
@@ -196,8 +198,8 @@ fn world() -> World {
     let leases = [had[0], had[1]];
     let hour = 3_600_000;
     let (run1, run2) = (
-        ThreadKey::lease(f.research, leases[0]),
-        ThreadKey::lease(f.research, leases[1]),
+        ThreadKey::run(f.research, leases[0].run),
+        ThreadKey::run(f.research, leases[1].run),
     );
     let child = run2.child("toolu_a");
     let child_b = run1.child("toolu_b");
@@ -213,7 +215,7 @@ fn world() -> World {
         ),
         info(child_b.clone(), 3, ThreadState::Running, false, &project),
         info(
-            ThreadKey::lease(live.0, live.1),
+            ThreadKey::run(live.0, live.1.run),
             0,
             ThreadState::Running,
             true,
@@ -309,7 +311,7 @@ fn world() -> World {
             )],
         ),
         (
-            ThreadKey::lease(live.0, live.1),
+            ThreadKey::run(live.0, live.1.run),
             vec![row(
                 1,
                 0,
@@ -373,7 +375,7 @@ fn chunks() -> Vec<Chunk> {
 #[derive(Clone, Default)]
 struct Asked {
     methods: Arc<Mutex<Vec<String>>>,
-    resized: Arc<Mutex<Vec<(DriverId, u16, u16)>>>,
+    resized: Arc<Mutex<Vec<(RunId, u16, u16)>>>,
 }
 
 impl Asked {
@@ -381,7 +383,7 @@ impl Asked {
         self.methods.lock().unwrap().clone()
     }
 
-    fn resized(&self) -> Vec<(DriverId, u16, u16)> {
+    fn resized(&self) -> Vec<(RunId, u16, u16)> {
         self.resized.lock().unwrap().clone()
     }
 }
@@ -522,14 +524,12 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                     }
                 }
                 Call::ResizeTerminal(r) => {
-                    asked
-                        .resized
-                        .lock()
-                        .unwrap()
-                        .push((r.lease, r.cols, r.rows));
+                    asked.resized.lock().unwrap().push((r.run, r.cols, r.rows));
                     send(ok(id, serde_json::json!({})));
                 }
-                Call::SubscribeTerminal(s) if s.lease == w.leases[0] || s.lease == w.live.1 => {
+                Call::SubscribeTerminal(s)
+                    if followed(&s) == w.leases[0] || followed(&s) == w.live.1 =>
+                {
                     send(ok(id, serde_json::json!({"subscription": 7})));
                     for (i, chunk) in w.recording.iter().cloned().enumerate() {
                         send(
@@ -545,7 +545,7 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                 Call::SubscribeTerminal(s) => send(err(
                     id,
                     ErrorCode::NotFound,
-                    &format!("connection {} runs headless and has no terminal", s.lease),
+                    &format!("lease {} runs headless and has no terminal", followed(&s)),
                 )),
                 Call::Unsubscribe(_) => send(ok(id, serde_json::json!({}))),
                 _ => send(err(id, ErrorCode::NotFound, "not scripted")),
@@ -629,7 +629,7 @@ fn live_on(kind: &HarnessKind, program: &str) -> World {
     let harness = w.snapshot.projects[&FERNLEAF]
         .lease(w.live.1)
         .unwrap()
-        .lease
+        .grant
         .harness;
     let mut log = daemon_log(START);
     for e in &mut log {
@@ -653,7 +653,7 @@ fn live_on(kind: &HarnessKind, program: &str) -> World {
 }
 
 fn key(w: &World, lease: usize) -> ThreadKey {
-    ThreadKey::lease(w.research, w.leases[lease])
+    ThreadKey::run(w.research, w.leases[lease].run)
 }
 
 impl Pane {
@@ -715,7 +715,7 @@ impl Pane {
 fn three_runs_are_drawn_in_order_in_one_agent_thread() {
     let mut cx = TestAppContext::single();
     let mut w = world();
-    let middle = ThreadKey::lease(w.research, w.live.1);
+    let middle = ThreadKey::run(w.research, w.live.1.run);
     let project = &w.snapshot.projects[&FERNLEAF];
     w.infos.push(info(
         middle.clone(),
@@ -1100,7 +1100,7 @@ fn a_live_connections_terminal_is_asked_to_take_the_panes_size_once_and_again_wh
     };
     let first = resized(&mut p, 1);
     let pane = p.vcx.read(|cx| screen.read(cx).pane()).unwrap();
-    assert_eq!(first, [(lease, pane.cols, pane.rows)]);
+    assert_eq!(first, [(lease.run, pane.cols, pane.rows)]);
     for _ in 0..3 {
         p.vcx.update(|window, _| window.refresh());
         p.vcx.executor().advance_clock(SETTLE * 2);
@@ -1113,7 +1113,7 @@ fn a_live_connections_terminal_is_asked_to_take_the_panes_size_once_and_again_wh
         .simulate_resize(gpui::size(gpui::px(700.), gpui::px(500.)));
     let second = resized(&mut p, 2);
     let smaller = p.vcx.read(|cx| screen.read(cx).pane()).unwrap();
-    assert_eq!(second[1], (lease, smaller.cols, smaller.rows));
+    assert_eq!(second[1], (lease.run, smaller.cols, smaller.rows));
     assert!(smaller.cols < pane.cols && smaller.rows < pane.rows);
     p.vcx.executor().advance_clock(SETTLE * 4);
     p.vcx.run_until_parked();
@@ -1170,11 +1170,18 @@ fn a_terminal_connections_pane_leaves_out_its_programs_input_box() {
             assert!(Instant::now() < until, "{kind:?}: never asked");
         };
         let pane = p.vcx.read(|cx| view.read(cx).pane()).unwrap();
-        assert_eq!(resized, (lease, pane.cols, pane.rows), "{kind:?}");
+        assert_eq!(resized, (lease.run, pane.cols, pane.rows), "{kind:?}");
         assert_eq!(
             p.vcx.read(|cx| view.read(cx).chrome_rows()),
             hidden,
             "{kind:?}"
         );
+    }
+}
+
+fn followed(s: &x100_proto::SubscribeTerminal) -> Lease {
+    Lease {
+        run: s.run,
+        generation: s.generation.expect("the app follows one generation"),
     }
 }

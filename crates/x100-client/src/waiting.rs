@@ -381,10 +381,9 @@ mod tests {
         let chief = b
             .state()
             .live_leases()
-            .find(|d| d.lease.agent == f.ceo)
+            .find(|d| d.run.agent == f.ceo)
             .expect("the project lead has a live connection")
-            .lease
-            .id;
+            .lease;
         b.advance(Duration::from_secs(60));
         let mut newer = None;
         b.turn(chief, 1_000, |b| {

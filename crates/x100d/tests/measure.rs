@@ -3,10 +3,9 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{Env, WAIT, create_project};
-use x100_core::run::LeaseState;
 use x100_core::settings::DaemonSetting;
 use x100_core::thread::ItemBody as Item;
-use x100_proto::{SetDaemonSetting, StopDriver};
+use x100_proto::SetDaemonSetting;
 
 const ROUNDS: usize = 15;
 
@@ -51,20 +50,6 @@ async fn a_brief_to_the_first_output_with_and_without_the_sandbox() {
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
         let took = sent.elapsed();
-        let lease = client
-            .wait_for(WAIT, |s| {
-                let d = s
-                    .projects
-                    .get(&project)?
-                    .agent(ceo)?
-                    .leases
-                    .last()
-                    .copied()?;
-                (s.projects.get(&project)?.lease(d)?.state == LeaseState::Warm).then_some(d)
-            })
-            .await
-            .unwrap();
-        client.request(StopDriver { project, lease }).await.unwrap();
         if without {
             uncontained.push(took);
         } else {

@@ -879,11 +879,11 @@ mod tests {
     use std::time::Duration;
     use x100_core::effort::Effort;
     use x100_core::harness::ModelName;
-    use x100_core::id::DriverId;
+    use x100_core::run::Lease;
 
     fn rpc() -> CodexRpc {
         let spec = ConnectionSpec {
-            lease: DriverId::from_u128(1),
+            lease: Lease::first(x100_core::id::RunId::from_u128(1)),
             model: ModelName("gpt-6-luna".into()),
             effort: Effort::Low,
             dir: "/work".into(),

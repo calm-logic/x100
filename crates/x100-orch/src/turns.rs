@@ -6,11 +6,11 @@ use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::fold::{Answer, ChatItem};
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, DriverId, InboxItemId, JobId, MessageId, TaskId};
+use x100_core::id::{AgentId, InboxItemId, JobId, MessageId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::party::Actor;
-use x100_core::run::{Driver, LeaseEvent, PlannedReason};
+use x100_core::run::{Lease, LeaseEvent, LeaseGrant, PlannedReason};
 use x100_core::task::TaskFailure;
 use x100_core::time::{Clock, Timestamp};
 use x100_core::tool::ToolCall;
@@ -27,7 +27,7 @@ use crate::tools::report_failed;
 
 pub(crate) fn started(
     state: &ProjectState,
-    lease: DriverId,
+    lease: Lease,
     given: Vec<InboxItemId>,
     refreshed: Vec<ProjectEvent>,
 ) -> Option<Events> {
@@ -35,7 +35,7 @@ pub(crate) fn started(
         return None;
     }
     let mut out: Events = refreshed.into_iter().map(|e| (Actor::Daemon, e)).collect();
-    if let Some(agent) = state.lease(lease).map(|d| d.lease.agent) {
+    if let Some(agent) = state.lease(lease).map(|d| d.run.agent) {
         out.extend(route::found(state, agent));
     }
     if let Some(job) = warm_period_job(state, lease) {
@@ -49,7 +49,7 @@ pub(crate) fn started(
     }
     out.push((
         Actor::Daemon,
-        ProjectEvent::Driver {
+        ProjectEvent::Lease {
             lease,
             event: LeaseEvent::TurnStarted { given },
         },
@@ -57,7 +57,7 @@ pub(crate) fn started(
     Some(out)
 }
 
-pub(crate) fn warm_period_job(state: &ProjectState, lease: DriverId) -> Option<JobId> {
+pub(crate) fn warm_period_job(state: &ProjectState, lease: Lease) -> Option<JobId> {
     state.jobs().find_map(|j| {
         let ours = matches!(
             j.job.does,
@@ -69,8 +69,8 @@ pub(crate) fn warm_period_job(state: &ProjectState, lease: DriverId) -> Option<J
 
 pub(crate) struct Close {
     pub agent: AgentId,
-    pub lease: DriverId,
-    pub record: Option<Driver>,
+    pub lease: Lease,
+    pub grant: Option<LeaseGrant>,
     pub carried: BTreeSet<TaskId>,
     pub given: Vec<InboxItemId>,
     pub waits_before: usize,
@@ -110,7 +110,7 @@ pub(crate) fn close(
         Upkeep::Keep => None,
     };
     let warm_until =
-        match (end.is_some() || hand_off.is_some(), &c.record) {
+        match (end.is_some() || hand_off.is_some(), &c.grant) {
             (true, _) => None,
             (false, Some(r)) => Some(shared.daemon.with_state(|d| {
                 x100_router::warm_until_with(d, r, clock.now(), c.observed_cache_ttl)
@@ -137,12 +137,12 @@ pub(crate) fn close(
     let after = match (end, hand_off) {
         (Some(why), _) => {
             let event = LeaseEvent::Retired(why);
-            events.push((Actor::Daemon, ProjectEvent::Driver { lease, event }));
+            events.push((Actor::Daemon, ProjectEvent::Lease { lease, event }));
             After::Retired
         }
         (None, Some(reason)) => {
             let event = LeaseEvent::HandoffStarted(reason);
-            events.push((Actor::Daemon, ProjectEvent::Driver { lease, event }));
+            events.push((Actor::Daemon, ProjectEvent::Lease { lease, event }));
             After::HandOff(reason)
         }
         (None, None) => After::Warm {
@@ -154,17 +154,16 @@ pub(crate) fn close(
 
 pub(crate) fn last_turn_ended(
     state: &ProjectState,
-    agent: AgentId,
-    lease: DriverId,
+    lease: Lease,
     checkpoint: Option<CommitId>,
 ) -> Events {
     let mut out: Events = checkpoint
-        .map(|commit| (Actor::Daemon, ProjectEvent::Checkpointed { agent, commit }))
+        .map(|commit| crate::connection::checkpointed(lease.run, commit))
         .into_iter()
         .collect();
     out.push((
         Actor::Daemon,
-        ProjectEvent::Driver {
+        ProjectEvent::Lease {
             lease,
             event: LeaseEvent::TurnEnded,
         },
@@ -179,7 +178,7 @@ pub(crate) fn last_turn_ended(
 fn carries_on(
     state: &ProjectState,
     agent: AgentId,
-    lease: DriverId,
+    lease: Lease,
     given: &[InboxItemId],
     waited: bool,
     limit: u32,
@@ -188,14 +187,9 @@ fn carries_on(
         .is_some_and(|task| nudged(state, agent, given, task) + 1 < limit)
 }
 
-fn unfinished(
-    state: &ProjectState,
-    agent: AgentId,
-    lease: DriverId,
-    waited: bool,
-) -> Option<TaskId> {
+fn unfinished(state: &ProjectState, agent: AgentId, lease: Lease, waited: bool) -> Option<TaskId> {
     let a = state.agent(agent)?;
-    let pinned = state.lease(lease).and_then(|d| d.lease.task);
+    let pinned = state.lease(lease).and_then(|d| d.run.task);
     let task = match pinned {
         Some(t) => a.open_tasks.contains(&t).then_some(t)?,
         None => state.current_task(agent)?.task.id,
@@ -208,7 +202,7 @@ fn unfinished(
     (!answer_to_come && a.waits.is_empty() && !to_come).then_some(task)
 }
 
-pub(crate) fn waits_opened(state: &ProjectState, lease: DriverId) -> usize {
+pub(crate) fn waits_opened(state: &ProjectState, lease: Lease) -> usize {
     state
         .actions()
         .filter(|a| a.state == ActionState::CarriedOut)
@@ -221,7 +215,7 @@ pub(crate) fn waits_opened(state: &ProjectState, lease: DriverId) -> usize {
 
 pub(crate) struct Ending {
     pub agent: AgentId,
-    pub lease: DriverId,
+    pub lease: Lease,
     pub given: Vec<InboxItemId>,
     pub waited: bool,
     pub last_text: Option<String>,
@@ -233,17 +227,11 @@ pub(crate) struct Ending {
 pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Events {
     let mut out = Vec::new();
     if let Some(commit) = e.checkpoint {
-        out.push((
-            Actor::Daemon,
-            ProjectEvent::Checkpointed {
-                agent: e.agent,
-                commit,
-            },
-        ));
+        out.push(crate::connection::checkpointed(e.lease.run, commit));
     }
     out.push((
         Actor::Daemon,
-        ProjectEvent::Driver {
+        ProjectEvent::Lease {
             lease: e.lease,
             event: LeaseEvent::TurnEnded,
         },
@@ -437,7 +425,7 @@ mod tests {
         let decided = started(b.state(), lease, Vec::new(), Vec::new()).expect("open round");
         assert!(decided.iter().any(|(_, e)| matches!(
             e,
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 event: LeaseEvent::TurnStarted { .. },
                 ..
             }

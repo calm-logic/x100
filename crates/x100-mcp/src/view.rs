@@ -845,8 +845,8 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
         let lease = match row.lease {
             Some(dr) => format!(
                 " · connection {} ({}, {})",
-                dr.lease.id,
-                output_log::lease_label(d, &dr.lease),
+                dr.lease,
+                output_log::lease_label(d, &dr.grant),
                 words::lease_state(&dr.state)
             ),
             None => " · no connection".into(),

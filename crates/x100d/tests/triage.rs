@@ -257,7 +257,7 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         .project(project)
         .unwrap()
         .leases()
-        .filter(|d| d.lease.agent == ceo)
+        .filter(|d| d.run.agent == ceo)
         .count();
     r.standin.set_triage(Says::TurnRoute {
         effort: "high",
@@ -274,9 +274,9 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         .await
         .unwrap();
     until(&r.client, project, "a High connection for the chief", |p| {
-        let ceo_leases: Vec<_> = p.leases().filter(|d| d.lease.agent == ceo).collect();
+        let ceo_leases: Vec<_> = p.leases().filter(|d| d.run.agent == ceo).collect();
         (ceo_leases.len() > before_leases
-            && ceo_leases.iter().any(|d| d.lease.effort == Effort::High))
+            && ceo_leases.iter().any(|d| d.grant.effort == Effort::High))
         .then_some(())
     })
     .await;

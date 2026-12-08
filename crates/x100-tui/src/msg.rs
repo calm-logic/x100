@@ -1,7 +1,8 @@
 use x100_client::ClientError;
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::file::FileRef;
-use x100_core::id::{AgentId, DriverId, ProjectId};
+use x100_core::id::{AgentId, ProjectId};
+use x100_core::run::Lease;
 use x100_core::terminal::Chunk;
 use x100_core::thread::{ThreadInfo, ThreadItem, ThreadKey};
 use x100_proto::Skills;
@@ -50,16 +51,16 @@ pub enum Msg {
     },
     TerminalOpened {
         token: u64,
-        lease: DriverId,
+        lease: Lease,
     },
     Chunk {
         token: u64,
-        lease: DriverId,
+        lease: Lease,
         chunk: Chunk,
     },
     TerminalRefused {
         token: u64,
-        lease: DriverId,
+        lease: Lease,
         no_terminal: bool,
         error: String,
     },

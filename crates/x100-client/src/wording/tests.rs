@@ -293,15 +293,15 @@ fn the_project_leads_first_connection_after_its_rating_says_its_tier_and_why() {
             Actor::Daemon,
             ProjectEvent::ChiefRated(ChiefRating::new(message, rated)),
         );
-        let first = b.grant_lease(ceo, on.clone(), Effort::High, StartReason::Wake);
+        let first = b.grant_lease(ceo, on.clone(), Effort::High, LeaseStart::Wake);
         b.push(
             Actor::Daemon,
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 lease: first,
                 event: x100_core::run::LeaseEvent::Failed(x100_core::run::Failure::StreamBroke),
             },
         );
-        b.grant_lease(ceo, on, Effort::High, StartReason::Wake);
+        b.grant_lease(ceo, on, Effort::High, LeaseStart::Wake);
         let state = b.state().clone();
         let names = Names {
             project: &state,
@@ -314,7 +314,11 @@ fn the_project_leads_first_connection_after_its_rating_says_its_tier_and_why() {
             .filter(|e| {
                 matches!(
                     e.event,
-                    ProjectEvent::ChiefRated(_) | ProjectEvent::DriverStarted(_)
+                    ProjectEvent::ChiefRated(_)
+                        | ProjectEvent::Run {
+                            event: x100_core::run::RunEvent::LeaseGranted { .. },
+                            ..
+                        }
                 )
             })
             .map(|e| line(e, &names).text)
@@ -369,7 +373,7 @@ fn held_team_change_names_what_it_changes_and_its_details() {
         files: &files,
     };
     let req = Request::Tool {
-        lease: DriverId::from_u128(1),
+        lease: Lease::first(RunId::from_u128(1)),
         call: ToolCall::ProposeChange(Proposal::Team {
             changes: vec![TeamChange::AddLead(LeadSpec {
                 role: "Design".into(),
@@ -445,10 +449,10 @@ fn a_connection_stopped_on_a_spent_account_names_the_account_why_and_until_when(
                 },
             },
         );
-        let lease = b.grant_lease(ceo, opus(), Effort::High, StartReason::Wake);
+        let lease = b.grant_lease(ceo, opus(), Effort::High, LeaseStart::Wake);
         b.push(
             Actor::Daemon,
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 lease,
                 event: LeaseEvent::Failed(Failure::Error {
                     detail: said.into(),
@@ -555,11 +559,11 @@ fn the_log_says_what_chose_each_connections_model_and_when_the_pick_changes() {
         },
         Chosen::Fixed,
     ] {
-        let d = b.grant_lease(ceo, opus(), Effort::High, StartReason::Wake);
+        let d = b.grant_lease(ceo, opus(), Effort::High, LeaseStart::Wake);
         leases.push((d, chosen));
         b.push(
             Actor::Daemon,
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 lease: d,
                 event: x100_core::run::LeaseEvent::Failed(x100_core::run::Failure::StreamBroke),
             },
@@ -574,11 +578,9 @@ fn the_log_says_what_chose_each_connections_model_and_when_the_pick_changes() {
         })),
     );
     let mut log = b.finish();
-    for e in log.iter_mut() {
-        if let ProjectEvent::DriverStarted(d) = &mut e.event
-            && let Some((_, chosen)) = leases.iter().find(|(id, _)| *id == d.id)
-        {
-            d.chosen = *chosen;
+    for (lease, grant) in x100_core::testing::grants_mut(&mut log) {
+        if let Some((_, chosen)) = leases.iter().find(|(id, _)| *id == lease) {
+            grant.chosen = *chosen;
         }
     }
     let state = ProjectState::fold(&log).unwrap();
@@ -587,7 +589,11 @@ fn the_log_says_what_chose_each_connections_model_and_when_the_pick_changes() {
         daemon: &daemon,
         files: &files,
     };
-    let lines: Vec<String> = log[1..].iter().map(|e| line(e, &names).text).collect();
+    let lines: Vec<String> = log[1..]
+        .iter()
+        .filter(|e| !matches!(e.event, ProjectEvent::RunOpened(_)))
+        .map(|e| line(e, &names).text)
+        .collect();
     assert_eq!(
         lines[0],
         "Picked claude-opus at high effort for the project lead, until the pick is changed"

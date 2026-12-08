@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, TaskId};
 use x100_core::run::{
-    EndReason, Failure, Handoff, HandoffCause, InFlight, LeaseState, PlannedReason, StartReason,
+    EndReason, Failure, Handoff, HandoffCause, InFlight, LeaseStart, LeaseState, PlannedReason,
     StopReason, TakeoverCause,
 };
 
@@ -13,20 +13,20 @@ use crate::tools::Tool;
 pub(super) fn reason(
     state: &ProjectState,
     agent: AgentId,
-    why: &StartReason,
+    why: &LeaseStart,
     history: &History,
 ) -> String {
     let h = match why {
-        StartReason::NewTask { task } => {
+        LeaseStart::NewTask { task } => {
             return format!("A new task, {task}, reached you.{}", previous(state, agent));
         }
-        StartReason::Wake => {
+        LeaseStart::Wake => {
             return format!("Something reached your inbox.{}", previous(state, agent));
         }
-        StartReason::Resumed { from } => {
+        LeaseStart::Resumed { from } => {
             return format!("Resuming the conversation of connection {from}.");
         }
-        StartReason::Handoff(h) => h,
+        LeaseStart::Handoff(h) => h,
     };
     let mut text = format!(
         "You take over the work of your previous connection, {}, which {}.",
@@ -71,7 +71,6 @@ fn cause(cause: &HandoffCause) -> String {
     match cause {
         HandoffCause::Takeover(TakeoverCause::Failed(f)) => format!("failed: {}", failure(f)),
         HandoffCause::Takeover(TakeoverCause::Stopped(s)) => match s {
-            StopReason::ReplacedByBuilder => "the builder replaced".into(),
             StopReason::DaemonRestarted => "stopped when the daemon restarted".into(),
             StopReason::StoppedByBuilder => {
                 "stopped by the builder, who has now started the work again".into()
@@ -186,6 +185,6 @@ fn previous(state: &ProjectState, agent: AgentId) -> String {
     format!(
         " Your previous connection, {}, {ended}. Carry on from the progress note and the records \
          above.",
-        d.lease.id
+        d.lease
     )
 }

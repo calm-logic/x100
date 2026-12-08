@@ -94,7 +94,7 @@ x100 log --project "$project" --all | grep -q "Opened the repository on main" ||
   fail "the log does not say what the repository held"
 
 # Settings, scrolled to the project's sandboxes: Shown read-only, Variables, Disk for each build,
-# then Set. Erasing is End and BackSpace, as the driver has no Ctrl.
+# then Set. Erasing is End and BackSpace, as the input tool has no Ctrl.
 erase=$(printf 'key BackSpace %.0s' $(seq 80))
 shown_at=(1205 353) vars_at=(1205 417) room_at=(1288 481) set_at=(1359 539)
 drive click 1073 21 sleep 1.5 scroll 1000 500 27 sleep 1

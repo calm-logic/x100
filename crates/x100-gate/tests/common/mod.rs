@@ -7,10 +7,11 @@ use x100_core::action::{
 use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
-use x100_core::id::{ActionId, AgentId, DriverId, OneOffCallId, TaskId};
+use x100_core::id::{ActionId, AgentId, OneOffCallId, RunId, TaskId};
 use x100_core::money::{Money, Percent};
 use x100_core::party::Actor;
 use x100_core::project::{SettingChange, Settings};
+use x100_core::run::Lease;
 use x100_core::testing::{CLAUDE, CODEX, Fernleaf, START, fernleaf};
 use x100_core::time::Timestamp;
 use x100_core::tool::ToolCall;
@@ -85,8 +86,8 @@ pub fn action(agent: AgentId, request: Request) -> Action {
     }
 }
 
-pub fn lease() -> DriverId {
-    DriverId::from_u128(77)
+pub fn lease() -> Lease {
+    Lease::first(RunId::from_u128(77))
 }
 
 pub fn tool(agent: AgentId, call: ToolCall) -> Action {

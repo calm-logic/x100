@@ -6,15 +6,17 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, DaemonState, FoldError, ProjectState, Record};
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, DriverId};
+use x100_core::id::{AgentId, RunId};
 use x100_core::ledger::LeadsOverTotal;
 use x100_core::machine::{MachineKind, Rejected};
 use x100_core::money::Money;
 use x100_core::party::Actor;
-use x100_core::run::{Driver, LeaseEvent, RunPurpose, StartReason, View};
+use x100_core::run::{
+    Fenced, Lease, LeaseEvent, LeaseGrant, LeaseStart, Run, RunEvent, RunPurpose,
+};
 use x100_core::skill::{SkillScope, SkillVersion};
 use x100_core::task::{Outcome, Report, TaskEvent};
-use x100_core::testing::{Fernleaf, MACHINE, daemon_log, fernleaf, opus};
+use x100_core::testing::{Fernleaf, daemon_log, fernleaf, opus};
 use x100_core::time::Timestamp;
 
 trait Fold: Default + Clone + PartialEq + std::fmt::Debug + Serialize + DeserializeOwned {
@@ -148,11 +150,11 @@ fn an_event_a_machine_rejects_is_an_error_naming_the_record() {
         FoldError {
             seq: e.seq,
             record: Some(Record::Task(f.smoke)),
-            cause: Corrupt::Rejected(Rejected {
+            cause: Box::new(Corrupt::Rejected(Rejected {
                 machine: MachineKind::Task,
                 state: "Done",
                 event: "Reported",
-            }),
+            })),
         }
     );
     assert!(err.to_string().contains(&f.smoke.to_string()));
@@ -164,19 +166,19 @@ fn a_rejected_event_in_the_middle_of_a_log_stops_the_fold_there() {
     let mut log = f.log.clone();
     let i = log
         .iter()
-        .position(|e| matches!(e.event, ProjectEvent::Driver { .. }))
+        .position(|e| matches!(e.event, ProjectEvent::Lease { .. }))
         .unwrap();
-    let ProjectEvent::Driver { lease, .. } = log[i].event else {
+    let ProjectEvent::Lease { lease, .. } = log[i].event else {
         unreachable!()
     };
-    log[i].event = ProjectEvent::Driver {
+    log[i].event = ProjectEvent::Lease {
         lease,
         event: LeaseEvent::Compacted,
     };
     let err = ProjectState::fold(&log).unwrap_err();
     assert_eq!(err.seq, log[i].seq);
-    assert_eq!(err.record, Some(Record::Driver(lease)));
-    assert!(matches!(err.cause, Corrupt::Rejected(r) if r.machine == MachineKind::Lease));
+    assert_eq!(err.record, Some(Record::Lease(lease)));
+    assert!(matches!(*err.cause, Corrupt::Rejected(r) if r.machine == MachineKind::Lease));
 }
 
 #[test]
@@ -184,62 +186,113 @@ fn events_out_of_order_or_before_the_project_exists_are_errors() {
     let f = fernleaf();
     let mut state = ProjectState::default();
     let err = state.apply(&f.log[1]).unwrap_err();
-    assert_eq!(err.cause, Corrupt::OutOfOrder { expected: Seq(1) });
+    assert_eq!(*err.cause, Corrupt::OutOfOrder { expected: Seq(1) });
 
     let mut second_first = f.log[1].clone();
     second_first.seq = Seq(1);
     let err = ProjectState::default().apply(&second_first).unwrap_err();
-    assert_eq!(err.cause, Corrupt::NotCreated);
+    assert_eq!(*err.cause, Corrupt::NotCreated);
 
     state.apply(&f.log[0]).unwrap();
     let mut again = f.log[0].clone();
     again.seq = Seq(2);
     assert_eq!(
-        state.apply(&again).unwrap_err().cause,
+        *state.apply(&again).unwrap_err().cause,
         Corrupt::AlreadyCreated
     );
 }
 
-#[test]
-fn a_second_connection_acting_for_an_agent_is_an_error() {
-    let f = fernleaf();
-    let lease = Driver {
-        id: DriverId::from_u128(999),
-        run: x100_core::id::RunId::from_u128(999),
-        parent_run: None,
-        agent: f.backend,
-        harness: opus().harness,
-        model: opus().model,
-        effort: Effort::High,
-        machine: MACHINE,
+fn opened_then(
+    f: &Fernleaf,
+    agent: x100_core::id::AgentId,
+    task: Option<x100_core::id::TaskId>,
+    grant: LeaseGrant,
+) -> (ProjectState, Envelope<ProjectEvent>) {
+    let run = RunId::from_u128(999);
+    let opened = ProjectEvent::RunOpened(Run {
+        id: run,
+        agent,
         purpose: RunPurpose::Work,
-        view: View::Headless,
-        why: StartReason::Wake,
-        chosen: Default::default(),
-        task: None,
+        task,
+        parent: None,
+    });
+    let (mut state, e) = appended(f, Actor::Daemon, opened);
+    state.apply(&e).expect("the run opens");
+    let granted = Envelope {
+        seq: Seq(e.seq.0 + 1),
+        event: ProjectEvent::Run {
+            run,
+            event: RunEvent::LeaseGranted {
+                generation: 1,
+                grant,
+            },
+        },
+        ..e
     };
-    let (mut state, e) = appended(
-        &f,
-        Actor::Daemon,
-        ProjectEvent::DriverStarted(lease.clone()),
-    );
-    let err = state.apply(&e).unwrap_err();
-    assert_eq!(err.cause, Corrupt::SecondLiveLease(f.backend_lease));
+    (state, granted)
+}
 
-    let low = Driver {
-        agent: f.research,
+#[test]
+fn a_second_live_lease_for_an_agent_is_an_error() {
+    let f = fernleaf();
+    let grant = x100_core::testing::grant(opus(), Effort::High, LeaseStart::Wake);
+    let (mut state, e) = opened_then(&f, f.backend, Some(f.smoke), grant.clone());
+    let err = state.apply(&e).unwrap_err();
+    assert_eq!(*err.cause, Corrupt::AgentFull(f.backend_lease));
+
+    let low = LeaseGrant {
         effort: Effort::Max,
-        ..lease
+        ..grant
     };
-    let (mut state, e) = appended(&f, Actor::Daemon, ProjectEvent::DriverStarted(low));
+    let (mut state, e) = opened_then(&f, f.research, Some(f.smoke), low);
     let err = state.apply(&e).unwrap_err();
     assert_eq!(
-        err.cause,
+        *err.cause,
         Corrupt::OutOfRange {
             effort: Effort::Max,
             range: EffortRange::new(Effort::Low, Effort::High).unwrap(),
         }
     );
+}
+
+#[test]
+fn a_stale_lease_generations_events_are_refused() {
+    let f = fernleaf();
+    let live = f.backend_lease;
+    assert!(live.generation >= 2, "fernleaf's backend was taken over");
+    let stale = Lease {
+        generation: live.generation - 1,
+        ..live
+    };
+    let (mut state, e) = appended(
+        &f,
+        Actor::Daemon,
+        ProjectEvent::Lease {
+            lease: stale,
+            event: LeaseEvent::TurnInterrupted,
+        },
+    );
+    let err = state.clone().apply(&e).unwrap_err();
+    assert_eq!(
+        *err.cause,
+        Corrupt::Fenced(Fenced::Stale {
+            lease: stale,
+            live: live.generation
+        })
+    );
+    let control = Envelope {
+        event: ProjectEvent::Lease {
+            lease: live,
+            event: LeaseEvent::ContextReported(x100_core::run::ContextFill {
+                used: 1,
+                window: 10,
+            }),
+        },
+        ..e
+    };
+    state
+        .apply(&control)
+        .expect("the live generation is admitted");
 }
 
 #[test]
@@ -267,7 +320,7 @@ fn a_change_that_puts_the_leads_over_the_total_is_an_error() {
     let err = state.apply(&e).unwrap_err();
     assert_eq!(err.record, Some(Record::Agent(f.product)));
     assert_eq!(
-        err.cause,
+        *err.cause,
         Corrupt::Budgets(LeadsOverTotal {
             leads: Money::from_dollars(51),
             total: Money::from_dollars(50),
@@ -287,7 +340,7 @@ fn a_change_that_puts_the_leads_over_the_total_is_an_error() {
     };
     let (mut state, e) = appended(&f, Actor::Agent(f.ceo), ProjectEvent::AgentAdded(lead));
     assert!(matches!(
-        state.apply(&e).unwrap_err().cause,
+        *state.apply(&e).unwrap_err().cause,
         Corrupt::Budgets(_)
     ));
 
@@ -296,7 +349,7 @@ fn a_change_that_puts_the_leads_over_the_total_is_an_error() {
     ));
     let (mut state, e) = appended(&f, Actor::Builder, event);
     assert!(matches!(
-        state.apply(&e).unwrap_err().cause,
+        *state.apply(&e).unwrap_err().cause,
         Corrupt::Budgets(_)
     ));
 }
@@ -314,7 +367,7 @@ fn a_daemon_event_on_a_record_it_does_not_know_is_an_error() {
     let err = DaemonState::fold(&log).unwrap_err();
     assert_eq!(err.seq, next);
     assert_eq!(err.record, Some(Record::Harness(x100_core::testing::CODEX)));
-    assert_eq!(err.cause, Corrupt::Unknown);
+    assert_eq!(*err.cause, Corrupt::Unknown);
 }
 
 #[test]
@@ -351,7 +404,7 @@ fn an_agent_goes_back_to_waiting_only_with_a_wait_open() {
     let err = state.apply(&back).unwrap_err();
     assert_eq!(err.record, Some(Record::Agent(agent)));
     assert_eq!(
-        err.cause,
+        *err.cause,
         Corrupt::Rejected(Rejected {
             machine: MachineKind::Agent,
             state: "Working",

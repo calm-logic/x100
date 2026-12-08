@@ -144,7 +144,7 @@ async fn moves_to_a_key(limit: &str) {
         2,
         "one connection stopped on the limit, one took over"
     );
-    assert_eq!(ds[0].lease.harness, w.harnesses[0]);
+    assert_eq!(ds[0].grant.harness, w.harnesses[0]);
     assert!(matches!(
         &ds[0].state,
         LeaseState::Failed(Failure::Error {
@@ -152,7 +152,7 @@ async fn moves_to_a_key(limit: &str) {
             ..
         }) if said == limit
     ));
-    assert_eq!(ds[1].lease.harness, w.harnesses[1], "the key took it");
+    assert_eq!(ds[1].grant.harness, w.harnesses[1], "the key took it");
     let until = spent_until(limit);
     assert!(matches!(
         &ds[0].state,
@@ -178,7 +178,7 @@ async fn moves_to_a_key(limit: &str) {
     let failed_at = ds[0].started;
     let later_on_subscription = s
         .leases()
-        .filter(|d| d.lease.harness == w.harnesses[0] && d.started > failed_at)
+        .filter(|d| d.grant.harness == w.harnesses[0] && d.started > failed_at)
         .count();
     assert_eq!(later_on_subscription, 0);
     w.finish().await;
@@ -358,7 +358,7 @@ steps = [{ fail = "run", detail = "broken" }]
         .filter(|e| {
             matches!(
                 &e.event,
-                x100_core::event::ProjectEvent::Driver {
+                x100_core::event::ProjectEvent::Lease {
                     event: x100_core::run::LeaseEvent::Failed(_),
                     ..
                 }
@@ -377,7 +377,15 @@ steps = [{ fail = "run", detail = "broken" }]
     let started_between: Vec<_> = log
         .iter()
         .filter(|e| e.seq > third_failed && e.seq < sent)
-        .filter(|e| matches!(e.event, x100_core::event::ProjectEvent::DriverStarted(_)))
+        .filter(|e| {
+            matches!(
+                e.event,
+                ProjectEvent::Run {
+                    event: x100_core::run::RunEvent::LeaseGranted { .. },
+                    ..
+                }
+            )
+        })
         .collect();
     assert!(
         started_between.is_empty(),
@@ -443,12 +451,12 @@ async fn antigravitys_third_party_quota_moves_the_work_to_the_same_logins_gemini
         ds.len(),
         2,
         "{:?}",
-        ds.iter().map(|d| &d.lease.model).collect::<Vec<_>>()
+        ds.iter().map(|d| &d.grant.model).collect::<Vec<_>>()
     );
-    assert_eq!(ds[0].lease.harness, w.harnesses[0]);
-    assert_eq!(ds[0].lease.model.0, "claude-sonnet-5-5");
-    assert_eq!(ds[1].lease.harness, w.harnesses[0], "the same login");
-    assert_eq!(ds[1].lease.model.0, "gemini-4-argon");
+    assert_eq!(ds[0].grant.harness, w.harnesses[0]);
+    assert_eq!(ds[0].grant.model.0, "claude-sonnet-5-5");
+    assert_eq!(ds[1].grant.harness, w.harnesses[0], "the same login");
+    assert_eq!(ds[1].grant.model.0, "gemini-4-argon");
     let until = ds[0].ended.unwrap() + Duration::from_secs(126 * 3600 + 29 * 60 + 45);
     assert!(
         matches!(
@@ -512,8 +520,8 @@ async fn a_spent_account_moves_the_work_off_every_model_on_it() {
     let s = w.state();
     let ds = devs(&s);
     assert_eq!(ds.len(), 2);
-    assert_eq!(ds[0].lease.model.0, "claude-sonnet-5-5");
-    assert_eq!(ds[1].lease.harness, w.harnesses[1], "another account");
+    assert_eq!(ds[0].grant.model.0, "claude-sonnet-5-5");
+    assert_eq!(ds[1].grant.harness, w.harnesses[1], "another account");
     w.daemon.with_state(|d| {
         let windows = d.windows(&account());
         assert_eq!(windows[0].window.models, None);
@@ -740,7 +748,7 @@ steps = [{ text = "Hello." }]
     w.until("a connection on the healthy harness ran", move |s| {
         s.agent(ceo).unwrap().leases.iter().any(|d| {
             let r = s.lease(*d).unwrap();
-            r.lease.harness == healthy_on && r.turns > 0
+            r.grant.harness == healthy_on && r.turns > 0
         })
     })
     .await;
@@ -754,9 +762,9 @@ steps = [{ text = "Hello." }]
         .map(|d| s.lease(*d).unwrap())
         .collect();
     assert_eq!(leases.len(), 2, "one failed, the next went elsewhere");
-    assert_eq!(leases[0].lease.harness, broken_on, "the cheaper one first");
+    assert_eq!(leases[0].grant.harness, broken_on, "the cheaper one first");
     assert!(matches!(leases[0].state, LeaseState::Failed(_)));
-    assert_eq!(leases[1].lease.harness, healthy_on);
+    assert_eq!(leases[1].grant.harness, healthy_on);
     assert!(!matches!(leases[1].state, LeaseState::Failed(_)));
     w.finish().await;
 }

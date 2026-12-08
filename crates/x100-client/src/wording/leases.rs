@@ -1,13 +1,11 @@
 use x100_core::capacity::Account;
 use x100_core::harness::{OneOffCall, OneOffPurpose, ProviderFailure};
-use x100_core::id::DriverId;
 use x100_core::ledger::BudgetReached;
 use x100_core::money::Percent;
 use x100_core::rating::{ChiefRating, Rated, Rates};
-use x100_core::run::Driver;
 use x100_core::run::{
-    BringUnder, Failure, Handoff, HandoffCause, InFlight, Incompatible, LeaseEvent, NextTask,
-    OverShare, PlannedReason, RetireReason, StopReason, TakeoverCause, Unfit,
+    BringUnder, Failure, Handoff, HandoffCause, InFlight, Incompatible, Lease, LeaseEvent,
+    LeaseGrant, NextTask, OverShare, PlannedReason, RetireReason, StopReason, TakeoverCause, Unfit,
 };
 
 use super::{Names, duration, snippet};
@@ -173,7 +171,6 @@ fn next_task(n: NextTask) -> &'static str {
 
 pub(crate) fn stop_reason(s: StopReason) -> &'static str {
     match s {
-        StopReason::ReplacedByBuilder => "the builder replaced it",
         StopReason::DaemonRestarted => "the daemon restarted",
         StopReason::StoppedByBuilder => "the builder stopped its work",
         StopReason::AccessTakenBack => "the builder took back a path its sandbox showed",
@@ -197,7 +194,7 @@ fn over_share(who: &str, o: &OverShare) -> String {
     )
 }
 
-pub(super) fn lease_event(n: &Names, lease: DriverId, event: &LeaseEvent) -> String {
+pub(super) fn lease_event(n: &Names, lease: Lease, event: &LeaseEvent) -> String {
     let who = n.lease_agent(lease);
     match event {
         LeaseEvent::TurnStarted { .. } => format!("{who} started a turn"),
@@ -239,7 +236,7 @@ pub(super) fn lease_event(n: &Names, lease: DriverId, event: &LeaseEvent) -> Str
             let account = n
                 .project
                 .lease(lease)
-                .and_then(|d| n.daemon.harness(d.lease.harness))
+                .and_then(|d| n.daemon.harness(d.grant.harness))
                 .map_or_else(
                     || "its account".into(),
                     |h| format!("the {}", words::account(n.daemon, &Account::of(h))),
@@ -338,15 +335,15 @@ pub(super) fn rating(n: &Names, r: &ChiefRating) -> String {
     }
 }
 
-pub(super) fn rated_choice(n: &Names, d: &Driver) -> Option<String> {
+pub(super) fn rated_choice(n: &Names, lease: Lease, grant: &LeaseGrant) -> Option<String> {
     let r = n.project.chief_rating()?;
-    if n.project.first_rated_lease() != Some(d.id) {
+    if n.project.first_rated_lease() != Some(lease) {
         return None;
     }
     let tier = n
         .daemon
-        .harness(d.harness)
-        .and_then(|h| h.models.iter().find(|m| m.model == d.model))
+        .harness(grant.harness)
+        .and_then(|h| h.models.iter().find(|m| m.model == grant.model))
         .map(|m| m.tier)?;
     let rated = match r.difficulty() {
         Some(d) => format!(" for {} rated {}", rated_what(r), words::difficulty(d)),

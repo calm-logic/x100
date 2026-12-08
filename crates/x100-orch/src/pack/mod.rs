@@ -9,14 +9,14 @@ use std::path::Path;
 use x100_core::agent::Position;
 use x100_core::fold::{ProjectState, TaskRecord};
 use x100_core::harness::{ModelName, Tier};
-use x100_core::id::{AgentId, DriverId, TaskId};
+use x100_core::id::{AgentId, TaskId};
 use x100_core::job::{JobState, ProjectJob};
 use x100_core::message::Route;
 use x100_core::party::Party;
-use x100_core::run::StartReason;
+use x100_core::run::LeaseStart;
 use x100_core::task::{Phase, TaskState};
 use x100_core::task_search::TaskStatus;
-use x100_core::thread::{InputKind, ItemBody, ThreadItem};
+use x100_core::thread::{ItemBody, ThreadItem};
 use x100_store::{Git, ProjectStore};
 
 pub use items::{describe, turn_input, turn_input_within};
@@ -55,7 +55,7 @@ const THREAD: usize = 10;
 const OTHER_NOTE_CHARS: usize = 160;
 
 pub(crate) struct Pack {
-    pub why: StartReason,
+    pub why: LeaseStart,
     pub workspace: String,
     pub window_tokens: u64,
     pub share_percent: u8,
@@ -986,32 +986,6 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
     b
 }
 
-pub(crate) fn recorded(store: &ProjectStore, lease: DriverId) -> Option<String> {
-    let agent = store
-        .log
-        .with_state(|s| s.lease(lease).map(|d| d.lease.agent))?;
-    let mut after = None;
-    loop {
-        let page = store
-            .threads
-            .read_agent(agent, after, TRANSCRIPT_ENTRIES as usize)
-            .ok()?;
-        let (last, _) = page.last()?;
-        after = Some(*last);
-        let found = page.into_iter().find_map(|(_, item)| match item.body {
-            ItemBody::Input {
-                kind: InputKind::StartPack,
-                text,
-                ..
-            } if item.driver_id == Some(lease) => Some(text),
-            _ => None,
-        });
-        if found.is_some() {
-            return found;
-        }
-    }
-}
-
 fn transcript_tail(store: &ProjectStore, agent: AgentId, room: usize) -> String {
     let wanted = TRANSCRIPT_ENTRIES as usize;
     let Ok(mut entries) = store.threads.read_agent_tail(agent, wanted + 1) else {
@@ -1105,10 +1079,10 @@ fn entry_line(entry: &ThreadItem) -> Option<String> {
             format!("{mark}{}", clip(detail, RESULT_CHARS))
         }
         ItemBody::TurnEnded { how } => format!("[turn ended: {how:?}]"),
-        ItemBody::DriverStarted { model, .. } => {
+        ItemBody::ConnectionStarted { model, .. } => {
             format!(
                 "[connection {} on {model}]",
-                entry.driver_id.map(|d| d.to_string()).unwrap_or_default()
+                entry.lease.map(|d| d.to_string()).unwrap_or_default()
             )
         }
         ItemBody::ModelChange { model, .. } => format!("[model changed to {model}]"),

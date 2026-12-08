@@ -4,11 +4,11 @@ use super::{Ch, ProjectPart, ProjectState};
 use crate::agent::AgentEvent;
 use crate::event::ProjectEvent;
 use crate::fold::{Corrupt, Fail};
-use crate::id::{DriverId, MessageId, TaskId};
+use crate::id::{MessageId, TaskId};
 use crate::message::Route;
 use crate::party::{Actor, Party};
 use crate::rating::{ChiefRating, Rates};
-use crate::run::RunPurpose;
+use crate::run::{Lease, RunEvent, RunPurpose};
 use crate::task::{Opening, TaskEvent, TaskState};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -24,7 +24,7 @@ pub enum FirstMessage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InForce {
     pub rating: ChiefRating,
-    pub first_lease: Option<DriverId>,
+    pub first_lease: Option<Lease>,
 }
 
 impl ProjectState {
@@ -48,7 +48,7 @@ impl ProjectState {
         self.rating.as_ref().map(|r| &r.rating)
     }
 
-    pub fn first_rated_lease(&self) -> Option<DriverId> {
+    pub fn first_rated_lease(&self) -> Option<Lease> {
         self.rating.as_ref().and_then(|r| r.first_lease)
     }
 
@@ -83,14 +83,21 @@ impl ProjectState {
             {
                 self.first_message = FirstMessage::Due(m.id);
             }
-            ProjectEvent::DriverStarted(d)
-                if d.agent == ceo && matches!(d.purpose, RunPurpose::Work | RunPurpose::Lead) =>
+            ProjectEvent::Run {
+                run,
+                event: RunEvent::LeaseGranted { generation, .. },
+            } if self.runs.get(run).is_some_and(|r| {
+                r.run.agent == ceo && matches!(r.run.purpose, RunPurpose::Work | RunPurpose::Lead)
+            }) =>
             {
                 if matches!(self.first_message, FirstMessage::Due(_)) {
                     self.first_message = FirstMessage::Passed;
                 }
                 if let Some(r) = self.rating.as_mut().filter(|r| r.first_lease.is_none()) {
-                    r.first_lease = Some(d.id);
+                    r.first_lease = Some(Lease {
+                        run: *run,
+                        generation: *generation,
+                    });
                 }
             }
             ProjectEvent::TaskOpened {

@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use x100_core::action::{Action, AskMeAbout, Request};
 use x100_core::credential::{Credential, CredentialScope, Projects, VaultScope};
 use x100_core::fold::ProjectState;
-use x100_core::id::{ActionId, AgentId, CredentialRef, DriverId, ProjectId};
-use x100_core::run::RunPurpose;
+use x100_core::id::{ActionId, AgentId, CredentialRef, ProjectId, RunId};
+use x100_core::run::{Lease, RunPurpose};
 use x100_gate::{Asked, Ruling, Verdict};
 use x100_harness::ApiKey;
 use x100_vault::{
@@ -20,7 +20,7 @@ pub fn requester() -> Requester {
     Requester {
         project: ProjectId::from_u128(1),
         agent: AgentId::from_u128(1),
-        lease: DriverId::from_u128(1),
+        lease: Lease::first(RunId::from_u128(1)),
         purpose: RunPurpose::Work,
     }
 }

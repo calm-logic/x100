@@ -97,7 +97,8 @@ impl Log {
             by: Actor::Daemon,
             event,
         };
-        let folded: Result<_, Corrupt> = self.state.apply(&envelope).map(drop).map_err(|e| e.cause);
+        let folded: Result<_, Corrupt> =
+            self.state.apply(&envelope).map(drop).map_err(|e| *e.cause);
         folded.expect("the event folds");
     }
 

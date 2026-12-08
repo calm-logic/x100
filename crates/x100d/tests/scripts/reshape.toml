@@ -4,9 +4,9 @@
 # work. The daemon's test swaps the round 4 turn for one that proposes the lead and waits for
 # the builder, then gives Research the same work once it is approved.
 #
-# A name saved with `save` lives only in the driver that saved it, so the chief's turns after
-# round 1 read Tech's id from the start pack when the driver is new since the team was formed,
-# as one is after a restart or a handoff, and from the saved name when it is the same driver.
+# A name saved with `save` lives only in the connection that saved it, so the chief's turns after
+# round 1 read Tech's id from the start pack when the connection is new since the team was formed,
+# as one is after a restart or a handoff, and from the saved name when it is the same connection.
 
 [harness]
 name = "fake-anthropic"

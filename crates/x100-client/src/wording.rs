@@ -7,7 +7,7 @@ use x100_core::credential::{UseOutcome, Via};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{
-    ActionId, AgentId, BranchId, CodebaseId, DriverId, EnvironmentId, EvidenceId, FileId, JobId,
+    ActionId, AgentId, BranchId, CodebaseId, EnvironmentId, EvidenceId, FileId, JobId, RunId,
     SpecDocId, SpecId, TaskId,
 };
 use x100_core::inbox::InboxItem;
@@ -17,7 +17,7 @@ use x100_core::objective::RoundEvent;
 use x100_core::party::{Actor, Party};
 use x100_core::process::ProcessEnd;
 use x100_core::project::SettingChange;
-use x100_core::run::{RoomWait, RunPurpose, StartReason};
+use x100_core::run::{Lease, LeaseGrant, LeaseStart, RoomWait, RunEvent};
 use x100_core::task::{Opening, Outcome, TaskEvent, Verdict};
 use x100_core::team::TeamChanged;
 use x100_core::time::Timestamp;
@@ -75,20 +75,26 @@ impl Names<'_> {
             .unwrap_or_else(|| "a file".into())
     }
 
-    fn lease_agent(&self, id: DriverId) -> String {
+    fn run_agent(&self, id: RunId) -> String {
         self.project
-            .lease(id)
-            .map_or_else(|| "an agent".into(), |d| self.agent(d.lease.agent))
+            .run(id)
+            .map_or_else(|| "an agent".into(), |r| self.agent(r.run.agent))
     }
 
-    fn lease(&self, id: DriverId) -> String {
+    fn lease_agent(&self, id: Lease) -> String {
+        self.project
+            .lease(id)
+            .map_or_else(|| "an agent".into(), |d| self.agent(d.run.agent))
+    }
+
+    fn lease(&self, id: Lease) -> String {
         self.project.lease(id).map_or_else(
             || "a connection".into(),
             |d| {
                 format!(
                     "{} \u{b7} {}",
-                    words::harness(self.daemon, d.lease.harness),
-                    d.lease.model.0
+                    words::harness(self.daemon, d.grant.harness),
+                    d.grant.model.0
                 )
             },
         )
@@ -309,73 +315,26 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
              connection's warm period is over"
                 .into()
         }
-        P::DriverStarted(d) => {
-            let what = format!(
-                "{} \u{b7} {} at {} effort for {}",
-                words::harness(n.daemon, d.harness),
-                d.model.0,
-                words::effort(d.effort).to_lowercase(),
-                n.agent(d.agent)
-            );
-            let why = match &d.why {
-                StartReason::NewTask { task } => format!(" to work on {}", n.task(*task)),
-                StartReason::Wake => " to wake it".into(),
-                StartReason::Handoff(h) => format!(", {}", handoff(n, h)),
-                StartReason::Resumed { from } => {
-                    let before = n.project.lease(*from).and_then(|r| r.lease.task);
-                    match d.task.filter(|t| before != Some(*t)) {
-                        Some(task) => format!(
-                            ", resuming {}'s session to work on {}",
-                            n.lease(*from),
-                            n.task(task)
-                        ),
-                        None => format!(", resuming {}'s session", n.lease(*from)),
-                    }
-                }
-            };
-            let chosen = match d.chosen {
-                x100_core::run::Chosen::Router => String::new(),
-                x100_core::run::Chosen::Pick => ", as the builder picked in the chat".into(),
-                x100_core::run::Chosen::Fixed => ", as subagents are fixed to the chat pick".into(),
-                x100_core::run::Chosen::List { entry } => {
-                    format!(", entry {} of its task's list of models", entry + 1)
-                }
-                x100_core::run::Chosen::Delegated {
-                    target,
-                    actual,
-                    past_list,
-                } => {
-                    let priority = if actual == target {
-                        format!(", at its task's preferred {} tier", target.name())
-                    } else {
-                        format!(
-                            ", on {} after trying its task's preferred {} tier and any earlier fallbacks",
-                            words::tier(actual),
-                            target.name(),
-                        )
-                    };
-                    if past_list {
-                        format!("{priority}, after its task's list was exhausted")
-                    } else {
-                        priority
-                    }
-                }
-                x100_core::run::Chosen::PastList => {
-                    ", the cheapest that fits, as no entry of its task's list of models could \
-                     run it"
-                        .into()
-                }
-            };
-            match d.purpose {
-                RunPurpose::Work | RunPurpose::Review | RunPurpose::Lead => {
-                    match rated_choice(n, d) {
-                        Some(tier) => format!("Chose {tier}: {what}{why}{chosen}"),
-                        None => format!("Chose {what}{why}{chosen}"),
-                    }
-                }
-            }
-        }
-        P::Driver { lease, event } => lease_event(n, *lease, event),
+        P::RunOpened(r) => match r.task {
+            Some(task) => format!("Opened a run for {} on {}", n.agent(r.agent), n.task(task)),
+            None => format!("Opened a run for {}", n.agent(r.agent)),
+        },
+        P::Run {
+            run,
+            event: RunEvent::LeaseGranted { generation, grant },
+        } => lease_granted(
+            n,
+            Lease {
+                run: *run,
+                generation: *generation,
+            },
+            grant,
+        ),
+        P::Run {
+            run,
+            event: RunEvent::Checkpointed { .. },
+        } => format!("Saved a checkpoint of {}'s work", n.run_agent(*run)),
+        P::Lease { lease, event } => lease_event(n, *lease, event),
         P::ProcessStarted(p) => format!(
             "Started {} for {}: {}",
             p.name.0,
@@ -405,9 +364,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 ProcessEnd::SandboxDestroyed => "ended with its sandbox".to_owned(),
             }
         ),
-        P::Checkpointed { agent, .. } => {
-            format!("Saved a checkpoint of {}'s work", n.agent(*agent))
-        }
         P::BuildOutputMeasured { agent, output } => format!(
             "{}'s builds take {}{}",
             n.agent(*agent),
@@ -874,6 +830,70 @@ fn setting(n: &Names, change: &SettingChange) -> String {
         ),
         SettingChange::AfterMerge(None) => "Cleared the after-merge command".into(),
         SettingChange::Sandbox(setup) => sandbox_setup(setup),
+    }
+}
+
+fn lease_granted(n: &Names, lease: Lease, grant: &LeaseGrant) -> String {
+    let task = n.project.run(lease.run).and_then(|r| r.run.task);
+    let what = format!(
+        "{} \u{b7} {} at {} effort for {}",
+        words::harness(n.daemon, grant.harness),
+        grant.model.0,
+        words::effort(grant.effort).to_lowercase(),
+        n.run_agent(lease.run)
+    );
+    let why = match &grant.why {
+        LeaseStart::NewTask { task } => format!(" to work on {}", n.task(*task)),
+        LeaseStart::Wake => " to wake it".into(),
+        LeaseStart::Handoff(h) => format!(", {}", handoff(n, h)),
+        LeaseStart::Resumed { from } => {
+            let before = n.project.lease(*from).and_then(|r| r.run.task);
+            match task.filter(|t| before != Some(*t)) {
+                Some(task) => format!(
+                    ", resuming {}'s session to work on {}",
+                    n.lease(*from),
+                    n.task(task)
+                ),
+                None => format!(", resuming {}'s session", n.lease(*from)),
+            }
+        }
+    };
+    let chosen = match grant.chosen {
+        x100_core::run::Chosen::Router => String::new(),
+        x100_core::run::Chosen::Pick => ", as the builder picked in the chat".into(),
+        x100_core::run::Chosen::Fixed => ", as subagents are fixed to the chat pick".into(),
+        x100_core::run::Chosen::List { entry } => {
+            format!(", entry {} of its task's list of models", entry + 1)
+        }
+        x100_core::run::Chosen::Delegated {
+            target,
+            actual,
+            past_list,
+        } => {
+            let priority = if actual == target {
+                format!(", at its task's preferred {} tier", target.name())
+            } else {
+                format!(
+                    ", on {} after trying its task's preferred {} tier and any earlier fallbacks",
+                    words::tier(actual),
+                    target.name(),
+                )
+            };
+            if past_list {
+                format!("{priority}, after its task's list was exhausted")
+            } else {
+                priority
+            }
+        }
+        x100_core::run::Chosen::PastList => {
+            ", the cheapest that fits, as no entry of its task's list of models could \
+                 run it"
+                .into()
+        }
+    };
+    match rated_choice(n, lease, grant) {
+        Some(tier) => format!("Chose {tier}: {what}{why}{chosen}"),
+        None => format!("Chose {what}{why}{chosen}"),
     }
 }
 

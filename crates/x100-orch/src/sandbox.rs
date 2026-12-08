@@ -3,8 +3,9 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
-use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId, TaskId};
+use x100_core::id::{AgentId, HarnessId, ProjectId, TaskId};
 use x100_core::process::{Exposed, ProcessName};
+use x100_core::run::Lease;
 use x100_core::settings::DaemonSettings;
 use x100_harness::{CommandLine, CommandWrapper, Expose, LoginPlace};
 use x100_sandbox::toolchain::Node;
@@ -155,11 +156,15 @@ pub fn ensure_slots(dir: &Path, n: u32) -> std::io::Result<()> {
     Ok(())
 }
 
-fn connection_dir(home: &Path, lease: DriverId) -> Result<PathBuf, String> {
+fn lease_dir(lease: Lease) -> String {
+    format!("{}-{}", short(lease.run), lease.generation)
+}
+
+fn connection_dir(home: &Path, lease: Lease) -> Result<PathBuf, String> {
     let d = real_dir(home, Path::new("d/x100-sessions"))
         .and_then(|_| real_dir(home, Path::new("d")))
         .map_err(|e| format!("making {}/d: {e}", home.display()))?;
-    let at = d.join(short(lease));
+    let at = d.join(lease_dir(lease));
     if std::fs::symlink_metadata(&at).is_ok_and(|m| !m.file_type().is_dir()) {
         std::fs::remove_file(&at).map_err(|e| format!("removing {}: {e}", at.display()))?;
     }
@@ -488,7 +493,11 @@ impl Sandboxes {
                 "x100: connection {lease} runs without a sandbox, as the daemon's \
                  run_without_sandbox setting allows: it can do anything you can"
             );
-            let state = self.containment.dir.join("uncontained").join(short(lease));
+            let state = self
+                .containment
+                .dir
+                .join("uncontained")
+                .join(lease_dir(lease));
             let (way, env) = self
                 .route(requester, login_hosts, provider, telemetry, None)
                 .await?;

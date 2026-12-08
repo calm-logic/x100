@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use x100_core::capacity::UsageWindow;
 use x100_core::harness::{HarnessKind, ModelOffer, ProviderFailure, Support};
-use x100_core::id::DriverId;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Percent, Price, Usage};
+use x100_core::run::Lease;
 use x100_core::run::{ContextFill, Failure};
 use x100_core::thread::{SubEnd, SubEvent};
 use x100_core::time::Clock;
@@ -37,7 +37,7 @@ pub type Pending = Pin<Box<dyn Future<Output = Result<String, String>> + Send>>;
 pub trait DaemonTools: Send + Sync {
     fn call(
         self: Arc<Self>,
-        lease: DriverId,
+        lease: Lease,
         endpoint: Option<ToolEndpoint>,
         call: ToolCall,
     ) -> Pending;

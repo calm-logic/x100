@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::id::{ActionId, AgentId, DriverId, OneOffCallId, TaskId};
+use crate::id::{ActionId, AgentId, OneOffCallId, TaskId};
 use crate::machine::{MachineKind, Rejected};
+use crate::run::Lease;
 use crate::tool::ToolCall;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -16,15 +17,15 @@ pub struct Action {
 #[allow(clippy::large_enum_variant)]
 pub enum Request {
     Tool {
-        lease: DriverId,
+        lease: Lease,
         call: ToolCall,
     },
     Command {
-        lease: DriverId,
+        lease: Lease,
         command: String,
     },
     Egress {
-        lease: DriverId,
+        lease: Lease,
         host: String,
         method: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -432,7 +433,7 @@ impl Ended {
 pub struct RoutineEgress {
     pub action: ActionId,
     pub agent: AgentId,
-    pub lease: DriverId,
+    pub lease: Lease,
     pub host: String,
     pub method: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]

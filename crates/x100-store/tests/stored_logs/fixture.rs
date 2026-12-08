@@ -11,8 +11,9 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::id::{AgentId, DriverId, ProjectId};
+use x100_core::id::{AgentId, ProjectId};
 use x100_core::party::Actor;
+use x100_core::run::Lease;
 use x100_core::terminal::Chunk;
 use x100_core::thread::ItemBody;
 use x100_core::time::{FakeClock, Timestamp};
@@ -36,7 +37,8 @@ struct ThreadItemRow {
     position: i64,
     item_id: String,
     run_id: Option<String>,
-    driver_id: Option<String>,
+    lease: Option<String>,
+    thread_run: Option<String>,
     parent_call: Option<String>,
     agent_id: Option<String>,
     task_id: Option<String>,
@@ -116,7 +118,7 @@ impl Table {
             Table::ThreadItems => {
                 let mut stmt = conn
                     .prepare(
-                        "SELECT thread, thread_kind, position, item_id, run_id, driver_id, \
+                        "SELECT thread, thread_kind, position, item_id, run_id, lease, thread_run, \
                          parent_call, agent_id, task_id, turn, author, at, kind, visibility, \
                          streaming, read_state, payload, search_text, revision \
                          FROM thread_items ORDER BY id",
@@ -129,26 +131,27 @@ impl Table {
                         position: r.get(2)?,
                         item_id: r.get(3)?,
                         run_id: r.get(4)?,
-                        driver_id: r.get(5)?,
-                        parent_call: r.get(6)?,
-                        agent_id: r.get(7)?,
-                        task_id: r.get(8)?,
-                        turn: r.get(9)?,
-                        author: r.get(10)?,
-                        at: r.get(11)?,
-                        kind: r.get(12)?,
-                        visibility: r.get(13)?,
-                        streaming: r.get(14)?,
-                        read_state: r.get(15)?,
-                        search_text: r.get(17)?,
-                        revision: r.get(18)?,
+                        lease: r.get(5)?,
+                        thread_run: r.get(6)?,
+                        parent_call: r.get(7)?,
+                        agent_id: r.get(8)?,
+                        task_id: r.get(9)?,
+                        turn: r.get(10)?,
+                        author: r.get(11)?,
+                        at: r.get(12)?,
+                        kind: r.get(13)?,
+                        visibility: r.get(14)?,
+                        streaming: r.get(15)?,
+                        read_state: r.get(16)?,
+                        search_text: r.get(18)?,
+                        revision: r.get(19)?,
                     };
                     Ok(Row {
                         key: None,
                         pos: meta.position,
                         at: Some(meta.at),
                         by: None,
-                        body: r.get(16)?,
+                        body: r.get(17)?,
                         extra: Some(meta),
                     })
                 })
@@ -159,7 +162,7 @@ impl Table {
             Table::Terminal => {
                 let mut stmt = conn
                     .prepare(
-                        "SELECT connection, pos, NULL, NULL, chunk FROM terminal ORDER BY connection, pos",
+                        "SELECT lease, pos, NULL, NULL, chunk FROM terminal ORDER BY lease, pos",
                     )
                     .expect("terminal table");
                 stmt.query_map([], |r| {
@@ -197,7 +200,7 @@ impl Table {
                 payload: &body,
             }),
             Table::Terminal => serde_json::to_string(&TerminalLine {
-                lease: row.key.clone().expect("a terminal row has its connection"),
+                lease: row.key.clone().expect("a terminal row has its lease"),
                 pos: row.pos,
                 chunk: &body,
             }),
@@ -219,17 +222,18 @@ impl Table {
                 let m = &l.meta;
                 conn.execute(
                     "INSERT INTO thread_items \
-                     (thread, thread_kind, position, item_id, run_id, driver_id, parent_call, \
-                      agent_id, task_id, turn, author, at, kind, visibility, streaming, \
-                      read_state, payload, search_text, revision) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                     (thread, thread_kind, position, item_id, run_id, lease, thread_run, \
+                      parent_call, agent_id, task_id, turn, author, at, kind, visibility, \
+                      streaming, read_state, payload, search_text, revision) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
                     params![
                         m.thread,
                         m.thread_kind,
                         m.position,
                         m.item_id,
                         m.run_id,
-                        m.driver_id,
+                        m.lease,
+                        m.thread_run,
                         m.parent_call,
                         m.agent_id,
                         m.task_id,
@@ -249,7 +253,7 @@ impl Table {
             Table::Terminal => {
                 let l: TerminalLine = serde_json::from_str(line).expect("a terminal line");
                 conn.execute(
-                    "INSERT INTO terminal (connection, pos, chunk) VALUES (?1, ?2, ?3)",
+                    "INSERT INTO terminal (lease, pos, chunk) VALUES (?1, ?2, ?3)",
                     params![l.lease, l.pos, l.chunk.get()],
                 )
             }
@@ -443,12 +447,12 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "processes": a.processes.keys().map(|n| n.0.clone()).collect::<Vec<_>>(),
             "cost": a.spent.cost,
         })))),
-        "connections": keyed(s.leases().map(|d| (d.lease.id.to_string(), json!({
-            "agent": d.lease.agent.to_string(),
-            "harness": d.lease.harness.to_string(),
-            "model": d.lease.model.0,
-            "purpose": name(&d.lease.purpose),
-            "why": name(&d.lease.why),
+        "connections": keyed(s.leases().map(|d| (d.lease.to_string(), json!({
+            "agent": d.run.agent.to_string(),
+            "harness": d.grant.harness.to_string(),
+            "model": d.grant.model.0,
+            "purpose": name(&d.run.purpose),
+            "why": name(&d.grant.why),
             "state": d.state.name(),
             "ended": d.ended.is_some(),
             "turns": d.turns,
@@ -551,7 +555,7 @@ fn thread_item_facts(t: &ThreadStore, s: &ProjectState) -> x100_store::Result<Va
 }
 
 fn terminal_facts(t: &Terminals, s: &ProjectState) -> x100_store::Result<Value> {
-    let leases: Vec<DriverId> = s.leases().map(|d| d.lease.id).collect();
+    let leases: Vec<Lease> = s.leases().map(|d| d.lease).collect();
     let mut out = Map::new();
     for lease in leases {
         let chunks = t.read(lease, None, usize::MAX)?;

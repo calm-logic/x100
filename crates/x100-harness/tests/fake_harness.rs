@@ -8,9 +8,9 @@ use common::*;
 use serde_json::json;
 use x100_core::effort::Effort;
 use x100_core::harness::HarnessKind;
-use x100_core::id::DriverId;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Usage};
+use x100_core::run::Lease;
 use x100_core::run::{ContextFill, Failure};
 use x100_harness::fake::FakeHarness;
 use x100_harness::{
@@ -56,7 +56,7 @@ async fn replay_once() -> (Vec<ConnectionOutput>, String, usize) {
     let written = std::fs::read_to_string(s.work.join("out/hello.txt")).unwrap();
     let calls = s.tools.calls.lock().unwrap();
     for (lease, endpoint, _) in calls.iter() {
-        assert_eq!(*lease, DriverId::from_u128(1));
+        assert_eq!(*lease, Lease::first(x100_core::id::RunId::from_u128(1)));
         assert_eq!(
             endpoint.as_ref().map(|e| e.token.as_str()),
             Some("drv-token-123")

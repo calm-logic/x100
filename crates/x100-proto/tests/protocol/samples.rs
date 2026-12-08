@@ -154,7 +154,7 @@ fn link() -> HomeboxLink {
 pub fn samples() -> Vec<Sample> {
     let prj = id(ProjectId::new, 1);
     let agt = id(AgentId::new, 2);
-    let drv = id(DriverId::new, 4);
+    let drv = x100_core::run::Lease::first(id(x100_core::id::RunId::new, 4));
     let tsk = id(TaskId::new, 5);
     let msg = id(MessageId::new, 6);
     let fil = id(FileId::new, 3);
@@ -249,7 +249,7 @@ pub fn samples() -> Vec<Sample> {
         s(
             ReadThread {
                 project: prj,
-                thread: x100_core::thread::ThreadAddress::Run(ThreadKey::lease(agt, drv)),
+                thread: x100_core::thread::ThreadAddress::Run(ThreadKey::run(agt, drv.run)),
                 after: Some(Pos(40)),
                 limit: 100,
             },
@@ -295,7 +295,7 @@ pub fn samples() -> Vec<Sample> {
             SubscribeThread {
                 project: prj,
                 thread: x100_core::thread::ThreadAddress::Run(
-                    ThreadKey::lease(agt, drv).child("toolu_01"),
+                    ThreadKey::run(agt, drv.run).child("toolu_01"),
                 ),
                 after: None,
             },
@@ -307,7 +307,8 @@ pub fn samples() -> Vec<Sample> {
         s(
             ReadTerminal {
                 project: prj,
-                lease: drv,
+                run: drv.run,
+                generation: Some(drv.generation),
                 after: None,
                 limit: 100,
             },
@@ -338,7 +339,8 @@ pub fn samples() -> Vec<Sample> {
         s(
             SubscribeTerminal {
                 project: prj,
-                lease: drv,
+                run: drv.run,
+                generation: None,
                 after: Some(TermPos(2)),
             },
             TerminalSubscribed {
@@ -348,7 +350,7 @@ pub fn samples() -> Vec<Sample> {
         s(
             ResizeTerminal {
                 project: prj,
-                lease: drv,
+                run: drv.run,
                 cols: 104,
                 rows: 48,
             },
@@ -1000,13 +1002,6 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
-            ReplaceDriver {
-                project: prj,
-                agent: agt,
-            },
-            Done {},
-        ),
-        s(
             SteerAgent {
                 project: prj,
                 agent: agt,
@@ -1036,27 +1031,11 @@ pub fn samples() -> Vec<Sample> {
             Waits { waits: vec![wait] },
         ),
         s(
-            StopDriver {
-                project: prj,
-                lease: drv,
-            },
-            Done {},
-        ),
-        s(
             InterruptTurn {
                 project: prj,
                 agent: agt,
             },
             Done {},
-        ),
-        s(
-            ReadStartPack {
-                project: prj,
-                lease: drv,
-            },
-            StartPack {
-                text: "# Charter\n...".into(),
-            },
         ),
         s(
             ListSkills {
@@ -1159,21 +1138,21 @@ fn merge_diff(task: TaskId) -> x100_core::review::MergeDiff {
 
 pub fn sample_item(
     agt: AgentId,
-    drv: DriverId,
+    drv: x100_core::run::Lease,
     position: Pos,
     at: Timestamp,
     item_id: &str,
     body: ItemBody,
 ) -> ThreadItem {
-    let key = ThreadKey::lease(agt, drv);
+    let key = ThreadKey::run(agt, drv.run);
     ThreadItem {
         thread: key.to_string(),
         position,
         thread_kind: ThreadKind::Run,
-        run_id: Some(RunId::from_driver(drv)),
+        run_id: Some(drv.run),
         task_id: None,
         agent_id: Some(agt),
-        driver_id: Some(drv),
+        lease: Some(drv),
         parent_call: None,
         turn: None,
         author: agt.to_string(),
@@ -1187,9 +1166,12 @@ pub fn sample_item(
 }
 
 fn thread_info(child: bool) -> ThreadInfo {
-    let (agt, drv) = (id(AgentId::new, 2), id(DriverId::new, 4));
-    let key = ThreadKey::lease(agt, drv);
-    let run = RunId::from_driver(drv);
+    let (agt, drv) = (
+        id(AgentId::new, 2),
+        x100_core::run::Lease::first(id(x100_core::id::RunId::new, 4)),
+    );
+    let key = ThreadKey::run(agt, drv.run);
+    let run = drv.run;
     ThreadInfo {
         key: if child { key.child("toolu_01") } else { key },
         run: Some(if child {

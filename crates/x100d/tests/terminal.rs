@@ -1,17 +1,15 @@
 mod common;
 
-use std::collections::BTreeMap;
-
-use common::real::{PATIENCE, Program, Real, Watch, read_all};
-use common::{gone, group_members, running};
+use common::real::{PATIENCE, Program, Real, Watch, read_all, read_latest};
+use common::{crash, gone, group_members, lease_pids, running};
 use serde_json::json;
 use x100_core::agent::AgentState;
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessKind;
-use x100_core::id::{AgentId, DriverId, ProjectId, TaskId};
+use x100_core::id::{AgentId, ProjectId, TaskId};
 use x100_core::message::Route;
-use x100_core::run::{LeaseEvent, LeaseState, View};
+use x100_core::run::{Lease, LeaseEvent, LeaseState, RunEvent, View};
 use x100_core::spec::SpecKind;
 use x100_core::task::{Outcome, TaskState};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
@@ -24,7 +22,7 @@ const BRD: &str = "# A todo app\n\nAdd, tick off and remove todos in the browser
 struct Ran {
     project: ProjectId,
     ceo: AgentId,
-    lease: DriverId,
+    lease: Lease,
 }
 
 const NAME: (&str, &str) = ("Todo app", "todo-app");
@@ -82,13 +80,11 @@ async fn run_brief(
                 .flatten()
         })
         .await;
-    r.client
-        .request(x100_proto::StopDriver {
-            project,
-            lease: first_lease,
-        })
-        .await
-        .unwrap();
+    let first_pids = crash(&r.data, first_lease);
+    r.until("the first lease fails", |p| {
+        matches!(p.lease(first_lease)?.state, LeaseState::Failed(_)).then_some(())
+    })
+    .await;
     r.provider
         .reply(tool_reply(program, "start_task", json!({"task":task})));
     for reply in replies(task) {
@@ -116,6 +112,7 @@ async fn run_brief(
     let code = r.projects_root().join(NAME.1);
     assert_eq!(project_state.code_dir.as_deref(), Some(code.as_path()));
     assert_eq!(scratch, first_lease);
+    fenced_takeover(r, project, ceo, scratch, lease, &first_pids).await;
     r.until("the brief's task is done", |p| {
         matches!(p.task(task)?.state, TaskState::Done(..)).then_some(())
     })
@@ -128,7 +125,7 @@ async fn run_brief(
     };
     r.until("the first turn ends", warm_after(1)).await;
     let s = r.client.project(project).unwrap();
-    let record = &s.lease(lease).unwrap().lease;
+    let record = &s.lease(lease).unwrap().grant;
     assert_eq!(record.view, View::Terminal);
     assert_eq!(record.harness, r.harness());
     assert_eq!(
@@ -200,7 +197,7 @@ async fn run_brief(
         .unwrap();
     let at = |wanted: fn(&LeaseEvent) -> bool| -> Vec<_> {
         log.iter()
-            .filter(|e| matches!(&e.event, ProjectEvent::Driver { lease: d, event } if *d == lease && wanted(event)))
+            .filter(|e| matches!(&e.event, ProjectEvent::Lease { lease: d, event } if *d == lease && wanted(event)))
             .map(|e| e.at)
             .collect()
     };
@@ -215,7 +212,7 @@ async fn run_brief(
     };
     assert!(during(&first), "no chunk arrived during a turn");
 
-    resize_from_a_viewer(r, project, lease, scratch).await;
+    resize_from_a_viewer(r, project, lease).await;
     Ran {
         project,
         ceo,
@@ -223,7 +220,77 @@ async fn run_brief(
     }
 }
 
-async fn resize_from_a_viewer(r: &Real, project: ProjectId, lease: DriverId, ended: DriverId) {
+async fn fenced_takeover(
+    r: &Real,
+    project: ProjectId,
+    ceo: AgentId,
+    first: Lease,
+    second: Lease,
+    first_pids: &[u32],
+) {
+    assert_eq!(
+        second,
+        Lease {
+            run: first.run,
+            generation: first.generation + 1
+        },
+        "the takeover is the run's next lease generation"
+    );
+    for pid in first_pids {
+        assert!(
+            !running(*pid) && group_members(*pid).is_empty(),
+            "generation {} is reaped before generation {} starts",
+            first.generation,
+            second.generation
+        );
+    }
+    assert!(
+        lease_pids(&r.data, first).is_empty(),
+        "the reaped lease is forgotten"
+    );
+    let log = r
+        .client
+        .read_events_after(project, None, 10_000)
+        .await
+        .unwrap();
+    let failed = log.iter().position(|e| {
+        matches!(&e.event, ProjectEvent::Lease { lease, event: LeaseEvent::Failed(_) } if *lease == first)
+    });
+    let granted = log.iter().position(|e| {
+        matches!(&e.event, ProjectEvent::Run { run, event: RunEvent::LeaseGranted { generation, .. } } if *run == second.run && *generation == second.generation)
+    });
+    assert!(
+        failed.is_some() && failed < granted,
+        "{failed:?} before {granted:?}"
+    );
+    let old = read_all(&r.client, project, first).await;
+    assert!(!old.is_empty(), "generation 1's terminal is still readable");
+    let latest = read_latest(&r.client, project, second.run).await;
+    let new = read_all(&r.client, project, second).await;
+    assert_eq!(
+        latest, new,
+        "a read that names no generation reads the live one"
+    );
+    assert_ne!(old, new, "each generation keeps its own terminal");
+    let items = x100_client::thread_view::read_agent_items(&r.client, project, ceo)
+        .await
+        .unwrap();
+    let threads: std::collections::BTreeSet<_> = items
+        .iter()
+        .filter(|i| i.lease == Some(first) || i.lease == Some(second))
+        .map(|i| (i.thread.clone(), i.lease))
+        .collect();
+    let keys: std::collections::BTreeSet<_> = threads.iter().map(|(t, _)| t.clone()).collect();
+    let leases: std::collections::BTreeSet<_> = threads.iter().map(|(_, l)| *l).collect();
+    assert_eq!(
+        keys.len(),
+        1,
+        "one thread across both generations: {threads:?}"
+    );
+    assert_eq!(leases.len(), 2, "both generations wrote to it: {threads:?}");
+}
+
+async fn resize_from_a_viewer(r: &Real, project: ProjectId, lease: Lease) {
     let resizes = |chunks: &[(TermPos, Chunk)]| -> Vec<(u16, u16)> {
         chunks
             .iter()
@@ -240,7 +307,7 @@ async fn resize_from_a_viewer(r: &Real, project: ProjectId, lease: DriverId, end
         "it started at the default size"
     );
     r.client
-        .resize_terminal(project, lease, 90, 30)
+        .resize_terminal(project, lease.run, 90, 30)
         .await
         .expect("a live connection takes a viewer's size");
     let until = std::time::Instant::now() + PATIENCE;
@@ -276,7 +343,7 @@ async fn resize_from_a_viewer(r: &Real, project: ProjectId, lease: DriverId, end
     }
 
     r.client
-        .resize_terminal(project, lease, 90, 30)
+        .resize_terminal(project, lease.run, 90, 30)
         .await
         .expect("the same size again is taken");
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -291,23 +358,13 @@ async fn resize_from_a_viewer(r: &Real, project: ProjectId, lease: DriverId, end
         x100_client::ClientError::Rpc(e) => e.code,
         other => panic!("{other}"),
     };
-    let tiny = r.client.resize_terminal(project, lease, 4, 2).await;
+    let tiny = r.client.resize_terminal(project, lease.run, 4, 2).await;
     assert_eq!(tiny.map_err(refused), Err(ErrorCode::Rejected));
-    let gone = r.client.resize_terminal(project, ended, 90, 30).await;
+    let gone = r
+        .client
+        .resize_terminal(project, x100_core::id::RunId::from_u128(404), 90, 30)
+        .await;
     assert_eq!(gone.map_err(refused), Err(ErrorCode::WrongState));
-}
-
-fn pids_of(r: &Real, lease: DriverId) -> Vec<u32> {
-    let text = std::fs::read_to_string(r.data.join("connections.json")).unwrap();
-    let map: BTreeMap<String, Vec<serde_json::Value>> = serde_json::from_str(&text).unwrap();
-    map.get(&lease.to_string())
-        .map(|entries| {
-            entries
-                .iter()
-                .map(|e| e["pid"].as_u64().unwrap() as u32)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 async fn stop_and_check_nothing_is_left(mut r: Real, project: ProjectId, pids: &[u32]) {
@@ -388,7 +445,7 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
     });
     assert!(printed, "the command's output is in the transcript");
 
-    let pids = pids_of(&r, ran.lease);
+    let pids = lease_pids(&r.data, ran.lease);
     assert_eq!(pids.len(), 1, "{pids:?}");
     assert!(running(pids[0]), "the warm connection is live");
     stop_and_check_nothing_is_left(r, ran.project, &pids).await;
@@ -466,7 +523,7 @@ async fn a_brief_runs_on_codexs_terminal_and_is_followed_live() {
         .iter()
         .any(|q| q.body["input"].to_string().contains("Failed to write file"));
     assert!(told, "the patch outside the worktree failed in the sandbox");
-    let pids = pids_of(&r, ran.lease);
+    let pids = lease_pids(&r.data, ran.lease);
     assert_eq!(
         pids.len(),
         2,
@@ -481,7 +538,7 @@ async fn a_codex_terminal_connection_left_by_a_killed_daemon_is_gone_after_a_res
         return;
     };
     let ran = run_brief(&r, codex_greet(), Program::Codex, codex_replies).await;
-    let pids = pids_of(&r, ran.lease);
+    let pids = lease_pids(&r.data, ran.lease);
     assert_eq!(pids.len(), 2, "{pids:?}");
     r.daemon.kill9();
     let outlived: Vec<u32> = pids.iter().copied().filter(|p| running(*p)).collect();

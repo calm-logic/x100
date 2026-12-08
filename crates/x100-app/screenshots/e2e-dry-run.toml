@@ -177,7 +177,7 @@ steps = [
 
 # The follow-up is new work on the finished app: the chief raises it under the app's epic, takes
 # it up for the builder, and hands the button to Tech, whose worker adds it; the chief deploys once
-# it is on main. The message opens no task, so the chief's warm driver plays this turn: Tech's id
+# it is on main. The message opens no task, so the chief's warm connection plays this turn: Tech's id
 # is the one it saved when it formed the team, and the epic is in the pack it started from.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "then deploy it with Homebox" }

@@ -8,7 +8,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{ProjectJob, ProjectRoutine, Schedule};
 use x100_core::money::{Money, Percent};
 use x100_core::process::ProcessName;
-use x100_core::run::Incompatible;
+use x100_core::run::{Incompatible, Lease};
 use x100_core::skill::{SkillChange, SkillName};
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
 use x100_core::task::{Progress, Verdict};
@@ -225,7 +225,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             id: ActionId::from_u128(1),
             agent: agent(1),
             request: Request::Tool {
-                lease: DriverId::from_u128(1),
+                lease: Lease::first(x100_core::id::RunId::from_u128(1)),
                 call,
             },
         };

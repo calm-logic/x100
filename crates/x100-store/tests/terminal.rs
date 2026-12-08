@@ -3,7 +3,7 @@ mod common;
 use std::thread;
 
 use x100_core::bytes::Bytes;
-use x100_core::id::DriverId;
+use x100_core::run::Lease;
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::time::Timestamp;
 use x100_store::ProjectStore;
@@ -29,7 +29,10 @@ fn chunks_read_back_in_order_and_bytes_of_every_value_come_back_exactly() {
     let dir = tempfile::tempdir().unwrap();
     let (_, clock) = common::clock();
     let store = ProjectStore::open(dir.path(), clock).unwrap();
-    let (d, other) = (DriverId::from_u128(1), DriverId::from_u128(2));
+    let (d, other) = (
+        Lease::first(x100_core::id::RunId::from_u128(1)),
+        Lease::first(x100_core::id::RunId::from_u128(2)),
+    );
     let t = &store.terminals;
 
     let all: Vec<u8> = (0..=255).collect();
@@ -56,14 +59,18 @@ fn chunks_read_back_in_order_and_bytes_of_every_value_come_back_exactly() {
     assert_eq!(tail[0].1, resize(4, 100, 30));
     assert_eq!(t.read(d, Some(TermPos(1)), 2).unwrap().len(), 2);
     assert_eq!(t.last(d).unwrap(), Some(TermPos(5)));
-    assert_eq!(t.last(DriverId::from_u128(3)).unwrap(), None);
+    assert_eq!(
+        t.last(Lease::first(x100_core::id::RunId::from_u128(3)))
+            .unwrap(),
+        None
+    );
 }
 
 #[test]
 fn positions_continue_after_the_store_is_reopened() {
     let dir = tempfile::tempdir().unwrap();
     let (_, clock) = common::clock();
-    let d = DriverId::from_u128(1);
+    let d = Lease::first(x100_core::id::RunId::from_u128(1));
     {
         let store = ProjectStore::open(dir.path(), clock.clone()).unwrap();
         store.terminals.append(d, resize(1, 80, 24)).unwrap();
@@ -82,7 +89,7 @@ fn following_from_a_position_gets_the_stored_chunks_then_new_ones_with_none_miss
     let dir = tempfile::tempdir().unwrap();
     let (_, clock) = common::clock();
     let store = ProjectStore::open(dir.path(), clock).unwrap();
-    let d = DriverId::from_u128(1);
+    let d = Lease::first(x100_core::id::RunId::from_u128(1));
     let t = store.terminals.clone();
     for i in 1..=20 {
         t.append(d, output(i, vec![i as u8])).unwrap();

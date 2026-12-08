@@ -2,8 +2,9 @@ mod common;
 
 use common::*;
 use x100_core::action::{ActionKind, AskMeAbout, ClassifiedBy, Decision, Request, Risk};
-use x100_core::id::{AgentId, DriverId, TaskId};
+use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
+use x100_core::run::Lease;
 use x100_gate::{AllowedOnce, AtOnce, Effect, Shown, resume, tell_agent};
 
 fn some_agent_with_a_task() -> (x100_core::fold::ProjectState, AgentId, TaskId) {
@@ -103,7 +104,7 @@ fn an_approved_command_is_allowed_once_for_that_agent_only() {
     );
 
     let from_new_lease = Request::Command {
-        lease: DriverId::from_u128(4_000),
+        lease: Lease::first(RunId::from_u128(4_000)),
         command: "wrangler deploy --env production".into(),
     };
     assert_eq!(once.take(me, None, &from_new_lease), Some(held.id));
@@ -396,7 +397,7 @@ fn approve_lets_the_retry_through_once_and_deny_does_not() {
     let mut once = AllowedOnce::new();
     once.grant(&first, None);
     let retry = Request::Command {
-        lease: DriverId::from_u128(5_000),
+        lease: Lease::first(RunId::from_u128(5_000)),
         command: "wrangler deploy --env production".into(),
     };
     assert_eq!(once.take(f.backend, None, &retry), Some(first.id));

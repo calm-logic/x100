@@ -1,9 +1,9 @@
 use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};
-use x100_core::id::DriverId;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Usage};
+use x100_core::run::Lease;
 use x100_core::run::{ContextFill, Failure};
 use x100_core::thread::{SubEnd, SubEvent};
 
@@ -65,7 +65,7 @@ impl ClaudeStream {
         initial_context: String,
         expects_tools: bool,
         session: Option<String>,
-        lease: DriverId,
+        lease: Lease,
     ) -> Self {
         Self {
             start_pack,
@@ -654,7 +654,7 @@ mod tests {
             String::new(),
             false,
             None,
-            DriverId::from_u128(1),
+            Lease::first(x100_core::id::RunId::from_u128(1)),
         );
         let mut fx = Effects::default();
         claude.line(
@@ -680,7 +680,7 @@ mod tests {
             String::new(),
             false,
             Some("s".into()),
-            DriverId::from_u128(1),
+            Lease::first(x100_core::id::RunId::from_u128(1)),
         );
         let mut fx = Effects::default();
         for line in lines.lines() {
@@ -806,7 +806,7 @@ mod tests {
             String::new(),
             false,
             Some("s".into()),
-            DriverId::from_u128(1),
+            Lease::first(x100_core::id::RunId::from_u128(1)),
         );
         let (mut first, mut again) = (Effects::default(), Effects::default());
         for line in [&call, &result] {
@@ -833,7 +833,7 @@ mod tests {
             String::new(),
             false,
             Some("sess-1".into()),
-            DriverId::from_u128(1),
+            Lease::first(x100_core::id::RunId::from_u128(1)),
         );
         let mut fx = Effects::default();
         let events = [
@@ -948,7 +948,7 @@ mod tests {
             String::new(),
             false,
             Some("sess-2".into()),
-            DriverId::from_u128(1),
+            Lease::first(x100_core::id::RunId::from_u128(1)),
         );
         let mut fx = Effects::default();
         let events = [

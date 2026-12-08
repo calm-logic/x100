@@ -5,7 +5,8 @@ use common::*;
 use serde_json::{Value, json};
 use x100_core::action::Request;
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, DriverId, TaskId};
+use x100_core::id::{AgentId, RunId, TaskId};
+use x100_core::run::Lease;
 use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::tool::ToolCall;
 use x100_harness::ToolEndpoint;
@@ -31,6 +32,18 @@ steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
+# A turn whose connection crashes, so the run takes it over at its next lease generation.
+[[turn]]
+when = { input_contains = "CRASH", start_pack_contains = "which failed" }
+steps = [
+  { call = { schedule = { when = { once = { at = 1794423600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Taken over.", done = 0 } } } },
+]
+
+[[turn]]
+when = { input_contains = "CRASH" }
+steps = [{ crash = 3 }]
+
 # Anyone else waits on a job of its own, far off, so its connection stays warm.
 [[turn]]
 repeat = true
@@ -49,11 +62,11 @@ async fn world(brief: &str) -> (World, TaskId) {
     (w, task)
 }
 
-fn acting(s: &ProjectState, agent: AgentId) -> DriverId {
+fn acting(s: &ProjectState, agent: AgentId) -> Lease {
     s.acting_lease(agent).expect("the agent has a connection")
 }
 
-fn endpoint(w: &World, lease: DriverId) -> ToolEndpoint {
+fn endpoint(w: &World, lease: Lease) -> ToolEndpoint {
     w.endpoints.lock().unwrap()[&lease].clone()
 }
 
@@ -80,7 +93,7 @@ fn parsed(answer: &Answer) -> Value {
     serde_json::from_str(&answer.text).expect("the reply is JSON")
 }
 
-fn calls_by(s: &ProjectState, agent: AgentId) -> Vec<(DriverId, String)> {
+fn calls_by(s: &ProjectState, agent: AgentId) -> Vec<(Lease, String)> {
     s.actions()
         .filter(|a| a.action.agent == agent)
         .filter_map(|a| match &a.action.request {
@@ -115,7 +128,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     assert!(base.starts_with("http://127.0.0.1:"), "{base}");
     assert_eq!(
         endpoint(&w, ceo_lease).url,
-        format!("{base}/connections/{ceo_lease}/mcp")
+        format!("{base}/runs/{}/{}/mcp", ceo_lease.run, ceo_lease.generation)
     );
     assert_ne!(endpoint(&w, ceo_lease), endpoint(&w, tech_lease));
 
@@ -255,26 +268,33 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_replaced_connection_is_fenced_off_and_its_successor_acts() {
+async fn a_crashed_lease_is_fenced_off_and_its_runs_next_generation_acts() {
     let (w, _) = world("Get started.").await;
     let first = acting(&w.state(), w.ceo);
     let old = endpoint(&w, first);
-    w.orch.stop_driver(w.project, first).await.expect("stopped");
     w.orch
-        .send_chat(w.project, "Carry on.".into(), vec![], None)
+        .send_chat(w.project, "CRASH".into(), vec![], None)
         .await
         .expect("sent");
     w.settle().await;
     let second = acting(&w.state(), w.ceo);
-    assert_ne!(first, second);
+    assert_eq!(
+        second,
+        Lease {
+            run: first.run,
+            generation: first.generation + 1
+        },
+        "the takeover is the same run's next lease generation"
+    );
     let new = endpoint(&w, second);
+    let stale_why = format!("the run's live lease is generation {}", second.generation);
 
     let brd = json!({ "spec": "brd", "status": "draft", "body": "# BRD" });
     let seq = w.state().seq();
     let stale = Client::new(&old);
     let refused = stale.call("write_spec", brd.clone()).await;
     assert!(refused.is_error, "{refused:?}");
-    assert!(refused.text.contains("stopped acting"), "{refused:?}");
+    assert!(refused.text.contains(&stale_why), "{refused:?}");
     assert!(
         stale.tools().await.is_err(),
         "a fenced connection is offered nothing"
@@ -291,7 +311,7 @@ async fn a_replaced_connection_is_fenced_off_and_its_successor_acts() {
         call,
     )
     .await;
-    assert!(in_process.is_err_and(|e| e.contains("stopped acting")));
+    assert!(in_process.is_err_and(|e| e.contains(&stale_why)));
 
     let made_up = Client::at(&new.url, "not-a-token");
     let forged = made_up.call("write_spec", brd.clone()).await;
@@ -300,8 +320,10 @@ async fn a_replaced_connection_is_fenced_off_and_its_successor_acts() {
         "{forged:?}"
     );
     let nobody = Client::at(
-        &new.url
-            .replace(&second.to_string(), &DriverId::from_u128(99).to_string()),
+        &new.url.replace(
+            &second.to_string(),
+            &Lease::first(RunId::from_u128(99)).to_string(),
+        ),
         &new.token,
     );
     assert!(nobody.call("write_spec", brd.clone()).await.is_error);
@@ -310,9 +332,9 @@ async fn a_replaced_connection_is_fenced_off_and_its_successor_acts() {
     assert!(w.state().spec(SpecKind::Brd).is_none());
     let refusals = w.desk.refusals();
     for (lease, why) in [
-        (first, "stopped acting"),
+        (first, stale_why.as_str()),
         (second, "not given to"),
-        (DriverId::from_u128(99), "not given to"),
+        (Lease::first(RunId::from_u128(99)), "not given to"),
     ] {
         assert!(
             refusals.iter().any(|r| r.lease == lease

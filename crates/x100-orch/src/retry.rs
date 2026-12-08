@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use x100_core::id::{DriverId, HarnessId};
+use x100_core::id::HarnessId;
+use x100_core::run::Lease;
 use x100_core::time::Timestamp;
 
 use crate::sandbox::LoginFiles;
@@ -21,7 +22,7 @@ struct Retry {
     since: Timestamp,
     failed: u32,
     due: Timestamp,
-    trying: Option<DriverId>,
+    trying: Option<Lease>,
     woken: bool,
     login: Option<LoginFiles>,
 }
@@ -82,7 +83,7 @@ impl Schedule {
             .map(|(h, _)| *h)
     }
 
-    pub fn started(&mut self, harness: HarnessId, lease: DriverId, now: Timestamp) {
+    pub fn started(&mut self, harness: HarnessId, lease: Lease, now: Timestamp) {
         if let Some(r) = self.harnesses.get_mut(&harness)
             && r.trying.is_none()
             && r.due <= now
@@ -91,7 +92,7 @@ impl Schedule {
         }
     }
 
-    pub fn ended(&mut self, lease: DriverId, now: Timestamp) {
+    pub fn ended(&mut self, lease: Lease, now: Timestamp) {
         for r in self.harnesses.values_mut() {
             if r.trying == Some(lease) {
                 r.trying = None;
@@ -106,6 +107,7 @@ impl Schedule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use x100_core::id::RunId;
 
     fn at(secs: u64) -> Timestamp {
         Timestamp::from_millis(1_000_000 + secs * 1000)
@@ -139,14 +141,14 @@ mod tests {
         assert!(!s.tick(vec![block(h, at(0))], at(11)), "and not again");
         assert_eq!(s.due(at(10)).collect::<Vec<_>>(), [h]);
 
-        let first = DriverId::from_u128(1);
+        let first = Lease::first(RunId::from_u128(1));
         s.started(h, first, at(10));
         assert_eq!(s.due(at(12)).count(), 0, "one try at a time");
         s.ended(first, at(15));
         assert_eq!(s.due(at(34)).count(), 0);
         assert_eq!(s.due(at(35)).collect::<Vec<_>>(), [h], "twenty seconds on");
 
-        let second = DriverId::from_u128(2);
+        let second = Lease::first(RunId::from_u128(2));
         s.started(h, second, at(35));
         s.ended(second, at(35));
         assert_eq!(s.due(at(74)).count(), 0);
@@ -158,14 +160,14 @@ mod tests {
         let h = HarnessId::from_u128(1);
         let mut s = Schedule::default();
         s.tick(vec![block(h, at(0))], at(10));
-        s.started(h, DriverId::from_u128(1), at(10));
-        s.ended(DriverId::from_u128(1), at(10));
+        s.started(h, Lease::first(RunId::from_u128(1)), at(10));
+        s.ended(Lease::first(RunId::from_u128(1)), at(10));
         s.tick(vec![], at(11));
         assert_eq!(s.due(at(1000)).count(), 0, "unblocked");
         s.tick(vec![block(h, at(500))], at(500));
         assert_eq!(s.due(at(509)).count(), 0);
         assert_eq!(s.due(at(510)).collect::<Vec<_>>(), [h], "ten seconds after");
-        s.started(h, DriverId::from_u128(2), at(505));
+        s.started(h, Lease::first(RunId::from_u128(2)), at(505));
         assert_eq!(
             s.due(at(510)).count(),
             1,
@@ -192,8 +194,8 @@ mod tests {
             )
         };
         with_login(&mut s, at(10));
-        s.started(h, DriverId::from_u128(1), at(10));
-        s.ended(DriverId::from_u128(1), at(12));
+        s.started(h, Lease::first(RunId::from_u128(1)), at(10));
+        s.ended(Lease::first(RunId::from_u128(1)), at(12));
         with_login(&mut s, at(13));
         assert_eq!(s.due(at(13)).count(), 0, "waiting twenty seconds");
         let new = dir.path().join("new");

@@ -8,16 +8,16 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::Shown;
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
+use x100_core::id::{AgentId, InboxItemId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
-use x100_core::run::{Driver, LeaseEvent, RunPurpose, StartReason, View};
+use x100_core::run::{Lease, LeaseEvent, LeaseStart, Run, RunEvent, RunPurpose};
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, Verdict};
 use x100_core::task_history::{self, Ask, Range, Series, TaskTimes};
 use x100_core::task_search::{TaskFilter, TaskStatus};
-use x100_core::testing::{MACHINE, opus};
+use x100_core::testing::opus;
 use x100_core::time::Timestamp;
 
 const HOUR: u64 = 3_600_000;
@@ -102,7 +102,7 @@ impl Log {
 
     fn turn_on(&mut self, task: TaskId) -> &mut Self {
         let item = InboxItemId::from_u128(1_000 + self.events.len() as u128);
-        let lease = DriverId::from_u128(2_000 + self.events.len() as u128);
+        let lease = Lease::first(RunId::from_u128(2_000 + self.events.len() as u128));
         let on = opus();
         self.push(ProjectEvent::Agent {
             agent: WORKER,
@@ -111,22 +111,21 @@ impl Log {
                 what: InboxItem::Task { task },
             },
         });
-        self.push(ProjectEvent::DriverStarted(Driver {
-            id: lease,
-            run: x100_core::id::RunId::from_driver(lease),
-            parent_run: None,
+        self.push(ProjectEvent::RunOpened(Run {
+            id: lease.run,
             agent: WORKER,
-            harness: on.harness,
-            model: on.model,
-            effort: Effort::Medium,
-            machine: MACHINE,
             purpose: RunPurpose::Work,
-            view: View::Headless,
-            why: StartReason::Wake,
-            chosen: Default::default(),
             task: Some(task),
+            parent: None,
         }));
-        self.push(ProjectEvent::Driver {
+        self.push(ProjectEvent::Run {
+            run: lease.run,
+            event: RunEvent::LeaseGranted {
+                generation: lease.generation,
+                grant: x100_core::testing::grant(on, Effort::Medium, LeaseStart::Wake),
+            },
+        });
+        self.push(ProjectEvent::Lease {
             lease,
             event: LeaseEvent::TurnStarted { given: vec![item] },
         })

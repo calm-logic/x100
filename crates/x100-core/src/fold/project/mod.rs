@@ -30,8 +30,8 @@ use self::gate::GateIndex;
 pub use self::rounds::{CurvePoint, ObjectiveRecord, RoundRecord};
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, EvidenceEntry, FileRecord, JobRecord, LeaseRecord,
-    MessageRecord, ReflectionRecord, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent,
-    TaskRecord,
+    MessageRecord, ReflectionRecord, RunRecord, SkillRecord, SpecDocRecord, SpecItemRecord,
+    SpecRecord, Spent, TaskRecord,
 };
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
 use crate::after_merge::AfterMergeRecord;
@@ -42,8 +42,8 @@ use crate::effort::EffortRange;
 use crate::environment::Environment;
 use crate::event::{Envelope, ProjectEvent, Seq};
 use crate::id::{
-    ActionId, AgentId, BranchId, CodebaseId, DriverId, EnvironmentId, EvidenceId, FileId, JobId,
-    MessageId, SpecDocId, SpecId, TaskId,
+    ActionId, AgentId, BranchId, CodebaseId, EnvironmentId, EvidenceId, FileId, JobId, MessageId,
+    RunId, SpecDocId, SpecId, TaskId,
 };
 use crate::job::ProjectJob;
 use crate::ledger::{Budgets, Spend};
@@ -51,6 +51,7 @@ use crate::money::Usage;
 use crate::objective::RoundNo;
 use crate::party::Actor;
 use crate::project::{Identity, SettingChange, Settings};
+use crate::run::{Lease, RunEvent};
 use crate::spec::SpecKind;
 use crate::team::{Team, TeamOp};
 use crate::time::Timestamp;
@@ -107,7 +108,8 @@ pub struct ProjectState {
     pub(super) seq: Option<Seq>,
     pub(super) project: Option<Project>,
     pub(super) agents: BTreeMap<AgentId, AgentRecord>,
-    pub(super) leases: BTreeMap<DriverId, LeaseRecord>,
+    pub(super) runs: BTreeMap<RunId, RunRecord>,
+    pub(super) leases: BTreeMap<Lease, LeaseRecord>,
     pub(super) tasks: BTreeMap<TaskId, TaskRecord>,
     pub(super) messages: BTreeMap<MessageId, MessageRecord>,
     pub(super) chat: Vec<ChatEntry>,
@@ -265,7 +267,7 @@ impl ProjectState {
             Err(FoldError {
                 seq: e.seq,
                 record: None,
-                cause,
+                cause: Box::new(cause),
             })
         };
         let Some(project) = &self.project else {
@@ -307,26 +309,35 @@ impl ProjectState {
                     return refuse(Corrupt::EnvironmentHttpAuthority(why));
                 }
             }
-            ProjectEvent::DriverStarted(d) => {
-                if let Some(range) = project.team.effort(d.agent) {
+            ProjectEvent::Run {
+                run,
+                event: RunEvent::LeaseGranted { generation, grant },
+            } => {
+                let agent = self.runs.get(run).map(|r| r.run.agent);
+                if let Some(agent) = agent
+                    && let Some(range) = project.team.effort(agent)
+                {
                     let picked = project.chat_pick.as_ref().is_some_and(|c| {
-                        let chief = project.ceo == d.agent;
-                        let held = match d.chosen {
+                        let chief = project.ceo == agent;
+                        let held = match grant.chosen {
                             crate::run::Chosen::Pick => chief,
                             crate::run::Chosen::Fixed => c.fix_subagents,
                             _ => false,
                         };
-                        (chief && c.effort == Some(d.effort))
-                            || (held && c.model.as_ref() == Some(&d.model))
+                        (chief && c.effort == Some(grant.effort))
+                            || (held && c.model.as_ref() == Some(&grant.model))
                     });
-                    if !range.contains(d.effort) && !picked {
+                    if !range.contains(grant.effort) && !picked {
                         return Err(FoldError {
                             seq: e.seq,
-                            record: Some(Record::Driver(d.id)),
-                            cause: Corrupt::OutOfRange {
-                                effort: d.effort,
+                            record: Some(Record::Lease(Lease {
+                                run: *run,
+                                generation: *generation,
+                            })),
+                            cause: Box::new(Corrupt::OutOfRange {
+                                effort: grant.effort,
                                 range,
-                            },
+                            }),
                         });
                     }
                 }
@@ -342,7 +353,7 @@ impl ProjectState {
             return Err(FoldError {
                 seq: e.seq,
                 record: None,
-                cause: Corrupt::OutOfOrder { expected },
+                cause: Box::new(Corrupt::OutOfOrder { expected }),
             });
         }
         self.admit(e)?;
@@ -358,10 +369,16 @@ impl ProjectState {
             .map_err(|(record, cause)| FoldError {
                 seq: e.seq,
                 record,
-                cause,
+                cause: Box::new(cause),
             })?;
         if let Some(step) = bare {
             self.bare_team_history(stamp, step);
+        }
+        if matches!(
+            e.event,
+            ProjectEvent::Task { .. } | ProjectEvent::Agent { .. }
+        ) {
+            self.close_runs(e.at, &mut ch);
         }
         self.signals_of(stamp, &e.event, &mut ch);
         self.first_message_after(&e.event, e.by);
@@ -408,8 +425,9 @@ impl ProjectState {
             }
             P::AgentAdded(a) => self.agent_added(s, a, ch),
             P::Agent { agent, event: e } => self.agent_event(s.seq, *agent, e, event, ch),
-            P::DriverStarted(d) => self.lease_started(s, d, ch),
-            P::Driver { lease, event } => self.lease_event(s.at, *lease, event, ch),
+            P::RunOpened(r) => self.run_opened(s, r, ch),
+            P::Run { run, event } => self.run_event(s, *run, event, ch),
+            P::Lease { lease, event } => self.lease_event(s.at, *lease, event, ch),
             P::ProcessStarted(p) => self.process_started(s, p, ch),
             P::PortExposed {
                 agent,
@@ -417,9 +435,7 @@ impl ProjectState {
                 exposed,
             } => self.port_exposed(*agent, name, *exposed, ch),
             P::ProcessStopped { agent, name, .. } => self.process_stopped(agent, name, ch),
-            P::Checkpointed { agent, .. } | P::BranchRefreshed { agent, .. } => {
-                self.agent_mut(*agent).map(|_| ())
-            }
+            P::BranchRefreshed { agent, .. } => self.agent_mut(*agent).map(|_| ()),
             P::BuildOutputMeasured { agent, output } => {
                 self.agent_mut(*agent)?.build_output = Some(output.clone());
                 ch.part(ProjectPart::Team).record(Record::Agent(*agent));

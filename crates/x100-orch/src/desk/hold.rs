@@ -4,11 +4,11 @@ use std::time::Duration;
 use x100_core::comment::Target;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, DriverId, InboxItemId, RunId, TaskId};
+use x100_core::id::{AgentId, InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
-use x100_core::run::LeaseEvent;
+use x100_core::run::{Lease, LeaseEvent};
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ReadState, ThreadKey};
 
 use super::{Desk, Ticket, fence};
@@ -53,7 +53,7 @@ impl Desk {
         &self,
         shared: Option<&Arc<Shared>>,
         ctx: &ProjectCtx,
-        lease: DriverId,
+        lease: Lease,
     ) -> bool {
         let Some(shared) = shared else {
             return false;
@@ -64,7 +64,7 @@ impl Desk {
         let harness = ctx
             .store
             .log
-            .with_state(|s| s.lease(lease).map(|d| d.lease.harness));
+            .with_state(|s| s.lease(lease).map(|d| d.grant.harness));
         harness
             .and_then(|h| shared.harness(h))
             .is_some_and(|h| h.supports().holds_calls)
@@ -75,7 +75,7 @@ impl Desk {
         let Some((agent, task, turn)) = ctx.store.log.with_state(|s| {
             let agent = fence(s, lease).ok()?;
             let d = s.lease(lease)?;
-            Some((agent, d.lease.task, d.turns))
+            Some((agent, d.run.task, d.turns))
         }) else {
             return reply;
         };
@@ -157,7 +157,7 @@ impl Desk {
         let Some((agent, task, turn)) = ctx.store.log.with_state(|s| {
             let agent = fence(s, lease).ok()?;
             let d = s.lease(lease)?;
-            Some((agent, d.lease.task, d.turns))
+            Some((agent, d.run.task, d.turns))
         }) else {
             return reply;
         };
@@ -170,7 +170,7 @@ impl Desk {
         }
     }
 
-    fn closed(&self, lease: DriverId) -> bool {
+    fn closed(&self, lease: Lease) -> bool {
         self.passes
             .lock()
             .expect("desk lock")
@@ -178,7 +178,7 @@ impl Desk {
             .is_none_or(|p| p.closed)
     }
 
-    fn waited(&self, lease: DriverId, more: Option<Duration>) -> Duration {
+    fn waited(&self, lease: Lease, more: Option<Duration>) -> Duration {
         let mut passes = self.passes.lock().expect("desk lock");
         let Some(pass) = passes.get_mut(&lease) else {
             return Duration::ZERO;
@@ -193,7 +193,7 @@ impl Desk {
     async fn take(
         &self,
         ctx: &Arc<ProjectCtx>,
-        (agent, lease, turn): (AgentId, DriverId, u32),
+        (agent, lease, turn): (AgentId, Lease, u32),
         task: Option<TaskId>,
         which: Take,
     ) -> Option<Result<String, ()>> {
@@ -246,10 +246,6 @@ impl Desk {
                     return (Vec::new(), Vec::new(), None);
                 }
                 let text = pack::turn_input(s, agent, task, &still, &ready.notes);
-                let run_id = s
-                    .lease(lease)
-                    .map(|d| d.lease.run)
-                    .unwrap_or_else(|| RunId::from_driver(lease));
                 let acting = s.lease(lease).and_then(|d| d.task).or(task);
                 let stored_text = redactor.redact_str(&text);
                 let first_id = still[0];
@@ -268,8 +264,9 @@ impl Desk {
                     ),
                 };
                 let mut item = NewThreadItem::for_run(
-                    &ThreadKey::lease(agent, lease),
-                    run_id,
+                    &ThreadKey::run(agent, lease.run),
+                    lease,
+                    lease.run,
                     format!("x100:{lease}:{tag}:{first_id}"),
                     clock.now(),
                     ItemBody::Input {
@@ -288,7 +285,7 @@ impl Desk {
                     .collect();
                 events.push((
                     Actor::Daemon,
-                    ProjectEvent::Driver {
+                    ProjectEvent::Lease {
                         lease,
                         event: LeaseEvent::ItemsGiven { given: still, via },
                     },

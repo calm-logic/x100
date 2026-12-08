@@ -2,9 +2,9 @@ use std::time::Duration;
 
 use x100_core::capacity::Account;
 use x100_core::fold::{DaemonState, LeaseRecord, ProjectState};
-use x100_core::id::DriverId;
 use x100_core::money::Percent;
-use x100_core::run::{Driver, PlannedReason, RetireReason};
+use x100_core::run::Lease;
+use x100_core::run::{LeaseGrant, PlannedReason, RetireReason};
 use x100_core::task::TaskState;
 use x100_core::time::Timestamp;
 
@@ -28,13 +28,13 @@ pub enum Upkeep {
     End(RetireReason),
 }
 
-pub fn warm_until(daemon: &DaemonState, lease: &Driver, now: Timestamp) -> Timestamp {
+pub fn warm_until(daemon: &DaemonState, lease: &LeaseGrant, now: Timestamp) -> Timestamp {
     warm_until_with(daemon, lease, now, None)
 }
 
 pub fn warm_until_with(
     daemon: &DaemonState,
-    lease: &Driver,
+    lease: &LeaseGrant,
     now: Timestamp,
     observed: Option<Duration>,
 ) -> Timestamp {
@@ -53,18 +53,18 @@ pub fn upkeep(world: &World, warm: &Warm) -> Upkeep {
     if !rec.state.is_live() {
         return Upkeep::Keep;
     }
-    let d = &rec.lease;
+    let (d, run) = (&rec.grant, &rec.run);
     let Some(project) = world.project.project() else {
         return Upkeep::Keep;
     };
-    let Some(range) = project.team.effort(d.agent) else {
+    let Some(range) = project.team.effort(run.agent) else {
         return Upkeep::Keep;
     };
-    let Some(payer) = project.team.payer(d.agent) else {
+    let Some(payer) = project.team.payer(run.agent) else {
         return Upkeep::Keep;
     };
     let mut ask = Ask::new(*world, project, range, range.min(), payer, Percent::ALL);
-    let pick = pick_for(world.project, d.agent, d.purpose);
+    let pick = pick_for(world.project, run.agent, run.purpose);
     ask.model = pick.model;
     ask.effort = pick.effort;
     let c = Candidate {
@@ -86,7 +86,7 @@ pub fn upkeep(world: &World, warm: &Warm) -> Upkeep {
     }
     let between_tasks = world
         .project
-        .agent(d.agent)
+        .agent(run.agent)
         .is_some_and(|a| a.open_tasks.is_empty());
     match worn(world, rec, warm).filter(|_| between_tasks) {
         Some(reason) => Upkeep::End(reason),
@@ -94,15 +94,15 @@ pub fn upkeep(world: &World, warm: &Warm) -> Upkeep {
     }
 }
 
-pub fn hand_off(world: &World, lease: DriverId) -> Option<PlannedReason> {
+pub fn hand_off(world: &World, lease: Lease) -> Option<PlannedReason> {
     let rec = world.project.lease(lease)?;
-    let d = &rec.lease;
+    let (d, run) = (&rec.grant, &rec.run);
     let project = world.project.project()?;
-    let range = project.team.effort(d.agent)?;
-    let payer = project.team.payer(d.agent)?;
-    let needs = crate::rules::needs(world.project, d.agent, range);
+    let range = project.team.effort(run.agent)?;
+    let payer = project.team.payer(run.agent)?;
+    let needs = crate::rules::needs(world.project, run.agent, range);
     let mut ask = Ask::new(*world, project, range, needs, payer, Percent::ALL);
-    let pick = pick_for(world.project, d.agent, d.purpose);
+    let pick = pick_for(world.project, run.agent, run.purpose);
     ask.effort = pick.effort.or_else(|| {
         let model = pick.model.as_ref()?;
         crate::rules::picked_model_effort(world, model, range, needs)
@@ -143,7 +143,7 @@ pub(crate) fn worn(world: &World, rec: &LeaseRecord, warm: &Warm) -> Option<Reti
     let chief_with_active_work = world
         .project
         .project()
-        .is_some_and(|p| p.ceo == rec.lease.agent)
+        .is_some_and(|p| p.ceo == rec.run.agent)
         && has_active_tasks(world.project);
     if chief_with_active_work {
         return None;

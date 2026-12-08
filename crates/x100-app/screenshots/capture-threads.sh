@@ -44,7 +44,7 @@ daemon=$!
 sock=$work/data/x100d.sock
 until [[ -S $sock ]]; do sleep 0.2; done
 x100() { "$bin/x100" --socket "$sock" "$@"; }
-# Where no sandbox can be made, no driver would start without this.
+# Where no sandbox can be made, no connection would start without this.
 python3 -I "$here/run-uncontained.py" "$sock"
 
 window() {

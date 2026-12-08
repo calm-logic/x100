@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use x100_core::id::{AgentId, DriverId, RunId, TaskId};
+use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::thread::{
-    NewThreadItem, Pos, ReadState, ThreadItem, ThreadKind, UNATTRIBUTED_PREFIX,
+    NewThreadItem, Pos, ReadState, ThreadItem, ThreadKey, ThreadKind, UNATTRIBUTED_PREFIX,
 };
 use x100_core::time::Timestamp;
 
@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS thread_items (
     position    INTEGER NOT NULL,
     item_id     TEXT NOT NULL,
     run_id      TEXT,
-    driver_id   TEXT,
+    lease       TEXT,
+    thread_run  TEXT,
     parent_call TEXT,
     agent_id    TEXT,
     task_id     TEXT,
@@ -66,9 +67,9 @@ CREATE INDEX IF NOT EXISTS thread_items_at
     ON thread_items (at, id);
 CREATE INDEX IF NOT EXISTS thread_items_thread_kind_pos
     ON thread_items (thread_kind, thread, position);
-CREATE INDEX IF NOT EXISTS thread_items_agent_connection_pos
-    ON thread_items (agent_id, driver_id, parent_call, position)
-    WHERE agent_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS thread_items_thread_run
+    ON thread_items (thread_run)
+    WHERE thread_run IS NOT NULL;
 
 CREATE VIRTUAL TABLE IF NOT EXISTS thread_items_fts USING fts5(
     search_text,
@@ -95,7 +96,7 @@ END;";
 const NEXT_REVISION: &str =
     "(SELECT coalesce(max(revision), 0) + 1 FROM thread_items WHERE thread = ?1)";
 
-const SELECT_COLS: &str = "id, thread, thread_kind, position, item_id, run_id, driver_id, parent_call, agent_id, task_id, turn, author, at, visibility, streaming, read_state, payload";
+const SELECT_COLS: &str = "id, thread, thread_kind, position, item_id, run_id, lease, parent_call, agent_id, task_id, turn, author, at, visibility, streaming, read_state, payload";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpsertOutcome {
@@ -107,7 +108,7 @@ pub enum UpsertOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadSummary {
     pub thread: String,
-    pub lease: DriverId,
+    pub key: ThreadKey,
     pub run: Option<RunId>,
     pub call: Option<String>,
     pub entries: u64,
@@ -308,25 +309,25 @@ impl ThreadStore {
     pub fn list_threads(&self, agent: AgentId) -> Result<Vec<ThreadSummary>> {
         let conn = self.log.reader();
         let mut stmt = conn.prepare_cached(
-            "SELECT thread, driver_id, parent_call, COUNT(*), MIN(position), MAX(position) \
-             FROM thread_items WHERE agent_id = ?1 AND thread_kind = 'run' AND driver_id IS NOT NULL \
-             GROUP BY thread, driver_id, parent_call ORDER BY MIN(at), MIN(id)",
+            "SELECT thread, parent_call, COUNT(*), MIN(position), MAX(position) \
+             FROM thread_items WHERE agent_id = ?1 AND thread_kind = 'run' \
+             GROUP BY thread, parent_call ORDER BY MIN(at), MIN(id)",
         )?;
         let rows: Vec<(String, Option<String>, i64, i64, i64)> = stmt
             .query_map(params![agent.to_string()], |r| {
-                Ok((r.get(0)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
             })?
             .collect::<std::result::Result<_, _>>()?;
         let mut out = Vec::new();
         for (thread, call, entries, first, last) in rows {
             let a = read_position(&conn, &thread, Pos(first as u64))?;
             let b = read_position(&conn, &thread, Pos(last as u64))?;
-            let Some(lease) = a.driver_id else {
+            let Ok(key) = thread.parse::<ThreadKey>() else {
                 continue;
             };
             out.push(ThreadSummary {
                 thread,
-                lease,
+                key,
                 run: b.run_id.or(a.run_id),
                 call,
                 entries: entries as u64,
@@ -412,13 +413,13 @@ impl ThreadStore {
         Ok(found)
     }
 
-    pub(crate) fn run_threads_for_connection(&self, lease: DriverId) -> Result<Vec<RunThreadRow>> {
+    pub(crate) fn run_threads_of(&self, run: RunId) -> Result<Vec<RunThreadRow>> {
         let conn = self.log.reader();
         let mut stmt = conn.prepare_cached(
             "SELECT DISTINCT thread, run_id, parent_call FROM thread_items \
-             WHERE driver_id = ?1 AND thread_kind = 'run'",
+             WHERE thread_run = ?1 AND thread_kind = 'run'",
         )?;
-        let rows = stmt.query_map(params![lease.to_string()], |r| {
+        let rows = stmt.query_map(params![run.to_string()], |r| {
             let thread: String = r.get(0)?;
             let run: Option<String> = r.get(1)?;
             let parent_call: Option<String> = r.get(2)?;
@@ -627,7 +628,7 @@ fn build_search_query(
     };
     if let Some(q) = query {
         sql.push_str(
-            "SELECT t.id, t.thread, t.thread_kind, t.position, t.item_id, t.run_id, t.driver_id, \
+            "SELECT t.id, t.thread, t.thread_kind, t.position, t.item_id, t.run_id, t.lease, \
              t.parent_call, t.agent_id, t.task_id, t.turn, t.author, t.at, t.visibility, \
              t.streaming, t.read_state, t.payload, \
              snippet(thread_items_fts, 0, '', '', ' … ', 40) \
@@ -637,7 +638,7 @@ fn build_search_query(
         conds.push(format!("thread_items_fts MATCH ?{idx}"));
     } else {
         sql.push_str(
-            "SELECT t.id, t.thread, t.thread_kind, t.position, t.item_id, t.run_id, t.driver_id, \
+            "SELECT t.id, t.thread, t.thread_kind, t.position, t.item_id, t.run_id, t.lease, \
              t.parent_call, t.agent_id, t.task_id, t.turn, t.author, t.at, t.visibility, \
              t.streaming, t.read_state, t.payload FROM thread_items t",
         );
@@ -732,11 +733,11 @@ pub(crate) fn upsert_in_tx(
     tx.execute(
         &format!(
             "INSERT INTO thread_items \
-             (thread, thread_kind, position, item_id, run_id, driver_id, parent_call, agent_id, \
-              task_id, turn, author, at, kind, visibility, streaming, read_state, payload, \
-              search_text, revision) \
+             (thread, thread_kind, position, item_id, run_id, lease, thread_run, parent_call, \
+              agent_id, task_id, turn, author, at, kind, visibility, streaming, read_state, \
+              payload, search_text, revision) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-              ?18, {NEXT_REVISION})"
+              ?18, ?19, {NEXT_REVISION})"
         ),
         params![
             &item.thread,
@@ -744,7 +745,8 @@ pub(crate) fn upsert_in_tx(
             pos as i64,
             &item.item_id,
             item.run_id.map(|r| r.to_string()),
-            item.driver_id.map(|d| d.to_string()),
+            item.lease.map(|l| l.to_string()),
+            item.lease.map(|l| l.run.to_string()),
             item.parent_call.as_deref(),
             item.agent_id.map(|a| a.to_string()),
             item.task_id.map(|t| t.to_string()),
@@ -911,7 +913,7 @@ fn decode_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<(u64, Result<ThreadItem
     let position = r.get::<_, i64>(3)? as u64;
     let item_id: String = r.get(4)?;
     let run_id: Option<String> = r.get(5)?;
-    let driver_id: Option<String> = r.get(6)?;
+    let lease: Option<String> = r.get(6)?;
     let parent_call: Option<String> = r.get(7)?;
     let agent_id: Option<String> = r.get(8)?;
     let task_id: Option<String> = r.get(9)?;
@@ -934,7 +936,7 @@ fn decode_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<(u64, Result<ThreadItem
             position: Pos(position),
             item_id,
             run_id: parse("run_id", run_id).optional()?,
-            driver_id: parse("driver_id", driver_id).optional()?,
+            lease: parse("lease", lease).optional()?,
             parent_call,
             agent_id: parse("agent_id", agent_id).optional()?,
             task_id: parse("task_id", task_id).optional()?,

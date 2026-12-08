@@ -8,25 +8,21 @@ use x100_core::action::{
 };
 use x100_core::event::{ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
-use x100_core::id::{ActionId, AgentId, DriverId, RunId, TaskId};
+use x100_core::id::{ActionId, AgentId, RunId, TaskId};
 use x100_core::money::Usage;
 use x100_core::party::Actor;
+use x100_core::run::Lease;
 use x100_core::testing::fernleaf;
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, Pos, ReadState, ThreadKey};
 use x100_core::time::{FakeClock, Timestamp};
 use x100_store::{Error, ItemFilter, ProjectStore, UpsertOutcome};
 
-fn run_item(
-    agent: AgentId,
-    lease: DriverId,
-    item_id: &str,
-    ms: u64,
-    body: ItemBody,
-) -> NewThreadItem {
-    let key = ThreadKey::lease(agent, lease);
+fn run_item(agent: AgentId, lease: Lease, item_id: &str, ms: u64, body: ItemBody) -> NewThreadItem {
+    let key = ThreadKey::run(agent, lease.run);
     NewThreadItem::for_run(
         &key,
-        RunId::from_driver(lease),
+        lease,
+        lease.run,
         item_id,
         Timestamp::from_millis(ms),
         body,
@@ -38,8 +34,8 @@ fn streaming_deltas_upsert_in_place_with_stable_position_and_no_duplicates() {
     let dir = tempfile::tempdir().unwrap();
     let (_, clock) = common::clock();
     let store = ProjectStore::open(dir.path(), clock).unwrap();
-    let (agent, lease) = (AgentId::from_u128(1), DriverId::from_u128(1));
-    let key = ThreadKey::lease(agent, lease);
+    let (agent, lease) = (AgentId::from_u128(1), Lease::first(RunId::from_u128(1)));
+    let key = ThreadKey::run(agent, lease.run);
     let thread = key.to_string();
 
     let mut d1 = run_item(
@@ -130,8 +126,8 @@ fn steer_read_state_starts_unread_and_flips_only_on_confirmation() {
     let dir = tempfile::tempdir().unwrap();
     let (_, clock) = common::clock();
     let store = ProjectStore::open(dir.path(), clock).unwrap();
-    let (agent, lease) = (AgentId::from_u128(1), DriverId::from_u128(1));
-    let key = ThreadKey::lease(agent, lease);
+    let (agent, lease) = (AgentId::from_u128(1), Lease::first(RunId::from_u128(1)));
+    let key = ThreadKey::run(agent, lease.run);
     let thread = key.to_string();
 
     let mut steer = run_item(
@@ -178,7 +174,7 @@ fn crash_between_item_write_and_event_commit_leaves_neither_and_project_state_un
     }
     let state_before = store.log.state();
     let seq_before = store.log.last().unwrap();
-    let key = ThreadKey::lease(f.backend, f.backend_lease);
+    let key = ThreadKey::run(f.backend, f.backend_lease.run);
     let thread = key.to_string();
     let count_before = store
         .threads
@@ -248,13 +244,13 @@ fn large_fixture_uses_indexes_has_zero_fts_rebuild_on_reopen_and_stays_fast() {
     let (_, clock) = common::clock();
     let agent_a = AgentId::from_u128(10);
     let agent_b = AgentId::from_u128(20);
-    let lease_a = DriverId::from_u128(100);
-    let lease_b = DriverId::from_u128(200);
-    let run_a = RunId::from_driver(lease_a);
+    let lease_a = Lease::first(RunId::from_u128(100));
+    let lease_b = Lease::first(RunId::from_u128(200));
+    let run_a = lease_a.run;
     let task_a = TaskId::from_u128(1000);
     let task_b = TaskId::from_u128(2000);
-    let key_a = ThreadKey::lease(agent_a, lease_a);
-    let key_b = ThreadKey::lease(agent_b, lease_b);
+    let key_a = ThreadKey::run(agent_a, lease_a.run);
+    let key_b = ThreadKey::run(agent_b, lease_b.run);
     let total_rows = 10_200usize;
 
     {
@@ -438,7 +434,7 @@ fn actions_project_into_thread_items_atomically_with_events() {
         clock.set(e.at).unwrap();
         store.log.append(e.by, e.event.clone()).unwrap();
     }
-    let key = ThreadKey::lease(f.backend, f.backend_lease);
+    let key = ThreadKey::run(f.backend, f.backend_lease.run);
     let thread = key.to_string();
     let action_id = ActionId::from_u128(555);
     clock
@@ -537,8 +533,8 @@ fn a_live_thread_follower_hears_an_item_told_twice_once() {
     let dir = tempfile::tempdir().unwrap();
     let (_, clock) = common::clock();
     let store = ProjectStore::open(dir.path(), clock).unwrap();
-    let (agent, lease) = (AgentId::from_u128(3), DriverId::from_u128(3));
-    let thread = ThreadKey::lease(agent, lease).to_string();
+    let (agent, lease) = (AgentId::from_u128(3), Lease::first(RunId::from_u128(3)));
+    let thread = ThreadKey::run(agent, lease.run).to_string();
     let mut heard = store.threads.follow_thread(&thread, None).unwrap();
     let said = |id: &str, text: &str| {
         run_item(
@@ -567,17 +563,21 @@ fn a_resumed_session_replayed_by_a_later_connection_of_the_agent_is_stored_once(
     let (_, clock) = common::clock();
     let agent = AgentId::from_u128(1);
     let (first, resumed, other_task) = (
-        DriverId::from_u128(1),
-        DriverId::from_u128(2),
-        DriverId::from_u128(3),
+        Lease::first(RunId::from_u128(1)),
+        Lease {
+            run: RunId::from_u128(1),
+            generation: 2,
+        },
+        Lease::first(RunId::from_u128(3)),
     );
-    let run = RunId::from_driver(first);
-    let session = |lease: DriverId, run: RunId| {
-        let key = ThreadKey::lease(agent, lease);
+    let run = first.run;
+    let session = |lease: Lease| {
+        let key = ThreadKey::run(agent, lease.run);
         ["claude:s:text:u-1", "claude:s:usage:msg_1"].map(|source| {
             NewThreadItem::for_run(
                 &key,
-                run,
+                lease,
+                lease.run,
                 source,
                 Timestamp::from_millis(10),
                 ItemBody::Text {
@@ -588,7 +588,7 @@ fn a_resumed_session_replayed_by_a_later_connection_of_the_agent_is_stored_once(
     };
     {
         let store = ProjectStore::open(dir.path(), clock.clone()).unwrap();
-        for item in session(first, run) {
+        for item in session(first) {
             assert!(matches!(
                 store.threads.upsert(item).unwrap().0,
                 UpsertOutcome::Inserted(_)
@@ -596,7 +596,7 @@ fn a_resumed_session_replayed_by_a_later_connection_of_the_agent_is_stored_once(
         }
     }
     let store = ProjectStore::open(dir.path(), clock).unwrap();
-    for item in session(resumed, run) {
+    for item in session(resumed) {
         assert!(
             matches!(
                 store.threads.upsert(item).unwrap().0,
@@ -605,7 +605,7 @@ fn a_resumed_session_replayed_by_a_later_connection_of_the_agent_is_stored_once(
             "a later connection of the same run replays the session"
         );
     }
-    for item in session(other_task, RunId::from_driver(other_task)) {
+    for item in session(other_task) {
         assert!(
             matches!(
                 store.threads.upsert(item).unwrap().0,
@@ -614,9 +614,10 @@ fn a_resumed_session_replayed_by_a_later_connection_of_the_agent_is_stored_once(
             "a resume that moved to another task replays the session too"
         );
     }
-    let key = ThreadKey::lease(agent, resumed);
+    let key = ThreadKey::run(agent, resumed.run);
     let fresh = NewThreadItem::for_run(
         &key,
+        resumed,
         run,
         "claude:s:text:u-2",
         Timestamp::from_millis(20),
@@ -626,14 +627,16 @@ fn a_resumed_session_replayed_by_a_later_connection_of_the_agent_is_stored_once(
     );
     assert_eq!(
         store.threads.upsert(fresh).unwrap().0,
-        UpsertOutcome::Inserted(Pos(1))
+        UpsertOutcome::Inserted(Pos(3)),
+        "the run's thread goes on across its lease generations"
     );
     let all = store.threads.read_agent(agent, None, 100).unwrap();
     assert_eq!(all.len(), 3, "{all:#?}");
     let other = AgentId::from_u128(2);
     let theirs = NewThreadItem::for_run(
-        &ThreadKey::lease(other, DriverId::from_u128(9)),
-        RunId::from_driver(DriverId::from_u128(9)),
+        &ThreadKey::run(other, RunId::from_u128(9)),
+        Lease::first(RunId::from_u128(9)),
+        RunId::from_u128(9),
         "claude:s:text:u-1",
         Timestamp::from_millis(30),
         ItemBody::Text {

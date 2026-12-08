@@ -1,16 +1,17 @@
 use std::collections::BTreeSet;
 
 use x100_core::effort::Effort;
-use x100_core::id::{ActionId, AgentId, DriverId, InboxItemId, RunId, TaskId};
+use x100_core::id::{ActionId, AgentId, InboxItemId, RunId, TaskId};
 use x100_core::money::Usage;
+use x100_core::run::Lease;
 use x100_core::thread::{
     ActionBrief, ActionStep, InputKind, ItemBody, NewThreadItem, Partial, Pos, ReadState, Step,
     SubEnd, ThreadItem, ThreadKey, TurnEnd, Visibility,
 };
 use x100_core::time::Timestamp;
 
-fn lease(n: u128) -> DriverId {
-    DriverId::from_u128(n)
+fn lease(n: u128) -> Lease {
+    Lease::first(RunId::from_u128(n))
 }
 
 fn items() -> Vec<ItemBody> {
@@ -84,7 +85,7 @@ fn items() -> Vec<ItemBody> {
         ItemBody::Compaction {
             detail: Some("auto".into()),
         },
-        ItemBody::DriverStarted {
+        ItemBody::ConnectionStarted {
             from: Some(lease(1)),
             model: "claude-sonnet-5-5".into(),
             effort: Effort::High,
@@ -123,11 +124,12 @@ fn every_thread_item_variant_round_trips() {
     let items = items();
     let kinds: BTreeSet<_> = items.iter().map(ItemBody::kind_name).collect();
     assert_eq!(kinds.len(), 19, "a variant has no sample");
-    let key = ThreadKey::lease(AgentId::from_u128(1), lease(1));
+    let key = ThreadKey::run(AgentId::from_u128(1), lease(1).run);
     let run = RunId::from_u128(1);
     for (idx, body) in items.into_iter().enumerate() {
         let mut new_item = NewThreadItem::for_run(
             &key,
+            lease(1),
             run,
             format!("item:{idx}"),
             Timestamp::from_millis(5),

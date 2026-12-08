@@ -9,9 +9,9 @@ use x100_core::comment::Target;
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, DriverId, ProjectId, TaskId};
+use x100_core::id::{AgentId, ProjectId, TaskId};
 use x100_core::message::{ChatPick, Route};
-use x100_core::run::{BringUnder, ContextFill, LeaseEvent, OverShare};
+use x100_core::run::{BringUnder, ContextFill, Lease, LeaseEvent, OverShare, RunEvent};
 use x100_core::task::{TaskEvent, TaskState};
 use x100_core::thread::ItemBody as Item;
 use x100_core::tool::ToolCall;
@@ -256,7 +256,7 @@ impl Rig {
                         .map(|a| (a.role.clone(), a.state.clone(), a.inbox.waiting().count()))
                         .collect::<Vec<_>>(),
                     p.leases()
-                        .map(|d| (d.lease.agent, d.state.clone()))
+                        .map(|d| (d.run.agent, d.state.clone()))
                         .collect::<Vec<_>>(),
                 )
             })
@@ -280,28 +280,39 @@ async fn events(client: &Client, project: ProjectId) -> Vec<ProjectEvent> {
     events.into_iter().map(|e| e.event).collect()
 }
 
-fn leases_of(events: &[ProjectEvent], agent: AgentId) -> Vec<DriverId> {
+fn leases_of(events: &[ProjectEvent], agent: AgentId) -> Vec<Lease> {
+    let mut runs = std::collections::BTreeSet::new();
     events
         .iter()
         .filter_map(|e| match e {
-            ProjectEvent::DriverStarted(d) if d.agent == agent => Some(d.id),
+            ProjectEvent::RunOpened(r) if r.agent == agent => {
+                runs.insert(r.id);
+                None
+            }
+            ProjectEvent::Run {
+                run,
+                event: RunEvent::LeaseGranted { generation, .. },
+            } if runs.contains(run) => Some(Lease {
+                run: *run,
+                generation: *generation,
+            }),
             _ => None,
         })
         .collect()
 }
 
-fn count(events: &[ProjectEvent], lease: DriverId, wanted: fn(&LeaseEvent) -> bool) -> usize {
+fn count(events: &[ProjectEvent], lease: Lease, wanted: fn(&LeaseEvent) -> bool) -> usize {
     events
         .iter()
-        .filter(|e| matches!(e, ProjectEvent::Driver { lease: d, event } if *d == lease && wanted(event)))
+        .filter(|e| matches!(e, ProjectEvent::Lease { lease: d, event } if *d == lease && wanted(event)))
         .count()
 }
 
-fn given_kinds(events: &[ProjectEvent], lease: DriverId) -> Vec<&'static str> {
+fn given_kinds(events: &[ProjectEvent], lease: Lease) -> Vec<&'static str> {
     let given: Vec<x100_core::id::InboxItemId> = events
         .iter()
         .filter_map(|e| match e {
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 lease: d,
                 event: LeaseEvent::ItemsGiven { given, .. },
             } if *d == lease => Some(given.clone()),
@@ -639,7 +650,7 @@ async fn a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_
     let mine: Vec<&LeaseEvent> = log
         .iter()
         .filter_map(|e| match e {
-            ProjectEvent::Driver { lease, event } if *lease == chief => Some(event),
+            ProjectEvent::Lease { lease, event } if *lease == chief => Some(event),
             _ => None,
         })
         .collect();

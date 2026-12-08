@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::watch;
-use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId};
+use x100_core::id::{AgentId, HarnessId, ProjectId};
+use x100_core::run::Lease;
 use x100_core::time::Clock;
 use x100_router::{Managers, Occupancy, Slot};
 
@@ -16,13 +17,13 @@ struct Held {
 
 #[derive(Default)]
 struct Room {
-    slots: BTreeMap<DriverId, Held>,
+    slots: BTreeMap<Lease, Held>,
     managers: BTreeMap<ProjectId, Managers>,
     retries: Schedule,
 }
 
 pub(crate) struct Taken {
-    pub lease: DriverId,
+    pub lease: Lease,
     pub slot: Slot,
     pub harness: HarnessId,
 }
@@ -107,7 +108,7 @@ impl Fleet {
         }
     }
 
-    pub(crate) fn try_ended(&self, lease: DriverId) {
+    pub(crate) fn try_ended(&self, lease: Lease) {
         let now = self.clock.now();
         self.room
             .lock()
@@ -116,7 +117,7 @@ impl Fleet {
             .ended(lease, now);
     }
 
-    pub fn hand_over(&self, from: DriverId, to: DriverId) -> bool {
+    pub fn hand_over(&self, from: Lease, to: Lease) -> bool {
         let mut room = self.room.lock().expect("fleet lock");
         match room.slots.remove(&from) {
             Some(held) => {
@@ -127,7 +128,7 @@ impl Fleet {
         }
     }
 
-    pub fn release(&self, lease: DriverId) {
+    pub fn release(&self, lease: Lease) {
         let now = self.clock.now();
         let freed = {
             let mut room = self.room.lock().expect("fleet lock");
@@ -179,6 +180,7 @@ mod tests {
     use x100_core::id::MachineId;
 
     use super::*;
+    use x100_core::id::RunId;
 
     fn login() -> Login {
         Login("/home/builder/.claude".into())
@@ -191,7 +193,7 @@ mod tests {
         }
     }
 
-    fn taken(lease: DriverId) -> Taken {
+    fn taken(lease: Lease) -> Taken {
         Taken {
             lease,
             slot: on_login(),
@@ -224,12 +226,12 @@ mod tests {
             },
         );
         assert_eq!(kept(&fleet), 2);
-        let theirs_lease = DriverId::from_u128(10);
+        let theirs_lease = Lease::first(RunId::from_u128(10));
         fleet.allocate(theirs, lead, |_| ((), Some(taken(theirs_lease))));
-        let ours_worker = DriverId::from_u128(11);
+        let ours_worker = Lease::first(RunId::from_u128(11));
         fleet.allocate(ours, worker, |_| ((), Some(taken(ours_worker))));
         assert_eq!(kept(&fleet), 2);
-        let ours_lead = DriverId::from_u128(12);
+        let ours_lead = Lease::first(RunId::from_u128(12));
         fleet.allocate(ours, lead, |_| ((), Some(taken(ours_lead))));
         assert_eq!(kept(&fleet), 1);
         fleet.release(ours_lead);

@@ -53,7 +53,7 @@ fn fold(events: Vec<ProjectEvent>) -> Result<(ProjectState, Vec<ProjectPart>), C
         };
         parts = state
             .apply(&envelope)
-            .map_err(|e| e.cause)?
+            .map_err(|e| *e.cause)?
             .parts
             .into_iter()
             .collect();

@@ -321,7 +321,7 @@ fn a_log_from_before_ratings_chooses_as_it_did() {
         CEO,
         on(CLAUDE, "claude-haiku-5-5"),
         Low,
-        x100_core::run::StartReason::Wake,
+        x100_core::run::LeaseStart::Wake,
     );
     assert_eq!(b.state().rating_due(), None);
     assert_eq!(b.state().chief_rating(), None);

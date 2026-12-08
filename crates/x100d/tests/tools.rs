@@ -4,7 +4,7 @@ use common::*;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use x100_core::id::DriverId;
+use x100_core::run::Lease;
 
 async fn post(url: &str, path: &str, token: &str, body: Value) -> std::io::Result<String> {
     let authority = url.strip_prefix("http://").expect("an http address");
@@ -34,7 +34,7 @@ async fn the_daemon_serves_its_tools_on_loopback_and_refuses_strangers() {
     let stop = daemon.stop_handle();
     let task = tokio::spawn(daemon.run());
 
-    let stranger = DriverId::from_u128(42);
+    let stranger = Lease::first(x100_core::id::RunId::from_u128(42));
     let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} });
     let answer = post(
         &url,

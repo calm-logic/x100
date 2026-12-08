@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use tokio::sync::{mpsc, oneshot};
 use x100_core::agent::Position;
-use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
-use x100_core::run::{NextTask, OverShare, RetireReason};
+use x100_core::id::{AgentId, InboxItemId, TaskId};
+use x100_core::run::{Lease, NextTask, OverShare, RetireReason};
 use x100_core::time::Timestamp;
 use x100_router::{Upkeep, Warm};
 
@@ -18,12 +18,12 @@ use super::{Loop, Slot};
 #[derive(Default)]
 pub(super) struct Pool {
     pub(super) live: HashMap<Slot, Live>,
-    pub(super) running: HashMap<DriverId, Slot>,
+    pub(super) running: HashMap<Lease, Slot>,
     pub(super) resumable: HashMap<Slot, Resumable>,
 }
 
 pub(super) struct Live {
-    pub(super) lease: DriverId,
+    pub(super) lease: Lease,
     pub(super) choice: x100_router::Choice,
     pub(super) cmds: mpsc::UnboundedSender<Cmd>,
     pub(super) state: LiveState,
@@ -44,7 +44,7 @@ pub(super) enum LiveState {
 }
 
 pub(super) struct Resumable {
-    lease: DriverId,
+    lease: Lease,
     choice: x100_router::Choice,
     session: String,
     dir: Option<std::path::PathBuf>,
@@ -93,7 +93,7 @@ impl Live {
 }
 
 impl Loop {
-    pub(super) fn idle(&mut self, slot: Slot, lease: DriverId, until: Option<Timestamp>) {
+    pub(super) fn idle(&mut self, slot: Slot, lease: Lease, until: Option<Timestamp>) {
         if let Some(l) = self
             .pool
             .live
@@ -298,7 +298,12 @@ impl Loop {
         };
         let (old, choice) = (live.lease, live.choice.clone());
         let session = live.resumable(from.1, self.ctx.clock.now());
-        let lease = new_id(&*self.shared.clock, DriverId::new);
+        let fresh = new_id(&*self.shared.clock, x100_core::id::RunId::new);
+        let lease = self
+            .ctx
+            .store
+            .log
+            .with_state(|s| s.next_lease(to.0, task, fresh));
         if session.is_none() || !self.shared.fleet.hand_over(old, lease) {
             self.end(from, RetireReason::NextTask(NextTask::NoSession), None)
                 .await;
@@ -314,7 +319,7 @@ impl Loop {
     pub(super) fn start(
         &mut self,
         slot: Slot,
-        lease: DriverId,
+        lease: Lease,
         choice: x100_router::Choice,
         items: Vec<InboxItemId>,
         task: Option<TaskId>,
@@ -378,6 +383,7 @@ impl Loop {
             agent,
             lease,
             task: slot_task,
+            run_task: task,
             choice,
             first: items,
             carried,

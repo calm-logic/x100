@@ -323,7 +323,7 @@ fn a_project_with_a_build_room_keeps_that_much_disk_for_each_live_connection_and
             agent,
             small(),
             Effort::Low,
-            x100_core::run::StartReason::Wake,
+            x100_core::run::LeaseStart::Wake,
         );
     }
     assert_eq!(

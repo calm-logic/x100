@@ -207,7 +207,7 @@ pub fn page(
                 };
                 let _ = writeln!(out, "{} turn{} {how}", words::moment(at.at), turn(at.turn));
             }
-            Block::DriverStarted(at, from, model) => {
+            Block::ConnectionStarted(at, from, model) => {
                 let _ = match from {
                     Some(d) => writeln!(
                         out,

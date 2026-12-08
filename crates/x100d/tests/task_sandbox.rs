@@ -115,7 +115,7 @@ async fn a_sandbox_for_one_task_shows_nothing_of_the_workers_other_tasks_worktre
         .leases
         .iter()
         .filter_map(|d| s.lease(*d))
-        .map(|d| d.lease.task)
+        .map(|d| d.run.task)
         .collect();
     assert_eq!(tasks, [Some(a), Some(b)]);
 }

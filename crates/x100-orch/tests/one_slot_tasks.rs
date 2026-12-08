@@ -263,7 +263,7 @@ async fn worked_and_merged(
     let worked: Vec<TaskId> = order.iter().map(|t| task_titled(&s, t).unwrap()).collect();
     let leases = leases_of(&s, coder);
     assert_eq!(
-        leases.iter().map(|d| d.lease.task).collect::<Vec<_>>(),
+        leases.iter().map(|d| d.run.task).collect::<Vec<_>>(),
         worked.iter().map(|t| Some(*t)).collect::<Vec<_>>(),
         "a connection for each task, in turn"
     );
@@ -372,13 +372,13 @@ async fn after_a_restart_mid_task_a_one_slot_worker_takes_up_both_its_tasks_in_t
     );
     let leases = leases_of(&s, coder);
     assert_eq!(
-        leases.iter().map(|d| d.lease.task).collect::<Vec<_>>(),
+        leases.iter().map(|d| d.run.task).collect::<Vec<_>>(),
         [Some(a), Some(a), Some(b)],
         "A, A again after the restart, then B"
     );
     assert!(matches!(
-        &leases[1].lease.why,
-        x100_core::run::StartReason::Handoff(h) if h.replaces == leases[0].lease.id
+        &leases[1].grant.why,
+        x100_core::run::LeaseStart::Handoff(h) if h.replaces == leases[0].lease
     ));
     let a_head = format!("x100/{coder}-{a}");
     let dir = w.project_dir();

@@ -7,11 +7,12 @@ use x100_core::action::{
 use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, ProjectState};
-use x100_core::id::{ActionId, AgentId, DriverId, MessageId};
+use x100_core::id::{ActionId, AgentId, MessageId, RunId};
 use x100_core::message::{Message, Route};
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::Settings;
+use x100_core::run::Lease;
 use x100_core::time::Timestamp;
 use x100_core::tool::ToolCall;
 
@@ -61,7 +62,7 @@ impl Log {
         };
         self.state.apply(&envelope).map(drop).map_err(|e| {
             self.seq -= 1;
-            e.cause
+            *e.cause
         })
     }
 
@@ -102,7 +103,7 @@ impl Log {
             id,
             agent: CEO,
             request: Request::Tool {
-                lease: DriverId::from_u128(9),
+                lease: Lease::first(RunId::from_u128(9)),
                 call,
             },
         };

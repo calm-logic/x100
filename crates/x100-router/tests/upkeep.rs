@@ -169,20 +169,20 @@ fn the_warm_period_is_the_models_cache_lifetime() {
     let now = Timestamp::from_millis(START.as_millis() + 1_000);
     let rec = p.state().lease(warm.lease).unwrap();
     assert_eq!(
-        warm_until(&daemon, &rec.lease, now),
+        warm_until(&daemon, &rec.grant, now),
         now + Duration::from_secs(300)
     );
     assert_eq!(
-        warm_until_with(&daemon, &rec.lease, now, None),
+        warm_until_with(&daemon, &rec.grant, now, None),
         now + Duration::from_secs(300)
     );
     assert_eq!(
-        warm_until_with(&daemon, &rec.lease, now, Some(LONG_CACHE_LIFETIME)),
+        warm_until_with(&daemon, &rec.grant, now, Some(LONG_CACHE_LIFETIME)),
         now + LONG_CACHE_LIFETIME,
         "an observed 1h cache write extends the warm lifetime beyond the 5m default"
     );
     assert_eq!(
-        warm_until_with(&daemon, &rec.lease, now, Some(Duration::from_secs(60))),
+        warm_until_with(&daemon, &rec.grant, now, Some(Duration::from_secs(60))),
         now + Duration::from_secs(300),
         "a shorter observed lifetime never shrinks the model's published cache lifetime"
     );

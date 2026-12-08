@@ -6,8 +6,8 @@
 What was recorded: the real `claude -p --input-format stream-json --output-format stream-json
 --verbose` 2.1.333 against the fake provider on localhost (no model was called; the key was a
 dummy), told in one user message to start two subagents with one description at once, the second
-slow to answer. Run without `--bare`, which x100's own stream driver passes and which leaves the
-program no `Agent` tool: x100's stream driver does not start subagents today, and this is what the
+slow to answer. Run without `--bare`, which x100's own stream adapter passes and which leaves the
+program no `Agent` tool: x100's stream adapter does not start subagents today, and this is what the
 stream says of them for when a harness it runs does.
 
 Kept: every `assistant` and `user` message with the ids Claude Code gave, the `task_*` system

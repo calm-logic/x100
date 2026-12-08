@@ -30,7 +30,7 @@ pub fn dump(client: &Client, project: ProjectId) -> String {
     let leases: Vec<_> = p
         .agents()
         .flat_map(|a| a.leases.iter().filter_map(|d| p.lease(*d)))
-        .map(|d| format!("{} {:?} {:?}", d.lease.agent, d.lease.why, d.state))
+        .map(|d| format!("{} {:?} {:?}", d.run.agent, d.grant.why, d.state))
         .collect();
     let chat: Vec<_> = p
         .messages()

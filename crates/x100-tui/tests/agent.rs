@@ -273,7 +273,7 @@ fn a_connections_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
     );
     let live = after[1];
     let row = (0..12).find_map(|_| {
-        if o.screen.tui.app.selected() == Some(Target::Driver(live)) {
+        if o.screen.tui.app.selected() == Some(Target::Lease(live)) {
             return Some(());
         }
         o.screen.press(KeyCode::Down);

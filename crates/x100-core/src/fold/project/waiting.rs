@@ -548,12 +548,12 @@ impl ProjectState {
                     }
                 }
             }
-            ProjectEvent::Driver { lease, event } => {
+            ProjectEvent::Lease { lease, event } => {
                 let Some(d) = self.leases.get(lease) else {
                     return;
                 };
-                let agent = d.lease.agent;
-                let task = d.lease.task.or_else(|| {
+                let agent = d.run.agent;
+                let task = d.run.task.or_else(|| {
                     self.agents
                         .get(&agent)
                         .and_then(|a| a.open_tasks.last().copied())

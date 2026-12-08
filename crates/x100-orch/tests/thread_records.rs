@@ -92,16 +92,16 @@ fn entries(w: &World) -> Vec<(Pos, ThreadItem)> {
 
 async fn follow_ceo(w: &World) -> tokio::sync::mpsc::UnboundedReceiver<ThreadItem> {
     w.until("the chief's connection starts", |s| {
-        s.leases().any(|d| d.lease.agent == w.ceo)
+        s.leases().any(|d| d.run.agent == w.ceo)
     })
     .await;
     let lease = w
         .state()
         .leases()
-        .find(|d| d.lease.agent == w.ceo)
-        .map(|d| d.lease.id)
+        .find(|d| d.run.agent == w.ceo)
+        .map(|d| d.lease)
         .unwrap();
-    let thread = ThreadKey::lease(w.ceo, lease).to_string();
+    let thread = ThreadKey::run(w.ceo, lease.run).to_string();
     w.store.threads.follow_thread(&thread, None).unwrap()
 }
 
@@ -117,7 +117,7 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
         .iter()
         .filter(|(_, e)| e.parent_call.is_none())
         .collect();
-    let lease = all[0].1.driver_id.unwrap();
+    let lease = all[0].1.lease.unwrap();
 
     let turn_entries: Vec<_> = own
         .iter()
@@ -128,7 +128,7 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
     assert!(
         turn_entries
             .iter()
-            .all(|e| e.task_id == Some(task) && e.driver_id == Some(lease))
+            .all(|e| e.task_id == Some(task) && e.lease == Some(lease))
     );
     assert!(own.iter().any(|(_, e)| {
         matches!(
@@ -314,7 +314,7 @@ async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once()
     let mut heard = follow_ceo(&w).await;
     w.settle().await;
     let all = entries(&w);
-    let lease = all[0].1.driver_id.unwrap();
+    let lease = all[0].1.lease.unwrap();
     let usages: Vec<_> = all
         .iter()
         .filter_map(|(_, e)| match &e.body {

@@ -10,13 +10,15 @@ use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{Answer, ChatItem, ProjectState};
 use x100_core::harness::ModelName;
-use x100_core::id::{AgentId, DriverId, InboxItemId, MessageId};
+use x100_core::id::{AgentId, InboxItemId, MessageId, RunId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::{Message, Route};
 use x100_core::money::Money;
 use x100_core::objective::{Direction, Objective, RoundEnd, RoundEvent, RoundNo, RoundState};
 use x100_core::party::Actor;
-use x100_core::run::{Driver, LeaseEvent, RetireReason, RunPurpose, StartReason, View};
+use x100_core::run::{
+    Lease, LeaseEvent, LeaseGrant, LeaseStart, RetireReason, Run, RunEvent, RunPurpose, View,
+};
 use x100_core::task::TaskState;
 
 const SCRIPT: &str = r##"
@@ -234,7 +236,7 @@ async fn a_reminded_chief_is_never_idle_while_its_reminder_waits() {
                 waiting = true;
                 reminded += 1;
             }
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 event: LeaseEvent::TurnStarted { .. },
                 ..
             } => waiting = false,
@@ -343,8 +345,8 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
     let w = world().await;
     let message = MessageId::from_u128(5);
     let item = InboxItemId::from_u128(7);
-    let lease = DriverId::from_u128(8);
-    let on = |event| ProjectEvent::Driver { lease, event };
+    let lease = Lease::first(RunId::from_u128(8));
+    let on = |event| ProjectEvent::Lease { lease, event };
     w.store
         .log
         .append_all(vec![
@@ -371,21 +373,31 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
             ),
             (
                 Actor::Daemon,
-                ProjectEvent::DriverStarted(Driver {
-                    id: lease,
-                    run: x100_core::id::RunId::from_driver(lease),
-                    parent_run: None,
+                ProjectEvent::RunOpened(Run {
+                    id: lease.run,
                     agent: w.ceo,
-                    harness: harness_id(0),
-                    model: ModelName("fake-one".into()),
-                    effort: Effort::High,
-                    machine: MACHINE,
                     purpose: RunPurpose::Work,
-                    view: View::Headless,
-                    why: StartReason::Wake,
-                    chosen: Default::default(),
                     task: None,
+                    parent: None,
                 }),
+            ),
+            (
+                Actor::Daemon,
+                ProjectEvent::Run {
+                    run: lease.run,
+                    event: RunEvent::LeaseGranted {
+                        generation: lease.generation,
+                        grant: LeaseGrant {
+                            harness: harness_id(0),
+                            model: ModelName("fake-one".into()),
+                            effort: Effort::High,
+                            machine: MACHINE,
+                            view: View::Headless,
+                            why: LeaseStart::Wake,
+                            chosen: Default::default(),
+                        },
+                    },
+                },
             ),
             (
                 Actor::Daemon,
@@ -576,13 +588,13 @@ async fn a_reminder_at_a_rounds_end_waits_for_the_score_and_comes_with_the_next_
         .iter()
         .enumerate()
         .filter_map(|(i, e)| match &e.event {
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 lease,
                 event: LeaseEvent::TurnStarted { given },
             } if w
                 .state()
                 .lease(*lease)
-                .is_some_and(|d| d.lease.agent == w.ceo) =>
+                .is_some_and(|d| d.run.agent == w.ceo) =>
             {
                 Some((i, given.clone()))
             }

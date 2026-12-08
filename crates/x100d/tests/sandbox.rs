@@ -12,7 +12,7 @@ use x100_core::process::{ProcessEnd, ProcessName};
 use x100_core::run::LeaseState;
 use x100_core::task::TaskState;
 use x100_core::thread::ItemBody as Item;
-use x100_proto::{LogId, LogPage, Page, ReadLog, StopDriver};
+use x100_proto::{LogId, LogPage, Page, ReadLog};
 
 const SCRIPT: &str = r#"
 [harness]
@@ -127,6 +127,16 @@ repeat = true
 steps = [
   { call = { wait = { task = "{{input:Task}}", progress = { note = "The file is with Ops.", done = 20 } } } },
 ]
+
+[[turn]]
+when = { input_contains = "CRASH", start_pack_contains = "which failed" }
+repeat = true
+steps = [{ call = { post = { to = "lead", text = "taken over", attachments = [] } } }]
+
+[[turn]]
+when = { input_contains = "CRASH" }
+repeat = true
+steps = [{ crash = 3 }]
 
 [[turn]]
 repeat = true
@@ -291,17 +301,19 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
         (p.lease(server)?.state == LeaseState::Warm).then_some(())
     })
     .await;
-    client
-        .request(StopDriver {
-            project: a,
-            lease: server,
-        })
-        .await
-        .unwrap();
+    ask(&client, a, "CRASH", "taken over").await;
     ask(&client, a, &format!("FETCH\nPort: {web_port}"), "fetched").await;
     let s = client.project(a).unwrap();
     let leases = &s.agent(ceo_a).unwrap().leases;
     assert_eq!(leases.len(), before.len() + 1, "a new connection fetched");
+    assert_eq!(
+        leases.last(),
+        Some(&x100_core::run::Lease {
+            run: server.run,
+            generation: server.generation + 1
+        }),
+        "the run's next lease generation fetched"
+    );
     assert_eq!(
         read(&work_a.join("seen.txt")),
         "served by the last connection"

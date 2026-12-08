@@ -5,11 +5,9 @@ use serde::{Deserialize, Serialize};
 use crate::action::Decision;
 use crate::comment::Target;
 use crate::event::Seq;
-use crate::id::{
-    ActionId, AgentId, CommentId, DriverId, InboxItemId, JobId, MessageId, TaskId, WaitId,
-};
+use crate::id::{ActionId, AgentId, CommentId, InboxItemId, JobId, MessageId, TaskId, WaitId};
 use crate::objective::RoundNo;
-use crate::run::{Failure, Incompatible};
+use crate::run::{Failure, Incompatible, Lease};
 use crate::stuck::StuckWork;
 use crate::time::Timestamp;
 use crate::wait::WaitEnd;
@@ -113,7 +111,7 @@ struct Slot {
     arrived: Seq,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     passive: bool,
-    given: Option<DriverId>,
+    given: Option<Lease>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
@@ -185,7 +183,7 @@ impl Inbox {
         self.items.is_empty()
     }
 
-    pub fn give(&mut self, items: &[InboxItemId], lease: DriverId) -> Result<(), InboxError> {
+    pub fn give(&mut self, items: &[InboxItemId], lease: Lease) -> Result<(), InboxError> {
         let waiting = |i: &InboxItemId| self.items.get(i).is_some_and(|s| s.given.is_none());
         if let Some(bad) = items.iter().find(|i| !waiting(i)) {
             return Err(InboxError::NotWaiting(*bad));
@@ -198,7 +196,7 @@ impl Inbox {
         Ok(())
     }
 
-    pub fn turn_completed(&mut self, lease: DriverId) -> Vec<InboxItemId> {
+    pub fn turn_completed(&mut self, lease: Lease) -> Vec<InboxItemId> {
         let handled: Vec<_> = self.held_by(lease).collect();
         for item in &handled {
             self.items.remove(item);
@@ -206,7 +204,7 @@ impl Inbox {
         handled
     }
 
-    pub(crate) fn turn_lost(&mut self, lease: DriverId) -> Vec<InboxItemId> {
+    pub(crate) fn turn_lost(&mut self, lease: Lease) -> Vec<InboxItemId> {
         let back: Vec<_> = self.held_by(lease).collect();
         for item in &back {
             if let Some(slot) = self.items.get_mut(item) {
@@ -216,7 +214,7 @@ impl Inbox {
         back
     }
 
-    pub fn held_by(&self, lease: DriverId) -> impl Iterator<Item = InboxItemId> + '_ {
+    pub fn held_by(&self, lease: Lease) -> impl Iterator<Item = InboxItemId> + '_ {
         self.items
             .iter()
             .filter(move |(_, slot)| slot.given == Some(lease))
@@ -227,6 +225,7 @@ impl Inbox {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::id::RunId;
 
     fn item(n: u128) -> InboxItemId {
         InboxItemId::from_u128(n)
@@ -234,7 +233,7 @@ mod tests {
 
     #[test]
     fn an_item_is_handled_only_when_its_turn_completes() {
-        let d = DriverId::from_u128(1);
+        let d = Lease::first(RunId::from_u128(1));
         let mut inbox = Inbox::default();
         inbox.deliver(item(1), Seq(1)).unwrap();
         inbox.give(&[item(1)], d).unwrap();
@@ -246,7 +245,10 @@ mod tests {
 
     #[test]
     fn a_lost_turn_returns_its_items_for_the_next_connection() {
-        let (first, second) = (DriverId::from_u128(1), DriverId::from_u128(2));
+        let (first, second) = (
+            Lease::first(RunId::from_u128(1)),
+            Lease::first(RunId::from_u128(2)),
+        );
         let mut inbox = Inbox::default();
         inbox.deliver(item(1), Seq(1)).unwrap();
         inbox.give(&[item(1)], first).unwrap();
@@ -259,7 +261,7 @@ mod tests {
 
     #[test]
     fn an_item_arriving_mid_turn_waits_for_the_next_turn() {
-        let d = DriverId::from_u128(1);
+        let d = Lease::first(RunId::from_u128(1));
         let mut inbox = Inbox::default();
         inbox.deliver(item(1), Seq(1)).unwrap();
         inbox.give(&[item(1)], d).unwrap();
@@ -270,7 +272,7 @@ mod tests {
 
     #[test]
     fn an_item_cannot_be_given_twice_or_delivered_twice() {
-        let d = DriverId::from_u128(1);
+        let d = Lease::first(RunId::from_u128(1));
         let mut inbox = Inbox::default();
         inbox.deliver(item(1), Seq(1)).unwrap();
         assert_eq!(
@@ -290,7 +292,7 @@ mod tests {
 
     #[test]
     fn items_wait_in_the_order_they_arrived_and_a_lost_turn_keeps_their_place() {
-        let d = DriverId::from_u128(1);
+        let d = Lease::first(RunId::from_u128(1));
         let mut inbox = Inbox::default();
         inbox.deliver(item(3), Seq(10)).unwrap();
         inbox.deliver(item(1), Seq(11)).unwrap();
@@ -311,7 +313,7 @@ mod tests {
 
     #[test]
     fn giving_is_all_or_nothing() {
-        let d = DriverId::from_u128(1);
+        let d = Lease::first(RunId::from_u128(1));
         let mut inbox = Inbox::default();
         inbox.deliver(item(1), Seq(1)).unwrap();
         assert!(inbox.give(&[item(1), item(2)], d).is_err());

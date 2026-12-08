@@ -181,7 +181,7 @@ impl ThreadPane {
                     });
                     t.dirty = true;
                     t.infos = list.threads;
-                    t.infos.sort_by_key(|info| (info.started, info.key.lease));
+                    t.infos.sort_by_key(|info| (info.started, info.key.run));
                     t.sync(cx);
                 }
                 if again {
@@ -507,7 +507,7 @@ impl ThreadPane {
                 (
                     self.reveal.as_ref() == Some(&info.key),
                     info.started,
-                    info.key.lease,
+                    info.key.run,
                 )
             });
         let Some(info) = next else { return };
@@ -553,14 +553,24 @@ impl ThreadPane {
             self.raw = None;
             return;
         };
-        if self.raw.as_ref().is_some_and(|r| r.lease == root.lease) {
+        let latest = self
+            .session
+            .read(cx)
+            .project(self.project, |p, _| {
+                p.run(root.run).and_then(|r| r.latest())
+            })
+            .flatten();
+        let Some(lease) = latest else {
+            self.raw = None;
+            return;
+        };
+        if self.raw.as_ref().is_some_and(|r| r.lease == lease) {
             return;
         }
         self.raw = None;
         if !self.info(&root).is_some_and(|i| i.terminal) {
             return;
         }
-        let lease = root.lease;
         let chrome = self
             .info(&root)
             .and_then(|i| i.harness)
@@ -623,7 +633,7 @@ impl ThreadPane {
             );
             let client = this.session.read(cx).client().clone();
             cx.background_spawn(async move {
-                let _ = client.resize_terminal(project, lease, cols, rows).await;
+                let _ = client.resize_terminal(project, lease.run, cols, rows).await;
             })
             .detach();
         });

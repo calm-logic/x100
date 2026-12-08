@@ -331,9 +331,9 @@ fn worked_example() -> String {
                 Call::from(SubscribeThread {
                     project: prj,
                     thread: x100_core::thread::ThreadAddress::Run(
-                        x100_core::thread::ThreadKey::lease(
+                        x100_core::thread::ThreadKey::run(
                             agt.unwrap(),
-                            id(x100_core::id::DriverId::new, 4),
+                            id(x100_core::id::RunId::new, 4),
                         ),
                     ),
                     after: None,
@@ -411,7 +411,7 @@ fn notice_sample(name: &str) -> Notice {
             subscription: SubscriptionId(4),
             rows: vec![sample_item(
                 id(x100_core::id::AgentId::new, 2),
-                id(x100_core::id::DriverId::new, 4),
+                x100_core::run::Lease::first(id(x100_core::id::RunId::new, 4)),
                 Pos(43),
                 crate::samples::at(32),
                 "action:57",

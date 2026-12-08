@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::{AgentId, CredentialRef, DriverId, ProjectId};
+use crate::id::{AgentId, CredentialRef, ProjectId};
+use crate::run::Lease;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -51,7 +52,7 @@ pub enum Projects {
 pub struct CredentialUse {
     pub credential: CredentialRef,
     pub agent: AgentId,
-    pub lease: Option<DriverId>,
+    pub lease: Option<Lease>,
     pub via: Via,
     pub outcome: UseOutcome,
 }

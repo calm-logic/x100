@@ -72,7 +72,7 @@ fn a_write_with_a_code_only_line_is_refused() {
     let bad = envelope(&state, write(1, "- BRD-1\n"));
     let err = state.clone().apply(&bad).expect_err("a title is needed");
     assert!(
-        matches!(&err.cause, Corrupt::Untitled(why) if why.contains("line 1") && why.contains("BRD-1")),
+        matches!(&*err.cause, Corrupt::Untitled(why) if why.contains("line 1") && why.contains("BRD-1")),
         "{err:?}"
     );
 }
@@ -107,7 +107,7 @@ fn an_individually_written_spec_with_no_title_or_only_its_code_is_refused() {
             .apply(&envelope(&state, event))
             .expect_err("a title in words is needed");
         assert!(
-            matches!(err.cause, Corrupt::Untitled(_)),
+            matches!(*err.cause, Corrupt::Untitled(_)),
             "{title:?}: {err:?}"
         );
     }

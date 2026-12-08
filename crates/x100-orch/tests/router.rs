@@ -17,7 +17,7 @@ use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::run::{
-    EndReason, Incompatible, LeaseEvent, LeaseState, NextTask, RetireReason, StartReason, Unfit,
+    EndReason, Incompatible, LeaseEvent, LeaseStart, LeaseState, NextTask, RetireReason, Unfit,
 };
 use x100_core::settings::DaemonSettings;
 use x100_core::task::TaskState;
@@ -185,10 +185,10 @@ fn leases(s: &ProjectState, agent: AgentId) -> Vec<&LeaseRecord> {
 
 fn of(d: &LeaseRecord) -> (HarnessModel, Effort) {
     let model = HarnessModel {
-        harness: d.lease.harness,
-        model: d.lease.model.clone(),
+        harness: d.grant.harness,
+        model: d.grant.model.clone(),
     };
-    (model, d.lease.effort)
+    (model, d.grant.effort)
 }
 
 fn done(s: &ProjectState, title: &str) -> bool {
@@ -219,20 +219,15 @@ async fn a_task_arriving_while_a_connections_warm_on_another_gets_a_connection_o
     let ds = leases(&s, dev);
     assert_eq!(ds.len(), 2, "a connection for each task");
     let task = |title: &str| s.tasks().find(|t| t.task.title == title).map(|t| t.task.id);
-    assert_eq!(ds[0].lease.task, task("first"));
-    assert_eq!(ds[1].lease.task, task("mid-second"));
+    assert_eq!(ds[0].run.task, task("first"));
+    assert_eq!(ds[1].run.task, task("mid-second"));
     assert_eq!(
         ds[0].state,
         LeaseState::Ended(EndReason::Retired(RetireReason::NextTask(
             NextTask::Carried
         )))
     );
-    assert_eq!(
-        ds[1].lease.why,
-        StartReason::Resumed {
-            from: ds[0].lease.id
-        }
-    );
+    assert_eq!(ds[1].grant.why, LeaseStart::Resumed { from: ds[0].lease });
     for d in &ds {
         assert_eq!(of(d), (on(&w, 0, "cheap"), Effort::Low), "the cheapest");
         assert_eq!(d.turns, 1);
@@ -302,11 +297,11 @@ async fn a_connection_past_the_share_when_its_task_ends_stays_warm_and_its_succe
     let s = w.state();
     let ds = leases(&s, dev);
     assert_eq!(ds.len(), 2);
-    let first = ds[0].lease.id;
+    let first = ds[0].lease;
     assert!(
         w.log().iter().any(|e| matches!(
             &e.event,
-            ProjectEvent::Driver { lease, event: LeaseEvent::Compacted } if *lease == first
+            ProjectEvent::Lease { lease, event: LeaseEvent::Compacted } if *lease == first
         )),
         "the full connection compacted before its conversation went on"
     );
@@ -316,10 +311,9 @@ async fn a_connection_past_the_share_when_its_task_ends_stays_warm_and_its_succe
             NextTask::Carried
         )))
     );
-    assert_eq!(ds[1].lease.why, StartReason::Resumed { from: first });
+    assert_eq!(ds[1].grant.why, LeaseStart::Resumed { from: first });
     let pack = w
-        .orch
-        .start_pack(w.project, ds[1].lease.id)
+        .start_pack(ds[1].lease)
         .expect("the new connection's start pack");
     assert!(pack.contains("YOUR RECENT TASKS"), "{pack}");
     assert!(pack.contains("\"big-one\""), "{pack}");
@@ -420,9 +414,9 @@ async fn a_login_at_its_cap_evicts_a_warm_connection_and_resumes_it_within_the_c
         "Dev's warm connection yielded its slot back to the CEO"
     );
     assert_eq!(
-        ceo_ds[1].lease.why,
-        x100_core::run::StartReason::Resumed {
-            from: ceo_ds[0].lease.id
+        ceo_ds[1].grant.why,
+        x100_core::run::LeaseStart::Resumed {
+            from: ceo_ds[0].lease
         },
         "the CEO resumed its evicted session before the prompt cache expired"
     );
@@ -689,13 +683,13 @@ async fn delegated_models_follow_the_actual_parent_tier_and_new_leaves_can_run_a
             Some(x100_core::harness::Tier::Top)
         );
     }
-    let lead = &leases(&s, role_id(&s, "Manager"))[0].lease;
-    assert_eq!(lead.model.0, "parent-top");
-    assert_eq!(lead.effort, Effort::High);
-    let leaf = &leases(&s, role_id(&s, "Leaf"))[0].lease;
-    assert_eq!(leaf.model.0, "mid-cheap");
-    assert_eq!(leaf.effort, Effort::Low);
-    let pack = w.orch.start_pack(w.project, lead.id).unwrap();
+    let lead = &leases(&s, role_id(&s, "Manager"))[0];
+    assert_eq!(lead.grant.model.0, "parent-top");
+    assert_eq!(lead.grant.effort, Effort::High);
+    let leaf = &leases(&s, role_id(&s, "Leaf"))[0];
+    assert_eq!(leaf.grant.model.0, "mid-cheap");
+    assert_eq!(leaf.grant.effort, Effort::Low);
+    let pack = w.start_pack(lead.lease).unwrap();
     assert!(pack.contains("Your connection uses `parent-top` on the Top tier."));
     assert!(
         pack.contains("for child managers. The automatic target for your leaf workers is Mid.")
@@ -704,8 +698,7 @@ async fn delegated_models_follow_the_actual_parent_tier_and_new_leaves_can_run_a
     assert!(pack.contains("Opus for managers and Sonnet for leaves"));
     assert!(pack.contains("other allowed harnesses so the task can fail over"));
     assert!(
-        !w.orch
-            .start_pack(w.project, leaf.id)
+        !w.start_pack(leaf.lease)
             .unwrap()
             .contains("Aim for your tier")
     );
@@ -771,7 +764,7 @@ async fn delegated_tier_precedes_price_and_ties_use_the_harness_id() {
     w.until("leaf work is reported", |s| reported(s, "Leaf work"))
         .await;
     let s = w.state();
-    let leaf = &leases(&s, role_id(&s, "Leaf"))[0].lease;
+    let leaf = &leases(&s, role_id(&s, "Leaf"))[0].grant;
     assert_eq!(leaf.harness, harness_id(1));
     assert_eq!(leaf.model.0, "mid-one");
     w.finish().await;
@@ -793,7 +786,7 @@ async fn delegated_tiers_step_down_before_stepping_up() {
         w.until("leaf work is reported", |s| reported(s, "Leaf work"))
             .await;
         let s = w.state();
-        let leaf = &leases(&s, role_id(&s, "Leaf"))[0].lease;
+        let leaf = &leases(&s, role_id(&s, "Leaf"))[0].grant;
         assert_eq!(leaf.model.0, model);
         assert_eq!(
             leaf.chosen,
@@ -835,11 +828,11 @@ steps = [{{ fail = "run", detail = "This turn failed." }}]
     .await;
     let s = w.state();
     let leases = leases(&s, role_id(&s, "Leaf"));
-    assert_eq!(leases[0].lease.chosen, Chosen::List { entry: 0 });
+    assert_eq!(leases[0].grant.chosen, Chosen::List { entry: 0 });
     assert!(matches!(leases[0].state, LeaseState::Failed(_)));
-    assert_eq!(leases[1].lease.model.0, "mid-cheap");
+    assert_eq!(leases[1].grant.model.0, "mid-cheap");
     assert_eq!(
-        leases[1].lease.chosen,
+        leases[1].grant.chosen,
         Chosen::Delegated {
             target: Tier::Mid,
             actual: Tier::Mid,
@@ -878,15 +871,15 @@ steps = [
     .await;
     let s = w.state();
     let leases = leases(&s, role_id(&s, "Leaf"));
-    assert_eq!(leases[0].lease.model.0, "small");
+    assert_eq!(leases[0].grant.model.0, "small");
     assert_eq!(
         leases[0].state,
         LeaseState::Ended(EndReason::Retired(RetireReason::Unfit(
             Unfit::PreferredModel
         )))
     );
-    assert!(!matches!(leases[1].lease.why, StartReason::Resumed { .. }));
-    assert_eq!(leases[1].lease.model.0, "mid-cheap");
+    assert!(!matches!(leases[1].grant.why, LeaseStart::Resumed { .. }));
+    assert_eq!(leases[1].grant.model.0, "mid-cheap");
     w.finish().await;
 }
 
@@ -933,10 +926,10 @@ async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_i
             .await;
         let s = w.state();
         let first = |role: &str| {
-            let d = &leases(&s, role_id(&s, role))[0].lease;
+            let d = &leases(&s, role_id(&s, role))[0].grant;
             (d.model.0.clone(), d.effort, d.chosen)
         };
-        let chief = leases(&s, s.project().unwrap().ceo)[0].lease.clone();
+        let chief = leases(&s, s.project().unwrap().ceo)[0].grant.clone();
         assert_eq!(
             (chief.model.0.as_str(), chief.chosen),
             ("haiku", Chosen::Pick),
@@ -949,7 +942,7 @@ async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_i
             );
             assert_eq!(first("Leaf"), ("haiku".into(), Effort::Low, Chosen::Fixed));
             assert!(
-                s.leases().all(|d| d.lease.model.0 == "haiku"),
+                s.leases().all(|d| d.grant.model.0 == "haiku"),
                 "no connection of the project ran on another model"
             );
         } else {
@@ -1010,6 +1003,6 @@ async fn a_turn_held_to_a_picked_model_no_allowed_harness_offers_waits_and_says_
         ran,
         "no connection started on another model"
     );
-    assert!(s.leases().all(|d| d.lease.model.0 == "haiku"));
+    assert!(s.leases().all(|d| d.grant.model.0 == "haiku"));
     w.finish().await;
 }

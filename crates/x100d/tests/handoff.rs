@@ -13,13 +13,10 @@ use x100_core::action::{ActionState, Request};
 use x100_core::comment::PostTarget;
 use x100_core::event::ProjectEvent;
 use x100_core::job::ProjectJob;
-use x100_core::run::{
-    Failure, HandoffCause, InFlight, LeaseState, StartReason, StopReason, TakeoverCause,
-};
+use x100_core::run::{Failure, HandoffCause, InFlight, LeaseStart, LeaseState, TakeoverCause};
 use x100_core::task::{Outcome, TaskState};
 use x100_core::thread::{InputKind, ItemBody as Item};
 use x100_core::tool::ToolCall;
-use x100_proto::{ErrorCode, ReplaceDriver};
 
 fn finished_after_takeover(word: &str) -> String {
     format!(
@@ -65,8 +62,8 @@ steps = [
 ]
 "#;
 
-fn takeover_of(why: &StartReason) -> (HandoffCause, InFlight) {
-    let StartReason::Handoff(h) = why else {
+fn takeover_of(why: &LeaseStart) -> (HandoffCause, InFlight) {
+    let LeaseStart::Handoff(h) = why else {
         panic!("not a handoff: {why:?}")
     };
     (h.cause.clone(), h.in_flight.clone())
@@ -99,26 +96,26 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
     let leases = rig.leases_since(ceo, first);
     assert_eq!(leases.len(), 2, "one takeover: {leases:#?}");
     let (old, new) = (&leases[0], &leases[1]);
-    assert_eq!(old.lease.id, first);
+    assert_eq!(old.lease, first);
     assert!(
         matches!(old.state, LeaseState::Failed(Failure::ProcessExited { .. })),
         "{:?}",
         old.state
     );
-    assert_eq!(rig.provider(old.lease.id), CHEAP);
-    assert_eq!(rig.provider(new.lease.id), DEAR, "the other provider");
+    assert_eq!(rig.provider(old.lease), CHEAP);
+    assert_eq!(rig.provider(new.lease), DEAR, "the other provider");
     let s = rig.state();
     let range = s.project().unwrap().team.effort(ceo).unwrap();
     let needs = s.task(task).unwrap().state.assignment().unwrap().effort;
     assert!(
-        range.admits(new.lease.effort, needs),
+        range.admits(new.grant.effort, needs),
         "{:?} in {range:?} for {needs:?}",
-        new.lease.effort
+        new.grant.effort
     );
-    let StartReason::Handoff(h) = &new.lease.why else {
+    let LeaseStart::Handoff(h) = &new.grant.why else {
         panic!(
             "the new connection's record names no handoff: {:?}",
-            new.lease.why
+            new.grant.why
         )
     };
     assert_eq!(h.replaces, first);
@@ -136,15 +133,18 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
     let log = rig.log().await;
     let at = |f: &dyn Fn(&ProjectEvent) -> bool| log.iter().position(|e| f(&e.event));
     let failed = at(&|e| {
-        matches!(e, ProjectEvent::Driver { lease, event: x100_core::run::LeaseEvent::Failed(_) } if *lease == first)
+        matches!(e, ProjectEvent::Lease { lease, event: x100_core::run::LeaseEvent::Failed(_) } if *lease == first)
     })
     .expect("the failure is in the log");
-    let started = at(&|e| matches!(e, ProjectEvent::DriverStarted(d) if d.id == new.lease.id))
+    let started = at(&|e| matches!(e, ProjectEvent::Run { run, event: x100_core::run::RunEvent::LeaseGranted { generation, .. } } if x100_core::run::Lease { run: *run, generation: *generation } == new.lease))
         .expect("the new connection is in the log");
     let checkpoint = log[failed..started]
         .iter()
         .find_map(|e| match &e.event {
-            ProjectEvent::Checkpointed { agent, commit } if *agent == ceo => Some(commit.0.clone()),
+            ProjectEvent::Run {
+                run,
+                event: x100_core::run::RunEvent::Checkpointed { commit },
+            } if *run == first.run => Some(commit.0.clone()),
             _ => None,
         })
         .expect("the worktree is checkpointed between the failure and the new connection");
@@ -159,7 +159,7 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
         "written by the first connection"
     );
 
-    let pack = rig.start_pack(new.lease.id).await;
+    let pack = rig.start_pack(new.lease).await;
     let calls = pack
         .split("DAEMON TOOL CALLS IN THIS TASK")
         .nth(1)
@@ -198,28 +198,28 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
     let transcript = rig.transcript(ceo).await;
     let mut seen = vec![];
     for e in &transcript {
-        if let Some(lease) = e.driver_id
+        if let Some(lease) = e.lease
             && seen.last() != Some(&lease)
         {
             seen.push(lease);
         }
     }
     assert!(
-        seen.ends_with(&[first, new.lease.id]),
+        seen.ends_with(&[first, new.lease]),
         "one record, the first connection's entries and then the second's: {seen:?}"
     );
     assert!(transcript.iter().any(|e| {
-        e.driver_id == Some(new.lease.id)
+        e.lease == Some(new.lease)
             && matches!(
                 e.body,
-                Item::DriverStarted {
+                Item::ConnectionStarted {
                     from: Some(prev),
                     ..
                 } if prev == first
             )
     }));
     assert!(transcript.iter().any(|e| {
-        e.driver_id == Some(new.lease.id)
+        e.lease == Some(new.lease)
             && matches!(
                 &e.body,
                 Item::Input {
@@ -260,13 +260,13 @@ async fn a_daemon_call_in_flight_when_its_connection_dies_takes_effect_once() {
         .into_iter()
         .find(|d| matches!(d.state, LeaseState::Failed(_)))
         .expect("the connection that made the call is gone");
-    let leases = rig.leases_since(ceo, crashed.lease.id);
+    let leases = rig.leases_since(ceo, crashed.lease);
     assert_eq!(leases.len(), 2, "{leases:#?}");
     assert_eq!(
         leases[0].state,
         LeaseState::Failed(Failure::ProcessExited { code: Some(9) })
     );
-    let (cause, in_flight) = takeover_of(&leases[1].lease.why);
+    let (cause, in_flight) = takeover_of(&leases[1].grant.why);
     assert!(matches!(
         cause,
         HandoffCause::Takeover(TakeoverCause::Failed(Failure::ProcessExited {
@@ -280,7 +280,7 @@ async fn a_daemon_call_in_flight_when_its_connection_dies_takes_effect_once() {
     let record = s.action(action).expect("the call's action");
     assert_eq!(record.state, ActionState::CarriedOut);
     assert!(matches!(&record.action.request,
-        Request::Tool { lease, call: ToolCall::Post { to: PostTarget::Lead, text, .. } } if *lease == leases[0].lease.id && text == "INFLIGHT-MESSAGE"));
+        Request::Tool { lease, call: ToolCall::Post { to: PostTarget::Lead, text, .. } } if *lease == leases[0].lease && text == "INFLIGHT-MESSAGE"));
 
     let log = rig.log().await;
     let sent: Vec<_> = log
@@ -291,7 +291,7 @@ async fn a_daemon_call_in_flight_when_its_connection_dies_takes_effect_once() {
         })
         .collect();
     assert_eq!(sent.len(), 1, "the call took effect once");
-    let pack = rig.start_pack(leases[1].lease.id).await;
+    let pack = rig.start_pack(leases[1].lease).await;
     assert!(
         pack.contains("It was making a daemon tool call when it stopped, post"),
         "{pack}"
@@ -313,7 +313,7 @@ steps = [
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_call_from_a_replaced_connection_is_refused() {
+async fn a_call_from_a_crashed_lease_is_refused_naming_the_runs_live_generation() {
     let turns = format!(
         "{}{}{REPLACED}",
         set_up("REPLACED"),
@@ -326,13 +326,7 @@ async fn a_call_from_a_replaced_connection_is_refused() {
     let endpoint = std::fs::read_to_string(rig.worktree(ceo).join(".x100/endpoint")).unwrap();
     let (url, token) = endpoint.split_once(' ').expect("an address and a token");
 
-    rig.client
-        .request(ReplaceDriver {
-            project: rig.project,
-            agent: ceo,
-        })
-        .await
-        .expect("the builder replaces the connection");
+    rig.kill(first);
     rig.until("the task is reported", |p| {
         (!matches!(p.task(task)?.state, TaskState::InProgress(_))).then_some(())
     })
@@ -347,7 +341,10 @@ async fn a_call_from_a_replaced_connection_is_refused() {
         .await;
     assert!(answer.is_error, "{answer:?}");
     assert!(
-        answer.text.contains("stopped acting for its agent"),
+        answer.text.contains(&format!(
+            "the run's live lease is generation {}",
+            first.generation + 1
+        )),
         "{answer:?}"
     );
     assert!(
@@ -357,16 +354,29 @@ async fn a_call_from_a_replaced_connection_is_refused() {
     );
 
     let leases = rig.leases_since(ceo, first);
-    assert_eq!(
-        leases[0].state,
-        LeaseState::Ended(x100_core::run::EndReason::Stopped(
-            StopReason::ReplacedByBuilder
-        ))
+    assert!(
+        matches!(
+            leases[0].state,
+            LeaseState::Failed(Failure::ProcessExited { .. })
+        ),
+        "{:?}",
+        leases[0].state
     );
-    let (cause, in_flight) = takeover_of(&leases[1].lease.why);
     assert_eq!(
-        cause,
-        HandoffCause::Takeover(TakeoverCause::Stopped(StopReason::ReplacedByBuilder))
+        leases[1].lease,
+        x100_core::run::Lease {
+            run: first.run,
+            generation: first.generation + 1
+        },
+        "the takeover is the run's next lease generation"
+    );
+    let (cause, in_flight) = takeover_of(&leases[1].grant.why);
+    assert!(
+        matches!(
+            cause,
+            HandoffCause::Takeover(TakeoverCause::Failed(Failure::ProcessExited { .. }))
+        ),
+        "{cause:?}"
     );
     assert_eq!(
         in_flight,
@@ -374,16 +384,6 @@ async fn a_call_from_a_replaced_connection_is_refused() {
             command: "sleep 600".into()
         }
     );
-
-    let none = rig
-        .client
-        .request(ReplaceDriver {
-            project: rig.project,
-            agent: x100_core::id::AgentId::from_u128(404),
-        })
-        .await
-        .unwrap_err();
-    assert!(matches!(none, x100_client::ClientError::Rpc(e) if e.code == ErrorCode::NotFound));
     rig.finish().await;
 }
 
@@ -428,11 +428,11 @@ async fn a_stalled_connection_is_replaced_once_the_stall_timeout_passes() {
         "{:?}",
         leases[0].state
     );
-    let (cause, _) = takeover_of(&leases[1].lease.why);
+    let (cause, _) = takeover_of(&leases[1].grant.why);
     assert!(matches!(
         cause,
         HandoffCause::Takeover(TakeoverCause::Failed(Failure::Stalled { .. }))
     ));
-    assert_eq!(rig.provider(leases[1].lease.id), DEAR);
+    assert_eq!(rig.provider(leases[1].lease), DEAR);
     rig.finish().await;
 }

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use x100_core::comment::Target;
 use x100_core::fold::{LeaseRecord, ProjectState};
-use x100_core::id::{AgentId, DriverId, RunId, TaskId};
+use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::party::Party;
 use x100_core::run::{LeaseState, RunPurpose};
 use x100_core::task::Verdict;
@@ -26,7 +26,6 @@ pub enum Reader {
     Run {
         run: RunId,
         agent: AgentId,
-        lease: DriverId,
         task: Option<TaskId>,
         purpose: RunPurpose,
         parent_run: Option<RunId>,
@@ -34,20 +33,19 @@ pub enum Reader {
 }
 
 impl Reader {
-    pub fn from_driver(state: &ProjectState, agent: AgentId, lease: DriverId) -> Self {
-        match state.lease(lease) {
+    pub fn of_run(state: &ProjectState, agent: AgentId, run: RunId) -> Self {
+        let acting = state.leases_of_run(run).last().and_then(|l| l.task);
+        match state.run(run) {
             Some(rec) => Self::Run {
-                run: rec.lease.run,
-                agent: rec.lease.agent,
-                lease,
-                task: rec.task.or(rec.lease.task),
-                purpose: rec.lease.purpose,
-                parent_run: rec.lease.parent_run,
+                run,
+                agent: rec.run.agent,
+                task: acting.or(rec.run.task),
+                purpose: rec.run.purpose,
+                parent_run: rec.run.parent,
             },
             None => Self::Run {
-                run: RunId::from_driver(lease),
+                run,
                 agent,
-                lease,
                 task: None,
                 purpose: RunPurpose::Work,
                 parent_run: None,
@@ -76,13 +74,6 @@ impl Reader {
     }
 }
 
-fn lease_for_run(state: &ProjectState, run: RunId) -> Option<&LeaseRecord> {
-    state
-        .leases()
-        .filter(|d| d.lease.run == run)
-        .max_by_key(|d| d.started)
-}
-
 fn is_review_lineage(state: &ProjectState, reader: Reader) -> bool {
     let Reader::Run {
         purpose,
@@ -101,11 +92,11 @@ fn is_review_lineage(state: &ProjectState, reader: Reader) -> bool {
         && hops < 32
     {
         hops += 1;
-        if let Some(d) = lease_for_run(state, r) {
-            if d.lease.purpose == RunPurpose::Review {
+        if let Some(d) = state.run(r) {
+            if d.run.purpose == RunPurpose::Review {
                 return true;
             }
-            cur = d.lease.parent_run;
+            cur = d.run.parent;
         } else {
             break;
         }
@@ -142,9 +133,9 @@ fn lease_state_of(rec: &LeaseRecord) -> ThreadState {
 fn allowed_subagent_calls(
     store: &ProjectStore,
     agent: AgentId,
-    lease: DriverId,
+    run: RunId,
 ) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
-    let parent_thread = ThreadKey::lease(agent, lease).to_string();
+    let parent_thread = ThreadKey::run(agent, run).to_string();
     let starts = store
         .threads
         .read_thread_kind(&parent_thread, "subagent_start")?;
@@ -156,7 +147,7 @@ fn allowed_subagent_calls(
     }
     let mut threads = BTreeSet::new();
     let mut runs = BTreeSet::new();
-    for row in store.threads.run_threads_for_connection(lease)? {
+    for row in store.threads.run_threads_of(run)? {
         let Some(call) = row.parent_call else {
             continue;
         };
@@ -179,7 +170,6 @@ impl Scope {
         let Reader::Run {
             run,
             agent,
-            lease,
             task,
             purpose,
             parent_run,
@@ -235,12 +225,8 @@ impl Scope {
         let mut allowed_runs = BTreeSet::new();
         let mut allowed_run_threads = BTreeSet::new();
         allowed_runs.insert(run);
-        let own_lease_thread = ThreadKey::lease(agent, lease).to_string();
-        allowed_run_threads.insert(own_lease_thread);
-        for d in state.leases().filter(|d| d.lease.run == run) {
-            allowed_run_threads.insert(ThreadKey::lease(d.lease.agent, d.lease.id).to_string());
-        }
-        let (sub_threads, sub_runs) = allowed_subagent_calls(store, agent, lease)?;
+        allowed_run_threads.insert(ThreadKey::run(agent, run).to_string());
+        let (sub_threads, sub_runs) = allowed_subagent_calls(store, agent, run)?;
         allowed_run_threads.extend(sub_threads);
         for r in sub_runs {
             if let Ok(rid) = r.parse::<RunId>() {
@@ -252,18 +238,19 @@ impl Scope {
             && purpose != RunPurpose::Review
         {
             allowed_runs.insert(parent);
-            for d in state.leases().filter(|d| d.lease.run == parent) {
-                allowed_run_threads.insert(ThreadKey::lease(d.lease.agent, d.lease.id).to_string());
+            if let Some(p) = state.run(parent) {
+                allowed_run_threads.insert(ThreadKey::run(p.run.agent, parent).to_string());
             }
             if let Some(t) = store.threads.thread_for_run(parent)? {
                 allowed_run_threads.insert(t);
             }
         }
 
-        for d in state.leases().filter(|d| d.lease.parent_run == Some(run)) {
-            if !in_review || d.lease.purpose == RunPurpose::Review {
-                allowed_runs.insert(d.lease.run);
-                allowed_run_threads.insert(ThreadKey::lease(d.lease.agent, d.lease.id).to_string());
+        for child in state.runs().filter(|r| r.run.parent == Some(run)) {
+            if !in_review || child.run.purpose == RunPurpose::Review {
+                allowed_runs.insert(child.run.id);
+                allowed_run_threads
+                    .insert(ThreadKey::run(child.run.agent, child.run.id).to_string());
             }
         }
 
@@ -275,9 +262,9 @@ impl Scope {
 
         let mut excluded_runs = Vec::new();
         if in_review {
-            for d in state.leases() {
-                if !allowed_runs.contains(&d.lease.run) {
-                    excluded_runs.push(d.lease.run);
+            for r in state.runs() {
+                if !allowed_runs.contains(&r.run.id) {
+                    excluded_runs.push(r.run.id);
                 }
             }
         }
@@ -455,7 +442,7 @@ fn delegated_subagents(state: &ProjectState, reader: Reader, scope: &Scope) -> V
         }
         let last_lease = state
             .leases()
-            .filter(|d| d.lease.agent == assignment.assignee && d.task == Some(child.task.id))
+            .filter(|d| d.run.agent == assignment.assignee && d.task == Some(child.task.id))
             .max_by_key(|d| d.started);
         let at = child.opened;
         let mut row = passage(
@@ -484,7 +471,7 @@ fn delegated_subagents(state: &ProjectState, reader: Reader, scope: &Scope) -> V
             why: vec![Partial::SummaryOnly],
         });
         row.context_tokens = last_lease.and_then(|d| d.context.map(|c| c.used));
-        row.model = last_lease.map(|d| d.lease.model.0.clone());
+        row.model = last_lease.map(|d| d.grant.model.0.clone());
         row.last_active = [
             Some(at),
             child.done_at,
@@ -590,7 +577,7 @@ fn visible(
     let own_task_link = match reader {
         Reader::Run {
             agent,
-            lease,
+            run,
             task: Some(task),
             ..
         } if p.kind == BlockKind::Subagent => {
@@ -599,7 +586,7 @@ fn visible(
                 && resolved
                     .thread
                     .as_ref()
-                    .is_some_and(|id| id == &ThreadKey::lease(agent, lease).to_string())
+                    .is_some_and(|id| id == &ThreadKey::run(agent, run).to_string())
         }
         _ => false,
     };
@@ -953,21 +940,18 @@ impl<'a> Links<'a> {
             };
             return Ok(vec![passage(reference, kind, text)]);
         }
-        let (Some(lease), Some(agent)) = (item.driver_id, item.agent_id) else {
+        let Ok(key) = item.thread.parse::<ThreadKey>() else {
             return Ok(Vec::new());
         };
-        let parent = ThreadKey::lease(agent, lease);
-        let key = item
-            .parent_call
-            .as_ref()
-            .map_or_else(|| parent.clone(), |c| parent.child(c));
+        let agent = key.agent;
+        let parent = key.parent();
         let reference = Reference {
             thread_kind: ThreadKind::Run,
             thread: key.to_string(),
             item_id: Some(item.item_id.clone()),
             agent: Some(agent),
             task: item.task_id,
-            run: item.run_id.or_else(|| Some(RunId::from_driver(lease))),
+            run: item.run_id.or(Some(key.run)),
             turn: item.turn,
             position: item.position.0,
             author: match &item.body {
@@ -1042,7 +1026,7 @@ impl ProjectStore {
         let mut by_run: BTreeMap<RunId, BoundRun> = BTreeMap::new();
         for d in state
             .leases()
-            .filter(|d| d.task == Some(task) || d.lease.task == Some(task))
+            .filter(|d| d.task == Some(task) || d.run.task == Some(task))
         {
             let filter = ItemFilter {
                 thread_kind: Some(ThreadKind::Run),
@@ -1061,13 +1045,13 @@ impl ProjectStore {
             {
                 continue;
             }
-            let thread = ThreadKey::lease(d.lease.agent, d.lease.id).to_string();
+            let thread = ThreadKey::run(d.run.agent, d.lease.run).to_string();
             let entry = BoundRun {
                 run: d.lease.run,
                 thread,
-                agent: d.lease.agent,
-                purpose: d.lease.purpose,
-                model: Some(d.lease.model.0.clone()),
+                agent: d.run.agent,
+                purpose: d.run.purpose,
+                model: Some(d.grant.model.0.clone()),
                 state: lease_state_of(d),
                 started: Some(d.started),
                 ended: d.ended,
@@ -1177,12 +1161,14 @@ impl ProjectStore {
             filter.kinds = Vec::new();
             filter.unattributed_children = true;
             for item in links.all(&filter, Order::TimeDesc)? {
-                let (Some(agent), Some(lease), Some(call)) =
-                    (item.agent_id, item.driver_id, item.parent_call.clone())
+                let Some(key) = item
+                    .thread
+                    .parse::<ThreadKey>()
+                    .ok()
+                    .filter(ThreadKey::is_child)
                 else {
                     continue;
                 };
-                let key = ThreadKey::lease(agent, lease).child(call);
                 rows.extend(links.unattributed(&item, &key)?.and_then(keep));
             }
             rows.extend(

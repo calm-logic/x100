@@ -1,10 +1,10 @@
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::run::{Driver, EndReason, LeaseState, StartReason};
+use x100_core::run::{EndReason, LeaseGrant, LeaseStart, LeaseState};
 
 use crate::wording::{failure, planned, retired, stop_reason};
 use crate::words;
 
-pub fn lease_label(daemon: &DaemonState, d: &Driver) -> String {
+pub fn lease_label(daemon: &DaemonState, d: &LeaseGrant) -> String {
     format!(
         "{} · {} · {}",
         words::harness(daemon, d.harness),
@@ -23,14 +23,14 @@ pub fn ended(state: &LeaseState) -> Option<String> {
     })
 }
 
-pub fn started_for(p: &ProjectState, why: &StartReason) -> String {
+pub fn started_for(p: &ProjectState, why: &LeaseStart) -> String {
     match why {
-        StartReason::NewTask { task } => match p.task(*task) {
+        LeaseStart::NewTask { task } => match p.task(*task) {
             Some(t) => format!("for the task “{}”", t.task.title),
             None => "for a new task".into(),
         },
-        StartReason::Wake => "woken by its inbox".into(),
-        StartReason::Handoff(_) => "to carry on the work".into(),
-        StartReason::Resumed { .. } => "resuming its prior session".into(),
+        LeaseStart::Wake => "woken by its inbox".into(),
+        LeaseStart::Handoff(_) => "to carry on the work".into(),
+        LeaseStart::Resumed { .. } => "resuming its prior session".into(),
     }
 }

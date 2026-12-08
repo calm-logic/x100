@@ -5,11 +5,11 @@ use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
 use x100_core::harness::{Blocked, HarnessModel, ProviderFailure};
-use x100_core::id::{AgentId, DriverId, TaskId};
+use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::JobEvent;
 use x100_core::party::Actor;
-use x100_core::run::{Failure, InFlight, LeaseEvent, PlannedReason, StopReason};
+use x100_core::run::{Failure, InFlight, Lease, LeaseEvent, PlannedReason, RunEvent, StopReason};
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, TurnEnd as Ended};
 use x100_core::time::Clock;
 use x100_harness::{ConnectionControl, Entry};
@@ -54,7 +54,7 @@ impl Actor_ {
                     .into(),
                 provider: None,
             });
-        if let (Some(why), Some(r)) = (failure.blocks(), &self.record) {
+        if let (Some(why), Some(r)) = (failure.blocks(), &self.grant) {
             if why == Blocked::KeyRefused && self.login.as_ref().is_some_and(|l| l.replaced()) {
                 eprintln!(
                     "x100: connection {} was refused on a login file replaced since it started; the \
@@ -71,7 +71,7 @@ impl Actor_ {
                 ..
             },
             Some(r),
-        ) = (&mut failure, &self.record)
+        ) = (&mut failure, &self.grant)
         {
             let shared = Arc::clone(&self.shared);
             match why.clone() {
@@ -143,7 +143,6 @@ impl Actor_ {
             items.push(end_item);
         }
         let event = match how {
-            How::Builder => LeaseEvent::Stopped(StopReason::ReplacedByBuilder),
             How::Halt => LeaseEvent::Stopped(StopReason::StoppedByBuilder),
             How::TakenBack => LeaseEvent::Stopped(StopReason::AccessTakenBack),
             How::Shutdown if mid_turn => LeaseEvent::Failed(Failure::DaemonRestarted),
@@ -153,10 +152,6 @@ impl Actor_ {
         control.stop().await;
         self.checkpoint_now().await;
         match how {
-            How::Builder => Exit::Stopped {
-                why: StopReason::ReplacedByBuilder,
-                in_flight,
-            },
             How::Halt => Exit::Stopped {
                 why: StopReason::StoppedByBuilder,
                 in_flight,
@@ -213,7 +208,7 @@ impl Actor_ {
             let commit = checkpoint(&ctx, agent, task);
             ctx.commit_with_items(|s, _| {
                 (
-                    turns::last_turn_ended(s, agent, lease, commit),
+                    turns::last_turn_ended(s, lease, commit),
                     end_item.into_iter().collect(),
                     (),
                 )
@@ -241,7 +236,7 @@ impl Actor_ {
                     tell.and_then(|failure| turn_failed(s, clock, agent, lease, task, failure));
                 let mut events: Events = ending
                     .into_iter()
-                    .map(|event| (Actor::Daemon, ProjectEvent::Driver { lease, event }))
+                    .map(|event| (Actor::Daemon, ProjectEvent::Lease { lease, event }))
                     .chain(told)
                     .collect();
                 if let Some(job) = turns::warm_period_job(s, lease) {
@@ -262,13 +257,13 @@ impl Actor_ {
     }
 
     async fn checkpoint_now(&self) {
-        let (ctx, agent, task) = (Arc::clone(&self.ctx), self.agent, self.task);
+        let (ctx, agent, task, run) =
+            (Arc::clone(&self.ctx), self.agent, self.task, self.lease.run);
         let done = blocking(move || {
             let Some(commit) = checkpoint(&ctx, agent, task) else {
                 return Ok(());
             };
-            let event = ProjectEvent::Checkpointed { agent, commit };
-            ctx.commit(|_, _| (vec![(Actor::Daemon, event)], ()))
+            ctx.commit(|_, _| (vec![checkpointed(run, commit)], ()))
         })
         .await;
         if let Err(e) = done {
@@ -281,7 +276,7 @@ fn turn_failed(
     s: &ProjectState,
     clock: &dyn Clock,
     agent: AgentId,
-    lease: DriverId,
+    lease: Lease,
     task: Option<TaskId>,
     failure: Failure,
 ) -> Option<(Actor, ProjectEvent)> {
@@ -294,6 +289,16 @@ fn turn_failed(
         redoing,
     };
     Some(crate::settle::deliver(clock, agent, item))
+}
+
+pub(crate) fn checkpointed(run: RunId, commit: CommitId) -> (Actor, ProjectEvent) {
+    (
+        Actor::Daemon,
+        ProjectEvent::Run {
+            run,
+            event: RunEvent::Checkpointed { commit },
+        },
+    )
 }
 
 pub(crate) fn checkpoint(

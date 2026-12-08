@@ -11,9 +11,10 @@ use x100_core::comment::Target;
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::evidence::EvidenceKind;
 use x100_core::fold::{DaemonState, FoldError, ProjectState};
-use x100_core::id::{AgentId, RunId, TaskId};
+use x100_core::id::{AgentId, TaskId};
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
+use x100_core::run::Lease;
 use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure};
 use x100_core::thread::{
     ActionBrief, ActionStep, ItemBody, NewThreadItem, Step, ThreadItem, ThreadKey, Visibility,
@@ -54,40 +55,38 @@ pub trait Folded: Default + Clone + Send + 'static {
 fn action_thread_target(
     state: &ProjectState,
     action: &Action,
-) -> Option<(ThreadKey, RunId, Option<TaskId>)> {
+) -> Option<(ThreadKey, Lease, Option<TaskId>)> {
     let lease = match &action.request {
         Request::Tool { lease, .. }
         | Request::Command { lease, .. }
         | Request::Egress { lease, .. } => *lease,
-        Request::EnvironmentHttp(op) => op.run,
+        Request::EnvironmentHttp(op) => op.lease,
         Request::Merge { task } => {
             state
                 .leases()
                 .filter(|d| {
-                    d.lease.agent == action.agent
-                        && (d.task == Some(*task) || d.lease.task == Some(*task))
+                    d.run.agent == action.agent
+                        && (d.task == Some(*task) || d.run.task == Some(*task))
                 })
                 .max_by_key(|d| d.started)
                 .or_else(|| {
                     state
                         .leases()
-                        .filter(|d| d.task == Some(*task) || d.lease.task == Some(*task))
+                        .filter(|d| d.task == Some(*task) || d.run.task == Some(*task))
                         .max_by_key(|d| d.started)
                 })?
                 .lease
-                .id
         }
     };
     let rec = state.lease(lease);
-    let agent = rec.map_or(action.agent, |r| r.lease.agent);
-    let run = rec.map_or_else(|| RunId::from_driver(lease), |r| r.lease.run);
+    let agent = rec.map_or(action.agent, |r| r.run.agent);
     let task = rec
-        .and_then(|r| r.task.or(r.lease.task))
+        .and_then(|r| r.task.or(r.run.task))
         .or(match &action.request {
             Request::Merge { task } => Some(*task),
             _ => None,
         });
-    Some((ThreadKey::lease(agent, lease), run, task))
+    Some((ThreadKey::run(agent, lease.run), lease, task))
 }
 
 fn actor_parts(actor: Actor) -> (Option<AgentId>, String) {
@@ -111,10 +110,11 @@ fn action_item(
     envelope: &Envelope<ProjectEvent>,
     step: Step,
 ) -> Option<NewThreadItem> {
-    let (key, run_id, task_id) = action_thread_target(state, action)?;
+    let (key, lease, task_id) = action_thread_target(state, action)?;
     let mut item = NewThreadItem::for_run(
         &key,
-        run_id,
+        lease,
+        lease.run,
         format!("action:{}:seq:{}", action.id, envelope.seq.0),
         envelope.at,
         ItemBody::Action {

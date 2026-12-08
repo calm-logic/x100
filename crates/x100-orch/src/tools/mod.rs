@@ -43,7 +43,7 @@ pub(crate) use work::{merged, promoted, report_failed};
 pub(crate) struct Ctx<'a> {
     pub project_id: Option<x100_core::id::ProjectId>,
     pub agent: AgentId,
-    pub lease: Option<x100_core::id::DriverId>,
+    pub lease: Option<x100_core::run::Lease>,
     pub action: ActionId,
     pub now: Timestamp,
     pub settings: &'a DaemonSettings,
@@ -464,8 +464,8 @@ impl At<'_> {
     }
 
     pub(crate) fn lease_tier(&self) -> Option<x100_core::harness::Tier> {
-        let lease = &self.state.lease(self.ctx.lease?)?.lease;
-        self.ctx.daemon?.model_tier(lease.harness, &lease.model)
+        let grant = &self.state.lease(self.ctx.lease?)?.grant;
+        self.ctx.daemon?.model_tier(grant.harness, &grant.model)
     }
 
     pub(crate) fn is_ceo(&self) -> bool {
@@ -473,7 +473,7 @@ impl At<'_> {
     }
 
     pub(crate) fn lease_task(&self) -> Option<TaskId> {
-        self.state.lease(self.ctx.lease?)?.lease.task
+        self.state.lease(self.ctx.lease?)?.run.task
     }
 }
 

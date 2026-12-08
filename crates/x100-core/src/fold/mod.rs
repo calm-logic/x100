@@ -19,8 +19,8 @@ pub use project::{
 pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, EvidenceEntry,
     FileRecord, JobRecord, LeaseRecord, LoadedSkill, MessageRecord, Queueing, ReflectionRecord,
-    RunningProcess, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent, TaskOutcome,
-    TaskRecord,
+    RunRecord, RunningProcess, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent,
+    TaskOutcome, TaskRecord,
 };
 pub use views::{BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, Slots, TeamRow};
 
@@ -28,11 +28,12 @@ use crate::Rejected;
 use crate::effort::{Effort, EffortRange};
 use crate::event::Seq;
 use crate::id::{
-    ActionId, AgentId, BranchId, CodebaseId, CredentialRef, DriverId, EnvironmentId, EvidenceId,
-    FileId, HarnessId, JobId, MachineId, MessageId, ProjectId, SpecDocId, SpecId, TaskId,
+    ActionId, AgentId, BranchId, CodebaseId, CredentialRef, EnvironmentId, EvidenceId, FileId,
+    HarnessId, JobId, MachineId, MessageId, ProjectId, RunId, SpecDocId, SpecId, TaskId,
 };
 use crate::inbox::InboxError;
 use crate::ledger::LeadsOverTotal;
+use crate::run::Lease;
 use crate::spec::SpecKind;
 use crate::team::TeamError;
 
@@ -40,7 +41,8 @@ use crate::team::TeamError;
 #[serde(rename_all = "snake_case")]
 pub enum Record {
     Agent(AgentId),
-    Driver(DriverId),
+    Run(RunId),
+    Lease(Lease),
     Task(TaskId),
     Message(MessageId),
     Job(JobId),
@@ -63,7 +65,8 @@ impl fmt::Display for Record {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Record::Agent(id) => write!(f, "worker {id}"),
-            Record::Driver(id) => write!(f, "agent {id}"),
+            Record::Run(id) => write!(f, "run {id}"),
+            Record::Lease(id) => write!(f, "lease {id}"),
             Record::Task(id) => write!(f, "task {id}"),
             Record::Message(id) => write!(f, "message {id}"),
             Record::Job(id) => write!(f, "job {id}"),
@@ -113,7 +116,7 @@ impl<P: Ord> Changes<P> {
 pub struct FoldError {
     pub seq: Seq,
     pub record: Option<Record>,
-    pub cause: Corrupt,
+    pub cause: Box<Corrupt>,
 }
 
 impl fmt::Display for FoldError {
@@ -156,8 +159,18 @@ pub enum Corrupt {
     Unknown,
     #[error("the record already exists")]
     Duplicate,
-    #[error("{0} already acts for this agent")]
-    SecondLiveLease(DriverId),
+    #[error("{0} is still live, so its run gets no other lease")]
+    SecondLiveLease(Lease),
+    #[error("{0} is open already for this agent and task")]
+    SecondOpenRun(RunId),
+    #[error("{0} already has as many live leases as its agent may run at once")]
+    AgentFull(Lease),
+    #[error("lease generation {expected} must be granted next")]
+    GenerationOutOfOrder { expected: u32 },
+    #[error("run {0} is closed and gets no new lease")]
+    RunClosed(RunId),
+    #[error(transparent)]
+    Fenced(#[from] crate::run::Fenced),
     #[error("a connection at {effort:?} is outside its agent's range {range:?}")]
     OutOfRange { effort: Effort, range: EffortRange },
     #[error("a specification needs a title: {0}")]

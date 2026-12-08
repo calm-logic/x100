@@ -11,9 +11,9 @@ use x100_core::action::{
 use x100_core::effort::Effort;
 use x100_core::event::{ProjectEvent, Seq};
 use x100_core::harness::ModelName;
-use x100_core::id::{ActionId, AgentId, DriverId, HarnessId, MachineId, ProjectId, RunId, TaskId};
+use x100_core::id::{ActionId, AgentId, HarnessId, MachineId, ProjectId, RunId, TaskId};
 use x100_core::party::Actor;
-use x100_core::run::{Driver, RunPurpose, StartReason, View};
+use x100_core::run::{Lease, LeaseStart, RunPurpose, View};
 use x100_core::terminal::{Chunk, ChunkKind};
 use x100_core::thread::{
     ItemBody, NewThreadItem, Partial, Pos, Step, SubEnd, ThreadInfo, ThreadItem, ThreadKey,
@@ -77,12 +77,13 @@ impl Rig {
         self.clock.set(Timestamp::from_millis(T0 + ms)).unwrap();
     }
 
-    fn say(&self, lease: DriverId, ms: u64, body: ItemBody) -> Pos {
-        let key = ThreadKey::lease(self.agent, lease);
+    fn say(&self, lease: Lease, ms: u64, body: ItemBody) -> Pos {
+        let key = ThreadKey::run(self.agent, lease.run);
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let mut item = NewThreadItem::for_run(
             &key,
-            RunId::from_driver(lease),
+            lease,
+            lease.run,
             format!("item-{id}"),
             Timestamp::from_millis(T0 + ms),
             body,
@@ -91,11 +92,11 @@ impl Rig {
         self.store.threads.upsert(item).unwrap().1.position
     }
 
-    fn text(&self, lease: DriverId, ms: u64, text: &str) -> Pos {
+    fn text(&self, lease: Lease, ms: u64, text: &str) -> Pos {
         self.say(lease, ms, ItemBody::Text { text: text.into() })
     }
 
-    fn propose(&self, lease: DriverId, n: u128, command: &str) -> ActionId {
+    fn propose(&self, lease: Lease, n: u128, command: &str) -> ActionId {
         let id = ActionId::from_u128(n);
         self.store
             .log
@@ -194,14 +195,18 @@ fn said(rows: &[ThreadItem]) -> Vec<String> {
 #[tokio::test(flavor = "multi_thread")]
 async fn two_connections_of_one_agent_on_two_tasks_are_two_threads_and_a_task_lists_its_own() {
     let r = Rig::start().await;
-    let (a, b) = (DriverId::from_u128(11), DriverId::from_u128(12));
+    let (a, b) = (
+        Lease::first(RunId::from_u128(11)),
+        Lease::first(RunId::from_u128(12)),
+    );
     let (task_a, task_b) = (TaskId::from_u128(21), TaskId::from_u128(22));
     for (i, ms) in (1..=3u64).zip([10, 20, 30]) {
         for (d, task, name) in [(a, task_a, "a"), (b, task_b, "b")] {
-            let key = ThreadKey::lease(r.agent, d);
+            let key = ThreadKey::run(r.agent, d.run);
             let mut item = NewThreadItem::for_run(
                 &key,
-                RunId::from_driver(d),
+                d,
+                d.run,
                 format!("{name}-{i}"),
                 Timestamp::from_millis(T0 + ms),
                 ItemBody::Text {
@@ -219,19 +224,19 @@ async fn two_connections_of_one_agent_on_two_tasks_are_two_threads_and_a_task_li
     assert!(threads.iter().all(|t| t.entries == 3));
     let only_b = r.list(None, Some(task_b)).await;
     assert_eq!(only_b.len(), 1);
-    assert_eq!(only_b[0].key, ThreadKey::lease(r.agent, b));
+    assert_eq!(only_b[0].key, ThreadKey::run(r.agent, b.run));
     assert_eq!(only_b[0].task, Some(task_b));
     for (d, want) in [(a, ["a1", "a2", "a3"]), (b, ["b1", "b2", "b3"])] {
-        let rows = r.pages(&ThreadKey::lease(r.agent, d), 2).await;
+        let rows = r.pages(&ThreadKey::run(r.agent, d.run), 2).await;
         assert_eq!(said(&rows), want);
     }
     let missing = r
         .client
         .request(ReadThread {
             project: r.project,
-            thread: x100_core::thread::ThreadAddress::Run(ThreadKey::lease(
+            thread: x100_core::thread::ThreadAddress::Run(ThreadKey::run(
                 r.agent,
-                DriverId::from_u128(99),
+                RunId::from_u128(99),
             )),
             after: None,
             limit: 10,
@@ -247,7 +252,7 @@ async fn two_connections_of_one_agent_on_two_tasks_are_two_threads_and_a_task_li
 #[tokio::test(flavor = "multi_thread")]
 async fn the_builder_searches_threads_through_the_daemon_and_reads_a_window_around_a_hit() {
     let r = Rig::start().await;
-    let d = DriverId::from_u128(31);
+    let d = Lease::first(RunId::from_u128(31));
     for (ms, text) in [
         (10, "tomato soup"),
         (20, "zucchini bread"),
@@ -277,7 +282,7 @@ async fn the_builder_searches_threads_through_the_daemon_and_reads_a_window_arou
     let hit = &passages[0];
     assert_eq!(hit.quote, "zucchini bread");
     assert_eq!(hit.reference.agent, Some(r.agent));
-    assert_eq!(hit.reference.run, Some(RunId::from_driver(d)));
+    assert_eq!(hit.reference.run, Some(d.run));
     let ThreadMatches { passages, .. } = search(x100_core::thread_search::Query {
         around: Some(hit.reference.clone()),
         ..Default::default()
@@ -305,7 +310,7 @@ async fn the_builder_searches_threads_through_the_daemon_and_reads_a_window_arou
 async fn the_gates_steps_are_placed_where_they_happened_among_the_transcript_and_paging_loses_none()
 {
     let r = Rig::start().await;
-    let d = DriverId::from_u128(11);
+    let d = Lease::first(RunId::from_u128(11));
     r.text(d, 100, "before");
     r.at(200);
     let action = r.propose(d, 31, "rm -rf build");
@@ -317,7 +322,7 @@ async fn the_gates_steps_are_placed_where_they_happened_among_the_transcript_and
     r.rule(action, ActionEvent::Approved);
     r.rule(action, ActionEvent::CarriedOut);
     r.text(d, 400, "after");
-    let key = ThreadKey::lease(r.agent, d);
+    let key = ThreadKey::run(r.agent, d.run);
 
     let whole = r.pages(&key, 500).await;
     let shape: Vec<String> = whole
@@ -367,7 +372,7 @@ async fn the_gates_steps_are_placed_where_they_happened_among_the_transcript_and
 #[tokio::test(flavor = "multi_thread")]
 async fn rows_of_equal_time_are_in_one_order_across_every_page_boundary() {
     let r = Rig::start().await;
-    let d = DriverId::from_u128(11);
+    let d = Lease::first(RunId::from_u128(11));
     for i in 0..4 {
         r.text(d, 0, &format!("said {i}"));
     }
@@ -375,7 +380,7 @@ async fn rows_of_equal_time_are_in_one_order_across_every_page_boundary() {
     r.rule(a1, Rig::classified());
     let a2 = r.propose(d, 32, "two");
     r.rule(a2, Rig::classified());
-    let key = ThreadKey::lease(r.agent, d);
+    let key = ThreadKey::run(r.agent, d.run);
     let whole = r.pages(&key, 500).await;
     let kinds: Vec<&str> = whole
         .iter()
@@ -404,10 +409,10 @@ async fn rows_of_equal_time_are_in_one_order_across_every_page_boundary() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_ruling_that_comes_after_the_last_transcript_entry_reaches_a_follower() {
     let r = Rig::start().await;
-    let d = DriverId::from_u128(11);
+    let d = Lease::first(RunId::from_u128(11));
     r.text(d, 0, "I will run it.");
     let action = r.propose(d, 31, "rm -rf build");
-    let key = ThreadKey::lease(r.agent, d);
+    let key = ThreadKey::run(r.agent, d.run);
     let mut follow = r
         .client
         .follow_thread(r.project, key.clone(), None)
@@ -462,7 +467,7 @@ async fn a_ruling_that_comes_after_the_last_transcript_entry_reaches_a_follower(
 async fn a_subagent_is_a_thread_under_the_call_that_spawned_it_and_a_late_one_is_still_attributed()
 {
     let r = Rig::start().await;
-    let d = DriverId::from_u128(11);
+    let d = Lease::first(RunId::from_u128(11));
     r.say(d, 10, ItemBody::TurnStarted);
     r.say(
         d,
@@ -478,7 +483,7 @@ async fn a_subagent_is_a_thread_under_the_call_that_spawned_it_and_a_late_one_is
         30,
         ItemBody::SubagentStart {
             call: "toolu_a".into(),
-            child_run: Some(RunId::subagent(RunId::from_driver(d), "toolu_a")),
+            child_run: Some(RunId::subagent(d.run, "toolu_a")),
             kind: Some("Explore".into()),
             description: Some("look".into()),
             model: Some("claude-haiku-5-5".into()),
@@ -486,11 +491,12 @@ async fn a_subagent_is_a_thread_under_the_call_that_spawned_it_and_a_late_one_is
         },
     );
     let child = |ms: u64, text: &str| {
-        let key = ThreadKey::lease(r.agent, d).child("toolu_a");
+        let key = ThreadKey::run(r.agent, d.run).child("toolu_a");
         let id = r.next_id.fetch_add(1, Ordering::Relaxed);
         let mut item = NewThreadItem::for_run(
             &key,
-            RunId::subagent(RunId::from_driver(d), "toolu_a"),
+            d,
+            RunId::subagent(d.run, "toolu_a"),
             format!("child-{id}"),
             Timestamp::from_millis(T0 + ms),
             ItemBody::Text { text: text.into() },
@@ -517,7 +523,7 @@ async fn a_subagent_is_a_thread_under_the_call_that_spawned_it_and_a_late_one_is
             },
         },
     );
-    let key = ThreadKey::lease(r.agent, d);
+    let key = ThreadKey::run(r.agent, d.run);
     let own = r.pages(&key, 500).await;
     assert!(said(&own).is_empty(), "{own:#?}");
     let mut view = ThreadView::default();
@@ -546,7 +552,7 @@ async fn a_subagent_is_a_thread_under_the_call_that_spawned_it_and_a_late_one_is
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subagent_whose_capture_is_partial_says_so_in_the_list_and_on_the_connections_thread() {
     let r = Rig::start().await;
-    let d = DriverId::from_u128(11);
+    let d = Lease::first(RunId::from_u128(11));
     r.text(d, 10, "starting");
     r.say(
         d,
@@ -566,26 +572,39 @@ async fn a_subagent_whose_capture_is_partial_says_so_in_the_list_and_on_the_conn
 async fn what_a_terminal_connection_showed_only_on_its_screen_is_not_in_the_thread_but_is_in_its_terminal()
  {
     let r = Rig::start().await;
-    let d = DriverId::from_u128(11);
+    let d = Lease::first(RunId::from_u128(11));
     r.store
         .log
         .append(
             Actor::Daemon,
-            ProjectEvent::DriverStarted(Driver {
-                id: d,
-                run: RunId::from_driver(d),
-                parent_run: None,
+            ProjectEvent::RunOpened(x100_core::run::Run {
+                id: d.run,
                 agent: r.agent,
-                harness: HarnessId::from_u128(9),
-                model: ModelName("claude-sonnet-5-5".into()),
-                effort: Effort::Medium,
-                machine: MachineId::from_u128(1),
                 purpose: RunPurpose::Work,
-                view: View::Terminal,
-                why: StartReason::Wake,
-                chosen: Default::default(),
                 task: None,
+                parent: None,
             }),
+        )
+        .unwrap();
+    r.store
+        .log
+        .append(
+            Actor::Daemon,
+            ProjectEvent::Run {
+                run: d.run,
+                event: x100_core::run::RunEvent::LeaseGranted {
+                    generation: d.generation,
+                    grant: x100_core::run::LeaseGrant {
+                        harness: HarnessId::from_u128(9),
+                        model: ModelName("claude-sonnet-5-5".into()),
+                        effort: Effort::Medium,
+                        machine: MachineId::from_u128(1),
+                        view: View::Terminal,
+                        why: LeaseStart::Wake,
+                        chosen: Default::default(),
+                    },
+                },
+            },
         )
         .unwrap();
     r.text(d, 10, "Waiting for your answer.");
@@ -602,7 +621,7 @@ async fn what_a_terminal_connection_showed_only_on_its_screen_is_not_in_the_thre
             },
         )
         .unwrap();
-    let key = ThreadKey::lease(r.agent, d);
+    let key = ThreadKey::run(r.agent, d.run);
     let page = r.read(&key, None, 100).await;
     assert!(
         page.info.unwrap().terminal,
@@ -616,7 +635,8 @@ async fn what_a_terminal_connection_showed_only_on_its_screen_is_not_in_the_thre
         .client
         .request(ReadTerminal {
             project: r.project,
-            lease: d,
+            run: d.run,
+            generation: Some(d.generation),
             after: None,
             limit: 100,
         })
@@ -630,8 +650,8 @@ async fn what_a_terminal_connection_showed_only_on_its_screen_is_not_in_the_thre
 #[tokio::test(flavor = "multi_thread")]
 async fn a_follower_and_a_later_reader_see_one_order_at_one_millisecond() {
     let r = Rig::start().await;
-    let d = DriverId::from_u128(11);
-    let key = ThreadKey::lease(r.agent, d);
+    let d = Lease::first(RunId::from_u128(11));
+    let key = ThreadKey::run(r.agent, d.run);
     r.text(d, 0, "first");
     let mut follow = r
         .client
@@ -669,12 +689,12 @@ async fn a_follower_and_a_later_reader_see_one_order_at_one_millisecond() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subagent_known_only_by_its_start_and_its_gap_is_still_a_thread_that_reads() {
     let r = Rig::start().await;
-    let d = DriverId::from_u128(11);
+    let d = Lease::first(RunId::from_u128(11));
     r.text(d, 10, "starting");
     for body in [
         ItemBody::SubagentStart {
             call: "toolu_a".into(),
-            child_run: Some(RunId::subagent(RunId::from_driver(d), "toolu_a")),
+            child_run: Some(RunId::subagent(d.run, "toolu_a")),
             kind: Some("Explore".into()),
             description: Some("look".into()),
             model: None,
@@ -698,7 +718,7 @@ async fn a_subagent_known_only_by_its_start_and_its_gap_is_still_a_thread_that_r
         .iter()
         .find(|t| t.key.is_child())
         .unwrap_or_else(|| panic!("no thread for the subagent: {threads:#?}"));
-    assert_eq!(child.key, ThreadKey::lease(r.agent, d).child("toolu_a"));
+    assert_eq!(child.key, ThreadKey::run(r.agent, d.run).child("toolu_a"));
     assert_eq!((child.entries, child.kind.as_deref()), (0, Some("Explore")));
     assert!(child.capture.is_partial(), "{child:#?}");
     assert_eq!(child.state, ThreadState::Ended);

@@ -7,7 +7,7 @@ use crate::Rejected;
 use crate::agent::{self, AgentEvent, AgentState, Waiting};
 use crate::effort::Effort;
 use crate::event::Seq;
-use crate::id::{AgentId, DriverId, InboxItemId, RunId, TaskId};
+use crate::id::{AgentId, InboxItemId, RunId, TaskId};
 use crate::inbox::{Inbox, InboxError, InboxItem};
 use crate::job::{self, JobEvent, JobState, Schedule};
 use crate::party::{Actor, Party};
@@ -21,7 +21,7 @@ use crate::time::Timestamp;
 type LeaseNext = fn(&LeaseState, &LeaseEvent) -> Result<LeaseState, Rejected>;
 type Admit = fn(Option<Lease>, Lease) -> Result<(), Fenced>;
 type TaskNext = fn(&TaskState, &TaskEvent) -> Result<TaskState, Rejected>;
-type Give = fn(&mut Inbox, &[InboxItemId], DriverId) -> Result<(), InboxError>;
+type Give = fn(&mut Inbox, &[InboxItemId], Lease) -> Result<(), InboxError>;
 
 #[derive(Clone, Copy)]
 struct Machines {
@@ -118,8 +118,10 @@ fn run_id(index: usize) -> RunId {
     RunId::from_u128(index as u128 + 1)
 }
 
-fn holder(lease: Lease) -> DriverId {
-    DriverId::from_u128((lease.run.ulid().0 << 32) | u128::from(lease.generation))
+fn holder(lease: Lease) -> Lease {
+    Lease::first(RunId::from_u128(
+        (lease.run.ulid().0 << 32) | u128::from(lease.generation),
+    ))
 }
 
 impl State {
@@ -642,7 +644,7 @@ fn discard_ends_done(s: &TaskState, e: &TaskEvent) -> Result<TaskState, Rejected
 fn handled_when_given(
     inbox: &mut Inbox,
     items: &[InboxItemId],
-    holder: DriverId,
+    holder: Lease,
 ) -> Result<(), InboxError> {
     inbox.give(items, holder)?;
     inbox.turn_completed(holder);

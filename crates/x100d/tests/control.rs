@@ -17,8 +17,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{JobEvent, JobState, ProjectJob, ProjectRoutine};
 use x100_core::project::SettingChange;
 use x100_core::run::{
-    EndReason, Failure, HandoffCause, LeaseEvent, LeaseState, StartReason, StopReason,
-    TakeoverCause,
+    EndReason, Failure, HandoffCause, LeaseEvent, LeaseStart, LeaseState, StopReason, TakeoverCause,
 };
 use x100_core::task::TaskState;
 use x100_core::time::Timestamp;
@@ -140,7 +139,7 @@ fn head(rig: &Rig, agent: AgentId) -> String {
 }
 
 fn checkpointed(rig: &Rig, agent: AgentId, file: &str) -> String {
-    let name = match rig.leases_of(agent).last().and_then(|d| d.lease.task) {
+    let name = match rig.leases_of(agent).last().and_then(|d| d.run.task) {
         Some(t) => format!("{agent}-{t}"),
         None => agent.to_string(),
     };
@@ -273,10 +272,10 @@ async fn stopping_a_task_ends_its_connections_keeps_its_work_and_tells_its_deleg
         .await;
     assert_eq!(summary, "Part A, after the stop.");
     let after = rig.leases_of(s.a);
-    let StartReason::Handoff(h) = &after.last().unwrap().lease.why else {
+    let LeaseStart::Handoff(h) = &after.last().unwrap().grant.why else {
         panic!(
             "A's work is taken over: {:?}",
-            after.last().unwrap().lease.why
+            after.last().unwrap().grant.why
         )
     };
     assert_eq!(h.replaces, a_lease);
@@ -458,10 +457,13 @@ fn turns_started_after(log: &[x100_core::event::Envelope<ProjectEvent>], seq: u6
         .filter(|e| {
             matches!(
                 e.event,
-                ProjectEvent::Driver {
+                ProjectEvent::Lease {
                     event: LeaseEvent::TurnStarted { .. },
                     ..
-                } | ProjectEvent::DriverStarted(_)
+                } | ProjectEvent::Run {
+                    event: x100_core::run::RunEvent::LeaseGranted { .. },
+                    ..
+                }
             )
         })
         .count()

@@ -6,8 +6,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::capacity::{Account, ByteCount};
 use crate::effort::Effort;
+use crate::git::CommitId;
 use crate::harness::{Blocked, HarnessModel, Login, ModelName, ProviderFailure};
-use crate::id::{ActionId, AgentId, DriverId, HarnessId, InboxItemId, MachineId, RunId, TaskId};
+use crate::id::{ActionId, AgentId, HarnessId, InboxItemId, MachineId, RunId, TaskId};
 use crate::ledger::BudgetReached;
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
@@ -17,23 +18,43 @@ use crate::time::Timestamp;
 pub const FAILURES_BEFORE_HOLDING: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Driver {
-    pub id: DriverId,
-    pub run: RunId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent_run: Option<RunId>,
+pub struct Run {
+    pub id: RunId,
     pub agent: AgentId,
+    pub purpose: RunPurpose,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<TaskId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<RunId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct LeaseGrant {
     pub harness: HarnessId,
     pub model: ModelName,
     pub effort: Effort,
     pub machine: MachineId,
-    pub purpose: RunPurpose,
     pub view: View,
-    pub why: StartReason,
+    pub why: LeaseStart,
     #[serde(default, skip_serializing_if = "Chosen::is_router")]
     pub chosen: Chosen,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub task: Option<TaskId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
+pub enum RunEvent {
+    LeaseGranted { generation: u32, grant: LeaseGrant },
+    Checkpointed { commit: CommitId },
+}
+
+impl RunEvent {
+    pub fn name(&self) -> &'static str {
+        match self {
+            RunEvent::LeaseGranted { .. } => "LeaseGranted",
+            RunEvent::Checkpointed { .. } => "Checkpointed",
+        }
+    }
 }
 
 pub fn acts_for(
@@ -90,16 +111,16 @@ pub enum RunPurpose {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum StartReason {
+pub enum LeaseStart {
     NewTask { task: TaskId },
     Wake,
     Handoff(Handoff),
-    Resumed { from: DriverId },
+    Resumed { from: Lease },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Handoff {
-    pub replaces: DriverId,
+    pub replaces: Lease,
     pub cause: HandoffCause,
     pub in_flight: InFlight,
 }
@@ -233,7 +254,6 @@ pub enum Unfit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StopReason {
-    ReplacedByBuilder,
     DaemonRestarted,
     StoppedByBuilder,
     AccessTakenBack,
@@ -436,8 +456,8 @@ impl<'de> Deserialize<'de> for Lease {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
 pub enum Fenced {
-    #[error("lease {lease} is stale: the run's live lease is generation {}", live.generation)]
-    Stale { lease: Lease, live: Lease },
+    #[error("lease {lease} is stale: the run's live lease is generation {live}")]
+    Stale { lease: Lease, live: u32 },
     #[error("lease {lease} has ended and its run has no live lease")]
     Ended { lease: Lease },
 }
@@ -445,7 +465,10 @@ pub enum Fenced {
 pub fn admit(live: Option<Lease>, lease: Lease) -> Result<(), Fenced> {
     match live {
         Some(live) if live == lease => Ok(()),
-        Some(live) => Err(Fenced::Stale { lease, live }),
+        Some(live) => Err(Fenced::Stale {
+            lease,
+            live: live.generation,
+        }),
         None => Err(Fenced::Ended { lease }),
     }
 }
@@ -572,7 +595,7 @@ mod tests {
             admit(Some(second), first),
             Err(Fenced::Stale {
                 lease: first,
-                live: second
+                live: second.generation
             })
         );
         assert_eq!(admit(None, first), Err(Fenced::Ended { lease: first }));

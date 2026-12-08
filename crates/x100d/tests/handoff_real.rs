@@ -9,11 +9,11 @@ use x100_client::{Client, Options};
 use x100_core::action::AskMeAbout;
 use x100_core::fold::ProjectState;
 use x100_core::harness::{HarnessModel, ModelName};
-use x100_core::id::{DriverId, ProjectId};
+use x100_core::id::ProjectId;
 use x100_core::inbox::InboxItem;
 use x100_core::money::Money;
 use x100_core::project::{SettingChange, Settings};
-use x100_core::run::{Failure, HandoffCause, LeaseState, StartReason, TakeoverCause};
+use x100_core::run::{Failure, HandoffCause, Lease, LeaseStart, LeaseState, TakeoverCause};
 use x100_core::task::{Outcome, TaskState};
 use x100_core::thread::ItemBody as Item;
 use x100_proto::CreateProject;
@@ -147,16 +147,16 @@ async fn kill_test(first: Program, second: Program) {
     let at = leases.iter().position(|d| *d == task_lease).unwrap();
     let next = p.lease(leases[at + 1]).expect("a connection took over");
     assert_eq!(
-        p.lease(task_lease).unwrap().lease.harness,
+        p.lease(task_lease).unwrap().grant.harness,
         model(first).harness
     );
     assert_eq!(
-        next.lease.harness,
+        next.grant.harness,
         model(second).harness,
         "the other program"
     );
-    let StartReason::Handoff(h) = &next.lease.why else {
-        panic!("a takeover: {:?}", next.lease.why)
+    let LeaseStart::Handoff(h) = &next.grant.why else {
+        panic!("a takeover: {:?}", next.grant.why)
     };
     assert_eq!(h.replaces, task_lease);
     assert!(matches!(
@@ -171,7 +171,7 @@ async fn kill_test(first: Program, second: Program) {
     daemon.terminate();
 }
 
-fn working_on_the_task(p: &ProjectState) -> Option<DriverId> {
+fn working_on_the_task(p: &ProjectState) -> Option<Lease> {
     let ceo = p.project()?.ceo;
     let task = p.tasks().next()?.task.id;
     let a = p.agent(ceo)?;
@@ -184,7 +184,7 @@ fn working_on_the_task(p: &ProjectState) -> Option<DriverId> {
     (given && p.lease(d)?.state == LeaseState::Running).then_some(d)
 }
 
-async fn acted(client: &Client, project: ProjectId, lease: DriverId) {
+async fn acted(client: &Client, project: ProjectId, lease: Lease) {
     let ceo = client
         .project(project)
         .and_then(|p| p.project().map(|p| p.ceo))
@@ -196,7 +196,7 @@ async fn acted(client: &Client, project: ProjectId, lease: DriverId) {
             .unwrap();
         let acted = page
             .iter()
-            .any(|e| e.driver_id == Some(lease) && matches!(e.body, Item::ToolCall { .. }));
+            .any(|e| e.lease == Some(lease) && matches!(e.body, Item::ToolCall { .. }));
         if acted {
             return;
         }
@@ -205,7 +205,7 @@ async fn acted(client: &Client, project: ProjectId, lease: DriverId) {
     }
 }
 
-fn kill(data: &std::path::Path, lease: DriverId) {
+fn kill(data: &std::path::Path, lease: Lease) {
     let text =
         std::fs::read_to_string(data.join("connections.json")).expect("the connections on record");
     let map: serde_json::Value = serde_json::from_str(&text).unwrap();

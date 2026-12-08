@@ -8,9 +8,9 @@ use serde_json::json;
 use x100_core::agent::AgentState;
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::process::ProcessName;
+use x100_core::run::{Lease, LeaseState};
 use x100_core::thread::ItemBody as Item;
 use x100_harness::testing::Reply;
-use x100_proto::StopDriver;
 
 fn shell(program: Program, command: &str) -> Reply {
     match program {
@@ -268,13 +268,11 @@ async fn contained(program: Program) {
     );
 
     let first = *s.agent(ceo).unwrap().leases.last().unwrap();
-    r.client
-        .request(StopDriver {
-            project,
-            lease: first,
-        })
-        .await
-        .unwrap();
+    common::crash(&r.data, first);
+    r.until("the first lease fails", |p| {
+        matches!(p.lease(first)?.state, LeaseState::Failed(_)).then_some(())
+    })
+    .await;
     for reply in [
         shell(
             program,
@@ -293,6 +291,22 @@ async fn contained(program: Program) {
     assert!(
         said.contains("fetched: served-by-the-first"),
         "the next connection reached the server: {said}"
+    );
+    let next = *r
+        .client
+        .project(project)
+        .unwrap()
+        .agent(ceo)
+        .unwrap()
+        .leases
+        .last()
+        .unwrap();
+    assert_eq!(
+        next,
+        Lease {
+            run: first.run,
+            generation: first.generation + 1
+        }
     );
 
     let anchors: Vec<u32> = sandboxes(&r);

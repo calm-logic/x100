@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use x100_core::action::{Action, Decision, Request};
 use x100_core::event::ProjectEvent;
-use x100_core::id::{ActionId, DriverId};
-use x100_core::run::RunPurpose;
+use x100_core::id::ActionId;
+use x100_core::run::{Lease, RunPurpose};
 use x100_core::settings::DaemonSettings;
 use x100_core::task::TaskEvent;
 use x100_core::tool::{AgentOutcome, ToolCall};
@@ -48,7 +48,7 @@ pub(super) struct Using {
 pub(super) fn carry_out(
     ctx: &Arc<ProjectCtx>,
     using: &Using,
-    lease: DriverId,
+    lease: Lease,
     call: ToolCall,
 ) -> (Option<ActionId>, Result<Done, Outcome>) {
     let w = ctx.writer();
@@ -262,7 +262,7 @@ pub(super) fn execute(
             },
         )));
     }
-    let lease_task = w.read(|s| s.lease(lease).and_then(|d| d.lease.task));
+    let lease_task = w.read(|s| s.lease(lease).and_then(|d| d.run.task));
     let git = w.read(git_of);
     let mut commit_events: Events = Vec::new();
     for commit_agent in &plan.commit {
@@ -328,7 +328,7 @@ pub(super) fn execute(
         }
     }
     if let Some(query) = &plan.thread {
-        let reader = w.read(|s| x100_store::thread_search::Reader::from_driver(s, agent, lease));
+        let reader = w.read(|s| x100_store::thread_search::Reader::of_run(s, agent, lease.run));
         match ctx
             .store
             .search_threads(reader, query, |s| using.redactor.redact_str(s))
@@ -367,7 +367,7 @@ pub(super) fn execute(
             None => reply,
             Some(task_id) => {
                 let reader =
-                    w.read(|s| x100_store::thread_search::Reader::from_driver(s, agent, lease));
+                    w.read(|s| x100_store::thread_search::Reader::of_run(s, agent, lease.run));
                 match ctx.store.authorized_task_runs(reader, task_id) {
                     Ok(runs) => with_runs(reply, &runs),
                     Err(e) => return fail(head, e.to_string()),

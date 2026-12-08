@@ -13,7 +13,7 @@ use tokio_rustls::TlsAcceptor;
 use x100_core::credential::{Projects, UseOutcome};
 use x100_core::effort::Effort;
 use x100_core::harness::ModelName;
-use x100_core::id::DriverId;
+use x100_core::run::Lease;
 use x100_core::run::RunPurpose;
 use x100_core::time::{FakeClock, Timestamp};
 use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig};
@@ -175,7 +175,7 @@ async fn tls_front(ca: &TestCa, provider: &FakeProvider) -> TlsFront {
 
 fn spec(dir: &std::path::Path, model: &str, env: Vec<(String, String)>) -> ConnectionSpec {
     ConnectionSpec {
-        lease: DriverId::from_u128(90),
+        lease: Lease::first(x100_core::id::RunId::from_u128(90)),
         model: ModelName(model.to_owned()),
         effort: Effort::Low,
         dir: dir.to_owned(),

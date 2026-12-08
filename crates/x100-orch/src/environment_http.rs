@@ -605,6 +605,7 @@ impl crate::Orchestrator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use x100_core::id::RunId;
 
     #[test]
     fn production_root_remains_a_root_and_the_base_host_is_canonical() {
@@ -645,8 +646,8 @@ mod tests {
     async fn only_the_configured_exact_endpoint_without_caller_parameters_is_a_read() {
         use x100_core::environment::http::HttpEndpoint;
         use x100_core::environment::{EnvironmentKind, EnvironmentStatus};
-        use x100_core::id::{AgentId, DriverId, EnvironmentId};
-        use x100_core::run::RunPurpose;
+        use x100_core::id::{AgentId, EnvironmentId};
+        use x100_core::run::{Lease, RunPurpose};
         use x100_vault::{NoKeychain, ProxyConfig, Vault};
 
         let dir = tempfile::tempdir().unwrap();
@@ -680,7 +681,7 @@ mod tests {
         let actor = Requester {
             project: ProjectId::from_u128(2),
             agent: AgentId::from_u128(3),
-            lease: DriverId::from_u128(4),
+            lease: Lease::first(RunId::from_u128(4)),
             purpose: RunPurpose::Work,
         };
         let machine = MachineId::from_u128(5);

@@ -3,11 +3,11 @@ mod common;
 use common::*;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{LeaseRecord, ProjectState};
-use x100_core::id::{AgentId, DriverId};
+use x100_core::id::AgentId;
 use x100_core::money::Percent;
 use x100_core::run::{
-    BringUnder, ContextFill, EndReason, HandoffCause, InFlight, LeaseEvent, LeaseState, OverShare,
-    PlannedReason, RetireReason, StartReason,
+    BringUnder, ContextFill, EndReason, HandoffCause, InFlight, Lease, LeaseEvent, LeaseStart,
+    LeaseState, OverShare, PlannedReason, RetireReason,
 };
 use x100_core::task::TaskState;
 
@@ -84,11 +84,11 @@ fn done(s: &ProjectState, title: &str) -> bool {
         .any(|t| t.task.title == title && matches!(t.state, TaskState::Done(..)))
 }
 
-fn events_of(w: &World, lease: DriverId) -> Vec<LeaseEvent> {
+fn events_of(w: &World, lease: Lease) -> Vec<LeaseEvent> {
     w.log()
         .into_iter()
         .filter_map(|e| match e.event {
-            ProjectEvent::Driver { lease: d, event } if d == lease => Some(event),
+            ProjectEvent::Lease { lease: d, event } if d == lease => Some(event),
             _ => None,
         })
         .collect()
@@ -119,7 +119,7 @@ async fn a_worker_mid_task_past_half_its_window_compacts_before_its_next_turn() 
     let s = w.state();
     let ds = dev_leases(&s, dev);
     assert_eq!(ds.len(), 1, "the same connection goes on after compacting");
-    let events = events_of(&w, ds[0].lease.id);
+    let events = events_of(&w, ds[0].lease);
     let at = events
         .iter()
         .position(|e| *e == over(BringUnder::Compact))
@@ -164,7 +164,7 @@ async fn a_worker_past_half_its_window_on_a_harness_that_cannot_compact_gets_a_n
         old.state,
         LeaseState::Ended(EndReason::Retired(RetireReason::ContextFull))
     );
-    let events = events_of(&w, old.lease.id);
+    let events = events_of(&w, old.lease);
     assert_eq!(
         events[events.len() - 2..],
         [
@@ -186,7 +186,7 @@ async fn a_worker_still_past_half_its_window_after_compacting_gets_a_new_connect
     assert_eq!(ds.len(), 2, "a new connection takes the work over");
     let (old, new) = (ds[0], ds[1]);
     assert_eq!(old.turns, 1, "no turn runs past the share");
-    let events = events_of(&w, old.lease.id);
+    let events = events_of(&w, old.lease);
     let still = LeaseEvent::OverShare(OverShare {
         fill: ContextFill {
             used: 150_000,
@@ -215,18 +215,17 @@ async fn a_worker_still_past_half_its_window_after_compacting_gets_a_new_connect
 }
 
 fn assert_handed_over(w: &World, old: &LeaseRecord, new: &LeaseRecord) {
-    let StartReason::Handoff(h) = &new.lease.why else {
+    let LeaseStart::Handoff(h) = &new.grant.why else {
         panic!(
             "the new connection takes the work over: {:?}",
-            new.lease.why
+            new.grant.why
         )
     };
-    assert_eq!(h.replaces, old.lease.id);
+    assert_eq!(h.replaces, old.lease);
     assert_eq!(h.cause, HandoffCause::Planned(PlannedReason::ContextFull));
     assert_eq!(h.in_flight, InFlight::Nothing);
     let pack = w
-        .orch
-        .start_pack(w.project, new.lease.id)
+        .start_pack(new.lease)
         .expect("the new connection's start pack");
     assert!(pack.contains("FULL-NOTE: half done"), "{pack}");
     assert!(pack.contains("You take over"), "{pack}");

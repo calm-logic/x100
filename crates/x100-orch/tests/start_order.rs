@@ -103,14 +103,14 @@ fn started(w: &World) -> Vec<String> {
     let s = w.state();
     let mut seen = Vec::new();
     for e in w.log() {
-        let ProjectEvent::Driver {
+        let ProjectEvent::Lease {
             lease,
             event: LeaseEvent::TurnStarted { .. },
         } = &e.event
         else {
             continue;
         };
-        let Some(agent) = s.lease(*lease).map(|d| d.lease.agent) else {
+        let Some(agent) = s.lease(*lease).map(|d| d.run.agent) else {
             continue;
         };
         let title = s

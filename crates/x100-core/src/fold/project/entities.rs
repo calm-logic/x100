@@ -469,18 +469,15 @@ impl ProjectState {
         if now >= op.expires {
             return Err("the environment operation expired");
         }
-        let run = self
-            .lease(op.run)
-            .ok_or("the operation's run grant ended")?;
-        if !run.state.is_live()
-            || run.lease.agent != op.actor
-            || run.started != op.generation
-            || run.lease.machine != op.executor
-            || run.task != Some(op.task)
-            || !self.acting_leases(op.actor).contains(&op.run)
+        let held = self.lease(op.lease).ok_or("the operation's lease ended")?;
+        if self.live_lease_of(op.lease.run) != Some(op.lease)
+            || held.run.agent != op.actor
+            || held.grant.machine != op.executor
+            || held.task != Some(op.task)
+            || !self.acting_leases(op.actor).contains(&op.lease)
             || !self.task_allows_environment_http(op.actor, op.task)
         {
-            return Err("the operation's task or run grant ended");
+            return Err("the operation's task or lease ended");
         }
         let env = self
             .environment(op.environment)

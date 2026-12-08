@@ -1,12 +1,12 @@
-use x100_core::id::DriverId;
+use x100_core::run::Lease;
 
 pub(crate) struct Sources {
-    lease: DriverId,
+    lease: Lease,
     seq: u64,
 }
 
 impl Sources {
-    pub(crate) fn new(lease: DriverId) -> Self {
+    pub(crate) fn new(lease: Lease) -> Self {
         Self { lease, seq: 0 }
     }
 

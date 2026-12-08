@@ -1,6 +1,6 @@
 # What needs the builder, for the fake harness: three projects, each started by the builder's first
 # message. Alpha's chief spends past the project's budget and asks the builder a question. Beta's
-# chief hands a task to a lead whose drivers crash three times, so the daemon gives it up. Gamma's
+# chief hands a task to a lead whose connections crash three times, so the daemon gives it up. Gamma's
 # chief hands a task to a lead, which starts a worker that writes a file and runs a long command,
 # for the builder to stop. Read by capture-needs.sh.
 

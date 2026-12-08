@@ -2,9 +2,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
-use x100_core::id::{DriverId, ProjectId};
+use x100_core::id::{ProjectId, RunId};
 use x100_core::party::Actor;
-use x100_core::run::View;
+use x100_core::run::{Lease, View};
 use x100_core::settings::DaemonSetting;
 use x100_core::task_history::Series;
 use x100_proto::{
@@ -197,29 +197,37 @@ pub async fn read_thread(hub: &Hub, p: ReadThread) -> Result<ThreadPage, RpcErro
 pub(crate) fn terminal_of(
     hub: &Hub,
     project_id: ProjectId,
-    lease: DriverId,
-) -> Result<ProjectStore, RpcError> {
+    run: RunId,
+    generation: Option<u32>,
+) -> Result<(ProjectStore, Lease), RpcError> {
     let store = project(hub, project_id)?;
-    match store
-        .log
-        .with_state(|s| s.lease(lease).map(|d| d.lease.view))
-    {
-        Some(View::Terminal) => Ok(store),
-        Some(View::Headless) => Err(RpcError::new(
+    let found = store.log.with_state(|s| {
+        let lease = match generation {
+            Some(generation) => Lease { run, generation },
+            None => s.run(run)?.latest()?,
+        };
+        s.lease(lease).map(|d| (lease, d.grant.view))
+    });
+    match found {
+        Some((lease, View::Terminal)) => Ok((store, lease)),
+        Some((lease, View::Headless)) => Err(RpcError::new(
             ErrorCode::NotFound,
-            format!("connection {lease} runs headless and has no terminal"),
+            format!("lease {lease} runs headless and has no terminal"),
         )),
         None => Err(RpcError::new(
             ErrorCode::NotFound,
-            format!("no connection {lease}"),
+            match generation {
+                Some(generation) => format!("run {run} has no lease generation {generation}"),
+                None => format!("run {run} has no lease"),
+            },
         )),
     }
 }
 
 pub async fn read_terminal(hub: &Hub, p: ReadTerminal) -> Result<TerminalPage, RpcError> {
-    let store = terminal_of(hub, p.project, p.lease)?;
+    let (store, lease) = terminal_of(hub, p.project, p.run, p.generation)?;
     let limit = p.limit.min(MAX_PAGE) as usize;
-    let rows = blocking(move || store.terminals.read(p.lease, p.after, limit))
+    let rows = blocking(move || store.terminals.read(lease, p.after, limit))
         .await
         .map_err(|e| store_error(&e))?;
     Ok(TerminalPage {

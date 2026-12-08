@@ -65,7 +65,7 @@ fn refused(b: LogBuilder, event: ProjectEvent) -> Corrupt {
     next.seq = x100_core::event::Seq(last.seq.0 + 1);
     next.event = event;
     log.push(next);
-    ProjectState::fold(&log).unwrap_err().cause
+    *ProjectState::fold(&log).unwrap_err().cause
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn a_chief_that_answered_with_no_rating_is_never_rated() {
         harness: HarnessId::from_u128(1),
         model: ModelName("m".into()),
     };
-    b.grant_lease(CEO, of, Effort::Low, x100_core::run::StartReason::Wake);
+    b.grant_lease(CEO, of, Effort::Low, x100_core::run::LeaseStart::Wake);
     assert_eq!(b.state().rating_due(), None);
     assert_eq!(b.state().chief_rating(), None);
     assert!(matches!(refused(b, rated(first)), Corrupt::RatingNotDue));

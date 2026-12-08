@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use x100_core::action::{Action, Request, RoutineEgress};
-use x100_core::id::{ActionId, AgentId, DriverId};
+use x100_core::id::{ActionId, AgentId};
+use x100_core::run::Lease;
 use x100_gate::{AllowedOnce, Asked, Pending, Ruling, Verdict};
 use x100_harness::{Decision, PermissionRequest};
 
@@ -71,7 +72,7 @@ pub(crate) async fn admit(
 }
 
 pub(crate) async fn hook(
-    (shared, ctx, agent, lease): (&Arc<Shared>, &Arc<ProjectCtx>, AgentId, DriverId),
+    (shared, ctx, agent, lease): (&Arc<Shared>, &Arc<ProjectCtx>, AgentId, Lease),
     request: &PermissionRequest,
 ) -> Decision {
     let command = match request.input.get("command").and_then(|c| c.as_str()) {

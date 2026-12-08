@@ -21,7 +21,7 @@ pub fn agent_line(c: &Ctx, id: AgentId, depth: usize) -> Option<Line<'static>> {
         .map_or_else(String::new, |p| format!("{}%", p.value()));
     let lease = row
         .lease
-        .map_or_else(String::new, |d| output_log::lease_label(c.d, &d.lease));
+        .map_or_else(String::new, |d| output_log::lease_label(c.d, &d.grant));
     let range = format!(
         "{} to {}",
         words::effort(row.effort.min()),
@@ -127,10 +127,7 @@ fn history(c: &Ctx, page: &mut Page) {
 
 pub fn leases(c: &Ctx) -> Page {
     let mut page = Page::new();
-    page.styled(
-        "s stops the selected connection and hands its work on.  d lists agents.",
-        DIM,
-    );
+    page.styled("d lists agents.", DIM);
     page.styled(
         format!(
             "{}{}{}{}{}{}{}{}",
@@ -146,21 +143,21 @@ pub fn leases(c: &Ctx) -> Page {
         DIM,
     );
     let mut live: Vec<_> = c.p.live_leases().collect();
-    live.sort_by_key(|d| (d.started, d.lease.id));
+    live.sort_by_key(|d| (d.started, d.lease));
     for d in live {
-        let agent = super::role(c.p, d.lease.agent);
+        let agent = super::role(c.p, d.run.agent);
         let line = format!(
             "{}{}{}{}{}{}{}{}",
             cell(&agent, 14),
-            cell(&words::harness(c.d, d.lease.harness), 22),
-            cell(&d.lease.model.0, 14),
-            cell(words::effort(d.lease.effort), 8),
-            cell(&words::machine(c.d, d.lease.machine), 12),
+            cell(&words::harness(c.d, d.grant.harness), 22),
+            cell(&d.grant.model.0, 14),
+            cell(words::effort(d.grant.effort), 8),
+            cell(&words::machine(c.d, d.grant.machine), 12),
             cell(words::lease_state(&d.state), 12),
             cell(&words::context(d.context), 9),
             words::money(d.spent.cost)
         );
-        page.row(Line::raw(line), Target::Driver(d.lease.id));
+        page.row(Line::raw(line), Target::Lease(d.lease));
     }
     if page.targets().is_empty() {
         page.text("No connection is live.");

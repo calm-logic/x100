@@ -44,9 +44,8 @@ async fn cold_connection_receives_the_unresolved_head_note_and_keeps_its_work() 
     w.send(&format!("Delegate the check\nTech id: {agent}"))
         .await;
     w.until("Tech's connection is on the check", |s| {
-        s.leases().any(|d| {
-            d.lease.agent == agent && d.lease.task.is_some() && d.state == LeaseState::Running
-        })
+        s.leases()
+            .any(|d| d.run.agent == agent && d.run.task.is_some() && d.state == LeaseState::Running)
     })
     .await;
     let s = w.state();
@@ -77,7 +76,7 @@ async fn cold_connection_receives_the_unresolved_head_note_and_keeps_its_work() 
         |s| {
             received()
                 || s.leases()
-                    .any(|d| d.lease.agent == agent && matches!(&d.state, LeaseState::Failed(f) if !matches!(f, Failure::DaemonRestarted)))
+                    .any(|d| d.run.agent == agent && matches!(&d.state, LeaseState::Failed(f) if !matches!(f, Failure::DaemonRestarted)))
         },
     )
     .await;

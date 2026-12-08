@@ -88,7 +88,7 @@ fn chiefs_efforts(s: &ProjectState, ceo: AgentId) -> Vec<Effort> {
         .leases
         .iter()
         .filter_map(|d| s.lease(*d))
-        .map(|d| d.lease.effort)
+        .map(|d| d.grant.effort)
         .collect()
 }
 

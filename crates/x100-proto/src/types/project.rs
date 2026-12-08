@@ -8,8 +8,8 @@ use x100_core::evidence::EvidenceDraft;
 use x100_core::file::FileRef;
 use x100_core::git::CommitId;
 use x100_core::id::{
-    ActionId, AgentId, CommentId, DriverId, EvidenceId, FileId, InboxItemId, JobId, MessageId,
-    ProjectId, TaskId,
+    ActionId, AgentId, CommentId, EvidenceId, FileId, InboxItemId, JobId, MessageId, ProjectId,
+    TaskId,
 };
 use x100_core::inbox::InboxItem;
 use x100_core::money::Money;
@@ -299,32 +299,9 @@ pub struct RevertTeamChange {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReplaceDriver {
-    pub project: ProjectId,
-    pub agent: AgentId,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InterruptTurn {
     pub project: ProjectId,
     pub agent: AgentId,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StopDriver {
-    pub project: ProjectId,
-    pub lease: DriverId,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReadStartPack {
-    pub project: ProjectId,
-    pub lease: DriverId,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StartPack {
-    pub text: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

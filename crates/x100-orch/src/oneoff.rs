@@ -6,10 +6,11 @@ use x100_core::decision::DecisionModel as Connected;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::harness::{ModelName, OneOffCall, OneOffPurpose};
-use x100_core::id::{AgentId, DriverId, OneOffCallId};
+use x100_core::id::{AgentId, OneOffCallId};
 use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
 use x100_core::money::Usage;
 use x100_core::party::Actor;
+use x100_core::run::Lease;
 use x100_gate::decision::{self, Asking, DecisionModel, DynamicAsking, DynamicPicked, Picked};
 use x100_gate::{Asked, Question};
 use x100_vault::{CallMethod, DaemonCall, Scheme};
@@ -27,7 +28,7 @@ pub(crate) async fn classify(
     shared: &Arc<Shared>,
     ctx: &Arc<ProjectCtx>,
     question: &Question,
-    lease: DriverId,
+    lease: Lease,
 ) -> (Asked, Events) {
     let one = OneOff {
         agent: question.agent,
@@ -51,7 +52,7 @@ pub(crate) async fn classify(
 
 pub(crate) struct OneOff<'a> {
     pub agent: AgentId,
-    pub lease: Option<DriverId>,
+    pub lease: Option<Lease>,
     pub purpose: OneOffPurpose,
     pub asking: Asking,
     pub within: Duration,
@@ -214,7 +215,7 @@ async fn ask(
 
 pub(crate) struct OneOffDynamic<'a> {
     pub agent: AgentId,
-    pub lease: Option<DriverId>,
+    pub lease: Option<Lease>,
     pub purpose: OneOffPurpose,
     pub asking: DynamicAsking,
     pub within: Duration,

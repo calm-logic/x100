@@ -6,7 +6,7 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, Seq};
 use x100_core::file::ContentHash;
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, JobId, TaskId};
+use x100_core::id::{AgentId, JobId, RunId, TaskId};
 use x100_core::job::{Interval, Schedule};
 use x100_core::money::{Money, Percent};
 use x100_core::process::ProcessName;
@@ -101,7 +101,7 @@ impl Scene {
             id: self.action(),
             agent,
             request: x100_core::action::Request::Tool {
-                lease: x100_core::id::DriverId::from_u128(0xd),
+                lease: x100_core::run::Lease::first(RunId::from_u128(0xd)),
                 call: call.clone(),
             },
         });

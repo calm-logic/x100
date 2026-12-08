@@ -7,7 +7,7 @@
 # input says. Ids come from labelled lines, as a model would read them: `{{pack:Your id}}` and
 # `{{pack:Team lead Tech}}` from the start pack, `{{input:Current task}}`, `{{input:Task}}`,
 # `{{input:Report on}}` and `{{input:Message}}` from the turn's input. A value saved from a call
-# lasts only as long as the driver that made it, so a turn after the clock moves uses lookups.
+# lasts only as long as the connection that made it, so a turn after the clock moves uses lookups.
 # Times are on a fake clock that starts at 1794387600000. The orchestrator's test runs this script
 # in its own process; the daemon's test runs it through the daemon.
 
@@ -220,7 +220,7 @@ steps = [
   { usage = { input = 900, output = 150, cost_micros = 9000 } },
 ]
 
-# Research's driver retired during its hour-long wait. The job wakes it on a new driver, which
+# Research's connection retired during its hour-long wait. The job wakes it on a new connection, which
 # knows where the work stood only from its start pack.
 [[turn]]
 when = { start_pack_contains = "Progress note (70% done): Three found; pricing to recheck.", input_contains = "Pricing pages update at noon" }

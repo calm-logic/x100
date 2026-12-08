@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use x100_core::effort::Effort;
 use x100_core::harness::ModelName;
-use x100_core::id::DriverId;
+use x100_core::run::Lease;
 use x100_harness::{
     CommandWrapper, ConnectionHandle, ConnectionOutput, ConnectionSpec, Expose, Permissions,
     SpawnHook, StallPolicy, ToolEndpoint,
@@ -28,7 +28,7 @@ pub fn stall_policy() -> StallPolicy {
 
 pub fn spec(n: u128, dir: &Path, model: &str, effort: Effort) -> ConnectionSpec {
     ConnectionSpec {
-        lease: DriverId::from_u128(n),
+        lease: Lease::first(x100_core::id::RunId::from_u128(n)),
         model: ModelName(model.to_owned()),
         effort,
         dir: dir.to_owned(),

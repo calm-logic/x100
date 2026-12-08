@@ -12,13 +12,13 @@ use x100_core::harness::{
     CoolOff, Harness, HarnessKind, HarnessModel, Machine, ModelName, ModelOffer, ProviderFailure,
     Support, Tier,
 };
-use x100_core::id::{AgentId, DriverId, HarnessId, JobId, MachineId, OneOffCallId, TaskId};
+use x100_core::id::{AgentId, HarnessId, JobId, MachineId, OneOffCallId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
 use x100_core::money::{Money, Price, Rates};
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
-use x100_core::run::{ContextFill, LeaseEvent, StartReason};
+use x100_core::run::{ContextFill, Lease, LeaseEvent, LeaseStart};
 use x100_core::settings::DaemonSetting;
 use x100_core::settings::DaemonSettings;
 use x100_core::testing::{LogBuilder, START};
@@ -265,7 +265,7 @@ impl Project {
 
     pub fn warm(&mut self, of: HarnessModel, effort: Effort, context_used: u64) -> Warm {
         let task = self.b.state().current_task(self.lead).map(|t| t.task.id);
-        let lease = self.b.grant_lease(self.lead, of, effort, StartReason::Wake);
+        let lease = self.b.grant_lease(self.lead, of, effort, LeaseStart::Wake);
         let given = self
             .b
             .state()
@@ -274,7 +274,7 @@ impl Project {
             .inbox
             .waiting()
             .collect();
-        let ev = |event| ProjectEvent::Driver { lease, event };
+        let ev = |event| ProjectEvent::Lease { lease, event };
         self.b
             .push(Actor::Daemon, ev(LeaseEvent::TurnStarted { given }));
         self.b.push(
@@ -333,6 +333,6 @@ pub fn defaults() -> DaemonSettings {
     DaemonSettings::default()
 }
 
-pub fn driver_id(n: u128) -> DriverId {
-    DriverId::from_u128(n)
+pub fn lease(n: u128) -> Lease {
+    Lease::first(RunId::from_u128(n))
 }

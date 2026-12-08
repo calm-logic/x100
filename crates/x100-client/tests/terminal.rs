@@ -4,7 +4,8 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 use x100_client::{Change, Client, ClientError, Options};
-use x100_core::id::{DriverId, ProjectId};
+use x100_core::id::{ProjectId, RunId};
+use x100_core::run::Lease;
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::time::Timestamp;
 use x100_proto::{
@@ -13,12 +14,12 @@ use x100_proto::{
 };
 
 const PROJECT: ProjectId = ProjectId::from_u128(1);
-const FOLLOWED: DriverId = DriverId::from_u128(2);
-const UNSERVED: DriverId = DriverId::from_u128(3);
-const HEADLESS: DriverId = DriverId::from_u128(4);
+const FOLLOWED: Lease = Lease::first(RunId::from_u128(2));
+const UNSERVED: Lease = Lease::first(RunId::from_u128(3));
+const HEADLESS: Lease = Lease::first(RunId::from_u128(4));
 const WAIT: Duration = Duration::from_secs(10);
 
-type Asked = Arc<Mutex<Vec<(DriverId, Option<TermPos>)>>>;
+type Asked = Arc<Mutex<Vec<(Lease, Option<TermPos>)>>>;
 
 fn chunk(position: u64) -> (TermPos, Chunk) {
     let what = if position == 1 {
@@ -65,8 +66,8 @@ async fn serve(listener: UnixListener, asked: Asked) {
                         serde_json::json!({"subscription": 1, "snapshot": snapshot}),
                     ));
                 }
-                Call::SubscribeTerminal(s) if s.lease == FOLLOWED => {
-                    asked.lock().unwrap().push((s.lease, s.after));
+                Call::SubscribeTerminal(s) if leased(&s) == FOLLOWED => {
+                    asked.lock().unwrap().push((leased(&s), s.after));
                     out.push(ok(id, serde_json::json!({"subscription": 7})));
                     if connection == 1 {
                         for p in [1, 2, 2] {
@@ -79,8 +80,8 @@ async fn serve(listener: UnixListener, asked: Asked) {
                         }
                     }
                 }
-                Call::SubscribeTerminal(s) if s.lease == UNSERVED => {
-                    asked.lock().unwrap().push((s.lease, s.after));
+                Call::SubscribeTerminal(s) if leased(&s) == UNSERVED => {
+                    asked.lock().unwrap().push((leased(&s), s.after));
                     out.push(err(
                         id,
                         ErrorCode::Unavailable,
@@ -88,7 +89,7 @@ async fn serve(listener: UnixListener, asked: Asked) {
                     ))
                 }
                 Call::SubscribeTerminal(s) => {
-                    asked.lock().unwrap().push((s.lease, s.after));
+                    asked.lock().unwrap().push((leased(&s), s.after));
                     out.push(err(
                         id,
                         ErrorCode::NotFound,
@@ -187,4 +188,11 @@ async fn a_daemon_that_cannot_serve_terminals_yet_says_so() {
         *asked.lock().unwrap(),
         vec![(UNSERVED, None), (HEADLESS, Some(TermPos(4)))]
     );
+}
+
+fn leased(s: &x100_proto::SubscribeTerminal) -> Lease {
+    Lease {
+        run: s.run,
+        generation: s.generation.expect("a client follows one generation"),
+    }
 }

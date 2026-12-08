@@ -10,6 +10,7 @@ use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ActionRecord;
 use x100_core::id::{ActionId, AgentId, FileId, TaskId};
 use x100_core::party::{Actor, Party};
+use x100_core::run::RunEvent;
 use x100_core::time::Timestamp;
 use x100_core::tool::ToolCall;
 
@@ -92,10 +93,13 @@ fn housekeeping(event: &ProjectEvent, n: &Names) -> bool {
                 ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { .. })
             )
         }),
-        ProjectEvent::Checkpointed { .. }
+        ProjectEvent::Run {
+            event: RunEvent::Checkpointed { .. },
+            ..
+        }
         | ProjectEvent::BuildOutputMeasured { .. }
         | ProjectEvent::BranchRefreshed { .. }
-        | ProjectEvent::Driver {
+        | ProjectEvent::Lease {
             event: LeaseEvent::ContextReported(_),
             ..
         }

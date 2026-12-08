@@ -7,7 +7,7 @@ use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::EvidenceDraft;
 use x100_core::id::{
-    ActionId, AgentId, CommentId, CredentialRef, DriverId, EvidenceId, FileId, ProjectId, TaskId,
+    ActionId, AgentId, CommentId, CredentialRef, EvidenceId, FileId, ProjectId, RunId, TaskId,
 };
 use x100_core::money::Money;
 use x100_core::project::SettingChange;
@@ -99,13 +99,13 @@ impl Client {
     pub async fn resize_terminal(
         &self,
         project: ProjectId,
-        lease: DriverId,
+        run: RunId,
         cols: u16,
         rows: u16,
     ) -> Result<(), ClientError> {
         self.request(ResizeTerminal {
             project,
-            lease,
+            run,
             cols,
             rows,
         })

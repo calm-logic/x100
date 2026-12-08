@@ -1,5 +1,6 @@
 use x100_core::effort::Effort;
-use x100_core::id::{AgentId, DriverId, RunId};
+use x100_core::id::{AgentId, RunId};
+use x100_core::run::Lease;
 use x100_core::thread::{
     InputKind, ItemBody, NewThreadItem, Partial, SubEvent, ThreadKey, bound_output,
 };
@@ -30,20 +31,19 @@ impl Entry {
     pub fn item(
         self,
         agent: AgentId,
-        lease: DriverId,
-        run: RunId,
+        lease: Lease,
         at: Timestamp,
         fallback_id: impl FnOnce() -> String,
     ) -> NewThreadItem {
         let (key, run_id) = match self.parent {
             Some(call) => (
-                ThreadKey::lease(agent, lease).child(call.clone()),
-                RunId::subagent(run, &call),
+                ThreadKey::run(agent, lease.run).child(call.clone()),
+                RunId::subagent(lease.run, &call),
             ),
-            None => (ThreadKey::lease(agent, lease), run),
+            None => (ThreadKey::run(agent, lease.run), lease.run),
         };
         let item_id = self.source.unwrap_or_else(fallback_id);
-        let mut item = NewThreadItem::for_run(&key, run_id, item_id, at, bounded(self.body));
+        let mut item = NewThreadItem::for_run(&key, lease, run_id, item_id, at, bounded(self.body));
         item.streaming = self.streaming;
         item
     }

@@ -53,6 +53,7 @@ struct Player {
     input: String,
     arrived: Option<String>,
     resumed: bool,
+    session: Option<String>,
     tools: Option<(String, String)>,
     next_id: u64,
     source: Option<String>,
@@ -87,6 +88,7 @@ impl Player {
             input: String::new(),
             arrived: None,
             resumed: false,
+            session: None,
             tools: None,
             next_id: 0,
             source: None,
@@ -137,10 +139,11 @@ impl Player {
         self.tools = tools;
         self.resumed = resume.is_some();
         let session = if self.script.harness.supports.session_resume {
-            Some(resume.unwrap_or_else(|| format!("fake-session-{lease}")))
+            Some(resume.unwrap_or_else(|| format!("fake-session-{}", lease.replace('/', "-"))))
         } else {
             None
         };
+        self.session = session.clone();
         out(&FromFake::Ready {
             version: self.script.harness.version.clone(),
             session,
@@ -519,6 +522,13 @@ impl Player {
     fn lookup(&self, name: &str) -> Result<Option<String>, String> {
         if name == "input" {
             return Ok(Some(self.input.clone()));
+        }
+        if name == "session" {
+            return self
+                .session
+                .clone()
+                .map(Some)
+                .ok_or_else(|| "{{session}}: this harness keeps no session".to_owned());
         }
         for (prefix, text, what) in [
             ("input:", &self.input, "the turn's input"),

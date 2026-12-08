@@ -3,8 +3,9 @@ use x100_core::action::{
 };
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
-use x100_core::id::{ActionId, DriverId};
+use x100_core::id::{ActionId, RunId};
 use x100_core::party::Actor;
+use x100_core::run::Lease;
 use x100_core::testing::fernleaf;
 use x100_core::time::Timestamp;
 use x100_core::tool::ToolCall;
@@ -102,7 +103,7 @@ pub fn fixture() -> (Vec<Envelope<ProjectEvent>>, ProjectState, usize) {
                 id,
                 agent,
                 request: Request::Tool {
-                    lease: DriverId::from_u128(900),
+                    lease: Lease::first(RunId::from_u128(900)),
                     call,
                 },
             }),

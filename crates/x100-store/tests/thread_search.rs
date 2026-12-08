@@ -1,20 +1,19 @@
 use std::sync::Arc;
 use x100_core::comment::{Comment, Target};
 use x100_core::event::ProjectEvent;
-use x100_core::id::{AgentId, CommentId, DriverId, RunId, TaskId};
+use x100_core::id::{AgentId, CommentId, RunId, TaskId};
 use x100_core::party::{Actor, Party};
-use x100_core::run::RunPurpose;
+use x100_core::run::{Lease, RunPurpose};
 use x100_core::testing::{Fernleaf, fernleaf};
 use x100_core::thread::{ItemBody, NewThreadItem, Partial, SubEnd, ThreadKey};
 use x100_core::thread_search::{BlockKind, Query, ThreadKind};
 use x100_core::time::{FakeClock, Timestamp};
 use x100_store::{ProjectStore, thread_search::Reader};
 
-fn run_reader(agent: AgentId, lease: DriverId, task: Option<TaskId>) -> Reader {
+fn run_reader(agent: AgentId, lease: Lease, task: Option<TaskId>) -> Reader {
     Reader::Run {
-        run: RunId::from_driver(lease),
+        run: lease.run,
         agent,
-        lease,
         task,
         purpose: RunPurpose::Work,
         parent_run: None,
@@ -42,27 +41,23 @@ fn project(before_schema_delegation: bool) -> (tempfile::TempDir, ProjectStore, 
 fn push_item(
     store: &ProjectStore,
     agent: AgentId,
-    lease: DriverId,
+    lease: Lease,
     task: Option<TaskId>,
     parent: Option<String>,
     at: Timestamp,
     id: &str,
     body: ItemBody,
 ) {
-    let parent_key = ThreadKey::lease(agent, lease);
+    let parent_key = ThreadKey::run(agent, lease.run);
     let key = match &parent {
         Some(c) => parent_key.child(c),
         None => parent_key,
     };
-    let base_run = store
-        .log
-        .with_state(|s| s.lease(lease).map(|d| d.lease.run))
-        .unwrap_or_else(|| RunId::from_driver(lease));
     let run = match &parent {
-        Some(c) => RunId::subagent(base_run, c),
-        None => base_run,
+        Some(c) => RunId::subagent(lease.run, c),
+        None => lease.run,
     };
-    let mut item = NewThreadItem::for_run(&key, run, id, at, body);
+    let mut item = NewThreadItem::for_run(&key, lease, run, id, at, body);
     item.task_id = task;
     store.threads.upsert(item).unwrap();
 }
@@ -92,7 +87,7 @@ fn a_run_lists_three_verified_children_by_latest_activity_and_reads_the_returned
             None,
             ItemBody::SubagentStart {
                 call: call.clone(),
-                child_run: Some(RunId::subagent(RunId::from_driver(f.backend_lease), &call)),
+                child_run: Some(RunId::subagent(f.backend_lease.run, &call)),
                 kind: None,
                 description: Some(format!("prior task {i}")),
                 model: Some("model-a".into()),
@@ -139,7 +134,7 @@ fn a_run_lists_three_verified_children_by_latest_activity_and_reads_the_returned
             text: "no link".into(),
         },
     );
-    let parent = ThreadKey::lease(f.backend, f.backend_lease);
+    let parent = ThreadKey::run(f.backend, f.backend_lease.run);
     let list = store
         .search_threads(
             caller,
@@ -183,9 +178,8 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
     let (_dir, store, f) = project(false);
     let caller = run_reader(f.backend, f.backend_lease, Some(f.api));
     let reviewer = Reader::Run {
-        run: RunId::from_driver(f.takeover_lease),
+        run: RunId::from_u128(0x5e_0001),
         agent: f.tech,
-        lease: f.takeover_lease,
         task: Some(f.api),
         purpose: RunPurpose::Review,
         parent_run: None,
@@ -387,7 +381,7 @@ fn three_delegations_link_to_readable_task_evidence_without_granting_private_con
             )
             .unwrap();
     }
-    let private_run = DriverId::from_u128(700000);
+    let private_run = Lease::first(RunId::from_u128(700000));
     push_item(
         &store,
         f.frontend,
@@ -404,7 +398,7 @@ fn three_delegations_link_to_readable_task_evidence_without_granting_private_con
         (ThreadKind::Task, parent.to_string()),
         (
             ThreadKind::Run,
-            ThreadKey::lease(f.backend, f.backend_lease).to_string(),
+            ThreadKey::run(f.backend, f.backend_lease.run).to_string(),
         ),
     ] {
         let hits = store
@@ -447,7 +441,7 @@ fn three_delegations_link_to_readable_task_evidence_without_granting_private_con
         .search_threads(
             caller,
             &Query {
-                thread: Some(ThreadKey::lease(f.frontend, private_run).to_string()),
+                thread: Some(ThreadKey::run(f.frontend, private_run.run).to_string()),
                 ..Default::default()
             },
             str::to_owned,
@@ -500,10 +494,14 @@ fn a_run_finds_landed_done_work_of_other_agents_but_never_their_transcripts() {
         ),
         "only landed, done work matches"
     );
+    let frontend_lease = store
+        .log
+        .with_state(|s| s.agent(f.frontend).map(|a| a.leases[0]))
+        .expect("the frontend has a lease");
     push_item(
         &store,
         f.frontend,
-        f.takeover_lease,
+        frontend_lease,
         others.first().copied(),
         None,
         f.log.last().unwrap().at,
@@ -529,7 +527,7 @@ fn a_run_finds_landed_done_work_of_other_agents_but_never_their_transcripts() {
 #[test]
 fn a_run_on_a_new_connection_reads_its_own_earlier_connection_on_the_same_task_only() {
     let (_dir, store, f) = project(false);
-    let earlier = DriverId::from_u128(0xe4_11e4);
+    let earlier = Lease::first(RunId::from_u128(0xe4_11e4));
     push_item(
         &store,
         f.backend,
@@ -556,9 +554,8 @@ fn a_run_on_a_new_connection_reads_its_own_earlier_connection_on_the_same_task_o
     );
     let resumed = run_reader(f.backend, f.backend_lease, Some(f.api));
     let reviewer = Reader::Run {
-        run: RunId::from_driver(f.takeover_lease),
+        run: RunId::from_u128(0x5e_0001),
         agent: f.tech,
-        lease: f.takeover_lease,
         task: Some(f.api),
         purpose: RunPurpose::Review,
         parent_run: None,
@@ -577,7 +574,7 @@ fn a_run_on_a_new_connection_reads_its_own_earlier_connection_on_the_same_task_o
         ["quincefruit left off at the router"],
         "its earlier connection on this task, and not its work on another task"
     );
-    assert_eq!(hits[0].reference.run, Some(RunId::from_driver(earlier)));
+    assert_eq!(hits[0].reference.run, Some(earlier.run));
     assert!(
         store
             .search_threads(reviewer, &q, str::to_owned)
@@ -743,12 +740,12 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
     let (_dir_b, store_b, _fb) = project(false);
     let at = f.log.last().unwrap().at;
 
-    let parent_lease = DriverId::from_u128(0xaa_1101);
-    let parent_run = RunId::from_driver(parent_lease);
-    let reviewer_lease = DriverId::from_u128(0xaa_1102);
-    let reviewer_run = RunId::from_driver(reviewer_lease);
-    let child_lease = DriverId::from_u128(0xaa_1103);
-    let child_run = RunId::from_driver(child_lease);
+    let parent_lease = Lease::first(RunId::from_u128(0xaa_1101));
+    let parent_run = parent_lease.run;
+    let reviewer_lease = Lease::first(RunId::from_u128(0xaa_1102));
+    let reviewer_run = reviewer_lease.run;
+    let child_lease = Lease::first(RunId::from_u128(0xaa_1103));
+    let child_run = child_lease.run;
 
     for store in [&store_a, &store_b] {
         for (lease, run, purpose, parent, agent, effort) in [
@@ -777,10 +774,10 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
                 x100_core::effort::Effort::Low,
             ),
         ] {
-            let live: Vec<DriverId> = store.log.with_state(|s| {
+            let live: Vec<Lease> = store.log.with_state(|s| {
                 s.leases()
-                    .filter(|d| d.lease.agent == agent && d.state.is_live())
-                    .map(|d| d.lease.id)
+                    .filter(|d| d.run.agent == agent && d.state.is_live())
+                    .map(|d| d.lease)
                     .collect()
             });
             for prev in live {
@@ -788,7 +785,7 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
                     .log
                     .append(
                         Actor::Daemon,
-                        ProjectEvent::Driver {
+                        ProjectEvent::Lease {
                             lease: prev,
                             event: x100_core::run::LeaseEvent::Stopped(
                                 x100_core::run::StopReason::StoppedByBuilder,
@@ -801,31 +798,40 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
                 .log
                 .append(
                     Actor::Daemon,
-                    ProjectEvent::DriverStarted(x100_core::run::Driver {
-                        id: lease,
-                        run,
-                        purpose,
-                        parent_run: parent,
+                    ProjectEvent::RunOpened(x100_core::run::Run {
+                        id: run,
                         agent,
-                        harness: x100_core::id::HarnessId::from_u128(1),
-                        model: x100_core::harness::ModelName("fake".into()),
-                        effort,
-                        machine: x100_core::id::MachineId::from_u128(1),
+                        purpose,
                         task: Some(f.api),
-                        why: x100_core::run::StartReason::Wake,
-                        view: x100_core::run::View::Headless,
-                        chosen: Default::default(),
+                        parent,
                     }),
+                )
+                .unwrap();
+            store
+                .log
+                .append(
+                    Actor::Daemon,
+                    ProjectEvent::Run {
+                        run,
+                        event: x100_core::run::RunEvent::LeaseGranted {
+                            generation: lease.generation,
+                            grant: x100_core::run::LeaseGrant {
+                                harness: x100_core::id::HarnessId::from_u128(1),
+                                model: x100_core::harness::ModelName("fake".into()),
+                                effort,
+                                machine: x100_core::id::MachineId::from_u128(1),
+                                view: x100_core::run::View::Headless,
+                                why: x100_core::run::LeaseStart::Wake,
+                                chosen: Default::default(),
+                            },
+                        },
+                    },
                 )
                 .unwrap();
         }
     }
 
-    let author_run = store_b
-        .log
-        .with_state(|s| s.lease(f.backend_lease).map(|d| d.lease.run))
-        .expect("the author's connection has a run");
-    assert_ne!(author_run, RunId::from_driver(f.backend_lease));
+    let author_run = f.backend_lease.run;
     push_item(
         &store_b,
         f.backend,
@@ -854,7 +860,6 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
     let author_reader = Reader::Run {
         run: parent_run,
         agent: f.backend,
-        lease: parent_lease,
         task: Some(f.api),
         purpose: RunPurpose::Work,
         parent_run: None,
@@ -862,7 +867,6 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
     let reviewer_reader = Reader::Run {
         run: reviewer_run,
         agent: f.tech,
-        lease: reviewer_lease,
         task: Some(f.api),
         purpose: RunPurpose::Review,
         parent_run: Some(parent_run),
@@ -870,7 +874,6 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
     let reviewer_child = Reader::Run {
         run: child_run,
         agent: f.product,
-        lease: child_lease,
         task: Some(f.api),
         purpose: RunPurpose::Work,
         parent_run: Some(reviewer_run),
@@ -941,9 +944,8 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
         author_task.runs
     );
     let work_twin = Reader::Run {
-        run: RunId::from_driver(DriverId::from_u128(0xaa_1104)),
+        run: RunId::from_u128(0xaa_1104),
         agent: f.tech,
-        lease: DriverId::from_u128(0xaa_1104),
         task: Some(f.api),
         purpose: RunPurpose::Work,
         parent_run: Some(parent_run),
@@ -973,9 +975,8 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
         },
     );
     let grandchild = Reader::Run {
-        run: RunId::from_driver(DriverId::from_u128(0xaa_1105)),
+        run: RunId::from_u128(0xaa_1105),
         agent: f.frontend,
-        lease: DriverId::from_u128(0xaa_1105),
         task: Some(f.api),
         purpose: RunPurpose::Work,
         parent_run: Some(child_run),
@@ -1053,12 +1054,12 @@ fn immediate_parent_grant_is_non_transitive_across_grandparent_parent_child() {
     let (_dir, store, f) = project(false);
     let at = f.log.last().unwrap().at;
 
-    let gp_lease = DriverId::from_u128(0xbb_2201);
-    let gp_run = RunId::from_driver(gp_lease);
-    let parent_lease = DriverId::from_u128(0xbb_2202);
-    let parent_run = RunId::from_driver(parent_lease);
-    let child_lease = DriverId::from_u128(0xbb_2203);
-    let child_run = RunId::from_driver(child_lease);
+    let gp_lease = Lease::first(RunId::from_u128(0xbb_2201));
+    let gp_run = gp_lease.run;
+    let parent_lease = Lease::first(RunId::from_u128(0xbb_2202));
+    let parent_run = parent_lease.run;
+    let child_lease = Lease::first(RunId::from_u128(0xbb_2203));
+    let child_run = child_lease.run;
 
     for (lease, run, parent, agent, task, effort) in [
         (
@@ -1086,10 +1087,10 @@ fn immediate_parent_grant_is_non_transitive_across_grandparent_parent_child() {
             x100_core::effort::Effort::Medium,
         ),
     ] {
-        let live: Vec<DriverId> = store.log.with_state(|s| {
+        let live: Vec<Lease> = store.log.with_state(|s| {
             s.leases()
-                .filter(|d| d.lease.agent == agent && d.state.is_live())
-                .map(|d| d.lease.id)
+                .filter(|d| d.run.agent == agent && d.state.is_live())
+                .map(|d| d.lease)
                 .collect()
         });
         for prev in live {
@@ -1097,7 +1098,7 @@ fn immediate_parent_grant_is_non_transitive_across_grandparent_parent_child() {
                 .log
                 .append(
                     Actor::Daemon,
-                    ProjectEvent::Driver {
+                    ProjectEvent::Lease {
                         lease: prev,
                         event: x100_core::run::LeaseEvent::Stopped(
                             x100_core::run::StopReason::StoppedByBuilder,
@@ -1110,21 +1111,34 @@ fn immediate_parent_grant_is_non_transitive_across_grandparent_parent_child() {
             .log
             .append(
                 Actor::Daemon,
-                ProjectEvent::DriverStarted(x100_core::run::Driver {
-                    id: lease,
-                    run,
-                    purpose: RunPurpose::Work,
-                    parent_run: parent,
+                ProjectEvent::RunOpened(x100_core::run::Run {
+                    id: run,
                     agent,
-                    harness: x100_core::id::HarnessId::from_u128(1),
-                    model: x100_core::harness::ModelName("fake".into()),
-                    effort,
-                    machine: x100_core::id::MachineId::from_u128(1),
+                    purpose: RunPurpose::Work,
                     task,
-                    why: x100_core::run::StartReason::Wake,
-                    view: x100_core::run::View::Headless,
-                    chosen: Default::default(),
+                    parent,
                 }),
+            )
+            .unwrap();
+        store
+            .log
+            .append(
+                Actor::Daemon,
+                ProjectEvent::Run {
+                    run,
+                    event: x100_core::run::RunEvent::LeaseGranted {
+                        generation: lease.generation,
+                        grant: x100_core::run::LeaseGrant {
+                            harness: x100_core::id::HarnessId::from_u128(1),
+                            model: x100_core::harness::ModelName("fake".into()),
+                            effort,
+                            machine: x100_core::id::MachineId::from_u128(1),
+                            view: x100_core::run::View::Headless,
+                            why: x100_core::run::LeaseStart::Wake,
+                            chosen: Default::default(),
+                        },
+                    },
+                },
             )
             .unwrap();
     }
@@ -1169,7 +1183,6 @@ fn immediate_parent_grant_is_non_transitive_across_grandparent_parent_child() {
     let child = Reader::Run {
         run: child_run,
         agent: f.frontend,
-        lease: child_lease,
         task: Some(f.landing),
         purpose: RunPurpose::Work,
         parent_run: Some(parent_run),
@@ -1233,7 +1246,7 @@ fn immediate_parent_grant_is_non_transitive_across_grandparent_parent_child() {
         .search_threads(
             child,
             &Query {
-                thread: Some(ThreadKey::lease(f.ceo, gp_lease).to_string()),
+                thread: Some(ThreadKey::run(f.ceo, gp_lease.run).to_string()),
                 limit: Some(20),
                 ..Default::default()
             },
@@ -1397,14 +1410,15 @@ fn latest_before_and_around_reads_reach_past_ten_thousand_items_of_one_thread() 
     let dir = tempfile::tempdir().unwrap();
     let clock = FakeClock::new(Timestamp::from_millis(1_000));
     let store = ProjectStore::open(dir.path(), Arc::new(clock)).unwrap();
-    let (agent, lease) = (AgentId::from_u128(1), DriverId::from_u128(1));
-    let key = ThreadKey::lease(agent, lease);
+    let (agent, lease) = (AgentId::from_u128(1), Lease::first(RunId::from_u128(1)));
+    let key = ThreadKey::run(agent, lease.run);
     let total = 12_000u64;
     let mut batch = Vec::new();
     for n in 1..=total {
         batch.push(NewThreadItem::for_run(
             &key,
-            RunId::from_driver(lease),
+            lease,
+            lease.run,
             format!("row:{n}"),
             Timestamp::from_millis(1_000 + n),
             ItemBody::Text {
@@ -1485,8 +1499,8 @@ fn full_text_hits_keep_their_rank_and_are_not_dropped_by_their_snippet() {
     let dir = tempfile::tempdir().unwrap();
     let clock = FakeClock::new(Timestamp::from_millis(1_000));
     let store = ProjectStore::open(dir.path(), Arc::new(clock)).unwrap();
-    let (agent, lease) = (AgentId::from_u128(1), DriverId::from_u128(1));
-    let key = ThreadKey::lease(agent, lease);
+    let (agent, lease) = (AgentId::from_u128(1), Lease::first(RunId::from_u128(1)));
+    let key = ThreadKey::run(agent, lease.run);
     let filler = "ordinary words about the build ".repeat(60);
     let bodies = [
         ItemBody::Text {
@@ -1509,7 +1523,8 @@ fn full_text_hits_keep_their_rank_and_are_not_dropped_by_their_snippet() {
             .threads
             .upsert(NewThreadItem::for_run(
                 &key,
-                RunId::from_driver(lease),
+                lease,
+                lease.run,
                 format!("row:{n}"),
                 Timestamp::from_millis(2_000 + n as u64),
                 body,
@@ -1544,7 +1559,7 @@ fn before_and_after_without_a_thread_are_refused() {
         .search_threads(
             Reader::Builder,
             &Query {
-                run: Some(RunId::from_driver(f.backend_lease)),
+                run: Some(f.backend_lease.run),
                 before: Some(5),
                 ..Default::default()
             },

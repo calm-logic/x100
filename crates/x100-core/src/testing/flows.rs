@@ -5,13 +5,13 @@ use crate::agent::{Agent, AgentEvent, Position};
 use crate::comment::{PostTarget, ReplyId};
 use crate::effort::Effort;
 use crate::event::ProjectEvent;
-use crate::id::{ActionId, AgentId, DriverId, JobId, MessageId, TaskId};
+use crate::id::{ActionId, AgentId, JobId, MessageId, TaskId};
 use crate::inbox::InboxItem;
 use crate::job::{JobEvent, ProjectJob, ProjectRoutine, Schedule};
 use crate::message::{Message, Route};
 use crate::money::Percent;
 use crate::party::{Actor, Party};
-use crate::run::LeaseEvent;
+use crate::run::{Lease, LeaseEvent};
 use crate::task::{
     Assignment, Opening as TaskOpening, Outcome, Progress, Report, Task, TaskEvent, Verdict,
 };
@@ -19,7 +19,7 @@ use crate::testing::{LogBuilder, commit};
 use crate::tool::{Delegated, Delegatee, Recipient, ToolCall};
 
 impl LogBuilder {
-    pub fn update(&mut self, lease: DriverId, task: TaskId, note: &str, done: u8) {
+    pub fn update(&mut self, lease: Lease, task: TaskId, note: &str, done: u8) {
         let agent = self.agent_of(lease);
         let progress = Progress {
             note: note.into(),
@@ -43,7 +43,7 @@ impl LogBuilder {
 
     pub fn message(
         &mut self,
-        lease: DriverId,
+        lease: Lease,
         to: Recipient,
         body: &str,
         in_reply_to: Option<MessageId>,
@@ -75,7 +75,7 @@ impl LogBuilder {
 
     pub fn post_lead(
         &mut self,
-        lease: DriverId,
+        lease: Lease,
         body: &str,
         in_reply_to: Option<MessageId>,
     ) -> MessageId {
@@ -121,7 +121,7 @@ impl LogBuilder {
 
     pub fn delegate(
         &mut self,
-        lease: DriverId,
+        lease: Lease,
         to: AgentId,
         title: &str,
         ask: &str,
@@ -146,7 +146,7 @@ impl LogBuilder {
 
     pub fn delegate_new(
         &mut self,
-        lease: DriverId,
+        lease: Lease,
         role: &str,
         title: &str,
         ask: &str,
@@ -259,7 +259,7 @@ impl LogBuilder {
         id
     }
 
-    pub fn report(&mut self, lease: DriverId, task: TaskId, summary: &str) {
+    pub fn report(&mut self, lease: Lease, task: TaskId, summary: &str) {
         let agent = self.agent_of(lease);
         let call = ToolCall::Report {
             task,
@@ -295,7 +295,7 @@ impl LogBuilder {
         t.state.assignment().expect("assigned").assignee
     }
 
-    pub fn accept(&mut self, lease: DriverId, task: TaskId) -> ActionId {
+    pub fn accept(&mut self, lease: Lease, task: TaskId) -> ActionId {
         let agent = self.agent_of(lease);
         let call = ToolCall::Review {
             task,
@@ -343,7 +343,7 @@ impl LogBuilder {
         }
     }
 
-    pub fn send_back(&mut self, lease: DriverId, task: TaskId, note: &str, effort: Option<Effort>) {
+    pub fn send_back(&mut self, lease: Lease, task: TaskId, note: &str, effort: Option<Effort>) {
         let agent = self.agent_of(lease);
         let verdict = Verdict::SendBack {
             note: note.into(),
@@ -394,7 +394,7 @@ impl LogBuilder {
         }
     }
 
-    pub(crate) fn warm_period_ends(&mut self, lease: DriverId, after: Duration) {
+    pub(crate) fn warm_period_ends(&mut self, lease: Lease, after: Duration) {
         let job = self.schedule_routine(
             Schedule::Once {
                 at: self.now() + after,

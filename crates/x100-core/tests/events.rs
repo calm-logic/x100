@@ -37,8 +37,8 @@ use x100_core::process::{Exposed, Process, ProcessEnd, ProcessName};
 use x100_core::project::{Identity, SettingChange, Settings};
 use x100_core::rating::{ChiefRating, Difficulty, Rated};
 use x100_core::run::{
-    Driver, Failure, Handoff, HandoffCause, InFlight, Incompatible, LeaseEvent, RetireReason,
-    RunPurpose, StartReason, TakeoverCause, Unfit, View,
+    Failure, Handoff, HandoffCause, InFlight, Incompatible, Lease, LeaseEvent, LeaseGrant,
+    LeaseStart, RetireReason, Run, RunEvent, RunPurpose, TakeoverCause, Unfit, View,
 };
 use x100_core::settings::DaemonSetting;
 use x100_core::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
@@ -207,56 +207,63 @@ fn project_events() -> Vec<ProjectEvent> {
                 round: RoundNo(1),
             }),
         }),
-        P::DriverStarted(Driver {
-            id: DriverId::from_u128(2),
-            run: x100_core::id::RunId::from_u128(2),
-            parent_run: Some(x100_core::id::RunId::from_u128(1)),
+        P::RunOpened(Run {
+            id: x100_core::id::RunId::from_u128(2),
             agent: agent(1),
-            harness: HarnessId::from_u128(1),
-            model: ModelName("model-a".into()),
-            effort: Effort::High,
-            machine: MachineId::from_u128(1),
             purpose: RunPurpose::Work,
-            view: View::Terminal,
-            why: StartReason::Handoff(Handoff {
-                replaces: DriverId::from_u128(1),
-                cause: HandoffCause::Takeover(TakeoverCause::Failed(Failure::Stalled {
-                    silent_for: Duration::from_secs(300),
-                })),
-                in_flight: InFlight::Command {
-                    command: "cargo test".into(),
-                },
-            }),
-            chosen: Default::default(),
             task: None,
+            parent: Some(x100_core::id::RunId::from_u128(1)),
         }),
-        P::Driver {
-            lease: DriverId::from_u128(2),
+        P::Run {
+            run: x100_core::id::RunId::from_u128(2),
+            event: RunEvent::LeaseGranted {
+                generation: 2,
+                grant: LeaseGrant {
+                    harness: HarnessId::from_u128(1),
+                    model: ModelName("model-a".into()),
+                    effort: Effort::High,
+                    machine: MachineId::from_u128(1),
+                    view: View::Terminal,
+                    why: LeaseStart::Handoff(Handoff {
+                        replaces: Lease::first(x100_core::id::RunId::from_u128(2)),
+                        cause: HandoffCause::Takeover(TakeoverCause::Failed(Failure::Stalled {
+                            silent_for: Duration::from_secs(300),
+                        })),
+                        in_flight: InFlight::Command {
+                            command: "cargo test".into(),
+                        },
+                    }),
+                    chosen: Default::default(),
+                },
+            },
+        },
+        P::Lease {
+            lease: Lease::first(x100_core::id::RunId::from_u128(2)),
             event: LeaseEvent::TurnStarted {
                 given: vec![InboxItemId::from_u128(1)],
             },
         },
-        P::Driver {
-            lease: DriverId::from_u128(2),
+        P::Lease {
+            lease: Lease::first(x100_core::id::RunId::from_u128(2)),
             event: LeaseEvent::Retired(RetireReason::Unfit(Unfit::CoolingOff)),
         },
-        P::Driver {
-            lease: DriverId::from_u128(2),
+        P::Lease {
+            lease: Lease::first(x100_core::id::RunId::from_u128(2)),
             event: LeaseEvent::Retired(RetireReason::Unfit(Unfit::HarnessBlocked)),
         },
-        P::Driver {
-            lease: DriverId::from_u128(3),
+        P::Lease {
+            lease: Lease::first(x100_core::id::RunId::from_u128(3)),
             event: LeaseEvent::Failed(Failure::Unusable {
                 why: Blocked::ProgramMissing,
                 detail: "/usr/bin/claude is not there".into(),
             }),
         },
-        P::Driver {
-            lease: DriverId::from_u128(3),
+        P::Lease {
+            lease: Lease::first(x100_core::id::RunId::from_u128(3)),
             event: LeaseEvent::Retired(RetireReason::SandboxChanged),
         },
-        P::Driver {
-            lease: DriverId::from_u128(4),
+        P::Lease {
+            lease: Lease::first(x100_core::id::RunId::from_u128(4)),
             event: LeaseEvent::Failed(Failure::Error {
                 detail: "Error 429, Status: RESOURCE_EXHAUSTED".into(),
                 provider: Some(ProviderFailure::UsageLimit {
@@ -292,9 +299,9 @@ fn project_events() -> Vec<ProjectEvent> {
             from: Party::Agent(agent(0)),
             commit: commit(),
         },
-        P::Checkpointed {
-            agent: agent(1),
-            commit: commit(),
+        P::Run {
+            run: x100_core::id::RunId::from_u128(2),
+            event: RunEvent::Checkpointed { commit: commit() },
         },
         P::BuildOutputMeasured {
             agent: agent(1),
@@ -379,7 +386,7 @@ fn project_events() -> Vec<ProjectEvent> {
         P::Charged(Charge {
             payer: Payer::Lead(agent(1)),
             source: ChargeSource::Turn {
-                lease: DriverId::from_u128(2),
+                lease: Lease::first(x100_core::id::RunId::from_u128(2)),
                 agent: agent(1),
             },
             usage: Usage {
@@ -536,7 +543,7 @@ fn project_events() -> Vec<ProjectEvent> {
             id: ActionId::from_u128(1),
             agent: agent(1),
             request: Request::Tool {
-                lease: DriverId::from_u128(2),
+                lease: Lease::first(x100_core::id::RunId::from_u128(2)),
                 call: ToolCall::Delegate {
                     to: Delegatee::NewWorker {
                         role: "QA".into(),
@@ -574,7 +581,7 @@ fn project_events() -> Vec<ProjectEvent> {
         P::RoutineEgress(RoutineEgress {
             action: ActionId::from_u128(2),
             agent: agent(1),
-            lease: DriverId::from_u128(2),
+            lease: Lease::first(x100_core::id::RunId::from_u128(2)),
             host: "registry.npmjs.org".into(),
             method: "GET".into(),
             path: String::new(),
@@ -667,7 +674,7 @@ fn project_events() -> Vec<ProjectEvent> {
         P::CredentialUsed(CredentialUse {
             credential: CredentialRef::from_u128(1),
             agent: agent(1),
-            lease: Some(DriverId::from_u128(2)),
+            lease: Some(Lease::first(x100_core::id::RunId::from_u128(2))),
             via: Via::Proxy {
                 host: "api.example.com".into(),
             },
@@ -1029,7 +1036,7 @@ fn project_events() -> Vec<ProjectEvent> {
             id: ActionId::from_u128(2),
             agent: AgentId::from_u128(1),
             request: Request::Tool {
-                lease: DriverId::from_u128(1),
+                lease: Lease::first(x100_core::id::RunId::from_u128(1)),
                 call: ToolCall::RequestAccess {
                     path: "~/.cargo/bin".into(),
                     access: x100_core::access::Access::Read,
@@ -1045,12 +1052,12 @@ fn project_events() -> Vec<ProjectEvent> {
                 },
             },
         }),
-        P::Driver {
-            lease: DriverId::from_u128(1),
+        P::Lease {
+            lease: Lease::first(x100_core::id::RunId::from_u128(1)),
             event: LeaseEvent::Retired(RetireReason::SandboxChanged),
         },
-        P::Driver {
-            lease: DriverId::from_u128(1),
+        P::Lease {
+            lease: Lease::first(x100_core::id::RunId::from_u128(1)),
             event: LeaseEvent::Stopped(x100_core::run::StopReason::AccessTakenBack),
         },
         P::TeamChanged(x100_core::team::TeamChanged {
@@ -1337,12 +1344,12 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::PreviewSet { .. } => "PreviewSet",
         P::AgentAdded(_) => "AgentAdded",
         P::Agent { .. } => "Agent",
-        P::DriverStarted(_) => "DriverStarted",
-        P::Driver { .. } => "Connection",
+        P::RunOpened(_) => "RunOpened",
+        P::Run { .. } => "Run",
+        P::Lease { .. } => "Lease",
         P::ProcessStarted(_) => "ProcessStarted",
         P::PortExposed { .. } => "PortExposed",
         P::ProcessStopped { .. } => "ProcessStopped",
-        P::Checkpointed { .. } => "Checkpointed",
         P::BuildOutputMeasured { .. } => "BuildOutputMeasured",
         P::BuildOutputRemoved { .. } => "BuildOutputRemoved",
         P::BuildOutputKept { .. } => "BuildOutputKept",

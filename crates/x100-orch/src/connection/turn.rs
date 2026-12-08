@@ -85,7 +85,6 @@ impl Actor_ {
             .await;
         self.prompt.turns += text.len();
         let turn_num = self.turns + 1;
-        let run = self.run;
         let pending_initial = self.pending_initial.clone();
         let stored_text = self.shared.redactor.redact_str(&text);
         let stored_initial = pending_initial
@@ -101,12 +100,13 @@ impl Actor_ {
                             (a.open_tasks.last().copied(), a.max_concurrency)
                         });
                         let acting = x100_core::run::acts_for(limit, task, current);
-                        let key = ThreadKey::lease(agent, lease);
+                        let key = ThreadKey::run(agent, lease.run);
                         let now = clock.now();
                         let mut thread_items = Vec::new();
                         let mut start_item = NewThreadItem::for_run(
                             &key,
-                            run,
+                            lease,
+                            lease.run,
                             format!("x100:{lease}:turn:{turn_num}:start"),
                             now,
                             ItemBody::TurnStarted,
@@ -117,7 +117,8 @@ impl Actor_ {
                         if let Some(init) = stored_initial {
                             let mut init_item = NewThreadItem::for_run(
                                 &key,
-                                run,
+                                lease,
+                                lease.run,
                                 format!("x100:{lease}:turn:{turn_num}:initial_context"),
                                 now,
                                 ItemBody::Input {
@@ -132,7 +133,8 @@ impl Actor_ {
                         }
                         let mut input_item = NewThreadItem::for_run(
                             &key,
-                            run,
+                            lease,
+                            lease.run,
                             format!("x100:{lease}:turn:{turn_num}:input"),
                             now,
                             ItemBody::Input {
@@ -206,7 +208,7 @@ impl Actor_ {
                 let events = vec![
                     (
                         Actor::Daemon,
-                        ProjectEvent::Driver {
+                        ProjectEvent::Lease {
                             lease,
                             event: LeaseEvent::TurnInterrupted,
                         },
@@ -237,7 +239,7 @@ impl Actor_ {
             .map(LeaseEvent::OverShare)
             .into_iter()
             .chain([LeaseEvent::CompactionStarted])
-            .map(|event| (Actor::Daemon, ProjectEvent::Driver { lease, event }))
+            .map(|event| (Actor::Daemon, ProjectEvent::Lease { lease, event }))
             .collect();
         self.append(events).await?;
         control
@@ -262,7 +264,7 @@ impl Actor_ {
         let mut close = turns::Close {
             agent,
             lease,
-            record: self.record.clone(),
+            grant: self.grant.clone(),
             carried: self.carried.clone(),
             given: turn.given,
             waits_before: turn.waits_before,
@@ -271,7 +273,7 @@ impl Actor_ {
             limit: (self.shared.settings)().turns_without_progress,
             observed_cache_ttl: self.observed_cache_ttl,
         };
-        let harness = self.record.as_ref().map(|r| r.harness);
+        let harness = self.grant.as_ref().map(|r| r.harness);
         let after = blocking(move || {
             if let Some(harness) = harness {
                 route::turn_completed(&shared, harness);

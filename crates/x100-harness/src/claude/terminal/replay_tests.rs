@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use x100_core::id::DriverId;
+use x100_core::run::Lease;
 use x100_core::thread::{Partial, SubEnd, SubEvent};
 
 use super::protocol::{ClaudeTerminal, Setup};
@@ -32,7 +32,7 @@ struct Replay {
 
 fn setup(login: &Path) -> Setup {
     Setup {
-        lease: DriverId::from_u128(10),
+        lease: Lease::first(x100_core::id::RunId::from_u128(10)),
         version: "2.1.333".into(),
         warnings: Vec::new(),
         session: "596d9f87-99f9-48ce-9795-183830d75f3f".into(),

@@ -15,10 +15,10 @@ use x100_client::{Client, Options};
 use x100_core::action::AskMeAbout;
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::harness::HarnessKind;
-use x100_core::id::{DriverId, ProjectId};
+use x100_core::id::ProjectId;
 use x100_core::money::Money;
 use x100_core::project::{SettingChange, Settings};
-use x100_core::run::LeaseState;
+use x100_core::run::{Lease, LeaseState};
 use x100_core::settings::DaemonSetting;
 use x100_core::task::TaskState;
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
@@ -72,14 +72,15 @@ fn bare_replay(chunks: &[(TermPos, Chunk)]) -> Vec<String> {
     screen_text(&term)
 }
 
-async fn read_all(client: &Client, project: ProjectId, lease: DriverId) -> Vec<(TermPos, Chunk)> {
+async fn read_all(client: &Client, project: ProjectId, lease: Lease) -> Vec<(TermPos, Chunk)> {
     let mut out: Vec<(TermPos, Chunk)> = Vec::new();
     loop {
         let after = out.last().map(|(p, _)| *p);
         let page = client
             .request(ReadTerminal {
                 project,
-                lease,
+                run: lease.run,
+                generation: Some(lease.generation),
                 after,
                 limit: 1000,
             })

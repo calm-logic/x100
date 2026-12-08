@@ -22,8 +22,7 @@ use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::task::{Outcome, TaskState};
 use x100_core::time::Timestamp;
 use x100_proto::{
-    CancelJob, CreateProject, ErrorCode, GetProject, ReadStartPack, SendChat, SetClock,
-    SetDaemonSetting,
+    CancelJob, CreateProject, ErrorCode, GetProject, SendChat, SetClock, SetDaemonSetting,
 };
 
 const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../x100-orch/tests/scripts");
@@ -331,15 +330,9 @@ async fn fernleaf_runs_through_the_daemon() {
         s.lease(research[0]).unwrap().state,
         LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
     );
-    let pack = run
-        .client
-        .request(ReadStartPack {
-            project,
-            lease: research[1],
-        })
+    let pack = common::start_pack(&run.client, project, research[1])
         .await
-        .expect("a start pack")
-        .text;
+        .expect("a start pack");
     assert!(pack.contains("Three found; pricing to recheck."), "{pack}");
 
     run.daemon.terminate();

@@ -4,10 +4,10 @@ use x100_core::capacity::Account;
 use x100_core::effort::Effort;
 use x100_core::fold::{ProjectState, TaskRecord};
 use x100_core::harness::{HarnessModel, ModelChoice, ModelName, Tier};
-use x100_core::id::{AgentId, DriverId, HarnessId, MachineId, TaskId};
+use x100_core::id::{AgentId, HarnessId, MachineId, TaskId};
 use x100_core::party::Party;
 use x100_core::run::{
-    BringUnder, Chosen, Incompatible, OverShare, RetireReason, RunPurpose, Unfit,
+    BringUnder, Chosen, Incompatible, Lease, OverShare, RetireReason, RunPurpose, Unfit,
 };
 
 use crate::rank::rank;
@@ -26,7 +26,7 @@ pub struct Choice {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Warm {
-    pub lease: DriverId,
+    pub lease: Lease,
     pub carried: BTreeSet<TaskId>,
     pub accepted: bool,
     pub compacted: bool,
@@ -56,7 +56,7 @@ impl Need {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
     Reuse {
-        lease: DriverId,
+        lease: Lease,
         compact: Option<Compact>,
     },
     Start {
@@ -73,7 +73,7 @@ pub enum Compact {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ending {
-    pub lease: DriverId,
+    pub lease: Lease,
     pub why: RetireReason,
     pub over: Option<OverShare>,
 }
@@ -148,7 +148,7 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     let mut ending = None;
     let mut reuse = None;
     if let Some((warm, rec)) = warm {
-        let d = &rec.lease;
+        let d = &rec.grant;
         let harness = world.daemon.harness(d.harness);
         let offer = harness.and_then(|h| h.models.iter().find(|m| m.model == d.model));
         let candidate = Candidate {
@@ -296,7 +296,7 @@ pub(crate) fn unfit(ask: &Ask, c: &Candidate) -> Result<(), RetireReason> {
 #[derive(Clone)]
 struct OptionToRun<'a> {
     candidate: Candidate<'a>,
-    warm: Option<(DriverId, Option<Compact>)>,
+    warm: Option<(Lease, Option<Compact>)>,
 }
 
 fn allocate(

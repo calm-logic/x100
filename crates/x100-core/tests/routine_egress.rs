@@ -4,12 +4,13 @@ use x100_core::action::{
 };
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{ActionRecord, Corrupt, ProjectState, Record};
-use x100_core::id::{ActionId, AgentId, DriverId};
+use x100_core::id::{ActionId, AgentId, RunId};
 use x100_core::party::Actor;
+use x100_core::run::Lease;
 use x100_core::testing::fernleaf;
 use x100_core::time::Timestamp;
 
-const LEASE: DriverId = DriverId::from_u128(900);
+const LEASE: Lease = Lease::first(RunId::from_u128(900));
 const WHY: &str = "Downloads packages. [egress.registry.read: GET registry.npmjs.org]";
 
 struct Log {
@@ -154,7 +155,7 @@ fn one_event_that_reuses_an_action_or_names_a_stranger_is_corruption() {
         .apply(&e)
         .expect_err("an action id is used once");
     assert_eq!(
-        (err.record, err.cause),
+        (err.record, *err.cause),
         (Some(Record::Action(taken)), Corrupt::Duplicate)
     );
 

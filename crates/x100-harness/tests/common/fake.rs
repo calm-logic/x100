@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use x100_core::effort::Effort;
-use x100_core::id::DriverId;
+use x100_core::run::Lease;
 use x100_core::time::{FakeClock, Timestamp};
 use x100_core::tool::ToolCall;
 use x100_harness::ToolEndpoint;
@@ -26,13 +26,13 @@ price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 
 #[derive(Default)]
 pub struct Recorder {
-    pub calls: Mutex<Vec<(DriverId, Option<ToolEndpoint>, ToolCall)>>,
+    pub calls: Mutex<Vec<(Lease, Option<ToolEndpoint>, ToolCall)>>,
 }
 
 impl DaemonTools for Recorder {
     fn call(
         self: Arc<Self>,
-        lease: DriverId,
+        lease: Lease,
         endpoint: Option<ToolEndpoint>,
         call: ToolCall,
     ) -> Pending {

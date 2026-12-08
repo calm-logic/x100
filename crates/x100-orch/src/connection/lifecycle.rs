@@ -2,9 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use tokio::sync::mpsc;
-use x100_core::id::RunId;
 use x100_core::inbox::InboxItem;
-use x100_core::run::{Driver, Failure, LeaseEvent, RunPurpose, StartReason, View};
+use x100_core::run::{Failure, LeaseEvent, LeaseGrant, LeaseStart, Run, RunPurpose, View};
 use x100_core::thread::{InputKind, ItemBody};
 use x100_harness::{ConnectionControl, ConnectionOutput, Entry};
 
@@ -36,9 +35,8 @@ pub(crate) async fn run(
         ctx,
         agent,
         lease,
-        run: RunId::from_driver(lease),
         task,
-        record: None,
+        grant: None,
         carried: start.carried.clone(),
         ended: false,
         offer: None,
@@ -88,6 +86,7 @@ impl Actor_ {
             first,
             handoff,
             resume,
+            run_task,
             ..
         } = start;
         let (agent, lease, self_task) = (self.agent, self.lease, self.task);
@@ -97,7 +96,7 @@ impl Actor_ {
             .and_then(|h| h.models().into_iter().find(|m| m.model == choice.model));
         let given = first.clone();
         let resumed_from = resume.as_ref().map(|r| r.from);
-        let (why, previous, long_cache, purpose, run, parent_run) = self
+        let (why, previous, long_cache, purpose, parent, run_task) = self
             .read(move |s| {
                 let task = given
                     .iter()
@@ -106,10 +105,10 @@ impl Actor_ {
                         _ => None,
                     });
                 let why = match (handoff, resumed_from) {
-                    (Some(h), _) => StartReason::Handoff(h),
-                    (None, Some(from)) => StartReason::Resumed { from },
+                    (Some(h), _) => LeaseStart::Handoff(h),
+                    (None, Some(from)) => LeaseStart::Resumed { from },
                     (None, None) => {
-                        task.map_or(StartReason::Wake, |task| StartReason::NewTask { task })
+                        task.map_or(LeaseStart::Wake, |task| LeaseStart::NewTask { task })
                     }
                 };
                 let is_ceo = s.project().is_some_and(|p| p.team.ceo() == agent);
@@ -118,40 +117,12 @@ impl Actor_ {
                 } else {
                     RunPurpose::Work
                 };
-                let task_parent_run = self_task
+                let parent = self_task
                     .or(task)
                     .and_then(|t| s.task(t))
                     .and_then(|r| r.state.assignment())
-                    .and_then(|a| a.parent_run);
-                let fallback_run = || {
-                    if purpose == RunPurpose::Lead {
-                        let existing_lead = s
-                            .agent(agent)
-                            .into_iter()
-                            .flat_map(|a| a.leases.iter().rev())
-                            .filter_map(|id| s.lease(*id))
-                            .find(|d| d.lease.purpose == RunPurpose::Lead && d.lease.task.is_none())
-                            .map(|d| d.lease.run);
-                        (
-                            existing_lead.unwrap_or_else(|| RunId::from_driver(lease)),
-                            None,
-                        )
-                    } else {
-                        (RunId::from_driver(lease), task_parent_run)
-                    }
-                };
-                let (run, parent_run) = match &why {
-                    StartReason::Handoff(h) => s
-                        .lease(h.replaces)
-                        .map(|prev| (prev.lease.run, prev.lease.parent_run))
-                        .unwrap_or_else(fallback_run),
-                    StartReason::Resumed { from } => s
-                        .lease(*from)
-                        .filter(|prev| prev.lease.task == self_task)
-                        .map(|prev| (prev.lease.run, prev.lease.parent_run))
-                        .unwrap_or_else(fallback_run),
-                    _ => fallback_run(),
-                };
+                    .and_then(|a| a.parent_run)
+                    .filter(|_| purpose == RunPurpose::Work);
                 let long_cache = matches!(
                     s.project().and_then(|p| p.team.position(agent)),
                     Some(
@@ -164,31 +135,31 @@ impl Actor_ {
                     s.agent(agent).and_then(|a| a.leases.last().copied()),
                     long_cache,
                     purpose,
-                    run,
-                    parent_run,
+                    parent,
+                    s.run_task(agent, run_task),
                 )
             })
             .await;
-        self.run = run;
-        let record = Driver {
-            id: lease,
-            run,
-            parent_run,
+        let run = Run {
+            id: lease.run,
             agent,
+            purpose,
+            task: run_task,
+            parent,
+        };
+        let grant = LeaseGrant {
             harness: choice.harness,
             model: choice.model.clone(),
             effort: choice.effort,
             machine: choice.machine,
-            purpose,
             view: harness.as_ref().map_or(View::Headless, |h| h.view()),
             why: why.clone(),
             chosen: choice.chosen,
-            task: self.task,
         };
-        self.record = Some(record.clone());
+        self.grant = Some(grant.clone());
         let started = {
             let ctx = Arc::clone(&self.ctx);
-            blocking(move || ctx.commit(|s, _| (route::started(s, record), ())))
+            blocking(move || ctx.commit(|s, _| (route::started(s, run, lease, grant), ())))
                 .await
                 .map_err(|e| format!("the log refused a connection's events: {e}"))
         };
@@ -249,7 +220,7 @@ impl Actor_ {
         .await;
         self.record(Entry {
             source: Some(format!("x100:{lease}:lease_start")),
-            ..Entry::of(ItemBody::DriverStarted {
+            ..Entry::of(ItemBody::ConnectionStarted {
                 from: previous,
                 model: choice.model.0.clone(),
                 effort: choice.effort,
@@ -437,7 +408,7 @@ impl Actor_ {
         }
     }
 
-    async fn start_pack(&self, why: StartReason, workspace: String) -> pack::Split {
+    async fn start_pack(&self, why: LeaseStart, workspace: String) -> pack::Split {
         let (ctx, agent, shared) = (Arc::clone(&self.ctx), self.agent, Arc::clone(&self.shared));
         let task = self.task;
         let window = self.window();
@@ -447,7 +418,7 @@ impl Actor_ {
             .map(|c| c.initial);
         let share = (self.shared.settings)().start_pack_share.value();
         let connection_model = self
-            .record
+            .grant
             .as_ref()
             .map(|d| (d.model.clone(), self.offer.as_ref().map(|o| o.tier)));
         blocking(move || {

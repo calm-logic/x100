@@ -11,11 +11,11 @@ use x100_core::evidence::Shown;
 use x100_core::fold::{Corrupt, ProjectState, TaskOutcome};
 use x100_core::git::CommitId;
 use x100_core::harness::ModelName;
-use x100_core::id::{AgentId, DriverId, HarnessId, MachineId, TaskId};
+use x100_core::id::{AgentId, HarnessId, MachineId, RunId, TaskId};
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
-use x100_core::run::{Driver, LeaseEvent, RunPurpose, StartReason, View};
+use x100_core::run::{Lease, LeaseEvent, LeaseGrant, LeaseStart, Run, RunEvent, RunPurpose, View};
 use x100_core::size::{MEANINGS, Size, SizeChange};
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, Verdict};
@@ -50,7 +50,8 @@ impl Log {
             by,
             event,
         };
-        let folded: Result<_, Corrupt> = self.state.apply(&envelope).map(drop).map_err(|e| e.cause);
+        let folded: Result<_, Corrupt> =
+            self.state.apply(&envelope).map(drop).map_err(|e| *e.cause);
         folded.expect("the event folds");
         Seq(self.seq)
     }
@@ -100,33 +101,43 @@ impl Log {
         }
     }
 
-    fn drive(&mut self, lease: DriverId, agent: AgentId) {
+    fn drive(&mut self, lease: Lease, agent: AgentId) {
         self.push_by(
             Actor::Daemon,
-            ProjectEvent::DriverStarted(Driver {
-                id: lease,
-                run: x100_core::id::RunId::from_driver(lease),
-                parent_run: None,
+            ProjectEvent::RunOpened(Run {
+                id: lease.run,
                 agent,
-                harness: HarnessId::from_u128(1),
-                model: ModelName("m".into()),
-                effort: Effort::Medium,
-                machine: MachineId::from_u128(1),
                 purpose: RunPurpose::Work,
-                view: View::Headless,
-                why: StartReason::Wake,
-                chosen: Default::default(),
                 task: None,
+                parent: None,
             }),
+        );
+        self.push_by(
+            Actor::Daemon,
+            ProjectEvent::Run {
+                run: lease.run,
+                event: RunEvent::LeaseGranted {
+                    generation: lease.generation,
+                    grant: LeaseGrant {
+                        harness: HarnessId::from_u128(1),
+                        model: ModelName("m".into()),
+                        effort: Effort::Medium,
+                        machine: MachineId::from_u128(1),
+                        view: View::Headless,
+                        why: LeaseStart::Wake,
+                        chosen: Default::default(),
+                    },
+                },
+            },
         );
     }
 
-    fn turn(&mut self, lease: DriverId) {
+    fn turn(&mut self, lease: Lease) {
         for event in [
             LeaseEvent::TurnStarted { given: vec![] },
             LeaseEvent::TurnEnded,
         ] {
-            self.push_by(Actor::Daemon, ProjectEvent::Driver { lease, event });
+            self.push_by(Actor::Daemon, ProjectEvent::Lease { lease, event });
         }
     }
 }
@@ -424,7 +435,7 @@ fn outcomes_hold_the_size_beside_turns_send_backs_and_the_time_to_done() {
         STEP,
         size_set(4, "More than it looked."),
     );
-    let lease = DriverId::from_u128(900);
+    let lease = Lease::first(RunId::from_u128(900));
     log.drive(lease, WORKER);
     log.turn(lease);
     log.turn(lease);

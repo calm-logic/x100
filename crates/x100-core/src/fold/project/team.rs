@@ -1,14 +1,14 @@
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::agent::{self, Agent, AgentEvent, AgentState, Position};
 use crate::event::{ProjectEvent, Seq};
-use crate::fold::records::{AgentRecord, LeaseRecord, RunningProcess, Spent};
+use crate::fold::records::{AgentRecord, LeaseRecord, RunRecord, RunningProcess, Spent};
 use crate::fold::{Corrupt, Fail, Record, on, unknown};
-use crate::id::{AgentId, DriverId, MessageId};
+use crate::id::{AgentId, MessageId, RunId};
 use crate::inbox::InboxItem;
 use crate::ledger::{Charge, ChargeSource};
 use crate::machine::{MachineKind, Rejected};
 use crate::process::{Exposed, Process, ProcessName};
-use crate::run::{self, Driver, LeaseEvent};
+use crate::run::{self, Lease, LeaseEvent, LeaseGrant, Run, RunEvent};
 use crate::team::{TeamError, TeamOp};
 use crate::time::Timestamp;
 
@@ -39,51 +39,158 @@ impl ProjectState {
         Ok(())
     }
 
-    pub(super) fn lease_started(&mut self, s: Stamp, d: &Driver, ch: &mut Ch) -> Result<(), Fail> {
-        let id = d.id;
-        if self.leases.contains_key(&id) {
-            return Err((Some(Record::Driver(id)), Corrupt::Duplicate));
+    pub(super) fn run_opened(&mut self, s: Stamp, r: &Run, ch: &mut Ch) -> Result<(), Fail> {
+        let record = Record::Run(r.id);
+        if self.runs.contains_key(&r.id) {
+            return Err((Some(record), Corrupt::Duplicate));
         }
         let team = &self.project_mut()?.team;
-        if team.is_retired(d.agent) {
+        if team.is_retired(r.agent) {
             return Err((
-                Some(Record::Agent(d.agent)),
-                TeamError::Retired(d.agent).into(),
+                Some(Record::Agent(r.agent)),
+                TeamError::Retired(r.agent).into(),
             ));
         }
-        team.effort(d.agent)
-            .ok_or(unknown(Record::Agent(d.agent)))?;
+        team.effort(r.agent)
+            .ok_or(unknown(Record::Agent(r.agent)))?;
+        if let Some(open) = self.open_run(r.agent, r.task) {
+            return Err((Some(record), Corrupt::SecondOpenRun(open.run.id)));
+        }
+        self.runs.insert(
+            r.id,
+            RunRecord {
+                run: r.clone(),
+                opened: s.at,
+                closed: None,
+                generations: 0,
+                checkpoint: None,
+            },
+        );
+        ch.part(ProjectPart::Team)
+            .record(record)
+            .record(Record::Agent(r.agent));
+        Ok(())
+    }
+
+    pub(super) fn run_event(
+        &mut self,
+        s: Stamp,
+        id: RunId,
+        event: &RunEvent,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        match event {
+            RunEvent::LeaseGranted { generation, grant } => {
+                self.lease_granted(s, id, *generation, grant, ch)
+            }
+            RunEvent::Checkpointed { commit } => {
+                let run = self.runs.get_mut(&id).ok_or(unknown(Record::Run(id)))?;
+                run.checkpoint = Some(commit.clone());
+                ch.record(Record::Run(id));
+                Ok(())
+            }
+        }
+    }
+
+    fn lease_granted(
+        &mut self,
+        s: Stamp,
+        id: RunId,
+        generation: u32,
+        grant: &LeaseGrant,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        let lease = Lease {
+            run: id,
+            generation,
+        };
+        let record = Some(Record::Lease(lease));
+        let r = self.runs.get(&id).ok_or(unknown(Record::Run(id)))?;
+        if !r.is_open() {
+            return Err((record, Corrupt::RunClosed(id)));
+        }
+        if generation != r.generations + 1 {
+            let expected = r.generations + 1;
+            return Err((record, Corrupt::GenerationOutOfOrder { expected }));
+        }
+        if let Some(previous) = r.latest().filter(|l| self.lease_is_live(*l)) {
+            return Err((record, Corrupt::SecondLiveLease(previous)));
+        }
+        let run = r.run.clone();
+        let team = &self.project_mut()?.team;
+        if team.is_retired(run.agent) {
+            return Err((
+                Some(Record::Agent(run.agent)),
+                TeamError::Retired(run.agent).into(),
+            ));
+        }
         let limit = self
             .agents
-            .get(&d.agent)
+            .get(&run.agent)
             .map_or(1, |a| a.max_concurrency.max(1)) as usize;
-        let live = self.acting_leases(d.agent);
+        let live = self.acting_leases(run.agent);
         if live.len() >= limit {
-            return Err((Some(Record::Driver(id)), Corrupt::SecondLiveLease(live[0])));
+            return Err((record, Corrupt::AgentFull(live[0])));
         }
-        if let Some(task) = d.task
-            && let Some(other) = self.acting_lease_for(d.agent, Some(task))
+        if let Some(task) = run.task
+            && let Some(other) = self.acting_lease_for(run.agent, Some(task))
         {
-            return Err((Some(Record::Driver(id)), Corrupt::SecondLiveLease(other)));
+            return Err((record, Corrupt::SecondLiveLease(other)));
         }
-        self.agent_mut(d.agent)?.leases.push(id);
+        self.agent_mut(run.agent)?.leases.push(lease);
+        if let Some(r) = self.runs.get_mut(&id) {
+            r.generations = generation;
+        }
+        let agent = run.agent;
         self.leases.insert(
-            id,
+            lease,
             LeaseRecord {
-                lease: d.clone(),
+                lease,
+                task: run.task,
+                run,
+                grant: grant.clone(),
                 state: run::LeaseState::INITIAL,
                 started: s.at,
                 ended: None,
                 turns: 0,
                 context: None,
                 spent: Spent::default(),
-                task: d.task,
             },
         );
         ch.part(ProjectPart::Team)
-            .record(Record::Driver(id))
-            .record(Record::Agent(d.agent));
+            .record(Record::Lease(lease))
+            .record(Record::Run(id))
+            .record(Record::Agent(agent));
         Ok(())
+    }
+
+    pub(super) fn close_runs(&mut self, at: Timestamp, ch: &mut Ch) {
+        let ended: Vec<RunId> = self
+            .runs
+            .values()
+            .filter(|r| r.is_open() && self.assignment_over(&r.run))
+            .map(|r| r.run.id)
+            .collect();
+        for id in ended {
+            if let Some(r) = self.runs.get_mut(&id) {
+                r.closed = Some(at);
+                ch.record(Record::Run(id));
+            }
+        }
+    }
+
+    fn assignment_over(&self, run: &Run) -> bool {
+        let retired = self
+            .project
+            .as_ref()
+            .is_some_and(|p| p.team.is_retired(run.agent));
+        let task_over = run.task.is_some_and(|t| {
+            self.tasks.get(&t).is_none_or(|rec| {
+                rec.state.is_finished()
+                    || rec.state.assignment().map(|a| a.assignee) != Some(run.agent)
+            })
+        });
+        retired || task_over
     }
 
     pub(super) fn process_started(
@@ -232,14 +339,21 @@ impl ProjectState {
     pub(super) fn lease_event(
         &mut self,
         at: Timestamp,
-        id: DriverId,
+        id: Lease,
         event: &LeaseEvent,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
-        let record = Record::Driver(id);
+        let record = Record::Lease(id);
+        let live = self
+            .runs
+            .get(&id.run)
+            .ok_or(unknown(Record::Run(id.run)))?
+            .latest()
+            .filter(|l| self.lease_is_live(*l));
+        run::admit(live, id).map_err(|e| (Some(record), e.into()))?;
         let rec = self.leases.get(&id).ok_or(unknown(record))?;
         let next = run::next(&rec.state, event).map_err(on(record))?;
-        let agent = rec.lease.agent;
+        let agent = rec.run.agent;
         let a = self.agent_mut(agent)?;
         match event {
             LeaseEvent::TurnStarted { given } | LeaseEvent::ItemsGiven { given, .. } => {
@@ -271,7 +385,7 @@ impl ProjectState {
         match event {
             LeaseEvent::TurnStarted { .. } => {
                 rec.turns += 1;
-                rec.task = run::acts_for(limit, rec.lease.task, current);
+                rec.task = run::acts_for(limit, rec.run.task, current);
                 turn_on = rec.task;
             }
             LeaseEvent::ContextReported(fill) => rec.context = Some(*fill),
@@ -298,7 +412,7 @@ impl ProjectState {
             let d = self
                 .leases
                 .get_mut(&lease)
-                .ok_or(unknown(Record::Driver(lease)))?;
+                .ok_or(unknown(Record::Lease(lease)))?;
             d.spent.add(c.cost, c.usage);
             let task = d.task;
             self.agent_mut(agent)?.spent.add(c.cost, c.usage);
@@ -306,7 +420,7 @@ impl ProjectState {
                 t.spent += c.cost;
             }
             ch.part(ProjectPart::Team)
-                .record(Record::Driver(lease))
+                .record(Record::Lease(lease))
                 .record(Record::Agent(agent));
         }
         self.spend.charge(c.payer, c.cost);

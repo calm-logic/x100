@@ -50,7 +50,7 @@ fn lease_transitions() {
         used: 10,
         window: 100,
     });
-    let stop = E::Stopped(StopReason::ReplacedByBuilder);
+    let stop = E::Stopped(StopReason::StoppedByBuilder);
     let fail = E::Failed(Failure::StreamBroke);
     let given = E::ItemsGiven {
         given: vec![InboxItemId::from_u128(2)],
@@ -70,7 +70,7 @@ fn lease_transitions() {
         fail.clone(),
     ];
 
-    let stopped = S::Ended(EndReason::Stopped(StopReason::ReplacedByBuilder));
+    let stopped = S::Ended(EndReason::Stopped(StopReason::StoppedByBuilder));
     let mut accepted = vec![
         (S::Starting, turn.clone(), S::Running),
         (S::Warm, turn, S::Running),

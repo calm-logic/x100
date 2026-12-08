@@ -1,21 +1,20 @@
 use x100_core::event::ProjectEvent;
-use x100_core::id::DriverId;
 use x100_core::party::Actor;
 use x100_core::process::ProcessEnd;
+use x100_core::run::Lease;
 use x100_core::run::{Failure, LeaseEvent, LeaseState, StopReason};
 use x100_core::thread::{ItemBody, NewThreadItem, ThreadKey, TurnEnd};
 use x100_core::time::Clock;
 use x100_store::ProjectStore;
 
-pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<Vec<DriverId>> {
+pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<Vec<Lease>> {
     let live: Vec<_> = store.log.with_state(|s| {
         s.live_leases()
             .map(|d| {
                 (
-                    d.lease.id,
-                    d.lease.agent,
-                    d.lease.run,
-                    d.task.or(d.lease.task),
+                    d.lease,
+                    d.run.agent,
+                    d.task.or(d.run.task),
                     d.turns,
                     d.state.clone(),
                 )
@@ -27,14 +26,15 @@ pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<Ve
         .with_state(|s| crate::desk::environment::recover(s, clock));
     store.log.append_all(unfinished)?;
     let mut recovered = Vec::new();
-    for (lease, agent, run, task, turns, state) in live {
+    for (lease, agent, task, turns, state) in live {
         let mut items = Vec::new();
         let event = match state {
             LeaseState::Warm => LeaseEvent::Stopped(StopReason::DaemonRestarted),
             LeaseState::Running => {
                 let mut ended = NewThreadItem::for_run(
-                    &ThreadKey::lease(agent, lease),
-                    run,
+                    &ThreadKey::run(agent, lease.run),
+                    lease,
+                    lease.run,
                     format!("x100:{lease}:recover:turn_end"),
                     clock.now(),
                     ItemBody::TurnEnded {
@@ -51,7 +51,7 @@ pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<Ve
             _ => LeaseEvent::Failed(Failure::DaemonRestarted),
         };
         store.log.commit_with_items(
-            vec![(Actor::Daemon, ProjectEvent::Driver { lease, event })],
+            vec![(Actor::Daemon, ProjectEvent::Lease { lease, event })],
             items,
         )?;
         recovered.push(lease);

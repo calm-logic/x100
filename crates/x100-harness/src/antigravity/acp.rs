@@ -898,11 +898,11 @@ mod tests {
     use crate::harness::{CommandWrapper, Permissions, SpawnHook, StallPolicy};
     use std::time::Duration;
     use x100_core::harness::{ModelName, ProviderFailure};
-    use x100_core::id::DriverId;
+    use x100_core::run::Lease;
 
     fn test_spec(effort: Effort) -> ConnectionSpec {
         ConnectionSpec {
-            lease: DriverId::from_u128(1),
+            lease: Lease::first(x100_core::id::RunId::from_u128(1)),
             model: ModelName("gemini-3.8-flash".into()),
             effort,
             dir: "/work".into(),
@@ -1346,7 +1346,10 @@ mod tests {
             })
             .placed(
                 None,
-                Some(format!("acp:sess-1:{}:usage:t1", DriverId::from_u128(1)))
+                Some(format!(
+                    "acp:sess-1:{}:usage:t1",
+                    Lease::first(x100_core::id::RunId::from_u128(1))
+                ))
             )
         );
         assert_eq!(

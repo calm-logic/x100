@@ -29,7 +29,7 @@ impl Log {
             by: Actor::Daemon,
             event,
         };
-        let changed = self.state.apply(&e).map_err(|e| e.cause)?;
+        let changed = self.state.apply(&e).map_err(|e| *e.cause)?;
         self.next += 1;
         Ok(changed.parts.into_iter().collect())
     }

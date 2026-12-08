@@ -4,7 +4,7 @@ mod lifecycle;
 mod streams;
 mod turn;
 
-pub(crate) use end::{Exit, checkpoint};
+pub(crate) use end::{Exit, checkpoint, checkpointed};
 pub(crate) use lifecycle::run;
 
 use std::collections::{BTreeSet, HashMap};
@@ -15,10 +15,10 @@ use tokio::sync::oneshot;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::harness::{Blocked, ModelOffer};
-use x100_core::id::{AgentId, DriverId, InboxItemId, RunId, TaskId};
+use x100_core::id::{AgentId, InboxItemId, TaskId};
 use x100_core::party::Actor;
 use x100_core::run::{
-    Driver, Failure, Handoff, LeaseEvent, OverShare, PlannedReason, RetireReason,
+    Failure, Handoff, Lease, LeaseEvent, LeaseGrant, OverShare, PlannedReason, RetireReason,
 };
 use x100_core::thread::ItemBody;
 use x100_core::time::Timestamp;
@@ -47,7 +47,6 @@ pub(crate) enum Cmd {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum How {
-    Builder,
     Halt,
     Shutdown,
     TakenBack,
@@ -55,8 +54,9 @@ pub(crate) enum How {
 
 pub(crate) struct Start {
     pub agent: AgentId,
-    pub lease: DriverId,
+    pub lease: Lease,
     pub task: Option<TaskId>,
+    pub run_task: Option<TaskId>,
     pub choice: Choice,
     pub first: Vec<InboxItemId>,
     pub carried: BTreeSet<TaskId>,
@@ -66,7 +66,7 @@ pub(crate) struct Start {
 }
 
 pub(crate) struct Resume {
-    pub from: DriverId,
+    pub from: Lease,
     pub session: String,
     pub dir: Option<std::path::PathBuf>,
     pub task: Option<TaskId>,
@@ -137,10 +137,9 @@ struct Actor_ {
     shared: Arc<Shared>,
     ctx: Arc<ProjectCtx>,
     agent: AgentId,
-    lease: DriverId,
-    run: RunId,
+    lease: Lease,
     task: Option<TaskId>,
-    record: Option<Driver>,
+    grant: Option<LeaseGrant>,
     carried: BTreeSet<TaskId>,
     ended: bool,
     offer: Option<ModelOffer>,
@@ -196,7 +195,7 @@ impl Actor_ {
     }
 
     async fn event(&self, event: LeaseEvent) -> Result<(), String> {
-        let event = ProjectEvent::Driver {
+        let event = ProjectEvent::Lease {
             lease: self.lease,
             event,
         };

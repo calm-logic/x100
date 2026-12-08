@@ -105,6 +105,18 @@ steps = [
 ]
 "#;
 
+const CRASH_ON_FOOTER: &str = r#"
+[[turn]]
+when = { input_contains = "Now add a footer.", start_pack_contains = "which failed" }
+steps = [
+  { call = { report = { task = "{{input:Task for the builder}}", outcome = "completed", summary = "Footer added." } } },
+]
+
+[[turn]]
+when = { input_contains = "Now add a footer." }
+steps = [{ crash = 3 }]
+"#;
+
 fn script(parts: &[&str]) -> &'static str {
     Box::leak(parts.concat().into_boxed_str())
 }
@@ -213,7 +225,7 @@ async fn a_score_stalled_for_two_rounds_starts_a_reflection_with_the_signals_sin
 #[tokio::test(flavor = "multi_thread")]
 async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_builder() {
     let w = World::new(setup(
-        script(&[HARNESS, HOLD_IT, WORK]),
+        script(&[HARNESS, CRASH_ON_FOOTER, HOLD_IT, WORK]),
         ReflectionSettings::NEW_PROJECT,
     ))
     .await;
@@ -244,10 +256,9 @@ async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_
     let accepted = seq_of(&w, SignalKind::AcceptedFirstTime);
     assert!(given(&w).contains(&format!("#{accepted} accepted first time")));
     let replaced = w
-        .orch
-        .replace_driver(w.project, w.ceo)
-        .await
-        .expect("the chief's connection is replaced");
+        .state()
+        .acting_lease(w.ceo)
+        .expect("the chief's connection waits on its reflection");
 
     let footer = w.send("Now add a footer.").await;
     let s = w.state();
@@ -292,7 +303,7 @@ async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_
         .copied()
         .unwrap();
     assert_ne!(lease, replaced);
-    let pack = w.orch.start_pack(w.project, lease).unwrap();
+    let pack = w.start_pack(lease).unwrap();
     assert!(
         pack.contains("YOUR REFLECTION, BESIDE YOUR OTHER WORK"),
         "{pack}"
@@ -990,11 +1001,13 @@ fn turns_after(w: &World, seq: u64) -> usize {
         .filter(|e| {
             matches!(
                 e.event,
-                ProjectEvent::DriverStarted(_)
-                    | ProjectEvent::Driver {
-                        event: x100_core::run::LeaseEvent::TurnStarted { .. },
-                        ..
-                    }
+                ProjectEvent::Run {
+                    event: x100_core::run::RunEvent::LeaseGranted { .. },
+                    ..
+                } | ProjectEvent::Lease {
+                    event: x100_core::run::LeaseEvent::TurnStarted { .. },
+                    ..
+                }
             )
         })
         .count()
@@ -1336,11 +1349,11 @@ async fn a_chief_whose_connections_fail_on_a_reflection_keeps_it_and_is_listed_f
     let mut failures = 0;
     for e in &log {
         state.apply(e).unwrap();
-        if let ProjectEvent::Driver {
+        if let ProjectEvent::Lease {
             lease,
             event: LeaseEvent::Failed(f),
         } = &e.event
-            && state.lease(*lease).is_some_and(|d| d.lease.agent == ceo)
+            && state.lease(*lease).is_some_and(|d| d.run.agent == ceo)
             && *f != Failure::DaemonRestarted
         {
             failures += 1;

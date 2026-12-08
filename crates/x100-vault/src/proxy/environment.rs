@@ -468,15 +468,15 @@ fn redact_json(value: Value, redact: &impl Fn(&str) -> String) -> Value {
 mod tests {
     use super::*;
     use crate::SecretValue;
-    use x100_core::id::{AgentId, CredentialRef, DriverId, ProjectId};
-    use x100_core::run::RunPurpose;
+    use x100_core::id::{AgentId, CredentialRef, ProjectId, RunId};
+    use x100_core::run::{Lease, RunPurpose};
 
     fn scope(production: bool) -> EnvironmentCall {
         EnvironmentCall {
             requester: Requester {
                 project: ProjectId::from_u128(1),
                 agent: AgentId::from_u128(1),
-                lease: DriverId::from_u128(1),
+                lease: Lease::first(RunId::from_u128(1)),
                 purpose: RunPurpose::Work,
             },
             address: "127.0.0.1:10".parse().unwrap(),

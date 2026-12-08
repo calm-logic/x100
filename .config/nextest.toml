@@ -7,7 +7,7 @@ experimental = ["wrapper-scripts"]
 # A test belongs to the first override that names it, so the more specific groups come first.
 [test-groups]
 # Installed claude and codex programs, each with its own PTY or socket, node starting up and a
-# daemon around them. Codex's driver gives its app-server 30 s to open its socket, and under the
+# daemon around them. Codex's adapter gives its app-server 30 s to open its socket, and under the
 # full run at four wide 7 of its 8 tests failed to get it; run one at a time, 6 of those 7 passed.
 real-cli = { max-threads = 2 }
 # Chromium for a recording or a page: one browser at a time, with the windows of other tests.

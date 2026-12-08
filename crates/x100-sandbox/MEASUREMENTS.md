@@ -19,7 +19,7 @@ cargo test -p x100-sandbox --test measure -- --ignored --nocapture --test-thread
 ## Creating a sandbox and starting a command
 
 `create_and_start`: ten creates and destroys of an empty sandbox, then thirty runs of `/bin/sh -c true`
-through the sandbox's wrapper, each spawned and waited on as a driver is, against the same command run
+through the sandbox's wrapper, each spawned and waited on as a connection is, against the same command run
 directly. Medians.
 
 | Backend | Create | Destroy | `sh -c true` inside | Outside |
@@ -30,8 +30,8 @@ directly. Medians.
 
 Create is timed until the helper inside reports ready, so the sandbox can run commands and its endpoints are
 mapped. Starting a command costs one `nsenter` and one `bwrap` under bubblewrap, and one `<runtime> exec` plus
-the helper on each side under a container. A driver starts once per turn or less, so even Podman's third of a
-second does not slow an agent's work. A build that runs many short commands runs them inside one driver's
+the helper on each side under a container. A connection starts once per turn or less, so even Podman's third of a
+second does not slow an agent's work. A build that runs many short commands runs them inside one connection's
 process, not through the wrapper.
 
 ## A full build of this workspace

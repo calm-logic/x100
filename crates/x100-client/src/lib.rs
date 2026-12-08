@@ -33,7 +33,8 @@ use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use x100_core::file::FileRef;
 use x100_core::fold::{Changes, DaemonPart, ProjectPart, ProjectState};
-use x100_core::id::{DriverId, FileId, MessageId, ProjectId};
+use x100_core::id::{FileId, MessageId, ProjectId};
+use x100_core::run::Lease;
 use x100_core::terminal::{Chunk, TermPos};
 use x100_core::thread::{Pos, ThreadItem};
 use x100_proto::{
@@ -177,7 +178,7 @@ pub(crate) enum Cmd {
 pub(crate) enum Target {
     Terminal {
         project: ProjectId,
-        lease: DriverId,
+        lease: Lease,
         last: Option<TermPos>,
         items: mpsc::UnboundedSender<(TermPos, Chunk)>,
     },
@@ -358,7 +359,7 @@ impl Client {
     pub async fn follow_terminal(
         &self,
         project: ProjectId,
-        lease: DriverId,
+        lease: Lease,
         after: Option<TermPos>,
     ) -> Result<TerminalStream, ClientError> {
         let (items, rx) = mpsc::unbounded_channel();

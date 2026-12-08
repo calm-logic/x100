@@ -12,14 +12,14 @@ use crate::event::Seq;
 use crate::evidence::EvidenceItem;
 use crate::file::FileRef;
 use crate::git::CommitId;
-use crate::id::{ActionId, AgentId, DriverId, InboxItemId, MessageId, SpecId, TaskId, WaitId};
+use crate::id::{ActionId, AgentId, InboxItemId, MessageId, SpecId, TaskId, WaitId};
 use crate::inbox::{Inbox, InboxItem};
 use crate::job::{Job, JobState};
 use crate::message::Message;
 use crate::money::{Money, Usage};
 use crate::party::Actor;
 use crate::process::{Exposed, ProcessName};
-use crate::run::{ContextFill, Driver, LeaseState};
+use crate::run::{ContextFill, Lease, LeaseGrant, LeaseState, Run};
 use crate::sandbox::BuildOutput;
 use crate::signal::Reflection;
 use crate::size::{Size, SizeChange};
@@ -64,7 +64,7 @@ pub struct AgentRecord {
     pub open_tasks: Vec<TaskId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued: Vec<TaskId>,
-    pub leases: Vec<DriverId>,
+    pub leases: Vec<Lease>,
     pub skills: Vec<LoadedSkill>,
     pub processes: BTreeMap<ProcessName, RunningProcess>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -90,15 +90,38 @@ pub struct LoadedSkill {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunRecord {
+    pub run: Run,
+    pub opened: Timestamp,
+    pub closed: Option<Timestamp>,
+    pub generations: u32,
+    pub checkpoint: Option<CommitId>,
+}
+
+impl RunRecord {
+    pub fn latest(&self) -> Option<Lease> {
+        (self.generations > 0).then_some(Lease {
+            run: self.run.id,
+            generation: self.generations,
+        })
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.closed.is_none()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LeaseRecord {
-    pub lease: Driver,
+    pub lease: Lease,
+    pub run: Run,
+    pub grant: LeaseGrant,
     pub state: LeaseState,
     pub started: Timestamp,
     pub ended: Option<Timestamp>,
     pub turns: u32,
     pub context: Option<ContextFill>,
     pub spent: Spent,
-    #[serde(default)]
     pub task: Option<TaskId>,
 }
 

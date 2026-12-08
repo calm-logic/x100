@@ -27,7 +27,7 @@ fn item_author(agent: AgentId, body: &ItemBody) -> String {
         ItemBody::Input { .. }
         | ItemBody::Action { .. }
         | ItemBody::Compaction { .. }
-        | ItemBody::DriverStarted { .. }
+        | ItemBody::ConnectionStarted { .. }
         | ItemBody::ModelChange { .. }
         | ItemBody::Warning { .. }
         | ItemBody::Error { .. }
@@ -73,8 +73,8 @@ impl Actor_ {
                 |(t, task)| (Some(t), task),
             );
         let author = item_author(self.agent, &entry.body);
-        let (agent, lease, run, at) = (self.agent, self.lease, self.run, self.ctx.clock.now());
-        let mut item = entry.item(agent, lease, run, at, || self.next_item_id());
+        let (agent, lease, at) = (self.agent, self.lease, self.ctx.clock.now());
+        let mut item = entry.item(agent, lease, at, || self.next_item_id());
         item.task_id = task_id;
         item.turn = turn;
         item.author = author;
@@ -104,7 +104,7 @@ impl Actor_ {
         if confirmed_text.is_empty() {
             return;
         }
-        let thread = ThreadKey::lease(self.agent, self.lease).to_string();
+        let thread = ThreadKey::run(self.agent, self.lease.run).to_string();
         let raw = confirmed_text.to_owned();
         let redacted = self.shared.redactor.redact_str(confirmed_text);
         let ctx = Arc::clone(&self.ctx);
@@ -138,7 +138,7 @@ impl Actor_ {
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<Option<Exit>, String> {
         let spent = out.spent();
-        let out = match out.entry(self.run) {
+        let out = match out.entry(self.lease.run) {
             Ok(entry) => {
                 let now = tokio::time::Instant::now();
                 if let Some(entry) = self.streams.admit(entry, now) {
@@ -159,7 +159,7 @@ impl Actor_ {
                 self.event(LeaseEvent::ContextReported(fill)).await?;
             }
             ConnectionOutput::Usage(windows) => {
-                if let Some(harness) = self.record.as_ref().map(|r| r.harness) {
+                if let Some(harness) = self.grant.as_ref().map(|r| r.harness) {
                     let shared = Arc::clone(&self.shared);
                     blocking(move || route::usage_heard(&shared, harness, windows, None, None))
                         .await;
@@ -191,7 +191,7 @@ impl Actor_ {
                     ctx.writer().append_with_items(
                         vec![(
                             Actor::Daemon,
-                            ProjectEvent::Driver {
+                            ProjectEvent::Lease {
                                 lease,
                                 event: LeaseEvent::Compacted,
                             },
@@ -281,14 +281,14 @@ impl Actor_ {
         if spent.usage.cache_write_long > 0 {
             self.observed_cache_ttl = Some(x100_router::LONG_CACHE_LIFETIME);
         }
-        let Some(record) = self.record.clone() else {
+        if self.grant.is_none() {
             return;
-        };
-        let ctx = Arc::clone(&self.ctx);
+        }
+        let (ctx, lease, agent) = (Arc::clone(&self.ctx), self.lease, self.agent);
         let charged = blocking(move || {
             ctx.commit(|s, clock| {
                 let events =
-                    route::charged(s, clock, &record, spent.usage, spent.cost, spent.basis);
+                    route::charged(s, clock, lease, agent, spent.usage, spent.cost, spent.basis);
                 (events, ())
             })
         })

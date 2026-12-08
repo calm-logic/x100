@@ -113,7 +113,7 @@ async fn fernleaf_runs_as_an_organisation() {
         );
         let first_lease = first_seq(
             &log,
-            |e| matches!(e, ProjectEvent::DriverStarted(d) if d.agent == lead),
+            |e| matches!(e, ProjectEvent::RunOpened(r) if r.agent == lead),
         );
         assert!(
             first_item < first_lease,
@@ -127,7 +127,7 @@ async fn fernleaf_runs_as_an_organisation() {
     assert!(
         first_seq(
             &log,
-            |e| matches!(e, ProjectEvent::DriverStarted(d) if d.agent == marketing)
+            |e| matches!(e, ProjectEvent::RunOpened(r) if r.agent == marketing)
         ) > answered,
         "Marketing's first work came with the builder's answer"
     );
@@ -163,7 +163,7 @@ async fn fernleaf_runs_as_an_organisation() {
 
     let first_pack = |a: AgentId| {
         let lease = s.agent(a).unwrap().leases[0];
-        w.orch.start_pack(w.project, lease).expect("a start pack")
+        w.start_pack(lease).expect("a start pack")
     };
     let ceo_pack = first_pack(ceo);
     assert!(
@@ -269,10 +269,7 @@ async fn fernleaf_runs_as_an_organisation() {
         first.state,
         LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
     );
-    let pack = w
-        .orch
-        .start_pack(w.project, leases[1])
-        .expect("a start pack");
+    let pack = w.start_pack(leases[1]).expect("a start pack");
     assert!(pack.contains("Three found; pricing to recheck."), "{pack}");
     assert!(pack.contains("retired (WarmTooLong)"), "{pack}");
     let woken = given_in(&log, leases[1]);
@@ -495,10 +492,10 @@ fn woken_by(
     })
 }
 
-fn given_in(log: &[Envelope<ProjectEvent>], lease: x100_core::id::DriverId) -> Vec<InboxItemId> {
+fn given_in(log: &[Envelope<ProjectEvent>], lease: x100_core::run::Lease) -> Vec<InboxItemId> {
     log.iter()
         .filter_map(|e| match &e.event {
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 lease: d,
                 event: LeaseEvent::TurnStarted { given },
             } if *d == lease => Some(given.clone()),
@@ -524,17 +521,17 @@ fn handled(log: &[Envelope<ProjectEvent>], item: InboxItemId) -> bool {
     let mut holder = None;
     for e in log {
         match &e.event {
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 lease,
                 event: LeaseEvent::TurnStarted { given },
             } if given.contains(&item) => {
                 holder = Some(*lease);
             }
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 lease,
                 event: LeaseEvent::TurnEnded,
             } if holder == Some(*lease) => return true,
-            ProjectEvent::Driver {
+            ProjectEvent::Lease {
                 lease,
                 event: LeaseEvent::Failed(_) | LeaseEvent::Stopped(_),
             } if holder == Some(*lease) => {

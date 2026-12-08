@@ -73,10 +73,16 @@ async fn a_message_to_the_ceo_is_answered_as_events() {
     let names: Vec<&str> = events
         .iter()
         .filter_map(|e| match &e.event {
-            ProjectEvent::DriverStarted(_) => Some("started"),
-            ProjectEvent::Driver { event, .. } => Some(event.name()),
+            ProjectEvent::Run {
+                event: x100_core::run::RunEvent::LeaseGranted { .. },
+                ..
+            } => Some("started"),
+            ProjectEvent::Lease { event, .. } => Some(event.name()),
             ProjectEvent::Charged(_) => Some("charged"),
-            ProjectEvent::Checkpointed { .. } => Some("checkpointed"),
+            ProjectEvent::Run {
+                event: x100_core::run::RunEvent::Checkpointed { .. },
+                ..
+            } => Some("checkpointed"),
             ProjectEvent::MessageSent(m) if m.route == Route::CeoToBuilder => Some("reply"),
             _ => None,
         })
@@ -114,7 +120,7 @@ async fn killing_the_daemon_mid_turn_fails_that_connection_and_ends_the_warm_one
             let b = ceo_lease(&s.projects[&busy])?;
             let c = ceo_lease(&s.projects[&calm])?;
             (b.state == LeaseState::Running && c.state == LeaseState::Warm)
-                .then_some((b.lease.id, c.lease.id))
+                .then_some((b.lease, c.lease))
         })
         .await
         .expect("one connection mid-turn and one warm");
@@ -182,7 +188,7 @@ async fn killing_the_daemon_mid_turn_fails_that_connection_and_ends_the_warm_one
     let again = client
         .wait_for(WAIT, |s| {
             let d = ceo_lease(&s.projects[&busy])?;
-            (d.lease.id != busy_lease && d.state == LeaseState::Running).then_some(d.lease.id)
+            (d.lease != busy_lease && d.state == LeaseState::Running).then_some(d.lease)
         })
         .await
         .expect("a new connection takes the unhandled message");
@@ -204,7 +210,7 @@ async fn killing_the_daemon_mid_turn_fails_that_connection_and_ends_the_warm_one
     let lease = client
         .wait_for(WAIT, |s| {
             let d = ceo_lease(&s.projects[&calm])?;
-            (d.state == LeaseState::Warm).then_some(d.lease.id)
+            (d.state == LeaseState::Warm).then_some(d.lease)
         })
         .await
         .unwrap();
@@ -337,7 +343,7 @@ async fn closing_every_client_does_not_stop_a_running_turn() {
     let lease = client
         .wait_for(WAIT, |s| {
             let d = ceo_lease(&s.projects[&project])?;
-            (d.state == LeaseState::Running).then_some(d.lease.id)
+            (d.state == LeaseState::Running).then_some(d.lease)
         })
         .await
         .unwrap();
@@ -355,10 +361,7 @@ async fn closing_every_client_does_not_stop_a_running_turn() {
         .await
         .expect("the turn went on without a client");
     assert_eq!(finished.0, "done thinking");
-    assert_eq!(
-        finished.1.lease.id, lease,
-        "the same connection finished it"
-    );
+    assert_eq!(finished.1.lease, lease, "the same connection finished it");
     daemon.terminate();
 }
 
@@ -375,12 +378,12 @@ async fn the_thread_subscription_delivers_a_turns_entries_in_order() {
         .wait_for(WAIT, |s| {
             s.projects[&project]
                 .leases()
-                .find(|d| d.lease.agent == ceo)
-                .map(|d| d.lease.id)
+                .find(|d| d.run.agent == ceo)
+                .map(|d| d.lease)
         })
         .await
         .expect("a connection starts");
-    let key = ThreadKey::lease(ceo, lease);
+    let key = ThreadKey::run(ceo, lease.run);
     let mut stream = client
         .follow_thread(project, key.clone(), None)
         .await
@@ -417,7 +420,7 @@ async fn the_thread_subscription_delivers_a_turns_entries_in_order() {
                 kind: InputKind::InitialContext,
                 ..
             } => Some("initial_context"),
-            ItemBody::DriverStarted { from: None, .. } => Some("lease_started"),
+            ItemBody::ConnectionStarted { from: None, .. } => Some("lease_started"),
             ItemBody::TurnStarted => Some("turn_started"),
             ItemBody::Input { text, .. } => {
                 assert!(text.contains("ping"), "{text}");
@@ -583,13 +586,13 @@ async fn a_tool_call_from_a_connection_is_carried_out_and_recorded() {
         .wait_for(WAIT, |s| {
             s.projects[&project]
                 .leases()
-                .find(|d| d.lease.agent == ceo)
-                .map(|d| d.lease.id)
+                .find(|d| d.run.agent == ceo)
+                .map(|d| d.lease)
         })
         .await
         .expect("a connection starts");
     let mut stream = client
-        .follow_thread(project, ThreadKey::lease(ceo, lease), None)
+        .follow_thread(project, ThreadKey::run(ceo, lease.run), None)
         .await
         .unwrap();
     loop {
@@ -621,63 +624,49 @@ async fn a_tool_call_from_a_connection_is_carried_out_and_recorded() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn stopping_a_connection_ends_it_and_its_message_goes_to_the_next() {
-    use x100_core::run::{EndReason, StopReason};
-    use x100_proto::{ErrorCode, StopDriver};
+async fn a_crashed_connection_is_reaped_and_its_message_goes_to_its_runs_next_lease() {
+    use x100_core::run::Failure;
     let env = Env::new();
     let mut daemon = env.spawn();
     let client = env.client().await;
-    let project = create_project(&client, &env, "stop").await;
-    client.request(say(project, "SLEEP")).await.unwrap();
+    let project = create_project(&client, &env, "fall").await;
+    client.request(say(project, "FALL OVER")).await.unwrap();
     let first = client
         .wait_for(WAIT, |s| {
             let d = ceo_lease(&s.projects[&project])?;
-            (d.state == LeaseState::Running).then_some(d.lease.id)
-        })
-        .await
-        .unwrap();
-    let pid = env.recorded_pids()[0].1;
-    client
-        .request(StopDriver {
-            project,
-            lease: first,
-        })
-        .await
-        .unwrap();
-    gone(&[pid]).await;
-    let s = client
-        .wait_for(WAIT, |s| {
-            let d = s.projects[&project].lease(first)?;
-            (!d.state.is_live()).then(|| d.state.clone())
+            (!d.state.is_live()).then(|| (d.lease, d.state.clone()))
         })
         .await
         .unwrap();
     assert_eq!(
-        s,
-        LeaseState::Ended(EndReason::Stopped(StopReason::ReplacedByBuilder))
+        first.1,
+        LeaseState::Failed(Failure::ProcessExited { code: Some(3) })
     );
-    let second = client
+    let first = first.0;
+    let reply = client
         .wait_for(WAIT, |s| {
-            let d = ceo_lease(&s.projects[&project])?;
-            (d.lease.id != first && d.state == LeaseState::Running).then_some(d.lease.id)
+            s.projects[&project]
+                .messages()
+                .find(|m| m.message.route == Route::CeoToBuilder)
+                .map(|m| m.message.body.clone())
         })
         .await
-        .expect("the message went to a new connection");
-    let again = client
-        .request(StopDriver {
-            project,
-            lease: first,
-        })
-        .await
-        .unwrap_err();
-    assert!(matches!(again, x100_client::ClientError::Rpc(e) if e.code == ErrorCode::WrongState));
-    client
-        .request(StopDriver {
-            project,
-            lease: second,
-        })
-        .await
-        .unwrap();
+        .expect("the message went to the run's next lease");
+    assert_eq!(reply, "taken over");
+    let second = client.with_state(|s| ceo_lease(&s.projects[&project]).unwrap().lease);
+    assert_eq!(
+        second,
+        x100_core::run::Lease {
+            run: first.run,
+            generation: first.generation + 1
+        }
+    );
+    let owners: Vec<String> = env.recorded_pids().into_iter().map(|(o, _)| o).collect();
+    assert_eq!(
+        owners,
+        [second.to_string()],
+        "the crashed lease's processes are reaped and forgotten"
+    );
     daemon.terminate();
 }
 

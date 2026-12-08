@@ -20,7 +20,7 @@ use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::Value;
 use tokio::net::TcpListener;
 use tokio::task::{JoinHandle, JoinSet};
-use x100_core::id::DriverId;
+use x100_core::run::Lease;
 
 use crate::Desk;
 use crate::tools::{Tool, schema};
@@ -97,7 +97,7 @@ async fn accept(listener: TcpListener, mcp: Mcp) {
 
 #[derive(Debug, Clone)]
 struct Caller {
-    lease: DriverId,
+    lease: Lease,
     token: String,
 }
 
@@ -105,13 +105,13 @@ async fn route(mcp: Mcp, mut req: http::Request<Incoming>) -> Result<Response, I
     let lease = req
         .uri()
         .path()
-        .strip_prefix("/connections/")
+        .strip_prefix("/runs/")
         .and_then(|rest| rest.strip_suffix("/mcp"))
-        .and_then(|id| DriverId::from_str(id).ok());
+        .and_then(|id| Lease::from_str(id).ok());
     let Some(lease) = lease else {
         return Ok(plain(
             http::StatusCode::NOT_FOUND,
-            "each connection's tools are at /connections/<connection id>/mcp",
+            "each lease's tools are at /runs/<run id>/<generation>/mcp",
         ));
     };
     let token = req

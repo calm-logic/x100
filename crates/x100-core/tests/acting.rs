@@ -2,10 +2,10 @@ use x100_core::agent::{Agent, Position};
 use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::Corrupt;
-use x100_core::id::{AgentId, DriverId, TaskId};
+use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::party::{Actor, Party};
-use x100_core::run::{Driver, LeaseEvent, RunPurpose, StartReason, View};
-use x100_core::testing::{LogBuilder, MACHINE, fernleaf, opus};
+use x100_core::run::{Lease, LeaseEvent, LeaseStart, Run, RunEvent, RunPurpose};
+use x100_core::testing::{LogBuilder, fernleaf, opus};
 
 fn swarm() -> (LogBuilder, AgentId, TaskId, TaskId) {
     let f = fernleaf();
@@ -34,64 +34,82 @@ fn swarm() -> (LogBuilder, AgentId, TaskId, TaskId) {
     (b, worker, a, c)
 }
 
-fn started(b: &mut LogBuilder, agent: AgentId, task: TaskId) -> Driver {
-    let id = b.id(DriverId::new);
-    Driver {
-        id,
-        run: x100_core::id::RunId::from_driver(id),
-        parent_run: None,
-        agent,
-        harness: opus().harness,
-        model: opus().model,
-        effort: Effort::Medium,
-        machine: MACHINE,
-        purpose: RunPurpose::Work,
-        view: View::Headless,
-        why: StartReason::NewTask { task },
-        chosen: Default::default(),
-        task: Some(task),
-    }
+fn started(b: &mut LogBuilder, agent: AgentId, task: TaskId) -> Lease {
+    let grant = x100_core::testing::grant(opus(), Effort::Medium, LeaseStart::NewTask { task });
+    b.grant_on(agent, Some(task), RunPurpose::Work, grant)
 }
 
 #[test]
 fn a_connection_started_for_a_task_acts_for_that_task_only() {
     let (mut b, worker, a, c) = swarm();
     let on_a = started(&mut b, worker, a);
-    b.push(Actor::Daemon, ProjectEvent::DriverStarted(on_a.clone()));
     b.push(
         Actor::Daemon,
-        ProjectEvent::Driver {
-            lease: on_a.id,
+        ProjectEvent::Lease {
+            lease: on_a,
             event: LeaseEvent::TurnStarted { given: vec![] },
         },
     );
     let s = b.state();
     assert_eq!(
-        s.lease(on_a.id).unwrap().task,
+        s.lease(on_a).unwrap().task,
         Some(a),
         "it is on its own task"
     );
     assert_eq!(s.acting_lease_for(worker, Some(c)), None);
-    assert_eq!(s.acting_lease_for(worker, Some(a)), Some(on_a.id));
+    assert_eq!(s.acting_lease_for(worker, Some(a)), Some(on_a));
     let on_c = started(&mut b, worker, c);
-    b.push(Actor::Daemon, ProjectEvent::DriverStarted(on_c.clone()));
-    assert_eq!(b.state().acting_lease_for(worker, Some(c)), Some(on_c.id));
+    assert_ne!(on_c.run, on_a.run, "each task has a run of its own");
+    assert_eq!(b.state().acting_lease_for(worker, Some(c)), Some(on_c));
 }
 
 #[test]
-fn a_second_connection_for_the_same_task_is_refused() {
+fn a_second_run_or_live_lease_for_the_same_task_is_refused() {
     let (mut b, worker, a, _) = swarm();
     let first = started(&mut b, worker, a);
-    b.push(Actor::Daemon, ProjectEvent::DriverStarted(first.clone()));
-    let second = started(&mut b, worker, a);
     let mut state = b.state().clone();
     let last = b.finish();
-    let envelope = Envelope {
-        seq: Seq(last.len() as u64 + 1),
-        at: last.last().unwrap().at,
+    let at = last.last().unwrap().at;
+    let seq = Seq(last.len() as u64 + 1);
+    let again = Envelope {
+        seq,
+        at,
         by: Actor::Daemon,
-        event: ProjectEvent::DriverStarted(second),
+        event: ProjectEvent::RunOpened(Run {
+            id: RunId::from_u128(77),
+            agent: worker,
+            purpose: RunPurpose::Work,
+            task: Some(a),
+            parent: None,
+        }),
     };
-    let err = state.apply(&envelope).unwrap_err();
-    assert_eq!(err.cause, Corrupt::SecondLiveLease(first.id));
+    let err = state.clone().apply(&again).unwrap_err();
+    assert_eq!(*err.cause, Corrupt::SecondOpenRun(first.run));
+    let grant = x100_core::testing::grant(opus(), Effort::Medium, LeaseStart::Wake);
+    let second = Envelope {
+        seq,
+        at,
+        by: Actor::Daemon,
+        event: ProjectEvent::Run {
+            run: first.run,
+            event: RunEvent::LeaseGranted {
+                generation: 2,
+                grant: grant.clone(),
+            },
+        },
+    };
+    let err = state.clone().apply(&second).unwrap_err();
+    assert_eq!(*err.cause, Corrupt::SecondLiveLease(first));
+    let skipped = Envelope {
+        event: ProjectEvent::Run {
+            run: first.run,
+            event: RunEvent::LeaseGranted {
+                generation: 3,
+                grant,
+            },
+        },
+        ..second
+    };
+    let err = state.apply(&skipped).unwrap_err();
+    assert_eq!(*err.cause, Corrupt::GenerationOutOfOrder { expected: 2 });
 }

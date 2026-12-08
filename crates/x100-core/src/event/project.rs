@@ -18,7 +18,7 @@ use crate::file::FileRef;
 use crate::git::CommitId;
 use crate::harness::OneOffCall;
 use crate::id::{
-    ActionId, AgentId, BranchId, CodebaseId, DriverId, EnvironmentId, EvidenceId, FileId, JobId,
+    ActionId, AgentId, BranchId, CodebaseId, EnvironmentId, EvidenceId, FileId, JobId, RunId,
     SpecDocId, SpecId, TaskId,
 };
 use crate::job::{Job, JobEvent, ProjectJob};
@@ -30,7 +30,7 @@ use crate::process::{Exposed, Process, ProcessEnd, ProcessName};
 use crate::project::{Identity, Opened, SettingChange, Settings};
 use crate::rating::ChiefRating;
 use crate::review::{Approval, CheckRun, Remade};
-use crate::run::{Driver, LeaseEvent};
+use crate::run::{Lease, LeaseEvent, LeaseGrant, Run, RunEvent};
 use crate::sandbox::BuildOutput;
 use crate::signal::Reflection;
 use crate::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
@@ -64,9 +64,13 @@ pub enum ProjectEvent {
         event: AgentEvent,
     },
 
-    DriverStarted(Driver),
-    Driver {
-        lease: DriverId,
+    RunOpened(Run),
+    Run {
+        run: RunId,
+        event: RunEvent,
+    },
+    Lease {
+        lease: Lease,
         event: LeaseEvent,
     },
     ProcessStarted(Process),
@@ -79,10 +83,6 @@ pub enum ProjectEvent {
         agent: AgentId,
         name: ProcessName,
         end: ProcessEnd,
-    },
-    Checkpointed {
-        agent: AgentId,
-        commit: CommitId,
     },
     BuildOutputMeasured {
         agent: AgentId,
@@ -251,4 +251,22 @@ pub enum ProjectEvent {
     EvidenceRemoved {
         evidence: EvidenceId,
     },
+}
+
+impl ProjectEvent {
+    pub fn granted(&self) -> Option<(Lease, &LeaseGrant)> {
+        match self {
+            ProjectEvent::Run {
+                run,
+                event: RunEvent::LeaseGranted { generation, grant },
+            } => Some((
+                Lease {
+                    run: *run,
+                    generation: *generation,
+                },
+                grant,
+            )),
+            _ => None,
+        }
+    }
 }

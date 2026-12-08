@@ -1,7 +1,6 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use x100_core::action::Decision;
 use x100_core::id::AgentId;
-use x100_proto::{ReplaceDriver, StopDriver};
 
 use crate::app::{AgentMode, AgentUi, App, Prompt, TABS, Tab, Then, Where};
 use crate::input::Input;
@@ -670,27 +669,6 @@ impl App {
                     );
                 }
             }
-            (None, KeyCode::Char('s')) if ui.leases => {
-                if let Some(Target::Driver(lease)) = self.selected() {
-                    let (project, client) = (ui.id, self.client.clone());
-                    self.spawn(async move {
-                        client.request(StopDriver { project, lease }).await?;
-                        Ok("Stopped the connection; its work goes to another".into())
-                    });
-                }
-            }
-            (None, KeyCode::Char('r')) if ui.leases => {
-                if let Some(Target::Driver(lease)) = self.selected() {
-                    let project = ui.id;
-                    if let Some(agent) = self
-                        .client
-                        .project(project)
-                        .and_then(|p| p.lease(lease).map(|d| d.lease.agent))
-                    {
-                        self.replace_driver(project, agent);
-                    }
-                }
-            }
             (Some(a), KeyCode::Esc) if a.mode == AgentMode::Thread && !a.thread.path.is_empty() => {
                 self.thread_act(|t, p, d| {
                     t.back(p, d);
@@ -727,10 +705,6 @@ impl App {
                         self.open_thread(on);
                     }
                 }
-            }
-            (Some(a), KeyCode::Char('r')) => {
-                let (project, agent) = (ui.id, a.id);
-                self.replace_driver(project, agent);
             }
             (Some(a), KeyCode::Char('l')) => {
                 let (project, agent) = (ui.id, a.id);
@@ -788,14 +762,6 @@ impl App {
             if let Some(p) = s.projects.get(&id) {
                 f(thread, p, &s.daemon);
             }
-        });
-    }
-
-    fn replace_driver(&mut self, project: x100_core::id::ProjectId, agent: AgentId) {
-        let client = self.client.clone();
-        self.spawn(async move {
-            client.request(ReplaceDriver { project, agent }).await?;
-            Ok("Replacing the connection; the work hands off".into())
         });
     }
 

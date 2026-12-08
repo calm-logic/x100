@@ -5,14 +5,16 @@ use x100_core::capacity::{Account, UsageWindow};
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{BlockedRecord, DaemonState, ProjectState};
 use x100_core::harness::{Blocked, HarnessModel, KEY_REFUSED_LIMIT, ProviderFailure};
-use x100_core::id::{AgentId, DriverId, HarnessId, JobId, MessageId, TaskId};
+use x100_core::id::{AgentId, HarnessId, JobId, MessageId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::ledger::{BudgetReached, CostBasis};
 use x100_core::message::{Message, Route};
 use x100_core::money::{Money, Percent, Usage};
 use x100_core::party::Actor;
-use x100_core::run::{Driver, Incompatible, PlannedReason, RoomWait, RunPurpose};
+use x100_core::run::{
+    Incompatible, Lease, LeaseGrant, PlannedReason, RoomWait, Run, RunEvent, RunPurpose,
+};
 use x100_core::time::Clock;
 use x100_router::{Choice, Decision, Ending, Need, Upkeep, Warm, World};
 
@@ -27,7 +29,7 @@ pub(crate) enum Planned {
         compact: Option<x100_router::Compact>,
     },
     Start {
-        lease: DriverId,
+        lease: Lease,
         choice: Choice,
         ending: Option<Ending>,
     },
@@ -48,8 +50,9 @@ pub(crate) fn decide(
 ) -> (Result<Planned, Vec<Incompatible>>, Option<TaskId>) {
     let installed = shared.installed();
     let room = (shared.room)();
+    let fresh = new_id(&*shared.clock, RunId::new);
     shared.fleet.allocate(ctx.id, agent, |occupancy| {
-        let (decision, task) = ctx.store.log.with_state(|p| {
+        let (decision, task, lease) = ctx.store.log.with_state(|p| {
             let concurrency = p.agent(agent).map_or(1, |a| a.max_concurrency);
             let current = p.current_task(agent).map(|t| t.task.id);
             let task = x100_core::run::acts_for(concurrency, slot_task, current);
@@ -91,14 +94,13 @@ pub(crate) fn decide(
                     (decision, slot)
                 })
             });
-            (decision, task)
+            (decision, task, p.next_lease(agent, task, fresh))
         });
         match decision {
             Ok((Decision::Reuse { compact, .. }, _)) => {
                 ((Ok(Planned::Reuse { compact }), task), None)
             }
             Ok((Decision::Start { choice, ending }, slot)) => {
-                let lease = new_id(&*shared.clock, DriverId::new);
                 let taken = crate::fleet::Taken {
                     lease,
                     slot: slot.expect("a start takes room"),
@@ -146,7 +148,7 @@ pub(crate) fn upkeep_in(
 pub(crate) fn hand_off_in(
     shared: &Shared,
     project: &ProjectState,
-    lease: DriverId,
+    lease: Lease,
     now: x100_core::time::Timestamp,
 ) -> Option<PlannedReason> {
     let installed = shared.installed();
@@ -269,9 +271,21 @@ pub(crate) fn found(state: &ProjectState, agent: AgentId) -> Events {
     out
 }
 
-pub(crate) fn started(state: &ProjectState, lease: x100_core::run::Driver) -> Events {
-    let mut out = found(state, lease.agent);
-    out.push((Actor::Daemon, ProjectEvent::DriverStarted(lease)));
+pub(crate) fn started(state: &ProjectState, run: Run, lease: Lease, grant: LeaseGrant) -> Events {
+    let mut out = found(state, run.agent);
+    if state.run(run.id).is_none() {
+        out.push((Actor::Daemon, ProjectEvent::RunOpened(run)));
+    }
+    out.push((
+        Actor::Daemon,
+        ProjectEvent::Run {
+            run: lease.run,
+            event: RunEvent::LeaseGranted {
+                generation: lease.generation,
+                grant,
+            },
+        },
+    ));
     out
 }
 
@@ -331,12 +345,13 @@ pub(crate) fn deadline_passed(
 pub(crate) fn charged(
     state: &ProjectState,
     clock: &dyn Clock,
-    lease: &Driver,
+    lease: Lease,
+    agent: AgentId,
     usage: Usage,
     cost: Money,
     basis: CostBasis,
 ) -> Events {
-    let Some(billed) = x100_router::bill(state, lease, usage, cost, basis) else {
+    let Some(billed) = x100_router::bill(state, lease, agent, usage, cost, basis) else {
         return Vec::new();
     };
     let mut out = vec![(Actor::Daemon, ProjectEvent::Charged(billed.charge))];
@@ -518,7 +533,7 @@ pub(crate) fn cool_off(shared: &Shared, of: HarnessModel, why: ProviderFailure) 
     }
 }
 
-pub(crate) fn block(shared: &Shared, harness: HarnessId, why: Blocked, lease: DriverId) {
+pub(crate) fn block(shared: &Shared, harness: HarnessId, why: Blocked, lease: Lease) {
     shared.fleet.try_ended(lease);
     let _held = shared.blocks.lock().expect("blocks lock");
     if shared
@@ -711,7 +726,7 @@ mod tests {
             .map(|lease| {
                 let event =
                     x100_core::run::LeaseEvent::Failed(x100_core::run::Failure::StreamBroke);
-                (Actor::Daemon, ProjectEvent::Driver { lease, event })
+                (Actor::Daemon, ProjectEvent::Lease { lease, event })
             })
             .collect();
         let state = appended(&state, &failed).unwrap();
@@ -727,30 +742,37 @@ mod tests {
         let deadline = || deadlines(&waiting, agent);
         assert_eq!(deadline().len(), 1, "the wait has its deadline");
         let range = waiting.project().unwrap().team.effort(agent).unwrap();
-        let record = |effort| x100_core::run::Driver {
-            id: x100_core::id::DriverId::from_u128(0xd0),
-            run: x100_core::id::RunId::from_driver(x100_core::id::DriverId::from_u128(0xd0)),
-            parent_run: None,
+        let lease = waiting.next_lease(agent, None, RunId::from_u128(0xd0));
+        let run = x100_core::run::Run {
+            id: lease.run,
             agent,
+            purpose: x100_core::run::RunPurpose::Work,
+            task: None,
+            parent: None,
+        };
+        let grant = |effort| x100_core::run::LeaseGrant {
             harness: x100_core::id::HarnessId::from_u128(1),
             model: x100_core::harness::ModelName("m".into()),
             effort,
             machine: x100_core::id::MachineId::from_u128(1),
-            purpose: x100_core::run::RunPurpose::Work,
             view: x100_core::run::View::Headless,
-            why: x100_core::run::StartReason::Wake,
+            why: x100_core::run::LeaseStart::Wake,
             chosen: Default::default(),
-            task: None,
         };
         let outside = x100_core::effort::Effort::ALL
             .into_iter()
             .find(|e| !range.contains(*e))
             .expect("a range narrower than every effort");
         assert!(
-            appended(&waiting, &started(&waiting, record(outside))).is_err(),
+            appended(
+                &waiting,
+                &started(&waiting, run.clone(), lease, grant(outside))
+            )
+            .is_err(),
             "the log refuses the start, and the wait's end with it"
         );
-        let started = appended(&waiting, &started(&waiting, record(range.min()))).unwrap();
+        let started =
+            appended(&waiting, &started(&waiting, run, lease, grant(range.min()))).unwrap();
         assert_eq!(started.agent(agent).unwrap().state, AgentState::Working);
         assert!(deadlines(&started, agent).is_empty(), "its deadline is off");
     }

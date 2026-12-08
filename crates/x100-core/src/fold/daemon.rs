@@ -114,7 +114,7 @@ impl DaemonState {
             return Err(FoldError {
                 seq: e.seq,
                 record: None,
-                cause: Corrupt::OutOfOrder { expected },
+                cause: Box::new(Corrupt::OutOfOrder { expected }),
             });
         }
         let mut ch = Changes::new();
@@ -122,7 +122,7 @@ impl DaemonState {
             .map_err(|(record, cause)| FoldError {
                 seq: e.seq,
                 record,
-                cause,
+                cause: Box::new(cause),
             })?;
         self.seq = Some(e.seq);
         Ok(ch)
