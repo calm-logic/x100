@@ -295,13 +295,14 @@ impl Actor_ {
             }
             Err(e) => return self.fail(start_failure(e)).await,
         };
+        let control = handle.control();
+        self.control = Some(control.clone());
         let session = handle.info().session.clone();
         let launched = LeaseEvent::Launched {
             session: session.clone(),
         };
         if let Err(detail) = self.event(launched).await {
-            let control = handle.control();
-            return self.abort(&control, detail).await;
+            return self.fail(error(detail)).await;
         }
         if let Some(session) = session {
             let _ = msgs.send(Msg::Session {
@@ -312,8 +313,6 @@ impl Actor_ {
                 dir: session_dir,
             });
         }
-        let control = handle.control();
-        self.control = Some(control.clone());
         if let Err(detail) = self.begin_turn(&control, first, ready, msgs).await {
             return self.fail(error(detail)).await;
         }

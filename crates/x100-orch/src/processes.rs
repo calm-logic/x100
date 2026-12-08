@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use nix::sys::signal::{Signal, killpg};
@@ -21,11 +21,13 @@ pub struct Reaped {
     pub pid: u32,
 }
 
-pub type BeforeForget = Arc<dyn Fn(&str) + Send + Sync>;
+#[cfg(feature = "testing")]
+pub type BeforeForget = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
 
 pub struct ProcessRegistry {
     path: PathBuf,
     live: Mutex<BTreeMap<String, Vec<Entry>>>,
+    #[cfg(feature = "testing")]
     before_forget: Mutex<Option<BeforeForget>>,
 }
 
@@ -55,6 +57,7 @@ impl ProcessRegistry {
         let registry = Self {
             path,
             live: Mutex::new(BTreeMap::new()),
+            #[cfg(feature = "testing")]
             before_forget: Mutex::new(None),
         };
         registry.write(&BTreeMap::new())?;
@@ -79,13 +82,14 @@ impl ProcessRegistry {
         self.write(&live)
     }
 
+    #[cfg(feature = "testing")]
     pub fn before_forget(&self, hook: BeforeForget) {
         *self.before_forget.lock().expect("hook lock") = Some(hook);
     }
 
     pub(crate) fn forget_named(&self, owner: &str) -> std::io::Result<()> {
-        let hook = self.before_forget.lock().expect("hook lock").clone();
-        if let Some(hook) = hook {
+        #[cfg(feature = "testing")]
+        if let Some(hook) = self.before_forget.lock().expect("hook lock").clone() {
             hook(owner);
         }
         let mut live = self.live.lock().expect("registry lock");
