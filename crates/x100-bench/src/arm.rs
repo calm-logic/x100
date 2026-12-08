@@ -84,7 +84,7 @@ pub(crate) const SOLO_DIFFERS: [(&str, &str); 9] = [
     (
         "It is one agent with no team, no tools of x100's and no project lead.",
         "Fair: it is what the arm is. x100's project lead always works through a lead, so solo runs \
-         outside x100, on x100's own connection, sandbox, vault, proxy and gate rules.",
+         outside x100, on x100's own harness adapter, sandbox, vault, proxy and gate rules.",
     ),
     (
         "It works at one fixed effort, Medium, every turn.",
