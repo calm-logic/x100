@@ -772,7 +772,7 @@ async fn steering_the_chief_is_a_message_in_the_projects_chat_and_a_bad_target_i
         let rows = x100_client::thread_view::merge_lead_view(Vec::new(), &lead_view, s, false);
         assert!(rows.iter().any(|row| matches!(
             &row.item,
-            x100_client::thread_view::Item::Posted(post) if post.author == "You" && post.text == body
+            x100_client::thread_view::Item::Posted(post) if post.by == x100_client::thread_view::By::Builder && post.text == body
         )));
     });
     rig.finish().await;
