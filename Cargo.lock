@@ -9279,6 +9279,7 @@ dependencies = [
  "x100-client",
  "x100-core",
  "x100-proto",
+ "x100-store",
 ]
 
 [[package]]

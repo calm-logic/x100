@@ -354,3 +354,36 @@ fn the_terminal_answers_the_question_on_screen_and_a_plain_line_while_an_approva
         "with an approval on screen a number is only text"
     );
 }
+
+#[test]
+fn a_request_longer_than_four_thousand_characters_shows_its_ends_and_says_what_is_left_out() {
+    let f = fernleaf();
+    let daemon = DaemonState::fold(&daemon_log(x100_core::testing::START)).unwrap();
+    let mut b = LogBuilder::after(f.log.clone());
+    let command = (1..=1_000)
+        .map(|n| format!("line {n:04}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let id = held_command(&mut b, &command);
+    let items = stack::items(b.state(), &daemon);
+    let item = items
+        .iter()
+        .find(|i| i.key == Key::Action(id))
+        .expect("the command is in the stack");
+    let a = item.approval().expect("an approval");
+    let shown: usize = a.details.iter().map(|l| l.chars().count() + 1).sum();
+    assert!(shown < 4_500, "{shown} characters are shown");
+    assert_eq!(a.details.first().map(String::as_str), Some("line 0001"));
+    assert_eq!(a.details.last().map(String::as_str), Some("line 1000"));
+    let cut = a
+        .details
+        .iter()
+        .find(|l| l.ends_with("characters in the middle are not shown"))
+        .expect("the cut is named");
+    let left_out: usize = cut.split(' ').next().unwrap().parse().unwrap();
+    assert_eq!(
+        left_out + shown - cut.chars().count() - 1,
+        command.chars().count() + 1
+    );
+    assert!(a.what.starts_with("run line 0001"), "{}", a.what);
+}

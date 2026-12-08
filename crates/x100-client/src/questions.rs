@@ -11,23 +11,25 @@ pub struct Card {
 }
 
 pub fn cards(p: &ProjectState) -> Vec<Card> {
-    p.open_questions()
-        .map(|m| Card {
-            id: m.message.id,
-            header: m
-                .message
-                .question
-                .as_ref()
-                .map_or("Question", |q| &q.header)
-                .to_owned(),
-            body: m.message.body.clone(),
-            options: m
-                .message
-                .question
-                .as_ref()
-                .map_or_else(Vec::new, |q| q.options.clone()),
-        })
-        .collect()
+    p.open_questions().map(card).collect()
+}
+
+pub fn card(m: &x100_core::fold::MessageRecord) -> Card {
+    Card {
+        id: m.message.id,
+        header: m
+            .message
+            .question
+            .as_ref()
+            .map_or("Question", |q| &q.header)
+            .to_owned(),
+        body: m.message.body.clone(),
+        options: m
+            .message
+            .question
+            .as_ref()
+            .map_or_else(Vec::new, |q| q.options.clone()),
+    }
 }
 
 impl Card {
@@ -144,10 +146,11 @@ pub fn prepare(
 
 pub fn terminal_answer(
     p: &ProjectState,
+    shown: Option<MessageId>,
     text: &str,
     has_attachments: bool,
 ) -> Result<(Option<MessageId>, String), String> {
-    let card = cards(p).into_iter().next();
+    let card = cards(p).into_iter().find(|c| Some(c.id) == shown);
     let reply = card.as_ref().map(|c| c.id);
     let choice = card
         .filter(|c| !c.options.is_empty())
@@ -209,12 +212,16 @@ mod reply_tests {
         let snapshot = b.state().clone();
         b.builder_says("Another client chose", Some(first));
         assert_eq!(
-            terminal_answer(&snapshot, "2", false).unwrap(),
+            terminal_answer(&snapshot, Some(first), "2", false).unwrap(),
             (Some(first), "Later".into())
         );
         assert_eq!(
-            terminal_answer(b.state(), "2", false).unwrap(),
+            terminal_answer(b.state(), Some(second), "2", false).unwrap(),
             (Some(second), "Keep".into())
+        );
+        assert_eq!(
+            terminal_answer(b.state(), None, "2", false).unwrap(),
+            (None, "2".into())
         );
         assert!(
             prepare(b.state(), Some(first), Some(2), "keep my draft", true)

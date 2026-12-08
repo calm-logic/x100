@@ -16,6 +16,7 @@ pub mod output_log;
 pub mod paths;
 pub mod review;
 pub mod roadmap;
+pub mod stack;
 pub mod task_view;
 pub mod team_view;
 pub mod thread_view;
