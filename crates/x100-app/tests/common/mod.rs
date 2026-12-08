@@ -646,6 +646,26 @@ pub fn selected_composer(
     })
 }
 
+pub fn pump_until_drawn_scrolling_up(vcx: &mut VisualTestContext, selector: &'static str) {
+    pump_until(vcx, selector, |vcx| {
+        let list = vcx
+            .debug_bounds("thread-list")
+            .expect("the thread list is drawn");
+        if vcx
+            .debug_bounds(selector)
+            .is_some_and(|b| list.contains(&b.center()))
+        {
+            return true;
+        }
+        vcx.simulate_event(gpui::ScrollEvent {
+            position: list.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(200.))),
+            ..Default::default()
+        });
+        false
+    });
+}
+
 pub fn click(vcx: &mut VisualTestContext, selector: &'static str) {
     let drawn = |vcx: &mut VisualTestContext| {
         vcx.debug_bounds(selector)

@@ -223,13 +223,20 @@ impl Actor_ {
         })
         .await
         .map_err(|e| format!("the log refused the stop of a turn: {e}"))?;
+        self.notify_turn_ended(msgs, turns::After::Warm { until })
+            .await;
+        Ok(())
+    }
+
+    async fn notify_turn_ended(&self, msgs: &mpsc::UnboundedSender<Msg>, after: turns::After) {
+        #[cfg(feature = "testing")]
+        self.shared.testing.before_turn_end_notice(self.agent).await;
         let _ = msgs.send(Msg::TurnEnded {
             agent: self.agent,
             lease: self.lease,
             task: self.task,
-            after: turns::After::Warm { until },
+            after,
         });
-        Ok(())
     }
 
     pub(super) async fn compact(
@@ -303,12 +310,7 @@ impl Actor_ {
         .await
         .map_err(|e| format!("the log refused the end of a turn: {e}"))?;
         self.ended = after == turns::After::Retired;
-        let _ = msgs.send(Msg::TurnEnded {
-            agent,
-            lease,
-            task: self.task,
-            after,
-        });
+        self.notify_turn_ended(msgs, after).await;
         if let turns::After::HandOff(reason) = after {
             self.last_turn(control, reason).await;
         }

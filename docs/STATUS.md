@@ -118,6 +118,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `x100-tui` pass. The workspace has several `SystemClock` types (`x100-jobs`, `x100-store`'s appender,
     `x100-bench`); the terminal's `WallClock` is a fourth. One in `x100-core` would replace them, which is outside
     this change.
+  - Flaky test fixed: the answer-button test assumed the oldest question's post was on screen, but once the dock took its share of the chat that post sat above the list's top. It now scrolls the thread up to the button before clicking (`pump_until_drawn_scrolling_up`); the old form failed about 5 runs in 8 alone, the new one passed 20 of 20.
 - **K4c, durable dispatch (2026-12-08).**
   - The log is the outbox for run dispatch. `RunEvent::LeaseGranted` is the intent; `LeaseEvent::Launched
     { session }` and `LeaseEvent::PromptAccepted` are its receipts (`LeaseRecord::receipts`). A project's loop
@@ -177,6 +178,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     verified on macOS.
 
 - **Two load flakes fixed (2026-12-08).** A connection now stops its process and crosses it off the process list before its end is logged, so the next generation of a run can never start while the registry still names the old one (`x100-orch` `connection::end::reap`; `failures::a_connection_is_crossed_off_the_process_list_before_its_end_is_logged` holds the forget with `ProcessRegistry::before_forget` and fails without the change). `x100d::access` waits for the client to fold a grant after `send` and `revoke_access` instead of reading it at once, as the protocol gives no read-your-writes.
+- **The fernleaf determinism flake fixed (2026-12-08).** A turn's end was committed to the log before the project loop heard it, so a clock move and the `EndWarmPeriod` job could land in between, find the connection not yet warm in the pool and do nothing, and the connection was then reused past its warm period. The project loop now ends the warm period when it hears a turn end whose warm period has already passed (`x100-orch` `project::merges::end_warm_period`, called from the `Msg::TurnEnded` handler); `router::a_connection_whose_warm_period_ended_before_the_project_heard_its_turn_end_is_retired` holds the notice with `hold_turn_end_notices_of` and fails without the change.
 - **K6-pre, thread and window polish (2026-12-08).** On k6-pre from c2299948 (K4b, not yet on main).
   - Threads: between two text blocks, tool calls, thinking and routine x100 outcomes are one closed work group
     with a summary ("Ran 1 command, used 1 tool and thought 2 times · 1 failed"). The client builds it

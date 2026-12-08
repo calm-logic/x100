@@ -599,11 +599,12 @@ fn the_answer_button_on_a_questions_post_selects_it_in_the_dock_and_a_digit_answ
         (cards.len() == 3).then_some(cards)
     }));
     let (window, mut vcx) = run.open(client.clone());
-    pump_until(&mut vcx, "the first card and the third post", |vcx| {
+    pump_until(&mut vcx, "the first card is on screen", |vcx| {
         bounds(vcx, at(1, 3)).is_some()
-            && bounds(vcx, leak(format!("answer-{}", cards[2].id))).is_some()
     });
-    click(&mut vcx, leak(format!("answer-{}", cards[2].id)));
+    let third_button = leak(format!("answer-{}", cards[2].id));
+    pump_until_drawn_scrolling_up(&mut vcx, third_button);
+    click(&mut vcx, third_button);
     pump_until(&mut vcx, "the third question is shown", |vcx| {
         bounds(vcx, at(3, 3)).is_some()
     });
@@ -806,7 +807,9 @@ fn an_approval_names_its_time_and_the_open_in_chat_link_of_a_held_row_in_an_agen
     o.type_in_composer();
     o.vcx.simulate_keystrokes("alt-up");
     o.shows(1, 3);
-    click(&mut o.vcx, leak(format!("open-in-chat-{i}")));
+    let link = leak(format!("open-in-chat-{i}"));
+    pump_until_drawn_scrolling_up(&mut o.vcx, link);
+    click(&mut o.vcx, link);
     o.shows(3, 3);
     let last = o.stack.last;
     assert!(o.item(last), "the link selected the held post");
