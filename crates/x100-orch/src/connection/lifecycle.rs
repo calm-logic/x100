@@ -168,7 +168,7 @@ impl Actor_ {
             return Exit::Refused;
         }
         #[cfg(feature = "testing")]
-        self.shared.testing.after_grant(lease).await;
+        self.shared.testing.after_grant(agent, lease).await;
         let Some(harness) = harness else {
             let detail = format!("harness {} is not registered", choice.harness);
             return self.fail(error(detail)).await;

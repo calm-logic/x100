@@ -18,6 +18,7 @@ use x100_core::run::{
 use x100_core::thread::{ItemBody, NewThreadItem, ThreadKey, TurnEnd};
 use x100_core::time::Clock;
 
+use super::pool::Resumable;
 use super::{Loop, Slot};
 use crate::connection::{self, Exit};
 use crate::ctx::Events;
@@ -173,9 +174,11 @@ impl Loop {
             );
         }
         let ctx = Arc::clone(&self.ctx);
-        let restarted: Vec<(Slot, Handoff, Option<CommitId>)> = blocking(move || {
+        let (restarted, resumes) = blocking(move || {
+            let now = ctx.clock.now();
             ctx.store.log.with_state(|s| {
-                let mut out = Vec::new();
+                let mut out: Vec<(Slot, Handoff, Option<CommitId>)> = Vec::new();
+                let mut resumes: Vec<(Slot, Resumable)> = Vec::new();
                 for a in s.agents().filter(|a| a.state == AgentState::Working) {
                     let current = s.current_task(a.id).map(|t| t.task.id);
                     let hands_out = crate::branches::hands_out(s, a.id);
@@ -200,13 +203,17 @@ impl Loop {
                             LeaseState::Ended(EndReason::Stopped(
                                 why @ (StopReason::DaemonRestarted | StopReason::StoppedByBuilder),
                             )) => TakeoverCause::Stopped(*why),
-                            LeaseState::Ended(EndReason::Rewound) => match &d.grant.why {
-                                LeaseStart::Handoff(h) if open => {
-                                    out.push(((a.id, task), h.clone(), None));
-                                    continue;
+                            LeaseState::Ended(EndReason::Rewound) if open => {
+                                match &d.grant.why {
+                                    LeaseStart::Handoff(h) => {
+                                        out.push(((a.id, task), h.clone(), None));
+                                    }
+                                    _ => resumes.extend(
+                                        Resumable::restored(s, d, now).map(|r| ((a.id, task), r)),
+                                    ),
                                 }
-                                _ => continue,
-                            },
+                                continue;
+                            }
                             _ => continue,
                         };
                         if !open {
@@ -221,10 +228,11 @@ impl Loop {
                         out.push(((a.id, task), handoff, since));
                     }
                 }
-                out
+                (out, resumes)
             })
         })
         .await;
+        self.pool.resumable.extend(resumes);
         for ((agent, task), handoff, since) in restarted {
             let ctx = Arc::clone(&self.ctx);
             let run = handoff.replaces.run;

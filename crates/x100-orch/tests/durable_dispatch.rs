@@ -184,7 +184,7 @@ async fn thread_shows(w: &World, agent: AgentId, what: &str, found: impl Fn(&Ite
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_granted_but_never_carried_out_is_carried_out_once_after_a_crash() {
     let mut w = World::new(Setup::new(&script(&[]))).await;
-    let mut held = w.orch.hold_starts_after_grant();
+    let mut held = w.orch.hold_starts_after_grant(None);
     w.send("Start: held").await;
     let lease = tokio::time::timeout(WAIT, held.recv())
         .await

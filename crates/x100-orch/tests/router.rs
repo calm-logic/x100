@@ -17,7 +17,8 @@ use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::run::{
-    EndReason, Incompatible, LeaseEvent, LeaseStart, LeaseState, NextTask, RetireReason, Unfit,
+    EndReason, Incompatible, Lease, LeaseEvent, LeaseStart, LeaseState, NextTask, RetireReason,
+    Unfit,
 };
 use x100_core::settings::DaemonSettings;
 use x100_core::task::TaskState;
@@ -232,6 +233,48 @@ async fn a_task_arriving_while_a_connections_warm_on_another_gets_a_connection_o
         assert_eq!(of(d), (on(&w, 0, "cheap"), Effort::Low), "the cheapest");
         assert_eq!(d.turns, 1);
     }
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_carry_granted_but_never_carried_out_resumes_the_same_session_after_a_crash() {
+    let mut w = world(None, Money::from_dollars(50)).await;
+    w.send("Start: first\nLevel: low").await;
+    w.until("the first task is done", |s| done(s, "first"))
+        .await;
+    w.settle().await;
+    let dev = agent(&w.state(), "Dev");
+    let mut held = w.orch.hold_starts_after_grant(Some(dev));
+    say(&w, "Next: mid-second\nLevel: low").await;
+    let (carry, from) = loop {
+        let lease = tokio::time::timeout(WAIT, held.recv())
+            .await
+            .expect("a start is granted")
+            .expect("the hook reports it");
+        if let LeaseStart::Resumed { from } = w.state().lease(lease).unwrap().grant.why {
+            break (lease, from);
+        }
+    };
+
+    w.crash().await;
+    w.until("the second task is done", |s| done(s, "mid-second"))
+        .await;
+    w.settle().await;
+
+    let s = w.state();
+    assert_eq!(
+        format!("{:?}", s.lease(carry).unwrap().state),
+        "Ended(Rewound)"
+    );
+    let again = Lease {
+        run: carry.run,
+        generation: carry.generation + 1,
+    };
+    assert_eq!(
+        s.lease(again).map(|d| d.grant.why.clone()),
+        Some(LeaseStart::Resumed { from }),
+        "the carry is granted again for the same reason"
+    );
     w.finish().await;
 }
 
