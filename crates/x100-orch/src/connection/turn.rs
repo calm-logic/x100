@@ -279,14 +279,22 @@ impl Actor_ {
                 route::turn_completed(&shared, harness);
             }
             close.given = ctx.store.log.with_state(|s| {
-                s.agent(agent)
-                    .map(|a| a.inbox.held_by(lease).collect())
-                    .unwrap_or_default()
+                let Some(a) = s.agent(agent) else {
+                    return Vec::new();
+                };
+                let unread: Vec<_> = a.inbox.unread_steers(lease).collect();
+                a.inbox
+                    .held_by(lease)
+                    .filter(|i| !unread.contains(i))
+                    .collect()
             });
             close.checkpoint = end::checkpoint(&ctx, agent, task);
             ctx.commit_with_items(|s, clock| {
-                let (events, after) = turns::close(&shared, s, clock, close);
-                (events, ended_item.into_iter().collect(), after)
+                let (told, notes) = turns::steers_unread(s, clock, lease);
+                let (mut events, after) = turns::close(&shared, s, clock, close);
+                events.extend(told);
+                let items = ended_item.into_iter().chain(notes).collect();
+                (events, items, after)
             })
         })
         .await

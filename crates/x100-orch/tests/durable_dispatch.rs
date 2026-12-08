@@ -8,7 +8,7 @@ use x100_core::agent::AgentEvent;
 use x100_core::comment::Target;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
-use x100_core::id::{InboxItemId, TaskId};
+use x100_core::id::{AgentId, InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::Actor;
@@ -68,6 +68,8 @@ fn steer_script(flag: &Path, closed: &Path) -> String {
     let (wait_flag, wait_closed) = (wait(&flag), wait(&closed));
     let look = r#"{ call = { read_log = { from = 1, limit = 5 } } }"#;
     let unreported = r#"{ call = { read_log = { from = 1, limit = 5 } }, unreported = true }"#;
+    let post = r#"{ call = { post = { to = "{{input:Current task}}", text = "On it." } } }"#;
+    let post_unreported = r#"{ call = { post = { to = "{{input:Current task}}", text = "Still on it." } }, unreported = true }"#;
     format!(
         r#"{HEAD}
 [[turn]]
@@ -79,8 +81,16 @@ when = {{ input_contains = "Start: steer-read" }}
 steps = [{look}, {wait_flag}, {look}, {{ text = "Turn over." }}]
 
 [[turn]]
-when = {{ input_contains = "Start: steer-closed" }}
-steps = [{look}, {wait_flag}, {unreported}, {wait_closed}, {{ text = "Turn over." }}]
+when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Start: steer-closed" }}
+steps = [
+  {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Steer-closed work", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "Delegated.", done = 10 }} }} }} }},
+]
+
+[[turn]]
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Steer-closed work" }}
+steps = [{post}, {wait_flag}, {post_unreported}, {wait_closed}, {{ text = "Turn over." }}]
 {TAIL}"#
     )
 }
@@ -155,14 +165,18 @@ async fn next_settles(w: &World, lease: Lease) {
     w.settle().await;
 }
 
-async fn thread_shows(w: &World, what: &str, found: impl Fn(&ItemBody) -> bool) {
+async fn thread_shows(w: &World, agent: AgentId, what: &str, found: impl Fn(&ItemBody) -> bool) {
     let started = std::time::Instant::now();
     loop {
-        let items = w.store.threads.read_agent(w.ceo, None, 1_000).unwrap();
+        let items = w.store.threads.read_agent(agent, None, 1_000).unwrap();
         if items.iter().any(|(_, i)| found(&i.body)) {
             return;
         }
-        assert!(started.elapsed() < WAIT, "timed out waiting until {what}");
+        assert!(
+            started.elapsed() < WAIT,
+            "timed out waiting until {what}\n{}",
+            w.summary()
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -217,6 +231,7 @@ async fn a_start_whose_prompt_was_accepted_is_taken_over_after_a_crash() {
     w.send("Start: accepted").await;
     thread_shows(
         &w,
+        w.ceo,
         "the connection says it is working",
         |b| matches!(b, ItemBody::Text { text } if text == "Working."),
     )
@@ -295,20 +310,29 @@ async fn a_start_whose_prompt_was_never_accepted_is_rewound_not_failed_after_a_c
 
 struct Steered {
     w: World,
+    agent: AgentId,
     task: TaskId,
     closed: std::path::PathBuf,
     _dir: tempfile::TempDir,
 }
 
-async fn steered(start: &str, marker: &str) -> Steered {
+async fn steered(start: &str, marker: &str, delegated: bool) -> Steered {
     let dir = tempfile::tempdir().unwrap();
     let (flag, closed) = (dir.path().join("go.flag"), dir.path().join("closed.flag"));
     let script = steer_script(&flag, &closed);
     let mut setup = Setup::new(&script);
     setup.serial = false;
     let w = World::new(setup).await;
-    let task = w.send(start).await;
-    thread_shows(&w, "the first call's result", |b| {
+    let sent = w.send(start).await;
+    let (agent, task) = match delegated {
+        false => (w.ceo, sent),
+        true => {
+            w.until("the chief delegates to Tech", |s| tech_task(s).is_some())
+                .await;
+            tech_task(&w.state()).unwrap()
+        }
+    };
+    thread_shows(&w, agent, "the first call's result", |b| {
         matches!(b, ItemBody::ToolResult { .. })
     })
     .await;
@@ -324,20 +348,29 @@ async fn steered(start: &str, marker: &str) -> Steered {
         .unwrap();
     std::fs::write(&flag, "go").unwrap();
     let marker = marker.to_owned();
-    thread_shows(&w, "the steer is given", move |b| {
+    thread_shows(&w, agent, "the steer is given", move |b| {
         matches!(b, ItemBody::Input { kind: InputKind::Steer, text, .. } if text.contains(&marker))
     })
     .await;
     Steered {
         w,
+        agent,
         task,
         closed,
         _dir: dir,
     }
 }
 
-fn steer_items(w: &World, marker: &str) -> (Vec<InboxItemId>, Option<ReadState>) {
-    let items = w.store.threads.read_agent(w.ceo, None, 1_000).unwrap();
+fn tech_task(s: &ProjectState) -> Option<(AgentId, TaskId)> {
+    let tech = s.agents().find(|a| a.role == "Tech")?.id;
+    let task = s
+        .tasks()
+        .find(|t| t.state.assignment().is_some_and(|a| a.assignee == tech))?;
+    Some((tech, task.task.id))
+}
+
+fn steer_items(w: &World, agent: AgentId, marker: &str) -> (Vec<InboxItemId>, Option<ReadState>) {
+    let items = w.store.threads.read_agent(agent, None, 1_000).unwrap();
     let mut steers = items.into_iter().filter_map(|(_, i)| match i.body {
         ItemBody::Input {
             kind: InputKind::Steer,
@@ -364,9 +397,10 @@ fn turns_given(w: &World, items: &[InboxItemId]) -> usize {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steer_never_confirmed_read_reaches_the_next_turn_once() {
-    let Steered { w, _dir, .. } = steered("Start: steer-unread", "STEER-UNREAD").await;
+    let Steered { w, agent, _dir, .. } =
+        steered("Start: steer-unread", "STEER-UNREAD", false).await;
     w.settle().await;
-    let (items, read) = steer_items(&w, "STEER-UNREAD");
+    let (items, read) = steer_items(&w, agent, "STEER-UNREAD");
     assert_eq!(read, Some(ReadState::Unread));
     assert_eq!(
         turns_given(&w, &items),
@@ -379,9 +413,9 @@ async fn a_steer_never_confirmed_read_reaches_the_next_turn_once() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steer_confirmed_read_is_not_given_again() {
-    let Steered { w, _dir, .. } = steered("Start: steer-read", "STEER-READ").await;
+    let Steered { w, agent, _dir, .. } = steered("Start: steer-read", "STEER-READ", false).await;
     w.settle().await;
-    let (items, read) = steer_items(&w, "STEER-READ");
+    let (items, read) = steer_items(&w, agent, "STEER-READ");
     assert_eq!(read, Some(ReadState::Read));
     assert_eq!(turns_given(&w, &items), 0, "the steer is not repeated");
     w.finish().await;
@@ -391,10 +425,11 @@ async fn a_steer_confirmed_read_is_not_given_again() {
 async fn a_steer_unread_when_its_run_closes_goes_back_to_the_inbox_and_its_sender_is_told() {
     let Steered {
         w,
+        agent,
         task,
         closed,
         _dir,
-    } = steered("Start: steer-closed", "STEER-CLOSED").await;
+    } = steered("Start: steer-closed", "STEER-CLOSED", true).await;
     let cancelled = TaskEvent::Cancelled {
         reason: "No longer needed.".into(),
     };
@@ -410,10 +445,16 @@ async fn a_steer_unread_when_its_run_closes_goes_back_to_the_inbox_and_its_sende
         .expect("the builder cancels the task");
     std::fs::write(&closed, "go").unwrap();
     w.settle().await;
-    let (items, read) = steer_items(&w, "STEER-CLOSED");
+    let (items, read) = steer_items(&w, agent, "STEER-CLOSED");
     assert_eq!(read, Some(ReadState::Unread));
     let s = w.state();
-    let waiting: Vec<_> = s.agent(w.ceo).unwrap().inbox.waiting().collect();
+    assert!(
+        s.leases()
+            .filter(|d| d.run.agent == agent && d.run.task == Some(task))
+            .all(|d| s.run(d.lease.run).is_some_and(|r| !r.is_open())),
+        "the steered run is closed"
+    );
+    let waiting: Vec<_> = s.agent(agent).unwrap().inbox.waiting().collect();
     let back = turns_given(&w, &items) == 1 || items.iter().all(|i| waiting.contains(i));
     assert!(
         back,

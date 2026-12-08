@@ -1,60 +1,14 @@
 use x100_core::event::ProjectEvent;
 use x100_core::party::Actor;
 use x100_core::process::ProcessEnd;
-use x100_core::run::{Failure, Lease, LeaseEvent, LeaseState, StopReason};
-use x100_core::thread::{ItemBody, NewThreadItem, ThreadKey, TurnEnd};
 use x100_core::time::Clock;
 use x100_store::ProjectStore;
 
-pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<Vec<Lease>> {
-    let live: Vec<_> = store.log.with_state(|s| {
-        s.live_leases()
-            .map(|d| {
-                (
-                    d.lease,
-                    d.run.agent,
-                    d.task.or(d.run.task),
-                    d.turns,
-                    d.state.clone(),
-                )
-            })
-            .collect()
-    });
+pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<()> {
     let unfinished = store
         .log
         .with_state(|s| crate::desk::environment::recover(s, clock));
     store.log.append_all(unfinished)?;
-    let mut recovered = Vec::new();
-    for (lease, agent, task, turns, state) in live {
-        let mut items = Vec::new();
-        let event = match state {
-            LeaseState::Warm => LeaseEvent::Stopped(StopReason::DaemonRestarted),
-            LeaseState::Running => {
-                let mut ended = NewThreadItem::for_run(
-                    &ThreadKey::run(agent, lease.run),
-                    lease,
-                    lease.run,
-                    format!("x100:{lease}:recover:turn_end"),
-                    clock.now(),
-                    ItemBody::TurnEnded {
-                        how: TurnEnd::Failed {
-                            detail: "the daemon restarted".into(),
-                        },
-                    },
-                );
-                ended.task_id = task;
-                ended.turn = (turns > 0).then_some(turns);
-                items.push(ended);
-                LeaseEvent::Failed(Failure::DaemonRestarted)
-            }
-            _ => LeaseEvent::Failed(Failure::DaemonRestarted),
-        };
-        store.log.commit_with_items(
-            vec![(Actor::Daemon, ProjectEvent::Lease { lease, event })],
-            items,
-        )?;
-        recovered.push(lease);
-    }
     let running: Vec<_> = store.log.with_state(|s| {
         s.agents()
             .flat_map(|a| a.processes.keys().map(move |name| (a.id, name.clone())))
@@ -79,5 +33,5 @@ pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<Ve
         }
     }
     let _ = std::fs::remove_dir_all(&scratch);
-    Ok(recovered)
+    Ok(())
 }

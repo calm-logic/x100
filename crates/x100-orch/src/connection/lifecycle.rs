@@ -49,7 +49,7 @@ pub(crate) async fn run(
         too_long: start.too_long,
         prompt: Prompt::default(),
         pending_initial: None,
-        launched: false,
+        accepted: false,
         login: None,
         acting: task,
         turns: 0,
@@ -297,8 +297,15 @@ impl Actor_ {
             }
             Err(e) => return self.fail(start_failure(e)).await,
         };
-        self.launched = true;
-        if let Some(session) = handle.info().session.clone() {
+        let session = handle.info().session.clone();
+        let launched = LeaseEvent::Launched {
+            session: session.clone(),
+        };
+        if let Err(detail) = self.event(launched).await {
+            let control = handle.control();
+            return self.abort(&control, detail).await;
+        }
+        if let Some(session) = session {
             let _ = msgs.send(Msg::Session {
                 agent,
                 lease,

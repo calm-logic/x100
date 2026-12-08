@@ -4,7 +4,7 @@ mod lifecycle;
 mod streams;
 mod turn;
 
-pub(crate) use end::{Exit, checkpoint, checkpointed};
+pub(crate) use end::{Exit, checkpoint_since, checkpointed};
 pub(crate) use lifecycle::run;
 
 use std::collections::{BTreeSet, HashMap};
@@ -152,7 +152,7 @@ struct Actor_ {
     too_long: Option<TooLong>,
     prompt: Prompt,
     pending_initial: Option<String>,
-    launched: bool,
+    accepted: bool,
     login: Option<crate::sandbox::ShownLogin>,
     acting: Option<TaskId>,
     turns: u32,

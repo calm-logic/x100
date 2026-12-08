@@ -8,12 +8,14 @@ use x100_core::action::{
 };
 use x100_core::event::{ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
-use x100_core::id::{ActionId, AgentId, RunId, TaskId};
+use x100_core::id::{ActionId, AgentId, InboxItemId, RunId, TaskId};
 use x100_core::money::Usage;
 use x100_core::party::Actor;
-use x100_core::run::Lease;
-use x100_core::testing::fernleaf;
-use x100_core::thread::{InputKind, ItemBody, NewThreadItem, Pos, ReadState, ThreadKey};
+use x100_core::run::{Lease, LeaseEvent, LeaseState, Via};
+use x100_core::testing::{LogBuilder, fernleaf};
+use x100_core::thread::{
+    InputKind, ItemBody, NewThreadItem, Pos, ReadState, ThreadKey, steer_item_id,
+};
 use x100_core::time::{FakeClock, Timestamp};
 use x100_store::{Error, ItemFilter, ProjectStore, UpsertOutcome};
 
@@ -122,23 +124,47 @@ fn streaming_deltas_upsert_in_place_with_stable_position_and_no_duplicates() {
 }
 
 #[test]
-fn steer_read_state_starts_unread_and_flips_only_on_confirmation() {
+fn a_steer_read_event_marks_its_thread_item_read_in_the_same_commit() {
     let dir = tempfile::tempdir().unwrap();
-    let (_, clock) = common::clock();
-    let store = ProjectStore::open(dir.path(), clock).unwrap();
-    let (agent, lease) = (AgentId::from_u128(1), Lease::first(RunId::from_u128(1)));
-    let key = ThreadKey::run(agent, lease.run);
-    let thread = key.to_string();
-
+    let f = fernleaf();
+    let mut b = LogBuilder::after(f.log.clone());
+    b.builder_says("pivot to tests", None);
+    let given: Vec<InboxItemId> = b.state().agent(f.ceo).unwrap().inbox.waiting().collect();
+    let (lease, running) = b
+        .state()
+        .live_leases()
+        .find(|d| d.run.agent == f.ceo)
+        .map(|d| (d.lease, d.state == LeaseState::Running))
+        .expect("the chief's live connection");
+    let on = |event| (Actor::Daemon, ProjectEvent::Lease { lease, event });
+    if !running {
+        b.push(
+            Actor::Daemon,
+            on(LeaseEvent::TurnStarted { given: Vec::new() }).1,
+        );
+    }
+    let steered = LeaseEvent::ItemsGiven {
+        given: given.clone(),
+        via: Via::Steer,
+    };
+    b.push(Actor::Daemon, on(steered).1);
+    let log = b.finish();
+    let clock = FakeClock::new(log[0].at);
+    let store = ProjectStore::open(dir.path(), Arc::new(clock.clone())).unwrap();
+    for e in &log {
+        clock.set(e.at).unwrap();
+        store.log.append(e.by, e.event.clone()).unwrap();
+    }
+    let thread = ThreadKey::run(f.ceo, lease.run).to_string();
     let mut steer = run_item(
-        agent,
+        f.ceo,
         lease,
-        "steer:1",
-        10,
+        &steer_item_id(lease, given[0]),
+        log.last().unwrap().at.as_millis(),
         ItemBody::Input {
             kind: InputKind::Steer,
             text: "pivot to tests".into(),
-            inbox: vec![],
+            inbox: given.clone(),
         },
     );
     steer.read_state = Some(ReadState::Unread);
@@ -146,20 +172,24 @@ fn steer_read_state_starts_unread_and_flips_only_on_confirmation() {
     assert_eq!(stored.read_state, Some(ReadState::Unread));
     assert_eq!(store.threads.unread_steers(&thread).unwrap().len(), 1);
 
-    let confirmed = store
-        .threads
-        .mark_steer_read(&thread, "steer:1")
-        .unwrap()
-        .expect("steer updated");
-    assert_eq!(confirmed.read_state, Some(ReadState::Read));
+    let read = LeaseEvent::SteerRead {
+        items: given.clone(),
+    };
+    store
+        .log
+        .commit_with_items(vec![on(read.clone())], Vec::new())
+        .unwrap();
     assert!(store.threads.unread_steers(&thread).unwrap().is_empty());
-    assert!(
-        store
-            .threads
-            .mark_steer_read(&thread, "steer:1")
+    assert!(store.log.with_state(|s| {
+        s.agent(f.ceo)
             .unwrap()
+            .inbox
+            .unread_steers(lease)
+            .next()
             .is_none()
-    );
+    }));
+    let again = store.log.commit_with_items(vec![on(read)], Vec::new());
+    assert!(matches!(again, Err(Error::Rejected(_))), "{again:?}");
 }
 
 #[test]

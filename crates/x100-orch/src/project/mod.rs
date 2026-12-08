@@ -176,6 +176,7 @@ impl Loop {
         mut ctl: mpsc::UnboundedReceiver<Ctl>,
         mut msgs: mpsc::UnboundedReceiver<Msg>,
     ) {
+        self.restarted().await;
         let limits = crate::watchdog::Limits::of(&(self.shared.settings)());
         self.commit(move |s, clock| {
             let mut events = settle::reconcile(s, clock);
@@ -187,7 +188,6 @@ impl Loop {
         })
         .await;
         self.adopt().await;
-        self.after_restart().await;
         self.sweep().await;
         let ctx = Arc::clone(&self.ctx);
         let unscored = blocking(move || {

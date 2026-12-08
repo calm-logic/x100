@@ -5,15 +5,17 @@ use std::time::Duration;
 use x100_core::agent::AgentState;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
+use x100_core::git::CommitId;
 use x100_core::harness::{HarnessModel, ProviderFailure};
 use x100_core::id::{AgentId, JobId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::party::{Actor, Party};
 use x100_core::run::{
-    EndReason, FAILURES_BEFORE_HOLDING, Failure, Handoff, HandoffCause, InFlight, Lease,
-    LeaseState, StopReason, TakeoverCause,
+    self, EndReason, FAILURES_BEFORE_HOLDING, Failure, Handoff, HandoffCause, InFlight, Lease,
+    LeaseEvent, LeaseStart, LeaseState, StopReason, TakeoverCause,
 };
+use x100_core::thread::{ItemBody, NewThreadItem, ThreadKey, TurnEnd};
 use x100_core::time::Clock;
 
 use super::{Loop, Slot};
@@ -74,13 +76,16 @@ impl Loop {
             }
         };
         let ctx = Arc::clone(&self.ctx);
-        let (task, of) = blocking(move || {
+        let (task, of, accepted) = blocking(move || {
             ctx.store.log.with_state(|s| {
-                let of = s.lease(lease).map(|d| HarnessModel {
+                let d = s.lease(lease);
+                let of = d.map(|d| HarnessModel {
                     harness: d.grant.harness,
                     model: d.grant.model.clone(),
                 });
-                (slot_task.or(s.current_task(agent).map(|t| t.task.id)), of)
+                let accepted = d.is_some_and(|d| d.receipts.accepted);
+                let task = slot_task.or(s.current_task(agent).map(|t| t.task.id));
+                (task, of, accepted)
             })
         })
         .await;
@@ -95,10 +100,7 @@ impl Loop {
             );
         }
         if let Exit::Failed {
-            failure,
-            prompt,
-            launched,
-            ..
+            failure, prompt, ..
         } = exit
         {
             if failure.is_prompt_too_long()
@@ -151,13 +153,27 @@ impl Loop {
                 }
                 entry.1.insert(of);
             }
-            self.failed(agent, task, failed_at, failure, launched).await;
+            self.failed(agent, task, failed_at, failure, accepted).await;
         }
     }
 
-    pub(super) async fn after_restart(&mut self) {
+    pub(super) async fn restarted(&mut self) {
         let ctx = Arc::clone(&self.ctx);
-        let restarted: Vec<(Slot, Handoff)> = blocking(move || {
+        let ended = blocking(move || {
+            ctx.commit_with_items(|s, clock| {
+                let (events, items) = ended_by_restart(s, clock);
+                (events, items, ())
+            })
+        })
+        .await;
+        if let Err(e) = ended {
+            eprintln!(
+                "x100: project {} could not end the connections a restart ended: {e}",
+                self.ctx.id
+            );
+        }
+        let ctx = Arc::clone(&self.ctx);
+        let restarted: Vec<(Slot, Handoff, Option<CommitId>)> = blocking(move || {
             ctx.store.log.with_state(|s| {
                 let mut out = Vec::new();
                 for a in s.agents().filter(|a| a.state == AgentState::Working) {
@@ -184,6 +200,13 @@ impl Loop {
                             LeaseState::Ended(EndReason::Stopped(
                                 why @ (StopReason::DaemonRestarted | StopReason::StoppedByBuilder),
                             )) => TakeoverCause::Stopped(*why),
+                            LeaseState::Ended(EndReason::Rewound) => match &d.grant.why {
+                                LeaseStart::Handoff(h) if open => {
+                                    out.push(((a.id, task), h.clone(), None));
+                                    continue;
+                                }
+                                _ => continue,
+                            },
                             _ => continue,
                         };
                         if !open {
@@ -194,18 +217,23 @@ impl Loop {
                             cause: HandoffCause::Takeover(cause),
                             in_flight: InFlight::Nothing,
                         };
-                        out.push(((a.id, task), handoff));
+                        let since = s.run(d.lease.run).and_then(|r| r.checkpoint.clone());
+                        out.push(((a.id, task), handoff, since));
                     }
                 }
                 out
             })
         })
         .await;
-        for ((agent, task), handoff) in restarted {
+        for ((agent, task), handoff, since) in restarted {
             let ctx = Arc::clone(&self.ctx);
             let run = handoff.replaces.run;
+            let taken_over = matches!(handoff.cause, HandoffCause::Takeover(_));
             let checkpointed = blocking(move || {
-                let Some(commit) = connection::checkpoint(&ctx, agent, task) else {
+                let changed = taken_over
+                    .then(|| connection::checkpoint_since(&ctx, agent, task, since.as_ref()))
+                    .flatten();
+                let Some(commit) = changed else {
                     return Ok(());
                 };
                 ctx.commit(|_, _| (vec![connection::checkpointed(run, commit)], ()))
@@ -224,11 +252,11 @@ impl Loop {
         task: Option<TaskId>,
         failed_at: Option<u64>,
         failure: Failure,
-        launched: bool,
+        accepted: bool,
     ) {
         let run = self.failing.entry(agent).or_default();
         run.failures.push(failure.clone());
-        let tell = !launched && !run.told;
+        let tell = !accepted && !run.told;
         run.told |= tell;
         let count = run.failures.len() as u32;
         if tell {
@@ -317,4 +345,39 @@ fn could_not_start(
         failure,
     };
     vec![deliver(clock, delegator, item)]
+}
+
+fn ended_by_restart(s: &ProjectState, clock: &dyn Clock) -> (Events, Vec<NewThreadItem>) {
+    let mut events = Vec::new();
+    let mut items = Vec::new();
+    for d in s.live_leases() {
+        let Some(event) = run::at_restart(&d.state, d.receipts) else {
+            continue;
+        };
+        if d.state == LeaseState::Running {
+            let how = match event {
+                LeaseEvent::Rewound => TurnEnd::Interrupted,
+                _ => TurnEnd::Failed {
+                    detail: "the daemon restarted".into(),
+                },
+            };
+            let mut ended = NewThreadItem::for_run(
+                &ThreadKey::run(d.run.agent, d.lease.run),
+                d.lease,
+                d.lease.run,
+                format!("x100:{}:restart:turn_end", d.lease),
+                clock.now(),
+                ItemBody::TurnEnded { how },
+            );
+            ended.task_id = d.task.or(d.run.task);
+            ended.turn = (d.turns > 0).then_some(d.turns);
+            items.push(ended);
+        }
+        let lease = d.lease;
+        let (told, notes) = crate::turns::steers_unread(s, clock, lease);
+        events.push((Actor::Daemon, ProjectEvent::Lease { lease, event }));
+        events.extend(told);
+        items.extend(notes);
+    }
+    (events, items)
 }

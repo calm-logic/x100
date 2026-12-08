@@ -14,10 +14,11 @@ use x100_core::fold::{DaemonState, FoldError, ProjectState};
 use x100_core::id::{AgentId, TaskId};
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
-use x100_core::run::Lease;
+use x100_core::run::{Lease, LeaseEvent};
 use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure};
 use x100_core::thread::{
     ActionBrief, ActionStep, ItemBody, NewThreadItem, Step, ThreadItem, ThreadKey, Visibility,
+    steer_item_id,
 };
 use x100_core::time::Clock;
 
@@ -44,6 +45,10 @@ pub trait Folded: Default + Clone + Send + 'static {
     fn project_items(&self, _envelope: &Envelope<Self::Event>, _out: &mut Vec<NewThreadItem>) {}
 
     fn hidden_command(_event: &Self::Event) -> Option<&str> {
+        None
+    }
+
+    fn read_mark(&self, _event: &Self::Event) -> Option<(String, String)> {
         None
     }
 
@@ -380,6 +385,19 @@ impl Folded for ProjectState {
         }
     }
 
+    fn read_mark(&self, event: &ProjectEvent) -> Option<(String, String)> {
+        let ProjectEvent::Lease {
+            lease,
+            event: LeaseEvent::SteerRead { items },
+        } = event
+        else {
+            return None;
+        };
+        let agent = self.lease(*lease)?.run.agent;
+        let thread = ThreadKey::run(agent, lease.run).to_string();
+        Some((thread, steer_item_id(*lease, *items.first()?)))
+    }
+
     fn hidden_commands(&self) -> Vec<String> {
         self.objective()
             .map(|o| o.objective.command.clone())
@@ -683,6 +701,7 @@ fn write_commit<S: Folded>(
         next_pos,
         redactor,
         has_threads,
+        state,
         ..
     } = sh;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -709,6 +728,9 @@ fn write_commit<S: Folded>(
     if *has_threads {
         for cmd in envelopes.iter().filter_map(|e| S::hidden_command(&e.event)) {
             threads::scrub_hidden_in_tx(&tx, cmd)?;
+        }
+        for (thread, item_id) in envelopes.iter().filter_map(|e| state.read_mark(&e.event)) {
+            written.extend(threads::mark_read_in_tx(&tx, &thread, &item_id)?);
         }
     }
     tx.commit()?;
