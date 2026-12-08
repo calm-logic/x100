@@ -155,37 +155,37 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     });
     capture("chat", &text);
 
-    x.send("\t\t");
+    x.send("\t");
     let text = x.wait_for("the Team tab", |s| s.contains("Enter opens an agent."));
     let p = run.client.project(project).unwrap();
     for a in p.agents() {
         assert!(text.contains(&a.role), "{} is not on\n{text}", a.role);
     }
     capture("team", &text);
-    x.send("4");
+    x.send("3");
     let text = x.wait_for("the Specs tab", |s| s.contains("Business requirements"));
     capture("specs", &text);
-    x.send("5");
+    x.send("4");
     let text = x.wait_for("the Tasks tab", |s| {
         s.contains("finished tasks: f shows them")
     });
     capture("tasks", &text);
-    x.send("6");
+    x.send("5");
     let text = x.wait_for("the Budget tab", |s| {
         s.contains("spent of this project's $100.00 budget")
     });
     capture("budget", &text);
-    x.send("7");
+    x.send("6");
     let text = x.wait_for("the Log tab", |s| {
         s.contains("Compact outcomes")
             && (s.contains("Completed:") || s.contains("finished a turn"))
     });
     capture("log", &text);
-    x.send("9");
+    x.send("8");
     let text = x.wait_for("the Settings tab", |s| s.contains("Ask me about"));
     capture("settings", &text);
 
-    x.send("3");
+    x.send("2");
     x.wait_for("the Team tab", |s| s.contains("Enter opens an agent."));
     x.send("\r");
     let text = x.wait_for("the CEO's page", |s| {
@@ -202,7 +202,9 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     x.wait_for("its agents", |s| s.contains("[c agents]"));
     open_row(&mut x, "Migrations");
     let text = x.wait_for("Migrations' thread", |s| {
-        s.contains("Lead > Tech > Backend > Migrations") && s.contains("Waiting for its next turn")
+        s.contains("Lead > Tech > Backend > Migrations")
+            && s.contains("Waiting for its next turn")
+            && s.contains("↳ Input")
     });
     assert!(text.contains("↳ Input"), "{text}");
     capture("agent-thread", &text);

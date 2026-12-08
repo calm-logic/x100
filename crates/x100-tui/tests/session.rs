@@ -65,7 +65,7 @@ fn creation_opens_a_ready_project_and_the_next_run_reopens_it() {
     run.settle(project);
     assert_eq!(run.client.state().projects.len(), 1);
     first.press(KeyCode::Tab);
-    first.press(KeyCode::Char('6'));
+    first.press(KeyCode::Char('5'));
     assert_eq!(first.tui.app.project_ui().unwrap().tab, Tab::Budget);
     drop(first);
 
