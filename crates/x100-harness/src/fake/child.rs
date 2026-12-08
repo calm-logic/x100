@@ -285,7 +285,12 @@ impl Player {
                 self.source = None;
                 return flow;
             }
-            Step::Call { call, save, crash } => {
+            Step::Call {
+                call,
+                save,
+                crash,
+                unreported,
+            } => {
                 let input = match self.fill_json(call) {
                     Ok(input) => input,
                     Err(e) => return lookup_failed(e),
@@ -310,11 +315,13 @@ impl Player {
                 let Some(ToFake::DaemonResult { text, ok, .. }) = reply else {
                     return Flow::Interrupted;
                 };
-                out(&FromFake::ToolResult {
-                    id,
-                    output: text.clone(),
-                    is_error: !ok,
-                });
+                if !unreported {
+                    out(&FromFake::ToolResult {
+                        id,
+                        output: text.clone(),
+                        is_error: !ok,
+                    });
+                }
                 if name_is_wait(call)
                     && let Some(arrived) = serde_json::from_str::<Value>(&text)
                         .ok()

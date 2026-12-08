@@ -48,6 +48,7 @@ pub struct World {
     pub desk: Arc<Desk>,
     pub tools: Option<ToolServer>,
     pub endpoints: Endpoints,
+    pub starts: Starts,
     pub room: Arc<Mutex<Option<x100_core::capacity::Room>>>,
     pub room_takes: Arc<Mutex<Duration>>,
     pub on_room: OnRoom,
@@ -57,6 +58,8 @@ pub struct World {
 pub type OnRoom = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
 
 pub type Endpoints = Arc<Mutex<HashMap<Lease, ToolEndpoint>>>;
+
+pub type Starts = Arc<Mutex<Vec<Lease>>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
@@ -205,6 +208,7 @@ struct Parts<'a> {
     daemon_jobs: &'a Scheduler<DaemonState>,
     desk: &'a Arc<Desk>,
     endpoints: &'a Endpoints,
+    starts: &'a Starts,
     room: &'a Arc<Mutex<Option<x100_core::capacity::Room>>>,
     room_takes: &'a Arc<Mutex<Duration>>,
     on_room: &'a OnRoom,
@@ -227,6 +231,7 @@ impl Parts<'_> {
             let recording = Recording {
                 inner: Arc::new(fake),
                 endpoints: Arc::clone(self.endpoints),
+                starts: Arc::clone(self.starts),
             };
             harnesses.insert(harness_id(n), Arc::new(recording));
         }
@@ -349,6 +354,7 @@ impl World {
             false => None,
         };
         let endpoints = Endpoints::default();
+        let starts = Starts::default();
         let ids: Vec<HarnessId> = (0..scripts.len()).map(harness_id).collect();
         for (n, text) in scripts.iter().enumerate() {
             std::fs::write(dir.path().join(format!("script-{n}.toml")), text).expect("the script");
@@ -364,6 +370,7 @@ impl World {
             daemon_jobs: &daemon_jobs,
             desk: &desk,
             endpoints: &endpoints,
+            starts: &starts,
             room: &room,
             room_takes: &room_takes,
             on_room: &on_room,
@@ -393,6 +400,7 @@ impl World {
             desk,
             tools,
             endpoints,
+            starts,
             room,
             room_takes,
             on_room,
@@ -408,6 +416,25 @@ impl World {
         assert!(self.tools.is_none(), "a restart serves no tools");
         self.orch.shutdown().await;
         between(&self.store);
+        self.reattach();
+    }
+
+    pub async fn crash(&mut self) {
+        assert!(self.tools.is_none(), "a restart serves no tools");
+        self.orch.crash().await;
+        x100_orch::recover(&self.store, &self.clock).expect("the store recovers");
+        self.reattach();
+    }
+
+    pub fn rescript(&self, script: &str) {
+        std::fs::write(self.dir.path().join("script-0.toml"), script).expect("the script");
+    }
+
+    pub fn starts(&self) -> Vec<Lease> {
+        self.starts.lock().expect("starts lock").clone()
+    }
+
+    fn reattach(&mut self) {
         let shared: Arc<dyn Clock> = Arc::new(self.clock.clone());
         self.desk = Desk::new(
             settings_of(&self.daemon),
@@ -421,6 +448,7 @@ impl World {
             daemon_jobs: &self.daemon_jobs,
             desk: &self.desk,
             endpoints: &self.endpoints,
+            starts: &self.starts,
             room: &self.room,
             room_takes: &self.room_takes,
             on_room: &self.on_room,
@@ -884,6 +912,7 @@ pub fn uncontained(dir: &Path) -> Containment {
 pub struct Recording {
     pub inner: Arc<dyn Harness>,
     pub endpoints: Endpoints,
+    pub starts: Starts,
 }
 
 #[async_trait]
@@ -901,6 +930,7 @@ impl Harness for Recording {
     }
 
     async fn start(&self, spec: ConnectionSpec) -> Result<ConnectionHandle, StartError> {
+        self.starts.lock().expect("starts lock").push(spec.lease);
         if let Some(endpoint) = &spec.tools {
             self.endpoints
                 .lock()

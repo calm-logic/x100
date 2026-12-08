@@ -9122,6 +9122,7 @@ dependencies = [
  "x100-harness",
  "x100-integrations",
  "x100-jobs",
+ "x100-orch",
  "x100-orchestrate",
  "x100-recorder",
  "x100-router",

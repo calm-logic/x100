@@ -197,6 +197,7 @@ pub enum Step {
         call: Value,
         save: Option<String>,
         crash: Option<i32>,
+        unreported: bool,
     },
     Write {
         path: String,
@@ -250,6 +251,7 @@ struct RawStep {
     windows: Option<Vec<WindowSpec>>,
     sleep_ms: Option<u64>,
     crash: Option<i32>,
+    unreported: Option<bool>,
     stall: Option<bool>,
     fail: Option<FailKind>,
     detail: Option<String>,
@@ -304,9 +306,12 @@ impl TryFrom<RawStep> for Step {
                 call,
                 save: raw.save.clone(),
                 crash: raw.crash,
+                unreported: raw.unreported == Some(true),
             });
         } else if raw.save.is_some() {
             return Err("`save` belongs with `call`".into());
+        } else if raw.unreported.is_some() {
+            return Err("`unreported` belongs with `call`".into());
         }
         if let Some(path) = raw.write {
             steps.push(Step::Write {
@@ -544,6 +549,23 @@ mod tests {
             script.turns[0].steps[..],
             [Step::Call { crash: Some(9), .. }]
         ));
+    }
+
+    #[test]
+    fn a_call_may_leave_its_result_unreported() {
+        let unreported = format!(
+            "{MINIMAL}\n[[turn]]\nsteps = [{{ call = {{ set_preview = {{ url = \"http://x\" }} }}, unreported = true }}]"
+        );
+        let script = Script::parse(&unreported).unwrap();
+        assert!(matches!(
+            script.turns[0].steps[..],
+            [Step::Call {
+                unreported: true,
+                ..
+            }]
+        ));
+        let stray = format!("{MINIMAL}\n[[turn]]\nsteps = [{{ text = \"a\", unreported = true }}]");
+        assert!(Script::parse(&stray).is_err());
     }
 
     #[test]

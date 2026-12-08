@@ -42,6 +42,8 @@ mod shelf;
 mod spec;
 mod steer;
 mod store;
+#[cfg(feature = "testing")]
+mod testing;
 mod tools;
 mod tree;
 mod triage;
@@ -170,6 +172,8 @@ pub(crate) struct Shared {
     pub cleaning: tokio::sync::Mutex<()>,
     pub turns_held: AtomicBool,
     pub draining: AtomicBool,
+    #[cfg(feature = "testing")]
+    pub testing: testing::Hooks,
 }
 
 impl Shared {
@@ -264,6 +268,8 @@ impl Orchestrator {
                 cleaning: tokio::sync::Mutex::new(()),
                 turns_held: AtomicBool::new(false),
                 draining: AtomicBool::new(false),
+                #[cfg(feature = "testing")]
+                testing: testing::Hooks::default(),
             }),
             projects: Arc::new(Mutex::new(HashMap::new())),
         };

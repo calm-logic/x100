@@ -167,6 +167,8 @@ impl Actor_ {
             eprintln!("x100: connection {lease} could not be recorded, so it did not start: {e}");
             return Exit::Refused;
         }
+        #[cfg(feature = "testing")]
+        self.shared.testing.after_grant(lease).await;
         let Some(harness) = harness else {
             let detail = format!("harness {} is not registered", choice.harness);
             return self.fail(error(detail)).await;

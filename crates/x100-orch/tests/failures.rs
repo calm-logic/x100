@@ -100,7 +100,12 @@ steps = [{ text = "Working." }, { crash = 3 }]
 [[turn]]
 when = { input_contains = "crash-always" }
 repeat = true
-steps = [{ crash = 4 }]
+steps = [{ text = "Working." }, { crash = 4 }]
+
+[[turn]]
+when = { input_contains = "crash-unaccepted" }
+repeat = true
+steps = [{ crash = 5 }]
 
 [[turn]]
 when = { input_contains = "never-finish" }
@@ -370,6 +375,37 @@ async fn a_worker_whose_connections_keep_crashing_is_held_with_its_task_and_trie
         s.waiting().iter().all(|i| i.agent() != Some(worker)),
         "{:?}",
         s.waiting()
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn three_starts_never_accepted_while_the_daemon_runs_hold_the_worker_and_tell_its_delegator_once()
+ {
+    let w = World::new(Setup::new(SCRIPT)).await;
+    w.send("Trouble: crash-unaccepted").await;
+    w.until("the worker is held", |s| {
+        worker(s).is_some_and(|a| retry(s, a).is_some())
+    })
+    .await;
+    assert_eq!(settled_running(&w, 2).await, Some(2));
+    let s = w.state();
+    let (worker, task) = worker_task(&s);
+    let crashed = Failure::ProcessExited { code: Some(5) };
+    assert_eq!(
+        ends(&s, worker),
+        vec![LeaseState::Failed(crashed.clone()); 3],
+        "each start that never took its prompt counts while the daemon runs"
+    );
+    let ops = agent(&s, "Ops");
+    let could_not: Vec<_> = delivered(&w, ops)
+        .into_iter()
+        .filter(|(_, what)| matches!(what, InboxItem::CouldNotStart { task: t, .. } if *t == task))
+        .collect();
+    assert_eq!(
+        could_not.len(),
+        1,
+        "its delegator is told once: {could_not:?}"
     );
     w.finish().await;
 }
