@@ -156,7 +156,10 @@ impl Actor_ {
             && self.handing_off.is_none()
             && out.accepts_prompt()
         {
-            self.event(LeaseEvent::PromptAccepted).await?;
+            let (ctx, lease) = (Arc::clone(&self.ctx), self.lease);
+            blocking(move || ctx.commit(|s, _| (super::prompt_accepted(s, lease), ())))
+                .await
+                .map_err(|e| format!("the log refused a connection's events: {e}"))?;
             self.accepted = true;
         }
         let spent = out.spent();

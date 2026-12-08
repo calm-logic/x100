@@ -40,6 +40,7 @@ pub(crate) enum FromFake {
         name: String,
         input: Value,
         daemon: bool,
+        seen: bool,
     },
     ToolResult {
         id: String,

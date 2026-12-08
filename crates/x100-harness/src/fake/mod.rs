@@ -221,6 +221,7 @@ impl Protocol for FakeProtocol {
                 name,
                 input,
                 daemon,
+                seen,
             } => {
                 if daemon {
                     match ToolCall::from_model(input.clone()) {
@@ -235,6 +236,9 @@ impl Protocol for FakeProtocol {
                             return;
                         }
                     }
+                }
+                if !seen {
+                    return;
                 }
                 ConnectionOutput::ToolCall { id, name, input }
             }

@@ -42,21 +42,21 @@ repeat = true
 steps = [{ text = "noted" }]
 "#;
 
-fn script(accepted: &str, unaccepted: &str) -> String {
+fn script(turns: &[(&str, &str)]) -> String {
+    let turns: String = turns
+        .iter()
+        .map(|(start, steps)| {
+            format!(
+                "\n[[turn]]\nwhen = {{ input_contains = \"Start: {start}\" }}\nsteps = {steps}\n"
+            )
+        })
+        .collect();
     format!(
         r#"{HEAD}
 [[turn]]
 when = {{ input_contains = "Start: held" }}
 steps = [{{ text = "Started." }}]
-
-[[turn]]
-when = {{ input_contains = "Start: accepted" }}
-steps = {accepted}
-
-[[turn]]
-when = {{ input_contains = "Start: unaccepted" }}
-steps = {unaccepted}
-{TAIL}"#
+{turns}{TAIL}"#
     )
 }
 
@@ -67,10 +67,9 @@ fn steer_script(flag: &Path, closed: &Path) -> String {
     };
     let (wait_flag, wait_closed) = (wait(&flag), wait(&closed));
     let look = r#"{ call = { read_log = { from = 1, limit = 5 } } }"#;
-    let unreported = r#"{ call = { read_log = { from = 1, limit = 5 } }, unreported = true }"#;
+    let unreported = r#"{ call = { read_log = { from = 1, limit = 5 } }, shown = "call" }"#;
     let started = r#"{ call = { update_task = { task = "{{input:Current task}}", progress = { note = "Started.", done = 5 } } } }"#;
-    let post = r#"{ call = { post = { to = "{{input:Current task}}", text = "On it." } } }"#;
-    let post_unreported = r#"{ call = { post = { to = "{{input:Current task}}", text = "Still on it." } }, unreported = true }"#;
+    let post_unreported = r#"{ call = { post = { to = "{{input:Current task}}", text = "Still on it." } }, shown = "call" }"#;
     format!(
         r#"{HEAD}
 [[turn]]
@@ -91,7 +90,7 @@ steps = [
 
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Current task: " }}
-steps = [{started}, {post}, {wait_flag}, {post_unreported}, {wait_closed}, {{ text = "Turn over." }}]
+steps = [{started}, {wait_flag}, {post_unreported}, {wait_closed}, {{ text = "Turn over." }}]
 {TAIL}"#
     )
 }
@@ -184,7 +183,7 @@ async fn thread_shows(w: &World, agent: AgentId, what: &str, found: impl Fn(&Ite
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_granted_but_never_carried_out_is_carried_out_once_after_a_crash() {
-    let mut w = World::new(Setup::new(&script("[]", "[]"))).await;
+    let mut w = World::new(Setup::new(&script(&[]))).await;
     let mut held = w.orch.hold_starts_after_grant();
     w.send("Start: held").await;
     let lease = tokio::time::timeout(WAIT, held.recv())
@@ -228,7 +227,7 @@ async fn a_start_granted_but_never_carried_out_is_carried_out_once_after_a_crash
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_whose_prompt_was_accepted_is_taken_over_after_a_crash() {
     let stalls = r#"[{ text = "Working." }, { stall = true }]"#;
-    let mut w = World::new(Setup::new(&script(stalls, "[]"))).await;
+    let mut w = World::new(Setup::new(&script(&[("accepted", stalls)]))).await;
     w.send("Start: accepted").await;
     thread_shows(
         &w,
@@ -240,7 +239,7 @@ async fn a_start_whose_prompt_was_accepted_is_taken_over_after_a_crash() {
     let lease = only_lease(&w.state());
 
     w.crash().await;
-    w.rescript(&script(r#"[{ text = "Carried on." }]"#, "[]"));
+    w.rescript(&script(&[("accepted", r#"[{ text = "Carried on." }]"#)]));
     next_settles(&w, lease).await;
 
     let s = w.state();
@@ -266,7 +265,7 @@ async fn a_start_whose_prompt_was_accepted_is_taken_over_after_a_crash() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_whose_prompt_was_never_accepted_is_rewound_not_failed_after_a_crash() {
     let stalls = "[{ stall = true }]";
-    let mut w = World::new(Setup::new(&script("[]", stalls))).await;
+    let mut w = World::new(Setup::new(&script(&[("unaccepted", stalls)]))).await;
     w.send("Start: unaccepted").await;
     w.until("the connection's turn starts", |s| {
         s.leases().any(|d| d.state == LeaseState::Running)
@@ -278,7 +277,10 @@ async fn a_start_whose_prompt_was_never_accepted_is_rewound_not_failed_after_a_c
     assert!(!given.is_empty());
 
     w.crash().await;
-    w.rescript(&script("[]", r#"[{ text = "Started over." }]"#));
+    w.rescript(&script(&[(
+        "unaccepted",
+        r#"[{ text = "Started over." }]"#,
+    )]));
     next_settles(&w, lease).await;
 
     let s = w.state();
@@ -306,6 +308,50 @@ async fn a_start_whose_prompt_was_never_accepted_is_rewound_not_failed_after_a_c
         given.iter().all(|i| again.contains(i)),
         "what the rewound start was given is given again: {given:?} then {again:?}"
     );
+    w.finish().await;
+}
+
+fn previews(w: &World) -> usize {
+    w.log()
+        .iter()
+        .filter(|e| matches!(e.event, ProjectEvent::PreviewSet { .. }))
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_whose_first_call_took_effect_before_any_output_is_taken_over_not_rewound_after_a_crash()
+ {
+    let unseen = r#"[{ call = { set_preview = { url = "http://effect.test" } }, shown = "nothing" }, { stall = true }]"#;
+    let mut w = World::new(Setup::new(&script(&[("effect", unseen)]))).await;
+    w.send("Start: effect").await;
+    let started = std::time::Instant::now();
+    while previews(&w) == 0 {
+        assert!(
+            started.elapsed() < WAIT,
+            "the call never took effect\n{}",
+            w.summary()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let lease = only_lease(&w.state());
+
+    w.crash().await;
+    w.rescript(&script(&[("effect", r#"[{ text = "Carried on." }]"#)]));
+    next_settles(&w, lease).await;
+
+    let s = w.state();
+    assert_eq!(
+        s.lease(lease).unwrap().state,
+        LeaseState::Failed(Failure::DaemonRestarted),
+        "a start that took effect is taken over, not rewound"
+    );
+    assert!(
+        matches!(&s.lease(next(lease)).unwrap().grant.why,
+            LeaseStart::Handoff(h) if h.replaces == lease),
+        "{:?}",
+        s.lease(next(lease)).unwrap().grant.why
+    );
+    assert_eq!(previews(&w), 1, "the call is not repeated");
     w.finish().await;
 }
 
@@ -498,7 +544,21 @@ async fn a_steer_unread_when_the_builder_cancels_its_task_goes_back_and_its_send
         .update_issue(w.project, cancel)
         .await
         .expect("the builder cancels the task");
-    w.settle().await;
+    w.until(
+        "the steered turn ends and the builder hears of the steer",
+        |s| {
+            let told = s.messages().any(|m| {
+                m.message.route == Route::DaemonToBuilder
+                    && m.message.body.contains("STEER-CANCELLED")
+            });
+            let ended = s
+                .leases()
+                .filter(|d| d.run.agent == agent)
+                .all(|d| d.state != LeaseState::Running);
+            told && ended
+        },
+    )
+    .await;
     let interrupted = w.log().iter().any(|e| {
         matches!(&e.event,
             ProjectEvent::Lease { lease, event: LeaseEvent::TurnInterrupted }

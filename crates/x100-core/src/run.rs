@@ -679,6 +679,11 @@ pub fn received(r: Receipts, event: &LeaseEvent) -> Option<Receipts> {
     }
 }
 
+pub fn accepting(state: &LeaseState, r: Receipts) -> Option<LeaseEvent> {
+    (*state == LeaseState::Running && r.launched && !r.accepted)
+        .then_some(LeaseEvent::PromptAccepted)
+}
+
 pub fn at_restart(state: &LeaseState, r: Receipts) -> Option<LeaseEvent> {
     match state {
         _ if !state.is_live() => None,

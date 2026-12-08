@@ -203,6 +203,14 @@ impl Actor_ {
     }
 }
 
+pub(crate) fn prompt_accepted(s: &ProjectState, lease: Lease) -> Events {
+    s.lease(lease)
+        .and_then(|d| x100_core::run::accepting(&d.state, d.receipts))
+        .map(|event| (Actor::Daemon, ProjectEvent::Lease { lease, event }))
+        .into_iter()
+        .collect()
+}
+
 pub(crate) fn ready_for(
     ctx: &ProjectCtx,
     agent: AgentId,

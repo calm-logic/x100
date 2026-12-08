@@ -19,6 +19,7 @@ use x100_harness::fake::{DaemonTools, Pending};
 use x100_integrations::Integrations;
 use x100_vault::Redactor;
 
+use crate::connection;
 use crate::ctx::{Events, ProjectCtx, Writer};
 use crate::sandbox::Sandboxes;
 use crate::store::blocking;
@@ -213,6 +214,10 @@ impl Desk {
     }
 
     async fn carry(&self, ticket: &Ticket, call: ToolCall) -> Result<String, String> {
+        let (ctx, lease) = (Arc::clone(&ticket.ctx), ticket.lease);
+        blocking(move || ctx.commit(|s, _| (connection::prompt_accepted(s, lease), ())))
+            .await
+            .map_err(|e| format!("the log refused the start of {lease}'s first call: {e}"))?;
         let call = match call {
             ToolCall::EnvHttp(input) => return self.environment_http(ticket, *input).await,
             ToolCall::Environments {} => return self.environments(ticket).await,

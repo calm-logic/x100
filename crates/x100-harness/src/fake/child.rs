@@ -7,7 +7,7 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc;
 
-use super::script::{ChildStep, FailKind, Script, Step};
+use super::script::{ChildStep, FailKind, Script, Shown, Step};
 use super::wire::{ChildSaid, FromFake, ToFake};
 
 pub fn main() {
@@ -294,7 +294,7 @@ impl Player {
                 call,
                 save,
                 crash,
-                unreported,
+                shown,
             } => {
                 let input = match self.fill_json(call) {
                     Ok(input) => input,
@@ -310,6 +310,7 @@ impl Player {
                     name,
                     input,
                     daemon: true,
+                    seen: *shown != Shown::Nothing,
                 });
                 if let Some(code) = crash {
                     std::process::exit(*code);
@@ -320,7 +321,7 @@ impl Player {
                 let Some(ToFake::DaemonResult { text, ok, .. }) = reply else {
                     return Flow::Interrupted;
                 };
-                if !unreported {
+                if *shown == Shown::All {
                     out(&FromFake::ToolResult {
                         id,
                         output: text.clone(),
@@ -349,6 +350,7 @@ impl Player {
                     name: "write".into(),
                     input: serde_json::json!({ "path": path }),
                     daemon: false,
+                    seen: true,
                 });
                 let written = write_file(Path::new(&path), &content);
                 out(&FromFake::ToolResult {
@@ -409,6 +411,7 @@ impl Player {
                 name: "run".into(),
                 input: serde_json::json!({ "command": command }),
                 daemon: false,
+                seen: true,
             },
             "",
         ));
@@ -468,6 +471,7 @@ impl Player {
             name: tool.clone(),
             input: input.clone(),
             daemon: false,
+            seen: true,
         });
         out(&FromFake::Permission {
             id: ask_id.clone(),
