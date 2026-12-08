@@ -20,8 +20,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA todo page." } } },
-  { call = { raise_task = { title = "Make a todo page", ask = "Build the todo page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Make a todo page", ask = "Build the todo page.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "The todo feature", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
@@ -54,7 +53,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Evidence: " }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo page is built.", coverage = [{ requirement = "Fulfil the request", spec = "BRD: Request", met = true, how = "The recording shows a todo added to the list." }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo page is built.", coverage = [{ requirement = "Fulfil the request", spec = "specs/request.md#request", met = true, how = "The recording shows a todo added to the list." }] } } },
 ]
 
 [[turn]]

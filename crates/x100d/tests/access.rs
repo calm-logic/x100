@@ -48,8 +48,7 @@ repeat = true
 steps = [
   { run = "cat %PHOTO%; echo first-wrote >> %PHOTO%; cat %ALBUM%/inside.txt; echo project lead > %ALBUM%/from-lead.txt; echo MARK-at" },
   { call = { start_process = { name = "watch", command = "while true; do date +%s%N > %ALBUM%/alive; sleep 0.1; done" } } },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nThe builder's pictures." } } },
-  { call = { raise_task = { title = "Inspect the pictures", ask = "Look at them.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "setup" },
+  { call = { raise_task = { title = "Inspect the pictures", ask = "Look at them.", attachments = [], specs = ["specs/request.md#request"] } }, save = "setup" },
   { call = { start_task = { task = "{{setup.task}}" } } },
   { call = { form_team = { team_leads = [{ role = "Ops", charter = "Looks at pictures.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Look at them", ask = "LOOK", attachments = [] } }, effort = "low" } }, save = "look" },
@@ -890,8 +889,7 @@ steps = [
 [[turn]]
 when = { input_contains = "\nShip it, with @" }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA site." } } },
-  { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "set up", attachments = [] } } },
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },

@@ -501,12 +501,15 @@ fn takes_up_tasks(name: &str, small: &str, mid: &str, top: &str) -> String {
     let s = script(name, small, mid, top);
     let models = &s[..s.find("[[turn]]").unwrap()];
     let ask = |request: &str, title: &str, section: &str| {
+        let file = section.to_lowercase();
         format!(
             r#"
 [[turn]]
 when = {{ input_contains = "{request}" }}
 steps = [
-  {{ call = {{ raise_task = {{ title = "{title}", ask = "{request}", attachments = [], serves = {{ spec = "brd", section = "{section}" }} }} }}, save = "work" }},
+  {{ write = "specs/{file}.md", content = "{title}\n\n## {section}\n{request}.\n" }},
+  {{ run = "git add specs && (git diff --cached --quiet || git -c user.name=Lead -c user.email=lead@example.invalid commit -qm '{section}')" }},
+  {{ call = {{ raise_task = {{ title = "{title}", ask = "{request}", attachments = [], specs = ["specs/{file}.md#{file}"] }} }}, save = "work" }},
   {{ call = {{ start_task = {{ task = "{{{{work.task}}}}" }} }} }},
   {{ call = {{ post = {{ to = "lead", text = "{title}: where do I start?", attachments = [] }} }}, save = "question" }},
   {{ call = {{ wait = {{ task = "{{{{work.task}}}}", progress = {{ note = "Asked where to start.", done = 10 }} }} }} }},
@@ -519,18 +522,16 @@ steps = [
 [[turn]]
 when = {{ input_contains = "Fix the typo" }}
 steps = [
-  {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nFixes things." }} }} }},
-  {{ call = {{ raise_task = {{ title = "TYPO: fix it", ask = "TYPO: fix it.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ raise_task = {{ title = "TYPO: fix it", ask = "TYPO: fix it.", attachments = [], specs = ["specs/request.md#request"] }} }}, save = "requested" }},
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
-  {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "# Typo\n## Kernel\nAn OS.\n## Compiler\nA compiler." }} }} }},
-  {{ call = {{ report = {{ task = "{{{{requested.task}}}}", outcome = "completed", summary = "The typo is fixed.", coverage = [{{ requirement = "Fix the typo", spec = "BRD: Request", met = true, how = "Corrected the draft." }}] }} }} }},
+  {{ call = {{ report = {{ task = "{{{{requested.task}}}}", outcome = "completed", summary = "The typo is fixed.", coverage = [{{ requirement = "Fix the typo", spec = "specs/request.md#request", met = true, how = "Corrected the draft." }}] }} }} }},
 ]
 {os}{compiler}
 [[turn]]
 when = {{ input_contains = "Start at the beginning." }}
 repeat = true
 steps = [
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Done.", coverage = [{{ requirement = "The kernel", spec = "BRD: Kernel", met = true, how = "booted it" }}, {{ requirement = "The compiler", spec = "BRD: Compiler", met = true, how = "compiled a file" }}] }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Done.", coverage = [{{ requirement = "The kernel", spec = "specs/kernel.md#kernel", met = true, how = "booted it" }}, {{ requirement = "The compiler", spec = "specs/compiler.md#compiler", met = true, how = "compiled a file" }}] }} }} }},
 ]
 "##,
         os = ask("Build an operating system", "Operating system", "Kernel"),

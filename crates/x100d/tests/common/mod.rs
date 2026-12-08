@@ -556,7 +556,9 @@ pub async fn create_project(client: &Client, env: &Env, name: &str) -> ProjectId
         })
         .await
         .expect("the setting is taken");
-    std::fs::create_dir_all(env.project_dir(name)).expect("the project's folder");
+    let dir = std::path::PathBuf::from(env.project_dir(name));
+    let fresh = !dir.join(".git").exists();
+    std::fs::create_dir_all(&dir).expect("the project's folder");
     let project = client
         .request(CreateProject {
             source: x100_proto::ProjectSource::Local {
@@ -571,8 +573,21 @@ pub async fn create_project(client: &Client, env: &Env, name: &str) -> ProjectId
         p.project().map(|_| ())
     })
     .await;
+    if fresh {
+        commit_files(&dir, &[("specs/request.md", REQUEST)], "The request");
+    }
     project
 }
+
+pub async fn seed_request(client: &Client, project: ProjectId) {
+    let dir = until(client, project, "the project has its folder", |p| {
+        p.project()?.code_dir.clone()
+    })
+    .await;
+    commit_files(&dir, &[("specs/request.md", REQUEST)], "The request");
+}
+
+pub const REQUEST: &str = "# Request\n\n## Request\nWhat the builder asked for.\n";
 
 pub fn leases(s: &Snapshot, project: ProjectId) -> Vec<LeaseRecord> {
     s.projects
@@ -621,4 +636,25 @@ pub fn recorded(
             _ => None,
         })
         .collect()
+}
+
+pub fn commit_files(dir: &std::path::Path, files: &[(&str, &str)], message: &str) {
+    for (path, text) in files {
+        let at = dir.join(path);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+    for args in [&["add", "-A"][..], &["commit", "-qm", message][..]] {
+        let out = std::process::Command::new("git")
+            .current_dir(dir)
+            .args(["-c", "user.name=Builder", "-c", "user.email=b@example.invalid"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
 }

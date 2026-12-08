@@ -18,7 +18,7 @@ use x100_core::party::Party;
 use x100_core::project::Settings;
 use x100_core::run::{EndReason, LeaseState, RetireReason};
 use x100_core::settings::DaemonSetting;
-use x100_core::spec::{SpecKind, SpecStatus};
+use x100_core::spec::SpecLink;
 use x100_core::task::{Outcome, TaskState};
 use x100_core::time::Timestamp;
 use x100_proto::{
@@ -30,6 +30,8 @@ const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
 const HOUR: Duration = Duration::from_secs(3600);
 const DAY: Duration = Duration::from_secs(24 * 3600);
 const RUN: Duration = Duration::from_secs(120);
+const BRIEF: &str = "# Brief\n\n## Launch\nA waitlist page for Fernleaf, a plant shop.\n";
+
 
 struct Run {
     env: Env,
@@ -187,6 +189,11 @@ fn task(s: &ProjectState, title: &str) -> TaskId {
 async fn fernleaf_runs_through_the_daemon() {
     let mut run = Run::start().await;
     let project = run.project;
+    commit_files(
+        &run.env.projects_root().join("fernleaf"),
+        &[("specs/brief.md", BRIEF)],
+        "The brief",
+    );
     run.client
         .send_chat(
             project,
@@ -276,10 +283,12 @@ async fn fernleaf_runs_through_the_daemon() {
     );
     assert_eq!(under(marketing), ["Copywriter"].map(String::from).into());
 
-    let brd = s.spec(SpecKind::Brd).expect("a BRD");
-    assert_eq!((brd.spec.author, brd.spec.revision), (lead, 2));
-    assert_eq!(brd.spec.status, SpecStatus::Approved);
-    assert!(s.spec(SpecKind::Prd).is_some() && s.spec(SpecKind::Add).is_some());
+    let launch = s
+        .tasks()
+        .find(|t| t.task.title == "Launch Fernleaf")
+        .expect("the epic");
+    assert_eq!(launch.task.specs, [SpecLink::parse("specs/brief.md#launch").unwrap()]);
+    assert_eq!(launch.task.raised_by, Party::Agent(lead));
 
     let asked = s
         .messages()
@@ -316,6 +325,11 @@ async fn fernleaf_runs_through_the_daemon() {
     assert_eq!(
         s.project().unwrap().code_dir.as_deref(),
         Some(dir.as_path())
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("specs/brief.md")).unwrap(),
+        BRIEF,
+        "the builder's spec file is as it was committed"
     );
     for file in [
         "site/index.html",

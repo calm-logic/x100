@@ -98,6 +98,7 @@ impl Run {
             .await
             .unwrap()
             .project;
+        seed_request(&client, project).await;
         let run = Run {
             _env: env,
             _daemon: daemon,
@@ -349,12 +350,11 @@ price = {{ input = 1.0, output = 5.0 }}
 
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }}
-steps = [{{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nTwenty agents at once." }} }} }},
-  {{ call = {{ raise_task = {{ title = "Start: build it all", ask = "Start: build it all.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+steps = [{{ call = {{ raise_task = {{ title = "Start: build it all", ask = "Start: build it all.", attachments = [], specs = ["specs/request.md#request"] }} }}, save = "requested" }},
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
   {{ call = {{ form_team = {{ team_leads = [{{ role = "Dev", charter = "Does the work.", effort = {{ min = "low", max = "high" }}, budget = 20000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "plan", ask = "Hand out the work.", attachments = [] }} }}, effort = "low" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{requested.task}}}}", outcome = "completed", summary = "Handed to Dev.", coverage = [{{ requirement = "Hand the work out", spec = "BRD: Request", met = true, how = "Delegated the work to Dev." }}] }} }} }},
+  {{ call = {{ report = {{ task = "{{{{requested.task}}}}", outcome = "completed", summary = "Handed to Dev.", coverage = [{{ requirement = "Hand the work out", spec = "specs/request.md#request", met = true, how = "Delegated the work to Dev." }}] }} }} }},
 ]
 
 [[turn]]
@@ -499,6 +499,7 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         .await
         .unwrap()
         .project;
+    seed_request(&client, project).await;
     client
         .request(SendChat {
             project,
@@ -652,12 +653,11 @@ price = { input = 1.0, output = 5.0 }
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }
-steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nOne login, used up." } } },
-  { call = { raise_task = { title = "Start: build it", ask = "Start: build it.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+steps = [{ call = { raise_task = { title = "Start: build it", ask = "Start: build it.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { team_leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Handed to Dev.", coverage = [{ requirement = "Hand out the work", spec = "BRD: Request", met = true, how = "Delegated the build to Dev." }] } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Handed to Dev.", coverage = [{ requirement = "Hand out the work", spec = "specs/request.md#request", met = true, how = "Delegated the build to Dev." }] } } },
 ]
 
 [[turn]]
@@ -776,6 +776,7 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
         .await
         .unwrap()
         .project;
+    seed_request(&client, project).await;
     let sent = std::time::Instant::now();
     client
         .request(SendChat {

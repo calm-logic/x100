@@ -54,8 +54,7 @@ steps = [{ call = { upsert_homebox = {} } }]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "From: builder\nONLY CHANGE" }
-steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA page." } } },
-  { call = { raise_task = { title = "ONLY CHANGE", ask = "ONLY CHANGE", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+steps = [{ call = { raise_task = { title = "ONLY CHANGE", ask = "ONLY CHANGE", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the page.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build synced change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
@@ -88,7 +87,7 @@ steps = [
 when = { input_contains = "The synced change is built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Synced.", coverage = [{ spec = "BRD: Request", requirement = "Change the page", met = true, how = "Accepted the page worker’s change to index.html." }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Synced.", coverage = [{ spec = "specs/request.md#request", requirement = "Change the page", met = true, how = "Accepted the page worker’s change to index.html." }] } } },
 ]
 
 # A change and its deploy, asked together as the project's brief. The project lead has its Tech lead's
@@ -96,8 +95,7 @@ steps = [
 # and again after it.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "From: builder\nCHANGE AND DEPLOY" }
-steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA page." } } },
-  { call = { raise_task = { title = "CHANGE AND DEPLOY", ask = "CHANGE AND DEPLOY", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+steps = [{ call = { raise_task = { title = "CHANGE AND DEPLOY", ask = "CHANGE AND DEPLOY", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the page.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
@@ -131,7 +129,7 @@ when = { input_contains = "The change is built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { deploy = {} } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Changed.", coverage = [{ spec = "BRD: Request", requirement = "Change the page", met = true, how = "Accepted the page worker’s change to index.html." }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Changed.", coverage = [{ spec = "specs/request.md#request", requirement = "Change the page", met = true, how = "Accepted the page worker’s change to index.html." }] } } },
   { call = { deploy = {} } },
 ]
 

@@ -420,9 +420,8 @@ fn every_method_is_real_and_listed_here() {
         "skills.write",
         "tasks.create",
         "tasks.update",
-        "specs.create_document",
-        "specs.create",
-        "specs.update",
+        "specs.list",
+        "specs.read",
         "tasks.set_size",
         "tasks.review",
         "tasks.series",
@@ -660,16 +659,9 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     assert_eq!(rpc_code(gone), ErrorCode::NotFound);
 
     let missing_spec = c
-        .request(PostComment {
+        .request(ReadSpec {
             project,
-            on: x100_core::comment::Target::SpecItem {
-                spec: x100_core::spec::SpecKind::Brd,
-                item: "BRD-1".into(),
-            },
-            body: "Not written yet.".into(),
-            in_reply_to: None,
-            at: None,
-            evidence: vec![],
+            path: "specs/brd.md".into(),
         })
         .await
         .unwrap_err();
@@ -1092,31 +1084,17 @@ async fn paused_builder_edits_record_revisions_and_notices_without_starting_a_tu
     let c = d.client().await;
     let project = create_project(&c, &d.env, "builder-issues").await;
     c.request(PauseProject { project }).await.unwrap();
-    let doc = c
-        .request(CreateSpecDocument {
-            project,
-            title: "Requirements".into(),
-            description: "Release criteria".into(),
-        })
-        .await
-        .unwrap();
-    let spec = c
-        .request(CreateSpecification {
-            project,
-            item: x100_core::builder_edit::NewSpecification {
-                document: doc.id,
-                section: None,
-                title: "Direct edits".into(),
-                text: "Save updates.".into(),
-                status: None,
-            },
-        })
-        .await
-        .unwrap();
+    let dir = std::path::PathBuf::from(d.env.project_dir("builder-issues"));
+    commit_files(
+        &dir,
+        &[("specs/release.md", "# Release\n\n## Direct edits\nSave updates.\n")],
+        "The release spec",
+    );
+    let link = x100_core::spec::SpecLink::parse("specs/release.md#direct-edits").unwrap();
     let new = CreateTasks {
         project,
         items: vec![
-            serde_json::json!({"title":"Record changes","request_id":"release-1","assignee":"builder","specs":[spec.id]}),
+            serde_json::json!({"title":"Record changes","request_id":"release-1","assignee":"builder","specs":[link]}),
         ],
     };
     let one = c.request(new.clone()).await.unwrap();
@@ -1146,20 +1124,6 @@ async fn paused_builder_edits_record_revisions_and_notices_without_starting_a_tu
         ),
         "{transitions:?}"
     );
-    let changed = c
-        .request(UpdateSpecification {
-            project,
-            item: x100_core::builder_edit::ChangeSpecification {
-                spec: spec.id,
-                if_revision: Some(1),
-                title: None,
-                text: Some("Retired.".into()),
-                status: Some(x100_core::spec::SpecStatus::Withdrawn),
-            },
-        })
-        .await
-        .unwrap();
-    assert_eq!(changed.revision, 2);
     let state = c.request(GetProject { project }).await.unwrap();
     assert_eq!(state.leases().count(), 0);
     let project_lead = state.agent(state.project().unwrap().lead).unwrap();
@@ -1169,7 +1133,7 @@ async fn paused_builder_edits_record_revisions_and_notices_without_starting_a_tu
             .iter()
             .any(|s| s.kind == x100_core::signal::SignalKind::SteeringComment)
     );
-    assert_eq!(project_lead.inbox.waiting().count(), 7);
+    assert_eq!(project_lead.inbox.waiting().count(), 4);
     assert!(
         project_lead
             .inbox
@@ -1184,6 +1148,6 @@ async fn paused_builder_edits_record_revisions_and_notices_without_starting_a_tu
             .filter_map(|e| e.comment())
             .all(|c| !c.body.contains("ignored"))
     );
-    assert_eq!(issue.spec_ids(), &[spec.id]);
+    assert_eq!(issue.task.specs, [link]);
     d.finish().await;
 }

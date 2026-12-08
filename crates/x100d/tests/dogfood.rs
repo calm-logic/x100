@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use common::{DaemonProc, Env, WAIT, dump};
+use common::{DaemonProc, Env, REQUEST, WAIT, commit_files, dump, seed_request};
 use x100_client::Client;
 use x100_core::comment::{Said, Target};
 use x100_core::event::ProjectEvent;
@@ -52,12 +52,8 @@ steps = [
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nx100 builds x100." } } },
-  { call = { raise_task = { title = "Ship it", ask = "One change.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Ship it", ask = "One change.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "- BRD-1: x100 builds x100." } } },
-  { call = { write_spec = { spec = "prd", status = "draft", body = "- PRD-1: A change lands on main." } } },
-  { call = { write_spec = { spec = "add", status = "draft", body = "- ADD-1: One Cargo workspace." } } },
   { call = { post = { to = "lead", text = "set up", attachments = [] } } },
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the workspace.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build it", ask = "One change.", attachments = [] } }, effort = "low" } }, save = "it" },
@@ -78,7 +74,7 @@ steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   # A merge whose check passed before, on the same files, lands in the accept itself, and the
   # report goes up; one still checked refuses the report, and the wait lasts until it lands.
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "BRD: Request", requirement = "Build and land the workspace change", met = true, how = "The Rust worker ran the checks and Tech accepted its landing." }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "specs/request.md#request", requirement = "Build and land the workspace change", met = true, how = "The Rust worker ran the checks and Tech accepted its landing." }] } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The change's merge is checked.", done = 80 } } } },
 ]
 
@@ -86,7 +82,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "BRD: Request", requirement = "Build and land the workspace change", met = true, how = "The Rust worker ran the checks and Tech accepted its landing." }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "specs/request.md#request", requirement = "Build and land the workspace change", met = true, how = "The Rust worker ran the checks and Tech accepted its landing." }] } } },
 ]
 
 [[turn]]
@@ -281,6 +277,9 @@ async fn open(
     }
     let home = home_with_credentials(env.dir.path());
     let repo = repo(env.dir.path());
+    if open_on_folder {
+        commit_files(&repo, &[("specs/request.md", REQUEST)], "The request");
+    }
     let daemon = DaemonProc::spawn_adding(
         env.daemon_args(Path::new(env!("CARGO_BIN_EXE_x100d-fake-harness"))),
         &[("HOME", home.display().to_string())],
@@ -302,6 +301,9 @@ async fn open(
         .await
         .expect("the project is created")
         .project;
+    if !open_on_folder {
+        seed_request(&client, project).await;
+    }
     client
         .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
         .await
@@ -608,6 +610,7 @@ async fn a_link_that_leads_to_credentials_is_refused_naming_them() {
         .await
         .expect("the project is created")
         .project;
+    seed_request(&client, project).await;
     let set = |show: PathBuf| {
         client.change_setting(
             project,

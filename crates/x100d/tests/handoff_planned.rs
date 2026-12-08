@@ -28,7 +28,7 @@ steps = [
 when = {{ start_pack_contains = "{word}-HANDOFF-NOTE" }}
 repeat = true
 steps = [
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "{word} finished from the note.", coverage = [{{ spec = "BRD: Request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }}] }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "{word} finished from the note.", coverage = [{{ spec = "specs/request.md#request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }}] }} }} }},
 ]
 
 [[turn]]

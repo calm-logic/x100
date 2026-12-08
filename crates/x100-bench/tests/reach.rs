@@ -45,11 +45,10 @@ const TEAM: &str = r#"
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nLend books." } } },
-  { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { usage = { input = 1000, output = 100, cost_micros = 100000 } },
-  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Nothing yet.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "BRD: Request", met = true, how = "Read the request back from the draft BRD." }] } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Nothing yet.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request back from the draft BRD." }] } } },
 ]
 
 [[turn]]

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
-use common::{DaemonProc, Env, WAIT};
+use common::{DaemonProc, Env, WAIT, seed_request};
 use http::{Request as HttpRequest, Response, header};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
@@ -46,8 +46,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "SETUP ENV HTTP" }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nVerify authorized application operations." } } },
-  { call = { raise_task = { title = "Check the environment HTTP capability", ask = "Check the environment HTTP capability.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "setup" },
+  { call = { raise_task = { title = "Check the environment HTTP capability", ask = "Check the environment HTTP capability.", attachments = [], specs = ["specs/request.md#request"] } }, save = "setup" },
   { call = { start_task = { task = "{{setup.task}}" } } },
 ]
 
@@ -299,6 +298,7 @@ async fn prepared_project(client: &Client, folder: Option<String>) -> ProjectId 
         .await
         .unwrap()
         .project;
+    seed_request(&client, project).await;
     say(client, project, "SETUP ENV HTTP").await;
     until(
         client,

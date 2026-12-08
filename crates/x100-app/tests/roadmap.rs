@@ -504,8 +504,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nLarge tree." } } },
-  { call = { raise_task = { title = "Build large tree", ask = "Build large tree.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Build large tree", ask = "Build large tree.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Checkout\n- BRD-1: Checkout flow\n" } } },
   { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], serves = { spec = "brd", section = "Checkout" } } } },

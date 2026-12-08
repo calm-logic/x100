@@ -17,8 +17,7 @@ const TURNS: &str = r##"
 [[turn]]
 when = { input_contains = "\nSCENARIO ALPHA" }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nAsks and spends." } } },
-  { call = { raise_task = { title = "ALPHA: the work", ask = "ALPHA: the work.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "ALPHA: the work", ask = "ALPHA: the work.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "Forest greens or ocean blues?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the palette.", done = 10 } } } },
@@ -36,8 +35,7 @@ steps = [
 [[turn]]
 when = { input_contains = "\nSCENARIO BETA" }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nMerges and writes." } } },
-  { call = { raise_task = { title = "BETA: the work", ask = "BETA: the work.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "BETA: the work", ask = "BETA: the work.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds beta.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Beta work", ask = "Write it.", attachments = [] } }, effort = "low" } }, save = "work" },
@@ -67,7 +65,7 @@ steps = [
 [[turn]]
 when = { input_contains = "\nWRITE" }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\nHeld." } } },
+  { call = { post = { to = "lead", text = "Held.", attachments = [] } } },
   { call = { post = { to = "lead", text = "Wrote it.", attachments = [] } } },
 ]
 

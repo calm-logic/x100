@@ -27,15 +27,6 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().into()
 }
 
-fn commit(dir: &Path, files: &[(&str, &str)], message: &str) {
-    for (path, text) in files {
-        let at = dir.join(path);
-        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        std::fs::write(at, text).unwrap();
-    }
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-qm", message]);
-}
 
 struct Opened {
     env: Env,
@@ -51,13 +42,13 @@ async fn open() -> Opened {
     let dir = std::path::PathBuf::from(env.project_dir("specs"));
     std::fs::create_dir_all(&dir).unwrap();
     git(&dir, &["init", "-q", "-b", "main"]);
-    commit(
+    commit_files(
         &dir,
         &[("specs/product.md", PRODUCT), ("docs/notes.md", "# Notes\n## Not a spec\n")],
         "The specs",
     );
     git(&dir, &["checkout", "-qb", "side"]);
-    commit(
+    commit_files(
         &dir,
         &[
             ("specs/product.md", &format!("{PRODUCT}\n## Branch only\nNot on main.\n")),
@@ -218,7 +209,7 @@ async fn the_list_is_mains_spec_files_and_headings_with_the_tasks_that_link_them
         "{side:?}"
     );
 
-    commit(
+    commit_files(
         &o.dir,
         &[(
             "specs/product.md",

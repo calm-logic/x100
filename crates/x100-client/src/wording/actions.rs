@@ -61,25 +61,11 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::Post { to, .. } => match to {
             x100_core::comment::PostTarget::Task(t) => format!("post on {}", n.task(*t)),
             x100_core::comment::PostTarget::File(f) => format!("post on {}", n.file(*f)),
-            x100_core::comment::PostTarget::SpecItem { spec, item } => format!(
-                "post on {} item {}",
-                words::spec_abbreviation(*spec),
-                quote(item)
-            ),
-            x100_core::comment::PostTarget::Spec(s) => {
-                format!("post on specification {}", n.spec_entity(*s))
-            }
             x100_core::comment::PostTarget::Lead => "post to the builder".into(),
         },
         ToolCall::UpdateTask { task, .. } => format!("update {}", n.task(*task)),
         ToolCall::SetTaskSize { task, size, .. } => {
             format!("set the size of {} to {}", n.task(*task), size.words())
-        }
-        ToolCall::ReadSpec { spec } => {
-            format!("read the {}", words::spec_name(*spec).to_lowercase())
-        }
-        ToolCall::WriteSpec { spec, .. } => {
-            format!("write the {}", words::spec_name(*spec).to_lowercase())
         }
         ToolCall::ReadFile { file } => format!("read the file {}", n.file(*file)),
         ToolCall::AddFile { name, .. } => format!("add the file {name}"),
@@ -130,23 +116,6 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             }
         }
         ToolCall::UpdateProjectSettings { .. } => "update operational project settings".into(),
-        ToolCall::ListSpecDocs {} => "list specification documents".into(),
-        ToolCall::ReadSpecDoc { doc } => {
-            format!("read specification document {}", n.spec_doc(*doc))
-        }
-        ToolCall::WriteSpecDoc { title, .. } => {
-            format!("write specification document {}", quote(title))
-        }
-        ToolCall::DeleteSpecDoc { doc } => {
-            format!("delete specification document {}", n.spec_doc(*doc))
-        }
-        ToolCall::UpsertSpec { title, .. } => format!("write specification {}", quote(title)),
-        ToolCall::DeleteSpec { spec } => {
-            format!("delete specification {}", n.spec_entity(*spec))
-        }
-        ToolCall::ReorderSpecs { doc, .. } => {
-            format!("reorder specifications in {}", n.spec_doc(*doc))
-        }
         ToolCall::ListCodebases {} => "list the project's codebases".into(),
         ToolCall::AddCodebase { name, .. } => format!("add codebase {}", quote(name)),
         ToolCall::Environments {} => "list environments available to this run".into(),

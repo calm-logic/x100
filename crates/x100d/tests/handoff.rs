@@ -25,7 +25,7 @@ fn finished_after_takeover(word: &str) -> String {
 when = {{ start_pack_contains = "You take over", input_contains = "A task for you: SCENARIO {word}" }}
 repeat = true
 steps = [
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "{word} finished after the takeover.", coverage = [{{ spec = "BRD: Request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }}] }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "{word} finished after the takeover.", coverage = [{{ spec = "specs/request.md#request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }}] }} }} }},
 ]
 "#
     )
@@ -37,7 +37,7 @@ when = { start_pack_contains = "You take over", input_contains = "Helped." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "KILL finished after the takeover.", coverage = [{ spec = "BRD: Request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "KILL finished after the takeover.", coverage = [{ spec = "specs/request.md#request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }] } } },
 ]
 "#;
 

@@ -17,8 +17,7 @@ use x100_core::thread::ItemBody as Item;
 use x100_core::tool::ToolCall;
 use x100_proto::{LogId, LogPage, Page, PostComment, ReadLog};
 
-const OPEN_TASK: &str = r##"  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nKeep the session." } } },
-  { call = { raise_task = { title = "{{input:Scenario}}", ask = "{{input:Scenario}}", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+const OPEN_TASK: &str = r##"  { call = { raise_task = { title = "{{input:Scenario}}", ask = "{{input:Scenario}}", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },"##;
 
 const SCRIPT: &str = r##"

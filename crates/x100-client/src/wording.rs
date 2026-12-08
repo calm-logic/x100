@@ -8,7 +8,7 @@ use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{
     ActionId, AgentId, BranchId, CodebaseId, EnvironmentId, EvidenceId, FileId, JobId, RunId,
-    SpecDocId, SpecId, TaskId,
+    TaskId,
 };
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobEvent, ProjectJob, ProjectRoutine, Schedule};
@@ -127,19 +127,6 @@ impl Names<'_> {
             .map_or_else(|| "an action".into(), |a| request(self, &a.action.request))
     }
 
-    pub(crate) fn spec_doc(&self, id: SpecDocId) -> String {
-        self.project.spec_doc(id).map_or_else(
-            || "a specification document".into(),
-            |d| quote(&d.doc.title),
-        )
-    }
-
-    pub(crate) fn spec_entity(&self, id: SpecId) -> String {
-        self.project
-            .spec_entity(id)
-            .map_or_else(|| "a specification".into(), |s| quote(&s.spec.title))
-    }
-
     fn codebase(&self, id: CodebaseId) -> String {
         self.project
             .codebase(id)
@@ -256,10 +243,6 @@ fn comment_text(c: &Comment, n: &Names, on: Option<String>) -> String {
     let on = on.unwrap_or_else(|| match &c.on {
         Target::Task(t) => n.task(*t),
         Target::File(f) => n.file(*f),
-        Target::SpecItem { spec, item } => {
-            format!("{} item {}", words::spec_abbreviation(*spec), quote(item))
-        }
-        Target::Spec(s) => format!("specification {}", n.spec_entity(*s)),
     });
     let verb = if c.in_reply_to.is_some() {
         "Answered a comment on"
@@ -408,11 +391,11 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::BuilderNotice { agent, .. } => format!("Builder notified {}", n.agent(*agent)),
         P::BuilderTaskEdited { task, .. } => format!("Builder edited {}", n.task(*task)),
         P::TaskOpened { task, opening } => {
-            let links = task.spec_links();
+            let links = &task.specs;
             let for_specs = || {
                 links
                     .iter()
-                    .map(|part| format!("the {part}"))
+                    .map(|link| link.as_str())
                     .collect::<Vec<_>>()
                     .join(", ")
             };
@@ -522,13 +505,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::ActionProposed(a) => format!("{} wants to {}", n.agent(a.agent), request(n, &a.request)),
         P::Action { action, event } => action_event(n, *action, event),
         P::RoutineEgress(r) => routine_egress(r),
-        P::SpecWritten(s) => format!(
-            "{} the {} (revision {}, {})",
-            if s.revision > 1 { "Revised" } else { "Wrote" },
-            words::spec_name(s.kind).to_lowercase(),
-            s.revision,
-            words::spec_status(s.status)
-        ),
         P::FileAdded(f) => match &f.evidence {
             Some(e) => format!(
                 "Recorded {} as evidence of {} ({})",
@@ -607,35 +583,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             "Took back {}: no sandbox of the project shows it any more",
             path.display()
         ),
-        P::SpecDocumentWritten(doc) => format!(
-            "{} specification document {} (revision {})",
-            if doc.revision > 1 {
-                "Updated"
-            } else {
-                "Created"
-            },
-            quote(&doc.title),
-            doc.revision
-        ),
-        P::SpecDocumentRemoved { doc } => {
-            format!("Removed specification document {}", n.spec_doc(*doc))
-        }
-        P::SpecificationWritten(spec) => format!(
-            "{} specification {} in {}",
-            if spec.revision > 1 {
-                "Updated"
-            } else {
-                "Created"
-            },
-            quote(&spec.title),
-            quote(&spec.category)
-        ),
-        P::SpecificationRemoved { spec } => {
-            format!("Removed specification {}", n.spec_entity(*spec))
-        }
-        P::SpecificationReordered { doc, .. } => {
-            format!("Reordered specifications in {}", n.spec_doc(*doc))
-        }
         P::CodebaseAdded(c) => {
             format!("Added codebase {} at {}", quote(&c.name), c.path.display())
         }
@@ -832,6 +779,11 @@ fn setting(n: &Names, change: &SettingChange) -> String {
         ),
         SettingChange::AfterMerge(None) => "Cleared the after-merge command".into(),
         SettingChange::Sandbox(setup) => sandbox_setup(setup),
+        SettingChange::Specs(true) => "Turned specs on".into(),
+        SettingChange::Specs(false) => {
+            "Turned specs off: tasks need no spec link and the Specs tab is hidden".into()
+        }
+        SettingChange::SpecDir(dir) => format!("Set the spec folder to `{dir}/`"),
     }
 }
 
@@ -1090,7 +1042,6 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         }
         InboxItem::Nudge { task, .. } => format!("a nudge on {}", n.task(*task)),
         InboxItem::Scored { round } => format!("the score of round {round}"),
-        InboxItem::BuilderDocument { document } => format!("Builder created document {document}"),
         InboxItem::TeamReverted { change } => {
             format!("word that the builder reverted team change #{}", change.0)
         }
@@ -1122,12 +1073,6 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         InboxItem::Comment { on, .. } => match on {
             Target::Task(t) => format!("a comment on {}", n.task(*t)),
             Target::File(f) => format!("a comment on {}", n.file(*f)),
-            Target::SpecItem { spec, item } => format!(
-                "a comment on {} item {}",
-                words::spec_abbreviation(*spec),
-                quote(item)
-            ),
-            Target::Spec(s) => format!("a comment on specification {}", n.spec_entity(*s)),
         },
     }
 }
@@ -1176,25 +1121,13 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
                 snippet(why)
             )
         }
-        TaskEvent::SpecLinksSet(links) => {
+        TaskEvent::SpecsSet(links) => {
             if links.is_empty() {
                 format!("Cleared the spec links on {title}")
             } else {
                 let listed = links
                     .iter()
                     .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!("Linked {title} to {listed}")
-            }
-        }
-        TaskEvent::SpecIdsSet(ids) => {
-            if ids.is_empty() {
-                format!("Cleared linked specifications on {title}")
-            } else {
-                let listed = ids
-                    .iter()
-                    .map(|id| n.spec_entity(*id))
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!("Linked {title} to {listed}")

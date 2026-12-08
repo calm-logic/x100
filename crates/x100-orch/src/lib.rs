@@ -423,7 +423,7 @@ impl Orchestrator {
         blocking(move || specs::list(&ctx)).await
     }
 
-    pub async fn read_spec(
+    pub async fn spec_file(
         &self,
         project: ProjectId,
         path: String,

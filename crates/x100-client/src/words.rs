@@ -10,7 +10,6 @@ use x100_core::id::{HarnessId, MachineId};
 use x100_core::money::Money;
 use x100_core::rating::Difficulty;
 use x100_core::run::{ContextFill, LeaseState, RoomWait};
-use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::time::Timestamp;
 
 pub fn effort(e: Effort) -> &'static str {
@@ -275,22 +274,6 @@ pub fn agents(n: usize) -> String {
     }
 }
 
-pub fn spec_name(kind: SpecKind) -> &'static str {
-    match kind {
-        SpecKind::Brd => "Business requirements",
-        SpecKind::Prd => "Product requirements",
-        SpecKind::Add => "Architecture design",
-    }
-}
-
-pub fn spec_status(status: SpecStatus) -> &'static str {
-    match status {
-        SpecStatus::Draft => "Draft",
-        SpecStatus::Approved => "Approved",
-        SpecStatus::Withdrawn => "Withdrawn",
-    }
-}
-
 pub fn chat_pick(pick: Option<&x100_core::message::ChatPick>) -> String {
     let Some(pick) = pick else {
         return "Auto, the router chooses".into();
@@ -314,22 +297,6 @@ pub(crate) fn chat_pick_alone(pick: &x100_core::message::ChatPick) -> String {
             format!("{} effort", effort(e).to_lowercase())
         });
     format!("{model} at {effort}")
-}
-
-pub fn spec_short(kind: SpecKind) -> &'static str {
-    match kind {
-        SpecKind::Brd => "Business",
-        SpecKind::Prd => "Product",
-        SpecKind::Add => "Tech",
-    }
-}
-
-pub fn spec_abbreviation(kind: SpecKind) -> &'static str {
-    match kind {
-        SpecKind::Brd => "BRD",
-        SpecKind::Prd => "PRD",
-        SpecKind::Add => "ADD",
-    }
 }
 
 pub fn ask_me_about(level: AskMeAbout) -> &'static str {

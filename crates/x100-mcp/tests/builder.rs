@@ -34,8 +34,7 @@ when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the MCP d
 steps = [
   { text = "The builder wants a demo." },
   { call = { post = { to = "lead", text = "A demo it is. Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA demo for the builder's MCP server." } } },
-  { call = { raise_task = { title = "Build the MCP demo", ask = "Build the MCP demo.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Build the MCP demo", ask = "Build the MCP demo.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- BRD-1: The builder follows the work over MCP.\n" } } },
   { call = { upsert_spec = { doc = "sdc_00000000000000000000000001", code = "BRD-4", title = "Who approves a release", body = "The builder reviews the release.", category = "Demo", status = "approved" } } },
@@ -1331,8 +1330,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ask me three things" }
 steps = [
   { call = { post = { to = "lead", text = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nThree questions." } } },
-  { call = { raise_task = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "Which revoke case comes first?", attachments = [] } } },
   { call = { post = { to = "lead", text = "The header is in.", attachments = [] } } },
@@ -2226,8 +2224,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nShow a thread" }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nShow a thread." } } },
-  { call = { raise_task = { title = "Show a thread", ask = "Show a thread.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Show a thread", ask = "Show a thread.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "Ready to inspect the task.", attachments = [] } } },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting for the inspection request.", done = 5 } } } },

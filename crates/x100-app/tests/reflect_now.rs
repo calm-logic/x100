@@ -28,8 +28,7 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "\nHOLD" }
 repeat = true
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nHold the line." } } },
-  { call = { raise_task = { title = "HOLD", ask = "Hold the line.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "HOLD", ask = "Hold the line.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look again." } } } }, save = "later" },
   { call = { update_task = { task = "{{requested.task}}", progress = { note = "Holding.", done = 10 } } }, save = "hold" },

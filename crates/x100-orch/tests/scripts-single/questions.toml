@@ -13,9 +13,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ask me three things" }
 steps = [
   { call = { post = { to = "lead", text = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { write = "specs/request.md", content = "# Request\n\n## Three questions\nAsk the builder three things.\n" },
-  { run = "git add specs && git -c user.name=Lead -c user.email=lead@example.invalid commit -qm 'The request'" },
-  { call = { raise_task = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], specs = ["specs/request.md#three-questions"] } }, save = "requested" },
+  { call = { raise_task = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "Which revoke case comes first?", question = { header = "States", options = [ { label = "Ready", description = "Start now", recommended = true }, { label = "Later", description = "Wait for tomorrow" } ] }, attachments = [] } } },
   { call = { post = { to = "lead", text = "The header is in.", attachments = [] } } },

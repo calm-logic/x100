@@ -23,7 +23,7 @@ use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::run::{Failure, Lease, LeaseEvent, LeaseStart, RunPurpose, View};
-use x100_core::spec::{SpecKind, SpecPart};
+use x100_core::spec::SpecLink;
 use x100_core::task::{
     Assignment, Opening, Outcome, Phase, Report, ReviewState, Task, TaskEvent, TaskFailure,
     TaskState, Verdict,
@@ -140,13 +140,11 @@ impl Log {
                 raised_by: Party::Agent(LEAD),
                 attachments: vec![],
                 parent,
-                serves: parent.is_none().then(|| SpecPart {
-                    spec: SpecKind::Brd,
-                    section: Some("Waitlist".into()),
-                    item: None,
-                }),
-                also_serves: vec![],
-                spec_ids: vec![],
+                specs: parent
+                    .is_none()
+                    .then(|| SpecLink::parse("specs/waitlist.md#waitlist").unwrap())
+                    .into_iter()
+                    .collect(),
                 codebases: vec![],
             },
             opening: match to {
@@ -780,26 +778,13 @@ fn a_team_lead_holding_several_tasks_is_on_only_the_one_it_works() {
 }
 
 #[test]
-fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
-    use x100_client::roadmap::{SpecLink, tasks_for_spec};
-    use x100_core::spec::{SpecRevision, SpecStatus};
-
+fn a_task_shows_its_spec_links_as_written_in_its_row_and_thread() {
     let mut log = Log::new();
-    log.push(ProjectEvent::SpecWritten(SpecRevision {
-        kind: SpecKind::Brd,
-        author: LEAD,
-        revision: 1,
-        status: SpecStatus::Approved,
-        body: "# BRD\n## Goals\n- BRD-1: Local-first\n".into(),
-    }));
-    log.push(ProjectEvent::SpecWritten(SpecRevision {
-        kind: SpecKind::Add,
-        author: TECH,
-        revision: 1,
-        status: SpecStatus::Draft,
-        body: "# ADD\n## Storage\n- ADD-1: Append-only log\n".into(),
-    }));
     let epic = TaskId::from_u128(70);
+    let links = vec![
+        SpecLink::parse("specs/product.md#prd-1").unwrap(),
+        SpecLink::parse("specs/tech.md#append-only-log").unwrap(),
+    ];
     log.push(ProjectEvent::TaskOpened {
         task: Task {
             id: epic,
@@ -809,17 +794,7 @@ fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
             raised_by: Party::Agent(LEAD),
             attachments: vec![],
             parent: None,
-            serves: Some(SpecPart {
-                spec: SpecKind::Brd,
-                section: Some("Goals".into()),
-                item: Some("BRD-1: Local-first".into()),
-            }),
-            also_serves: vec![SpecPart {
-                spec: SpecKind::Add,
-                section: Some("Storage".into()),
-                item: Some("ADD-1: Append-only log".into()),
-            }],
-            spec_ids: vec![],
+            specs: links.clone(),
             codebases: vec![],
         },
         opening: Opening::Delegated(Assignment {
@@ -835,236 +810,15 @@ fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
     });
 
     let map = Roadmap::read(&log.state, &Folding::default());
-    assert_eq!(row(&map, epic).serves, vec!["BRD-1", "ADD-1"]);
+    assert_eq!(row(&map, epic).specs, vec!["prd-1", "append-only-log"]);
     let thread = Thread::read(&log.state, Target::Task(epic)).unwrap();
-    assert_eq!(
-        thread.spec_links,
-        vec![
-            SpecLink {
-                spec: SpecKind::Brd,
-                section: Some("Goals".into()),
-                item: Some("BRD-1: Local-first".into()),
-                label: "BRD: Goals > BRD-1: Local-first".into(),
-                missing: false,
-            },
-            SpecLink {
-                spec: SpecKind::Add,
-                section: Some("Storage".into()),
-                item: Some("ADD-1: Append-only log".into()),
-                label: "ADD: Storage > ADD-1: Append-only log".into(),
-                missing: false,
-            },
-        ]
-    );
-    let brd_tasks = tasks_for_spec(&log.state, SpecKind::Brd);
-    assert_eq!(brd_tasks.len(), 1);
-    assert_eq!(brd_tasks[0].code, "T-001");
-    assert_eq!(brd_tasks[0].targets, vec!["Goals > BRD-1: Local-first"]);
-
-    let add_tasks = tasks_for_spec(&log.state, SpecKind::Add);
-    assert_eq!(add_tasks.len(), 1);
-    assert_eq!(
-        add_tasks[0].targets,
-        vec!["Storage > ADD-1: Append-only log"]
-    );
-    assert!(tasks_for_spec(&log.state, SpecKind::Prd).is_empty());
-
-    log.push(ProjectEvent::SpecWritten(SpecRevision {
-        kind: SpecKind::Brd,
-        author: LEAD,
-        revision: 2,
-        status: SpecStatus::Approved,
-        body: "# BRD\n## Goals\n- BRD-2: Something else\n".into(),
-    }));
-    let thread = Thread::read(&log.state, Target::Task(epic)).unwrap();
-    assert!(thread.spec_links[0].missing);
-    assert!(!thread.spec_links[1].missing);
-}
-
-#[test]
-fn spec_items_list_numbered_lettered_and_bulleted_points_with_threads() {
-    use x100_client::roadmap::spec_items;
-    use x100_core::spec::{SpecRevision, SpecStatus};
-
-    let mut log = Log::new();
-    log.push(ProjectEvent::SpecWritten(SpecRevision {
-        kind: SpecKind::Prd,
-        author: LEAD,
-        revision: 1,
-        status: SpecStatus::Draft,
-        body: "# PRD\n## Auth\n1. PRD-1: Passwordless login\na) Magic links expire in 15m\n- Audit login attempts\n"
-            .into(),
-    }));
-    let prd1 = Target::SpecItem {
-        spec: SpecKind::Prd,
-        item: "PRD-1".into(),
-    };
-    assert_eq!(prd1.to_string(), "spec:prd:PRD-1");
-    assert_eq!("spec:prd:PRD-1".parse::<Target>().unwrap(), prd1);
-
-    log.comment(
-        50,
-        prd1.clone(),
-        Party::Builder,
-        None,
-        "Add passkey support.",
-    );
-    log.comment(
-        51,
-        prd1.clone(),
-        Party::Agent(LEAD),
-        Some(50),
-        "Added passkeys to PRD-1.",
-    );
-
-    let items = spec_items(&log.state, SpecKind::Prd);
-    assert_eq!(items.len(), 3);
-    assert_eq!(items[0].marker.as_deref(), Some("1."));
-    assert_eq!(items[0].code.as_deref(), Some("PRD-1"));
-    assert_eq!(items[0].comments, 2);
-    assert_eq!(items[1].marker.as_deref(), Some("a)"));
-    assert_eq!(items[2].marker, None);
-
-    let thread = Thread::read(&log.state, prd1.clone()).expect("spec item thread");
-    assert_eq!(thread.title, "PRD-1: Passwordless login");
-    assert_eq!(thread.about, "PRD \u{b7} Auth");
-    assert_eq!(thread.reaches, "Lead");
-    assert_eq!(thread.entries.len(), 2);
-
-    log.push(ProjectEvent::SpecWritten(SpecRevision {
-        kind: SpecKind::Prd,
-        author: LEAD,
-        revision: 2,
-        status: SpecStatus::Approved,
-        body: "# PRD\n## Auth\n1. PRD-2: SSO only\n".into(),
-    }));
-    let after = spec_items(&log.state, SpecKind::Prd);
+    assert_eq!(thread.specs, links);
     assert!(
-        after
-            .iter()
-            .any(|r| r.code.as_deref() == Some("PRD-2") && !r.removed)
-    );
-    assert!(
-        after
-            .iter()
-            .any(|r| r.target == prd1 && r.removed && r.comments == 2)
-    );
-}
-
-#[test]
-fn a_task_linked_to_a_first_class_spec_by_id_shows_the_spec_in_its_row() {
-    use x100_core::id::{SpecDocId, SpecId};
-    use x100_core::spec::{SpecDocument, SpecStatus, Specification};
-    let mut log = Log::new();
-    let doc = SpecDocId::from_u128(4001);
-    log.push(ProjectEvent::SpecDocumentWritten(SpecDocument {
-        id: doc,
-        title: "Architecture".into(),
-        description: "Core architecture specs".into(),
-        status: SpecStatus::Draft,
-        author: Some(LEAD),
-        revision: 1,
-    }));
-    let spec = SpecId::from_u128(4002);
-    log.push(ProjectEvent::SpecificationWritten(Specification {
-        id: spec,
-        doc,
-        code: Some("ARCH-7".into()),
-        title: "Event log".into(),
-        body: "All state derives from events.".into(),
-        category: "Storage".into(),
-        subcategory: None,
-        order: 0,
-        status: SpecStatus::Approved,
-        author: Some(LEAD),
-        revision: 1,
-    }));
-    let id = TaskId::from_u128(4003);
-    log.push(ProjectEvent::TaskOpened {
-        task: Task {
-            id,
-            title: "Log the events".into(),
-            ask: "Keep the log.".into(),
-            part: None,
-            raised_by: Party::Agent(LEAD),
-            attachments: vec![],
-            parent: None,
-            serves: None,
-            also_serves: vec![],
-            spec_ids: vec![spec],
-            codebases: vec![],
-        },
-        opening: Opening::Raised,
-    });
-    let map = Roadmap::read(&log.state, &Folding::default());
-    assert!(
-        row(&map, id).serves.iter().any(|s| s == "ARCH-7"),
-        "the Tasks row names the spec it serves: {:?}",
-        row(&map, id).serves
-    );
-}
-
-#[test]
-fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits() {
-    use x100_client::roadmap::spec_items;
-    use x100_core::id::{SpecDocId, SpecId};
-    use x100_core::spec::{SpecRevision, SpecStatus, Specification};
-
-    let mut log = Log::new();
-    log.push(ProjectEvent::SpecWritten(SpecRevision {
-        kind: SpecKind::Brd,
-        author: LEAD,
-        revision: 1,
-        status: SpecStatus::Draft,
-        body: "# BRD\n## Control\n- BRD-1: The builder controls the team.\n- BRD-2 The daemon owns state.\n- **BRD-4** Wrapped code, clean title.\n"
-            .into(),
-    }));
-    let curated = SpecId::from_u128(9100);
-    log.push(ProjectEvent::SpecificationWritten(Specification {
-        id: curated,
-        doc: SpecDocId::legacy(SpecKind::Brd),
-        code: Some("BRD-9".into()),
-        title: "Acceptance is a builder decision".into(),
-        body: "Only the builder accepts work.".into(),
-        category: "Control".into(),
-        subcategory: None,
-        order: 9,
-        status: SpecStatus::Approved,
-        author: Some(LEAD),
-        revision: 1,
-    }));
-    log.comment(
-        60,
-        Target::Spec(curated),
-        Party::Builder,
-        None,
-        "Keep this one.",
-    );
-
-    let rows = spec_items(&log.state, SpecKind::Brd);
-    let title = |code: &str| {
-        rows.iter()
-            .find(|r| r.code.as_deref() == Some(code))
-            .map(|r| r.title.clone())
-    };
-    assert_eq!(
-        title("BRD-1").as_deref(),
-        Some("The builder controls the team.")
-    );
-    assert_eq!(title("BRD-2").as_deref(), Some("The daemon owns state."));
-    assert_eq!(
-        title("BRD-4").as_deref(),
-        Some("Wrapped code, clean title."),
-        "a formatted code is not part of the title"
-    );
-    assert_eq!(
-        title("BRD-9").as_deref(),
-        Some("Acceptance is a builder decision"),
-        "listed although the document does not say it"
-    );
-    assert!(
-        rows.iter().all(|r| r.title != "BRD-1"),
-        "no row is titled by its code"
+        thread
+            .about
+            .ends_with("specs specs/product.md#prd-1, specs/tech.md#append-only-log"),
+        "{}",
+        thread.about
     );
 }
 

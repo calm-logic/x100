@@ -1,6 +1,6 @@
 mod common;
 
-use common::real::{PATIENCE, Program, Real, Watch, read_all, read_latest};
+use common::real::{PATIENCE, Program, Real, TODO_LINK, Watch, read_all, read_latest};
 use common::{crash, gone, group_members, lease_pids, running};
 use serde_json::json;
 use x100_core::agent::AgentState;
@@ -10,14 +10,13 @@ use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, ProjectId, TaskId};
 use x100_core::message::Route;
 use x100_core::run::{Lease, LeaseEvent, LeaseState, RunEvent, View};
-use x100_core::spec::SpecKind;
 use x100_core::task::{Outcome, TaskState};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_harness::terminal::{Emulator, Size};
 use x100_harness::testing::Reply;
 use x100_proto::ErrorCode;
 
-const BRD: &str = "# A todo app\n\nAdd, tick off and remove todos in the browser.\n";
+const BRIEF: &str = "# A todo app\n\nAdd, tick off and remove todos in the browser.\n";
 
 struct Ran {
     project: ProjectId,
@@ -69,8 +68,7 @@ async fn run_brief(
     assert_eq!(s.tasks().count(), 0, "a greeting opens no task");
     assert_eq!(s.project().unwrap().name(), NAME.0);
     let first_lease = *s.agent(lead).unwrap().leases.first().unwrap();
-    r.provider.reply(tool_reply(program, "write_spec", json!({"spec":"brd","status":"draft","body":"# BRD\n## Todo app\nManage tasks in the browser."})));
-    r.provider.reply(tool_reply(program, "raise_task", json!({"title":"Todo app","ask":"Write the BRD for a todo app, then report.","attachments":[],"serves":{"spec":"brd","section":"Todo app"}})));
+    r.provider.reply(tool_reply(program, "raise_task", json!({"title":"Todo app","ask":"Post the brief for a todo app, then report.","attachments":[],"specs":[TODO_LINK]})));
     r.provider.reply(Reply::Text("Ready to start.".into()));
     r.say(project, "Plan the todo app.").await;
     let task = r
@@ -130,15 +128,16 @@ async fn run_brief(
     let record = &s.lease(lease).unwrap().grant;
     assert_eq!(record.view, View::Terminal);
     assert_eq!(record.harness, r.harness());
-    assert_eq!(
-        s.spec(SpecKind::Brd).expect("the BRD is written").spec.body,
-        BRD
+    assert!(
+        s.messages()
+            .any(|m| m.message.route == Route::LeadToBuilder && m.message.body == BRIEF),
+        "the brief is posted"
     );
     let Some(TaskState::Done(_, report)) = s.task(task).map(|t| &t.state) else {
         unreachable!()
     };
     assert_eq!(report.outcome, Outcome::Completed);
-    assert_eq!(report.summary, "The BRD is written.");
+    assert_eq!(report.summary, "The brief is posted.");
 
     let backlog = read_all(&r.client, project, lease).await.len();
     let late_client = r.another_client().await;
@@ -423,18 +422,18 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
                     }),
                 },
                 Reply::Tool {
-                    name: "mcp__x100__write_spec".into(),
-                    input: json!({ "spec": "brd", "status": "draft", "body": BRD }),
+                    name: "mcp__x100__post".into(),
+                    input: json!({ "to": "lead", "text": BRIEF, "attachments": [] }),
                 },
                 Reply::Tool {
                     name: "mcp__x100__report".into(),
                     input: json!({
                         "task": task,
                         "outcome": "completed",
-                        "coverage": [{"requirement":"Write the BRD","spec":"BRD: Todo app","met":true,"how":"Read the saved BRD."}], "summary": "The BRD is written.",
+                        "coverage": [{"requirement":"Post the brief","spec":TODO_LINK,"met":true,"how":"Read the posted brief."}], "summary": "The brief is posted.",
                     }),
                 },
-                Reply::Text("Done: the BRD is written and the task reported.".into()),
+                Reply::Text("Done: the brief is posted and the task reported.".into()),
             ]
         })
         .await
@@ -493,8 +492,8 @@ fn codex_greet() -> Vec<Reply> {
 }
 
 fn codex_replies(task: TaskId) -> Vec<Reply> {
-    let spec = json!({ "spec": "brd", "status": "draft", "body": BRD });
-    let report = json!({ "task": task, "outcome": "completed", "coverage": [{"requirement":"Write the BRD","spec":"BRD: Todo app","met":true,"how":"Read the saved BRD."}], "summary": "The BRD is written." });
+    let brief = json!({ "to": "lead", "text": BRIEF, "attachments": [] });
+    let report = json!({ "task": task, "outcome": "completed", "coverage": [{"requirement":"Post the brief","spec":TODO_LINK,"met":true,"how":"Read the posted brief."}], "summary": "The brief is posted." });
     let report = exec(format!(
         "const r = await tools.mcp__x100__report({report}); text(JSON.stringify(r));"
     ));
@@ -502,12 +501,12 @@ fn codex_replies(task: TaskId) -> Vec<Reply> {
         patch("../escaped.md"),
         patch("todo.md"),
         exec(format!(
-            "const r = await tools.mcp__x100__write_spec({spec}); text(JSON.stringify(r));"
+            "const r = await tools.mcp__x100__post({brief}); text(JSON.stringify(r));"
         )),
         report.clone(),
         delete("todo.md"),
         report,
-        Reply::Text("Done: the BRD is written and the task reported.".into()),
+        Reply::Text("Done: the brief is posted and the task reported.".into()),
     ]
 }
 

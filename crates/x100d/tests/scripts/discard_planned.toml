@@ -10,8 +10,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nPrepare the roadmap" }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nKeep the roadmap current." } } },
-  { call = { raise_task = { title = "Prepare the roadmap", ask = "Prepare the roadmap.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Prepare the roadmap", ask = "Prepare the roadmap.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { raise_task = { title = "Obsolete decision", ask = "Record the owner's decision.", attachments = [], parent = "{{requested.task}}" } }, save = "obsolete" },
   { call = { raise_task = { title = "Obsolete follow-up", ask = "Confirm the wording.", attachments = [], parent = "{{obsolete.task}}" } } },

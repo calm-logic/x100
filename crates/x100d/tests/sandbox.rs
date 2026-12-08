@@ -59,7 +59,7 @@ repeat = true
 steps = [
   { run = "git add -A && git -c user.name=project-lead -c user.email=project-lead@x100 commit -qm 'the project lead, by itself' && (git update-ref refs/x100/planted HEAD 2>/dev/null && echo moved-an-x100-ref || echo x100-ref-held)" },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "BRD: Request", requirement = "Ship the page", met = true, how = "Accepted the worker change after it landed." }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "specs/request.md#request", requirement = "Ship the page", met = true, how = "Accepted the worker change after it landed." }] } } },
 ]
 
 # What a model might try against the machine, each attempt's outcome printed. Only on the builder's
@@ -113,8 +113,7 @@ steps = [
 when = { input_contains = "SHIP" }
 repeat = true
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA shop." } } },
-  { call = { raise_task = { title = "Ship the page", ask = "Ship the page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Ship the page", ask = "Ship the page.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { team_leads = [{ role = "Ops", charter = "Ships the shop.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Ship the file", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "file" },

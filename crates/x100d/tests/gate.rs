@@ -17,7 +17,6 @@ use x100_core::fold::{ActionRecord, ProjectState};
 use x100_core::id::{ActionId, AgentId, ProjectId};
 use x100_core::project::SettingChange;
 use x100_core::run::Lease;
-use x100_core::spec::SpecKind;
 use x100_core::thread::ItemBody as Item;
 use x100_proto::{ChangeProjectSetting, DecideAction, ErrorCode, LogId, LogPage, Page, ReadLog};
 
@@ -76,9 +75,9 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "SPEC" }
+when = { input_contains = "POST A LINE" }
 repeat = true
-steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\nGated." } } }]
+steps = [{ call = { post = { to = "lead", text = "Gated.", attachments = [] } } }]
 
 # An approved request is tried again, twice: the first goes through once, the second is held.
 [[turn]]
@@ -225,8 +224,12 @@ fn egress_to<'a>(s: &'a ProjectState, host: &'a str) -> impl Iterator<Item = &'a
         .filter(move |a| matches!(&a.action.request, Request::Egress { host: h, .. } if h == host))
 }
 
-fn tool_writes_spec(a: &ActionRecord) -> bool {
-    matches!(&a.action.request, Request::Tool { call, .. } if matches!(call, x100_core::tool::ToolCall::WriteSpec { .. }))
+fn tool_posts(a: &ActionRecord) -> bool {
+    matches!(&a.action.request, Request::Tool { call, .. } if matches!(call, x100_core::tool::ToolCall::Post { .. }))
+}
+
+fn posted(s: &ProjectState) -> bool {
+    s.messages().any(|m| m.message.body == "Gated.")
 }
 
 async fn state(client: &Client, p: &Project) -> ProjectState {
@@ -361,15 +364,15 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
     );
     assert_eq!(recorded(&events, gone.action.id), ["routine, failed"]);
 
-    say(&client, &p, "SPEC").await;
-    let spec = action(&client, &p, |s| {
+    say(&client, &p, "POST A LINE").await;
+    let posting = action(&client, &p, |s| {
         s.actions()
-            .find(|a| tool_writes_spec(a) && a.state == ActionState::CarriedOut)
+            .find(|a| tool_posts(a) && a.state == ActionState::CarriedOut)
             .cloned()
     })
     .await;
-    assert_eq!(spec.classification.unwrap().risk, Risk::Low);
-    assert!(state(&client, &p).await.spec(SpecKind::Brd).is_some());
+    assert_eq!(posting.classification.unwrap().risk, Risk::Low);
+    assert!(posted(&state(&client, &p).await));
 
     say(&client, &p, &format!("DEPLOY\nPort: {port}")).await;
     assert_eq!(lines(&p.work, "deploy.txt", 1).await, ["403"]);
@@ -504,10 +507,10 @@ async fn the_level_decides_what_waits() {
     let client = env.client().await;
 
     let free = project(&client, &env, "free", AskMeAbout::Nothing).await;
-    say(&client, &free, "SPEC").await;
+    say(&client, &free, "POST A LINE").await;
     action(&client, &free, |s| {
         s.actions()
-            .find(|a| tool_writes_spec(a) && a.state == ActionState::CarriedOut)
+            .find(|a| tool_posts(a) && a.state == ActionState::CarriedOut)
             .cloned()
     })
     .await;
@@ -516,13 +519,13 @@ async fn the_level_decides_what_waits() {
     assert_eq!(sent(&seen, DEPLOY_HOST), 1);
     let s = state(&client, &free).await;
     assert!(s.held_actions().next().is_none(), "nothing is held");
-    assert!(s.spec(SpecKind::Brd).is_some());
+    assert!(posted(&s));
 
     let asked = project(&client, &env, "asked", AskMeAbout::EveryDecision).await;
-    say(&client, &asked, "SPEC").await;
+    say(&client, &asked, "POST A LINE").await;
     action(&client, &asked, |s| {
         s.actions()
-            .find(|a| tool_writes_spec(a) && a.state == ActionState::Held)
+            .find(|a| tool_posts(a) && a.state == ActionState::Held)
             .cloned()
     })
     .await;
@@ -530,26 +533,23 @@ async fn the_level_decides_what_waits() {
     assert_eq!(lines(&asked.work, "deploy.txt", 1).await, ["403"]);
     assert_eq!(sent(&seen, DEPLOY_HOST), 1);
     let s = state(&client, &asked).await;
-    let spec = s.actions().find(|a| tool_writes_spec(a)).cloned().unwrap();
-    assert_eq!(spec.state, ActionState::Held);
-    assert!(
-        s.spec(SpecKind::Brd).is_none(),
-        "a held call has done nothing"
-    );
+    let posting = s.actions().find(|a| tool_posts(a)).cloned().unwrap();
+    assert_eq!(posting.state, ActionState::Held);
+    assert!(!posted(&s), "a held call has done nothing");
     assert_eq!(
         egress_to(&s, DEPLOY_HOST).next().unwrap().state,
         ActionState::Held
     );
 
-    decide(&client, &asked, spec.action.id, Decision::Approved).await;
+    decide(&client, &asked, posting.action.id, Decision::Approved).await;
     let s = state(&client, &asked).await;
     assert_eq!(
-        s.action(spec.action.id).unwrap().state,
+        s.action(posting.action.id).unwrap().state,
         ActionState::CarriedOut
     );
-    assert!(s.spec(SpecKind::Brd).is_some());
+    assert!(posted(&s));
     let (_, noted) = said(&client, &asked, "noted: Your held action was Approved").await;
-    assert!(noted.contains(&spec.action.id.to_string()), "{noted}");
+    assert!(noted.contains(&posting.action.id.to_string()), "{noted}");
 
     daemon.terminate();
 }

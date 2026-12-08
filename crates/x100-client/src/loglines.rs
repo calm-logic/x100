@@ -474,7 +474,6 @@ fn task_thread(n: &Names<'_>, target: &Target) -> Option<Target> {
         Target::File(file) => Some(Target::Task(
             n.project.file(*file)?.file.evidence.as_ref()?.task,
         )),
-        _ => None,
     }
 }
 

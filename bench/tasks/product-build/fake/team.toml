@@ -28,8 +28,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA book-lending app for a small office." } } },
-  { call = { raise_task = { title = "Shelf, a web app with an API that keeps track of the office's shared books", ask = "Shelf, a web app with an API that keeps track of the office's shared books.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Shelf, a web app with an API that keeps track of the office's shared books", ask = "Shelf, a web app with an API that keeps track of the office's shared books.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "- BRD-1: The office keeps track of its shared books." } } },
   { call = { write_spec = { spec = "prd", status = "draft", body = "- PRD-1: Books are added, lent, returned and searched, on the page and in the API." } } },
@@ -116,7 +115,7 @@ repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The round's work is in.", coverage = [{ requirement = "Office book lending", spec = "BRD: Request", met = true, how = "Reviewed the accepted round changes." }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The round's work is in.", coverage = [{ requirement = "Office book lending", spec = "specs/request.md#request", met = true, how = "Reviewed the accepted round changes." }] } } },
 ]
 
 # The leads. Each hands its task to a new developer, and accepts what comes back.

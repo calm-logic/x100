@@ -13,8 +13,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "Show the specs" }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA look at the specs." } } },
-  { call = { raise_task = { title = "Show the specs", ask = "Show the specs.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Show the specs", ask = "Show the specs.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { text = "Writing the BRD." },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Control\n- BRD-1: The builder controls the team.\n- BRD-2 The daemon owns state.\n" } } },

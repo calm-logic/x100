@@ -48,8 +48,7 @@ pub fn set_up(word: &str) -> String {
 when = {{ input_contains = "\nSCENARIO {word}" }}
 repeat = true
 steps = [
-  {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nHand work between connections." }} }} }},
-  {{ call = {{ raise_task = {{ title = "SCENARIO {word}", ask = "{word}: the work.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ raise_task = {{ title = "SCENARIO {word}", ask = "{word}: the work.", attachments = [], specs = ["specs/request.md#request"] }} }}, save = "requested" }},
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
   {{ call = {{ post = {{ to = "lead", text = "Ready for {word}?", attachments = [] }} }} }},
   {{ call = {{ wait = {{ task = "{{{{requested.task}}}}", progress = {{ note = "Waiting for the builder to begin.", done = 0 }} }} }} }},
@@ -126,6 +125,11 @@ impl Rig {
             .await
             .unwrap();
         let dir = PathBuf::from(env.project_dir(name));
+        crate::common::commit_files(
+            &dir,
+            &[("specs/request.md", crate::common::REQUEST)],
+            "The request",
+        );
         Rig {
             env,
             daemon,

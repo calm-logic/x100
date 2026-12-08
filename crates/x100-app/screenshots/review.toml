@@ -26,8 +26,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nShip the Fernleaf site" }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA farm's site." } } },
-  { call = { raise_task = { title = "Ship the Fernleaf site", ask = "Ship the Fernleaf site: one page and its styles.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Ship the Fernleaf site", ask = "Ship the Fernleaf site: one page and its styles.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "Fernleaf is set up. Are the merge review and check settings ready? Choose them in Settings, then say Go ahead.", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting for go.", done = 5 } } } },
@@ -126,7 +125,7 @@ when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The site is bui
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The Fernleaf site is ready to ship.", coverage = [{ requirement = "One page and its styles", spec = "BRD: Request", met = true, how = "Reviewed the landing that adds the page and styles." }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The Fernleaf site is ready to ship.", coverage = [{ requirement = "One page and its styles", spec = "specs/request.md#request", met = true, how = "Reviewed the landing that adds the page and styles." }] } } },
 ]
 
 [[turn]]

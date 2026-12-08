@@ -258,16 +258,8 @@ impl Field {
             Field::Spec => {
                 let mut named: Vec<String> = Vec::new();
                 for t in p.opened_tasks() {
-                    let codes = t.task.spec_ids.iter().filter_map(|id| {
-                        let s = p.spec_entity(*id)?;
-                        Some(s.spec.code.clone().unwrap_or_else(|| s.spec.title.clone()))
-                    });
-                    let parts = t
-                        .task
-                        .spec_links()
-                        .into_iter()
-                        .filter_map(|part| part.item.or(part.section));
-                    for n in codes.chain(parts) {
+                    for link in &t.task.specs {
+                        let n = link.as_str().to_owned();
                         if !named.contains(&n) {
                             named.push(n);
                         }

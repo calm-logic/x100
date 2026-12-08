@@ -24,8 +24,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nPlans." } } },
-  { call = { raise_task = { title = "SHIP", ask = "Read the plan.", attachments = ["{{input:Attached}}"], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "SHIP", ask = "Read the plan.", attachments = ["{{input:Attached}}"], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "{{input}}", attachments = [] } } },
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Reads plans.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
@@ -38,7 +37,7 @@ when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A report on Rea
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   # The merge lands in the accept, so the report goes up in the same turn.
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Read.", coverage = [{ spec = "BRD: Request", requirement = "Read the plan", met = true, how = "Tech reported the attached plan as evidence." }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Read.", coverage = [{ spec = "specs/request.md#request", requirement = "Read the plan", met = true, how = "Tech reported the attached plan as evidence." }] } } },
 ]
 
 # The builder's comment on the finished task, sent back to the builder whole.

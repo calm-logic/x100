@@ -26,8 +26,7 @@ price = {{ input = 1.0, output = 5.0 }}
 when = {{ input_contains = "\nBRIEF" }}
 repeat = true
 steps = [
-  {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nWrite the greeting." }} }} }},
-  {{ call = {{ raise_task = {{ title = "BRIEF", ask = "Write the greeting.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ raise_task = {{ title = "BRIEF", ask = "Write the greeting.", attachments = [], specs = ["specs/request.md#request"] }} }}, save = "requested" }},
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
   {{ call = {{ form_team = {{ team_leads = [{{ role = "Greetings", charter = "Greets.", effort = {{ min = "low", max = "high" }}, budget = 200000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Greetings}}}}" }}, task = {{ new = {{ title = "Greet the builder", ask = "A greeting in greeting.txt.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
@@ -67,7 +66,7 @@ when = {{ input_contains = "The greeting is in." }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Wrote the greeting.", coverage = [{{ spec = "BRD: Request", requirement = "Write the greeting", met = true, how = "Reviewed the greeting written by the Greeter." }}] }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Wrote the greeting.", coverage = [{{ spec = "specs/request.md#request", requirement = "Write the greeting", met = true, how = "Reviewed the greeting written by the Greeter." }}] }} }} }},
 ]
 
 [[turn]]

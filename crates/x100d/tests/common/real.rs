@@ -200,6 +200,11 @@ impl Real {
             .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
             .await
             .unwrap();
+        super::commit_files(
+            &self.projects_root().join("todo-app"),
+            &[("specs/todo.md", TODO_SPEC)],
+            "The spec",
+        );
         project
     }
 
@@ -380,3 +385,6 @@ impl Drop for Watch {
         self.task.abort();
     }
 }
+
+pub const TODO_SPEC: &str = "# Todo\n\n## Todo app\nManage tasks in the browser.\n";
+pub const TODO_LINK: &str = "specs/todo.md#todo-app";

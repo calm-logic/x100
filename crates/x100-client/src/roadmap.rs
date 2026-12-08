@@ -4,9 +4,9 @@ use x100_core::comment::{Said, Target};
 use x100_core::control::StopTarget;
 use x100_core::evidence::{EvidenceKind, Step};
 use x100_core::fold::{ProjectState, Rollup, Stuck, TaskRecord, Waiting, WaitingKind};
-use x100_core::id::{AgentId, EvidenceId, FileId, SpecDocId, TaskId};
+use x100_core::id::{AgentId, EvidenceId, FileId, TaskId};
 use x100_core::party::{Actor, Party};
-use x100_core::spec::{SpecKind, SpecPart};
+use x100_core::spec::SpecLink;
 use x100_core::task::{Level, Outcome, Phase, ReviewState, TaskState};
 use x100_core::task_search::{Matcher, Numbered, OPEN, TaskFilter, TaskStatus, ancestors};
 use x100_core::time::Timestamp;
@@ -117,7 +117,7 @@ pub struct Row {
     pub signals: Vec<String>,
     pub part: String,
     pub raised_by: String,
-    pub serves: Vec<String>,
+    pub specs: Vec<String>,
     pub workers: Vec<WorkerBadge>,
     pub below: Option<Below>,
     pub collapsed: bool,
@@ -364,20 +364,7 @@ impl Walk<'_> {
                 .collect(),
             part: t.task.part.clone().unwrap_or_else(|| "-".into()),
             raised_by: party(p, t.task.raised_by),
-            serves: t
-                .spec_links()
-                .iter()
-                .map(SpecPart::short_label)
-                .chain(t.spec_ids().iter().filter_map(|id| {
-                    let spec = p.spec_entity(*id)?;
-                    Some(
-                        spec.spec
-                            .code
-                            .clone()
-                            .unwrap_or_else(|| spec.spec.title.clone()),
-                    )
-                }))
-                .collect(),
+            specs: t.task.specs.iter().map(|l| l.anchor().to_owned()).collect(),
             workers,
             below: (rollup.below > 0).then_some(Below {
                 tasks: rollup.below,
@@ -510,181 +497,11 @@ pub struct Entry {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SpecLink {
-    pub spec: SpecKind,
-    pub section: Option<String>,
-    pub item: Option<String>,
-    pub label: String,
-    pub missing: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SpecTaskLink {
-    pub id: TaskId,
-    pub code: String,
-    pub title: String,
-    pub status: Status,
-    pub targets: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SpecItemRow {
-    pub target: Target,
-    pub section: Option<String>,
-    pub marker: Option<String>,
-    pub code: Option<String>,
-    pub text: String,
-    pub title: String,
-    pub comments: usize,
-    pub latest_comment_from_agent: bool,
-    pub linked_tasks: Vec<String>,
-    pub removed: bool,
-}
-
-impl SpecItemRow {
-    pub fn label(&self) -> String {
-        match &self.code {
-            Some(code) if code != &self.title => format!("{code} {}", self.title),
-            _ => self.title.clone(),
-        }
-    }
-}
-
-pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
-    let Some(rec) = p.spec(kind) else {
-        return Vec::new();
-    };
-    let order = opened_order(p);
-    let task_links: Vec<(String, Vec<SpecPart>)> = order
-        .into_iter()
-        .enumerate()
-        .map(|(i, t)| (task_code(i + 1), t.spec_links()))
-        .collect();
-
-    let mut seen = BTreeSet::new();
-    let mut rows = Vec::new();
-    for item in rec.spec.items() {
-        let key = item.key();
-        let id = p.spec_item_of(kind, &key);
-        seen.extend(id);
-        let thread = id
-            .and_then(|id| p.spec_entity(id))
-            .map_or(&[][..], |r| r.thread.as_slice());
-        let (comments, latest_comment_from_agent) = {
-            let mut count = 0usize;
-            let mut latest_agent = false;
-            for c in thread.iter().filter_map(|e| e.comment()) {
-                count += 1;
-                latest_agent = !matches!(c.by, Party::Builder);
-            }
-            (count, latest_agent)
-        };
-        let linked_tasks: Vec<String> = task_links
-            .iter()
-            .filter(|(_, links)| {
-                links.iter().any(|link| {
-                    link.spec == kind
-                        && match link.item.as_deref() {
-                            Some(raw) => {
-                                raw.eq_ignore_ascii_case(item.text)
-                                    || item.code.is_some_and(|c| raw.eq_ignore_ascii_case(c))
-                                    || raw.eq_ignore_ascii_case(&key)
-                            }
-                            None => false,
-                        }
-                })
-            })
-            .map(|(code, _)| code.clone())
-            .collect();
-        rows.push(SpecItemRow {
-            target: Target::SpecItem {
-                spec: kind,
-                item: key,
-            },
-            section: item.section.map(str::to_owned),
-            marker: item.marker.map(str::to_owned),
-            code: item.code.map(str::to_owned),
-            text: item.text.to_owned(),
-            title: id.and_then(|id| p.spec_entity(id)).map_or_else(
-                || x100_core::spec::title_of(item.text).to_owned(),
-                |r| r.spec.title.clone(),
-            ),
-            comments,
-            latest_comment_from_agent,
-            linked_tasks,
-            removed: false,
-        });
-    }
-    for r in p.spec_entities() {
-        if r.spec.doc != SpecDocId::legacy(kind) || seen.contains(&r.spec.id) {
-            continue;
-        }
-        let mut comments = 0usize;
-        let mut latest_comment_from_agent = false;
-        for c in r.thread.iter().filter_map(|e| e.comment()) {
-            comments += 1;
-            latest_comment_from_agent = !matches!(c.by, Party::Builder);
-        }
-        rows.push(SpecItemRow {
-            target: match &r.spec.code {
-                Some(code) => Target::SpecItem {
-                    spec: kind,
-                    item: code.clone(),
-                },
-                None => Target::Spec(r.spec.id),
-            },
-            section: None,
-            marker: None,
-            code: r.spec.code.clone(),
-            text: r.spec.title.clone(),
-            title: r.spec.title.clone(),
-            comments,
-            latest_comment_from_agent,
-            linked_tasks: Vec::new(),
-            removed: true,
-        });
-    }
-    rows
-}
-
-pub fn tasks_for_spec(p: &ProjectState, kind: SpecKind) -> Vec<SpecTaskLink> {
-    let order = opened_order(p);
-    order
-        .into_iter()
-        .enumerate()
-        .filter_map(|(i, t)| {
-            let targets: Vec<String> = t
-                .spec_links()
-                .into_iter()
-                .filter(|link| link.spec == kind)
-                .map(|link| match (link.section, link.item) {
-                    (Some(sec), Some(item)) => format!("{sec} > {item}"),
-                    (None, Some(item)) => item,
-                    (Some(sec), None) => sec,
-                    (None, None) => "Whole spec".into(),
-                })
-                .collect();
-            if targets.is_empty() {
-                return None;
-            }
-            Some(SpecTaskLink {
-                id: t.task.id,
-                code: task_code(i + 1),
-                title: t.task.title.clone(),
-                status: Status::of(p, t),
-                targets,
-            })
-        })
-        .collect()
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Thread {
     pub on: Target,
     pub title: String,
     pub about: String,
-    pub spec_links: Vec<SpecLink>,
-    pub active_tasks: Vec<SpecTaskLink>,
+    pub specs: Vec<SpecLink>,
     pub reaches: String,
     pub finished: bool,
     pub entries: Vec<Entry>,
@@ -698,7 +515,7 @@ impl Thread {
             .comment_route(on.clone())
             .map_or_else(|| "the project lead".to_owned(), |a| role(p, a));
         let mut entries = Vec::with_capacity(said.len() + 1);
-        let (title, about, spec_links, active_tasks, finished) = match &on {
+        let (title, about, specs, finished) = match &on {
             Target::Task(id) => {
                 let id = *id;
                 let t = p.task(id)?;
@@ -721,36 +538,17 @@ impl Thread {
                 if let (TaskState::Cancelled(..), Some(reason)) = (&t.state, &t.discarded) {
                     about.push_str(&format!(" \u{b7} {reason}"));
                 }
-                let links = t.spec_links();
+                let links = &t.task.specs;
                 if !links.is_empty() {
                     let joined = links
                         .iter()
-                        .map(SpecPart::short_label)
+                        .map(SpecLink::as_str)
                         .collect::<Vec<_>>()
                         .join(", ");
-                    about.push_str(&format!(" \u{b7} serves {joined}"));
+                    about.push_str(&format!(" \u{b7} specs {joined}"));
                 }
-                let spec_links = links
-                    .iter()
-                    .map(|part| {
-                        let missing = p.spec(part.spec).is_some_and(|s| !part.found_in(&s.spec));
-                        SpecLink {
-                            spec: part.spec,
-                            section: part.section.clone(),
-                            item: part.item.clone(),
-                            label: part.to_string(),
-                            missing,
-                        }
-                    })
-                    .collect();
                 let finished = t.state.is_finished();
-                (
-                    t.task.title.clone(),
-                    about,
-                    spec_links,
-                    Vec::new(),
-                    finished,
-                )
+                (t.task.title.clone(), about, links.clone(), finished)
             }
             Target::File(id) => {
                 let f = p.file(*id)?;
@@ -760,85 +558,7 @@ impl Thread {
                     party(p, f.file.added_by),
                     words::size(f.file.size)
                 );
-                (f.file.name.clone(), about, Vec::new(), Vec::new(), false)
-            }
-            Target::SpecItem { spec, item } => {
-                let abbr = words::spec_abbreviation(*spec);
-                let found = p.spec(*spec).and_then(|s| s.spec.find_item_by_key(item));
-                let (title, about) = match &found {
-                    Some(found) => {
-                        let about = match found.section {
-                            Some(sec) => format!("{abbr} \u{b7} {sec}"),
-                            None => abbr.to_owned(),
-                        };
-                        (found.text.to_owned(), about)
-                    }
-                    None => (
-                        item.clone(),
-                        format!("{abbr} \u{b7} removed from latest revision"),
-                    ),
-                };
-                let order = opened_order(p);
-                let active_tasks = order
-                    .into_iter()
-                    .enumerate()
-                    .filter(|(_, t)| !t.state.is_finished())
-                    .filter_map(|(i, t)| {
-                        let matches = t.spec_links().into_iter().any(|link| {
-                            if link.spec != *spec {
-                                return false;
-                            }
-                            match (&link.item, &link.section) {
-                                (Some(raw), _) => {
-                                    raw.eq_ignore_ascii_case(item)
-                                        || found.as_ref().is_some_and(|f| {
-                                            raw.eq_ignore_ascii_case(f.text)
-                                                || f.code
-                                                    .is_some_and(|c| raw.eq_ignore_ascii_case(c))
-                                        })
-                                }
-                                (None, Some(sec)) => found.as_ref().is_some_and(|f| {
-                                    f.section
-                                        .is_some_and(|s| s.eq_ignore_ascii_case(sec.trim()))
-                                }),
-                                (None, None) => true,
-                            }
-                        });
-                        matches.then(|| SpecTaskLink {
-                            id: t.task.id,
-                            code: task_code(i + 1),
-                            title: t.task.title.clone(),
-                            status: Status::of(p, t),
-                            targets: Vec::new(),
-                        })
-                    })
-                    .collect();
-                (title, about, Vec::new(), active_tasks, false)
-            }
-            Target::Spec(id) => {
-                let s = p.spec_entity(*id)?;
-                let doc = p
-                    .spec_doc(s.spec.doc)
-                    .map(|d| d.doc.title.as_str())
-                    .unwrap_or("Spec");
-                let about = match &s.spec.subcategory {
-                    Some(sub) => format!("{doc} \u{b7} {} / {sub}", s.spec.category),
-                    None => format!("{doc} \u{b7} {}", s.spec.category),
-                };
-                let order = opened_order(p);
-                let active_tasks = order
-                    .into_iter()
-                    .enumerate()
-                    .filter(|(_, t)| !t.state.is_finished() && t.task.spec_ids.contains(id))
-                    .map(|(i, t)| SpecTaskLink {
-                        id: t.task.id,
-                        code: task_code(i + 1),
-                        title: t.task.title.clone(),
-                        status: Status::of(p, t),
-                        targets: Vec::new(),
-                    })
-                    .collect();
-                (s.spec.title.clone(), about, Vec::new(), active_tasks, false)
+                (f.file.name.clone(), about, Vec::new(), false)
             }
         };
         for e in said {
@@ -939,14 +659,13 @@ impl Thread {
         }
         let merge = match &on {
             Target::Task(id) => crate::review::waits(p, *id),
-            Target::File(_) | Target::SpecItem { .. } | Target::Spec(_) => None,
+            Target::File(_) => None,
         };
         Some(Thread {
             on,
             title,
             about,
-            spec_links,
-            active_tasks,
+            specs,
             reaches,
             finished,
             entries,

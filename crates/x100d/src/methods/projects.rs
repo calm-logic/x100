@@ -339,8 +339,12 @@ pub async fn set_objective(hub: &Hub, p: x100_proto::SetObjective) -> Result<Don
     Ok(Done {})
 }
 
-pub async fn change_setting(hub: &Hub, p: ChangeProjectSetting) -> Result<Done, RpcError> {
+pub async fn change_setting(hub: &Hub, mut p: ChangeProjectSetting) -> Result<Done, RpcError> {
     let store = project(hub, p.project)?;
+    if let SettingChange::SpecDir(dir) = &mut p.change {
+        *dir = x100_core::spec::spec_dir(dir)
+            .map_err(|why| RpcError::new(ErrorCode::Rejected, why))?;
+    }
     match &p.change {
         SettingChange::Homebox(_) => {
             return Err(RpcError::new(

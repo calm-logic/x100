@@ -21,8 +21,7 @@ price = { input = 5.0, output = 25.0 }
 [[turn]]
 when = { input_contains = "Set up the farm" }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA page for the farm." } } },
-  { call = { raise_task = { title = "Set up the farm", ask = "Set up the farm.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Set up the farm", ask = "Set up the farm.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "Set up.", attachments = [] } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Set up." } } },

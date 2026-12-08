@@ -17,8 +17,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Compare the two lookups" }
 steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nCompare an index scan with a hash lookup." } } },
-  { call = { raise_task = { title = "Compare the two lookups", ask = "Compare the two lookups.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "setup" },
+  { call = { raise_task = { title = "Compare the two lookups", ask = "Compare the two lookups.", attachments = [], specs = ["specs/request.md#request"] } }, save = "setup" },
   { call = { start_task = { task = "{{setup.task}}" } } },
   { thinking = "I'm checking how the two lookups differ before I start: an index scan reads in order, a hash lookup goes straight to the row." },
   { text = "I'll ask a subagent how the users table is indexed, then write the comparison down." },
