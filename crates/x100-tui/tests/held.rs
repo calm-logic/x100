@@ -224,7 +224,16 @@ fn the_dock_stays_in_place_while_the_chat_scrolls() {
     let s = run.stacked();
     let mut screen = run.tui_sized(Remember::none(), 120, 24);
     screen.tui.app.open_project(s.project);
-    let before = screen.wait_for("the first approval", |t| t.contains("Approval · 1 of 3"));
+    screen.wait_for("the first approval", |t| t.contains("Approval · 1 of 3"));
+    let mut before = screen.text();
+    for _ in 0..50 {
+        std::thread::sleep(Duration::from_millis(100));
+        let now = screen.text();
+        if now == before {
+            break;
+        }
+        before = now;
+    }
     let at = first_line_of(&before, "Approval · 1 of 3").unwrap();
     for _ in 0..3 {
         screen.press(KeyCode::PageUp);
@@ -341,7 +350,7 @@ fn there_is_no_held_tab_and_a_and_d_type_letters_in_the_chat() {
 fn the_dock_says_the_time_since_the_item_waited_and_the_clock_it_reads_is_the_apps() {
     let run = Run::scripted(STACK_SCRIPT, &[]);
     let s = run.stacked();
-    let mut screen = run.tui_sized(Remember::none(), 120, 48);
+    let mut screen = run.tui_sized(Remember::none(), 200, 48);
     screen.tui.app.open_project(s.project);
     let text = screen.wait_for("the first approval", |t| t.contains("Approval · 1 of 3"));
     let since = state(&run, s.project).action(s.first).unwrap().proposed;
@@ -352,5 +361,5 @@ fn the_dock_says_the_time_since_the_item_waited_and_the_clock_it_reads_is_the_ap
         text.contains("Alt+Y approve") && text.contains("Ctrl-Y copies a message"),
         "{text}"
     );
-    assert!(text.matches("Tab next").count() <= 1, "{text}");
+    assert_eq!(text.matches("Tab next").count(), 1, "{text}");
 }

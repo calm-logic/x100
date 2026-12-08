@@ -988,7 +988,19 @@ fn the_open_in_chat_link_is_not_drawn_in_the_chat_it_would_point_at() {
                 .any(|i| i.kind == "action" && i.text.ends_with("held for you"))
         })
     });
-    assert!(!o.drawn("open-in-chat-0") && !o.drawn("open-in-chat-1") && !o.drawn("open-in-chat-2"));
+    let rows: Vec<usize> = o.vcx.read(|cx| {
+        pane.read(cx)
+            .items_shown(cx)
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| i.kind == "action" && i.text.ends_with("held for you"))
+            .map(|(n, _)| n)
+            .collect()
+    });
+    assert!(!rows.is_empty());
+    for n in rows {
+        assert!(!o.drawn(leak(format!("open-in-chat-{n}"))), "row {n}");
+    }
 }
 
 #[test]
