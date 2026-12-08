@@ -107,9 +107,9 @@ fn pause_icon(paused: bool) -> impl IntoElement {
                 let o = bounds.origin;
                 if paused {
                     let pts = [
-                        point(o.x + px(s * 0.28), o.y + px(s * 0.16)),
-                        point(o.x + px(s * 0.84), o.y + px(s * 0.50)),
-                        point(o.x + px(s * 0.28), o.y + px(s * 0.84)),
+                        point(o.x + gpui::px(s * 0.28), o.y + gpui::px(s * 0.16)),
+                        point(o.x + gpui::px(s * 0.84), o.y + gpui::px(s * 0.50)),
+                        point(o.x + gpui::px(s * 0.28), o.y + gpui::px(s * 0.84)),
                     ];
                     let mut tri = PathBuilder::fill();
                     tri.add_polygon(&pts, true);
@@ -117,11 +117,12 @@ fn pause_icon(paused: bool) -> impl IntoElement {
                         window.paint_path(path, colour);
                     }
                 } else {
-                    let bw = px(s * 0.22);
-                    let bh = px(s * 0.68);
-                    let top = o.y + px(s * 0.16);
+                    let bw = gpui::px(s * 0.22);
+                    let bh = gpui::px(s * 0.68);
+                    let top = o.y + gpui::px(s * 0.16);
                     for left in [0.22, 0.56] {
-                        let b = Bounds::new(point(o.x + px(s * left), top), gpui::size(bw, bh));
+                        let b =
+                            Bounds::new(point(o.x + gpui::px(s * left), top), gpui::size(bw, bh));
                         window.paint_quad(gpui::fill(b, colour).corner_radii(px(1.5)));
                     }
                 }

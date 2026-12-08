@@ -261,7 +261,7 @@ impl Glass {
             bounds.size.width * sx * grow,
             bounds.size.height * sy * grow,
         );
-        let centre = bounds.center() - point(px(0.), px(lift));
+        let centre = bounds.center() - point(px(0.), gpui::px(lift));
         let rect = Bounds::new(centre - point(w / 2., h / 2.), size(w, h));
         let corners = Corners::all(w.min(h) / 2.);
         let s = kind.shadows[0].lerp(kind.shadows[1], shade);

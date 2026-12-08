@@ -66,7 +66,7 @@ pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
         let rim = mix(boxed, whole.dilate(px(-1.)), reach);
         window.paint_quad(quad(
             rim,
-            Corners::all(px(lerp(BOX_RADIUS, 10., reach))),
+            Corners::all(gpui::px(lerp(BOX_RADIUS, 10., reach))),
             theme::transparent(),
             px(1.5),
             white(0.55 * (1. - reach)),
@@ -79,12 +79,16 @@ pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
     let d = 88. * lerp(0.55, 1., bezier(0.34, 1.56, 0.64, 1., born.min(1.)));
     let wobble = (t * 22.).sin() * 0.09 * (1. - spread) * born;
     let orb = Bounds::new(
-        boxed.center() - point(px(d * (1. + wobble) / 2.), px(d * (1. - wobble) / 2.)),
-        size(px(d * (1. + wobble)), px(d * (1. - wobble))),
+        boxed.center()
+            - point(
+                gpui::px(d * (1. + wobble) / 2.),
+                gpui::px(d * (1. - wobble) / 2.),
+            ),
+        size(gpui::px(d * (1. + wobble)), gpui::px(d * (1. - wobble))),
     );
     let shape = mix(orb, boxed, spread);
     let short = f32::from(shape.size.height.min(shape.size.width));
-    let radius = px(lerp(short / 2., BOX_RADIUS, spread).min(short / 2.));
+    let radius = gpui::px(lerp(short / 2., BOX_RADIUS, spread).min(short / 2.));
     let solid = 1. - phase(t, 0.62, 1.);
     if solid <= 0. {
         return;
@@ -96,7 +100,7 @@ pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
         &[gpui::BoxShadow {
             color: white(0.28 * solid * (1. - spread * 0.6)),
             offset: point(px(0.), px(0.)),
-            blur_radius: px(lerp(30., 22., spread)),
+            blur_radius: gpui::px(lerp(30., 22., spread)),
             spread_radius: px(0.),
             inset: false,
         }],
@@ -124,7 +128,7 @@ pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
             gpui::BoxShadow {
                 color: white(0.18 * solid * glassy.max(0.3)),
                 offset: point(px(0.), px(0.)),
-                blur_radius: px(lerp(26., 14., spread)),
+                blur_radius: gpui::px(lerp(26., 14., spread)),
                 spread_radius: px(0.),
                 inset: true,
             },

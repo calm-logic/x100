@@ -287,13 +287,16 @@ pub fn cog_icon(size: f32) -> impl IntoElement {
                 let cx = f32::from(bounds.origin.x) + s * 0.5;
                 let cy = f32::from(bounds.origin.y) + s * 0.5;
                 let colour = theme::muted();
-                let stroke = px((s * 0.095).clamp(1.1, 1.5));
+                let stroke = gpui::px((s * 0.095).clamp(1.1, 1.5));
 
                 let r_inner = s * 0.15;
                 let inner_pts: Vec<_> = (0..16)
                     .map(|i| {
                         let a = i as f32 * std::f32::consts::TAU / 16.;
-                        point(px(cx + r_inner * a.cos()), px(cy + r_inner * a.sin()))
+                        point(
+                            gpui::px(cx + r_inner * a.cos()),
+                            gpui::px(cy + r_inner * a.sin()),
+                        )
                     })
                     .collect();
                 let mut inner = gpui::PathBuilder::stroke(stroke);
@@ -306,7 +309,10 @@ pub fn cog_icon(size: f32) -> impl IntoElement {
                 let body_pts: Vec<_> = (0..24)
                     .map(|i| {
                         let a = i as f32 * std::f32::consts::TAU / 24.;
-                        point(px(cx + r_body * a.cos()), px(cy + r_body * a.sin()))
+                        point(
+                            gpui::px(cx + r_body * a.cos()),
+                            gpui::px(cy + r_body * a.sin()),
+                        )
                     })
                     .collect();
                 let mut body = gpui::PathBuilder::stroke(stroke);
@@ -318,9 +324,15 @@ pub fn cog_icon(size: f32) -> impl IntoElement {
                 let r_tip = s * 0.44;
                 for i in 0..8 {
                     let a = i as f32 * std::f32::consts::FRAC_PI_4;
-                    let mut tooth = gpui::PathBuilder::stroke(px((s * 0.11).clamp(1.2, 1.7)));
-                    tooth.move_to(point(px(cx + r_body * a.cos()), px(cy + r_body * a.sin())));
-                    tooth.line_to(point(px(cx + r_tip * a.cos()), px(cy + r_tip * a.sin())));
+                    let mut tooth = gpui::PathBuilder::stroke(gpui::px((s * 0.11).clamp(1.2, 1.7)));
+                    tooth.move_to(point(
+                        gpui::px(cx + r_body * a.cos()),
+                        gpui::px(cy + r_body * a.sin()),
+                    ));
+                    tooth.line_to(point(
+                        gpui::px(cx + r_tip * a.cos()),
+                        gpui::px(cy + r_tip * a.sin()),
+                    ));
                     if let Ok(path) = tooth.build() {
                         window.paint_path(path, colour);
                     }

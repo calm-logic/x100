@@ -53,10 +53,10 @@ fn paint(bounds: Bounds<Pixels>, look: Appearance, window: &mut Window) {
     let s = f32::from(bounds.size.width.min(bounds.size.height));
     let line = (s / 24.).clamp(1.25, 2.5);
     let o = bounds.origin;
-    let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+    let at = |x: f32, y: f32| point(o.x + gpui::px(x * s), o.y + gpui::px(y * s));
     let m = (line / 2. + 0.5) / s;
     let shape = outline(look.outline, m);
-    let mut path = PathBuilder::stroke(px(line));
+    let mut path = PathBuilder::stroke(gpui::px(line));
     let points: Vec<Point<Pixels>> = shape.iter().map(|(x, y)| at(*x, *y)).collect();
     path.add_polygon(&points, true);
     if let Ok(path) = path.build() {
@@ -70,7 +70,7 @@ fn paint_working(bounds: Bounds<Pixels>, look: Appearance, seed: u64, window: &m
     let s = f32::from(bounds.size.width.min(bounds.size.height));
     let line = (s / 24.).clamp(1.25, 2.5);
     let o = bounds.origin;
-    let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+    let at = |x: f32, y: f32| point(o.x + gpui::px(x * s), o.y + gpui::px(y * s));
     let amp = if s >= 56. { MAX_AMP } else { MAX_AMP * 0.72 };
     let m = ((line / 2. + 0.5) / s + amp).min(0.18);
     let base = resample_closed(&outline(look.outline, m), RING_N);
@@ -100,7 +100,7 @@ fn paint_working(bounds: Bounds<Pixels>, look: Appearance, seed: u64, window: &m
             )
         })
         .collect();
-    let mut path = PathBuilder::stroke(px(line));
+    let mut path = PathBuilder::stroke(gpui::px(line));
     path.add_polygon(&points, true);
     if let Ok(path) = path.build() {
         window.paint_path(path, colour);
@@ -112,15 +112,15 @@ fn paint_working(bounds: Bounds<Pixels>, look: Appearance, seed: u64, window: &m
 fn paint_eyes(bounds: Bounds<Pixels>, look: Appearance, colour: gpui::Rgba, window: &mut Window) {
     let s = f32::from(bounds.size.width.min(bounds.size.height));
     let o = bounds.origin;
-    let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+    let at = |x: f32, y: f32| point(o.x + gpui::px(x * s), o.y + gpui::px(y * s));
     let eyes = eyes(look.outline);
     for x in [0.5 - eyes.apart / 2., 0.5 + eyes.apart / 2.] {
         let (w, h) = (eyes.w * s, eyes.h * s);
         let b = Bounds::new(
             at(x - eyes.w / 2., eyes.y - eyes.h / 2.),
-            gpui::size(px(w), px(h)),
+            gpui::size(gpui::px(w), gpui::px(h)),
         );
-        window.paint_quad(gpui::fill(b, colour).corner_radii(px(w / 2.)));
+        window.paint_quad(gpui::fill(b, colour).corner_radii(gpui::px(w / 2.)));
     }
 }
 

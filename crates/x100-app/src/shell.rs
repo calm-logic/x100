@@ -115,14 +115,15 @@ impl Shell {
 
     fn resize_sidebar_to(&mut self, x: Pixels, cx: &mut Context<Self>) {
         let bounds = *self.shell_bounds.borrow();
-        let total_width = f32::from(bounds.size.width);
+        let total_width = f32::from(bounds.size.width) / crate::zoom::level();
         let max_by_window = if total_width > 0. {
             (total_width - MIN_CHAT_WIDTH).max(MIN_SIDEBAR_WIDTH)
         } else {
             MAX_SIDEBAR_WIDTH
         };
         let max_width = MAX_SIDEBAR_WIDTH.min(max_by_window);
-        let width = f32::from(x - bounds.origin.x).clamp(MIN_SIDEBAR_WIDTH, max_width);
+        let width = (f32::from(x - bounds.origin.x) / crate::zoom::level())
+            .clamp(MIN_SIDEBAR_WIDTH, max_width);
         if (width - self.sidebar_width).abs() > 0.25 {
             self.sidebar_width = width;
             cx.notify();
@@ -158,8 +159,8 @@ impl Shell {
         if width <= 0. {
             return;
         }
-        let min_share = (MIN_CHAT_WIDTH / width).clamp(0.15, 0.5);
-        let max_share = (1. - MIN_MAIN_WIDTH / width).clamp(min_share, 0.85);
+        let min_share = (MIN_CHAT_WIDTH * crate::zoom::level() / width).clamp(0.15, 0.5);
+        let max_share = (1. - MIN_MAIN_WIDTH * crate::zoom::level() / width).clamp(min_share, 0.85);
         let share = (f32::from(x - bounds.origin.x) / width).clamp(min_share, max_share);
         if (share - self.chat_share).abs() > 1e-4 {
             self.chat_share = share;

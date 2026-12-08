@@ -225,7 +225,7 @@ impl LiquidRenderer {
             (s.ex + s.ro + pad).min(vw * 0.5),
             (s.ey + s.ro + pad).min(vh * 0.5),
         );
-        let at = point(px(vw * 0.5 - hw), px(vh * 0.5 - hh));
+        let at = point(gpui::px(vw * 0.5 - hw), gpui::px(vh * 0.5 - hh));
         let span = (hw * 2.0, hh * 2.0);
         let density = scale.min(MOST / span.0.max(span.1));
         let target = Target {
@@ -234,7 +234,7 @@ impl LiquidRenderer {
             origin: (f32::from(at.x), f32::from(at.y)),
             span,
         };
-        let dst = Bounds::new(at, size(px(span.0), px(span.1)));
+        let dst = Bounds::new(at, size(gpui::px(span.0), gpui::px(span.1)));
 
         let bytes = render_liquid_pixels(target, (vw, vh), orb_r, frame);
         let rgba = image::RgbaImage::from_raw(target.pw, target.ph, bytes)

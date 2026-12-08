@@ -453,7 +453,7 @@ pub fn auto_icon(size: f32, active: bool) -> AnyElement {
                 move |bounds: Bounds<Pixels>, (), window, _| {
                     let s = f32::from(bounds.size.width.min(bounds.size.height));
                     let o = bounds.origin;
-                    let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+                    let at = |x: f32, y: f32| point(o.x + gpui::px(x * s), o.y + gpui::px(y * s));
                     let mut star = PathBuilder::fill();
                     star.add_polygon(
                         &[
@@ -495,17 +495,17 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
                             let cy = f32::from(bounds.origin.y) + s * 0.5;
                             let r_out = s * 0.42;
                             let r_in = s * 0.08;
-                            let stroke = px((s * 0.11).max(1.3));
+                            let stroke = gpui::px((s * 0.11).max(1.3));
                             for i in 0..8 {
                                 let angle = (i as f32) * std::f32::consts::FRAC_PI_4;
                                 let mut ray = PathBuilder::stroke(stroke);
                                 ray.move_to(point(
-                                    px(cx + angle.cos() * r_in),
-                                    px(cy + angle.sin() * r_in),
+                                    gpui::px(cx + angle.cos() * r_in),
+                                    gpui::px(cy + angle.sin() * r_in),
                                 ));
                                 ray.line_to(point(
-                                    px(cx + angle.cos() * r_out),
-                                    px(cy + angle.sin() * r_out),
+                                    gpui::px(cx + angle.cos() * r_out),
+                                    gpui::px(cy + angle.sin() * r_out),
                                 ));
                                 if let Ok(path) = ray.build() {
                                     window.paint_path(path, color);
@@ -530,13 +530,13 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
                             let cx = f32::from(bounds.origin.x) + s * 0.5;
                             let cy = f32::from(bounds.origin.y) + s * 0.5;
                             let r = s * 0.40;
-                            let stroke = px((s * 0.10).max(1.2));
+                            let stroke = gpui::px((s * 0.10).max(1.2));
                             let mut outer = PathBuilder::stroke(stroke);
                             let pts: Vec<_> = (0..6)
                                 .map(|i| {
                                     let a = (i as f32) * std::f32::consts::FRAC_PI_3
                                         - std::f32::consts::FRAC_PI_6;
-                                    point(px(cx + a.cos() * r), px(cy + a.sin() * r))
+                                    point(gpui::px(cx + a.cos() * r), gpui::px(cy + a.sin() * r))
                                 })
                                 .collect();
                             outer.add_polygon(&pts, true);
@@ -549,8 +549,8 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
                                     - std::f32::consts::FRAC_PI_6;
                                 let mut spoke = PathBuilder::stroke(stroke);
                                 spoke.move_to(point(
-                                    px(cx + a.cos() * r_in),
-                                    px(cy + a.sin() * r_in),
+                                    gpui::px(cx + a.cos() * r_in),
+                                    gpui::px(cy + a.sin() * r_in),
                                 ));
                                 spoke.line_to(pts[i]);
                                 if let Ok(path) = spoke.build() {
@@ -632,7 +632,7 @@ fn search_icon() -> impl IntoElement {
                 let pts: Vec<_> = (0..16)
                     .map(|i| {
                         let a = (i as f32) * std::f32::consts::TAU / 16.0;
-                        point(px(cx + a.cos() * r), px(cy + a.sin() * r))
+                        point(gpui::px(cx + a.cos() * r), gpui::px(cy + a.sin() * r))
                     })
                     .collect();
                 circle.add_polygon(&pts, true);
@@ -640,10 +640,10 @@ fn search_icon() -> impl IntoElement {
                     window.paint_path(path, color);
                 }
                 let mut handle = PathBuilder::stroke(stroke);
-                handle.move_to(point(px(cx + r * 0.72), px(cy + r * 0.72)));
+                handle.move_to(point(gpui::px(cx + r * 0.72), gpui::px(cy + r * 0.72)));
                 handle.line_to(point(
-                    bounds.origin.x + px(s * 0.86),
-                    bounds.origin.y + px(s * 0.86),
+                    bounds.origin.x + gpui::px(s * 0.86),
+                    bounds.origin.y + gpui::px(s * 0.86),
                 ));
                 if let Ok(path) = handle.build() {
                     window.paint_path(path, color);

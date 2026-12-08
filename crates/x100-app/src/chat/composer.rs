@@ -129,7 +129,7 @@ impl Composer {
         let Some((from, start)) = self.resizing.get() else {
             return;
         };
-        let height = (start + f32::from(from - y)).clamp(SHORTEST, TALLEST);
+        let height = (start + f32::from(from - y) / crate::zoom::level()).clamp(SHORTEST, TALLEST);
         if self.height != Some(height) {
             self.height = Some(height);
             cx.notify();
@@ -578,7 +578,7 @@ fn plus_icon() -> impl IntoElement {
             |bounds: Bounds<Pixels>, (), window, _| {
                 let s = f32::from(bounds.size.width.min(bounds.size.height));
                 let o = bounds.origin;
-                let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+                let at = |x: f32, y: f32| point(o.x + gpui::px(x * s), o.y + gpui::px(y * s));
                 let colour = theme::text();
                 let stroke = px(1.6);
 
@@ -613,7 +613,7 @@ fn send_arrow_icon(sending: bool) -> impl IntoElement {
             move |bounds: Bounds<Pixels>, (), window, _| {
                 let s = f32::from(bounds.size.width.min(bounds.size.height));
                 let o = bounds.origin;
-                let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+                let at = |x: f32, y: f32| point(o.x + gpui::px(x * s), o.y + gpui::px(y * s));
                 let stroke = px(1.7);
 
                 let mut shaft = PathBuilder::stroke(stroke);
