@@ -247,7 +247,8 @@ Each item is tagged:
 - **v1 (owner, 2026-11-29, PRD-94)** Decisions are cards above the composer. Each has a short header,
   the question, and two to four numbered options with labels and descriptions. The first may be recommended.
   Clicking a row or pressing its number sends its label as a reply to that question. Typing instead sends
-  `free-form: <text>`. Cards show oldest first, one at a time with a count, and fold to reveal the chat.
+  `free-form: <text>`. Cards show oldest first, one at a time with a count, in the same stack as held actions
+  (Settings, below), and fold to reveal the chat.
   Plain questions still work. The terminal shows the same numbered choices; MCP `inbox` includes them and
   `send` accepts `choice` or `message` with `in_reply_to`. Each open card counts separately in waiting marks
   and notifications. The project lead and leads are instructed to ask one decision per card with a recommendation.
@@ -259,8 +260,10 @@ Each item is tagged:
     wakes it, as anything else that reaches it does.
   - **proposed (project lead, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
     terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
-    one sent with none answers the project lead's oldest open question, the one on screen as the builder types. The
-    builder can still send a message that answers nothing.
+    one sent with none answers the question on screen in the app and the terminal interface, and nothing while an
+    approval is on screen, where it goes to the project lead as an ordinary message. The builder's MCP server and the `x100 send`
+    command have no screen, so a message sent there with none answers the project lead's oldest open question. The builder can
+    still send a message that answers nothing.
 - **v1 (owner, 2026-11-20, R16)** The builder gives the agents a file or folder of theirs outside the project by
   naming it with `@` in a message: `@~/photos/cat.png`, `@/home/projects/foo`. It is granted as the message
   arrives, before the project lead reads it, and from then on every agent of the project can read and write it, at the
@@ -989,9 +992,33 @@ say whether its teams climb better than a lone agent or a team that never change
   other writes, such as opening an issue, are medium risk, and a delete there is high.
 - **v1** The "Ask me about" setting decides which actions wait for the builder. The rest go through.
 - **v1** A waiting action shows what it is, why it was flagged, and Approve and Deny.
-  - **v1 (owner, 2026-12-08)** In the app, the project's waiting actions sit in a strip between the chat and the
-    box the builder writes in. The strip takes at most two fifths of the chat's height and scrolls inside itself
-    past that, so the box to write in stays in view however many wait.
+  - **v1 (owner, 2026-12-08)** Held actions, held merges and the project lead's questions share one stack, shown
+    one item at a time in a dock between the chat and the box the builder writes in. It is in the lead chat of
+    the app and on the Chat tab of the terminal interface, and it holds every agent's items, oldest first. The
+    Held tab is gone.
+    - The dock reads "Approval", "Merge" or the question's header, then "N of M" (also "1 of 1"), with arrows to
+      move between items and a fold that is kept for each item. A new item never replaces the one on screen: it
+      only raises M. When the item on screen is settled, here or by MCP or the other client, the item that followed
+      it shows, or the one before it if it was the last.
+    - An approval card says who wants to do what, links the task and the agent's thread (in the app, opening in the
+      side panel) with the time it began, shows the exact request in a box, and says how risky it is and why it
+      was flagged. A merge has Review, Approve and Send back; any other action has Approve and Deny. The
+      buttons are disabled while a decision is on its way. An action already settled elsewhere leaves with no
+      error. A request of more than about 4,000 characters shows its beginning and its end and says how much is
+      left out.
+    - The dock takes at most two fifths of the chat's height in the app, and of the body in the terminal
+      interface. Its header and its buttons stay fixed and the card between them scrolls (in the terminal
+      interface Alt+PgUp and Alt+PgDn), so the box to write in stays in view and Approve is never pushed out.
+    - Keys. Alt+Y approves and Alt+N denies, or sends a merge back (Option on macOS). Both are ignored for one
+      second after an item comes on screen, so a key meant for the last item never decides the next. Alt+Up and
+      Alt+Down move through the stack. A digit chooses an option of the question on screen when the box to write
+      in is empty (in the terminal interface an option number and Enter).
+    - A message the builder writes answers the question on screen. While an approval is on screen it goes to the
+      project lead as an ordinary message and the approval stays held.
+    - In an agent's own thread a held action keeps its "held for you" block, with an "Open in chat" link that
+      shows it in the dock.
+    - Not part of this: always allowing an action, a note with a denial, and the project thread's own record rows
+      for other agents' holds. Approve and Deny are the only decisions.
 - **v1** One list, across every project, shows everything that waits for the builder (the owner's decision of
   2026-11-17): held actions, every question the project lead asked that the builder has not answered, merges to review,
   budgets reached, agents stuck (an agent nothing allowed can run, a task reported failed that its delegator has
