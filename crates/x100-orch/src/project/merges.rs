@@ -4,7 +4,7 @@ use x100_core::agent::{AgentState, Waiting};
 use x100_core::event::ProjectEvent;
 use x100_core::job::{Job, ProjectJob, ProjectRoutine};
 use x100_core::objective::RoundNo;
-use x100_core::run::RetireReason;
+use x100_core::run::{Lease, RetireReason};
 use x100_core::time::Timestamp;
 
 use crate::jobs;
@@ -85,6 +85,29 @@ impl Loop {
         }
     }
 
+    pub(super) async fn end_warm_period(&mut self, lease: Lease) {
+        let slot = self
+            .pool
+            .live
+            .iter()
+            .find(|(_, l)| l.lease == lease && l.state == LiveState::Warm)
+            .map(|(s, _)| *s);
+        let Some(slot) = slot else {
+            return;
+        };
+        let keep_chief_open = self.ctx.store.log.with_state(|s| {
+            s.project().is_some_and(|p| p.ceo == slot.0)
+                && !matches!(
+                    s.agent(slot.0).map(|a| &a.state),
+                    Some(AgentState::Waiting(Waiting::ForRoom(_)))
+                )
+                && x100_router::has_active_tasks(s)
+        });
+        if !keep_chief_open {
+            self.end(slot, RetireReason::WarmTooLong, None).await;
+        }
+    }
+
     pub(super) async fn fired(&mut self, job: Job<ProjectJob>, at: Timestamp) {
         let done = job.clone();
         let shared = Arc::clone(&self.shared);
@@ -96,25 +119,7 @@ impl Loop {
         .await;
         match job.does {
             ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { lease }) => {
-                let slot = self
-                    .pool
-                    .live
-                    .iter()
-                    .find(|(_, l)| l.lease == lease && l.state == LiveState::Warm)
-                    .map(|(s, _)| *s);
-                if let Some(slot) = slot {
-                    let keep_chief_open = self.ctx.store.log.with_state(|s| {
-                        s.project().is_some_and(|p| p.ceo == slot.0)
-                            && !matches!(
-                                s.agent(slot.0).map(|a| &a.state),
-                                Some(AgentState::Waiting(Waiting::ForRoom(_)))
-                            )
-                            && x100_router::has_active_tasks(s)
-                    });
-                    if !keep_chief_open {
-                        self.end(slot, RetireReason::WarmTooLong, None).await;
-                    }
-                }
+                self.end_warm_period(lease).await;
             }
             ProjectJob::Routine(ProjectRoutine::AfterMerge) => self.after_merge().await,
             ProjectJob::Routine(ProjectRoutine::RetryHeld { agent })
