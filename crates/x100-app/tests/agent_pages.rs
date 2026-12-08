@@ -98,7 +98,7 @@ fn the_leads_page_is_a_headerless_table_by_hierarchy_with_one_grey_idle_row() {
         )
     };
     let base = bounds(&mut o.vcx, leak(selector(&rows[0])))
-        .expect("the chief's row")
+        .expect("the project lead's row")
         .left();
     for row in &rows {
         let at = indent(&mut o, selector(row), base);
@@ -329,7 +329,7 @@ fn a_link_to_a_run_of_the_lead_opens_the_leads_thread_and_a_way_back_to_the_tabl
     let project_lead = p.project().unwrap().lead;
     let task = p
         .current_task(project_lead)
-        .expect("the chief's task")
+        .expect("the project lead's task")
         .task
         .id;
     let main = o.main();
@@ -359,7 +359,7 @@ fn a_link_to_a_run_of_the_lead_opens_the_leads_thread_and_a_way_back_to_the_tabl
         .find(|k| k.agent == project_lead)
         .unwrap();
     main.update(&mut o.vcx, |m, cx| m.open_run(key, cx));
-    pump_until(&mut o.vcx, "the chief's thread is shown", |vcx| {
+    pump_until(&mut o.vcx, "the project lead's thread is shown", |vcx| {
         bounds(vcx, "thread-list-agent").is_some()
     });
     assert!(bounds(&mut o.vcx, "team-table").is_none());

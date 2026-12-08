@@ -189,7 +189,7 @@ mod tests {
         );
         assert_eq!(typed("@\"/out/my dir\" and "), None, "a closed one is done");
         assert_eq!(typed("@/out/my d"), None, "without quotes a space ends it");
-        assert_eq!(typed("ask @chief"), None);
+        assert_eq!(typed("ask @lead"), None);
         assert_eq!(typed("done "), None);
     }
 }

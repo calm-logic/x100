@@ -74,7 +74,7 @@ fn all_seven_builtins_seed_and_executive_summary_uses_project_lead() {
         summary.text
     );
     assert!(
-        !summary.text.to_lowercase().contains("chief"),
+        !summary.text.to_lowercase().contains(concat!("ch", "ief")),
         "{}",
         summary.text
     );

@@ -1,4 +1,4 @@
-# The chief's live activity list, for capture-activity.sh: one long turn that runs a command whose
+# The project lead's live activity list, for capture-activity.sh: one long turn that runs a command whose
 # description opens with its verb, runs one that fails, writes 32 notes a little apart, so the list
 # grows past the 25 it shows, and stays live.
 

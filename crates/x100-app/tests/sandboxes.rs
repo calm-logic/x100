@@ -82,7 +82,7 @@ fn the_toolchain_is_shown_to_the_projects_sandboxes_from_settings_and_cargo_whol
                     .then_some(())
             })
             .await
-            .expect("the chief sets the project up");
+            .expect("the project lead sets the project up");
         project
     });
     run.settle(&client, project);

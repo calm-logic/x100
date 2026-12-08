@@ -1,4 +1,4 @@
-"""Sends one message to a project's chief through x100-mcp, as an outside agent would, with the
+"""Sends one message to a project's project lead through x100-mcp, as an outside agent would, with the
 pick it is given: `python3 -I mcp-send.py X100_MCP SOCKET PROJECT MESSAGE [MODEL [EFFORT]]`."""
 import json
 import subprocess

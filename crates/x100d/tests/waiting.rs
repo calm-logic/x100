@@ -256,7 +256,7 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         .await
         .unwrap();
     let lead = rig.lead;
-    let stuck = until_listed(&rig, "alpha's chief is stuck", |items| {
+    let stuck = until_listed(&rig, "alpha's project lead is stuck", |items| {
         find(items, alpha, |k| {
             matches!(
                 k,
@@ -282,7 +282,7 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
     }
     gone(
         &rig,
-        "the chief finds a connection",
+        "the project lead finds a connection",
         alpha,
         Key::NoRoom(lead),
     )

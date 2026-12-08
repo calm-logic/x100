@@ -460,7 +460,7 @@ impl Field {
             F::CoolOff => "cool_off",
             F::TerminalConnectionsPerLogin => "terminal_connections_per_login",
             F::NewWorkBelow => "new_work_below",
-            F::LeadAndTeamLeadsBelow => "chief_and_leads_below",
+            F::LeadAndTeamLeadsBelow => "lead_and_team_leads_below",
             F::LimitFallback => "limit_fallback",
             F::MemoryFloor => "memory_floor",
             F::DiskFloor => "disk_floor",
@@ -809,16 +809,21 @@ pub(crate) fn parse_bytes(text: &str) -> Result<ByteCount, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use x100_core::testing::RETIRED_TITLE;
 
     #[test]
-    fn no_setting_words_say_lead() {
+    fn no_setting_words_say_the_retired_title() {
         let words = |f: Field| format!("{} {}", f.label(), f.about());
         for field in Field::ALL {
-            let text = words(field).replace(field.name(), "").to_lowercase();
-            assert!(!text.contains("chief"), "`{}` says chief", field.name());
+            let text = words(field).to_lowercase();
+            assert!(
+                !text.contains(RETIRED_TITLE),
+                "`{}` says the retired title",
+                field.name()
+            );
         }
         for group in Group::ALL {
-            assert!(!group.title().to_lowercase().contains("chief"));
+            assert!(!group.title().to_lowercase().contains(RETIRED_TITLE));
         }
     }
 

@@ -282,7 +282,7 @@ fn no_work_is_delegated_under_a_reflection() {
     assert_eq!(
         work.len(),
         2,
-        "the chief holds the builder's work and the reflection"
+        "the project lead holds the builder's work and the reflection"
     );
     let other = *work.iter().find(|t| **t != task).unwrap();
     let tech = s.f.tech;

@@ -32,13 +32,13 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# A chief that reads a request and does nothing about it, however often it is reminded.
+# A project lead that reads a request and does nothing about it, however often it is reminded.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Add a search box" }
 repeat = true
 steps = [{ text = "Thinking about a search box." }]
 
-# An update that asks nothing, which the chief rightly leaves without a word.
+# An update that asks nothing, which the project lead rightly leaves without a word.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The check passed" }
 repeat = true
@@ -64,7 +64,7 @@ steps = [
   { call = { post = { to = "lead", text = "Green.", attachments = [], in_reply_to = "{{input:Message}}" } } },
 ]
 
-# Reminded about the banner, the chief answers. Listed first: the reminder quotes the message,
+# Reminded about the banner, the project lead answers. Listed first: the reminder quotes the message,
 # which the next entry also matches.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "- Add a banner" }
@@ -76,14 +76,14 @@ steps = [
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Add a banner" }
 steps = [{ text = "Thinking about a banner." }]
 
-# The chief answers the builder's comment, and nothing else.
+# The project lead answers the builder's comment, and nothing else.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Is the waitlist live?" }
 steps = [
   { call = { post = { to = "{{input:On}}", text = "Yes.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
-# Work under way: the chief hands it to Tech, Tech to a worker that takes its time.
+# Work under way: the project lead hands it to Tech, Tech to a worker that takes its time.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the waitlist" }
 steps = [
@@ -107,7 +107,7 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The form asks for an email.", no_evidence = "This test has no browser." } } },
 ]
 
-# The builder adds to the work under way: the chief comments on Tech's task and keeps waiting.
+# The builder adds to the work under way: the project lead comments on Tech's task and keeps waiting.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Make the button green" }
 steps = [
@@ -246,7 +246,7 @@ async fn a_reminded_lead_is_never_idle_while_its_reminder_waits() {
             } if *agent == w.lead => {
                 assert!(
                     !waiting,
-                    "the chief went idle at #{} with a reminder waiting",
+                    "the project lead went idle at #{} with a reminder waiting",
                     e.seq.0
                 )
             }
@@ -261,7 +261,7 @@ async fn a_reminded_lead_is_never_idle_while_its_reminder_waits() {
 async fn a_second_message_before_the_first_is_handled_does_not_double_the_reminders() {
     let w = world().await;
     let footer = w.say("Add a footer.").await;
-    w.until("the chief reads the first message", |s| {
+    w.until("the project lead reads the first message", |s| {
         lead_turns(s, s.project().unwrap().lead) == 1
     })
     .await;
@@ -288,7 +288,7 @@ async fn a_second_message_before_the_first_is_handled_does_not_double_the_remind
 async fn a_message_that_arrives_during_a_turn_is_judged_by_the_turn_that_reads_it() {
     let w = world().await;
     w.say("What colour is the button?").await;
-    w.until("the chief reads the question", |s| {
+    w.until("the project lead reads the question", |s| {
         lead_turns(s, s.project().unwrap().lead) == 1
     })
     .await;
@@ -305,7 +305,7 @@ async fn a_message_that_arrives_during_a_turn_is_judged_by_the_turn_that_reads_i
     let last = s.chat().last().unwrap();
     assert!(
         matches!(last.item, ChatItem::Message(m) if s.message(m).unwrap().message.body.starts_with("A banner is new work")),
-        "the reminded chief answered"
+        "the reminded project lead answered"
     );
     w.finish().await;
 }
@@ -332,7 +332,7 @@ async fn a_message_that_joins_work_the_lead_holds_brings_no_reminder() {
             &e.event,
             ProjectEvent::Commented(c) if c.body == "The builder wants the button green."
         )),
-        "the chief passed it on in a turn of its own"
+        "the project lead passed it on in a turn of its own"
     );
     assert!(reminders(&log).is_empty());
     assert!(notices(&s).is_empty());
@@ -488,7 +488,7 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# Reminded once round 1 is scored, the chief answers and stops round 2 the same way. Listed
+# Reminded once round 1 is scored, the project lead answers and stops round 2 the same way. Listed
 # first: the reminder quotes the message, which the entry after the next also matches.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "has had no answer" }
@@ -530,17 +530,20 @@ async fn a_reminder_at_a_rounds_end_waits_for_the_score_and_comes_with_the_next_
         )
         .await
         .expect("the objective is set");
-    w.until("round 1's task is reported and the chief rests", |s| {
-        s.round(RoundNo(1))
-            .is_some_and(|r| r.state == RoundState::Open)
-            && s.tasks().count() == 1
-            && s.tasks()
-                .all(|t| !matches!(t.state, TaskState::InProgress(_)))
-            && quiet(s)
-    })
+    w.until(
+        "round 1's task is reported and the project lead rests",
+        |s| {
+            s.round(RoundNo(1))
+                .is_some_and(|r| r.state == RoundState::Open)
+                && s.tasks().count() == 1
+                && s.tasks()
+                    .all(|t| !matches!(t.state, TaskState::InProgress(_)))
+                && quiet(s)
+        },
+    )
     .await;
     let asked = w.say("Add a chart too.").await;
-    w.until("round 2 opens and the chief stops", |s| {
+    w.until("round 2 opens and the project lead stops", |s| {
         s.round(RoundNo(2)).is_some() && quiet(s)
     })
     .await;
@@ -560,7 +563,7 @@ async fn a_reminder_at_a_rounds_end_waits_for_the_score_and_comes_with_the_next_
             } if *messages == [asked] => Some((i, *item)),
             _ => None,
         })
-        .expect("the chief that reported the round without answering was reminded");
+        .expect("the project lead that reported the round without answering was reminded");
     let at = |p: &dyn Fn(&ProjectEvent) -> bool| log.iter().position(|e| p(&e.event)).unwrap();
     let ended = at(&|e| {
         matches!(
@@ -603,12 +606,12 @@ async fn a_reminder_at_a_rounds_end_waits_for_the_score_and_comes_with_the_next_
         .collect();
     assert!(
         lead_turns.iter().all(|(i, _)| *i < ended || *i > scored),
-        "no turn of the chief's starts while the round is scored"
+        "no turn of the project lead's starts while the round is scored"
     );
     let (_, given) = lead_turns
         .iter()
         .find(|(i, _)| *i > scored)
-        .expect("the chief has a turn once the round is scored");
+        .expect("the project lead has a turn once the round is scored");
     assert!(
         given.contains(&reminder.1),
         "the reminder waited and came with the score and round 2's task"

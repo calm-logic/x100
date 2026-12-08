@@ -70,7 +70,7 @@ fn table_rows(vcx: &mut VisualTestContext, project: &ProjectState) -> Vec<String
             let selector = Box::leak(format!("agent-{role}").into_boxed_str());
             assert!(
                 bounds(vcx, selector).is_some(),
-                "{role} missing from the chief table"
+                "{role} missing from the project lead table"
             );
             role
         })
@@ -185,7 +185,7 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         .block_on(x100_client::thread_view::read_agent_items(
             &client, project, lead,
         ))
-        .expect("the CEO's threads")
+        .expect("the project lead's threads")
         .into_iter()
         .filter_map(|e| match e.body {
             x100_core::thread::ItemBody::Input {
@@ -200,7 +200,7 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         .collect();
     assert!(
         packs.iter().any(|s| s.contains(&line)),
-        "the CEO's start pack names the files by their ids, {line:?}: {packs:#?}"
+        "the project lead's start pack names the files by their ids, {line:?}: {packs:#?}"
     );
     pump_until(&mut vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-Team").is_some()
@@ -331,7 +331,7 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         bounds(&mut vcx, "stop-agent").is_none(),
         "Stop button was removed from the Team view"
     );
-    let crumb = bounds(&mut vcx, "crumb-0").expect("Chief breadcrumb at top");
+    let crumb = bounds(&mut vcx, "crumb-0").expect("Project lead breadcrumb at top");
     let head = bounds(&mut vcx, "head").expect("focused agent centered below breadcrumbs");
     assert!(crumb.bottom() <= head.top() + gpui::px(4.));
     assert!(bounds(&mut vcx, "thread-strip").is_none());
@@ -558,7 +558,7 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
     );
 
     send(&mut vcx, "hi there");
-    let project = pump_for(&mut vcx, &client, ("the CEO answers", WAIT), |s| {
+    let project = pump_for(&mut vcx, &client, ("the project lead answers", WAIT), |s| {
         s.projects.iter().find_map(|(id, p)| {
             p.messages()
                 .any(|m| m.message.route == Route::LeadToBuilder)
@@ -579,7 +579,7 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
         bounds(vcx, "tab-Team").is_some()
     });
     let team = team(window, &vcx, project);
-    pump_until(&mut vcx, "the chief table is drawn", |vcx| {
+    pump_until(&mut vcx, "the project lead table is drawn", |vcx| {
         bounds(vcx, "team-table").is_some()
     });
     assert_eq!(vcx.read(|cx| team.read(cx).focus()), None);
@@ -598,9 +598,11 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
     );
 
     click(&mut vcx, "pane-Skills");
-    pump_until(&mut vcx, "the chief's skills pane is visible", |vcx| {
-        bounds(vcx, "agent-pane").is_some()
-    });
+    pump_until(
+        &mut vcx,
+        "the project lead's skills pane is visible",
+        |vcx| bounds(vcx, "agent-pane").is_some(),
+    );
     assert!(bounds(&mut vcx, "team-table").is_some());
     click(&mut vcx, "new-project");
     pump_until(

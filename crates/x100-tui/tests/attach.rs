@@ -60,9 +60,9 @@ fn a_file_attached_in_the_terminal_reaches_the_lead_with_its_id() {
                 .find(|m| m.message.body.contains("\nRead the plan"))?;
             Some((file, echoed.message.body.clone()))
         }))
-        .expect("the chief echoes the message with the file");
+        .expect("the project lead echoes the message with the file");
     assert!(
         echoed.contains(&format!("Read the plan\nAttached: {file} (plan.txt)")),
-        "the chief's message item names the file by its id: {echoed}"
+        "the project lead's message item names the file by its id: {echoed}"
     );
 }

@@ -114,7 +114,7 @@ async fn kill_test(first: Program, second: Program) {
     let task_lease = client
         .wait_for(PATIENCE, |s| working_on_the_task(s.projects.get(&project)?))
         .await
-        .expect("the CEO's task is being worked on");
+        .expect("the project lead's task is being worked on");
     acted(&client, project, task_lease).await;
     client
         .change_setting(

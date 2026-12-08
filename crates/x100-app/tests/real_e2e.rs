@@ -249,7 +249,7 @@ impl Models {
             Reply::Text("Waiting on the API.".into()),
             accept(),
             report("The UI and the API are in."),
-            Reply::Text("Reported to the chief.".into()),
+            Reply::Text("Reported to the project lead.".into()),
         ] {
             provider.reply_for("ROLE: Tech\n", reply);
         }
@@ -374,7 +374,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     let project = common::pump_for(
         &mut vcx,
         &client,
-        ("the CEO answers hi", Duration::from_secs(600)),
+        ("the project lead answers hi", Duration::from_secs(600)),
         |s| {
             s.projects.iter().find_map(|(id, p)| {
                 let answered = p
@@ -424,7 +424,10 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
         .messages()
         .filter(|m| m.message.route == Route::LeadToBuilder)
         .collect();
-    assert!(!replies.is_empty(), "the CEO never replied in the chat");
+    assert!(
+        !replies.is_empty(),
+        "the project lead never replied in the chat"
+    );
     let brd = p.spec(SpecKind::Brd).expect("a BRD is written");
     assert!(!brd.spec.body.trim().is_empty());
     let Some(TaskState::Done(_, report)) = p.task(task).map(|t| &t.state) else {
@@ -443,7 +446,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     let api = git(&project_dir, &["show", "main:server.js"]).expect("server.js is on main");
     assert!(api.contains("todos.json"), "server.js keeps no todos.json");
     let handed = p.children(lead);
-    assert!(!handed.is_empty(), "the chief formed no lead");
+    assert!(!handed.is_empty(), "the project lead formed no lead");
     let team = &p.project().unwrap().team;
     for a in &handed {
         let worked: Vec<_> = p
@@ -453,21 +456,21 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
             .collect();
         assert!(
             matches!(team.position(*a), Some(Position::TeamLead { .. })),
-            "the chief's agent {a} is not a lead"
+            "the project lead's agent {a} is not a lead"
         );
         eprintln!(
-            "The chief formed {}, which started: {}",
+            "The project lead formed {}, which started: {}",
             p.agent(*a).unwrap().role,
             worked.join(", ")
         );
     }
     let seen_on = seen
         .lead_working_on
-        .expect("the Team tab never showed the CEO working on a connection");
+        .expect("the Team tab never showed the project lead working on a connection");
     assert!(seen_on.contains("terminal"), "{seen_on}");
     assert!(
         seen.lead_terminal_drawn,
-        "the CEO's terminal was never drawn"
+        "the project lead's terminal was never drawn"
     );
     for d in &p.agent(lead).unwrap().leases {
         assert!(
@@ -555,7 +558,7 @@ fn watch(
         if let Some(TaskState::InReview(_, r, _)) = &state
             && matches!(r.outcome, Outcome::Failed(_))
         {
-            panic!("the CEO reported the brief failed: {}", r.summary);
+            panic!("the project lead reported the brief failed: {}", r.summary);
         }
         let done = matches!(state, Some(TaskState::Done(..))) && quiet(&p);
         settled_since = match (done, settled_since) {

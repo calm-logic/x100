@@ -35,7 +35,7 @@ async fn run() -> World {
     let question = s
         .open_questions()
         .next()
-        .expect("the CEO asked the builder")
+        .expect("the project lead asked the builder")
         .message
         .id;
     let site = task(&s, "Build the site");

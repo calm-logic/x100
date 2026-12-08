@@ -449,7 +449,7 @@ fn the_leads_page_is_a_table_of_the_working_agents_by_hierarchy_with_one_grey_id
     assert_eq!(drawn.iter().filter(|r| r.2).count(), 1);
     assert!(
         drawn.iter().any(|r| r.1 > 0),
-        "someone is under the chief: {drawn:?}"
+        "someone is under the project lead: {drawn:?}"
     );
     assert_eq!(o.screen.tui.app.header(120).len(), 1);
 

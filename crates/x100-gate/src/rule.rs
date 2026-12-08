@@ -178,7 +178,7 @@ table! {
         "Any change to the team after the first is always held, whatever the level.",
     );
     TEAM_CHANGE_LEAD = row(
-        "tool.team_change.chief",
+        "tool.team_change.lead",
         "propose_change of a team from a reflection, citing its signals, when the project lets \
          the project lead reshape its team: one per reflection, paid from budget no lead holds or spent",
         TeamChangeByLead,

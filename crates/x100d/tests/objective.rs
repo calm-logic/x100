@@ -48,7 +48,7 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Round one done." } } },
 ]
 
-# The builder's first message: the chief sets the project up, which opens the builder's task,
+# The builder's first message: the project lead sets the project up, which opens the builder's task,
 # and reports that task when it reaches it, so each round's task is the one it holds.
 [[turn]]
 when = { input_contains = "A message from the builder." }
@@ -89,12 +89,17 @@ async fn set_up(client: &Client, env: &Env) -> ProjectId {
         .send_chat(project, "SETUP", vec![], None)
         .await
         .unwrap();
-    until(client, project, "the chief sets the project up", |p| {
-        let reported = p
-            .tasks()
-            .all(|t| matches!(t.state, x100_core::task::TaskState::Done(..)));
-        (p.project()?.code_dir.is_some() && reported && p.tasks().count() > 0).then_some(())
-    })
+    until(
+        client,
+        project,
+        "the project lead sets the project up",
+        |p| {
+            let reported = p
+                .tasks()
+                .all(|t| matches!(t.state, x100_core::task::TaskState::Done(..)));
+            (p.project()?.code_dir.is_some() && reported && p.tasks().count() > 0).then_some(())
+        },
+    )
     .await;
     project
 }
@@ -173,7 +178,7 @@ async fn an_agent_in_its_sandbox_cannot_read_or_change_the_objective_or_its_hidd
         )
         .await
         .unwrap();
-    until(&client, project, "the chief probes", |p| {
+    until(&client, project, "the project lead probes", |p| {
         p.messages()
             .any(|m| m.message.body == "probed")
             .then_some(())

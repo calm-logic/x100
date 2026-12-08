@@ -1,8 +1,8 @@
-# An agent's thread in the real window, for capture-threads.sh: the chief sets the project up on
+# An agent's thread in the real window, for capture-threads.sh: the project lead sets the project up on
 # the builder's first message and then works as a thread shows best: it thinks, says what it will
 # do, starts a subagent that looks at the table and reports back, runs a command, writes a file,
 # and reports, so the thread has a thinking row, a card whose own thread opens, work folded into
-# summary rows, and what x100 did about the chief's actions.
+# summary rows, and what x100 did about the project lead's actions.
 
 [harness]
 name = "fake-threads"
@@ -33,7 +33,7 @@ steps = [
   { call = { report = { task = "{{setup.task}}", outcome = "completed", summary = "Compared: only id is indexed." } } },
 ]
 
-# Whatever else the daemon asks of the chief, such as reflecting on the finished task, it takes quietly.
+# Whatever else the daemon asks of the project lead, such as reflecting on the finished task, it takes quietly.
 [[turn]]
 repeat = true
 steps = [{ text = "Noted." }]

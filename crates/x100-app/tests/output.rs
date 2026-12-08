@@ -315,7 +315,7 @@ fn an_agent_that_runs_agents_shows_its_own_thread_too() {
     let (client, project, window, mut vcx) = started(&mut run);
     run.settle(&client, project);
     let team = team(window, &vcx, project);
-    pump_until(&mut vcx, "the chief table is shown", |vcx| {
+    pump_until(&mut vcx, "the project lead table is shown", |vcx| {
         bounds(vcx, "team-table").is_some()
     });
     assert!(bounds(&mut vcx, "pane-Memory").is_none());

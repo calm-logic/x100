@@ -132,7 +132,7 @@ async fn work_that_clears_by_itself_is_not_listed_though_a_harness_is_disallowed
         .send_chat(rig.project, "Hello.", vec![], None)
         .await
         .unwrap();
-    let (why, items) = listed_while(&rig, "the chief waits on a cool-off", |why| {
+    let (why, items) = listed_while(&rig, "the project lead waits on a cool-off", |why| {
         has(why, |w| matches!(w, Incompatible::CoolingOff(_)))
     })
     .await;
@@ -154,7 +154,7 @@ steps = [
 "#,
     );
     rig.clock_to(START + Duration::from_secs(11 * 60)).await;
-    rig.until("the chief's turn ends", |p| {
+    rig.until("the project lead's turn ends", |p| {
         (p.agent(rig.lead)?.state == AgentState::Idle && chat_says_any(p, "Heard.")).then_some(())
     })
     .await;
@@ -162,7 +162,7 @@ steps = [
         .send_chat(rig.project, "Again.", vec![], None)
         .await
         .unwrap();
-    let (why, items) = listed_while(&rig, "the chief waits on the window", |why| {
+    let (why, items) = listed_while(&rig, "the project lead waits on the window", |why| {
         has(why, |w| matches!(w, Incompatible::Allowance { .. }))
     })
     .await;
@@ -243,12 +243,12 @@ async fn the_rounds_end_is_not_listed_though_a_harness_is_disallowed() {
         .unwrap();
     listed_while(
         &rig,
-        "the chief's warm connection waits on the round",
+        "the project lead's warm connection waits on the round",
         |why| has(why, |w| matches!(w, Incompatible::RoundOver(_))),
     )
     .await;
     rig.clock_to(START + Duration::from_secs(60 * 60)).await;
-    let (_, items) = listed_while(&rig, "the chief waits on the round", |why| {
+    let (_, items) = listed_while(&rig, "the project lead waits on the round", |why| {
         has(why, |w| matches!(w, Incompatible::RoundOver(_)))
             && has(why, |w| *w == Incompatible::NothingAllowed)
     })
@@ -304,7 +304,7 @@ fn blocked_since(rig: &Rig, harness: HarnessId) -> Timestamp {
 }
 
 async fn tried(rig: &Rig, n: usize) {
-    rig.until(&format!("the chief had {n} connections"), |p| {
+    rig.until(&format!("the project lead had {n} connections"), |p| {
         let leases: Vec<_> = p.leases().filter(|d| d.run.agent == rig.lead).collect();
         (leases.len() == n && leases.iter().all(|d| !d.state.is_live())).then_some(())
     })
@@ -322,7 +322,7 @@ async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_lead_
         .send_chat(rig.project, "Hello.", vec![], None)
         .await
         .unwrap();
-    let (why, items) = listed_while(&rig, "the chief waits on both harnesses", |why| {
+    let (why, items) = listed_while(&rig, "the project lead waits on both harnesses", |why| {
         why.len() == 2
             && why
                 .iter()
@@ -342,7 +342,7 @@ async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_lead_
     rig.clock_to(since + Duration::from_secs(9)).await;
     assert_eq!(rig.leases_of(rig.lead).len(), 2, "no try before it is due");
     rig.clock_to(since + Duration::from_secs(10)).await;
-    rig.until("the chief reads the message and answers", |p| {
+    rig.until("the project lead reads the message and answers", |p| {
         chat_says_any(p, "Heard.").then_some(())
     })
     .await;
@@ -421,7 +421,7 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
     write_turns(&rig.env, CHEAP, ANSWER);
     rig.clock_to(since + KEY_REFUSED_LIMIT + Duration::from_secs(5 * 60))
         .await;
-    rig.until("the chief reads the message and answers", |p| {
+    rig.until("the project lead reads the message and answers", |p| {
         chat_says_any(p, "Heard.").then_some(())
     })
     .await;
@@ -453,7 +453,7 @@ steps = [{ crash = 3 }]
         .unwrap();
     let item = until_listed(
         &rig,
-        "the chief's connections failed three times",
+        "the project lead's connections failed three times",
         |items| {
             items
                 .iter()
@@ -468,7 +468,7 @@ steps = [{ crash = 3 }]
     )
     .await;
     let (task, retry_at) = rig
-        .until("the chief's retry is scheduled", |p| {
+        .until("the project lead's retry is scheduled", |p| {
             let due = p.jobs().find_map(|j| match (&j.job.does, j.state) {
                 (
                     ProjectJob::Routine(ProjectRoutine::RetryHeld { agent }),
@@ -500,11 +500,11 @@ steps = [{ crash = 3 }]
         .unwrap();
     gone(
         &rig,
-        "a turn of the chief's ended",
+        "a turn of the project lead's ended",
         Key::ConnectionsFailed(rig.lead),
     )
     .await;
-    rig.until("the chief answers", |p| {
+    rig.until("the project lead answers", |p| {
         chat_says_any(p, "Heard.").then_some(())
     })
     .await;

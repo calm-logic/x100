@@ -82,7 +82,7 @@ steps = [{before}
   {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Site written.", no_evidence = "This test has no browser." }} }} }},
 ]
 
-# The chief's task back from the builder: it waits for the work to come up again.
+# The project lead's task back from the builder: it waits for the work to come up again.
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Reopened: " }}
 repeat = true

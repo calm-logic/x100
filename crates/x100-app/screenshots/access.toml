@@ -1,4 +1,4 @@
-# The chief of capture-access.sh: it looks at the folder the builder named with @, then asks for the
+# The project lead of capture-access.sh: it looks at the folder the builder named with @, then asks for the
 # one the builder wrote plainly, and says so; approved, it says the folder is in its sandbox now.
 # %HOME% is the stand-in home the script makes.
 

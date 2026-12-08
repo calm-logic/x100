@@ -747,7 +747,7 @@ fn an_agent_whose_connections_failed_three_times_waits_until_a_turn_of_its_ends(
     let brief = b
         .state()
         .current_task(f.lead)
-        .expect("the chief's brief")
+        .expect("the project lead's brief")
         .task
         .id;
     b.deliver(
@@ -790,7 +790,7 @@ fn an_agent_whose_connections_failed_three_times_waits_until_a_turn_of_its_ends(
             b.state().task(brief).unwrap().state,
             TaskState::InProgress(_)
         ),
-        "the brief stays with the chief"
+        "the brief stays with the project lead"
     );
     b.deliver(
         f.lead,

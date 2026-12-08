@@ -54,7 +54,12 @@ steps = [
     let s = w.state();
     let lead = s.agent(w.lead).unwrap();
     assert_eq!(lead.state, AgentState::Waiting(Waiting::OnWaits));
-    let wait = lead.waits.values().next().expect("the chief waits").clone();
+    let wait = lead
+        .waits
+        .values()
+        .next()
+        .expect("the project lead waits")
+        .clone();
     assert_eq!(s.open_questions().count(), 1);
 
     w.say("Also fix the footer.").await;
@@ -83,7 +88,7 @@ steps = [
             .any(
                 |(_, e)| matches!(&e.body, ItemBody::Text { text } if text == "Noted the footer.")
             ),
-        "the chief had a turn with the message"
+        "the project lead had a turn with the message"
     );
     assert_eq!(s.open_questions().count(), 1, "the question is still open");
     let lead = s.agent(w.lead).unwrap();
@@ -494,7 +499,7 @@ steps = [
     let w = World::new(Setup::new(&script)).await;
     let brief = w.send("Quick check").await;
     let lead = w.lead;
-    w.until("the chief waits", |s| {
+    w.until("the project lead waits", |s| {
         !s.agent(lead).unwrap().waits.is_empty()
     })
     .await;
@@ -725,7 +730,7 @@ steps = [{ text = "Noted." }]
         .waits
         .values()
         .next()
-        .expect("the chief waits")
+        .expect("the project lead waits")
         .clone();
     w.restart_with(|store| {
         let fired = ProjectEvent::Job {

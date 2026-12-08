@@ -53,7 +53,7 @@ steps = [
   { run = "sleep 600" },
 ]
 
-# A chief that asks the builder and waits for the answer in its turn.
+# A project lead that asks the builder and waits for the answer in its turn.
 [[turn]]
 when = { input_contains = "\nHOLD ME" }
 steps = [
@@ -308,7 +308,13 @@ async fn a_turn_running_when_the_program_is_replaced_ends_before_the_daemon_move
         .send_chat(project, "LONG work", vec![], None)
         .await
         .unwrap();
-    let lease = until(&client, project, "the chief's turn runs", lead_running).await;
+    let lease = until(
+        &client,
+        project,
+        "the project lead's turn runs",
+        lead_running,
+    )
+    .await;
 
     install.replace("");
     exits(&mut daemon).await;
@@ -384,7 +390,7 @@ async fn with_a_client_and_no_turn_the_daemon_moves_at_once_and_the_client_follo
     until(
         &client,
         project,
-        "the chief answers on the new daemon",
+        "the project lead answers on the new daemon",
         |p| said(p, "after the move").then_some(()),
     )
     .await;
@@ -474,7 +480,7 @@ async fn a_turn_that_never_ends_lets_the_drain_end_it_and_no_turn_starts_meanwhi
         .send_chat(other, "FIRST", vec![], None)
         .await
         .unwrap();
-    until(&client, other, "the other chief answers", |p| {
+    until(&client, other, "the other project lead answers", |p| {
         said(p, "FIRST").then_some(())
     })
     .await;
@@ -542,7 +548,7 @@ async fn a_held_wait_ends_its_turn_when_the_daemon_drains() {
         .send_chat(project, "HOLD ME", vec![], None)
         .await
         .unwrap();
-    let lease = until(&client, project, "the chief holds its wait", |p| {
+    let lease = until(&client, project, "the project lead holds its wait", |p| {
         let lead = p.project()?.lead;
         let waits = !p.agent(lead)?.waits.is_empty();
         lead_running(p).filter(|_| waits)

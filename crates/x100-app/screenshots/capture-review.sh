@@ -2,7 +2,7 @@
 # Review before merge (R7) in the real window, on an X display the caller names and owns, such as
 # a private Xvfb: x100d on the fake clock with review.toml, beside this script, and x100-app, driven
 # through that X server (xtest.py) and captured with xwd. The project starts in a folder whose README
-# the worker rewrites without one of its lines. The chief asks the builder to say go; the builder
+# the worker rewrites without one of its lines. The project lead asks the builder to say go; the builder
 # chooses in Settings that merges into main wait and sets a check command, choosing every merge over
 # the default of into main only, with a limit of a second, then says go. The shots: the worker's merge into its lead's branch stopped by
 # the check running past its limit, with what it printed, in the list of what needs the builder; the
@@ -58,7 +58,7 @@ mkdir -p "$work/fernleaf"
 printf '%s\n' '# Fernleaf' '' "The farm's site." 'A farm in the valley, by the river.' 'Open on Saturdays.' \
   >"$work/fernleaf/README.md"
 shop=$(x100 new --dir "$work/fernleaf" "Ship the Fernleaf site")
-x100 log --project "$shop" --all -f --until "Chief began waiting for a reply" --timeout 120 >/dev/null
+x100 log --project "$shop" --all -f --until "Project lead began waiting for a reply" --timeout 120 >/dev/null
 
 RUST_LOG=info "$bin/x100-app" --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &
 app=$!
@@ -118,7 +118,7 @@ settled
 drive click 1290 409 key End key BackSpace key BackSpace type 30m sleep 0.3 click 1349 598 sleep 1
 settled
 shot review-settings
-# Check again: it passes, the work comes up, and the chief's report waits for review.
+# Check again: it passes, the work comes up, and the project lead's report waits for review.
 drive click 85 31 sleep 1 click 323 190
 listed 'Merge to review'
 drive click 85 110 sleep 1

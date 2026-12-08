@@ -64,10 +64,10 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Ask for the email only" }
 steps = [
   { call = { raise_task = { title = "Email only", ask = "Drop the name field: ask for the email only.", attachments = [], parent = "{{input:On}}" } }, save = "change" },
-  { call = { post = { to = "{{input:On}}", text = "That form is finished, so this is new work: raised as {{change.task}} for the chief.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { post = { to = "{{input:On}}", text = "That form is finished, so this is new work: raised as {{change.task}} for the project lead.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
-# The raised change reaches the chief, which takes it up for the builder and hands it to Tech.
+# The raised change reaches the project lead, which takes it up for the builder and hands it to Tech.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A task was raised for you to hand out: Email only" }
 steps = [
@@ -111,7 +111,7 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The form asks for the email only." } } },
 ]
 
-# A comment on a specification reaches the chief, which answers in the spec's thread.
+# A comment on a specification reaches the project lead, which answers in the spec's thread.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Is this the final copy?" }
 steps = [
@@ -193,7 +193,7 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
                 Party::Agent(tech),
                 Some(asked),
                 format!(
-                    "That form is finished, so this is new work: raised as {} for the chief.",
+                    "That form is finished, so this is new work: raised as {} for the project lead.",
                     task(&s, "Email only")
                 ),
             ),

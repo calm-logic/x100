@@ -1,11 +1,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use x100_core::testing::RETIRED_TITLE;
+
 const DEFERRED_WIRE_KEYS: [&str; 4] = [
-    "chief_and_leads_below",
-    "chief_range_set",
-    "tool.team_change.chief",
-    "ChiefRated",
+    "lead_and_team_leads_below",
+    "lead_range_set",
+    "tool.team_change.lead",
+    "LeadRated",
 ];
 
 const TEST_ATTRIBUTE: &str = "#[cfg(test)]";
@@ -131,7 +133,7 @@ fn without_placeholders(literal: &str) -> String {
 }
 
 #[test]
-fn no_string_in_the_source_says_lead_outside_the_deferred_wire_keys() {
+fn no_string_in_the_source_says_the_retired_title() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();
     for entry in fs::read_dir(&crates).unwrap() {
@@ -144,11 +146,8 @@ fn no_string_in_the_source_says_lead_outside_the_deferred_wire_keys() {
     for file in files {
         let text = fs::read_to_string(&file).unwrap();
         for literal in literals(&text) {
-            let mut said = without_placeholders(&literal).to_lowercase();
-            for key in DEFERRED_WIRE_KEYS {
-                said = said.replace(&key.to_lowercase(), "");
-            }
-            if said.contains("chief") {
+            let said = without_placeholders(&literal).to_lowercase();
+            if said.contains(RETIRED_TITLE) {
                 hits.push(format!("{}: {literal}", file.display()));
             }
         }
@@ -157,7 +156,7 @@ fn no_string_in_the_source_says_lead_outside_the_deferred_wire_keys() {
 }
 
 #[test]
-fn the_protocol_document_and_the_method_descriptions_say_no_lead_outside_the_deferred_wire_keys() {
+fn the_protocol_document_and_the_method_descriptions_say_no_retired_title() {
     let proto = Path::new(env!("CARGO_MANIFEST_DIR")).join("../x100-proto");
     let document = fs::read_to_string(proto.join("PROTOCOL.md")).unwrap();
     let methods = fs::read_to_string(proto.join("src/methods.rs")).unwrap();
@@ -167,10 +166,10 @@ fn the_protocol_document_and_the_method_descriptions_say_no_lead_outside_the_def
         .collect::<Vec<_>>()
         .join("\n");
     for (name, text) in [("PROTOCOL.md", document), ("methods.rs", described)] {
-        let mut said = text.to_lowercase();
-        for key in DEFERRED_WIRE_KEYS {
-            said = said.replace(&key.to_lowercase(), "");
-        }
-        assert!(!said.contains("chief"), "{name} says chief");
+        let said = text.to_lowercase();
+        assert!(
+            !said.contains(RETIRED_TITLE),
+            "{name} says the retired title"
+        );
     }
 }

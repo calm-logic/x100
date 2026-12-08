@@ -60,7 +60,7 @@ x100 log --project "$shop" --all -f --until "Ops began waiting" --timeout 120 >/
 x100 stop task "$deploy" --project "$shop" >/dev/null
 todo=$(x100 new --name "Todo" "Record the todo page")
 task "$todo" "Build the todo page" Done >/dev/null
-x100 log --project "$todo" --all -f --until "Chief began waiting for a reply" --timeout 120 >/dev/null
+x100 log --project "$todo" --all -f --until "Project lead began waiting for a reply" --timeout 120 >/dev/null
 
 RUST_LOG=info "$bin/x100-app" --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &
 app=$!

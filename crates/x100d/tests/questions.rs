@@ -17,10 +17,15 @@ async fn decision_cards_and_their_options_survive_restart_and_only_the_answered_
         .send_chat(project, "Ask me three things", vec![], None)
         .await
         .unwrap();
-    let original = until(&client, project, "three cards and the chief waiting", |p| {
-        let cards = x100_client::questions::cards(p);
-        (cards.len() == 3 && !working(p)).then_some(cards)
-    })
+    let original = until(
+        &client,
+        project,
+        "three cards and the project lead waiting",
+        |p| {
+            let cards = x100_client::questions::cards(p);
+            (cards.len() == 3 && !working(p)).then_some(cards)
+        },
+    )
     .await;
     assert!(
         original
@@ -56,17 +61,22 @@ async fn decision_cards_and_their_options_survive_restart_and_only_the_answered_
         })
         .unwrap();
     assert_eq!(answer.message.body, "Later");
-    until(&client, project, "the chief receives its answer", |p| {
-        p.messages()
-            .any(|m| {
-                m.message.route == Route::LeadToBuilder
-                    && m.message
-                        .body
-                        .starts_with("Received A message from the builder")
-                    && m.message.body.contains("Later")
-            })
-            .then_some(())
-    })
+    until(
+        &client,
+        project,
+        "the project lead receives its answer",
+        |p| {
+            p.messages()
+                .any(|m| {
+                    m.message.route == Route::LeadToBuilder
+                        && m.message
+                            .body
+                            .starts_with("Received A message from the builder")
+                        && m.message.body.contains("Later")
+                })
+                .then_some(())
+        },
+    )
     .await;
     daemon.terminate();
 }

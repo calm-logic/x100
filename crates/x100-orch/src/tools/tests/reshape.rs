@@ -312,7 +312,7 @@ fn carried(s: &mut Scene, steps: Vec<TeamStep>) -> (x100_core::id::ActionId, Tea
             kind: x100_core::action::ActionKind::TeamChange,
             risk: x100_core::action::Risk::Low,
             by: x100_core::action::ClassifiedBy::Rules,
-            why: "the chief's own [tool.team_change.chief]".into(),
+            why: "the project lead's own [tool.team_change.lead]".into(),
         });
     push(&mut s.state, lead, ProjectEvent::ActionProposed(action)).unwrap();
     for event in [classified, x100_core::action::ActionEvent::Allowed] {

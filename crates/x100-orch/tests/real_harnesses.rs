@@ -206,7 +206,7 @@ impl Run {
             .store
             .log
             .with_state(|s| s.project().map(|p| p.lead))
-            .expect("a chief");
+            .expect("a project lead");
         let task = TaskId::from_u128(0x5eed);
         let opened = ProjectEvent::TaskOpened {
             task: x100_core::task::Task {

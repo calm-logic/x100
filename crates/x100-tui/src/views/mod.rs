@@ -32,7 +32,7 @@ mod lead_tests {
     use x100_core::testing::fernleaf;
 
     #[test]
-    fn no_page_says_lead_or_team_lead_team_lead_when_a_team_team_lead_is_named_team_lead() {
+    fn no_page_says_the_retired_title_or_lead_lead_when_a_team_lead_is_named_lead() {
         let mut f = fernleaf();
         for e in &mut f.log {
             if let ProjectEvent::AgentAdded(a) = &mut e.event
@@ -61,7 +61,12 @@ mod lead_tests {
         ];
         for (name, page) in pages {
             let text = page.plain();
-            assert!(!text.to_lowercase().contains("chief"), "{name}:\n{text}");
+            assert!(
+                !text
+                    .to_lowercase()
+                    .contains(x100_core::testing::RETIRED_TITLE),
+                "{name}:\n{text}"
+            );
             assert!(!text.contains("Lead Lead"), "{name}:\n{text}");
         }
     }

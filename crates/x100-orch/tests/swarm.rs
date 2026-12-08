@@ -19,7 +19,7 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# Chief creates first-class specs, registers local + Homebox environments, forms Tech, and
+# Project lead creates first-class specs, registers local + Homebox environments, forms Tech, and
 # delegates the optimization task linked to the latency specification.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Optimize the query engine" }
@@ -34,7 +34,7 @@ steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Specs and environments recorded; Tech is running strategy swarm.", done = 20 } } } },
 ]
 
-# Tech attempts a non-chief spec write (refused), creates one durable Optimizer worker with
+# Tech attempts a non-lead spec write (refused), creates one durable Optimizer worker with
 # max_concurrency = 3, and delegates 3 competing strategies concurrently to that single worker.
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Optimize query engine" }
@@ -100,7 +100,7 @@ steps = [
 ]
 
 # Once Tech has reviewed all three reports (in any arrival order under concurrency), a nudge or
-# follow-up turn reports the winning strategy to Chief.
+# follow-up turn reports the winning strategy to project lead.
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "ended with your task neither reported nor waited on" }
 repeat = true
@@ -224,7 +224,7 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
             && a.error
                 .as_deref()
                 .is_some_and(|e| e.contains("only the project lead"))),
-        "non-chief spec doc write must be refused"
+        "non-lead spec doc write must be refused"
     );
 
     assert!(s.environments().any(|e| {

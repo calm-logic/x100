@@ -553,7 +553,7 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     assert_eq!(
         s.agents().count(),
         20,
-        "the chief, a lead and eighteen workers"
+        "the project lead, a lead and eighteen workers"
     );
     let log = {
         let page = client

@@ -33,7 +33,7 @@ price = {{ input = {input}, output = {output} }}
 
 {turns}
 
-# Anything else, such as a worker's report reaching the CEO, is noted.
+# Anything else, such as a worker's report reaching the project lead, is noted.
 [[turn]]
 repeat = true
 steps = [{{ text = "noted" }}]
@@ -142,7 +142,7 @@ impl Rig {
             .await
             .unwrap();
         let (task, question) = self
-            .until("the chief is ready to begin", |p| {
+            .until("the project lead is ready to begin", |p| {
                 let task = p
                     .tasks()
                     .find(|t| t.task.title == format!("SCENARIO {word}"))?;

@@ -91,7 +91,7 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Synced.", coverage = [{ spec = "BRD: Request", requirement = "Change the page", met = true, how = "Accepted the page worker’s change to index.html." }] } } },
 ]
 
-# A change and its deploy, asked together as the project's brief. The chief has its Tech lead's
+# A change and its deploy, asked together as the project's brief. The project lead has its Tech lead's
 # worker make the change and accepts it; the deploy is tried before the report, as a model might,
 # and again after it.
 [[turn]]
@@ -357,7 +357,7 @@ pub async fn lead_saw(r: &Rig, p: &Project, needle: &str) -> String {
         }
         assert!(
             Instant::now() < until,
-            "the CEO never saw {needle:?} (project: {:?}, daemon_machines: {:?})",
+            "the project lead never saw {needle:?} (project: {:?}, daemon_machines: {:?})",
             r.client.project(p.id).map(|s| {
                 (
                     s.leases()

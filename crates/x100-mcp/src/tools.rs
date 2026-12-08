@@ -1262,7 +1262,7 @@ mod tests {
     }
 
     #[test]
-    fn no_tool_says_lead() {
+    fn no_tool_says_the_retired_title() {
         for spec in TOOLS {
             let text = format!(
                 "{} {} {}",
@@ -1271,8 +1271,10 @@ mod tests {
                 Value::Object(schema(spec))
             );
             assert!(
-                !text.to_lowercase().contains("chief"),
-                "`{}` says chief to the builder",
+                !text
+                    .to_lowercase()
+                    .contains(x100_core::testing::RETIRED_TITLE),
+                "`{}` says the retired title to the builder",
                 spec.name
             );
         }

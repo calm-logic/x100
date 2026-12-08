@@ -5,6 +5,8 @@ mod tools;
 
 use std::time::Duration;
 
+pub const RETIRED_TITLE: &str = concat!("ch", "ief");
+
 pub use daemon::{CLAUDE, CODEX, FERNLEAF, MACHINE, daemon_log, gpt, opus, sonnet};
 pub use fernleaf::{Fernleaf, START, deploy_skill, fernleaf};
 

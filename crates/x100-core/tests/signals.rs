@@ -380,7 +380,7 @@ fn a_wait_after_a_status_makes_no_question_and_leaves_the_steer_alone() {
         .clone();
     assert!(
         p.state().open_questions().next().is_none(),
-        "a status the chief waits after is not a question"
+        "a status the project lead waits after is not a question"
     );
 
     p.b.push(
@@ -937,7 +937,7 @@ fn comments_that_are_answers_by_agents_or_on_the_builders_own_upload_make_no_sig
     assert_eq!(
         p.of(SignalKind::SteeringComment).len(),
         1,
-        "the builder's reply in the thread answers, as a reply to the chief's question does"
+        "the builder's reply in the thread answers, as a reply to the project lead's question does"
     );
 
     let upload = file(&mut p, 60, Party::Builder, None);

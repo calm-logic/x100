@@ -91,7 +91,7 @@ fn entries(w: &World) -> Vec<(Pos, ThreadItem)> {
 }
 
 async fn follow_lead(w: &World) -> tokio::sync::mpsc::UnboundedReceiver<ThreadItem> {
-    w.until("the chief's connection starts", |s| {
+    w.until("the project lead's connection starts", |s| {
         s.leases().any(|d| d.run.agent == w.lead)
     })
     .await;

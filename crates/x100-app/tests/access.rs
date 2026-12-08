@@ -24,7 +24,7 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "PICKED" }
 repeat = true
 steps = [
-  { run = "cat %ALBUM%/inside.txt > %ALBUM%/seen-by-the-chief.txt; echo chief >> %ALBUM%/seen-by-the-chief.txt" },
+  { run = "cat %ALBUM%/inside.txt > %ALBUM%/seen-by-the-lead.txt; echo project lead >> %ALBUM%/seen-by-the-lead.txt" },
   { call = { post = { to = "lead", text = "picked", attachments = [] } } },
 ]
 
@@ -133,7 +133,7 @@ fn a_folder_picked_with_at_is_the_leads_in_its_first_turn_and_taken_back_from_se
     click(&mut vcx, "composer-input");
     vcx.simulate_input("PICKED");
     vcx.simulate_keystrokes("enter");
-    let project = pump_for(&mut vcx, &client, ("the chief answers", WAIT), |s| {
+    let project = pump_for(&mut vcx, &client, ("the project lead answers", WAIT), |s| {
         s.projects.iter().find_map(|(id, p)| {
             p.messages()
                 .any(|m| m.message.body == "picked")
@@ -151,9 +151,9 @@ fn a_folder_picked_with_at_is_the_leads_in_its_first_turn_and_taken_back_from_se
         .collect();
     assert_eq!(granted, vec![(album.clone(), Access::ReadWrite, true)]);
     assert_eq!(
-        std::fs::read_to_string(album.join("seen-by-the-chief.txt")).unwrap(),
-        "in the album\nchief\n",
-        "the chief read and wrote the folder in its turn on the message"
+        std::fs::read_to_string(album.join("seen-by-the-lead.txt")).unwrap(),
+        "in the album\nproject lead\n",
+        "the project lead read and wrote the folder in its turn on the message"
     );
 
     pump_until(&mut vcx, "the project's tabs are drawn", |vcx| {
@@ -215,7 +215,7 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "PICKED" }
 repeat = true
 steps = [
-  { run = "cat '%DIR%/inside.txt' > '%DIR%/seen-by-the-chief.txt'" },
+  { run = "cat '%DIR%/inside.txt' > '%DIR%/seen-by-the-lead.txt'" },
   { call = { post = { to = "lead", text = "picked", attachments = [] } } },
 ]
 
@@ -275,7 +275,7 @@ fn a_folder_with_a_space_picked_with_at_is_written_in_quotes_and_granted_as_chos
     click(&mut vcx, "composer-input");
     vcx.simulate_input("PICKED");
     vcx.simulate_keystrokes("enter");
-    let project = pump_for(&mut vcx, &client, ("the chief answers", WAIT), |s| {
+    let project = pump_for(&mut vcx, &client, ("the project lead answers", WAIT), |s| {
         s.projects.iter().find_map(|(id, p)| {
             p.messages()
                 .any(|m| m.message.body == "picked")
@@ -295,7 +295,7 @@ fn a_folder_with_a_space_picked_with_at_is_written_in_quotes_and_granted_as_chos
         out.join("my").display()
     );
     assert_eq!(
-        std::fs::read_to_string(spaced.join("seen-by-the-chief.txt")).unwrap(),
+        std::fs::read_to_string(spaced.join("seen-by-the-lead.txt")).unwrap(),
         "in my dir\n"
     );
 }

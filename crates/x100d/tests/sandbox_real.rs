@@ -76,7 +76,7 @@ async fn transcript(
 }
 
 async fn idle_on(r: &Real, lead: AgentId, n: usize) {
-    r.until("the CEO is idle", |p| {
+    r.until("the project lead is idle", |p| {
         let a = p.agent(lead)?;
         (a.state == AgentState::Idle && a.leases.len() == n).then_some(())
     })
@@ -310,7 +310,7 @@ async fn contained(program: Program) {
     );
 
     let anchors: Vec<u32> = sandboxes(&r);
-    assert_eq!(anchors.len(), 1, "one sandbox, the CEO's");
+    assert_eq!(anchors.len(), 1, "one sandbox, the project lead's");
     r.daemon.terminate();
     gone(&anchors).await;
     let marker = format!("http.server {web}");

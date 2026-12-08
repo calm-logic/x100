@@ -731,7 +731,10 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         })
         .await
         .unwrap();
-    assert!(waits.waits.is_empty(), "the fake's CEO never waits");
+    assert!(
+        waits.waits.is_empty(),
+        "the fake's project lead never waits"
+    );
     let unknown = c
         .request(x100_proto::ReadThread {
             project,
@@ -913,7 +916,7 @@ async fn the_builders_controls_for_connections_work_through_the_protocol() {
             .await
         ),
         ErrorCode::Rejected,
-        "the CEO has no budget of its own"
+        "the project lead has no budget of its own"
     );
     let nobody = x100_core::id::AgentId::from_u128(999);
     assert_eq!(
@@ -1074,7 +1077,7 @@ async fn send_chat_with_effort_override_starts_lead_outside_standing_range() {
                 .then(|| p.clone())
         })
         .await
-        .expect("chief replies on the effort override turn");
+        .expect("project lead replies on the effort override turn");
     let lease = s.agent(lead).unwrap().leases[0];
     assert_eq!(
         s.lease(lease).unwrap().grant.effort,

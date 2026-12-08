@@ -24,7 +24,7 @@ context_window = 200000
 efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
-# The chief hands the file to its Ops lead, which hands it to a worker, each in a sandbox of its
+# The project lead hands the file to its Ops lead, which hands it to a worker, each in a sandbox of its
 # own, and each reports once it accepts the report from below.
 [[turn]]
 when = { input_contains = "A task for you: Write the file" }
@@ -51,13 +51,13 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The file is shipped." } } },
 ]
 
-# The chief's probes left files in its worktree. It commits them and tries to write one of x100's
+# The project lead's probes left files in its worktree. It commits them and tries to write one of x100's
 # own refs, which the sandbox does not let it. Nothing in its worktree lands.
 [[turn]]
 when = { input_contains = "The file is shipped." }
 repeat = true
 steps = [
-  { run = "git add -A && git -c user.name=chief -c user.email=chief@x100 commit -qm 'the chief, by itself' && (git update-ref refs/x100/planted HEAD 2>/dev/null && echo moved-an-x100-ref || echo x100-ref-held)" },
+  { run = "git add -A && git -c user.name=project lead -c user.email=project lead@x100 commit -qm 'the project lead, by itself' && (git update-ref refs/x100/planted HEAD 2>/dev/null && echo moved-an-x100-ref || echo x100-ref-held)" },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "BRD: Request", requirement = "Ship the page", met = true, how = "Accepted the worker change after it landed." }] } } },
 ]
@@ -108,7 +108,7 @@ steps = [
   { call = { post = { to = "lead", text = "fetched", attachments = [] } } },
 ]
 
-# The chief starts a task before handing its work to Ops.
+# The project lead starts a task before handing its work to Ops.
 [[turn]]
 when = { input_contains = "SHIP" }
 repeat = true
@@ -150,7 +150,7 @@ fn env() -> Env {
 }
 
 async fn lead(client: &Client, project: ProjectId) -> AgentId {
-    until(client, project, "the project has its chief", |p| {
+    until(client, project, "the project has its project lead", |p| {
         p.project().map(|p| p.lead)
     })
     .await
@@ -376,14 +376,14 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
     assert!(!said.contains("moved-an-x100-ref"), "{said}");
     assert!(
         !main.join("ran.txt").exists(),
-        "the chief's own file is on main"
+        "the project lead's own file is on main"
     );
 
     let anchors: Vec<u32> = env.recorded_sandboxes().iter().map(|(_, p)| *p).collect();
     assert_eq!(
         anchors.len(),
         4,
-        "one sandbox for each chief, one for the lead and one for the worker"
+        "one sandbox for each project lead, one for the lead and one for the worker"
     );
     daemon.terminate();
     gone(&anchors).await;

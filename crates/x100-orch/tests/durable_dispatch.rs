@@ -374,8 +374,10 @@ async fn steered(start: &str, marker: &str, delegated: bool) -> Steered {
     let (agent, task) = match delegated {
         false => (w.lead, sent),
         true => {
-            w.until("the chief delegates to Tech", |s| tech_task(s).is_some())
-                .await;
+            w.until("the project lead delegates to Tech", |s| {
+                tech_task(s).is_some()
+            })
+            .await;
             tech_task(&w.state()).unwrap()
         }
     };

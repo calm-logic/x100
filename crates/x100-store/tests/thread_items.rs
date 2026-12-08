@@ -135,7 +135,7 @@ fn a_steer_read_event_marks_its_thread_item_read_in_the_same_commit() {
         .live_leases()
         .find(|d| d.run.agent == f.lead)
         .map(|d| (d.lease, d.state == LeaseState::Running))
-        .expect("the chief's live connection");
+        .expect("the project lead's live connection");
     let on = |event| (Actor::Daemon, ProjectEvent::Lease { lease, event });
     if !running {
         b.push(
@@ -209,7 +209,7 @@ fn an_item_from_a_lease_that_is_not_its_runs_live_one_is_not_written() {
                 .find(|d| d.run.agent == f.lead)
                 .map(|d| (d.lease, x100_core::run::at_restart(&d.state, d.receipts)))
         })
-        .expect("the chief's live connection");
+        .expect("the project lead's live connection");
     let thread = ThreadKey::run(f.lead, lease.run).to_string();
     let at = f.log.last().unwrap().at.as_millis();
     let said = |id: &str, text: &str| {

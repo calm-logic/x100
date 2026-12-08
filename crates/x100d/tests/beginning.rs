@@ -44,7 +44,7 @@ async fn the_project_is_ready_before_chat_and_its_conversation_survives_restart(
     let s = until(
         &client,
         project,
-        "the follower sees the CEO's answer, its turn over",
+        "the follower sees the project lead's answer, its turn over",
         |p| {
             let lead = p.project()?.lead;
             let answered = p
@@ -93,13 +93,18 @@ async fn the_project_is_ready_before_chat_and_its_conversation_survives_restart(
         .send_chat(project, "still there?", vec![], None)
         .await
         .unwrap();
-    until(&client, project, "the CEO answers after the restart", |p| {
-        (p.messages()
-            .filter(|m| m.message.route == Route::LeadToBuilder)
-            .count()
-            == 2)
-            .then_some(())
-    })
+    until(
+        &client,
+        project,
+        "the project lead answers after the restart",
+        |p| {
+            (p.messages()
+                .filter(|m| m.message.route == Route::LeadToBuilder)
+                .count()
+                == 2)
+                .then_some(())
+        },
+    )
     .await;
     daemon.terminate();
 }

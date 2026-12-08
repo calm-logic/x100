@@ -34,7 +34,7 @@ steps = [{ call = { post = { to = "lead", text = "Both messages arrived.", attac
 async fn a_direct_message_appears_in_the_sending_and_receiving_threads() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Check direct messages").await;
-    w.until("the chief received the reply", |s| {
+    w.until("the project lead received the reply", |s| {
         s.messages()
             .any(|m| m.message.body == "Both messages arrived.")
     })

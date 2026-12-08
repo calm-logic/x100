@@ -83,7 +83,7 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
     rig.kill(first);
 
     let report = rig
-        .until("the CEO's task is reported", |p| {
+        .until("the project lead's task is reported", |p| {
             match &p.task(task)?.state {
                 TaskState::InReview(_, r, _) | TaskState::Done(_, r) => Some(r.clone()),
                 _ => None,

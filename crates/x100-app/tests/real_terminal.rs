@@ -94,7 +94,7 @@ async fn read_all(client: &Client, project: ProjectId, lease: Lease) -> Vec<(Ter
 }
 
 #[test]
-fn the_ceos_view_shows_its_terminal_connections_screen_as_recorded() {
+fn the_leads_view_shows_its_terminal_connections_screen_as_recorded() {
     if common::available::installed("claude").is_none() || common::available::skip_without_sandbox()
     {
         return;
@@ -260,7 +260,7 @@ fn the_ceos_view_shows_its_terminal_connections_screen_as_recorded() {
         }
         assert!(
             Instant::now() < until,
-            "the CEO's view never showed its connection's screen"
+            "the project lead's view never showed its connection's screen"
         );
     };
     assert_eq!(shown.lease, lease);

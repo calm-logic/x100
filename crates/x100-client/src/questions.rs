@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn options_round_trip_with_the_message_and_answers_name_the_choice_or_free_form_text() {
         let m: Message = serde_json::from_value(serde_json::json!({
-            "id": MessageId::from_u128(1), "route": "ceo_to_builder", "body": "Which state?",
+            "id": MessageId::from_u128(1), "route": "lead_to_builder", "body": "Which state?",
             "attachments": [], "in_reply_to": null,
             "question": {"header": "States", "options": [
                 {"label":"Ready", "description":"Start now", "recommended":true},

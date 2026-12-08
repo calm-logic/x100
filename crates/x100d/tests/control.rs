@@ -225,7 +225,7 @@ async fn stopping_a_task_ends_its_connections_keeps_its_work_and_tells_its_deleg
         ProjectEvent::Agent { agent, event: x100_core::agent::AgentEvent::Delivered { what: InboxItem::Stopped { task }, .. } }
             if *agent == rig.lead && *task == s.site)));
     let lead = rig.lead;
-    rig.until("the chief handles the stop", |p| {
+    rig.until("the project lead handles the stop", |p| {
         let told = p
             .agent(lead)?
             .items
@@ -493,7 +493,7 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         .until("Timers has its task", |p| holder(p, "Timed work"))
         .await;
     let lead = rig.lead;
-    rig.until("the chief and the lead wait", |p| {
+    rig.until("the project lead and the lead wait", |p| {
         let waiting = |a: AgentId| p.agent(a).is_some_and(|r| !r.waits.is_empty());
         let running = p.leases().any(|d| d.state == LeaseState::Running);
         (waiting(lead) && waiting(team_lead) && !running).then_some(())
@@ -518,7 +518,7 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
             _ => None,
         })
         .collect();
-    assert_eq!(deadlines.len(), 2, "the chief's wait and the lead's");
+    assert_eq!(deadlines.len(), 2, "the project lead's wait and the lead's");
 
     rig.client
         .request(PauseProject {
@@ -595,11 +595,14 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         (checks.len() == 1 && reported_summary(p, checks[0].task.id).is_some()).then_some(())
     })
     .await;
-    rig.until("the chief answered the message sent in the pause", |p| {
-        p.messages()
-            .find(|m| m.message.body == "Heard you, after the pause.")
-            .map(|_| ())
-    })
+    rig.until(
+        "the project lead answered the message sent in the pause",
+        |p| {
+            p.messages()
+                .find(|m| m.message.body == "Heard you, after the pause.")
+                .map(|_| ())
+        },
+    )
     .await;
     let log = rig.log().await;
     assert_eq!(fired(&log, wake), 1, "the wake fires once");

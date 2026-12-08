@@ -53,7 +53,7 @@ steps = [{text = "Noted."}]
 async fn a_lead_reads_mid_turn_creations_and_delegates_only_the_unassigned_issue() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.say("Prepare for incoming issues").await;
-    w.until("chief forms the team", |s| {
+    w.until("project lead forms the team", |s| {
         s.agents().any(|a| a.role == "Tech")
     })
     .await;
@@ -81,7 +81,7 @@ async fn a_lead_reads_mid_turn_creations_and_delegates_only_the_unassigned_issue
             |item| matches!(project_lead.items.get(&item),Some(InboxItem::Raised{task}) if *task==id)
         ));
     }
-    w.until("chief goes idle with unread edit notices", |s| {
+    w.until("project lead goes idle with unread edit notices", |s| {
         s.agent(w.lead).unwrap().state == x100_core::agent::AgentState::Idle
     })
     .await;

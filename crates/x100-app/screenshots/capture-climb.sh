@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The objective in the real window: x100d on the fake clock with climb.toml, beside this script,
 # and x100-app on the X11 display, driven through the X server (xtest.py) and captured with xwd.
-# The builder starts a project, the chief sets it up, the builder sets the objective in Settings
+# The builder starts a project, the project lead sets it up, the builder sets the objective in Settings
 # with the eval's network on, and three rounds are scored, each ten higher; then the Budget tab's
 # curve and rounds, and Settings' Objective part. Each step waits on the daemon, read through the
 # terminal interface's commands, rather than on a guess at how long it takes. Builds nothing: run
@@ -78,7 +78,7 @@ shot() {
   echo "captured $out/$1.png"
 }
 
-# The first message; the chief sets the project up as Climb. The message must arrive as typed.
+# The first message; the project lead sets the project up as Climb. The message must arrive as typed.
 create_from_picker "Climb"
 drive click 785 470 sleep 0.5 type "Climb" key shift+Return type "Raise the number in score.txt." key Return
 for _ in $(seq 120); do
@@ -88,7 +88,7 @@ for _ in $(seq 120); do
 done
 [[ -n $project ]] || fail "no project was made"
 x100 chat --project "$project" -f --until "Give me an objective" --timeout 120 >/dev/null ||
-  fail "the chief did not set the project up"
+  fail "the project lead did not set the project up"
 sent=$(x100 chat --project "$project" | awk -F'\t' '$2 == "you" { print $3; exit }')
 [[ $sent == 'Climb\nRaise the number in score.txt.' ]] || fail "the first message arrived as: $sent"
 sleep 1
@@ -103,7 +103,7 @@ drive click 1200 416 sleep 0.3 type "$command" click 1290 608 sleep 0.3 type "5"
 x100 log --project "$project" -f --until "$command" --timeout 60 >/dev/null ||
   fail "the objective was not set as typed"
 
-# Three rounds, each scored when the chief reports it; the fourth it stops in.
+# Three rounds, each scored when the project lead reports it; the fourth it stops in.
 x100 log --project "$project" -f --until "Opened round 4" --timeout 300 >/dev/null ||
   fail "three rounds were not scored"
 sleep 2

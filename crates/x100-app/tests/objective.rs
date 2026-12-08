@@ -99,7 +99,7 @@ fn climb() -> Open {
                     .then_some(())
             })
             .await
-            .expect("the chief sets the project up");
+            .expect("the project lead sets the project up");
         project
     });
     run.settle(&client, project);

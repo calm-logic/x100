@@ -2,8 +2,8 @@
 # The Team tab's pages in the real window, on an X display the caller names and owns, such as a
 # private Xvfb: x100d on the fake clock playing the Fernleaf script of x100-orch's tests, and
 # x100-app, captured with xwd. The builder starts the project with the brief "Launch Fernleaf";
-# the chief forms three leads and they start workers. The shots:
-#   team-chief      the chief's page, a headerless table of the agents working, one grey idle row
+# the project lead forms three leads and they start workers. The shots:
+#   team-project-lead      the project lead's page, a headerless table of the agents working, one grey idle row
 #   agent-worker    a lead's page: its header, its whole thread, a link to its current task
 #   agent-skills, agent-events
 #                   the icon buttons of that header, each opening its pane beside the thread
@@ -71,7 +71,7 @@ for _ in $(seq 60); do [[ -n $(x100 projects) ]] && break; sleep 0.5; done
 project=$(x100 projects | head -1 | cut -f1)
 [[ -n $project ]] || { echo "capture-agent-pages: the message made no project" >&2; exit 1; }
 sleep "${PAGES_SETTLE:-25}"
-shot team-chief
+shot team-project-lead
 # Product holds a task: its page is its header over its thread, with the task linked above it.
 # It is given time to read the thread in before the shot, so the shot has the thread in it.
 drive move 720 131 sleep 0.4 click 720 131 sleep "${PAGES_THREAD_SETTLE:-6}"

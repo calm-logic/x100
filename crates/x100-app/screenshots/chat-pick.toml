@@ -1,4 +1,4 @@
-# The builder's chat pick, for capture-chat-pick.sh: the chief sets the project up on the first
+# The builder's chat pick, for capture-chat-pick.sh: the project lead sets the project up on the first
 # message and answers every later one, on whichever model the pick or the router gives it.
 
 [harness]

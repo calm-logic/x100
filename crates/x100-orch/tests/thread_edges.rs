@@ -67,14 +67,14 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist is live." } } },
 ]
 
-# The builder's upload is on no task, so a comment on it reaches the chief.
+# The builder's upload is on no task, so a comment on it reaches the project lead.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Use this logo" }
 steps = [
   { call = { post = { to = "{{input:On}}", text = "Noted: the logo goes in with the next change to the page.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
-# Woken because the builder's request has had no answer, the chief opens it as work and takes it
+# Woken because the builder's request has had no answer, the project lead opens it as work and takes it
 # up. Listed first: the reminder quotes the request, which the next entry also matches.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "- Add a dark mode" }
@@ -99,7 +99,7 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dark mode is live.", coverage = [{ requirement = "A dark theme", spec = "BRD: Dark mode", met = true, how = "opened the page", ran = { command = "open index.html", result = "dark" } }] } } },
 ]
 
-# A chief that hands new work straight to a lead, never taking it up with `start_task`, and ends
+# A project lead that hands new work straight to a lead, never taking it up with `start_task`, and ends
 # its turn believing it did.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Add a dark mode" }
@@ -272,7 +272,10 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
     let s = w.state();
     assert_eq!(comment_reached(&w.log(), on_spec), [w.lead]);
     let thread = s.thread(Target::Spec(spec)).unwrap();
-    assert!(answered(thread, on_spec), "the chief answered on the spec");
+    assert!(
+        answered(thread, on_spec),
+        "the project lead answered on the spec"
+    );
     assert_eq!(s.tasks().count(), 3, "no comment opened a task");
     w.finish().await;
 }
@@ -342,7 +345,7 @@ async fn a_lead_that_ends_its_turn_without_taking_up_a_request_is_woken_and_take
     assert_eq!(
         reminders,
         [(w.lead, vec![asked], 1)],
-        "the chief was woken once because the message had no answer"
+        "the project lead was woken once because the message had no answer"
     );
     let told = x100_orch::pack::describe(
         &s,

@@ -126,7 +126,7 @@ impl Open {
         run.settle(&client, project);
         assert!(
             done(&client.project(project).unwrap()),
-            "the chief did what it was sent"
+            "the project lead did what it was sent"
         );
 
         let (program, log) = fake_helper(run.daemon.dir.path());

@@ -24,7 +24,7 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# Every task under the builder's is done: the chief reports it, and is asked to review nothing.
+# Every task under the builder's is done: the project lead reports it, and is asked to review nothing.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Every task under it is done" }
 steps = [
@@ -186,7 +186,7 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
             event: AgentEvent::Delivered { what: InboxItem::Report { task }, .. },
         } if *agent == lead && *task == marker)
     });
-    assert!(!asked_above, "the chief is asked to review nothing");
+    assert!(!asked_above, "the project lead is asked to review nothing");
     let landed = merged[0].seq.0;
     let woken: Vec<_> = log
         .iter()

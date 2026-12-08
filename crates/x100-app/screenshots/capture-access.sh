@@ -3,7 +3,7 @@
 # display, driven through the X server (xtest.py) and captured with xwd. The daemon and the app run
 # with a stand-in home holding photos/ and projects/foo, so the picker opens there and nothing of
 # the builder's own home is shown. The builder types a message, opens the @ picker, opens photos/
-# and chooses it, and names projects/foo plainly; the chief sees the photos at once and asks for
+# and chooses it, and names projects/foo plainly; the project lead sees the photos at once and asks for
 # the folder, which waits for the builder in the list; approved, Settings lists both grants. It
 # only takes the pictures: the daemon's side of each step is checked by `x100d/tests/access.rs`
 # and the app's by `tests/access.rs`. Builds nothing: run `cargo build -p x100d -p x100-app --bins`
@@ -89,11 +89,11 @@ drive click 620 448 sleep 1
 # A second line names a folder plainly, and the message goes.
 drive click 950 420 key End type 'and put them in this folder.' key shift+Return \
   type "Folder: $home/projects/foo" sleep 0.3 key Return sleep 6
-# The chief saw the photos and asked for the folder, which waits in the chat and in Needs you with
+# The project lead saw the photos and asked for the folder, which waits in the chat and in Needs you with
 # the path, what is there, why and who asked.
 shot access-request
 drive click 90 31 sleep 1.5
 shot access-needs
-# Approved, the chief says the folder is in its sandbox; Settings lists both grants.
+# Approved, the project lead says the folder is in its sandbox; Settings lists both grants.
 drive click 239 158 sleep 4 click 56 110 sleep 1.5 click 1073 22 sleep 1.5 scroll 1000 600 30 sleep 1.5
 shot access-grants

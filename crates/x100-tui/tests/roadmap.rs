@@ -198,7 +198,7 @@ fn a_branch_folds_and_opens_with_its_roll_up_and_what_needs_the_builder() {
         .unwrap();
     assert!(
         lines[at + 1].contains("Needs you") && lines[at + 1].contains("2 of 6 done, 1 failed"),
-        "the roll-up and the chief's question stay in sight: {}",
+        "the roll-up and the project lead's question stay in sight: {}",
         lines[at + 1]
     );
     o.screen.press(KeyCode::Right);

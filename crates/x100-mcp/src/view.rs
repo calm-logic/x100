@@ -1221,15 +1221,13 @@ mod lead_tests {
     use super::*;
     use x100_core::testing::fernleaf;
 
-    const DEFERRED_WIRE_KEYS: [&str; 1] = ["chief_and_leads_below"];
-
     #[test]
-    fn no_view_of_the_project_says_lead() {
+    fn no_view_of_the_project_says_the_retired_title() {
         let f = fernleaf();
         let p = ProjectState::fold(&f.log).expect("the scenario folds");
         let d = DaemonState::default();
         let views = [
-            ("chief", lead(&p)),
+            ("lead", lead(&p)),
             ("chat", chat(&p, None)),
             ("specs", specs(&p)),
             ("team", team(&p, &d)),
@@ -1238,8 +1236,11 @@ mod lead_tests {
             ("daemon_settings", daemon_settings(&d)),
         ];
         for (name, text) in views {
-            let text = text.replace(DEFERRED_WIRE_KEYS[0], "").to_lowercase();
-            assert!(!text.contains("chief"), "`{name}` says chief: {text}");
+            let text = text.to_lowercase();
+            assert!(
+                !text.contains(x100_core::testing::RETIRED_TITLE),
+                "`{name}` says the retired title: {text}"
+            );
         }
     }
 }

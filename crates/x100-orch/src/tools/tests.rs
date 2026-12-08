@@ -173,7 +173,7 @@ fn a_wait_while_waiting_resumes_the_wait_it_has() {
     let s = scene();
     let lead = s.f.lead;
     let open = s.state.agent(lead).unwrap().waits.len();
-    assert_eq!(open, 1, "fernleaf ends with the chief waiting");
+    assert_eq!(open, 1, "fernleaf ends with the project lead waiting");
     let call = ToolCall::Wait {
         deadline: None,
         task: s.f.brief,
@@ -368,7 +368,7 @@ fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
     assert_eq!(
         outlines.len(),
         7,
-        "seven outlines besides the CEO's: {looks:?}"
+        "seven outlines besides the project lead's: {looks:?}"
     );
     assert!(
         looks
@@ -1462,7 +1462,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         .collect();
     assert!(
         delivered.contains(&s.f.lead),
-        "Chief alerted on spec comment"
+        "Project lead alerted on spec comment"
     );
     assert!(
         delivered.contains(&s.f.tech),
@@ -1688,7 +1688,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
     let epic = s
         .state
         .current_task(lead)
-        .expect("the chief holds a task")
+        .expect("the project lead holds a task")
         .task
         .id;
     let story = ToolCall::Delegate {

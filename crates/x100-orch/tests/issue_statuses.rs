@@ -543,7 +543,7 @@ steps = [{ text = "Nothing for me here." }]
 async fn leads_failed_report() -> (World, TaskId) {
     let w = World::new(Setup::new(&format!("{HEAD}{GIVES_UP}"))).await;
     let task = w.send("Try the impossible").await;
-    w.until("the chief reported it failed", |s| {
+    w.until("the project lead reported it failed", |s| {
         s.task(task).unwrap().state.review() == Some(ReviewState::Requested)
     })
     .await;

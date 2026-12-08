@@ -877,7 +877,7 @@ fn the_review_setting_says_which_merges_wait() {
         for (agent, task, whose) in [
             (f.tech, f.landing, "worker"),
             (f.lead, f.site, "lead"),
-            (f.lead, f.brief, "chief"),
+            (f.lead, f.brief, "project lead"),
         ] {
             assert_eq!(
                 held(agent, task),

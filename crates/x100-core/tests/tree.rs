@@ -691,7 +691,11 @@ fn a_builders_message_is_handled_by_work_the_lead_opens_not_by_a_task_opened_for
     assert_eq!(answer(&log), Answer::Read);
 
     log.open(STORY, Some(EPIC), given(Party::Agent(LEAD), TECH));
-    assert_eq!(answer(&log), Answer::Handled, "the chief opened work");
+    assert_eq!(
+        answer(&log),
+        Answer::Handled,
+        "the project lead opened work"
+    );
 }
 
 #[test]

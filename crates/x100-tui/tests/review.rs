@@ -57,7 +57,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
                 (!project_lead.waits.is_empty()).then_some(())
             })
             .await
-            .expect("the chief asks to be told to go");
+            .expect("the project lead asks to be told to go");
         project
     });
     run.settle(project);
@@ -92,7 +92,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
                 _ => None,
             })
         })
-        .expect("the chief's question");
+        .expect("the project lead's question");
     run.rt
         .block_on(client.send_chat(project, "Go ahead", vec![], Some(question)))
         .unwrap();

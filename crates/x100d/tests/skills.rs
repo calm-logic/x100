@@ -163,13 +163,18 @@ impl Rig {
             .send_chat(self.project, body, vec![], None)
             .await
             .unwrap();
-        common::until(&self.client, self.project, "the CEO answers", |p| {
-            p.messages()
-                .find(|m| {
-                    m.message.route == Route::LeadToBuilder && !before.contains(&m.message.id)
-                })
-                .map(|m| m.message.body.clone())
-        })
+        common::until(
+            &self.client,
+            self.project,
+            "the project lead answers",
+            |p| {
+                p.messages()
+                    .find(|m| {
+                        m.message.route == Route::LeadToBuilder && !before.contains(&m.message.id)
+                    })
+                    .map(|m| m.message.body.clone())
+            },
+        )
         .await
     }
 

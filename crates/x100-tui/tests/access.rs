@@ -104,7 +104,7 @@ fn paths_completed_after_at_are_granted_listed_in_settings_and_taken_back_with_x
                 .any(|m| m.message.body == "picked")
                 .then_some(())
         }))
-        .expect("the chief answers");
+        .expect("the project lead answers");
     let granted: Vec<(PathBuf, Access)> = run
         .client
         .project(project)

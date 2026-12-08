@@ -2,7 +2,7 @@
 # A repository x100 did not create (R12) in the real window, on an X display the caller names and
 # owns, such as a private Xvfb: x100d on the fake clock and x100-app, driven through that X server
 # (xtest.py) and captured with xwd. A repository with history, a second branch and a remote opens
-# as a project, whose chief sets it up on review.toml's first turn so the tabs show; the Log says
+# as a project, whose project lead sets it up on review.toml's first turn so the tabs show; the Log says
 # what it held and what x100 added. In Settings the builder tries to show
 # ~/.cargo whole to the project's sandboxes, which is refused for the registry token it holds, then
 # shows the toolchain's parts with the variables cargo needs and a build room. Builds nothing: run
@@ -51,10 +51,10 @@ g add -A && g commit -qm 'The readme'
 g branch feature
 g remote add origin "$work/origin.git"
 fail() { echo "capture-dogfood: $*" >&2; exit 1; }
-# The chief sets the project up on the repository and waits for a reply, so the tabs show.
+# The project lead sets the project up on the repository and waits for a reply, so the tabs show.
 project=$(x100 new --dir "$repo" "Ship the Fernleaf site")
-x100 log --project "$project" --all -f --until "Chief began waiting for a reply" --timeout 120 >/dev/null ||
-  fail "the chief did not set the project up"
+x100 log --project "$project" --all -f --until "Project lead began waiting for a reply" --timeout 120 >/dev/null ||
+  fail "the project lead did not set the project up"
 
 "$bin/x100-app" --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &
 app=$!

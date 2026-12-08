@@ -1083,7 +1083,10 @@ fn a_team_lead_paces_the_build_and_a_worker_bounds_its_tests() {
     let (project_lead, team_lead, worker) = (sys(f.lead), sys(f.tech), sys(f.backend));
     for what in pace {
         assert!(team_lead.contains(what), "the lead is not told {what:?}");
-        assert!(!project_lead.contains(what), "the chief is told {what:?}");
+        assert!(
+            !project_lead.contains(what),
+            "the project lead is told {what:?}"
+        );
         assert!(!worker.contains(what), "the worker is told {what:?}");
     }
     for what in tests {
@@ -1093,21 +1096,23 @@ fn a_team_lead_paces_the_build_and_a_worker_bounds_its_tests() {
 }
 
 #[test]
-fn no_guide_says_lead() {
+fn no_guide_says_the_retired_title() {
     for position in [
         guide::Position::Lead,
         guide::Position::TeamLead,
         guide::Position::Worker,
     ] {
         assert!(
-            !guide::guide(position).to_lowercase().contains("chief"),
-            "the guide of {position:?} says chief"
+            !guide::guide(position)
+                .to_lowercase()
+                .contains(x100_core::testing::RETIRED_TITLE),
+            "the guide of {position:?} says the retired title"
         );
     }
 }
 
 #[test]
-fn no_start_pack_says_lead_for_a_team_team_lead_named_team_lead() {
+fn no_start_pack_says_the_retired_title_for_a_team_lead_named_lead() {
     let (f, mut s) = scenario();
     let tech = s.agent(f.tech).unwrap().clone();
     let position = s.project().unwrap().team.position(f.tech).unwrap().clone();
@@ -1149,11 +1154,11 @@ fn no_start_pack_says_lead_for_a_team_team_lead_named_team_lead() {
         for (part, text) in [("system", system), ("initial", initial), ("turn", turn)] {
             let lines: Vec<_> = text
                 .lines()
-                .filter(|l| l.to_lowercase().contains("chief"))
+                .filter(|l| l.to_lowercase().contains(x100_core::testing::RETIRED_TITLE))
                 .collect();
             assert!(
                 lines.is_empty(),
-                "the {part} of {agent} says chief: {lines:#?}"
+                "the {part} of {agent} says the retired title: {lines:#?}"
             );
         }
     }

@@ -521,7 +521,7 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "proposals": r.proposals.len(),
         })).collect::<Vec<_>>(),
         "rating_due": s.rating_due().is_some(),
-        "chief_rating": s.lead_rating().map(|r| serde_json::to_value(r).unwrap()),
+        "lead_rating": s.lead_rating().map(|r| serde_json::to_value(r).unwrap()),
     });
     match facts {
         Value::Object(m) => m,

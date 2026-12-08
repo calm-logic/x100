@@ -175,7 +175,7 @@ Core entities (aligned with the 20-entity organisation model; the wire names are
 
 | Entity | What it holds |
 |---|---|
-| `Worker` (wire: `Agent`) | Durable org-chart seat: position (`Ceo`, `Lead`, or `Worker { manager, budget }`), parent, role, charter, effort range, `max_concurrency` (default 1; `> 1` enables parallel swarm copies), appearance. No harness, provider or model is pinned to it: the router chooses each lease's. Owns its inbox and sandboxes. |
+| `Worker` (wire: `Agent`) | Durable org-chart seat: position (`Lead`, `TeamLead`, or `Worker { manager, budget }`), parent, role, charter, effort range, `max_concurrency` (default 1; `> 1` enables parallel swarm copies), appearance. No harness, provider or model is pinned to it: the router chooses each lease's. Owns its inbox and sandboxes. |
 | `Run` | The durable identity of a piece of a worker's work: `Run { id, agent, purpose, task, parent }`, one per `(Worker, TaskId)` for a lead or a worker, and one for the project lead's whole conversation (or for a worker's items on no task). Its thread continues across its leases, and its last `Checkpointed` commit is its checkpoint. |
 | `Lease` | One start of a run, `Lease { run, generation }`: one harness running one model at one effort level on one environment/machine (`LeaseGrant`), behind which runs a connection, the harness process and its provider conversation. A takeover, handoff, wake or restart grants the run's next generation, and only the live generation is admitted (`run::admit`). |
 | `Sandbox` | Isolated workspace owned by `(Worker, Option<TaskId>)` running on an `Environment` (`Local` or `Homebox`). |
@@ -409,10 +409,10 @@ Stateright, plus property tests.
 message, tool description and document that a person or an agent reads says so. The agent's seeded name is "Lead",
 and its role group is "Project lead". The standing leads below it are shown by their role, and called team leads
 where a label is empty, repeated or could be read as the project lead's; they go in phase 3b, when any agent may
-delegate. Identifiers and stored names keep "chief" until a build that renames them: the setting key
-`chief_and_leads_below`, `ChiefRated` and `ChiefRating`, `ChangedBy::Chief`, `ActionKind::TeamChangeByChief`,
-`Role::Chief`, `RoleGroup::Chief`, the rule id `tool.team_change.chief` and the `ceo` fields. A test at each
-display and protocol boundary fails on "chief" outside that list.
+delegate. Identifiers and stored names keep "lead" until a build that renames them: the setting key
+`lead_and_team_leads_below`, `LeadRated` and `LeadRating`, `ChangedBy::Lead`, `ActionKind::TeamChangeByLead`,
+`Role::Lead`, `RoleGroup::Lead`, the rule id `tool.team_change.lead` and the `lead` fields. A test at each
+display and protocol boundary fails on "lead" outside that list.
 
 This is the centre of the product.
 
@@ -951,7 +951,7 @@ and only while the chat's picker is on Automatic.
   rating in force, which is the latest. A log that stops between a request and the project lead's turn on it is rated
   when that project lead starts. A rating call in flight when the builder picks a model or an effort is recorded as a
   call and charged, and the rating is not.
-- **What it records.** One `ChiefRated` event holds the message or the task, what came of asking (an answer with its
+- **What it records.** One `LeadRated` event holds the message or the task, what came of asking (an answer with its
   confidence, not connected, or no answer and why) and the tier and effort the table gave, in the same append
   as the call, its charge and the key's use. The tier and effort are stored, so a later table does not change
   what an earlier rating meant. The rating survives a restart and a takeover, since the router reads it from
@@ -1021,7 +1021,7 @@ shared by every project on it, so a per-project threshold would let one project 
 | Setting | Default | What |
 |---|---|---|
 | `new_work_below` | 90% | New work below the project lead and the leads starts only while every window of its login is below this. |
-| `chief_and_leads_below` | 97% | The project lead's and the team leads' turns start only below this. |
+| `lead_and_team_leads_below` | 97% | The project lead's and the team leads' turns start only below this. |
 | (work in flight) | 100% | A task already begun (a turn of it ran, a progress note was written, or its connection ended mid-task) goes on until the window is spent. |
 
 The 90 matches where the harnesses used to warn. Of the last tenth, seven points are for work already in flight
@@ -1374,9 +1374,9 @@ and verify, and workers do the work. The owner's word for these workers is "buil
 for the person, so the documents and prompts say "workers".
 
 **decided (owner, 2026-11-14)** The project lead works through at least one lead and starts no workers itself. In
-the owner's words: "lets have the CEO always focus on executive work and push him to delegate out to at least
+the owner's words: "lets have the project lead always focus on executive work and push him to delegate out to at least
 one lead - e.g. Tech (for a web app/tech project), Marketing, Data (for a data analysis project), etc so that
-the CEO can focus on task curation and interfacing with the user". So the project lead curates the tasks and talks to
+the project lead can focus on task curation and interfacing with the user". So the project lead curates the tasks and talks to
 the builder, the leads run the work, and workers do it. Before it hands out any work, the project lead forms a lead
 named for the work's area with `form_team`: one is enough for a small project. More leads come as the project
 grows, through a team change the builder approves, or that the project lead applies itself from a
@@ -3410,7 +3410,7 @@ access it asked for.
 
 **`@` in a message.** The body carries the paths, and `ChatSent.granted` answers with where each leads, links
 resolved, in the order named. `access::mentions` reads `@/a/path`, `@~/a/path`, `@~` and the quoted `@"/a path"`,
-at the start or after a space or an opening bracket, so `@chief` and an address are not paths. A mention without
+at the start or after a space or an opening bracket, so `@lead` and an address are not paths. A mention without
 quotes ends at the first space, and carries `longer`: what it reads as with each further word of its line, up to
 the next `@`. Before the append the daemon looks at each: where one of the `longer` readings exists
 (`x100_orch::access::ambiguous`), the message is refused naming it and its quoted form, since x100 cannot tell
@@ -4118,7 +4118,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   progress rule ends one that stalls. There is no cap of its own per reflection: cost is metered per turn, not
   per task, and the project lead may be doing round work in the same turn. Under capacity (R9) a reflection's turns are
   the project lead's: they rank as the project lead's, at the priority of the project lead's current task, which for a reflection
-  held alone is normal, and start only below `chief_and_leads_below` unless already begun; a turn refused for
+  held alone is normal, and start only below `lead_and_team_leads_below` unless already begun; a turn refused for
   capacity is queued like any other. No turn starts while an ended round waits for its score (the router's rule
   7), so one never runs between rounds: a round's reflection starts in the score's append and runs in the next
   round, on its budget.
@@ -4163,7 +4163,7 @@ then:
   a builder who wants a new lead but not a retirement has Revert. Only the builder sets it: no tool does, and
   the log refuses it from anyone else (`Corrupt::BuildersOnly`). Settings shows it under Reflection, in the app
   and the terminal interface.
-- **The changes.** `TeamChange::{AddLead, Fold, Promote, Retire, Charter}`. `Charter` is new: a lead's or a
+- **The changes.** `TeamChange::{AddTeamLead, Fold, Promote, Retire, Charter}`. `Charter` is new: a lead's or a
   worker's charter rewritten. The project lead's own charter is the builder's and is refused. An agent at work keeps
   the charter its connection started with; its next start pack reads the new one, and nothing is sent to a warm
   connection.
@@ -4176,15 +4176,15 @@ then:
   (`Corrupt::NotAsStated`), so a revert worked out from the steps restores what was there. Before R3 an approved
   change was bare agent events; they still fold.
 - **Who applied it.** Read from the log, not stored: `ChangedBy::Approved` when the builder decided its action,
-  `Chief` when the gate allowed it, `Reverted` for a revert, and `Formed` for the first team.
-- **When the project lead applies it.** The gate's row `tool.team_change.chief` allows the project lead's `propose_change` of
+  `Lead` when the gate allowed it, `Reverted` for a revert, and `Formed` for the first team.
+- **When the project lead applies it.** The gate's row `tool.team_change.lead` allows the project lead's `propose_change` of
   a team when the setting is on, the project is not paused, a reflection is open, the proposal cites at least one signal and every number
   it cites is the event of a signal that reflection was given (made after the reflection before it started and
   before this one did), the project lead has applied no change since that reflection started, the change is within the
   bounds below, and its new budgets come from money no lead holds and no retired lead spent. One cited number
   that is no such signal holds the whole change, naming the number: applied, the history would show a reason the
   project lead was never given, and dropping the number would change what the project lead said. Every condition is in one
-  function, `chief_reshapes` in `x100-gate`, so a later one is one more check. The row's kind is `ActionKind::TeamChangeByChief` at low risk, and that kind is what lets the action
+  function, `lead_reshapes` in `x100-gate`, so a later one is one more check. The row's kind is `ActionKind::TeamChangeByLead` at low risk, and that kind is what lets the action
   through: `ActionKind::TeamChange` is held at every level, and the decision reads the kind, never the reason's
   words. Anything else falls to `tool.team_change`, held at every level, with the reason in the action's
   classification, which the project lead reads. Low risk means only "Every decision" holds the project lead's own change: "High
@@ -4203,10 +4203,10 @@ then:
   gate is not run again. The builder decides it, and an approved one is recorded as approved, not as the project lead's.
 - **Bounds.** At most one change by the project lead per reflection, and reflections need new signals. Within it, each
   **decided (owner, 2026-11-28)**, with the numbers in `x100-gate`: at most 3 changes in one proposal
-  (`CHIEF_CHANGES`); at most 10 distinct cited signals (`CHIEF_SIGNALS`, round 3), since the history shows each
-  in words as the change's reason and a plateau's fix rests on a few; at most 6 live leads reached by the project lead's own changes (`CHIEF_LEADS`), so a team the
+  (`LEAD_CHANGES`); at most 10 distinct cited signals (`LEAD_SIGNALS`, round 3), since the history shows each
+  in words as the change's reason and a plateau's fix rests on a few; at most 6 live leads reached by the project lead's own changes (`LEAD_TEAM_LEADS`), so a team the
   builder or the first `form_team` made larger keeps its leads but the project lead adds none past it; at least one
-  dollar for a lead the project lead adds or promotes (`CHIEF_LEAST_BUDGET`, still **proposed**: the owner left it to the
+  dollar for a lead the project lead adds or promotes (`LEAD_LEAST_BUDGET`, still **proposed**: the owner left it to the
   Usage task); and never a change that leaves no lead
   where there was one. A proposal past any of them is held for the builder with the reason, not refused, so the
   builder can still approve a larger change. The numbers come from the evolving arm of `docs/BENCHMARK.md`: a
@@ -4262,7 +4262,7 @@ then:
 - **Pause, stop and the list (R8).** **decided (owner, 2026-11-28)**, as built in R3's round 3 (2026-11-18)
   - *A paused project applies no team change.* A reflection does not start in a pause, so the project lead's change
     reaches a paused project only from a turn that was running when the pause landed, which R8 lets end.
-    `chief_reshapes` holds it then, saying the project is paused. It stays held when the project resumes, as
+    `lead_reshapes` holds it then, saying the project is paused. It stays held when the project resumes, as
     every held action does: the gate is not run again, as with a change held before the setting was turned on,
     and the builder who paused to look decides it.
   - *The builder's revert in a pause* goes through, as an approval does: it is the builder's own act. The project lead's
@@ -4686,7 +4686,7 @@ Neither interface holds logic of its own beyond drawing and input.
   dropdown selects, and native file/folder pickers (`platform::choose_folder` / `choose_files_with` +
   `ui::folder_picker` / `ui::path_list_picker`) for all path settings. Text fields emit `InputEvent::Changed` and
   `InputEvent::Blur` and auto-save on blur, Enter, or a 600ms debounce timer without "Set" confirmation buttons;
-  selects, toggles, and pickers save immediately on click. `ChatView` follows the CEO's transcript via
+  selects, toggles, and pickers save immediately on click. `ChatView` follows the project lead's transcript via
   `Client::follow_transcript` (`chat::activity::ActivityFeed`) to stream live thoughts and tool calls directly
   into the chat with an elapsed working timer and click-to-expand details. An expanded turn's steps are a list
   of their own, at most `activity::VISIBLE_STEPS` (25) lines high, scrolled by the turn's `ScrollHandle`, which

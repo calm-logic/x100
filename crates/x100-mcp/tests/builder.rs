@@ -1573,15 +1573,15 @@ async fn a_file_sent_over_mcp_reaches_the_lead_with_its_id() {
             Some((file, echoed.message.body.clone()))
         })
         .await
-        .expect("the chief echoes the builder's message");
+        .expect("the project lead echoes the builder's message");
     assert!(
         echoed.contains(&format!("Read the plan\nAttached: {file} (plan.txt)")),
-        "the chief's message item names the file by its id: {echoed}"
+        "the project lead's message item names the file by its id: {echoed}"
     );
     let project_lead = client
         .project(project)
         .and_then(|p| p.project().map(|p| p.lead))
-        .expect("the project has its chief");
+        .expect("the project has its project lead");
     let packs: Vec<String> =
         x100_client::thread_view::read_agent_items(&client, project, project_lead)
             .await
@@ -1602,7 +1602,7 @@ async fn a_file_sent_over_mcp_reaches_the_lead_with_its_id() {
         packs.iter().any(|s| s.contains(&format!(
             "- The builder: Read the plan [attached: plan.txt ({file})]"
         ))),
-        "the chief's start pack names the file by its id: {packs:#?}"
+        "the project lead's start pack names the file by its id: {packs:#?}"
     );
     mcp.cancel().await.unwrap();
     let _ = server.wait().await;
@@ -1865,7 +1865,7 @@ async fn three_decision_cards_keep_their_options_and_answers_reach_the_lead() {
                     .then_some(())
             })
             .await
-            .expect("the asking chief reads and echoes each answer");
+            .expect("the asking project lead reads and echoes each answer");
     }
     assert!(x100_client::questions::cards(&client.project(project).unwrap()).is_empty());
     mcp.cancel().await.unwrap();

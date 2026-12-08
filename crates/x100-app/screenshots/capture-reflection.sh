@@ -2,8 +2,8 @@
 # Reflection without a button in the real window: x100d on the fake clock with reflection.toml,
 # beside this script, and x100-app on the X11 display, driven through the X server (xtest.py) and
 # captured with xwd. The builder starts a project and sets an objective whose score never moves, so
-# round 1 rises, rounds 2 and 3 do not, and the chief reflects by itself at each round's end and as
-# a stall at round 3. Then the Log's lines for those reflections, the chief's page with its signals,
+# round 1 rises, rounds 2 and 3 do not, and the project lead reflects by itself at each round's end and as
+# a stall at round 3. Then the Log's lines for those reflections, the project lead's page with its signals,
 # and Settings' reflection switches. Builds nothing: run `cargo build -p x100d -p x100-app --bins`
 # first.
 # Coordinates assume the app's 1400x900 window.
@@ -67,7 +67,7 @@ shot() {
   echo "captured $out/$1.png"
 }
 
-# The first message; the chief sets the project up as Climb.
+# The first message; the project lead sets the project up as Climb.
 create_from_picker "Climb"
 drive click 785 470 sleep 0.5 type "Climb" key shift+Return type "Raise the number in score.txt." key Return sleep 14
 
@@ -78,11 +78,11 @@ drive click 1200 416 sleep 0.3 type "echo 5" \
   click 1290 608 sleep 0.3 type "5" click 1359 854 sleep 2
 sleep "${SETTLE:-45}"
 
-# The chief's page: its output, and under it the Signals part, opened. That part's row is the
+# The project lead's page: its output, and under it the Signals part, opened. That part's row is the
 # window's last, so it is found from the window's height, which WSLg does not always keep.
 height=$(xwininfo -id "$id" | awk '/Height:/ {print $2}')
 drive click 633 21 sleep 1.5 click 1030 553 sleep 2 click 660 $((height - 22)) sleep 1.5
-shot reflection-chief
+shot reflection-project-lead
 # The Log, newest first: the stall's reflection started and ended, then two rows further on.
 drive click 901 21 sleep 1.5
 shot reflection-log

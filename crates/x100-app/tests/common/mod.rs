@@ -503,7 +503,7 @@ pub fn held_merge() -> (Run, Client, ProjectId, x100_core::id::TaskId) {
                 })
             })
             .await
-            .expect("the chief asks to be told to go");
+            .expect("the project lead asks to be told to go");
         client
             .change_setting(
                 project,

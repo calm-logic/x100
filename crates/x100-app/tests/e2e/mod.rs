@@ -107,13 +107,13 @@ impl std::fmt::Display for Account {
             writeln!(f, "  {d}")?;
         }
         if self.agents.is_empty() {
-            writeln!(f, "Agents formed: none, the chief worked alone.")?;
+            writeln!(f, "Agents formed: none, the project lead worked alone.")?;
         } else {
             writeln!(f, "Agents formed: {}.", self.agents.join(", "))?;
         }
         writeln!(f, "Tokens: {}.", self.tokens)?;
         writeln!(f, "Listed cost: ${:.4}.", self.cost)?;
-        writeln!(f, "The chief's replies in the chat:")?;
+        writeln!(f, "The project lead's replies in the chat:")?;
         for r in &self.replies {
             writeln!(f, "  > {}", r.replace('\n', "\n    "))?;
         }

@@ -1,1 +1,1 @@
-77	11 Nov 09:00:00	You	Picked fake-cheap at the router's choice of effort for the chief, with every other agent fixed to its model, until the pick is changed
+77	11 Nov 09:00:00	You	Picked fake-cheap at the router's choice of effort for the project lead, with every other agent fixed to its model, until the pick is changed

@@ -150,7 +150,11 @@ async fn killing_the_daemon_mid_turn_fails_that_connection_and_ends_the_warm_one
         "the script started a background process"
     );
     let anchors: Vec<u32> = env.recorded_sandboxes().iter().map(|(_, p)| *p).collect();
-    assert_eq!(anchors.len(), 2, "each CEO's sandbox is written down");
+    assert_eq!(
+        anchors.len(),
+        2,
+        "each project lead's sandbox is written down"
+    );
     drop(client);
 
     daemon.kill9();
@@ -302,7 +306,7 @@ async fn a_client_that_reconnects_resumes_without_a_gap_or_a_repeat() {
             (replies >= 1 && p.agent(p.project()?.lead)?.inbox.is_empty()).then_some(())
         })
         .await
-        .expect("the CEO caught up");
+        .expect("the project lead caught up");
 
     let fresh = env.client().await;
     let last = client

@@ -207,7 +207,7 @@ fn workers_cannot_raise_tasks_and_team_leads_raise_under_existing_work() {
         lead.items
             .values()
             .any(|i| *i == InboxItem::Raised { task: raised }),
-        "Chief holds the epic, so it hears of the task raised under it"
+        "Project lead holds the epic, so it hears of the task raised under it"
     );
     assert_eq!(after.comment_route(Target::Task(raised)), Some(s.f.lead));
 }
@@ -899,7 +899,7 @@ fn a_team_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
     let from = a
         .handed_from
         .as_deref()
-        .expect("it keeps the chief's assignment");
+        .expect("it keeps the project lead's assignment");
     assert_eq!(
         (from.delegator, from.assignee),
         (Party::Agent(s.f.lead), s.f.tech)

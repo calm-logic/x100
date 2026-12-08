@@ -137,7 +137,7 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     x.send("\rFernleaf\r");
     x.wait_for("the project opens", |s| s.contains("x100 · Fernleaf"));
     x.send("Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.\r");
-    let text = x.wait_for("the CEO's answer", |s| {
+    let text = x.wait_for("the project lead's answer", |s| {
         s.contains("x100 · Fernleaf") && s.contains("Fernleaf it is")
     });
     assert!(text.contains("      Launch Fernleaf"), "{text}");
@@ -188,10 +188,10 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     x.send("2");
     x.wait_for("the Team tab", |s| s.contains("Enter opens an agent."));
     x.send("\r");
-    let text = x.wait_for("the CEO's page", |s| {
+    let text = x.wait_for("the project lead's page", |s| {
         s.contains("c agents") && s.contains("Product") && s.contains("…")
     });
-    capture("agent-chief", &text);
+    capture("agent-project-lead", &text);
     open_row(&mut x, "Tech");
     x.wait_for("Tech's page", |s| s.contains("Lead > Tech"));
     x.send("c");

@@ -1,7 +1,7 @@
 120x50
 
   >_ OpenAI Codex (v0.167.1)
-     /home/builder/code/todo-app/.x100/worktrees/chief/target/tmp/.tmpRNRagD/…/prj_01M7EEA4BNMWJSTPG5AFH11NK0/scratch
+     /home/builder/code/todo-app/.x100/worktrees/lead/target/tmp/.tmpRNRagD/…/prj_01M7EEA4BNMWJSTPG5AFH11NK0/scratch
   permissions: YOLO mode
 
 
@@ -47,5 +47,5 @@
 
 › Ask Codex to do anything
 
-  GPT-6-Luna low · /home/builder/code/todo-app/.x100/worktrees/chief/target/tmp/.tmpRNRagD/data/projects/prj_01M7EEA4BN…
+  GPT-6-Luna low · /home/builder/code/todo-app/.x100/worktrees/lead/target/tmp/.tmpRNRagD/data/projects/prj_01M7EEA4BN…
   ← for agents · ? for shortcuts

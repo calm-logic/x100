@@ -54,7 +54,7 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built." } } },
 ]
 
-# 2. The chief's comment reaches Tech, busy, on its next tool result.
+# 2. The project lead's comment reaches Tech, busy, on its next tool result.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nScenario: STEER" }
 steps = [
@@ -80,7 +80,7 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Steered." } } },
 ]
 
-# 2b. The chief's direct message reaches Tech, busy, on its next tool result.
+# 2b. The project lead's direct message reaches Tech, busy, on its next tool result.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nScenario: DIRECT" }
 steps = [
@@ -130,7 +130,7 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Went." } } },
 ]
 
-# 5. The chief hands its own task on and waits on its report in it.
+# 5. The project lead hands its own task on and waits on its report in it.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nScenario: HELD" }
 steps = [
@@ -160,8 +160,8 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Idle about" }
 steps = [{ text = "Thinking about it." }]
 
-# 7. The chief's context passes half its window inside a held wait: the wait ends the turn, and
-# the chief compacts before the turn Tech's report brings.
+# 7. The project lead's context passes half its window inside a held wait: the wait ends the turn, and
+# the project lead compacts before the turn Tech's report brings.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nScenario: FULL" }
 steps = [
@@ -375,7 +375,7 @@ fn reported(s: &ProjectState, task: TaskId) -> bool {
 async fn a_report_reaching_a_waiting_lead_is_handled_in_the_same_turn() {
     let r = Rig::start().await;
     let (project, lead) = r.brief("KEEP").await;
-    r.until(project, "the chief handles Tech's report", |p| {
+    r.until(project, "the project lead handles Tech's report", |p| {
         p.messages()
             .any(|m| {
                 m.message.route == Route::LeadToBuilder
@@ -388,14 +388,14 @@ async fn a_report_reaching_a_waiting_lead_is_handled_in_the_same_turn() {
     let log = events(&r.client, project).await;
     let project_lead = *leases_of(&log, lead)
         .last()
-        .expect("the chief has a connection");
+        .expect("the project lead has a connection");
     assert_eq!(
         count(&log, project_lead, |e| matches!(
             e,
             LeaseEvent::TurnStarted { .. }
         )),
         1,
-        "the chief's task ran in one turn"
+        "the project lead's task ran in one turn"
     );
     assert_eq!(
         count(&log, project_lead, |e| matches!(
@@ -573,7 +573,7 @@ async fn a_wait_past_the_bound_says_nothing_yet_and_the_next_wait_resumes_it() {
 async fn a_lead_waits_in_a_task_it_handed_on_for_its_report() {
     let r = Rig::start().await;
     let (project, lead) = r.brief("HELD").await;
-    r.until(project, "the chief handles the report", |p| {
+    r.until(project, "the project lead handles the report", |p| {
         p.messages()
             .any(|m| {
                 m.message.route == Route::LeadToBuilder
@@ -593,7 +593,7 @@ async fn a_lead_waits_in_a_task_it_handed_on_for_its_report() {
                 }
             )
     });
-    let waited = waited.expect("the chief called wait");
+    let waited = waited.expect("the project lead called wait");
     assert_eq!(
         waited.state,
         ActionState::CarriedOut,
@@ -632,7 +632,7 @@ async fn a_lead_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_b
         .await;
     r.until(
         project,
-        "the chief takes Tech's report in a turn of its own",
+        "the project lead takes Tech's report in a turn of its own",
         |p| {
             let project_lead = p.agent(lead)?.leases.last().and_then(|d| p.lease(*d))?;
             (reported(p, task) && project_lead.turns >= 2).then_some(())
@@ -642,7 +642,11 @@ async fn a_lead_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_b
 
     let log = events(&r.client, project).await;
     let leads = leases_of(&log, lead);
-    assert_eq!(leads.len(), 1, "the chief keeps its connection, compacted");
+    assert_eq!(
+        leads.len(),
+        1,
+        "the project lead keeps its connection, compacted"
+    );
     let project_lead = leads[0];
     assert_eq!(
         count(&log, project_lead, |e| matches!(
@@ -657,7 +661,7 @@ async fn a_lead_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_b
         results
             .iter()
             .any(|o| o.contains("Your context is past the share of its window")),
-        "the held wait told the chief to end its turn: {results:#?}"
+        "the held wait told the project lead to end its turn: {results:#?}"
     );
     let mine: Vec<&LeaseEvent> = log
         .iter()
@@ -687,7 +691,7 @@ async fn a_lead_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_b
         .iter()
         .position(|e| matches!(e, LeaseEvent::TurnStarted { .. }))
         .map(|i| at + i)
-        .expect("the chief's next turn starts");
+        .expect("the project lead's next turn starts");
     assert!(
         mine[at..next].contains(&&LeaseEvent::Compacted),
         "compacted before the next turn: {mine:?}"

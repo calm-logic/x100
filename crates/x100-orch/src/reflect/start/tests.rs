@@ -209,7 +209,7 @@ fn a_reflection_never_stands_in_for_the_builders_task_or_comes_before_it() {
     assert_eq!(
         s.state().current_task(s.lead).map(|t| t.task.id),
         Some(s.work),
-        "the chief carries on with the builder's work"
+        "the project lead carries on with the builder's work"
     );
     assert_eq!(s.state().agent(s.lead).unwrap().open_tasks, [r, s.work]);
     let given = &s.state().task(r).unwrap().task.ask;

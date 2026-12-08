@@ -18,7 +18,7 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# The chief hands the page to a lead and reports the builder's task at once, as if it were done.
+# The project lead hands the page to a lead and reports the builder's task at once, as if it were done.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Make the page" }
 steps = [
@@ -42,7 +42,7 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is made." } } },
 ]
 
-# The chief hands the list to a lead and gives up on the builder's task with the lead's still out.
+# The project lead hands the list to a lead and gives up on the builder's task with the lead's still out.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Make the list" }
 steps = [
@@ -88,7 +88,7 @@ fn reports(w: &World, agent: AgentId) -> Vec<Option<String>> {
 }
 
 async fn first_report_ruled(w: &World) {
-    w.until("the chief's first report is ruled on", |s| {
+    w.until("the project lead's first report is ruled on", |s| {
         let Some(project_lead) = s.project().map(|p| p.lead) else {
             return false;
         };
@@ -139,7 +139,7 @@ async fn a_completed_report_waits_for_the_work_delegated_under_it() {
     assert_eq!(
         reports(&w, project_lead),
         [Some(refused), None],
-        "after the lead reports and the chief accepts, the same report goes through"
+        "after the lead reports and the project lead accepts, the same report goes through"
     );
     assert!(matches!(s.task(page).unwrap().state, TaskState::Done(..)));
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
@@ -181,7 +181,7 @@ async fn a_failed_report_goes_through_with_work_still_out() {
             s.task(list).unwrap().state,
             TaskState::Pending(..) | TaskState::InProgress(..) | TaskState::InReview(..)
         ),
-        "the lead's task was still out when the chief gave up"
+        "the lead's task was still out when the project lead gave up"
     );
     w.settle().await;
     w.finish().await;

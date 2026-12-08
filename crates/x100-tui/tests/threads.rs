@@ -329,6 +329,6 @@ fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
     o.screen.tui.app.open_agent(project_lead);
     let table = o
         .screen
-        .wait_for("chief table", |s| s.contains("Optimizer"));
-    capture("agent-chief", &table);
+        .wait_for("project lead table", |s| s.contains("Optimizer"));
+    capture("agent-project-lead", &table);
 }

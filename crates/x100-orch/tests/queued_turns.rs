@@ -141,7 +141,7 @@ async fn lead_queued_behind_dev(script: &str, go: &std::path::Path) -> (World, A
     w.settle().await;
     w.clock_to(START + MINUTE).await;
     let lead = w.lead;
-    w.until("the chief's turn is queued on the full login", |s| {
+    w.until("the project lead's turn is queued on the full login", |s| {
         queued(s, lead)
     })
     .await;
@@ -165,7 +165,7 @@ async fn a_turn_queued_on_a_full_login_starts_once_the_connection_holding_it_end
     let script = queued_script(&go);
     let (w, _dev) = lead_queued_behind_dev(&script, &go).await;
     w.clock_to(START + MINUTE + 2 * HOUR).await;
-    w.until("the chief's queued turn has run", |s| {
+    w.until("the project lead's queued turn has run", |s| {
         said(s, "Looked at what Dev asked.")
     })
     .await;
@@ -184,7 +184,7 @@ async fn a_turn_queued_on_a_full_login_starts_once_the_connection_holding_it_goe
     let go = gate.path().join("go");
     let script = queued_script(&go);
     let (w, dev) = lead_queued_behind_dev(&script, &go).await;
-    w.until("the chief's queued turn has run", |s| {
+    w.until("the project lead's queued turn has run", |s| {
         said(s, "Looked at what Dev asked.")
     })
     .await;
@@ -195,7 +195,7 @@ async fn a_turn_queued_on_a_full_login_starts_once_the_connection_holding_it_goe
         LeaseState::Ended(x100_core::run::EndReason::Retired(
             x100_core::run::RetireReason::SlotNeeded
         )),
-        "Dev's warm connection gave the chief its room"
+        "Dev's warm connection gave the project lead its room"
     );
     w.finish().await;
 }
@@ -242,7 +242,7 @@ steps = [
     let s = w.state();
     assert!(
         !s.agent(lead).unwrap().waits.is_empty(),
-        "the chief waits on Dev"
+        "the project lead waits on Dev"
     );
     assert!(
         s.agent(lead)
@@ -250,12 +250,13 @@ steps = [
             .leases
             .iter()
             .all(|d| !s.lease(*d).unwrap().state.is_live()),
-        "Dev took the chief's room on the login"
+        "Dev took the project lead's room on the login"
     );
     w.clock_to(START + HOUR).await;
-    w.until("the chief's turn after its wait ran out has run", |s| {
-        !matches!(s.task(brief).unwrap().state, TaskState::InProgress(_))
-    })
+    w.until(
+        "the project lead's turn after its wait ran out has run",
+        |s| !matches!(s.task(brief).unwrap().state, TaskState::InProgress(_)),
+    )
     .await;
     let s = w.state();
     assert!(said(&s, "Dev is slow; I stopped waiting."));

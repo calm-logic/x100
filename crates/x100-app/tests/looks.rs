@@ -122,7 +122,7 @@ impl Open {
         let (client, project) = (self.client.clone(), self.project);
         pump_until(
             &mut self.vcx,
-            "the CEO's new look is in the state",
+            "the project lead's new look is in the state",
             move |_| {
                 let s = client.project(project).unwrap();
                 s.agent(s.project().unwrap().lead).unwrap().appearance == look
@@ -155,7 +155,7 @@ fn the_lead_is_drawn_like_its_team_leads_and_its_look_changes_from_its_page() {
         assert!(Outline::ALL.contains(&look.outline));
     }
 
-    pump_until(&mut o.vcx, "the CEO's head is drawn", |vcx| {
+    pump_until(&mut o.vcx, "the project lead's head is drawn", |vcx| {
         bounds(vcx, "head").is_some()
     });
     assert!(o.has(x100_app::face::selector(o.lead_look())));
@@ -210,9 +210,11 @@ fn the_lead_is_drawn_like_its_team_leads_and_its_look_changes_from_its_page() {
                 .any(|l| l.text == "Made Lead a teal hexagon")
         })
     });
-    pump_until(&mut o.vcx, "a row by the CEO shows its face", |vcx| {
-        bounds(vcx, "face-hexagon-teal").is_some()
-    });
+    pump_until(
+        &mut o.vcx,
+        "a row by the project lead shows its face",
+        |vcx| bounds(vcx, "face-hexagon-teal").is_some(),
+    );
 
     let last = o.state().seq();
     let at = o

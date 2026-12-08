@@ -1355,7 +1355,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::BuildOutputKept { .. } => "BuildOutputKept",
         P::BranchRefreshed { .. } => "BranchRefreshed",
         P::OneOffCalled(_) => "OneOffCalled",
-        P::LeadRated(_) => "ChiefRated",
+        P::LeadRated(_) => "LeadRated",
         P::Charged(_) => "Charged",
         P::BudgetReached(_) => "BudgetReached",
         P::BuilderNotice { .. } => "BuilderNotice",

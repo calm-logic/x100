@@ -91,11 +91,16 @@ fn the_setting_is_turned_on_in_settings_and_the_leads_change_is_shown_and_revert
                 .find(|c| c.by == ChangedBy::Lead)
                 .map(|c| (c.seq, c.change.signals[0]))
         }))
-        .unwrap_or_else(|_| panic!("the chief adds a lead by itself: {}", dump(client, project)));
+        .unwrap_or_else(|_| {
+            panic!(
+                "the project lead adds a lead by itself: {}",
+                dump(client, project)
+            )
+        });
     let (seq, stall) = change;
 
     screen.tui.app.set_tab(Tab::Team);
-    let shown = screen.wait_for("the history shows the chief's change", |s| {
+    let shown = screen.wait_for("the history shows the project lead's change", |s| {
         s.contains("HISTORY OF THE TEAM") && s.contains("added Research as a lead")
     });
     for what in [

@@ -190,7 +190,7 @@ async fn first_message(r: &Rig, id: ProjectId, body: &str) -> (String, Effort) {
             lead_lease(s.projects.get(&id)?).map(|d| d.grant.clone())
         })
         .await
-        .expect("the chief's first connection starts");
+        .expect("the project lead's first connection starts");
     (d.model.0, d.effort)
 }
 
@@ -360,7 +360,7 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
             let p = r.client.project(id).unwrap();
             let lead = p.project().unwrap().lead;
             panic!(
-                "the chief did not start again ({e:?}): {:?} {:?}",
+                "the project lead did not start again ({e:?}): {:?} {:?}",
                 p.agent(lead).map(|a| (&a.state, a.inbox.waiting().count())),
                 p.leases()
                     .map(|d| (&d.grant.model, &d.state))
@@ -539,20 +539,25 @@ steps = [
 }
 
 async fn held(r: &Rig, id: ProjectId, title: &'static str) -> TaskId {
-    until(&r.client, id, "the chief takes up the task", move |s| {
-        let lead = s.project()?.lead;
-        s.tasks().find_map(|t| match &t.state {
-            TaskState::InProgress(a) if a.assignee == lead && t.task.title == title => {
-                Some(t.task.id)
-            }
-            _ => None,
-        })
-    })
+    until(
+        &r.client,
+        id,
+        "the project lead takes up the task",
+        move |s| {
+            let lead = s.project()?.lead;
+            s.tasks().find_map(|t| match &t.state {
+                TaskState::InProgress(a) if a.assignee == lead && t.task.title == title => {
+                    Some(t.task.id)
+                }
+                _ => None,
+            })
+        },
+    )
     .await
 }
 
 async fn answer_and_finish(r: &Rig, id: ProjectId, task: TaskId) {
-    let question = until(&r.client, id, "the chief asks", |s| {
+    let question = until(&r.client, id, "the project lead asks", |s| {
         s.chat().iter().rev().find_map(|c| match c.item {
             ChatItem::Message(m) => s
                 .message(m)
@@ -712,7 +717,7 @@ async fn next_lead_lease(r: &Rig, id: ProjectId, before: &[Lease]) -> (Lease, St
                 .map(|d| (d.lease, d.grant.model.0.clone(), d.grant.effort))
         })
         .await
-        .expect("the chief starts a connection")
+        .expect("the project lead starts a connection")
 }
 
 async fn until_rated(r: &Rig, id: ProjectId) {
@@ -775,7 +780,7 @@ async fn a_lead_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_u
             }
         })
         .await
-        .expect("the chief waits on the blocked harness");
+        .expect("the project lead waits on the blocked harness");
     assert_eq!(RoomWait::of(&why), RoomWait::Harness, "{why:?}");
     assert!(
         !items
@@ -906,7 +911,7 @@ async fn a_rated_effort_no_model_of_the_tier_offers_lists_the_lead_until_its_ran
                 .find(|i| i.waiting.key() == Key::NoRoom(lead))
         })
         .await
-        .expect("the chief is listed as stuck");
+        .expect("the project lead is listed as stuck");
     let WaitingKind::Stuck {
         why: Stuck::NoRoom(why),
         ..
@@ -967,7 +972,7 @@ async fn a_first_message_in_a_pause_is_rated_on_the_resume_and_a_pause_in_the_wa
             a.inbox.waiting().next().map(|_| ())
         })
         .await
-        .expect("the message reaches the chief");
+        .expect("the message reaches the project lead");
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(ratings_asked(&r), 0, "no rating in a pause");
     assert!(lead_leases(&r, id).is_empty(), "no turn in a pause");
@@ -1121,7 +1126,7 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
                 (!d.state.is_live()).then_some(())
             })
             .await
-            .expect("the chief's connection ends");
+            .expect("the project lead's connection ends");
         r.client
             .send_chat(id, "And another thing", vec![], None)
             .await

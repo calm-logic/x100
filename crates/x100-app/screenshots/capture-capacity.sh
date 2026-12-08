@@ -65,7 +65,7 @@ shot() {
   echo "captured $out/$1.png"
 }
 
-# The first message sets the project up; the chief forms Dev, Dev hands out four tasks, the first
+# The first message sets the project up; the project lead forms Dev, Dev hands out four tasks, the first
 # worker reports the 5-hour window at 96 percent, and the other three are queued.
 create_from_picker "Shop"
 drive click 785 470 sleep 0.5 type "Start: go" key Return sleep 12

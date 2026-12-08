@@ -20,7 +20,7 @@ context_window = 200000
 efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
-# The chief's copy of the builder's message, sent back to the builder whole.
+# The project lead's copy of the builder's message, sent back to the builder whole.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }
 steps = [
@@ -122,13 +122,13 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
     let echoed = until(
         &client,
         project,
-        "the chief echoes the builder's message",
+        "the project lead echoes the builder's message",
         |p| to_builder(p, "A message from the builder"),
     )
     .await;
     assert!(
         echoed.contains(&format!("Attached: {plan} (plan.txt)")),
-        "the chief's message item names the file by its id: {echoed}"
+        "the project lead's message item names the file by its id: {echoed}"
     );
 
     let p = until(&client, project, "Tech reports on the plan", |p| {
@@ -140,7 +140,7 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
     assert_eq!(
         read.task.attachments,
         vec![plan],
-        "the chief attached the id"
+        "the project lead attached the id"
     );
     let shown: Vec<FileId> = read
         .thread
@@ -208,13 +208,13 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
     let echoed = until(
         &client,
         project,
-        "the chief echoes the builder's comment",
+        "the project lead echoes the builder's comment",
         |p| to_builder(p, "A comment from the builder"),
     )
     .await;
     assert!(
         echoed.contains(&format!("[file: shot.png ({shot})]")),
-        "the chief's comment item names the screenshot by its id: {echoed}"
+        "the project lead's comment item names the screenshot by its id: {echoed}"
     );
 
     client
@@ -231,7 +231,7 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
     let echoed = until(
         &client,
         project,
-        "the chief echoes the second comment",
+        "the project lead echoes the second comment",
         |p| to_builder(p, "And on a phone."),
     )
     .await;

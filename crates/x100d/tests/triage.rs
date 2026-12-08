@@ -88,7 +88,7 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done flaky work." } } },
 ]
 
-# The chief's accept lands Tech's work on main once its check passes; it reports when told so.
+# The project lead's accept lands Tech's work on main once its check passes; it reports when told so.
 [[turn]]
 when = { input_contains = "It landed on main." }
 steps = [
@@ -222,7 +222,7 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         .send_chat(project, "hello", vec![], None)
         .await
         .unwrap();
-    until(&r.client, project, "the chief says ok", |p| {
+    until(&r.client, project, "the project lead says ok", |p| {
         p.messages().any(|m| m.message.body == "ok").then_some(())
     })
     .await;
@@ -273,12 +273,17 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         )
         .await
         .unwrap();
-    until(&r.client, project, "a High connection for the chief", |p| {
-        let lead_leases: Vec<_> = p.leases().filter(|d| d.run.agent == lead).collect();
-        (lead_leases.len() > before_leases
-            && lead_leases.iter().any(|d| d.grant.effort == Effort::High))
-        .then_some(())
-    })
+    until(
+        &r.client,
+        project,
+        "a High connection for the project lead",
+        |p| {
+            let lead_leases: Vec<_> = p.leases().filter(|d| d.run.agent == lead).collect();
+            (lead_leases.len() > before_leases
+                && lead_leases.iter().any(|d| d.grant.effort == Effort::High))
+            .then_some(())
+        },
+    )
     .await;
     let events = project_events(&r.client, project).await;
     assert!(

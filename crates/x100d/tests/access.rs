@@ -34,19 +34,19 @@ when = { input_contains = "AFTER" }
 repeat = true
 steps = [{ run = "ls %ALBUM% 2>&1; cat %PHOTO% 2>&1; echo MARK-{{input:After}}" }]
 
-# An assignment reaches the chief in a turn of its own.
+# An assignment reaches the project lead in a turn of its own.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A task for you: " }
 repeat = true
 steps = [{ text = "waiting" }]
 
-# The chief reads and writes what the message named with @, in the same turn, then hands a look
+# The project lead reads and writes what the message named with @, in the same turn, then hands a look
 # at it to a lead of its own.
 [[turn]]
 when = { input_contains = "AT-TEST" }
 repeat = true
 steps = [
-  { run = "cat %PHOTO%; echo chief-wrote >> %PHOTO%; cat %ALBUM%/inside.txt; echo chief > %ALBUM%/from-chief.txt; echo MARK-at" },
+  { run = "cat %PHOTO%; echo first-wrote >> %PHOTO%; cat %ALBUM%/inside.txt; echo project lead > %ALBUM%/from-lead.txt; echo MARK-at" },
   { call = { start_process = { name = "watch", command = "while true; do date +%s%N > %ALBUM%/alive; sleep 0.1; done" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nThe builder's pictures." } } },
   { call = { raise_task = { title = "Inspect the pictures", ask = "Look at them.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "setup" },
@@ -80,7 +80,7 @@ when = { input_contains = "OTHER-TEST" }
 repeat = true
 steps = [{ run = "cat %PHOTO% 2>&1; ls %ALBUM% 2>&1; echo MARK-other" }]
 
-# A path written plainly: the chief looks, cannot see it, and asks.
+# A path written plainly: the project lead looks, cannot see it, and asks.
 [[turn]]
 when = { input_contains = "PLAIN-TEST" }
 repeat = true
@@ -92,9 +92,9 @@ steps = [
 [[turn]]
 when = { input_contains = "Granted: %PLAIN% " }
 repeat = true
-steps = [{ run = "cat %PLAIN%/notes.txt; echo chief > %PLAIN%/approved.txt; echo MARK-plain-after" }]
+steps = [{ run = "cat %PLAIN%/notes.txt; echo project lead > %PLAIN%/approved.txt; echo MARK-plain-after" }]
 
-# The chief asks for a path no message named.
+# The project lead asks for a path no message named.
 [[turn]]
 when = { input_contains = "OWN-TEST" }
 repeat = true
@@ -358,13 +358,13 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
     let said = run.until(a, project_lead, "MARK-at").await;
     assert!(
         said.contains("the photo"),
-        "the chief read the file: {said}"
+        "the project lead read the file: {said}"
     );
     assert!(said.contains("in the album"), "and the folder: {said}");
     assert_eq!(
-        std::fs::read_to_string(album.join("from-chief.txt")).unwrap(),
-        "chief\n",
-        "the chief wrote in the folder"
+        std::fs::read_to_string(album.join("from-lead.txt")).unwrap(),
+        "project lead\n",
+        "the project lead wrote in the folder"
     );
     let granted = run.granted(a);
     assert_eq!(granted.len(), 2, "{granted:?}");
@@ -385,11 +385,11 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
         .await
         .unwrap();
     let said = run.until(a, team_lead, "MARK-lead").await;
-    assert!(said.contains("the photo\nchief-wrote"), "{said}");
-    assert!(said.contains("from-chief.txt"), "{said}");
+    assert!(said.contains("the photo\nfirst-wrote"), "{said}");
+    assert!(said.contains("from-lead.txt"), "{said}");
     assert_eq!(
         std::fs::read_to_string(&photo).unwrap(),
-        "the photo\nchief-wrote\nlead-wrote\n",
+        "the photo\nfirst-wrote\nlead-wrote\n",
         "both agents wrote the builder's file"
     );
 
@@ -413,7 +413,7 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
     run.client
         .wait_for(WAIT, |s| watching(s).then_some(()))
         .await
-        .expect("the chief's process runs");
+        .expect("the project lead's process runs");
     run.client
         .revoke_access(a, album.clone())
         .await
@@ -524,7 +524,7 @@ async fn a_path_written_plainly_or_wanted_by_an_agent_is_seen_only_once_the_buil
     assert!(said.contains("plain notes"), "{said}");
     assert_eq!(
         std::fs::read_to_string(plain.join("approved.txt")).unwrap(),
-        "chief\n"
+        "project lead\n"
     );
 
     run.say(a, "OWN-TEST").await;
@@ -1036,7 +1036,12 @@ async fn the_objectives_eval_reads_what_is_granted_and_shown_until_a_grant_is_ta
                 .then_some(())
         })
         .await
-        .unwrap_or_else(|_| panic!("the chief sets the project up\n{}", dump(&run.client, a)));
+        .unwrap_or_else(|_| {
+            panic!(
+                "the project lead sets the project up\n{}",
+                dump(&run.client, a)
+            )
+        });
     run.show(a, &shown).await;
     run.client
         .change_setting(a, SettingChange::MergeReview(Some(false)))

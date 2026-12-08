@@ -1,12 +1,12 @@
 # Review before merge (R7), for the fake harness: one project, started by the builder's first
 # message, "Ship the Fernleaf site".
 #
-# The chief sets the project up and asks the builder to say go, so the builder can choose which
+# The project lead sets the project up and asks the builder to say go, so the builder can choose which
 # merges wait and set a check command first. On "Go ahead" it forms Tech, which has a worker,
 # Site, write the page, a stylesheet, a lockfile and a script on one line of 3,500 characters with
 # no space, as a bundle a tool wrote, and rewrite the README, which on a project started in a
 # folder that has one drops a line. Tech accepts the worker's report, which lands it on main and
-# is the landing reviewed, waits on it, and reports once it is on main; the chief accepts Tech's
+# is the landing reviewed, waits on it, and reports once it is on main; the project lead accepts Tech's
 # and reports the builder's task. Site answers a comment on a line it wrote, and when the builder
 # sends the landing back with that comment, it renames the farm and reports again, and Tech's
 # accept makes a new landing to review.

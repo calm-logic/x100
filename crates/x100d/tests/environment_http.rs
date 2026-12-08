@@ -300,12 +300,17 @@ async fn prepared_project(client: &Client, folder: Option<String>) -> ProjectId 
         .unwrap()
         .project;
     say(client, project, "SETUP ENV HTTP").await;
-    until(client, project, "the chief has an active task", |p| {
-        let project_lead = p.project()?.lead;
-        p.current_task(project_lead)
-            .filter(|t| matches!(t.state, x100_core::task::TaskState::InProgress(_)))
-            .map(|_| ())
-    })
+    until(
+        client,
+        project,
+        "the project lead has an active task",
+        |p| {
+            let project_lead = p.project()?.lead;
+            p.current_task(project_lead)
+                .filter(|t| matches!(t.state, x100_core::task::TaskState::InProgress(_)))
+                .map(|_| ())
+        },
+    )
     .await;
     say(client, project, "REGISTER API ENVIRONMENTS").await;
     let production = EnvironmentId::from_u128(FIXED);

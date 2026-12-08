@@ -19,7 +19,7 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# The chief has a worker write the site, accepts it, and reports.
+# The project lead has a worker write the site, accepts it, and reports.
 [[turn]]
 when = { input_contains = "A task for you: Write the site" }
 repeat = true

@@ -201,7 +201,7 @@ async fn settled(client: &Client, p: &Project) {
             (a.inbox.is_empty() && !running).then_some(())
         })
         .await
-        .expect("the CEO's turn ended");
+        .expect("the project lead's turn ended");
 }
 
 async fn lines(dir: &Path, file: &str, n: usize) -> Vec<String> {

@@ -422,7 +422,7 @@ fn held_team_change(s: &ProjectState) -> Option<x100_core::id::ActionId> {
 async fn approved(w: &World, ask: &str) -> x100_core::event::Seq {
     let before = w.state().team_history().len();
     w.say(ask).await;
-    w.until(&format!("the chief proposes {ask:?}"), |s| {
+    w.until(&format!("the project lead proposes {ask:?}"), |s| {
         held_team_change(s).is_some()
     })
     .await;
@@ -578,7 +578,7 @@ async fn a_revert_the_team_has_moved_on_from_is_refused_with_why() {
         Some(TaskState::InReview(..))
     ));
     w.say(&format!("Accept it.\nTask: {scouted}")).await;
-    w.until("the chief accepts Scout's report", |s| {
+    w.until("the project lead accepts Scout's report", |s| {
         matches!(s.task(asked).map(|t| &t.state), Some(TaskState::Done(..))) && quiet(s)
     })
     .await;
@@ -743,7 +743,7 @@ async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reach
             } if agent == lead && change == writer_added => Some(item),
             _ => None,
         })
-        .expect("the chief is told");
+        .expect("the project lead is told");
     tokio::time::sleep(Duration::from_millis(500)).await;
     let turns = |after: x100_core::event::Seq| {
         w.log()
@@ -765,7 +765,7 @@ async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reach
     };
     assert_eq!(turns(paused), 0, "no turn starts in the pause");
     w.orch.resume(w.project).await.expect("resumed");
-    w.until("the chief is given word of the revert", |s| {
+    w.until("the project lead is given word of the revert", |s| {
         s.agent(lead)
             .is_some_and(|a| a.inbox.unhandled().all(|i| i != told))
     })
@@ -779,7 +779,7 @@ async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reach
             } if given.contains(&told)
         )
     });
-    assert!(given, "a turn of the chief's is given the revert");
+    assert!(given, "a turn of the project lead's is given the revert");
     w.assert_log_folds();
     w.finish().await;
 }

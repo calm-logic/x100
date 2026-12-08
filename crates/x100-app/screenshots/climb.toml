@@ -1,7 +1,7 @@
-# A climb for the fake harness: the chief sets the project up from the builder's first message,
+# A climb for the fake harness: the project lead sets the project up from the builder's first message,
 # then each round of the objective hands "Raise the score" to its Tech lead, which hands it to a new
 # worker, which adds ten to score.txt; each accepts the report from below and reports up, so the
-# work is merged into main and the round ends. Round 4's task the chief reports failed, which ends
+# work is merged into main and the round ends. Round 4's task the project lead reports failed, which ends
 # no round: the climb stops after three scores. Read by capture-climb.sh and by the app's and the
 # terminal interface's tests of the objective.
 
@@ -76,7 +76,7 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The score is up." } } },
 ]
 
-# The builder's first message, "Climb" and a line under it: the chief sets the project up, which
+# The builder's first message, "Climb" and a line under it: the project lead sets the project up, which
 # opens the builder's task, and reports that task when it reaches it.
 [[turn]]
 when = { input_contains = "A message from the builder." }

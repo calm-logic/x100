@@ -149,7 +149,7 @@ async fn three_rounds_are_scored_with_their_spend_and_the_best_score_rises() {
         s.round(RoundNo(4)).is_some()
     })
     .await;
-    w.until("the chief stops at round 4", |s| {
+    w.until("the project lead stops at round 4", |s| {
         s.round(RoundNo(4)).is_some() && quiet(s)
     })
     .await;
@@ -353,7 +353,7 @@ async fn a_change_to_the_working_tree_during_the_eval_does_not_change_the_score(
         .collect();
     assert!(
         worktrees.contains(&x100_store::Git::new(&dir).worktree_path(w.lead)),
-        "the chief's worktree is there"
+        "the project lead's worktree is there"
     );
     for d in std::iter::once(dir.clone()).chain(worktrees) {
         std::fs::write(d.join("score.txt"), "999\n").unwrap();
@@ -511,7 +511,7 @@ fn round_4_input(w: &World) -> String {
             }
             _ => None,
         })
-        .expect("the chief read its round 4 input")
+        .expect("the project lead read its round 4 input")
 }
 
 async fn climb(w: &World, objective: Objective) -> Vec<x100_core::objective::Scored> {
@@ -519,7 +519,7 @@ async fn climb(w: &World, objective: Objective) -> Vec<x100_core::objective::Sco
         .set_objective(w.project, Some(objective))
         .await
         .unwrap();
-    w.until("the chief stops at round 4", |s| {
+    w.until("the project lead stops at round 4", |s| {
         s.round(RoundNo(4)).is_some() && quiet(s)
     })
     .await;

@@ -197,7 +197,7 @@ proptest! {
         let roots: Vec<_> = members.iter().copied().filter(|a| t.parent(*a).is_none()).collect();
         prop_assert_eq!(roots, vec![id(0)]);
         for a in &members {
-            prop_assert!(t.is_within(*a, id(0)), "{a} does not reach the CEO");
+            prop_assert!(t.is_within(*a, id(0)), "{a} does not reach the project lead");
             if let Some(p) = t.parent(*a) {
                 prop_assert!(members.contains(&p));
                 if !t.is_retired(*a) {

@@ -676,9 +676,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn no_role_group_says_lead() {
+    fn no_role_group_says_the_retired_title() {
         for group in RoleGroup::ALL {
-            assert!(!group.label().to_lowercase().contains("chief"));
+            assert!(
+                !group
+                    .label()
+                    .to_lowercase()
+                    .contains(crate::testing::RETIRED_TITLE)
+            );
         }
         assert_eq!(RoleGroup::Lead.label(), "Project lead");
         assert_eq!(RoleGroup::TeamLeads.label(), "Team leads");

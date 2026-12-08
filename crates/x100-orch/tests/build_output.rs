@@ -177,7 +177,7 @@ async fn both_built(w: &World) -> (AgentId, AgentId) {
         })
         .await;
     };
-    w.until("both leads built and the chief finished", |s| {
+    w.until("both leads built and the project lead finished", |s| {
         measured(s, alpha).is_some()
             && measured(s, beta).is_some()
             && s.tasks()

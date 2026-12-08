@@ -177,7 +177,7 @@ async fn a_score_stalled_for_two_rounds_starts_a_reflection_with_the_signals_sin
         .set_objective(w.project, Some(objective))
         .await
         .expect("the objective is set");
-    w.until("the chief stops at round 4", |s| {
+    w.until("the project lead stops at round 4", |s| {
         s.round(RoundNo(4)).is_some()
             && s.reflections().len() == 2
             && s.open_reflection().is_none()
@@ -230,7 +230,7 @@ async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_
     ))
     .await;
     let first = w.send("Build the shop.").await;
-    w.until("the chief reflects and waits", |s| {
+    w.until("the project lead reflects and waits", |s| {
         s.open_reflection().is_some() && quiet(s)
     })
     .await;
@@ -258,7 +258,7 @@ async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_
     let replaced = w
         .state()
         .acting_lease(w.lead)
-        .expect("the chief's connection waits on its reflection");
+        .expect("the project lead's connection waits on its reflection");
 
     let footer = w.send("Now add a footer.").await;
     let s = w.state();
@@ -292,7 +292,7 @@ async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_
     .await;
     assert!(
         w.state().open_reflection().is_some(),
-        "answered while the chief was still reflecting"
+        "answered while the project lead was still reflecting"
     );
     let lease = w
         .state()
@@ -368,7 +368,7 @@ async fn a_question_answered_in_a_line_opens_no_task_and_starts_no_reflection() 
     assert_eq!(triggers(&w.state()), [Trigger::Accepted { task: first }]);
     let tasks = w.state().tasks().count();
     let question = w.say("What is it called?").await;
-    w.until("the chief answers", |s| {
+    w.until("the project lead answers", |s| {
         messages(s)
             .iter()
             .filter_map(|m| s.message(*m))
@@ -394,7 +394,7 @@ async fn a_lead_holding_only_a_reflection_is_reminded_of_a_message_it_left_unans
     ))
     .await;
     w.send("Build the shop.").await;
-    w.until("the chief reflects and waits", |s| {
+    w.until("the project lead reflects and waits", |s| {
         s.open_reflection().is_some() && quiet(s)
     })
     .await;
@@ -409,7 +409,7 @@ async fn a_lead_holding_only_a_reflection_is_reminded_of_a_message_it_left_unans
             ..
         } if messages.contains(&question))
     });
-    assert!(reminded, "the chief is reminded of the message");
+    assert!(reminded, "the project lead is reminded of the message");
     let s = w.state();
     assert!(s.open_reflection().is_some(), "it holds the reflection");
     assert!(
@@ -951,7 +951,7 @@ async fn turning_a_trigger_off_leaves_the_reflection_it_started_running() {
     ))
     .await;
     let first = w.send("Build the shop.").await;
-    w.until("the chief reflects and waits", |s| {
+    w.until("the project lead reflects and waits", |s| {
         s.open_reflection().is_some() && quiet(s)
     })
     .await;
@@ -1220,9 +1220,9 @@ async fn a_stopped_reflection_ends_its_connection_holds_the_next_and_carries_on_
     .await;
     let lead = w.lead;
     let mut week = 0;
-    for (what, by_agent) in [("the reflection", false), ("the chief", true)] {
+    for (what, by_agent) in [("the reflection", false), ("the project lead", true)] {
         let task = w.orch.reflect(w.project).await.unwrap();
-        w.until("the chief is mid-turn on its reflection", |s| {
+        w.until("the project lead is mid-turn on its reflection", |s| {
             reflecting(s, lead) == Some(task)
         })
         .await;
@@ -1235,7 +1235,7 @@ async fn a_stopped_reflection_ends_its_connection_holds_the_next_and_carries_on_
         let s = w.state();
         assert!(
             !lead_live(&s, lead),
-            "stopping {what} ends the chief's connection"
+            "stopping {what} ends the project lead's connection"
         );
         assert_eq!(
             s.open_reflection().map(|r| r.reflection.task),
@@ -1254,32 +1254,36 @@ async fn a_stopped_reflection_ends_its_connection_holds_the_next_and_carries_on_
             "{refused}"
         );
         w.orch.start_again(w.project, target).await.unwrap();
-        w.until("the chief carries on and reports the reflection", |s| {
-            reported(s, task).is_some() && quiet(s)
-        })
+        w.until(
+            "the project lead carries on and reports the reflection",
+            |s| reported(s, task).is_some() && quiet(s),
+        )
         .await;
         assert_eq!(reported(&w.state(), task).as_deref(), Some("Carried on."));
         week += 1;
         w.clock_to(at(START, 24 * 8 * week)).await;
-        w.until("the chief's warm connection ended", |s| !lead_live(s, lead))
-            .await;
+        w.until("the project lead's warm connection ended", |s| {
+            !lead_live(s, lead)
+        })
+        .await;
     }
 
     let task = w.orch.reflect(w.project).await.unwrap();
-    w.until("the chief is mid-turn on its third reflection", |s| {
-        reflecting(s, lead) == Some(task)
-    })
+    w.until(
+        "the project lead is mid-turn on its third reflection",
+        |s| reflecting(s, lead) == Some(task),
+    )
     .await;
     w.orch.stop_everything().await;
     let s = w.state();
     assert!(s.is_paused());
     assert!(
         !lead_live(&s, lead),
-        "stop everything ends the chief's connection"
+        "stop everything ends the project lead's connection"
     );
     assert_eq!(s.open_reflection().map(|r| r.reflection.task), Some(task));
     w.orch.resume(w.project).await.unwrap();
-    w.until("the chief carries on after the resume", |s| {
+    w.until("the project lead carries on after the resume", |s| {
         reported(s, task).is_some() && quiet(s)
     })
     .await;
@@ -1318,11 +1322,12 @@ async fn a_lead_whose_connections_fail_on_a_reflection_keeps_it_and_is_listed_fr
             _ => None,
         })
     };
-    w.until("the chief is held", |s| retry(s).is_some()).await;
+    w.until("the project lead is held", |s| retry(s).is_some())
+        .await;
     let s = w.state();
     assert!(
         matches!(s.task(task).unwrap().state, TaskState::InProgress(_)),
-        "the reflection stays with the chief: {:?}",
+        "the reflection stays with the project lead: {:?}",
         s.task(task).unwrap().state
     );
     assert_eq!(s.open_reflection().map(|r| r.reflection.task), Some(task));
@@ -1379,15 +1384,16 @@ async fn a_lead_waiting_in_its_only_reflection_is_listed_once_its_reminders_ran_
     ))
     .await;
     w.send("Build the shop.").await;
-    w.until("the chief reflects and waits", |s| {
+    w.until("the project lead reflects and waits", |s| {
         s.open_reflection().is_some() && quiet(s)
     })
     .await;
     let question = w.say("Is the shop open on Sundays?").await;
     let lead = w.lead;
-    w.until("the reminders ran out and the chief is listed", |s| {
-        s.waiting().iter().any(|i| i.key() == Key::Unanswered(lead)) && quiet(s)
-    })
+    w.until(
+        "the reminders ran out and the project lead is listed",
+        |s| s.waiting().iter().any(|i| i.key() == Key::Unanswered(lead)) && quiet(s),
+    )
     .await;
     let s = w.state();
     assert!(
@@ -1430,14 +1436,14 @@ async fn stop_everything_on_the_leads_only_reflection_and_a_stop_then_a_pause_lo
     let lead = w.lead;
 
     let task = w.orch.reflect(w.project).await.unwrap();
-    w.until("the chief is mid-turn on its reflection", |s| {
+    w.until("the project lead is mid-turn on its reflection", |s| {
         reflecting(s, lead) == Some(task)
     })
     .await;
     assert_eq!(
         w.state().agent(lead).unwrap().open_tasks,
         [task],
-        "the reflection is the chief's only task"
+        "the reflection is the project lead's only task"
     );
     w.orch.stop_everything().await;
     let stopped = w.state().seq().unwrap().0;
@@ -1448,16 +1454,17 @@ async fn stop_everything_on_the_leads_only_reflection_and_a_stop_then_a_pause_lo
     assert_eq!(
         listed(&w),
         [Key::Paused],
-        "the pause, and nothing of the chief's"
+        "the pause, and nothing of the project lead's"
     );
     w.clock_to(at(START, 24)).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(turns_after(&w, stopped), 0, "no turn in the pause");
     assert_eq!(listed(&w), [Key::Paused]);
     w.orch.resume(w.project).await.unwrap();
-    w.until("the chief carries on and reports the reflection", |s| {
-        reported(s, task).is_some() && quiet(s)
-    })
+    w.until(
+        "the project lead carries on and reports the reflection",
+        |s| reported(s, task).is_some() && quiet(s),
+    )
     .await;
     let s = w.state();
     assert_eq!(reported(&s, task).as_deref(), Some("Carried on."));
@@ -1465,13 +1472,16 @@ async fn stop_everything_on_the_leads_only_reflection_and_a_stop_then_a_pause_lo
     assert!(listed(&w).is_empty(), "{:?}", listed(&w));
 
     w.clock_to(at(START, 24 * 8)).await;
-    w.until("the chief's warm connection ended", |s| !lead_live(s, lead))
-        .await;
+    w.until("the project lead's warm connection ended", |s| {
+        !lead_live(s, lead)
+    })
+    .await;
 
     let task = w.orch.reflect(w.project).await.unwrap();
-    w.until("the chief is mid-turn on its second reflection", |s| {
-        reflecting(s, lead) == Some(task)
-    })
+    w.until(
+        "the project lead is mid-turn on its second reflection",
+        |s| reflecting(s, lead) == Some(task),
+    )
     .await;
     let target = StopTarget::Task(task);
     w.orch.stop(w.project, target).await.unwrap();
@@ -1493,7 +1503,7 @@ async fn stop_everything_on_the_leads_only_reflection_and_a_stop_then_a_pause_lo
     assert_eq!(listed(&w), [Key::Stopped(target)], "only the stop is left");
     w.orch.start_again(w.project, target).await.unwrap();
     w.until(
-        "the chief carries on and reports the second reflection",
+        "the project lead carries on and reports the second reflection",
         |s| reported(s, task).is_some() && quiet(s),
     )
     .await;

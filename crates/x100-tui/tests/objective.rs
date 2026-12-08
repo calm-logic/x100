@@ -72,7 +72,7 @@ fn climb(run: &Run) -> ProjectId {
                     .then_some(())
             })
             .await
-            .expect("the chief sets the project up");
+            .expect("the project lead sets the project up");
         project
     });
     run.settle(project);
@@ -154,7 +154,7 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
             let p = s.projects.get(&project)?;
             (p.round(RoundNo(4)).is_some() && quiet(p)).then_some(())
         }))
-        .expect("three rounds are scored and the chief stops in the fourth");
+        .expect("three rounds are scored and the project lead stops in the fourth");
 
     let p = run.client.project(project).unwrap();
     let o = &p.objective().unwrap().objective;

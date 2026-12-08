@@ -25,7 +25,7 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# The chief hands each kind of trouble to an Ops lead, which hands it to a new worker; each
+# The project lead hands each kind of trouble to an Ops lead, which hands it to a new worker; each
 # waits on the report from below.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Trouble: " }
@@ -355,7 +355,7 @@ async fn a_worker_whose_connections_keep_crashing_is_held_with_its_task_and_trie
         )
         .await
         .expect("the builder comments");
-    w.until("the CEO has the report and finishes", |s| {
+    w.until("the project lead has the report and finishes", |s| {
         matches!(s.task(brief).map(|t| &t.state), Some(TaskState::Done(..)))
     })
     .await;
@@ -485,7 +485,7 @@ async fn a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_onc
 
     std::fs::remove_file(&planted).expect("the fault is mended");
     w.clock_to(due).await;
-    w.until("the CEO has the report and finishes", |s| {
+    w.until("the project lead has the report and finishes", |s| {
         matches!(s.task(brief).map(|t| &t.state), Some(TaskState::Done(..)))
     })
     .await;

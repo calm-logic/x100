@@ -2,7 +2,7 @@
 # The Specs tab's titles in the real window, on an X display the caller names and owns, such as a
 # private Xvfb: x100d on the fake clock with spec-titles.toml, beside this script, and x100-app,
 # driven through that X server (xtest.py), recorded with ffmpeg as spec-titles.gif and captured
-# with xwd. The chief's first turn writes the BRD as Markdown, with the lines BRD-1 and BRD-2, then
+# with xwd. The project lead's first turn writes the BRD as Markdown, with the lines BRD-1 and BRD-2, then
 # curates BRD-4 and BRD-9. Open Specs and select BRD-4 to see its title, linked summary and
 # comments posted using both forms of its ID. Builds nothing: run
 # `cargo build -p x100d -p x100-app -p x100-tui --bins` first. Coordinates assume the app's
@@ -70,12 +70,12 @@ shot() {
   echo "captured $out/$1.png"
 }
 
-# The builder asks; the chief writes the BRD and the curated item in its first turn.
+# The builder asks; the project lead writes the BRD and the curated item in its first turn.
 create_from_picker "Shop"
 drive click 700 420 sleep 0.5 type "Show the specs." sleep 0.4 key Return
 for _ in $(seq 60); do [[ -n $(x100 projects) ]] && break; sleep 0.5; done
 [[ -n $(x100 projects) ]] || { echo "capture-spec-titles: the message made no project" >&2; exit 1; }
-# The chief's writes land a moment after the project: the window holds still while they do.
+# The project lead's writes land a moment after the project: the window holds still while they do.
 sleep 6
 shot spec-titles-tabs
 

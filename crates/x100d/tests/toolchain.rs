@@ -124,11 +124,12 @@ async fn the_leads_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_i
                 .then_some(())
         })
         .await
-        .expect("the chief probes its sandbox");
+        .expect("the project lead probes its sandbox");
 
     let worktree =
         x100_store::Git::new(PathBuf::from(env.project_dir("fernleaf"))).worktree_path(lead);
-    let out = std::fs::read_to_string(worktree.join("probe.txt")).expect("the chief's probe");
+    let out =
+        std::fs::read_to_string(worktree.join("probe.txt")).expect("the project lead's probe");
     let has = |line: &str| out.lines().any(|l| l == line);
     assert!(has("PROBED"), "{out}");
     let shared = node.join("bin/node").display().to_string();
@@ -173,7 +174,7 @@ async fn the_leads_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_i
             } => Some(text),
             _ => None,
         })
-        .expect("the chief's start pack");
+        .expect("the project lead's start pack");
     assert!(
         pack.contains("Node 40.0.0 (with npm) is first on your PATH."),
         "{pack}"

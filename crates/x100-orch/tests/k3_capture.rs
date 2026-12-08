@@ -258,7 +258,7 @@ async fn delegation_records_parent_run_on_assignment_and_lead_uses_lead_purpose(
     let lead_lease = s
         .leases()
         .find(|d| d.run.agent == w.lead)
-        .expect("ceo connection");
+        .expect("project lead connection");
     assert_eq!(lead_lease.run.purpose, RunPurpose::Lead);
     let task = s
         .tasks()
@@ -349,7 +349,7 @@ async fn a_resumed_session_replayed_from_its_top_is_stored_and_charged_once() {
         .iter()
         .filter_map(|d| s.lease(*d))
         .collect();
-    assert_eq!(leases.len(), 2, "the chief was evicted and resumed");
+    assert_eq!(leases.len(), 2, "the project lead was evicted and resumed");
     assert_eq!(
         leases[1].grant.why,
         LeaseStart::Resumed {

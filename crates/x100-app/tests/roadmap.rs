@@ -256,7 +256,7 @@ fn the_tab_shows_work_in_progress_and_planned_and_finished_work_only_once_opened
     assert_eq!(
         epic.needs_words().as_deref(),
         Some("Needs you"),
-        "the chief's question"
+        "the project lead's question"
     );
     assert_eq!(
         epic.needs_you_below, 2,

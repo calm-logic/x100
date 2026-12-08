@@ -65,7 +65,7 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built it, recorded." } } },
 ]
 
-# Tech and the chief accept only a report that names its evidence.
+# Tech and the project lead accept only a report that names its evidence.
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Evidence: todo-page.gif" }
 steps = [
@@ -231,7 +231,7 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done.", no_evidence = "The recorder failed." } } },
 ]
 
-# The page lands on main with the worker's reason; Tech's and the chief's tasks change no page
+# The page lands on main with the worker's reason; Tech's and the project lead's tasks change no page
 # against main, so their reports need none.
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "No evidence" }

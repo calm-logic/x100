@@ -1,5 +1,5 @@
-# The climb of climb.toml with the chief reflecting by itself, for capture-reflection.sh: each
-# round's reflection reaches the chief with the next round's task, and it reports the reflection
+# The climb of climb.toml with the project lead reflecting by itself, for capture-reflection.sh: each
+# round's reflection reaches the project lead with the next round's task, and it reports the reflection
 # before it hands that round to Tech. Round 4's task it reports failed, which stops the climb.
 
 [harness]
@@ -84,7 +84,7 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The score is up." } } },
 ]
 
-# The builder's first message, "Climb" and a line under it: the chief sets the project up, which
+# The builder's first message, "Climb" and a line under it: the project lead sets the project up, which
 # opens the builder's task, and reports that task when it reaches it.
 [[turn]]
 when = { input_contains = "A message from the builder." }

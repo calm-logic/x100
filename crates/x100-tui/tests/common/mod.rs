@@ -30,7 +30,6 @@ use x100_tui::run::Tui;
 pub const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
 pub const SEED: u64 = 7;
 pub const WAIT: Duration = Duration::from_secs(60);
-const DEFERRED_WIRE_KEYS: [&str; 1] = ["chief_and_leads_below"];
 pub const BRIEF: &str =
     "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.";
 const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../x100-orch/tests/scripts");
@@ -503,8 +502,11 @@ impl Screen {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        let said = text.to_lowercase().replace(DEFERRED_WIRE_KEYS[0], "");
-        assert!(!said.contains("chief"), "the screen says chief:\n{text}");
+        let said = text.to_lowercase();
+        assert!(
+            !said.contains(x100_core::testing::RETIRED_TITLE),
+            "the screen says the retired title:\n{text}"
+        );
         text
     }
 

@@ -18,13 +18,13 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# The chief writes a file and commits it, as a model might. It hands the page to a Tech lead and
+# The project lead writes a file and commits it, as a model might. It hands the page to a Tech lead and
 # waits, its own commit still on its branch while Tech and its worker start.
 [[turn]]
 when = { input_contains = "Make the page" }
 steps = [
-  { write = "own.txt", content = "the chief's own" },
-  { run = "git add -A && git -c user.name=chief -c user.email=chief@x100 commit -qm 'my own'" },
+  { write = "own.txt", content = "the project lead's own" },
+  { run = "git add -A && git -c user.name=project lead -c user.email=project lead@x100 commit -qm 'my own'" },
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is with Tech.", done = 20 } } } },
@@ -59,7 +59,7 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is made." } } },
 ]
 
-# The chief can create and delegate directly to a non-manager worker; that non-manager worker is
+# The project lead can create and delegate directly to a non-manager worker; that non-manager worker is
 # refused if it tries to delegate further.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Make the list" }
@@ -92,7 +92,7 @@ steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Routes delegated.", done = 20 } } } },
 ]
 
-# A lead: the chief forms a team of one and hands it the API.
+# A lead: the project lead forms a team of one and hands it the API.
 [[turn]]
 when = { input_contains = "Build the API" }
 steps = [
@@ -108,7 +108,7 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Routes written." } } },
 ]
 
-# Non-chief managers are encouraged to delegate but not hard-blocked from editing code themselves.
+# Non-lead managers are encouraged to delegate but not hard-blocked from editing code themselves.
 [[turn]]
 when = { input_contains = "Routes written." }
 steps = [
@@ -165,7 +165,7 @@ async fn a_leads_own_files_and_commits_never_reach_main() {
         refusals(&w, project_lead, "report")
             .iter()
             .all(Option::is_none),
-        "nothing the chief did itself stops its report: it lands nothing"
+        "nothing the project lead did itself stops its report: it lands nothing"
     );
 
     let branch = s
@@ -191,12 +191,12 @@ async fn a_leads_own_files_and_commits_never_reach_main() {
     let by_lead = std::process::Command::new("git")
         .arg("-C")
         .arg(w.project_dir())
-        .args(["log", "--format=%s", "--author=chief", "HEAD"])
+        .args(["log", "--format=%s", "--author=project lead", "HEAD"])
         .output()
         .unwrap();
     assert!(
         by_lead.stdout.is_empty(),
-        "the chief's commit is not on main"
+        "the project lead's commit is not on main"
     );
     w.finish().await;
 }
@@ -233,7 +233,7 @@ async fn a_lead_can_start_workers_directly_and_non_managers_cannot_delegate() {
     assert_eq!(
         lead_delegates,
         vec![None],
-        "the chief can create a worker directly"
+        "the project lead can create a worker directly"
     );
     let worker_delegates = refusals(&w, list, "delegate");
     assert_eq!(worker_delegates.len(), 1, "{worker_delegates:?}");

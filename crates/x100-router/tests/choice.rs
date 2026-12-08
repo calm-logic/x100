@@ -1029,7 +1029,8 @@ fn workers_leave_a_slot_on_the_login_for_each_lead_and_team_lead_without_a_conne
     t.start(t.p.team_lead)
         .expect("the lead gets one of the kept slots");
     assert_eq!(t.start(t.workers[2]), Err(OneLogin::kept()));
-    t.start(t.p.lead).expect("the chief gets the last slot");
+    t.start(t.p.lead)
+        .expect("the project lead gets the last slot");
     assert_eq!(t.start(t.workers[2]), Err(OneLogin::full()));
 }
 
@@ -1096,7 +1097,7 @@ fn an_idle_projects_lead_and_team_lead_keep_no_slots() {
     }
     assert_eq!(
         started, 2,
-        "two slots are kept for our chief and lead, none for theirs"
+        "two slots are kept for our project lead and lead, none for theirs"
     );
 }
 
@@ -1117,5 +1118,5 @@ fn another_projects_workers_leave_the_slots_kept_for_managers() {
             }
         }
     }
-    panic!("their workers took the slots our chief and lead need");
+    panic!("their workers took the slots our project lead and lead need");
 }

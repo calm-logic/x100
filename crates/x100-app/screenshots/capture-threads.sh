@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # An agent's thread in the real window, on an X display the caller names and owns, such as a
 # private Xvfb: x100d on the fake clock playing threads.toml, beside this script, and x100-app,
-# captured with xwd. The builder starts a project from the app; the chief thinks, starts a
-# subagent, runs a command, writes a file and reports. The Team tab then shows the chief's
+# captured with xwd. The builder starts a project from the app; the project lead thinks, starts a
+# subagent, runs a command, writes a file and reports. The Team tab then shows the project lead's
 # thread: a thinking row, work folded into summary rows, the subagent as a card, and what x100
-# did about the chief's actions. The shots, of the chief's first run (the chief had a second when the
+# did about the project lead's actions. The shots, of the project lead's first run (the project lead had a second when the
 # project was set up): its foot (threads-thread), its top with the thinking row and the start of
 # the turn (threads-thinking), the subagent's own thread opened from its card, with the way back
 # (threads-subagent), and the work row opened to its calls (threads-work).
@@ -79,7 +79,7 @@ sleep 3
 # The thread has the lower part of the window; the builder drags its divider up to read more of it.
 drive move 1000 373 sleep 0.4 down sleep 0.4 move 1000 330 sleep 0.2 move 1000 250 sleep 0.2 move 1000 150 sleep 0.2 move 1000 120 sleep 0.3 up sleep 1
 sleep 1
-# The chief's first run, which did the work, is among the earlier ones.
+# The project lead's first run, which did the work, is among the earlier ones.
 drive move 930 320 sleep 0.5 click 930 320 sleep 1
 drive move 700 358 sleep 0.5 click 700 358 sleep 1.5
 shot threads-thread

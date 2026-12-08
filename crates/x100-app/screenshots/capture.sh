@@ -81,7 +81,7 @@ shot composer
 drive click 380 759 type "Launch Fernleaf" key shift+Return \
   type "A landing page for Fernleaf, a plant shop, with a waitlist." sleep 0.5
 shot brief
-# The CEO sets the project up as Fernleaf, and its team forms.
+# The project lead sets the project up as Fernleaf, and its team forms.
 drive key Return sleep 6
 shot named
 shot team
@@ -95,11 +95,11 @@ drive click 1205 76 sleep 1.5
 shot drilldown
 drive click 1132 76 sleep 1 click 999 156 sleep 1 click 999 156 sleep 1.5
 shot output
-# The CEO in Migrations' trail, then the connections.
+# The project lead in Migrations' trail, then the connections.
 drive click 752 76 sleep 0.7 click 1349 76 sleep 1
 shot connections
 
-# The builder answers the CEO's question; Marketing gets its first task.
+# The builder answers the project lead's question; Marketing gets its first task.
 drive click 1287 76 sleep 0.5 click 380 815 type "Forest greens." key Return sleep 6
 shot answered
 

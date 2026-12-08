@@ -257,7 +257,7 @@ mod tests {
             "@\"/a b\"",
             "the quotes are part of what was written"
         );
-        assert!(paths("mail b@example.com, ask @chief, @foo.png, @./x").is_empty());
+        assert!(paths("mail b@example.com, ask @lead, @foo.png, @./x").is_empty());
         assert!(paths("an unclosed @\"/a b").is_empty());
     }
 

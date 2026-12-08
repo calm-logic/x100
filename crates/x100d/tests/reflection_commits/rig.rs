@@ -35,7 +35,7 @@ steps = [
   {{ call = {{ wait = {{ task = "{{{{requested.task}}}}", progress = {{ note = "The greeting is with Greetings.", done = 20 }} }} }} }},
 ]
 
-# The chief hands the greeting to a Greetings lead, which hands it to a worker under the title the
+# The project lead hands the greeting to a Greetings lead, which hands it to a worker under the title the
 # reflection replays; each reports once it accepts the report from below.
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Greeter\n", input_contains = "A task for you: Write the greeting" }}

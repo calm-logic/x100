@@ -105,7 +105,7 @@ async fn a_warm_connection_past_the_share_evicted_on_slot_pressure_starts_fresh(
 
     let s = w.state();
     let lead_ds = leases(&s, s.project().unwrap().lead);
-    assert_eq!(lead_ds.len(), 2, "chief evicted, then started again");
+    assert_eq!(lead_ds.len(), 2, "project lead evicted, then started again");
     assert_eq!(
         lead_ds[0].state,
         LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
@@ -141,7 +141,7 @@ async fn warm_connection_is_evicted_on_slot_pressure_and_resumes_before_cache_ex
     let dev = agent(&s, "Dev");
     let lead_ds = leases(&s, lead);
     let dev_ds = leases(&s, dev);
-    assert_eq!(lead_ds.len(), 2, "chief evicted then resumed");
+    assert_eq!(lead_ds.len(), 2, "project lead evicted then resumed");
     assert_eq!(
         lead_ds[0].state,
         LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
@@ -251,14 +251,17 @@ steps = [
     w.settle().await;
     w.clock_to(START + Duration::from_secs(600)).await;
     let lead = w.state().project().unwrap().lead;
-    w.until("chief's warm connection retires after cache expires", |s| {
-        leases(s, lead).last().is_some_and(|d| {
-            d.state == LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
-        })
-    })
+    w.until(
+        "project lead's warm connection retires after cache expires",
+        |s| {
+            leases(s, lead).last().is_some_and(|d| {
+                d.state == LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
+            })
+        },
+    )
     .await;
     w.say("Ping").await;
-    w.until("chief starts a fresh third connection", |s| {
+    w.until("project lead starts a fresh third connection", |s| {
         leases(s, lead).len() >= 3 && leases(s, lead)[2].state == LeaseState::Warm
     })
     .await;
@@ -296,7 +299,7 @@ steps = [
     let lead = w.state().project().unwrap().lead;
 
     w.say("First ping").await;
-    w.until("chief finishes turn 1", |s| {
+    w.until("project lead finishes turn 1", |s| {
         leases(s, lead)
             .first()
             .is_some_and(|d| d.state == LeaseState::Warm && d.turns == 1)
@@ -312,10 +315,13 @@ steps = [
     );
 
     w.say("Second ping").await;
-    w.until("chief reuses the same warm connection on turn 2", |s| {
-        let ds = leases(s, lead);
-        ds.len() == 1 && ds[0].state == LeaseState::Warm && ds[0].turns == 2
-    })
+    w.until(
+        "project lead reuses the same warm connection on turn 2",
+        |s| {
+            let ds = leases(s, lead);
+            ds.len() == 1 && ds[0].state == LeaseState::Warm && ds[0].turns == 2
+        },
+    )
     .await;
 
     w.clock_to(START + Duration::from_secs(76 * 60)).await;
@@ -469,18 +475,18 @@ price = {{ input = 5.0, output = 25.0 }}
     let lead_ds = leases(&s, lead);
     assert!(
         lead_ds.len() >= 2,
-        "chief ran both initial message turn and followup report turn: {lead_ds:?}"
+        "project lead ran both initial message turn and followup report turn: {lead_ds:?}"
     );
     for d in &lead_ds {
         assert_eq!(
             d.grant.model,
             ModelName("dear".into()),
-            "chief must keep the builder's chosen model on followup turns"
+            "project lead must keep the builder's chosen model on followup turns"
         );
         assert_eq!(
             d.grant.effort,
             Effort::High,
-            "chief must keep the builder's chosen effort on followup turns"
+            "project lead must keep the builder's chosen effort on followup turns"
         );
     }
 
@@ -495,7 +501,7 @@ price = {{ input = 5.0, output = 25.0 }}
         )
         .await
         .expect("auto message sent");
-    w.until("chief answers on auto", |s| {
+    w.until("project lead answers on auto", |s| {
         s.messages()
             .any(|m| m.message.body.contains("Back on auto."))
     })
@@ -504,7 +510,7 @@ price = {{ input = 5.0, output = 25.0 }}
     let last = leases(&s, lead)
         .last()
         .copied()
-        .expect("latest chief connection");
+        .expect("latest project lead connection");
     assert_eq!(
         last.grant.model,
         ModelName("cheap".into()),
@@ -576,7 +582,7 @@ steps = [
     assert_eq!(
         leases(&w.state(), lead)[0].state,
         LeaseState::Warm,
-        "chief session remains warm while project tasks are active"
+        "project lead session remains warm while project tasks are active"
     );
 
     w.clock_to(START + Duration::from_secs(600)).await;
@@ -586,11 +592,11 @@ steps = [
     assert_eq!(
         leases(&w.state(), lead).len(),
         1,
-        "chief handled the report on its same persistent session"
+        "project lead handled the report on its same persistent session"
     );
 
     w.clock_to(START + Duration::from_secs(950)).await;
-    w.until("chief session closes once all tasks are idle", |s| {
+    w.until("project lead session closes once all tasks are idle", |s| {
         leases(s, lead)[0].state == LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
     })
     .await;
@@ -652,7 +658,8 @@ price = {price}
         )
         .await
         .unwrap();
-    w.until("the chief answers on its pick", pongs(1)).await;
+    w.until("the project lead answers on its pick", pongs(1))
+        .await;
     w.settle().await;
     let s = w.state();
     let first = leases(&s, lead);
@@ -672,7 +679,7 @@ price = {price}
         )
         .await
         .unwrap();
-    w.until("the chief answers on Auto", pongs(2)).await;
+    w.until("the project lead answers on Auto", pongs(2)).await;
     w.settle().await;
     let s = w.state();
     assert_eq!(
@@ -692,7 +699,7 @@ price = {price}
         .send_chat_with(w.project, "ping three".into(), vec![], None, None)
         .await
         .unwrap();
-    w.until("the chief answers on the router's choice", pongs(3))
+    w.until("the project lead answers on the router's choice", pongs(3))
         .await;
     w.settle().await;
     let s = w.state();

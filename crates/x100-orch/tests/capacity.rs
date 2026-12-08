@@ -250,10 +250,11 @@ async fn the_floors_hold_a_connection_back_while_free_space_looks_low_and_start_
                 if why.contains(&Incompatible::MemoryLow { free: ByteCount::gib(1), floor: ByteCount::gib(3) }))
         })
     };
-    w.until("the chief waits for memory", low_memory).await;
+    w.until("the project lead waits for memory", low_memory)
+        .await;
     assert!(w.state().leases().next().is_none(), "no connection started");
     *w.room.lock().unwrap() = Some(room(8, 5));
-    w.until("the chief waits for disk", |s| {
+    w.until("the project lead waits for disk", |s| {
         s.agent(s.project().unwrap().lead).is_some_and(|a| {
             matches!(&a.state, AgentState::Waiting(Waiting::ForRoom(why))
                 if why.contains(&Incompatible::DiskLow { free: ByteCount::gib(5), floor: ByteCount::gib(20) }))
@@ -284,7 +285,7 @@ async fn a_turn_queued_on_the_disk_floor_starts_on_the_next_recheck_once_the_dis
     };
     *w.room.lock().unwrap() = Some(room(13));
     w.send("Start: floors").await;
-    w.until("the chief waits for disk", |s| {
+    w.until("the project lead waits for disk", |s| {
         s.agent(s.project().unwrap().lead).is_some_and(|a| {
             matches!(&a.state, AgentState::Waiting(Waiting::ForRoom(why))
                 if why.contains(&Incompatible::DiskLow { free: ByteCount::gib(13), floor: ByteCount::gib(50) }))
@@ -299,13 +300,13 @@ async fn a_turn_queued_on_the_disk_floor_starts_on_the_next_recheck_once_the_dis
     while w.state().leases().next().is_none() {
         assert!(
             freed.elapsed() < limit,
-            "the chief's turn did not start within {limit:?} of the disk freeing\n{}",
+            "the project lead's turn did not start within {limit:?} of the disk freeing\n{}",
             w.summary()
         );
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     eprintln!(
-        "the chief's connection started {:?} after the disk freed",
+        "the project lead's connection started {:?} after the disk freed",
         freed.elapsed()
     );
     w.until("the work is done", |s| done(s, "floors")).await;
@@ -663,7 +664,7 @@ steps = [{{ fail = "usage_limit", detail = "{shape}" }}]
     };
     w.say("first").await;
     w.until(
-        "the chief's first connection stopped on the limit",
+        "the project lead's first connection stopped on the limit",
         move |s| leads(s).first().is_some_and(|d| !d.state.is_live()),
     )
     .await;

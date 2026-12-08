@@ -1,14 +1,14 @@
 # The Tasks tab as a living roadmap, for the fake harness: two projects, each started by the
 # builder's first message.
 #
-# "Launch the Fernleaf shop": the chief writes a BRD with four sections, raises Checkout and
+# "Launch the Fernleaf shop": the project lead writes a BRD with four sections, raises Checkout and
 # Reviews as planned epics, and hands four stories under the builder's task to four leads, one at
-# a time. Site finishes its story through a worker, and the chief raises a follow-up under it;
-# Forms reports that it cannot do its story, which the chief leaves in review; Copy reports the
-# same and the chief accepts it; Ops waits on a job a day away, for the builder to stop. The chief
+# a time. Site finishes its story through a worker, and the project lead raises a follow-up under it;
+# Forms reports that it cannot do its story, which the project lead leaves in review; Copy reports the
+# same and the project lead accepts it; Ops waits on a job a day away, for the builder to stop. The project lead
 # asks the builder a question it waits on. A comment on Site's story reaches Site, which answers.
 #
-# "Record the todo page": the chief hands the page to Web, whose worker builds it and records it
+# "Record the todo page": the project lead hands the page to Web, whose worker builds it and records it
 # working with the machine's browser. A comment on the worker's task, and one on the recording,
 # reach the worker, which answers each in its thread.
 #
@@ -56,7 +56,7 @@ steps = [
 ]
 
 
-# The chief hands out one story at a time, so each of its turns reads one report.
+# The project lead hands out one story at a time, so each of its turns reads one report.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The landing page is up." }
 steps = [
@@ -165,7 +165,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Pages\n", input_contains = "Can the button say Add todo?" }
 steps = [
-  { call = { post = { to = "{{input:On}}", text = "It can: the button will say Add todo once the chief hands that change out.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { post = { to = "{{input:On}}", text = "It can: the button will say Add todo once the project lead hands that change out.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 [[turn]]
@@ -174,7 +174,7 @@ steps = [
   { call = { post = { to = "{{input:On}}", text = "Yes: the recording shows the page as it ships.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
-# A turn that only noted something is nudged, and the chief waits again on its inbox.
+# A turn that only noted something is nudged, and the project lead waits again on its inbox.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "neither reported nor waited on" }
 repeat = true
@@ -182,7 +182,7 @@ steps = [
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on the team and the builder.", done = 50 } } } },
 ]
 
-# Anything else the chief is told, such as a planned epic it raised, waits for a later round.
+# Anything else the project lead is told, such as a planned epic it raised, waits for a later round.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n" }
 repeat = true

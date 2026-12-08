@@ -128,7 +128,7 @@ fn whole_team(p: &ProjectState) -> BTreeMap<String, usize> {
     let mut out = BTreeMap::new();
     for a in p.agents().filter(|a| !team.is_retired(a.id)) {
         let place = match team.position(a.id).unwrap() {
-            Position::Lead { effort } => format!("chief {effort:?}"),
+            Position::Lead { effort } => format!("project lead {effort:?}"),
             Position::TeamLead { effort, budget } => format!("lead {effort:?} {}", budget.micros()),
             Position::Worker { effort, .. } => format!("worker {effort:?}"),
         };
@@ -161,7 +161,7 @@ fn expected_team() -> BTreeMap<String, usize> {
     [
         (
             "- > Lead | Own this project, from what the builder asks for to a result the \
-             builder accepts. | chief EffortRange { min: Medium, max: High }",
+             builder accepts. | project lead EffortRange { min: Medium, max: High }",
             1,
         ),
         ("Lead > Research | Finds out why the score is flat. | lead EffortRange { min: Low, max: High } 5000000", 1),
@@ -222,7 +222,7 @@ async fn with_the_setting_on_the_stalls_reflection_adds_a_team_lead_that_round_f
     assert_eq!(p.held_actions().count(), 0);
     assert!(
         p.waiting().is_empty(),
-        "the change the chief applied needs nothing of the builder: {:?}",
+        "the change the project lead applied needs nothing of the builder: {:?}",
         p.waiting()
     );
     let change = p.team_history().last().unwrap().clone();

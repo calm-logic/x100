@@ -1,7 +1,7 @@
 # Fernleaf, modelled on the demo: the builder's first message to a new project, a BRD, three leads, workers under each of them and a
 # worker with a worker of its own, a lead asking another lead, a question to the builder, a worker
 # waiting on a job of its own, a daily job delegating smoke tests, and the final report. Only
-# workers write files: the chief and the leads hand the work out.
+# workers write files: the project lead and the leads hand the work out.
 #
 # Every agent plays this one script; a turn is picked by the role in its start pack and by what its
 # input says. Ids come from labelled lines, as a model would read them: `{{pack:Your id}}` and
@@ -28,7 +28,7 @@ cache_lifetime_secs = 300
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 
-# The builder asks for work. The chief records the requirement and takes up the task.
+# The builder asks for work. The project lead records the requirement and takes up the task.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nLaunch Fernleaf" }
 steps = [
@@ -51,7 +51,7 @@ steps = [
 ]
 
 # Tech starts two workers (Backend as a manager so it can run Migrations) and waits on the landing
-# page (and will propose the ADD to the chief).
+# page (and will propose the ADD to the project lead).
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Build the site" }
 steps = [
@@ -73,7 +73,7 @@ steps = [
   { usage = { input = 1200, output = 300, cost_micros = 12000 } },
 ]
 
-# Supervisor alert when Product comments on its task: the chief notes it without ping-ponging.
+# Supervisor alert when Product comments on its task: the project lead notes it without ping-ponging.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Which framework is the site on?" }
 steps = [
@@ -123,7 +123,7 @@ steps = [
   { usage = { input = 1800, output = 400, cost_micros = 18000 } },
 ]
 
-# Product has its answer and waits on Research before proposing the final PRD to the chief.
+# Product has its answer and waits on Research before proposing the final PRD to the project lead.
 [[turn]]
 when = { start_pack_contains = "ROLE: Product\n", input_contains = "Astro with Tailwind." }
 steps = [
@@ -165,7 +165,7 @@ steps = [
   { usage = { input = 1600, output = 300, cost_micros = 16000 } },
 ]
 
-# The CEO accepts the site while its question to the builder is still open, and records Tech's
+# The project lead accepts the site while its question to the builder is still open, and records Tech's
 # proposed architecture in the ADD.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The site is built." }
@@ -237,7 +237,7 @@ steps = [
   { usage = { input = 1000, output = 250, cost_micros = 8000 } },
 ]
 
-# The final report, which updates the PRD with Product's proposal and merges the CEO's branch into
+# The final report, which updates the PRD with Product's proposal and merges the project lead's branch into
 # the project's main branch.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "PRD proposed for approval" }

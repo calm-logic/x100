@@ -200,7 +200,7 @@ async fn fernleaf_runs_through_the_daemon() {
     let question = s
         .open_questions()
         .next()
-        .expect("the CEO asked the builder")
+        .expect("the project lead asked the builder")
         .message
         .id;
     assert!(matches!(

@@ -123,7 +123,7 @@ name = "fake-anthropic"
 [[model]]
 model = "fake-small"
 context_window = 200000
-# The CEO's task from the builder needs High, and a connection must meet it.
+# The project lead's task from the builder needs High, and a connection must meet it.
 efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 
@@ -184,7 +184,7 @@ steps = [
   { call = { post = { to = "lead", text = "done thinking", attachments = [] } } },
 ]
 
-# The CEO answers with `message`, as a model must: the text it writes is not a reply.
+# The project lead answers with `message`, as a model must: the text it writes is not a reply.
 [[turn]]
 when = { input_contains = "A message from the builder." }
 repeat = true

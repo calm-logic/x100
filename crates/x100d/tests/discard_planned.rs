@@ -23,16 +23,21 @@ async fn the_lead_discards_a_planned_branch_and_keeps_its_history() {
         .await
         .unwrap();
 
-    let (question, before) = until(&client, project, "the chief lists the planned tasks", |p| {
-        p.messages()
-            .filter(|m| m.message.route == Route::LeadToBuilder)
-            .find_map(|m| {
-                m.message
-                    .body
-                    .strip_prefix("May I proceed with discarding the planned tasks? ")
-                    .map(|body| (m.message.id, body.to_owned()))
-            })
-    })
+    let (question, before) = until(
+        &client,
+        project,
+        "the project lead lists the planned tasks",
+        |p| {
+            p.messages()
+                .filter(|m| m.message.route == Route::LeadToBuilder)
+                .find_map(|m| {
+                    m.message
+                        .body
+                        .strip_prefix("May I proceed with discarding the planned tasks? ")
+                        .map(|body| (m.message.id, body.to_owned()))
+                })
+        },
+    )
     .await;
     let before: Value = serde_json::from_str(&before).unwrap();
     let tasks = before["matches"].as_array().unwrap();
@@ -52,18 +57,23 @@ async fn the_lead_discards_a_planned_branch_and_keeps_its_history() {
         )
         .await
         .unwrap();
-    let (state, after, history) = until(&client, project, "the chief records the discard", |p| {
-        let note = |prefix| {
-            p.messages()
-                .filter(|m| m.message.route == Route::LeadToBuilder)
-                .find_map(|m| m.message.body.strip_prefix(prefix).map(str::to_owned))
-        };
-        Some((
-            p.clone(),
-            note("After discard: ")?,
-            note("Discard history: ")?,
-        ))
-    })
+    let (state, after, history) = until(
+        &client,
+        project,
+        "the project lead records the discard",
+        |p| {
+            let note = |prefix| {
+                p.messages()
+                    .filter(|m| m.message.route == Route::LeadToBuilder)
+                    .find_map(|m| m.message.body.strip_prefix(prefix).map(str::to_owned))
+            };
+            Some((
+                p.clone(),
+                note("After discard: ")?,
+                note("Discard history: ")?,
+            ))
+        },
+    )
     .await;
     let after: Value = serde_json::from_str(&after).unwrap();
     assert_eq!(after["matches"], json!([tasks[2]]));
@@ -95,15 +105,20 @@ async fn the_lead_discards_a_planned_branch_and_keeps_its_history() {
     );
     let row = roadmap.rows.iter().find(|r| r.id == keep).unwrap();
     assert_eq!(json!(row.code()), tasks[2]["number"]);
-    until(&client, project, "the chief waits after cleanup", |p| {
-        p.task(parent)
-            .filter(|t| {
-                t.progress
-                    .as_ref()
-                    .is_some_and(|n| n.note == "The cleanup is recorded.")
-            })
-            .map(|_| ())
-    })
+    until(
+        &client,
+        project,
+        "the project lead waits after cleanup",
+        |p| {
+            p.task(parent)
+                .filter(|t| {
+                    t.progress
+                        .as_ref()
+                        .is_some_and(|n| n.note == "The cleanup is recorded.")
+                })
+                .map(|_| ())
+        },
+    )
     .await;
     daemon.terminate();
 }

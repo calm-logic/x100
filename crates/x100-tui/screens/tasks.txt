@@ -3,8 +3,8 @@ x100 · Fernleaf · 8 agents
 n raises a task as a new idea.
 #   TITLE                                 STATUS       PART          RAISED BY
 1     Launch Fernleaf                     In progress  -             You
-2     Build the site                      Done         -             Chief
-3     Write the PRD                       In progress  -             Chief
+2     Build the site                      Done         -             Project lead
+3     Write the PRD                       In progress  -             Project lead
 4     Build the API                       Done         -             Tech
 5     Build the landing page              Done         -             Tech
 6     Research competitors                In progress  -             Product

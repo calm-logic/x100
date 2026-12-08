@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The chief's live activity list in the real window, on an X display the caller names and owns,
+# The project lead's live activity list in the real window, on an X display the caller names and owns,
 # such as a private Xvfb: x100d on the fake clock with activity.toml, beside this script, and
 # x100-app, driven through that X server (xtest.py), recorded with ffmpeg as activity.gif and
-# captured with xwd. The chief runs a command described as "Run turns analysis script", which
+# captured with xwd. The project lead runs a command described as "Run turns analysis script", which
 # reads its verb once, runs one that fails, and writes notes past the 25 steps the list shows. The
 # recording opens the list, scrolls up in it while steps arrive, hovers the failed step and opens
 # it, scrolls back to the foot and folds the list from the button there. Builds nothing: run
@@ -69,7 +69,7 @@ shot() {
 ffmpeg -loglevel error -y -f x11grab -video_size 1400x900 -framerate 10 -i "$DISPLAY+0,0" \
   -pix_fmt yuv420p "$work/activity.mp4" </dev/null &
 recorder=$!
-# The builder asks; the chief starts its long turn.
+# The builder asks; the project lead starts its long turn.
 create_from_picker "Review"
 drive click 700 420 sleep 0.5 type "Review the turns." sleep 0.4 key Return
 for _ in $(seq 60); do [[ -n $(x100 projects) ]] && break; sleep 0.5; done

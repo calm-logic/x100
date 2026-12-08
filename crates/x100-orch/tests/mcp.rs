@@ -23,7 +23,7 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# The CEO forms a team of one lead, gives it a task and waits on the report.
+# The project lead forms a team of one lead, gives it a task and waits on the report.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Two at once" }
 steps = [
@@ -136,11 +136,11 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
 
     let lead_side = async {
         let info = lead.initialize().await;
-        let tools = lead.tools().await.expect("the CEO's tools");
+        let tools = lead.tools().await.expect("the project lead's tools");
         let spec = lead
             .call(
                 "write_spec",
-                json!({ "spec": "brd", "status": "draft", "body": "# BRD\nFrom the CEO." }),
+                json!({ "spec": "brd", "status": "draft", "body": "# BRD\nFrom the project lead." }),
             )
             .await;
         let wait = lead
@@ -188,7 +188,10 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
         assert_eq!(t["inputSchema"]["type"], "object", "{t}");
     }
     for name in LEAD_ONLY {
-        assert!(lead_names.contains(&name), "the CEO is offered {name}");
+        assert!(
+            lead_names.contains(&name),
+            "the project lead is offered {name}"
+        );
         assert!(
             !team_lead_names.iter().any(|n| n == name),
             "a lead is not offered {name}"
@@ -202,10 +205,20 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     let mut got: Vec<&str> = team_lead_names.iter().map(String::as_str).collect();
     expected.sort();
     got.sort();
-    assert_eq!(got, expected, "a lead gets every other tool the CEO gets");
-    assert_eq!(lead_names.len(), 56, "every tool is offered to the CEO");
+    assert_eq!(
+        got, expected,
+        "a lead gets every other tool the project lead gets"
+    );
+    assert_eq!(
+        lead_names.len(),
+        56,
+        "every tool is offered to the project lead"
+    );
     for name in ["thread", "load_skill", "search_log"] {
-        assert!(lead_names.contains(&name), "the CEO is offered {name}");
+        assert!(
+            lead_names.contains(&name),
+            "the project lead is offered {name}"
+        );
         assert!(
             team_lead_names.iter().any(|n| n == name),
             "a lead is offered {name}"
@@ -228,7 +241,10 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
         );
     }
     for name in ["search_tasks", "read_task", "cancel_task"] {
-        assert!(lead_names.contains(&name), "the CEO is offered {name}");
+        assert!(
+            lead_names.contains(&name),
+            "the project lead is offered {name}"
+        );
     }
 
     assert_eq!(parsed(&spec)["revision"], 1);
@@ -245,7 +261,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     let s = w.state();
     assert_eq!(
         s.spec(SpecKind::Brd).unwrap().spec.body,
-        "# BRD\nFrom the CEO."
+        "# BRD\nFrom the project lead."
     );
     assert_eq!(
         s.task(tech_task).unwrap().progress.as_ref().unwrap().note,

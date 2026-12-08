@@ -617,7 +617,7 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
     );
     assert!(
         !map.rows[0].live,
-        "nothing reached the chief, so nobody is on it"
+        "nothing reached the project lead, so nobody is on it"
     );
     assert_eq!(map.finished, 1);
 }

@@ -256,7 +256,7 @@ impl Real {
         self.client
             .project(project)
             .and_then(|p| Some(p.project()?.lead))
-            .expect("the project is set up with a CEO")
+            .expect("the project is set up with a project lead")
     }
 
     pub fn assert_nothing_else_left_the_machine(&self, project: ProjectId) {

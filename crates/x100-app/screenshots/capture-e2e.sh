@@ -5,8 +5,8 @@
 #
 # Part one says "hi" to a new project, then sends the todo brief that tests/real_e2e.rs sends, a
 # todo app with a small API, and waits for index.html and server.js on main, written by the
-# workers of the lead the chief hands the brief to. Part two connects Homebox ("Use local") and GitHub (the local gh)
-# in Settings, asks the chief for a small change and its deploy, approves the held deploy, and
+# workers of the lead the project lead hands the brief to. Part two connects Homebox ("Use local") and GitHub (the local gh)
+# in Settings, asks the project lead for a small change and its deploy, approves the held deploy, and
 # waits until the project's Homebox address serves the change.
 #
 # The real run spends the builder's subscription and leaves the machine: it mints an edit key
@@ -14,7 +14,7 @@
 # logged in as, and deploys it publicly on Homebox. Run it only when asked to. It ends by printing
 # what it created, kept in WORK_DIR/created.txt for cleanup-e2e.sh.
 #
-# --dry-run plays the same script at no cost and touching nothing real: the chief, its lead and
+# --dry-run plays the same script at no cost and touching nothing real: the project lead, its lead and
 # their workers are the fake harness playing e2e-dry-run.toml, Homebox is the tests' stand-in (x100d's example
 # homebox_standin), and docker, gh and GitHub are its stand-ins.
 #
@@ -166,31 +166,31 @@ until_true() {
     sleep 2
   done
 }
-ceo_lines() { x100 chat 2>/dev/null | awk -F'\t' '$2 == "chief"' | wc -l; }
-# The chief's lines in the chat after the first $before.
-ceo_since() { x100 chat 2>/dev/null | awk -F'\t' '$2 == "chief"' | tail -n +$((before + 1)); }
+lead_lines() { x100 chat 2>/dev/null | awk -F'\t' '$2 == "lead"' | wc -l; }
+# The project lead's lines in the chat after the first $before.
+lead_since() { x100 chat 2>/dev/null | awk -F'\t' '$2 == "lead"' | tail -n +$((before + 1)); }
 
 # Part one.
 #
-# No project: the box for the first message. "hi" creates the project, which the chief answers on
+# No project: the box for the first message. "hi" creates the project, which the project lead answers on
 # a connection of its own, without setting it up.
 shot new-project
 create_from_picker "Todo app"
 drive click 785 470 sleep 0.5 type "hi" key Return
-until_true "the chief to answer hi" 600 '(( $(ceo_lines) >= 1 ))'
+until_true "the project lead to answer hi" 600 '(( $(lead_lines) >= 1 ))'
 sleep 3
 shot new-project-hi
 
-# The brief, in the chat's box. The chief sets the project up from it, which makes its code
+# The brief, in the chat's box. The project lead sets the project up from it, which makes its code
 # directory, and goes on in its worktree on the next lease of its run.
 drive click 380 815 sleep 0.5 type "$brief" sleep 0.5
 shot brief
 drive key Return
-until_true "the chief to set the project up" 600 'compgen -G "$work/projects/*/.git" >/dev/null'
+until_true "the project lead to set the project up" 600 'compgen -G "$work/projects/*/.git" >/dev/null'
 project=$(compgen -G "$work/projects/*" | head -1)
 shot named
 
-# The chief at work, once a connection is on the brief's task: the Team tab opened on it, then its live
+# The project lead at work, once a connection is on the brief's task: the Team tab opened on it, then its live
 # terminal a little later. A small brief can be done in under half a minute.
 until_true "a connection for the brief" 300 'x100 log --all 2>/dev/null | grep -q "Chose "'
 sleep 6
@@ -198,7 +198,7 @@ shot team
 sleep 6
 shot terminal
 
-# The final report: the workers' index.html and server.js reach main when the chief reports the
+# The final report: the workers' index.html and server.js reach main when the project lead reports the
 # brief, after their lead's report.
 until_true "index.html and server.js on main" 2400 \
   'git -C "$project" cat-file -e main:index.html 2>/dev/null && git -C "$project" cat-file -e main:server.js 2>/dev/null'
@@ -216,9 +216,9 @@ drive click 901 21 sleep 2
 shot log
 drive click 635 21 sleep 2
 shot team-after
-# The chief's one lead, Tech, opened: the two workers it started are under it.
+# The project lead's one lead, Tech, opened: the two workers it started are under it.
 drive click 998 620 sleep 2
-shot team-lead
+shot team-project-lead
 
 # Part two.
 #
@@ -243,11 +243,11 @@ sleep 3
 to_end
 shot integrations-connected
 
-# The follow-up, in the chat's box. The chief hands the change to its lead, whose worker makes it,
+# The follow-up, in the chat's box. The project lead hands the change to its lead, whose worker makes it,
 # accepts it, reports it so it is on main, and asks for the deploy, which is held for the builder: High risk only is a new project's default.
-before=$(ceo_lines)
+before=$(lead_lines)
 drive click 380 815 sleep 0.5 type "$followup" sleep 0.5 key Return
-until_true "the chief to ask for the deploy" 1800 'x100 actions | grep -qi deploy'
+until_true "the project lead to ask for the deploy" 1800 'x100 actions | grep -qi deploy'
 action=$(x100 actions | grep -i deploy | head -1 | cut -f1)
 sleep 3
 shot held-deploy
@@ -257,9 +257,9 @@ sleep 2
 shot approved
 
 # The deploy: x100 publishes the project to GitHub, adds it to Homebox, waits for the deployment,
-# and the chief tells the builder the address, which must then serve the change.
-until_true "the chief to tell the address" 1800 'ceo_since | grep -q "https://"'
-url=$(ceo_since | grep -o 'https://[^][ ()<>"`*]*' | tail -1 | sed -E 's/[.,;:!?]+$//')
+# and the project lead tells the builder the address, which must then serve the change.
+until_true "the project lead to tell the address" 1800 'lead_since | grep -q "https://"'
+url=$(lead_since | grep -o 'https://[^][ ()<>"`*]*' | tail -1 | sed -E 's/[.,;:!?]+$//')
 host=${url#https://}
 host=${host%%/*}
 page() {

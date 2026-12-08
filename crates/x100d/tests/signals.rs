@@ -17,7 +17,7 @@ context_window = 200000
 efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
-# Round 4's task comes with the stall's reflection: the chief reports both, the round failed.
+# Round 4's task comes with the stall's reflection: the project lead reports both, the round failed.
 [[turn]]
 when = { input_contains = "A task for you: Round 4 of the objective" }
 steps = [

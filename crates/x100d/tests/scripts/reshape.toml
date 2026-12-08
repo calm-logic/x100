@@ -1,10 +1,10 @@
-# A climb on a score that never moves, for R3's tests: the chief forms Tech, each round's work
+# A climb on a score that never moves, for R3's tests: the project lead forms Tech, each round's work
 # goes to Tech and its Writer, round 3 stalls, and the stall's reflection comes with round 4's
 # task. With the project's setting on, that turn adds a Research lead and gives it round 4's
 # work. The daemon's test swaps the round 4 turn for one that proposes the lead and waits for
 # the builder, then gives Research the same work once it is approved.
 #
-# A name saved with `save` lives only in the connection that saved it, so the chief's turns after
+# A name saved with `save` lives only in the connection that saved it, so the project lead's turns after
 # round 1 read Tech's id from the start pack when the connection is new since the team was formed,
 # as one is after a restart or a handoff, and from the saved name when it is the same connection.
 

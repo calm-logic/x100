@@ -92,7 +92,7 @@ when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
 repeat = true
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
 
-# Anything else the CEO is told, such as an agent waiting for a connection, it notes.
+# Anything else the project lead is told, such as an agent waiting for a connection, it notes.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n" }
 repeat = true
@@ -390,7 +390,7 @@ async fn waiting_for_max() -> (World, AgentId) {
         matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::NoRoom { agent: a, .. }, .. } }
             if *agent == s.project().unwrap().lead && *a == dev)
     });
-    assert!(told, "the CEO is told");
+    assert!(told, "the project lead is told");
     let deadline = s.jobs().any(|j| {
         matches!(&j.job.does, ProjectJob::Routine(ProjectRoutine::RoomWaitDeadline { agent }) if *agent == dev)
             && matches!(j.state, JobState::Scheduled { .. })
@@ -448,20 +448,20 @@ async fn a_login_at_its_cap_evicts_a_warm_connection_and_resumes_it_within_the_c
     assert_eq!(
         lead_ds[0].state,
         LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
-        "the CEO's warm connection yielded its slot to Dev"
+        "the project lead's warm connection yielded its slot to Dev"
     );
     assert_eq!(of(dev_ds[0]), (on(&w, 0, "cheap"), Effort::Low));
     assert_eq!(
         dev_ds[0].state,
         LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
-        "Dev's warm connection yielded its slot back to the CEO"
+        "Dev's warm connection yielded its slot back to the project lead"
     );
     assert_eq!(
         lead_ds[1].grant.why,
         x100_core::run::LeaseStart::Resumed {
             from: lead_ds[0].lease
         },
-        "the CEO resumed its evicted session before the prompt cache expired"
+        "the project lead resumed its evicted session before the prompt cache expired"
     );
     let lives = |s: &ProjectState| s.leases().filter(|d| d.state.is_live()).count();
     let mut most = 0;
@@ -546,7 +546,7 @@ async fn a_team_lead_at_its_budget_starts_nothing_while_other_team_leads_carry_o
     )));
     assert!(log.iter().any(|e| matches!(&e.event,
         ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::BudgetReached { team_lead }, .. } }
-            if *agent == lead && *team_lead == tech)), "the CEO is told");
+            if *agent == lead && *team_lead == tech)), "the project lead is told");
 
     say(&w, "Both: one each").await;
     w.until("Product's task is done", |s| done(s, "spec-b"))
@@ -585,7 +585,7 @@ async fn a_project_at_its_total_starts_nothing() {
     })
     .await;
     let lead = w.lead;
-    w.until("the CEO waits for a connection", |s| {
+    w.until("the project lead waits for a connection", |s| {
         waiting_for_room(s, lead).is_some()
     })
     .await;
@@ -976,7 +976,7 @@ async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_i
         assert_eq!(
             (project_lead.model.0.as_str(), project_lead.chosen),
             ("haiku", Chosen::Pick),
-            "the chief runs on its pick either way"
+            "the project lead runs on its pick either way"
         );
         if fix_subagents {
             assert_eq!(
@@ -1035,7 +1035,7 @@ async fn a_turn_held_to_a_picked_model_no_allowed_harness_offers_waits_and_says_
         .append(Actor::Builder, ProjectEvent::SettingChanged(disallow))
         .unwrap();
     w.send("Try tier routing").await;
-    w.until("the chief waits, naming the pick", |s| {
+    w.until("the project lead waits, naming the pick", |s| {
         waiting_for_room(s, s.project().unwrap().lead)
             .is_some_and(|why| why == [Incompatible::PickNotOffered(ModelName("haiku".into()))])
     })

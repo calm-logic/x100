@@ -1,13 +1,13 @@
-# capture-e2e.sh's dry run, played by the fake harness: what the chief, its Tech lead and their
+# capture-e2e.sh's dry run, played by the fake harness: what the project lead, its Tech lead and their
 # workers, told what their start packs say, would do with the run's three messages, at no cost.
-# The chief greets "hi" and sets the project up from the brief. It writes nothing itself and
+# The project lead greets "hi" and sets the project up from the brief. It writes nothing itself and
 # starts no worker: it forms a Tech lead and hands it the brief. Tech hands the API to one worker
 # and then the UI, written against that API, to another, accepts each report, and reports. The UI
 # worker serves the app and records it working with `record_evidence` before it reports, since
-# its work changed a page. The chief accepts Tech's report and reports the brief. On the
-# follow-up the chief hands the button to Tech, whose third worker adds it and records it the same
-# way; Tech and then the chief accept it, the chief reports so the change is on main, and asks for
-# the deploy. The follow-up is a task the chief raises under the app's epic and takes up itself,
+# its work changed a page. The project lead accepts Tech's report and reports the brief. On the
+# follow-up the project lead hands the button to Tech, whose third worker adds it and records it the same
+# way; Tech and then the project lead accept it, the project lead reports so the change is on main, and asks for
+# the deploy. The follow-up is a task the project lead raises under the app's epic and takes up itself,
 # since the builder's messages open no task. Once the deploy's result arrives it tells the builder
 # the address.
 
@@ -15,7 +15,7 @@
 name = "fake-e2e"
 
 [[model]]
-model = "fake-ceo"
+model = "fake-lead"
 context_window = 200000
 efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0, cache_read = 0.1 }
@@ -175,9 +175,9 @@ steps = [
   { usage = { input = 2200, output = 300, cost_micros = 4000 } },
 ]
 
-# The follow-up is new work on the finished app: the chief raises it under the app's epic, takes
-# it up for the builder, and hands the button to Tech, whose worker adds it; the chief deploys once
-# it is on main. The message opens no task, so the chief's warm connection plays this turn: Tech's id
+# The follow-up is new work on the finished app: the project lead raises it under the app's epic, takes
+# it up for the builder, and hands the button to Tech, whose worker adds it; the project lead deploys once
+# it is on main. The message opens no task, so the project lead's warm connection plays this turn: Tech's id
 # is the one it saved when it formed the team, and the epic is in the pack it started from.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "then deploy it with Homebox" }
@@ -286,7 +286,7 @@ when = { input_contains = "The deploy failed" }
 repeat = true
 steps = [{ call = { post = { to = "lead", text = "{{input}}", attachments = [] } } }]
 
-# The chief reflects by itself once the builder's task is accepted. Last, so a builder's message in
+# The project lead reflects by itself once the builder's task is accepted. Last, so a builder's message in
 # the same turn is answered first; a reflection left over is reported when the daemon nudges it.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Reflection: " }

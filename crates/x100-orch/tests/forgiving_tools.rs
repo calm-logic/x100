@@ -19,7 +19,7 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# The chief gives Tech a task and waits.
+# The project lead gives Tech a task and waits.
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Retry it" }
 steps = [

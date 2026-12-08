@@ -96,7 +96,7 @@ impl Open {
                 let p = s.projects.get(&project)?;
                 done(p).then_some(())
             }))
-            .expect("the CEO has done what it was sent");
+            .expect("the project lead has done what it was sent");
         idle(&run, &client, project, lead);
         let (window, mut vcx) = run.open(client.clone());
         pump_until(&mut vcx, "the main panel opens", |vcx| {
@@ -178,7 +178,7 @@ fn reflect_now_runs_beside_the_builders_task() {
     assert!(
         s.tasks()
             .any(|t| t.task.title == "HOLD" && matches!(t.state, TaskState::InProgress(..))),
-        "the builder's task is still the chief's"
+        "the builder's task is still the project lead's"
     );
     o.run
         .rt
@@ -193,6 +193,6 @@ fn reflect_now_runs_beside_the_builders_task() {
         o.state()
             .tasks()
             .any(|t| t.task.title == "HOLD" && matches!(t.state, TaskState::InProgress(..))),
-        "the builder's task is still the chief's once the reflection reported"
+        "the builder's task is still the project lead's once the reflection reported"
     );
 }

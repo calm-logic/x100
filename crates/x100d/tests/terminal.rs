@@ -51,7 +51,7 @@ async fn run_brief(
     r.allow(project).await;
     r.say(project, "hi").await;
     let lead = r.lead(project);
-    r.until("the CEO says hello and goes idle", |p| {
+    r.until("the project lead says hello and goes idle", |p| {
         let replied = p
             .messages()
             .any(|m| m.message.route == Route::LeadToBuilder && m.message.body == HELLO);
@@ -93,12 +93,13 @@ async fn run_brief(
     r.provider.reply(Reply::Text("Nothing else.".into()));
     r.say(project, "Start the planned task.").await;
     let (scratch, lease) = r
-        .until("the CEO's connection in the worktree starts", |p| {
-            match p.agent(lead)?.leases.as_slice() {
+        .until(
+            "the project lead's connection in the worktree starts",
+            |p| match p.agent(lead)?.leases.as_slice() {
                 [scratch, lease] => Some((*scratch, *lease)),
                 _ => None,
-            }
-        })
+            },
+        )
         .await;
     let first = Watch::new(
         r.client
@@ -521,10 +522,13 @@ async fn a_brief_runs_on_codexs_terminal_and_is_followed_live() {
         !worktree.join("../escaped.md").exists(),
         "a write left the worktree"
     );
-    assert!(!worktree.join("todo.md").exists(), "the chief deleted it");
+    assert!(
+        !worktree.join("todo.md").exists(),
+        "the project lead deleted it"
+    );
     assert!(
         !r.projects_root().join(NAME.1).join("todo.md").exists(),
-        "the chief's own file is on main"
+        "the project lead's own file is on main"
     );
     let told = r
         .provider
