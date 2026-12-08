@@ -1,8 +1,7 @@
 use x100_core::event::ProjectEvent;
 use x100_core::party::Actor;
 use x100_core::process::ProcessEnd;
-use x100_core::run::Lease;
-use x100_core::run::{Failure, LeaseEvent, LeaseState, StopReason};
+use x100_core::run::{Failure, Lease, LeaseEvent, LeaseState, StopReason};
 use x100_core::thread::{ItemBody, NewThreadItem, ThreadKey, TurnEnd};
 use x100_core::time::Clock;
 use x100_store::ProjectStore;
