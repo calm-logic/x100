@@ -9,8 +9,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - `Run` (an agent's work on one task, or the project lead's one run) and `Lease` (`run_.../N`, a connection's
     generation of that run) replace the per-process record and its id in core, store, protocol, orchestration,
     daemon and clients. `run::admit` fences every lease event: a stale generation is refused with
-    `Fenced::Stale`, an ended lease with `Fenced::Ended`. `ProjectState::run_task` is the identity rule: one run for the lead, one run per
-    (agent, task) for everyone else, and every connection start is a new generation.
+    `Fenced::Stale`, an ended lease with `Fenced::Ended`. `ProjectState::run_task` is the identity rule: one run
+    for the lead, one run per (agent, task) for everyone else, and every connection start is a new generation.
   - A thread is keyed by run and goes on across its leases. For the lead that means one thread across its wake
     cycles. Terminals are kept per lease, and `terminal.*` take a run and an optional generation.
   - Removed: the protocol's methods that stopped a process, read its start pack and replaced it on an agent.
