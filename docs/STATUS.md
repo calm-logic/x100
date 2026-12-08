@@ -25,9 +25,25 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     questions (16) and `x100-tui` held, tabs and questions (17) pass. Every new test failed on 1c1d30ca: the
     client tests did not compile, the ten terminal held tests timed out waiting for the dock, and
     `tab_keys_and_dots` failed on the Held tab.
-  - Not built: the "Answered: <label>" post text, a terminal Open in chat or Review key, always allow, deny with a
-    note. In the terminal a question's heading is "Decision"; the app uses the question's header. Items with
-    equal times order by key, so fake-clock tests read the order from `stack::items`.
+  - Not built: a terminal Open in chat or Review key (a follow-up), always allow, deny with a note. In the terminal a
+    question's heading is "Decision"; the app uses the question's header. Items with equal times order by key, so
+    fake-clock tests read the order from `stack::items`.
+  - Repair round after review. A decision that failed with anything but wrong_state can be retried: `decide` refuses
+    only while one is in flight. A single line of more than 4,000 characters now shows its first and last 2,000
+    (`clip_middle` cuts characters, not lines). `settle` shows the next item when the one on screen left in the
+    same refresh a newer one arrived. One `words::now`, one `stack::shown`, one `Dock::open` for the task, thread
+    and review links, one held-command event builder (`x100-client/tests/common/held_command.rs`) for the app and
+    terminal tests, and the acts come from `Waiting::acts`. Alt+Y and Alt+N do nothing on a folded card; the
+    folds are pruned with the stack; the open-in-chat link is not drawn in the lead's own chat; the terminal
+    footer keeps its copy hint and says its tail once; the tab badge counts the stack. A question post puts
+    its header, question and options on their own lines (hard breaks in `Card::numbered`) and says "Answered:
+    <label>" once answered, in both clients. Each button and arrow in the app names its key in a tooltip (Alt, or
+    Option on macOS). ARCHITECTURE.md now describes the stack. The screenshot tooling is outside the repository
+    (`x100-patches/tools/stack`). Checked: every new or changed test was run with the behaviour it names removed
+    and failed (a one-line patch to the source, the test run, the patch undone); `x100-client`, `x100-app` and
+    `x100-tui` pass. The workspace has several `SystemClock` types (`x100-jobs`, `x100-store`'s appender,
+    `x100-bench`); the terminal's `WallClock` is a fourth. One in `x100-core` would replace them, which is outside
+    this change.
 - **K6-pre, thread and window polish (2026-12-08).** On k6-pre from c2299948 (K4b, not yet on main).
   - Threads: between two text blocks, tool calls, thinking and routine x100 outcomes are one closed work group
     with a summary ("Ran 1 command, used 1 tool and thought 2 times · 1 failed"). The client builds it
@@ -51,7 +67,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - App zoom: Ctrl+= or Ctrl++ in, Ctrl+- out, Ctrl+0 back to 100% (Cmd on macOS), 50% to 200%, saved in the
     local config folder (`x100/zoom`). Every app length goes through `zoom::px`; paint code that works from
     measured bounds uses gpui's.
-  - App held strip: at most two fifths of the chat's height, scrolling inside itself.
+  - App held strip: at most two fifths of the chat's height, scrolling inside itself. Superseded: the stack (see the repair round below) replaces the held strip.
   - MCP "another build" message: the client backed off up to 2 s after a refused hello while still holding the
     refusal. `Client::recheck` cuts the back-off and settles on the next answer, and the MCP server rechecks a
     stale connection before refusing a call. `x100-client/tests/other_build.rs` shows the recheck clears in
