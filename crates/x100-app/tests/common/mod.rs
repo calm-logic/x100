@@ -343,6 +343,163 @@ steps = [{ text = "Noted." }]
     }
 }
 
+pub const STACK_SCRIPT: &str = include_str!("../../../x100-client/tests/data/stack.toml");
+
+pub struct Stacked {
+    pub project: ProjectId,
+    pub first: x100_core::id::ActionId,
+    pub question: x100_core::id::MessageId,
+    pub last: x100_core::id::ActionId,
+}
+
+impl Run {
+    pub fn at(&self, client: &Client, at: Timestamp) {
+        self.rt
+            .block_on(client.request(x100_proto::SetClock { at }))
+            .expect("the clock moves");
+    }
+
+    pub fn stacked(&self, client: &Client) -> Stacked {
+        use x100_core::action::{Decision, Request};
+        use x100_core::tool::ToolCall;
+        let project = self
+            .rt
+            .block_on(async {
+                let project = client
+                    .request(CreateProject {
+                        source: x100_proto::ProjectSource::New {
+                            name: "Fernleaf".into(),
+                        },
+                        settings: None,
+                    })
+                    .await?
+                    .project;
+                client
+                    .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
+                    .await?;
+                client
+                    .request(x100_proto::ChangeProjectSetting {
+                        project,
+                        change: x100_core::project::SettingChange::AskMeAbout(
+                            AskMeAbout::EveryDecision,
+                        ),
+                    })
+                    .await?;
+                client
+                    .send_chat(
+                        project,
+                        "Launch Fernleaf\nA landing page for Fernleaf, a plant shop.",
+                        vec![],
+                        None,
+                    )
+                    .await?;
+                Ok::<_, x100_client::ClientError>(project)
+            })
+            .expect("the project is created");
+        let (plain, asking) = self
+            .rt
+            .block_on(client.wait_for(WAIT, |s| {
+                let p = s.projects.get(&project)?;
+                let post = |asks: bool| {
+                    p.held_actions()
+                        .find(|a| {
+                            matches!(&a.action.request, Request::Tool { call: ToolCall::Post { question, .. }, .. } if question.is_some() == asks)
+                        })
+                        .map(|a| a.action.id)
+                };
+                Some((post(false)?, post(true)?))
+            }))
+            .expect("two posts are held");
+        self.at(client, START + Duration::from_secs(60));
+        self.rt
+            .block_on(client.decide_action(project, asking, Decision::Approved))
+            .expect("the question is let through");
+        let question = self
+            .rt
+            .block_on(client.wait_for(WAIT, |s| {
+                s.projects
+                    .get(&project)?
+                    .open_questions()
+                    .next()
+                    .map(|m| m.message.id)
+            }))
+            .expect("the question is asked");
+        self.at(client, START + Duration::from_secs(120));
+        self.rt
+            .block_on(client.send_chat(project, "Second round", vec![], None))
+            .expect("the second message is sent");
+        let last = self
+            .rt
+            .block_on(client.wait_for(WAIT, |s| {
+                s.projects
+                    .get(&project)?
+                    .held_actions()
+                    .find(|a| {
+                        matches!(
+                            &a.action.request,
+                            Request::Tool {
+                                call: ToolCall::WriteSpec { .. },
+                                ..
+                            }
+                        )
+                    })
+                    .map(|a| a.action.id)
+            }))
+            .expect("a specification is held");
+        Stacked {
+            project,
+            first: plain,
+            question,
+            last,
+        }
+    }
+
+    pub fn holding_a_command(
+        &mut self,
+        client: &Client,
+        project: ProjectId,
+        lines: usize,
+    ) -> x100_core::id::ActionId {
+        use x100_core::action::{
+            Action, ActionEvent, ActionKind, Classification, ClassifiedBy, Request, Risk,
+        };
+        use x100_core::event::ProjectEvent;
+        use x100_core::party::Actor;
+        let (ceo, lease) = {
+            let p = client.project(project).expect("the project");
+            let ceo = p.project().expect("created").ceo;
+            let lease = p.leases().next().expect("a connection was granted").lease;
+            (ceo, lease)
+        };
+        let command = (1..=lines)
+            .map(|n| format!("step {n:03}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let id = x100_core::id::ActionId::from_u128(0x5eed);
+        let classification = Classification {
+            kind: ActionKind::SendOutside,
+            risk: Risk::High,
+            by: ClassifiedBy::Rules,
+            why: "It sends the migration out.".into(),
+        };
+        let held = |event| (Actor::Daemon, ProjectEvent::Action { action: id, event });
+        let events = vec![
+            (
+                Actor::Agent(ceo),
+                ProjectEvent::ActionProposed(Action {
+                    id,
+                    agent: ceo,
+                    request: Request::Command { lease, command },
+                }),
+            ),
+            held(ActionEvent::Classified(classification)),
+            held(ActionEvent::Held),
+        ];
+        self.seed_events(project, START, events);
+        id
+    }
+}
+
 pub fn quiet(s: &ProjectState) -> bool {
     let busy = s.leases().any(|d| {
         matches!(

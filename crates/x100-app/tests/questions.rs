@@ -45,12 +45,12 @@ fn three_cards_fold_and_answer_by_number_click_and_free_form_in_order() {
             .count()),
         3
     );
-    click(&mut vcx, "fold-question");
+    click(&mut vcx, "dock-fold");
     assert!(
         bounds(&mut vcx, "question-option-1").is_none(),
         "the folded card reveals the chat"
     );
-    click(&mut vcx, "fold-question");
+    click(&mut vcx, "dock-fold");
     assert!(bounds(&mut vcx, "question-option-1").is_some());
     click(&mut vcx, "composer-input");
     vcx.simulate_keystrokes("2");
@@ -89,7 +89,7 @@ fn three_cards_fold_and_answer_by_number_click_and_free_form_in_order() {
         }
     }
     pump_until(&mut vcx, "all cards close", |vcx| {
-        bounds(vcx, "question-card").is_none()
+        bounds(vcx, "dock").is_none()
     });
 }
 

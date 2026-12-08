@@ -404,13 +404,13 @@ fn settings_change_what_the_daemon_holds_and_a_credential_value_is_never_shown()
 fn tab_keys_and_dots() {
     let mut o = script();
     o.screen.press(KeyCode::Tab);
-    assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Held);
+    assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Team);
     o.screen.press(KeyCode::BackTab);
     assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Chat);
     o.screen.press(KeyCode::Tab);
     o.screen.press(KeyCode::Tab);
-    assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Team);
-    o.screen.press(KeyCode::Char('5'));
+    assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Specs);
+    o.screen.press(KeyCode::Char('4'));
     assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Tasks);
     o.screen.press(KeyCode::Char('3'));
     let client = o.run.client.clone();
@@ -424,6 +424,6 @@ fn tab_keys_and_dots() {
             None,
         ))
         .unwrap();
-    let text = o.wait("Tasks has a dot", |s| s.contains("5 Tasks•"));
-    shows(&text, "5 Tasks•");
+    let text = o.wait("Tasks has a dot", |s| s.contains("4 Tasks•"));
+    shows(&text, "4 Tasks•");
 }

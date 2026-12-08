@@ -37,3 +37,4 @@ tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread"] }
 portable-pty = "0.9"
 tempfile = "3"
 x100-core = { path = "../x100-core", features = ["testing"] }
+x100-store = { path = "../x100-store" }

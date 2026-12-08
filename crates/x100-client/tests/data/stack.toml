@@ -1,0 +1,32 @@
+
+[harness]
+name = "fake-stack"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Launch Fernleaf" }
+steps = [
+  { call = { post = { to = "lead", text = "Fernleaf is a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { post = { to = "lead", text = "Which state first?", question = { header = "States", options = [ { label = "Ready", description = "Start now", recommended = true }, { label = "Later", description = "Wait for tomorrow" } ] }, attachments = [] } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Second round" }
+steps = [
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Launch\n- BRD-1: A waitlist page for Fernleaf, a plant shop." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Third round" }
+steps = [
+  { call = { post = { to = "lead", text = "A third note for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
