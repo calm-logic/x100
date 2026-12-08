@@ -5,16 +5,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
-- **K4b, runs and leases replace drivers (2026-12-07).**
+- **K4b, runs and leases (2026-12-07).**
   - `Run` (an agent's work on one task, or the project lead's one run) and `Lease` (`run_.../N`, a connection's
-    generation of that run) replace `Driver` and `DriverId` in core, store, protocol, orchestration, daemon and
-    clients. `run::admit` fences every lease event: a stale generation is refused with `Fenced::Stale`, an ended
-    lease with `Fenced::Ended`. `ProjectState::run_task` is the identity rule: one run for the lead, one run per
+    generation of that run) replace the per-process record and its id in core, store, protocol, orchestration,
+    daemon and clients. `run::admit` fences every lease event: a stale generation is refused with
+    `Fenced::Stale`, an ended lease with `Fenced::Ended`. `ProjectState::run_task` is the identity rule: one run for the lead, one run per
     (agent, task) for everyone else, and every connection start is a new generation.
   - A thread is keyed by run and goes on across its leases. For the lead that means one thread across its wake
     cycles. Terminals are kept per lease, and `terminal.*` take a run and an optional generation.
-  - Removed: `drivers.stop`, `drivers.start_pack` and `agents.replace_driver`. Daemon tests that stopped a driver
-    now crash the fake connection (`crash = N`) and still assert the takeover.
+  - Removed: the protocol's methods that stopped a process, read its start pack and replaced it on an agent.
+    Daemon tests that stopped one now crash the fake connection (`crash = N`) and still assert the takeover.
   - The takeover model proves one live lease per run, at most `max_concurrency` open runs per agent, that a stale
     generation's events are refused (refuted by a fence that admits any generation), that a takeover gives the same
     run its next generation, and that a send-back continues the same run.
@@ -24,9 +24,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     worker for a new task keeps the old lease acting under the old run. `Fenced::Stale` names the live generation,
     not the live lease. The outbox, prompt-accepted start, unread-steer recovery, review runs and `start_task` are
     later parts of K4.
-  - Checked on Linux/WSL2 with targeted runs (x100-core with its models, -store, -proto, -client, -orch, -harness,
-    -mcp, -app, -tui and x100d's touched tests), clippy and fmt. Not verified on macOS or against real provider
-    APIs. The full suite is the orchestrator's.
+  - Checked on Linux/WSL2 with targeted runs of every changed crate (x100-core with its models, -store, -proto,
+    -client, -orch, -harness, -router, -vault, -gate, -mcp, -app, -tui, -bench, -sandbox with its Docker contract,
+    and all of x100d's default tests), clippy and fmt. Two Antigravity harness tests fail against the installed
+    `agy` 1.5.26 (tested: 1.5.14) and fail the same way on 4b44d1fe. Not verified on macOS or against real
+    provider APIs. The full suite is the orchestrator's.
 
 - **Build K3 (K3a + K3b), unified `thread_items` store, `post` and the upgraded `thread` tool (2026-12-07).**
   K3a introduced `RunId` (`run_...`), `RunPurpose` (`Work`, `Review`, `Lead`), the unified `thread_items` table
