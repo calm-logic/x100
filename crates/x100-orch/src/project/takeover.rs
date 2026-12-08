@@ -158,21 +158,15 @@ impl Loop {
         }
     }
 
-    pub(super) async fn restarted(&mut self) {
+    pub(super) async fn restarted(&mut self) -> x100_store::Result<()> {
         let ctx = Arc::clone(&self.ctx);
-        let ended = blocking(move || {
+        blocking(move || {
             ctx.commit_with_items(|s, clock| {
                 let (events, items) = ended_by_restart(s, clock);
                 (events, items, ())
             })
         })
-        .await;
-        if let Err(e) = ended {
-            eprintln!(
-                "x100: project {} could not end the connections a restart ended: {e}",
-                self.ctx.id
-            );
-        }
+        .await?;
         let ctx = Arc::clone(&self.ctx);
         let (restarted, resumes) = blocking(move || {
             let now = ctx.clock.now();
@@ -252,6 +246,7 @@ impl Loop {
             }
             self.handoffs.insert((agent, task), handoff);
         }
+        Ok(())
     }
 
     async fn failed(

@@ -324,9 +324,12 @@ pub(crate) fn steers_unread(
         let Some((sender, said)) = a.items.get(&item).and_then(|i| steer_of(state, i)) else {
             continue;
         };
+        let then = match a.state {
+            AgentState::Retired => "it has retired, so it will not read it",
+            _ => "it waits in its inbox for its next turn",
+        };
         let text = format!(
-            "{} did not read your steer before {on} closed; it waits in its inbox for its next \
-             turn: “{}”",
+            "{} did not read your steer before {on} closed; {then}: “{}”",
             a.role,
             clip(&said)
         );

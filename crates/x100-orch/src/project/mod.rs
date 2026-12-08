@@ -176,7 +176,13 @@ impl Loop {
         mut ctl: mpsc::UnboundedReceiver<Ctl>,
         mut msgs: mpsc::UnboundedReceiver<Msg>,
     ) {
-        self.restarted().await;
+        if let Err(e) = self.restarted().await {
+            eprintln!(
+                "x100: project {} stops: it could not end the connections a restart ended: {e}",
+                self.ctx.id
+            );
+            return;
+        }
         let limits = crate::watchdog::Limits::of(&(self.shared.settings)());
         self.commit(move |s, clock| {
             let mut events = settle::reconcile(s, clock);
