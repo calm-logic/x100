@@ -95,7 +95,7 @@ repeat = true
 steps = [{ text = "told: {{input}}" }]
 
 [[turn]]
-when = { input_contains = "CRASH", start_pack_contains = "which failed" }
+when = { input_contains = "Your last turn failed" }
 steps = [{ text = "taken over" }]
 
 [[turn]]

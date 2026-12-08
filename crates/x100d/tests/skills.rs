@@ -23,7 +23,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { input_contains = "CRASH", start_pack_contains = "which failed" }
+when = { input_contains = "Your last turn failed" }
 steps = [{ call = { post = { to = "lead", text = "taken over", attachments = [] } } }]
 
 [[turn]]

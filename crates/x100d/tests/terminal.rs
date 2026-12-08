@@ -112,11 +112,12 @@ async fn run_brief(
     let code = r.projects_root().join(NAME.1);
     assert_eq!(project_state.code_dir.as_deref(), Some(code.as_path()));
     assert_eq!(scratch, first_lease);
-    fenced_takeover(r, project, ceo, scratch, lease, &first_pids).await;
+    fenced_takeover(r, project, scratch, lease, &first_pids).await;
     r.until("the brief's task is done", |p| {
         matches!(p.task(task)?.state, TaskState::Done(..)).then_some(())
     })
     .await;
+    one_thread_across(r, project, ceo, scratch, lease).await;
     let warm_after = |turns: u32| {
         move |p: &x100_core::fold::ProjectState| {
             let d = p.lease(lease)?;
@@ -223,7 +224,6 @@ async fn run_brief(
 async fn fenced_takeover(
     r: &Real,
     project: ProjectId,
-    ceo: AgentId,
     first: Lease,
     second: Lease,
     first_pids: &[u32],
@@ -272,6 +272,15 @@ async fn fenced_takeover(
         "a read that names no generation reads the live one"
     );
     assert_ne!(old, new, "each generation keeps its own terminal");
+}
+
+async fn one_thread_across(
+    r: &Real,
+    project: ProjectId,
+    ceo: AgentId,
+    first: Lease,
+    second: Lease,
+) {
     let items = x100_client::thread_view::read_agent_items(&r.client, project, ceo)
         .await
         .unwrap();
@@ -364,7 +373,7 @@ async fn resize_from_a_viewer(r: &Real, project: ProjectId, lease: Lease) {
         .client
         .resize_terminal(project, x100_core::id::RunId::from_u128(404), 90, 30)
         .await;
-    assert_eq!(gone.map_err(refused), Err(ErrorCode::WrongState));
+    assert_eq!(gone.map_err(refused), Err(ErrorCode::NotFound));
 }
 
 async fn stop_and_check_nothing_is_left(mut r: Real, project: ProjectId, pids: &[u32]) {

@@ -140,7 +140,12 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "FALL OVER", start_pack_contains = "which failed" }
+when = { input_contains = "CRASH" }
+repeat = true
+steps = [{ text = "about to crash" }, { crash = 3 }]
+
+[[turn]]
+when = { input_contains = "Your last turn failed" }
 repeat = true
 steps = [{ call = { post = { to = "lead", text = "taken over", attachments = [] } } }]
 
@@ -152,11 +157,6 @@ steps = [
   { text = "falling over" },
   { crash = 3 },
 ]
-
-[[turn]]
-when = { input_contains = "CRASH" }
-repeat = true
-steps = [{ text = "about to crash" }, { crash = 3 }]
 
 [[turn]]
 when = { input_contains = "TOOL" }
