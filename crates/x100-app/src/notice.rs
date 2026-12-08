@@ -1,6 +1,7 @@
 use std::future::Future;
 
-use gpui::{Context, Div, div, prelude::*, px};
+use crate::zoom::px;
+use gpui::{Context, Div, div, prelude::*};
 use x100_client::ClientError;
 use x100_proto::ErrorCode;
 

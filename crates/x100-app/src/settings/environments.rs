@@ -1,4 +1,5 @@
-use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
+use crate::zoom::px;
+use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*};
 use x100_client::{Change, Client};
 use x100_core::environment::http::HttpCapability;
 use x100_core::event::Seq;

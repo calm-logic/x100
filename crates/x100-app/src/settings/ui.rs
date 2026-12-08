@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::zoom::px;
 use gpui::{
     AnyElement, App, BoxShadow, ClickEvent, Context, Div, ElementId, Entity, FontWeight,
-    MouseButton, MouseDownEvent, Rgba, SharedString, Stateful, Window, div, point, prelude::*, px,
+    MouseButton, MouseDownEvent, Rgba, SharedString, Stateful, Window, div, point, prelude::*,
 };
 
 use crate::input::TextInput;

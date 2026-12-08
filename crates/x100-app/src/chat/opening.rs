@@ -1,8 +1,9 @@
 use std::time::{Duration, Instant};
 
+use crate::zoom::px;
 use gpui::{
     Bounds, Corners, Hsla, Pixels, Window, canvas, hsla, linear_color_stop, linear_gradient, point,
-    prelude::*, px, quad, size,
+    prelude::*, quad, size,
 };
 
 use crate::glass::bezier;

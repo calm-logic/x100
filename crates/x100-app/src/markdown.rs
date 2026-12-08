@@ -1,9 +1,10 @@
 use std::ops::Range;
 use std::rc::Rc;
 
+use crate::zoom::px;
 use gpui::{
     AnyElement, App, ElementId, FontStyle, FontWeight, HighlightStyle, Hsla, SharedString,
-    StrikethroughStyle, UnderlineStyle, Window, div, prelude::*, px,
+    StrikethroughStyle, UnderlineStyle, Window, div, prelude::*,
 };
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use x100_core::id::{AgentId, CommentId, EvidenceId, FileId, MessageId, SpecId, TaskId};

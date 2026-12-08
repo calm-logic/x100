@@ -1,4 +1,5 @@
-use gpui::{AnyElement, Context, Entity, ObjectFit, Pixels, div, img, prelude::*, px};
+use crate::zoom::px;
+use gpui::{AnyElement, Context, Entity, ObjectFit, Pixels, div, img, prelude::*};
 use x100_core::id::{FileId, ProjectId};
 
 use crate::session::Session;

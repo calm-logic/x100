@@ -27,6 +27,7 @@ x100-core = { path = "../x100-core" }
 x100-proto = { path = "../x100-proto" }
 x100-preview = { path = "../x100-preview" }
 # The window's X11 id, which the preview helper puts its page inside.
+dirs = "6"
 raw-window-handle = "0.6"
 url = "2"
 # Zed's main branch, pinned (spike S1). The crates.io release renders through Vulkan only, which

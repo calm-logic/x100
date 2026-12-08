@@ -1,9 +1,10 @@
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
+use crate::zoom::px;
 use gpui::{
     AnyView, Bounds, BoxShadow, Context, Entity, PathBuilder, Pixels, SharedString, Subscription,
-    Window, canvas, div, point, prelude::*, px,
+    Window, canvas, div, point, prelude::*,
 };
 use x100_client::Change;
 use x100_core::fold::ProjectPart;

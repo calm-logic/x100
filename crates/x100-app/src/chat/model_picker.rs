@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
+use crate::zoom::px;
 use gpui::{
     AnyElement, Bounds, Context, Entity, EventEmitter, Focusable, FontWeight, Image, ImageFormat,
     MouseButton, ObjectFit, PathBuilder, Pixels, Rgba, Subscription, Window, canvas, div, img,
-    point, prelude::*, px, rgb,
+    point, prelude::*, rgb,
 };
 use x100_core::effort::Effort;
 use x100_core::fold::{DaemonState, ProjectState};

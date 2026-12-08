@@ -1,6 +1,7 @@
+use crate::zoom::px;
 use gpui::{
     Context, DismissEvent, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent,
-    Subscription, Window, div, prelude::*, px,
+    Subscription, Window, div, prelude::*,
 };
 use x100_client::Change;
 use x100_core::appearance::{Appearance, Hue, Outline};

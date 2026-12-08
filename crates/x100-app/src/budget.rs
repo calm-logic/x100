@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use crate::zoom::px;
 use gpui::{
     AnyElement, Context, ElementId, Entity, FontWeight, Subscription, Task, Window, div,
-    prelude::*, px, relative,
+    prelude::*, relative,
 };
 use x100_client::Change;
 use x100_client::capacity::CapacityView;

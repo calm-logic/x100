@@ -1,6 +1,7 @@
 use std::time::Instant;
 
-use gpui::{Context, Entity, Focusable, KeyDownEvent, Subscription, Window, div, prelude::*, px};
+use crate::zoom::px;
+use gpui::{Context, Entity, Focusable, KeyDownEvent, Subscription, Window, div, prelude::*};
 use x100_client::project_picker::{Choice, ProjectPicker};
 
 use crate::input::{InputEvent, TextInput};

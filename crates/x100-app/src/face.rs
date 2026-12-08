@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::time::Instant;
 
-use gpui::{Bounds, Div, PathBuilder, Pixels, Point, Window, canvas, div, point, prelude::*, px};
+use crate::zoom::px;
+use gpui::{Bounds, Div, PathBuilder, Pixels, Point, Window, canvas, div, point, prelude::*};
 use x100_core::appearance::{Appearance, Outline};
 
 use crate::{theme, words};

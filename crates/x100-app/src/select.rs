@@ -4,17 +4,18 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 
+use crate::zoom::px;
 use gpui::{
     AnyElement, App, Bounds, ClipboardItem, CursorStyle, DispatchPhase, Element, ElementId,
     EntityId, FocusHandle, Global, GlobalElementId, HighlightStyle, Hitbox, HitboxBehavior,
     InspectorElementId, IntoElement, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, StyledText, TextAlign, TextLayout,
-    Window, WindowId, WrappedLineLayout, fill, point, px, size,
+    Window, WindowId, WrappedLineLayout, fill, point, size,
 };
 
 use crate::theme;
 
-const DRAG_THRESHOLD: Pixels = px(3.);
+const DRAG_THRESHOLD: Pixels = gpui::px(3.);
 
 pub(crate) fn word_range_at(text: &str, offset: usize) -> Range<usize> {
     if text.is_empty() {

@@ -3,8 +3,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::zoom::px;
 use gpui::{
-    App, Bounds, Context, Corners, Hsla, RenderImage, Window, canvas, hsla, point, prelude::*, px,
+    App, Bounds, Context, Corners, Hsla, RenderImage, Window, canvas, hsla, point, prelude::*,
     quad, size,
 };
 

@@ -1,8 +1,9 @@
 use std::time::Duration;
 
+use crate::zoom::px;
 use gpui::{
     Bounds, BoxShadow, Context, Entity, FontWeight, PathBuilder, Pixels, SharedString,
-    Subscription, Window, canvas, div, point, prelude::*, px,
+    Subscription, Window, canvas, div, point, prelude::*,
 };
 use x100_client::Change;
 use x100_core::fold::ProjectPart;

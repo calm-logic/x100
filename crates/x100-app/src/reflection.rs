@@ -1,4 +1,5 @@
-use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*, px};
+use crate::zoom::px;
+use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::fold::{ProjectPart, ProjectState};
 use x100_core::git::CommitId;

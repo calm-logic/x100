@@ -1,11 +1,12 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::zoom::px;
 use alacritty_terminal::index::Side;
 use gpui::{
     Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, ScrollEvent, Task, Window, canvas, div,
-    prelude::*, px,
+    prelude::*,
 };
 
 use x100_client::chrome::Chrome;

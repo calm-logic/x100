@@ -74,6 +74,7 @@ fn main() -> ExitCode {
         x100_app::platform::startup("the desktop's motion setting read");
         cx.set_reduce_motion(reduce_motion);
         x100_app::init(cx);
+        x100_app::zoom::remember(cx, x100_app::zoom::Zoom::here());
         x100_app::platform::startup("fonts and keys set up");
         if let Err(e) = x100_app::start(cx, client, ready, failure.clone(), reduce_motion) {
             eprintln!("x100-app: could not open a window: {e:#}");

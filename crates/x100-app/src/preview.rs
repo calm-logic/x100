@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 
+use crate::zoom::px;
 use gpui::{
     App, Context, DispatchPhase, Entity, Global, MouseDownEvent, SharedString, Subscription, Task,
-    Window, canvas, div, prelude::*, px,
+    Window, canvas, div, prelude::*,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use x100_client::Change;

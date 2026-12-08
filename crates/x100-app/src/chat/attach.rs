@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{AnyElement, Image, ObjectFit, div, img, prelude::*, px};
+use crate::zoom::px;
+use gpui::{AnyElement, Image, ObjectFit, div, img, prelude::*};
 use x100_client::Client;
 use x100_core::file::FileRef;
 use x100_core::id::ProjectId;

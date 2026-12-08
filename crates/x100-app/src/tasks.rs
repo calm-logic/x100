@@ -4,11 +4,12 @@ mod timeline_view;
 use std::collections::HashMap;
 use std::time::Duration;
 
+use crate::zoom::px;
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, Context, Div, ElementId, Entity, EventEmitter, Focusable,
     FontWeight, KeyDownEvent, PathBuilder, Pixels, Rgba, ScrollHandle, SharedString, Stateful,
     StyleRefinement, Subscription, UniformListScrollHandle, Window, canvas, div, point, prelude::*,
-    px, uniform_list,
+    uniform_list,
 };
 use x100_client::Change;
 use x100_client::roadmap::{Folding, Roadmap, Row, Status};

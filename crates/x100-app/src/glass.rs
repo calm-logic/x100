@@ -5,9 +5,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::zoom::px;
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, ClickEvent, Corners, ElementId, Hsla, MouseButton, Pixels,
-    Point, RenderImage, SharedString, Window, canvas, div, hsla, point, prelude::*, px, quad, size,
+    Point, RenderImage, SharedString, Window, canvas, div, hsla, point, prelude::*, quad, size,
 };
 
 use crate::theme;

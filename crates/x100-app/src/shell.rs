@@ -2,10 +2,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::zoom::px;
 use gpui::{
     Bounds, Context, CursorStyle, DispatchPhase, Entity, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, StyleRefinement, Subscription, Window, canvas, div,
-    prelude::*, px, relative,
+    prelude::*, relative,
 };
 use x100_client::Change;
 use x100_core::fold::ProjectPart;

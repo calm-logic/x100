@@ -1,4 +1,5 @@
-use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px, uniform_list};
+use crate::zoom::px;
+use gpui::{AnyElement, Context, FontWeight, div, prelude::*, uniform_list};
 use x100_client::timeline::{Line, Timeline};
 use x100_core::id::AgentId;
 

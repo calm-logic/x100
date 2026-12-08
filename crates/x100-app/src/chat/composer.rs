@@ -2,10 +2,11 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use crate::zoom::px;
 use gpui::{
     AnyElement, Bounds, BoxShadow, Context, DispatchPhase, Entity, ExternalPaths, Focusable,
     Modifiers, MouseButton, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, PlatformInput,
-    Subscription, Window, canvas, div, hsla, point, prelude::*, px,
+    Subscription, Window, canvas, div, hsla, point, prelude::*,
 };
 use x100_core::file::FileRef;
 use x100_core::id::{MessageId, ProjectId};

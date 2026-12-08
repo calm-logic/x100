@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use crate::zoom::px;
 use gpui::{
     AnyElement, BoxShadow, Context, Entity, FocusHandle, Focusable, FontWeight, KeyDownEvent,
-    MouseButton, SharedString, Subscription, Task, WeakEntity, Window, div, point, prelude::*, px,
+    MouseButton, SharedString, Subscription, Task, WeakEntity, Window, div, point, prelude::*,
     relative,
 };
 use x100_client::Change;
