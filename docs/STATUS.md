@@ -5,6 +5,37 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **K6-pre, thread and window polish (2026-12-08).** On k6-pre from c2299948 (K4b, not yet on main).
+  - Threads: between two text blocks, tool calls, thinking and routine x100 outcomes are one closed work group
+    with a summary ("Ran 1 command, used 1 tool and thought 2 times · 1 failed"). The client builds it
+    (`thread_view::Group`), leaving core's trail and fold alone. An outcome joins its call only when exactly one
+    call and one outcome match; otherwise it stays in the group and names its tool. Holds, approvals, denials,
+    merges, pending questions, live subagents and failed or interrupted turns stay outside; a completed turn
+    draws no separator; run boundaries stay.
+  - Messages in an agent's own thread, the lead chat included, carry no author (`Posted::by`); reports keep
+    their tag; task and spec discussions keep names.
+  - App: hovering a message shows its time ("12:00pm", "Yesterday 4:12pm", "3 Dec", "3 Dec 2025"; the full
+    time in a tooltip) and a Copy button for its Markdown source, in an 18 px line kept under each message.
+    Terminal: the time is on the message's header line; Ctrl-Y in the chat and `y` in task, spec and agent
+    threads copy the selected message by OSC 52.
+  - App zoom: Ctrl+= or Ctrl++ in, Ctrl+- out, Ctrl+0 back to 100% (Cmd on macOS), 50% to 200%, saved in the
+    local config folder (`x100/zoom`). Every app length goes through `zoom::px`; paint code that works from
+    measured bounds uses gpui's.
+  - App held strip: at most two fifths of the chat's height, scrolling inside itself.
+  - MCP "another build" message: the client backed off up to 2 s after a refused hello while still holding the
+    refusal. `Client::recheck` cuts the back-off and settles on the next answer, and the MCP server rechecks a
+    stale connection before refusing a call. `x100-client/tests/other_build.rs` shows the recheck clears in
+    under 1.5 s after the right daemon is back; the tightened `x100-mcp` builder test also passed with the
+    recheck disabled, so it is not the timing proof.
+  - Checked on Linux/WSL2 by targeted runs of x100-client, x100-app, x100-tui (in a systemd user scope, TMPDIR
+    /tmp) and x100-mcp: 337 passed, none skipped by prerequisite; clippy on those crates with `-D warnings` and
+    `cargo fmt --check` clean. The app was also run in Xvfb with x100d on the fake clock to capture screenshots.
+    No screen fixtures are checked in for these views, so none changed. Not verified on macOS. The full
+    workspace suite is the orchestrator's.
+  - Seen, not changed: in the capture of `threads.toml`, the lead's failed `report` outcome sits in the work
+    group before the text that preceded the call. Its place comes from the view's block order, not from the
+    grouping.
+
 - **K4b, runs and leases (2026-12-07).**
   - `Run` (an agent's work on one task, or the project lead's one run) and `Lease` (`run_.../N`, a connection's
     generation of that run) replace the per-process record and its id in core, store, protocol, orchestration,

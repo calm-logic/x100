@@ -48,7 +48,9 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
   connection to the daemon is lost, or the daemon is now another build, the desktop app and the terminal's
   full screen say so above whatever they show, with how to recover, until a daemon of their build is back; the
   builder's MCP server refuses every call with the same words. A single command of the terminal connects afresh
-  each time, so it is never stale.
+  each time, so it is never stale. When a client has been told another build answered, it asks again the
+  moment the builder acts (a call to the MCP server, for one) instead of waiting out its back-off, so the
+  message clears as soon as the right daemon answers.
 
 ## Words
 
@@ -193,6 +195,9 @@ Each item is tagged:
 - **v1** Multiple projects, listed in the sidebar with a live indicator and an agent count. Projects can be archived
   (hidden into a collapsible Archived section at the bottom of the sidebar, with one-click Restore) or permanently
   deleted from project Settings. The website's demo shows one project only because it is scripted.
+- **v1 (owner, 2026-12-08)** Ctrl+= or Ctrl++ zooms the app in, Ctrl+- zooms out and Ctrl+0 goes back to
+  100% (Cmd on macOS). Zoom steps from 50% to 200% and scales text and layout together. The app remembers it
+  for the user on this machine, in the platform's local config folder.
 - **later** Theming: accent colour, corner radius, sidebar side, density.
 
 ### Chat
@@ -287,9 +292,24 @@ Each item is tagged:
   The ellipsis opens the remaining idle rows. Opening a worker or lead shows its header and full-height thread.
   Its current task stays linked above the thread.
 - **v1** The project lead chat, agent pages and task and spec discussions share thread primitives. Messages can have
-  attachments. Tool calls, thinking and linked subagent threads appear in agent conversations. Work folds to
-  a summary and each call opens to its input and output. The reader can scroll back through previous runs in
-  place. Each run starts with its reason and time. Empty completed turns take no space.
+  attachments. Tool calls, thinking and linked subagent threads appear in agent conversations. Between two
+  pieces of text, the agent's tool calls, thinking and x100's routine outcomes for its actions form one work
+  group, closed by default, that reads like "Ran 6 commands and used 4 tools · 1 failed". Each call opens to its
+  input and output. An x100 outcome sits under the call it answers only when exactly one call matches it, and
+  stands alone in the group otherwise, naming the call's tool. A hold, an approval, a denial, a merge, a question waiting for the
+  builder, a live subagent and a turn that failed or was interrupted are never inside a closed group. A turn
+  that ends normally draws no line, so work across turns of one run reads as one group until text or another
+  run comes between. The reader can scroll back through previous runs in place. Each run starts with its reason
+  and time. (Owner, 2026-12-08.)
+- **v1 (owner, 2026-12-08)** In an agent's own thread, the project lead's chat included, messages carry no
+  author name: the builder's are set apart by their place and colour, and a report keeps its tag ("Project
+  lead report on T-4"). Task and spec discussions keep each author's name.
+- **v1 (owner, 2026-12-08)** Hovering a message in any thread of the app shows, in a line kept free under it,
+  when it was sent ("12:00pm" today, "Yesterday 4:12pm", "3 Dec" this year, "3 Dec 2025" before) with the full time in
+  a tooltip, and a Copy button that copies the message's Markdown source and reads "Copied" for a moment.
+  Nothing moves when it shows. In the terminal interface the time is on the message's header line, and Ctrl-Y
+  in the chat (`y` in a task, spec or agent thread) copies the selected message through the terminal's
+  clipboard (OSC 52) where the terminal takes it, and says so where it does not.
 - **v1** Skills and Events open beside the thread. Events shows the
   outcomes recorded about the agent's work. The terminal keys are `k` and `g`.
 - **v1** A worker's composer addresses the agent by default. The builder can instead post on its current task.
@@ -964,6 +984,9 @@ say whether its teams climb better than a lone agent or a team that never change
   other writes, such as opening an issue, are medium risk, and a delete there is high.
 - **v1** The "Ask me about" setting decides which actions wait for the builder. The rest go through.
 - **v1** A waiting action shows what it is, why it was flagged, and Approve and Deny.
+  - **v1 (owner, 2026-12-08)** In the app, the project's waiting actions sit in a strip between the chat and the
+    box the builder writes in. The strip takes at most two fifths of the chat's height and scrolls inside itself
+    past that, so the box to write in stays in view however many wait.
 - **v1** One list, across every project, shows everything that waits for the builder (the owner's decision of
   2026-11-17): held actions, every question the project lead asked that the builder has not answered, merges to review,
   budgets reached, agents stuck (an agent nothing allowed can run, a task reported failed that its delegator has
