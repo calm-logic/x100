@@ -5,18 +5,18 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
-- **K5-0, ceo and chief renamed to lead (2026-12-08).** Built on `k5-0` from 275f2d1e, as a scripted rename with no
+- **K5-0, the top agent's two old names renamed to lead (2026-12-08).** Built on `k5-0` from 275f2d1e, as a scripted rename with no
   change in behaviour. The scripts and the old-to-new table are in the build's briefs folder (`k5-0-scripts/`,
   `k5-0-mapping.md`), not in this repository.
-  - What changed. Every `ceo` and `chief` name in the Rust code, the stored and wire names that follow from them,
+  - What changed. Every name of the top agent's two old titles in the Rust code, the stored and wire names that follow from them,
     the TOML scripts, the documents, the screenshot and screen file names and the prose is now `lead` (prose: "the
     project lead"): `Project.lead`, `Route::BuilderToLead`, `LeadRated`, `lead_and_team_leads_below`,
     `tool.team_change.lead` and the rest. The standing team lead had owned the word, so its names took
     `team_lead` first (`Position::TeamLead`, `Payer::TeamLead`, `TeamLeadSpec`, `add_team_lead`, `team_leads`).
     The names that already meant the project lead (`PostTarget::Lead`, `RunPurpose::Lead`, `ThreadKind::Lead`, the lead
-    chat items) were not touched. Where a function held both a `ceo` and a `chief` name, the second is
+    chat items) were not touched. Where a file held both old titles as names, the second is
     `project_lead`.
-  - The decided paragraphs that used the old words (ARCHITECTURE.md "The project's top agent is called the lead",
+  - The decided paragraphs that used the old titles (ARCHITECTURE.md "The project's top agent is called the lead",
     its owner's quotation of 2026-11-14, the decision of 2026-11-28 on reshape limits, PRODUCT.md's Project lead
     row and STATUS.md's note of 2026-12-05) had only that word changed. Three of them (ARCHITECTURE.md and STATUS.md
     on identifiers that keep the old name, PRODUCT.md's `Not "..."`) now read wrongly, since this build is the
@@ -27,9 +27,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - The tests that forbade the old word keep their needle through `x100_core::testing::RETIRED_TITLE`, so the
     word does not appear in the repository; their exemptions for the old wire keys are gone, since no key
     holds the word now.
-  - Checked on Linux under WSL2, not verified on macOS. `git grep -niE 'ceo|chief'` over crates, docs, README.md,
-    bench and scripts (leaving out V1_PLAN.md and the fixtures) went from 2,882 lines to 10: five font files and
-    one screenshot that match by chance in their bytes, and four lines of the test-local `ReplaceOverShare`. The
+  - Checked on Linux under WSL2, not verified on macOS. The case-insensitive search for the two old titles over
+    crates, docs, README.md, bench and scripts (leaving out V1_PLAN.md and the fixtures) went from 2,882 lines to
+    10: five font files and one screenshot that match by chance in their bytes, and four lines of a test-local enum
+    variant that only contains the letters. The
     same count of tests and of `#[ignore]` as before, none deleted, no assertion removed. `cargo build --workspace
     --tests`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --check` pass. Run with
     nextest on the final tree: x100-core 330, x100-proto 25, x100-store 94 (the stored-log round trip on the new
