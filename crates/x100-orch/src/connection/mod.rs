@@ -22,8 +22,8 @@ use x100_core::run::{
 };
 use x100_core::thread::ItemBody;
 use x100_core::time::Timestamp;
-use x100_harness::StartError;
 use x100_harness::terminal::Size;
+use x100_harness::{ConnectionControl, StartError};
 use x100_router::Choice;
 
 use crate::Shared;
@@ -140,6 +140,7 @@ struct Actor_ {
     lease: Lease,
     task: Option<TaskId>,
     grant: Option<LeaseGrant>,
+    control: Option<ConnectionControl>,
     carried: BTreeSet<TaskId>,
     ended: bool,
     offer: Option<ModelOffer>,

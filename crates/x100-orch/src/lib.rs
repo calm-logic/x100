@@ -81,7 +81,7 @@ pub use desk::{Desk, Refusal};
 pub use egress::EgressEnd;
 pub use ids::{OsDice, new_id};
 pub use mcp::ToolServer;
-pub use processes::{ProcessRegistry, Reaped};
+pub use processes::{BeforeForget, ProcessRegistry, Reaped};
 pub use recover::recover;
 pub use room::{RoomProbe, measure_room};
 pub use sandbox::{Containment, ensure_slots};

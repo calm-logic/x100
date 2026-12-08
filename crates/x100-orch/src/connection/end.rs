@@ -132,7 +132,7 @@ impl Actor_ {
         }
     }
 
-    pub(super) async fn stopped(&mut self, how: How, control: &ConnectionControl) -> Exit {
+    pub(super) async fn stopped(&mut self, how: How) -> Exit {
         let mid_turn = self.turn.take().is_some();
         let mut items = Vec::new();
         if mid_turn
@@ -149,7 +149,6 @@ impl Actor_ {
             How::Shutdown => LeaseEvent::Stopped(StopReason::DaemonRestarted),
         };
         let in_flight = self.end(vec![event], items, None).await;
-        control.stop().await;
         self.checkpoint_now().await;
         match how {
             How::Halt => Exit::Stopped {
@@ -229,6 +228,7 @@ impl Actor_ {
         let last = self.shared.desk.close(self.lease).await;
         let in_flight = in_flight(&self.open, last);
         self.open.clear();
+        self.reap().await;
         let (ctx, lease, agent, task) = (Arc::clone(&self.ctx), self.lease, self.agent, self.task);
         let ended = blocking(move || {
             ctx.commit_with_items(|s, clock| {
@@ -254,6 +254,20 @@ impl Actor_ {
             );
         }
         in_flight
+    }
+
+    async fn reap(&mut self) {
+        if let Some(control) = self.control.take() {
+            control.stop().await;
+        }
+        self.forget_processes().await;
+    }
+
+    pub(super) async fn forget_processes(&self) {
+        let (processes, lease) = (Arc::clone(&self.shared.processes), self.lease);
+        if let Err(e) = blocking(move || processes.forget(lease)).await {
+            eprintln!("x100: could not cross connection {lease}'s process off the list: {e}");
+        }
     }
 
     async fn checkpoint_now(&self) {
