@@ -4,7 +4,7 @@
     "credentials": {},
     "events": 4,
     "harnesses": {
-      "hns_01M74XBRM0QMKNARE694SB16KS": {
+      "hns_01M74XBRM09EXQ2H315S92ECMK": {
         "kind": {
           "custom": {
             "name": "fake-anthropic"
@@ -20,14 +20,14 @@
     },
     "jobs": {},
     "machines": {
-      "mch_01M74XBRM0445PZKTJZ64BBGRS": {
+      "mch_01M74XBRM090TY9MCDRRCDK8WN": {
         "cap": 16,
         "harnesses": 1,
         "name": "local"
       }
     },
     "projects": [
-      "prj_01M74XBRM08K6SBTB6SND2WGQM"
+      "prj_01M74XBRM0WNS6QZFYZC078XME"
     ],
     "settings": {
       "accounts": [],
@@ -105,10 +105,10 @@
     }
   },
   "projects": {
-    "prj_01M74XBRM08K6SBTB6SND2WGQM": {
+    "prj_01M74XBRM0WNS6QZFYZC078XME": {
       "actions": {},
       "agents": {
-        "agt_01M74XBRM0AS49PEN2Y774TH2V": {
+        "agt_01M74XBRM09VZZNJMDE0WWD9W9": {
           "connections": 1,
           "cost": 0,
           "open_tasks": 0,
@@ -127,12 +127,15 @@
       "code_dir": "/work/test/threads",
       "connections": {
         "run_0000000000000000000000000B/1": {
-          "agent": "agt_01M74XBRM0AS49PEN2Y774TH2V",
+          "accepted": false,
+          "agent": "agt_01M74XBRM09VZZNJMDE0WWD9W9",
           "cost": 0,
           "ended": false,
           "harness": "hns_00000000000000000000000009",
+          "launched": false,
           "model": "claude-sonnet-5-5",
           "purpose": "work",
+          "session": false,
           "state": "Starting",
           "turns": 0,
           "why": "wake"
@@ -144,7 +147,7 @@
       "homebox": false,
       "intent": "",
       "jobs": {},
-      "lead": "agt_01M74XBRM0AS49PEN2Y774TH2V",
+      "lead": "agt_01M74XBRM09VZZNJMDE0WWD9W9",
       "messages": {},
       "name": "threads",
       "preview": null,
@@ -153,7 +156,7 @@
       "repository": null,
       "settings": {
         "allowed": [
-          "hns_01M74XBRM0QMKNARE694SB16KS"
+          "hns_01M74XBRM09EXQ2H315S92ECMK"
         ],
         "ask_me_about": "high_risk_only",
         "budget": 100000000,
@@ -183,7 +186,7 @@
         "run_0000000000000000000000000B/1": 1
       },
       "thread_items": {
-        "agt_01M74XBRM0AS49PEN2Y774TH2V": {
+        "agt_01M74XBRM09VZZNJMDE0WWD9W9": {
           "text": 1
         }
       }

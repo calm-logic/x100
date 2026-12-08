@@ -8,42 +8,60 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **K4c, durable dispatch (2026-12-08).**
   - The log is the outbox for run dispatch. `RunEvent::LeaseGranted` is the intent; `LeaseEvent::Launched
     { session }` and `LeaseEvent::PromptAccepted` are its receipts (`LeaseRecord::receipts`). A project's loop
-    starts by ending every live lease with `run::at_restart` in one commit (`project/takeover.rs`, `restarted`):
-    a lease whose prompt was never accepted is rewound (`LeaseEvent::Rewound`, `EndReason::Rewound`), gives back
-    what it held, counts as no failure, and its run's next generation is granted once for the same reason; an
-    accepted one is taken over as before. This replaces `recover.rs`'s lease loop and `after_restart`. A graceful
-    shutdown uses the same rule. Merges, checks and after-merge runs keep their own recovery.
-  - A prompt is accepted by the adapter's `InputConfirmed` or the turn's first work
-    (`ConnectionOutput::accepts_prompt`); the fake confirms each turn's input unless its first step crashes,
-    stalls or fails. The acceptance receipt replaces the connection's `launched` flag, so `CouldNotStart` goes to
-    the delegator when a start fails before its prompt was taken. A start that fails while the daemon runs still
-    counts toward the three failures that hold an agent (decided 2026-12-01, unchanged).
+    starts by ending every live lease with `run::at_restart` in one commit (`project/takeover.rs`, `restarted`),
+    and stops if the log refuses it: a lease whose prompt was never accepted is rewound (`LeaseEvent::Rewound`,
+    `EndReason::Rewound`), gives back what it held, counts as no failure, and its run's next generation is granted
+    once for the same reason (a rewound handoff is made again, and a rewound carry or resume is restored from the
+    session its `from` lease's `Launched` recorded); an accepted one is taken over as before. This replaces
+    `recover.rs`'s lease loop and `after_restart`. A graceful shutdown uses the same rule. Merges, checks and
+    after-merge runs keep their own recovery, and a takeover left to make when the daemon dies is not covered.
+  - A prompt is accepted by the harness's `InputConfirmed` or the turn's first work
+    (`ConnectionOutput::accepts_prompt`), or by the desk before a daemon tool call takes effect (`run::accepting`,
+    committed through `connection::prompt_accepted` by both), so no lease whose calls changed anything is rewound.
+    The fake confirms each turn's input unless its first step crashes, stalls, fails or is a call it shows nothing
+    of (`shown = "nothing"`). The acceptance receipt replaces the connection's `launched` flag, so `CouldNotStart`
+    goes to the delegator when a start fails before its prompt was taken. A start that fails while the daemon runs
+    still counts toward the three failures that hold an agent (decided 2026-12-01, unchanged); `run::holds` is
+    the one rule for that, read by `Loop::failed`, the Stuck view and the models.
   - Steers: `LeaseEvent::SteerRead` is committed when a steer is confirmed read, and the store marks its thread
-    item read in the same transaction (`Folded::read_mark`, replacing `mark_steer_read`). `Inbox::turn_completed`
-    gives an unread steer back to the inbox, so the next turn gets it. When its run has closed, the sender is
-    told: the builder by a card in the lead thread, an agent by a note in the task's discussion. The takeover's
+    item read in the same transaction (`Folded::read_mark`, replacing `mark_steer_read`). A turn that completes or
+    is interrupted (the builder's interrupt, or a cancel of its task) gives an unread steer back to the inbox, so
+    the next turn gets it. When its run has closed, the sender is told: the builder by a card in the lead thread,
+    an agent by a note in the task's discussion. A steer given back stays unread in the run thread. The takeover's
     checkpoint is skipped when the worktree is unchanged since `RunRecord::checkpoint`, the first reader of it.
-  - Model `verify/dispatch.rs` binds `run::next`, `run::received`, `run::at_restart`,
-    `run::counts_toward_holding` and `Inbox::apply`. Proved (3,390 states): an intent pending at a crash is carried
-    out exactly once after the restart; an unaccepted start is rewound and not counted; three start failures while
-    the daemon runs hold the agent; an unread steer is never handled until read or given back; every inbox item is
-    handled in the end. Refuted on seeded bugs: a restart that reconciles only launched leases, one that fails an
-    unaccepted start, one that counts it, failures that never count, and a turn end that handles unread steers.
-  - Tests first (`crates/x100-orch/tests/durable_dispatch.rs`, `failures.rs`), on the orch `testing` hooks
-    (`Orchestrator::hold_starts_after_grant`, `Orchestrator::crash`) and `World::crash`, which aborts the loops
-    without the shutdown path and runs `recover` as the daemon does after a kill. On ce018932 (hooks, old code)
-    these fail and pass now: a start granted but never carried out is carried out once, one generation on; a
-    start whose prompt was never accepted is rewound, not failed; an unread steer reaches the next turn once; an
-    unread steer whose run closed is back in the inbox and its sender told; three unaccepted starts tell the
-    delegator once. Controls that pass on both: an accepted start is taken over with `DaemonRestarted`, a steer
-    confirmed read is not repeated, and three failures without a restart hold the worker.
+  - A connection writes its run thread only while its lease is the run's live one
+    (`ThreadStore::upsert_from_live`, `Error::Fenced`), checked under the log's lock.
+  - Model `verify/dispatch.rs`, through two crashes with start failures before and after them, binds `run::next`,
+    `run::received`, `run::at_restart`, `run::accepting`, `run::counts_toward_holding`, `run::holds` and
+    `Inbox::apply`. Proved (682,531 states): an intent pending at a crash is carried out after the restart, and no
+    lease twice (the second half holds by the model's construction); no lease whose call took effect is rewound;
+    an unaccepted start is rewound at a restart, and a restart counts no failure; three start failures while the
+    daemon runs hold the agent; an unread steer is never handled until read or given back; every inbox item is
+    handled in the end. The production decisions checked are `at_restart`, `accepting`, `counts_toward_holding`
+    (as the fold counts), `holds` (as `Loop::failed` holds) and `Inbox::apply`. Refuted on seeded bugs: a restart
+    that reconciles only launched leases, one that fails an unaccepted start, one that counts it, one that counts a
+    rewind (the not-counted half alone), a hold that never holds, a call that takes effect without acceptance,
+    and a turn end that handles unread steers.
+  - Tests first (`crates/x100-orch/tests/durable_dispatch.rs`, `failures.rs`, `router.rs`,
+    `crates/x100-store/tests/thread_items.rs`), on the orch `testing` hooks
+    (`Orchestrator::hold_starts_after_grant`, for every agent or one, and `Orchestrator::crash`) and `World::crash`,
+    which aborts the loops without the shutdown path and runs `recover` as the daemon does after a kill. Each
+    failed on the code before it and passes now: a start granted but never carried out is carried out once, one
+    generation on; a start whose prompt was never accepted is rewound, not failed; a start whose first call took
+    effect before any output is taken over, not rewound, and the call is not repeated; a carry granted but never
+    carried out resumes the same session; an unread steer reaches the next turn once; an unread steer whose run
+    closed under a turn that ended, or whose task the builder cancelled through `update_issue`, is back in the
+    inbox and its sender told; three unaccepted starts tell the delegator once; an item from a lease that is not
+    its run's live one is not written. Controls that pass on both: an accepted start is taken over with
+    `DaemonRestarted`, a steer confirmed read is not repeated, and three failures without a restart hold the worker.
   - `x100-client` (in the k6-pre branch's area) gained wording for the new events, which its exhaustive matches
-    need. Fixtures in `crates/x100-store/tests/stored_logs/71bdd1f5/`, saved from stores captured with
-    `X100_CAPTURED_STORES`.
+    need. Fixtures in `crates/x100-store/tests/stored_logs/ee9c8449/`, saved from stores captured with
+    `X100_CAPTURED_STORES`; their facts now carry each connection's receipts. They hold no `SteerRead` or `Rewound`
+    event: no daemon scenario makes one yet.
   - Checked on Linux/WSL2 with targeted runs: x100-core (models included), -store, -harness, -orch, -client,
-    -proto, -tui, -mcp, -router, -app and all of x100d's default tests, workspace build, clippy and fmt. The
-    ignored tests that call real providers were not run. `scripts/test.sh` for the whole workspace was left to the
-    orchestrator. Not verified on macOS.
+    -proto and x100d (1,356 passed; 15 ignored tests that need real providers, logins or a person were not run),
+    workspace build, clippy and fmt. `scripts/test.sh` for the whole workspace was left to the orchestrator. Not
+    verified on macOS.
 
 - **Antigravity on `agy` 1.5.26 (2026-12-08).**
   - After `agy` went from 1.5.14 to 1.5.26, two harness tests failed: the model was never offered x100's MCP
