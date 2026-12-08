@@ -23,7 +23,7 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA todo page." } } },
   { call = { raise_task = { title = "Make a todo page", ask = "Build the todo page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "The todo feature", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]

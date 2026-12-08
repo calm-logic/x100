@@ -34,7 +34,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship it" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship the marker", ask = "Ship the marker.", attachments = [] } }, effort = "medium" } }, save = "marker" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships it.", done = 10 } } } },
 ]

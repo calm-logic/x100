@@ -60,11 +60,11 @@ repeat = true
 steps = [{ text = "noted" }]
 "#;
 
-const LEAD: &str = r#"
+const TEAM_LEAD: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship it" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
 ]
@@ -378,8 +378,8 @@ async fn merges_during_a_run_are_run_once_after_it_on_the_newest() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_workers_task_its_lead_accepts_lands_on_main_and_runs_the_command() {
-    let w = world(LEAD).await;
+async fn a_workers_task_its_team_lead_accepts_lands_on_main_and_runs_the_command() {
+    let w = world(TEAM_LEAD).await;
     let ran = file(&w, "ran");
     set(&w, Some(on_host(recording(&ran, None))));
     w.send("Ship it").await;

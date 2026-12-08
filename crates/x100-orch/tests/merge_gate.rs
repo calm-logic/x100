@@ -31,7 +31,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship it" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
 ]
@@ -115,7 +115,7 @@ fn told(w: &World, action: x100_core::id::ActionId) -> Option<Option<String>> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_approved_landing_on_main_is_done_and_the_lead_told() {
+async fn an_approved_landing_on_main_is_done_and_the_team_lead_told() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let (merge, task) = held_merge(&w).await;
     assert!(
@@ -146,7 +146,7 @@ async fn an_approved_landing_on_main_is_done_and_the_lead_told() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_denied_landing_sends_the_task_back_and_the_lead_is_told() {
+async fn a_denied_landing_sends_the_task_back_and_the_team_lead_is_told() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let (merge, task) = held_merge(&w).await;
     w.orch

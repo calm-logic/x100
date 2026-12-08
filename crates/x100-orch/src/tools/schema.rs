@@ -571,9 +571,9 @@ pub(crate) fn schema(tool: Tool) -> Value {
         ),
         Tool::FormTeam => object(
             &[(
-                "leads",
+                "team_leads",
                 array(
-                    lead_spec(),
+                    team_lead_spec(),
                     "The leads, at least one, each with its own role.",
                 ),
             )],
@@ -591,7 +591,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
         ),
         Tool::SetBudget => object(
             &[
-                ("lead", id(AgentId::PREFIX, "The lead.")),
+                ("team_lead", id(AgentId::PREFIX, "The lead.")),
                 ("budget", money("Its budget.")),
             ],
             &[],
@@ -1585,7 +1585,7 @@ fn model_choice() -> Value {
     )
 }
 
-fn lead_spec() -> Value {
+fn team_lead_spec() -> Value {
     object(
         &[
             ("role", text("The lead's role, such as Tech.")),

@@ -149,7 +149,7 @@ fn project_events() -> Vec<ProjectEvent> {
             id: agent(1),
             role: "Tech".into(),
             charter: "Build it.".into(),
-            position: Position::Lead {
+            position: Position::TeamLead {
                 effort: EffortRange::new(Effort::Medium, Effort::Max).unwrap(),
                 budget: Money::from_dollars(10),
             },
@@ -188,7 +188,7 @@ fn project_events() -> Vec<ProjectEvent> {
                 Incompatible::LoginFull {
                     login: Login("/home/b/.claude".into()),
                 },
-                Incompatible::Budget(BudgetReached::Lead(agent(1))),
+                Incompatible::Budget(BudgetReached::TeamLead(agent(1))),
                 Incompatible::RoundOver(RoundNo(2)),
                 Incompatible::HarnessBlocked(HarnessId::from_u128(1)),
             ]),
@@ -384,7 +384,7 @@ fn project_events() -> Vec<ProjectEvent> {
             },
         )),
         P::Charged(Charge {
-            payer: Payer::Lead(agent(1)),
+            payer: Payer::TeamLead(agent(1)),
             source: ChargeSource::Turn {
                 lease: Lease::first(x100_core::id::RunId::from_u128(2)),
                 agent: agent(1),

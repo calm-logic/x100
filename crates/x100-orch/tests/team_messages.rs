@@ -17,7 +17,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Check direct messages" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { message = { to = { agent = "{{team.Tech}}" }, body = "Please confirm receipt.", attachments = [] } } },
 ]
 
@@ -39,10 +39,10 @@ async fn a_direct_message_appears_in_the_sending_and_receiving_threads() {
             .any(|m| m.message.body == "Both messages arrived.")
     })
     .await;
-    let lead = agent(&w.state(), "Tech");
+    let team_lead = agent(&w.state(), "Tech");
     for (agent, sent, received) in [
         (w.ceo, "Please confirm receipt.", "Receipt confirmed."),
-        (lead, "Receipt confirmed.", "Please confirm receipt."),
+        (team_lead, "Receipt confirmed.", "Please confirm receipt."),
     ] {
         let rows = w.store.threads.read_agent(agent, None, 1000).unwrap();
         assert!(rows.iter().any(|(_, e)| e.parent_call.is_none()

@@ -73,13 +73,13 @@ fn team(dear: bool) -> Team {
         Money::from_dollars(50),
     );
     p.b.push(
-        Actor::Agent(p.lead),
+        Actor::Agent(p.team_lead),
         ProjectEvent::AgentAdded(Agent {
             id: WORKER,
             role: "Dev".into(),
             charter: "c".into(),
             position: Position::Worker {
-                parent: p.lead,
+                parent: p.team_lead,
                 effort: None,
                 manager: false,
                 budget: None,
@@ -90,7 +90,7 @@ fn team(dear: bool) -> Team {
     );
     p.task(Effort::Low);
     let worker_task =
-        p.b.open_delegated(Party::Agent(p.lead), WORKER, "w", "a", Effort::Low);
+        p.b.open_delegated(Party::Agent(p.team_lead), WORKER, "w", "a", Effort::Low);
     Team { p, worker_task }
 }
 
@@ -224,13 +224,13 @@ fn a_worker_queued_for_a_window_when_the_round_ends_waits_for_the_window_then_fo
 }
 
 #[test]
-fn the_reserve_above_it_is_for_the_chief_the_leads_and_work_in_flight() {
+fn the_reserve_above_it_is_for_the_chief_the_team_leads_and_work_in_flight() {
     let t = team(false);
     let at = |used| daemon_reporting(vec![window("5-hour", used, Some(HOUR))]);
-    started(decide(&at(96), &t, &need(t.p.lead), None, START));
+    started(decide(&at(96), &t, &need(t.p.team_lead), None, START));
     started(decide(&at(96), &t, &need(t.p.ceo), None, START));
     assert!(matches!(
-        decide(&at(97), &t, &need(t.p.lead), None, START).unwrap_err()[..],
+        decide(&at(97), &t, &need(t.p.team_lead), None, START).unwrap_err()[..],
         [Incompatible::Allowance { stops_at, .. }] if stops_at.value() == 97
     ));
     let mut t = t;
@@ -317,8 +317,8 @@ fn a_project_with_a_build_room_keeps_that_much_disk_for_each_live_connection_and
     let floor = d.settings().disk_floor;
     assert_eq!(floor, ByteCount::gib(50));
     started(decide(&d, &t, &need(WORKER), Some(disk(90)), START));
-    let (ceo, lead) = (t.p.ceo, t.p.lead);
-    for agent in [ceo, lead] {
+    let (ceo, team_lead) = (t.p.ceo, t.p.team_lead);
+    for agent in [ceo, team_lead] {
         t.p.b.grant_lease(
             agent,
             small(),
@@ -341,12 +341,12 @@ fn a_project_with_a_build_room_keeps_that_much_disk_for_each_live_connection_and
 fn the_queue_goes_in_flight_first_then_by_place_then_by_mark() {
     let mut t = team(false);
     let worker = |t: &Team| rank(t.p.state(), &need(WORKER));
-    let lead = rank(t.p.state(), &need(t.p.lead));
+    let team_lead = rank(t.p.state(), &need(t.p.team_lead));
     let chief = rank(t.p.state(), &need(t.p.ceo));
-    assert!(chief > lead && lead > worker(&t));
+    assert!(chief > team_lead && team_lead > worker(&t));
     let normal = worker(&t);
     t.p.b.push(
-        Actor::Agent(t.p.lead),
+        Actor::Agent(t.p.team_lead),
         ProjectEvent::Task {
             task: t.worker_task,
             event: TaskEvent::PrioritySet(Priority::Urgent),

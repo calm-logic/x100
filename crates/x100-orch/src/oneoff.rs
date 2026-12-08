@@ -140,11 +140,11 @@ fn payer(s: &ProjectState, agent: AgentId) -> Result<Payer, String> {
     let budget = s.budget().ok_or("the project has no budget")?;
     let line = match payer {
         Payer::Project => Some(&budget.project),
-        Payer::Lead(lead) => budget.leads.get(&lead),
+        Payer::TeamLead(team_lead) => budget.team_leads.get(&team_lead),
     };
     if line.is_none_or(|l| l.stopped) {
         return Err(match payer {
-            Payer::Lead(_) => "the lead's budget is spent, so it was not asked".into(),
+            Payer::TeamLead(_) => "the lead's budget is spent, so it was not asked".into(),
             Payer::Project => "the project's budget is spent, so it was not asked".into(),
         });
     }

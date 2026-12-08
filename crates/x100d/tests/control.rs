@@ -41,7 +41,7 @@ const STOP: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO STOP" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Site", charter = "Runs the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Site", charter = "Runs the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Site}}" }, task = { new = { title = "Site work", ask = "Both parts.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on Site.", done = 10 } } } },
 ]
@@ -84,7 +84,7 @@ steps = [
 "#;
 
 struct Stopped {
-    lead: AgentId,
+    team_lead: AgentId,
     site: TaskId,
     a: AgentId,
     a_task: TaskId,
@@ -94,7 +94,7 @@ struct Stopped {
 
 async fn until_a_is_mid_turn(rig: &Rig) -> Stopped {
     rig.brief("STOP").await;
-    let (lead, site) = rig
+    let (team_lead, site) = rig
         .until("the lead has its task", |p| holder(p, "Site work"))
         .await;
     let (b, b_task) = rig.until("B has its task", |p| holder(p, "Part B")).await;
@@ -106,14 +106,14 @@ async fn until_a_is_mid_turn(rig: &Rig) -> Stopped {
         assert!(Instant::now() < until, "A's command never started");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    for agent in [lead, a, b] {
+    for agent in [team_lead, a, b] {
         rig.until("each of the three has a live connection", |p| {
             p.acting_lease(agent).map(|_| ())
         })
         .await;
     }
     Stopped {
-        lead,
+        team_lead,
         site,
         a,
         a_task,
@@ -186,7 +186,7 @@ async fn stopping_a_task_ends_its_connections_keeps_its_work_and_tells_its_deleg
     );
 
     let p = rig.state();
-    for agent in [s.lead, s.a, s.b] {
+    for agent in [s.team_lead, s.a, s.b] {
         assert_eq!(
             last_lease_state(&p, agent),
             Some(LeaseState::Ended(EndReason::Stopped(
@@ -200,7 +200,7 @@ async fn stopping_a_task_ends_its_connections_keeps_its_work_and_tells_its_deleg
     common::gone(&a_pids).await;
     assert!(p.stop_holding(rig.ceo).is_none());
 
-    for (task, agent) in [(s.site, s.lead), (s.a_task, s.a), (s.b_task, s.b)] {
+    for (task, agent) in [(s.site, s.team_lead), (s.a_task, s.a), (s.b_task, s.b)] {
         assert!(p.stop_covering(task).is_some());
         assert_eq!(
             p.task(task).unwrap().state.assignment().unwrap().assignee,
@@ -364,7 +364,7 @@ async fn a_stop_holds_across_a_daemon_killed_before_its_connections_ended() {
     common::gone(&pids).await;
 
     let p = rig.state();
-    for agent in [s.lead, s.a, s.b] {
+    for agent in [s.team_lead, s.a, s.b] {
         assert!(
             p.stop_holding(agent).is_some(),
             "the stop survives the restart"
@@ -407,7 +407,7 @@ const PAUSE: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO PAUSE" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Timers", charter = "Keeps time.", effort = { min = "low", max = "high" }, budget = 2000000 }, { role = "Checker", charter = "Checks.", effort = { min = "low", max = "high" }, budget = 2000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Timers", charter = "Keeps time.", effort = { min = "low", max = "high" }, budget = 2000000 }, { role = "Checker", charter = "Checks.", effort = { min = "low", max = "high" }, budget = 2000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Timers}}" }, task = { new = { title = "Timed work", ask = "Wake in an hour.", attachments = [] } }, effort = "low" } }, save = "timed" },
   { call = { schedule = { when = { every = { first = 1794007200000, every = { secs = 7200, nanos = 0 } } }, does = { delegate = { to = "{{team.Checker}}", title = "Check", ask = "Check.", effort = "low" } } } } },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on Timers.", done = 10 } } } },
@@ -489,14 +489,14 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         .await
         .unwrap();
     rig.brief("PAUSE").await;
-    let (lead, timed) = rig
+    let (team_lead, timed) = rig
         .until("Timers has its task", |p| holder(p, "Timed work"))
         .await;
     let ceo = rig.ceo;
     rig.until("the chief and the lead wait", |p| {
         let waiting = |a: AgentId| p.agent(a).is_some_and(|r| !r.waits.is_empty());
         let running = p.leases().any(|d| d.state == LeaseState::Running);
-        (waiting(ceo) && waiting(lead) && !running).then_some(())
+        (waiting(ceo) && waiting(team_lead) && !running).then_some(())
     })
     .await;
     let p = rig.state();
@@ -609,7 +609,7 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         "the repeating check fires once for all it missed"
     );
     let woke = rig
-        .transcript(lead)
+        .transcript(team_lead)
         .await
         .iter()
         .filter(|e| matches!(&e.body, x100_core::thread::ItemBody::Text { text } if text == "woke on WAKE-NOTE"))
@@ -618,7 +618,7 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
     let p = rig.state();
     assert_eq!(
         p.task(timed).unwrap().state.assignment().unwrap().assignee,
-        lead
+        team_lead
     );
     assert!(!p.is_paused());
     rig.finish().await;

@@ -24,7 +24,11 @@ pub fn bill(
     let view = project.budget()?;
     let mut spend = Spend {
         project: view.project.spent,
-        leads: view.leads.iter().map(|(id, l)| (*id, l.spent)).collect(),
+        team_leads: view
+            .team_leads
+            .iter()
+            .map(|(id, l)| (*id, l.spent))
+            .collect(),
     };
     let before = reached(&budgets, &spend, payer);
     spend.charge(payer, cost);
@@ -48,7 +52,7 @@ fn reached(budgets: &Budgets, spend: &Spend, payer: Payer) -> Vec<BudgetReached>
     }
     let line = match payer {
         Payer::Project => None,
-        Payer::Lead(lead) => Some(BudgetReached::Lead(lead)),
+        Payer::TeamLead(team_lead) => Some(BudgetReached::TeamLead(team_lead)),
     };
     if let Some(line) = line
         && spend.of(payer) >= budgets.of(payer)

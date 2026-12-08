@@ -9,7 +9,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
-use x100_core::team::{LeadSpec, TeamChange, TeamChanged, TeamStep};
+use x100_core::team::{TeamChange, TeamChanged, TeamLeadSpec, TeamStep};
 use x100_core::tool::{Proposal, ToolCall};
 
 use super::{Scene, scene};
@@ -56,8 +56,8 @@ fn revert(state: &mut ProjectState, seq: Seq) -> Result<Seq, String> {
     Ok(push(state, Actor::Builder, ProjectEvent::TeamChanged(undo)).expect("a revert folds"))
 }
 
-fn ops() -> LeadSpec {
-    LeadSpec {
+fn ops() -> TeamLeadSpec {
+    TeamLeadSpec {
         role: "Ops".into(),
         charter: "Keeps it running.".into(),
         effort: EffortRange::FULL,
@@ -75,11 +75,11 @@ fn every_kind_of_change_is_reverted_to_the_team_it_found() {
         base.f.research,
     );
     let kinds = [
-        ("add a lead", vec![TeamChange::AddLead(ops())]),
+        ("add a lead", vec![TeamChange::AddTeamLead(ops())]),
         (
             "fold one into another",
             vec![TeamChange::Fold {
-                lead: product,
+                team_lead: product,
                 into: marketing,
             }],
         ),
@@ -129,7 +129,7 @@ fn each_step_records_what_it_replaced() {
     let seq = change(
         &mut s,
         vec![TeamChange::Fold {
-            lead: product,
+            team_lead: product,
             into: marketing,
         }],
     );
@@ -174,18 +174,18 @@ fn a_charter_rewritten_twice_is_reverted_latest_first() {
 }
 
 #[test]
-fn a_lead_added_goes_with_the_idle_workers_it_took_on_but_not_while_at_work() {
+fn a_team_lead_added_goes_with_the_idle_workers_it_took_on_but_not_while_at_work() {
     let mut s = scene();
     let before = live(&s.state);
-    let seq = change(&mut s, vec![TeamChange::AddLead(ops())]);
-    let lead = s.state.agents().find(|a| a.role == "Ops").unwrap().id;
+    let seq = change(&mut s, vec![TeamChange::AddTeamLead(ops())]);
+    let team_lead = s.state.agents().find(|a| a.role == "Ops").unwrap().id;
     let worker = AgentId::from_u128(0x0b5);
     let hired = x100_core::agent::Agent {
         id: worker,
         role: "Pager".into(),
         charter: "Answers the pager.".into(),
         position: Position::Worker {
-            parent: lead,
+            parent: team_lead,
             effort: None,
             manager: false,
             budget: None,
@@ -195,7 +195,7 @@ fn a_lead_added_goes_with_the_idle_workers_it_took_on_but_not_while_at_work() {
     };
     push(
         &mut s.state,
-        Actor::Agent(lead),
+        Actor::Agent(team_lead),
         ProjectEvent::AgentAdded(hired),
     )
     .unwrap();
@@ -221,7 +221,7 @@ fn a_lead_added_goes_with_the_idle_workers_it_took_on_but_not_while_at_work() {
     revert(&mut s.state, seq).unwrap();
     assert_eq!(live(&s.state), before);
     let team = &s.state.project().unwrap().team;
-    assert!(team.is_retired(lead) && team.is_retired(worker));
+    assert!(team.is_retired(team_lead) && team.is_retired(worker));
 }
 
 #[test]
@@ -231,14 +231,14 @@ fn a_fold_whose_worker_has_moved_since_is_not_reverted() {
     let first = change(
         &mut s,
         vec![TeamChange::Fold {
-            lead: product,
+            team_lead: product,
             into: marketing,
         }],
     );
     change(
         &mut s,
         vec![TeamChange::Fold {
-            lead: marketing,
+            team_lead: marketing,
             into: tech,
         }],
     );
@@ -280,7 +280,7 @@ fn only_the_builder_turns_the_setting_on_or_reverts() {
     assert_eq!(by_chief, Err(Corrupt::BuildersOnly));
     push(&mut s.state, Actor::Builder, on).unwrap();
     assert!(s.state.project().unwrap().settings.reflection.reshape_team);
-    let seq = change(&mut s, vec![TeamChange::AddLead(ops())]);
+    let seq = change(&mut s, vec![TeamChange::AddTeamLead(ops())]);
     let undo = s.state.revert(seq).unwrap();
     let by_chief = push(
         &mut s.state.clone(),
@@ -408,7 +408,7 @@ fn a_change_the_limits_refuse_is_refused_whatever_the_setting() {
     .unwrap();
     let tech = s.f.tech;
     let marketing = s.f.marketing;
-    let over = TeamChange::AddLead(LeadSpec {
+    let over = TeamChange::AddTeamLead(TeamLeadSpec {
         budget: Money::from_dollars(40),
         ..ops()
     });
@@ -417,7 +417,7 @@ fn a_change_the_limits_refuse_is_refused_whatever_the_setting() {
         (vec![TeamChange::Retire { agent: tech }], "at work"),
         (
             vec![TeamChange::Fold {
-                lead: marketing,
+                team_lead: marketing,
                 into: s.f.ceo,
             }],
             "is not a lead",
@@ -442,7 +442,7 @@ fn a_charter_longer_than_the_limit_is_refused() {
     let research = s.f.research;
     let changes = |charter: String| {
         [
-            TeamChange::AddLead(LeadSpec {
+            TeamChange::AddTeamLead(TeamLeadSpec {
                 charter: charter.clone(),
                 ..ops()
             }),
@@ -469,7 +469,7 @@ fn a_charter_longer_than_the_limit_is_refused() {
 fn a_chain_of_reverts_names_the_one_to_revert_now() {
     let mut s = scene();
     let before = live(&s.state);
-    let first = change(&mut s, vec![TeamChange::AddLead(ops())]);
+    let first = change(&mut s, vec![TeamChange::AddTeamLead(ops())]);
     let with_ops = live(&s.state);
     let undone = revert(&mut s.state, first).unwrap();
     let once = s.state.revert(first).unwrap_err().0;
@@ -520,7 +520,7 @@ fn an_agent_a_stop_holds_is_not_retired_folded_or_demoted() {
     for change in [
         TeamChange::Retire { agent: marketing },
         TeamChange::Fold {
-            lead: marketing,
+            team_lead: marketing,
             into: product,
         },
     ] {
@@ -535,7 +535,7 @@ fn an_agent_a_stop_holds_is_not_retired_folded_or_demoted() {
     );
     stop(&mut s.state, research);
     let fold = TeamChange::Fold {
-        lead: product,
+        team_lead: product,
         into: marketing,
     };
     let why = s.refused(s.f.ceo, &propose(vec![fold.clone()]));

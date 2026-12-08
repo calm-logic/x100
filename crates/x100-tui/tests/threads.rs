@@ -23,7 +23,7 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nTry two strategies." } } },
   { call = { raise_task = { title = "Compare A and B", ask = "Compare A and B.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "setup" },
   { call = { start_task = { task = "{{setup.task}}" } } },
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the strategies.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the strategies.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Try two strategies", ask = "Try A and B.", attachments = [] } }, effort = "medium" } }, save = "opt" },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "Tech is on it.", done = 10 } } } },
 ]

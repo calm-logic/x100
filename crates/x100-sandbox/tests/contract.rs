@@ -179,13 +179,13 @@ async fn a_reviewer_reads_its_workers_reported_commit_inside(backend: &dyn Backe
     std::fs::write(project.join("README"), "a project\n").unwrap();
     let git = Git::new(&project);
     git.prepare().unwrap();
-    let (lead, worker) = (AgentId::from_u128(11), AgentId::from_u128(12));
+    let (team_lead, worker) = (AgentId::from_u128(11), AgentId::from_u128(12));
     let theirs = format!("x100/{worker}");
     let work = git.create_worktree(worker, &theirs, "main").unwrap();
     std::fs::write(work.join("convert.py"), "print('converted')\n").unwrap();
     let reported = git.commit(&work, "the worker's report").unwrap().unwrap();
-    let branch = format!("x100/{lead}");
-    let wt = git.create_worktree(lead, &branch, "main").unwrap();
+    let branch = format!("x100/{team_lead}");
+    let wt = git.create_worktree(team_lead, &branch, "main").unwrap();
     let mut spec = spec("review", base.path(), &wt);
     spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();

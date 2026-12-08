@@ -140,7 +140,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "Get started." }
 steps = [
-  { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "max", max = "max" }, budget = 1000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Dev", charter = "Builds.", effort = { min = "max", max = "max" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "Build", ask = "Build at max effort.", attachments = [] } }, effort = "max" } }, save = "dev" },
   { call = { schedule = { when = { once = { at = 1794389400000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Check the build." } } } }, save = "check" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting to check the build.", done = 25 } } } },

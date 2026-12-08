@@ -72,7 +72,7 @@ const TURNS: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
 steps = [
-  { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "low" } }, save = "dev" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Handed to Dev.", done = 10 } } } },
 ]
@@ -353,7 +353,7 @@ steps = [{ text = "The comment came on my next turn." }]
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
 steps = [
-  { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { run = "until [ -e '@GATE@' ]; do sleep 0.02; done" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "first", ask = "ASK", attachments = [] } }, effort = "low" } }, save = "one" },
   { call = { post = { to = "{{one.task}}", text = "Read this too. ASK" } } },

@@ -18,7 +18,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Convert files" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the converter.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the converter.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the converter", ask = "Markdown to text.", attachments = [] } }, effort = "low" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
@@ -54,11 +54,11 @@ repeat = true
 steps = [{ text = "noted: {{input}}" }]
 "#;
 
-fn reads(w: &World, lead: x100_core::id::AgentId) -> Vec<String> {
+fn reads(w: &World, team_lead: x100_core::id::AgentId) -> Vec<String> {
     let items: Vec<_> = w
         .store
         .threads
-        .read_agent(lead, None, 1_000)
+        .read_agent(team_lead, None, 1_000)
         .unwrap()
         .into_iter()
         .map(|(_, e)| e.body)
@@ -93,7 +93,7 @@ fn reads(w: &World, lead: x100_core::id::AgentId) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lead_reviewing_its_workers_report_sees_the_merge_request_and_reads_it() {
+async fn a_team_lead_reviewing_its_workers_report_sees_the_merge_request_and_reads_it() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Convert files").await;
     w.until("the converter is reported", |s| {
@@ -102,10 +102,10 @@ async fn a_lead_reviewing_its_workers_report_sees_the_merge_request_and_reads_it
         })
     })
     .await;
-    let lead = w.agent("Tech");
+    let team_lead = w.agent("Tech");
     let worker = w.agent("Converter");
     w.until("the lead's two reads are answered", |_| {
-        reads(&w, lead).len() == 2
+        reads(&w, team_lead).len() == 2
     })
     .await;
     let state = w.state();
@@ -127,7 +127,8 @@ async fn a_lead_reviewing_its_workers_report_sees_the_merge_request_and_reads_it
         "the summary names the commit the report made"
     );
 
-    let item = x100_orch::pack::describe(&state, lead, &InboxItem::Report { task: task.task.id });
+    let item =
+        x100_orch::pack::describe(&state, team_lead, &InboxItem::Report { task: task.task.id });
     let short = &change.commit.0[..12];
     for words in [
         format!("Merge request: {branch} at {short}"),
@@ -146,7 +147,7 @@ async fn a_lead_reviewing_its_workers_report_sees_the_merge_request_and_reads_it
         "{item}"
     );
 
-    let read = reads(&w, lead);
+    let read = reads(&w, team_lead);
     let (diff, file) = (&read[0], &read[1]);
     assert!(
         diff.contains(&format!(

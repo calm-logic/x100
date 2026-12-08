@@ -205,7 +205,7 @@ impl Models {
             ),
             tool(
                 "form_team",
-                json!({ "leads": [{ "role": "Tech", "charter": "Builds the todo app.", "effort": { "min": "low", "max": "medium" }, "budget": 5000000 }] }),
+                json!({ "team_leads": [{ "role": "Tech", "charter": "Builds the todo app.", "effort": { "min": "low", "max": "medium" }, "budget": 5000000 }] }),
             ),
             delegate(
                 json!({ "child": "{{last:\"Tech\":\"}}" }),
@@ -450,7 +450,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
             .map(|w| p.agent(*w).unwrap().role.clone())
             .collect();
         assert!(
-            matches!(team.position(*a), Some(Position::Lead { .. })),
+            matches!(team.position(*a), Some(Position::TeamLead { .. })),
             "the chief's agent {a} is not a lead"
         );
         eprintln!(

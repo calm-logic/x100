@@ -103,7 +103,7 @@ impl Names<'_> {
     fn payer(&self, payer: Payer) -> String {
         match payer {
             Payer::Project => "the project's budget".into(),
-            Payer::Lead(lead) => format!("{}'s budget", self.agent(lead)),
+            Payer::TeamLead(team_lead) => format!("{}'s budget", self.agent(team_lead)),
         }
     }
 
@@ -289,7 +289,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::PreviewSet { url } => format!("Set the preview address to {url}"),
         P::AgentAdded(a) => match &a.position {
             Position::Ceo { .. } => "Started the project lead".into(),
-            Position::Lead { effort, budget } => format!(
+            Position::TeamLead { effort, budget } => format!(
                 "Brought in a {} lead, effort {} to {}, budget {}",
                 a.role,
                 words::effort(effort.min()),
@@ -401,7 +401,9 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         ),
         P::BudgetReached(b) => match b {
             BudgetReached::Project => "The project reached its budget".into(),
-            BudgetReached::Lead(lead) => format!("{} reached its budget", n.agent(*lead)),
+            BudgetReached::TeamLead(team_lead) => {
+                format!("{} reached its budget", n.agent(*team_lead))
+            }
         },
         P::BuilderNotice { agent, .. } => format!("Builder notified {}", n.agent(*agent)),
         P::BuilderTaskEdited { task, .. } => format!("Builder edited {}", n.task(*task)),
@@ -1083,8 +1085,8 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         InboxItem::Job { note, .. } => format!("a reminder: {}", snippet(note)),
         InboxItem::WaitEnded { .. } => "word that a wait ended".into(),
         InboxItem::NoRoom { .. } => "word that no connection fits".into(),
-        InboxItem::BudgetReached { lead } => {
-            format!("word that {} reached its budget", n.agent(*lead))
+        InboxItem::BudgetReached { team_lead } => {
+            format!("word that {} reached its budget", n.agent(*team_lead))
         }
         InboxItem::Nudge { task, .. } => format!("a nudge on {}", n.task(*task)),
         InboxItem::Scored { round } => format!("the score of round {round}"),

@@ -32,7 +32,7 @@ steps = [
   { call = { raise_task = { title = "Launch the Fernleaf shop", ask = "Launch the Fernleaf shop: a landing page, a waitlist, checkout and reviews.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Landing page\nThe shop's front.\n## Waitlist\nEmails before launch.\n## Checkout\nPaying for plants.\n## Reviews\nWhat buyers say.\n" } } },
-  { call = { form_team = { leads = [
+  { call = { form_team = { team_leads = [
       { role = "Site", charter = "Builds the landing page.", effort = { min = "low", max = "high" }, budget = 5000000 },
       { role = "Forms", charter = "Builds the forms.", effort = { min = "low", max = "high" }, budget = 5000000 },
       { role = "Copy", charter = "Writes the words.", effort = { min = "low", max = "high" }, budget = 5000000 },
@@ -50,7 +50,7 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA todo page." } } },
   { call = { raise_task = { title = "Record the todo page", ask = "Record the todo page working.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { form_team = { leads = [{ role = "Web", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Web", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Web}}" }, task = { new = { title = "The todo feature", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Web.", done = 10 } } } },
 ]

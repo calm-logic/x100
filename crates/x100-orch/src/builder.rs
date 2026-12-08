@@ -476,27 +476,31 @@ fn live(state: &ProjectState, agent: AgentId) -> Result<(), Refused> {
     }
 }
 
-pub(crate) fn set_budget(ctx: &ProjectCtx, lead: AgentId, budget: Money) -> Result<(), Refused> {
+pub(crate) fn set_budget(
+    ctx: &ProjectCtx,
+    team_lead: AgentId,
+    budget: Money,
+) -> Result<(), Refused> {
     ctx.commit(|s, _| -> Decided<()> {
-        if let Err(e) = live(s, lead) {
+        if let Err(e) = live(s, team_lead) {
             return refused(e);
         }
         let Some(project) = s.project() else {
             return refused(Refused::NotFound("no project".into()));
         };
         let op = TeamOp::SetBudget {
-            agent: lead,
+            agent: team_lead,
             budget,
         };
         let shaped = match project.team.apply(&op) {
             Ok(t) => t,
             Err(e) => return refused(Refused::Rejected(e.to_string())),
         };
-        if let Err(e) = Budgets::in_force(&project.settings, &shaped).check_leads() {
+        if let Err(e) = Budgets::in_force(&project.settings, &shaped).check_team_leads() {
             return refused(Refused::Rejected(e.to_string()));
         }
         let event = ProjectEvent::Agent {
-            agent: lead,
+            agent: team_lead,
             event: AgentEvent::BudgetSet(budget),
         };
         (vec![(Actor::Builder, event)], Ok(()))

@@ -594,7 +594,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
 }
 
 #[test]
-fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
+fn chief_and_team_lead_packs_enforce_internal_send_back_and_worker_reuse() {
     let (f, mut s) = scenario();
     let for_ = Pack {
         why: LeaseStart::Wake,
@@ -1045,7 +1045,7 @@ fn reviewers_read_the_work_and_task_writers_name_the_hard_inputs() {
 }
 
 #[test]
-fn a_lead_paces_the_build_and_a_worker_bounds_its_tests() {
+fn a_team_lead_paces_the_build_and_a_worker_bounds_its_tests() {
     let (f, s) = scenario();
     let for_ = Pack {
         why: LeaseStart::Wake,
@@ -1080,15 +1080,15 @@ fn a_lead_paces_the_build_and_a_worker_bounds_its_tests() {
         "run the full suite once, before you report",
         "Bound every whole test command, setup and teardown included",
     ];
-    let (chief, lead, worker) = (sys(f.ceo), sys(f.tech), sys(f.backend));
+    let (chief, team_lead, worker) = (sys(f.ceo), sys(f.tech), sys(f.backend));
     for what in pace {
-        assert!(lead.contains(what), "the lead is not told {what:?}");
+        assert!(team_lead.contains(what), "the lead is not told {what:?}");
         assert!(!chief.contains(what), "the chief is told {what:?}");
         assert!(!worker.contains(what), "the worker is told {what:?}");
     }
     for what in tests {
         assert!(worker.contains(what), "the worker is not told {what:?}");
-        assert!(!lead.contains(what), "the lead is told {what:?}");
+        assert!(!team_lead.contains(what), "the lead is told {what:?}");
     }
 }
 
@@ -1096,7 +1096,7 @@ fn a_lead_paces_the_build_and_a_worker_bounds_its_tests() {
 fn no_guide_says_chief() {
     for position in [
         guide::Position::Ceo,
-        guide::Position::Lead,
+        guide::Position::TeamLead,
         guide::Position::Worker,
     ] {
         assert!(
@@ -1107,17 +1107,17 @@ fn no_guide_says_chief() {
 }
 
 #[test]
-fn no_start_pack_says_chief_for_a_team_lead_named_lead() {
+fn no_start_pack_says_chief_for_a_team_team_lead_named_team_lead() {
     let (f, mut s) = scenario();
     let tech = s.agent(f.tech).unwrap().clone();
     let position = s.project().unwrap().team.position(f.tech).unwrap().clone();
-    let lead = x100_core::id::AgentId::from_u128(9_000);
+    let team_lead = x100_core::id::AgentId::from_u128(9_000);
     push(
         &mut s,
         &f,
         Actor::Agent(f.ceo),
         ProjectEvent::AgentAdded(x100_core::agent::Agent {
-            id: lead,
+            id: team_lead,
             role: "Lead".into(),
             charter: "Leads a team.".into(),
             position,
@@ -1135,7 +1135,7 @@ fn no_start_pack_says_chief_for_a_team_lead_named_lead() {
         cap: None,
         task: None,
     };
-    for agent in [f.ceo, f.tech, lead, f.backend] {
+    for agent in [f.ceo, f.tech, team_lead, f.backend] {
         let (system, initial) = head_split(
             &s,
             agent,
@@ -1157,7 +1157,7 @@ fn no_start_pack_says_chief_for_a_team_lead_named_lead() {
             );
         }
     }
-    assert!(pack_of(&s, f.ceo).contains(&format!("Team lead Lead: {lead}")));
+    assert!(pack_of(&s, f.ceo).contains(&format!("Team lead Lead: {team_lead}")));
     assert!(!pack_of(&s, f.ceo).contains("Lead Lead"));
 }
 

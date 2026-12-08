@@ -7,7 +7,7 @@ use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, DaemonState, FoldError, ProjectState, Record};
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, RunId};
-use x100_core::ledger::LeadsOverTotal;
+use x100_core::ledger::TeamLeadsOverTotal;
 use x100_core::machine::{MachineKind, Rejected};
 use x100_core::money::Money;
 use x100_core::party::Actor;
@@ -320,7 +320,7 @@ fn a_direct_skill_change_folds_and_updates_version() {
 }
 
 #[test]
-fn a_change_that_puts_the_leads_over_the_total_is_an_error() {
+fn a_change_that_puts_the_team_leads_over_the_total_is_an_error() {
     let f = fernleaf();
     let event = ProjectEvent::Agent {
         agent: f.product,
@@ -331,24 +331,24 @@ fn a_change_that_puts_the_leads_over_the_total_is_an_error() {
     assert_eq!(err.record, Some(Record::Agent(f.product)));
     assert_eq!(
         *err.cause,
-        Corrupt::Budgets(LeadsOverTotal {
-            leads: Money::from_dollars(51),
+        Corrupt::Budgets(TeamLeadsOverTotal {
+            team_leads: Money::from_dollars(51),
             total: Money::from_dollars(50),
         })
     );
 
-    let lead = x100_core::agent::Agent {
+    let team_lead = x100_core::agent::Agent {
         id: AgentId::from_u128(77),
         role: "Ops".into(),
         charter: "Run it.".into(),
-        position: Position::Lead {
+        position: Position::TeamLead {
             effort: EffortRange::FULL,
             budget: Money::from_dollars(20),
         },
         appearance: x100_core::appearance::Appearance::default(),
         max_concurrency: 1,
     };
-    let (mut state, e) = appended(&f, Actor::Agent(f.ceo), ProjectEvent::AgentAdded(lead));
+    let (mut state, e) = appended(&f, Actor::Agent(f.ceo), ProjectEvent::AgentAdded(team_lead));
     assert!(matches!(
         *state.apply(&e).unwrap_err().cause,
         Corrupt::Budgets(_)
@@ -438,14 +438,14 @@ fn every_agent_has_a_look_by_the_rule_and_the_builder_can_change_one() {
     let look = |a: AgentId| state.agent(a).unwrap().appearance;
     assert_eq!(look(f.ceo), Appearance::default());
     assert_eq!(look(f.ceo).outline, Outline::Circle);
-    let leads = [f.tech, f.product, f.marketing].map(look);
+    let team_leads = [f.tech, f.product, f.marketing].map(look);
     assert!(
-        leads
+        team_leads
             .iter()
             .all(|l| l.hue.is_none() && l.outline != Outline::Circle)
     );
-    let outlines: std::collections::BTreeSet<_> = leads.iter().map(|l| l.outline).collect();
-    assert_eq!(outlines.len(), 3, "{leads:?}");
+    let outlines: std::collections::BTreeSet<_> = team_leads.iter().map(|l| l.outline).collect();
+    assert_eq!(outlines.len(), 3, "{team_leads:?}");
     for (worker, parent) in [(f.backend, f.tech), (f.migrations, f.backend)] {
         assert_ne!(look(worker).outline, look(parent).outline);
     }
@@ -461,7 +461,7 @@ fn every_agent_has_a_look_by_the_rule_and_the_builder_can_change_one() {
     let (mut state, e) = appended(&f, Actor::Builder, set);
     let changes = state.apply(&e).unwrap();
     assert_eq!(state.agent(f.tech).unwrap().appearance, teal_shield);
-    assert_eq!(state.agent(f.product).unwrap().appearance, leads[1]);
+    assert_eq!(state.agent(f.product).unwrap().appearance, team_leads[1]);
     assert!(changes.parts.contains(&ProjectPart::Looks));
     assert!(changes.parts.contains(&ProjectPart::Team));
     assert!(changes.records.contains(&Record::Agent(f.tech)));

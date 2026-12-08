@@ -216,7 +216,7 @@ pub enum Waits {
     Check,
     GaveUp,
     Unanswered,
-    LeadBudget,
+    TeamLeadBudget,
     NoRoom,
     WaitedTooLong,
     ConnectionsFailed,

@@ -31,7 +31,7 @@ use x100_core::wait::WaitEnd;
 struct P {
     b: LogBuilder,
     ceo: AgentId,
-    lead: AgentId,
+    team_lead: AgentId,
     dc: Lease,
     dl: Lease,
 }
@@ -67,14 +67,14 @@ fn project() -> P {
         },
     );
     b.rename(ceo, "Shop", "A shop.");
-    let lead = b.id(AgentId::new);
+    let team_lead = b.id(AgentId::new);
     b.push(
         Actor::Agent(ceo),
         ProjectEvent::AgentAdded(Agent {
-            id: lead,
+            id: team_lead,
             role: "Tech".into(),
             charter: "Build it.".into(),
-            position: Position::Lead {
+            position: Position::TeamLead {
                 effort: EffortRange::FULL,
                 budget: Money::from_dollars(50),
             },
@@ -83,11 +83,11 @@ fn project() -> P {
         }),
     );
     let dc = b.grant_lease(ceo, opus(), Effort::High, LeaseStart::Wake);
-    let dl = b.grant_lease(lead, sonnet(), Effort::High, LeaseStart::Wake);
+    let dl = b.grant_lease(team_lead, sonnet(), Effort::High, LeaseStart::Wake);
     P {
         b,
         ceo,
-        lead,
+        team_lead,
         dc,
         dl,
     }
@@ -288,10 +288,10 @@ fn a_report_without_the_recording_it_needed_is_no_evidence() {
 #[test]
 fn an_action_the_builder_denies_is_a_signal_and_one_approved_is_not() {
     let mut p = project();
-    let (lead, dl) = (p.lead, p.dl);
+    let (team_lead, dl) = (p.team_lead, p.dl);
     let held = |b: &mut LogBuilder, command: &str| {
         b.held(
-            lead,
+            team_lead,
             Request::Command {
                 lease: dl,
                 command: command.into(),
@@ -308,7 +308,7 @@ fn an_action_the_builder_denies_is_a_signal_and_one_approved_is_not() {
     p.b.decide(denied, Decision::Denied);
     let d = p.of(SignalKind::Denied);
     assert_eq!(d.len(), 1);
-    assert_eq!(d[0].agent, Some(lead));
+    assert_eq!(d[0].agent, Some(team_lead));
     assert_eq!(d[0].strength, Strength::Strong);
     assert!(d[0].words.contains("mail --to everyone"), "{}", d[0].words);
 }
@@ -523,13 +523,13 @@ fn tasks_at_another_effort_are_no_measure_of_a_tasks_cost() {
 }
 
 #[test]
-fn workers_tasks_are_no_measure_of_a_leads() {
+fn workers_tasks_are_no_measure_of_a_team_leads() {
     let mut p = project();
     done_at(&mut p, &["One", "Two", "Three"], Effort::High, 1_000_000);
-    let (dc, dl, lead) = (p.dc, p.dl, p.lead);
+    let (dc, dl, team_lead) = (p.dc, p.dl, p.team_lead);
     let mut plan = None;
     p.b.turn(dc, 1_000, |b| {
-        plan = Some(b.delegate(dc, lead, "Plan", "Plan it.", Effort::High));
+        plan = Some(b.delegate(dc, team_lead, "Plan", "Plan it.", Effort::High));
     });
     let plan = plan.unwrap();
     p.b.turn(dl, 3_000_000, |b| b.report(dl, plan, "Planned."));
@@ -882,12 +882,12 @@ fn the_builders_comment_steers_the_work_it_is_on_and_stays_there() {
 fn comments_that_are_answers_by_agents_or_on_the_builders_own_upload_make_no_signal() {
     let mut p = project();
     let (task, worker, _) = p.worker_task("Build the basket");
-    let lead = p.lead;
+    let team_lead = p.team_lead;
     comment(
         &mut p,
         1,
         Target::Task(task),
-        Party::Agent(lead),
+        Party::Agent(team_lead),
         None,
         "Check the totals.",
     );

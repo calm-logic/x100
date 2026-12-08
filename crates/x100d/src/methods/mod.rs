@@ -128,7 +128,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::ReadWaits(p) => out(agents::waits(hub, p)),
         Call::InterruptTurn(p) => out(agents::interrupt_turn(hub, p).await),
         Call::ResizeTerminal(p) => out(agents::resize_terminal(hub, p).await),
-        Call::SetLeadBudget(p) => out(agents::set_budget(hub, p).await),
+        Call::SetTeamLeadBudget(p) => out(agents::set_budget(hub, p).await),
         Call::SetEffortRange(p) => out(agents::set_effort(hub, p).await),
         Call::SetAppearance(p) => out(agents::set_appearance(hub, p).await),
         Call::RevertTeamChange(p) => out(agents::revert_team_change(hub, p).await),

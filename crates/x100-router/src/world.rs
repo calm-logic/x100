@@ -41,7 +41,7 @@ impl Managers {
             .team
             .members()
             .filter(|(id, position)| {
-                matches!(position, Position::Ceo { .. } | Position::Lead { .. })
+                matches!(position, Position::Ceo { .. } | Position::TeamLead { .. })
                     && !p.team.is_retired(*id)
                     && project.stop_holding(*id).is_none()
                     && project.agent(*id).is_some_and(has_work_in_reach)

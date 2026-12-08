@@ -59,7 +59,7 @@ steps = [
   { call = { write_spec = { spec = "prd", status = "draft", body = "- PRD-1: A change lands on main." } } },
   { call = { write_spec = { spec = "add", status = "draft", body = "- ADD-1: One Cargo workspace." } } },
   { call = { post = { to = "lead", text = "set up", attachments = [] } } },
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the workspace.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the workspace.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build it", ask = "One change.", attachments = [] } }, effort = "low" } }, save = "it" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The change is with Tech.", done = 10 } } } },
 ]

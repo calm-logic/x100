@@ -279,11 +279,11 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             format!("Search the project's log for \"{}\"", shorten(query, 120))
         }
         T::Thread { .. } => "Read thread evidence".to_owned(),
-        T::FormTeam { leads } => {
-            let roles: Vec<&str> = leads.iter().map(|l| l.role.as_str()).collect();
+        T::FormTeam { team_leads } => {
+            let roles: Vec<&str> = team_leads.iter().map(|l| l.role.as_str()).collect();
             format!(
                 "Form a team of {} lead(s): {}",
-                leads.len(),
+                team_leads.len(),
                 roles.join(", ")
             )
         }
@@ -293,10 +293,10 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             range.min(),
             range.max()
         ),
-        T::SetBudget { lead, budget } => {
+        T::SetBudget { team_lead, budget } => {
             format!(
                 "Set {}'s budget to {}",
-                agent(state, *lead),
+                agent(state, *team_lead),
                 dollars(*budget)
             )
         }
@@ -457,9 +457,13 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
 fn team_change(state: &ProjectState, change: &x100_core::team::TeamChange) -> String {
     use x100_core::team::TeamChange as C;
     match change {
-        C::AddLead(lead) => format!("add a lead, {}", shorten(&lead.role, 60)),
-        C::Fold { lead, into } => {
-            format!("fold {} into {}", agent(state, *lead), agent(state, *into))
+        C::AddTeamLead(team_lead) => format!("add a lead, {}", shorten(&team_lead.role, 60)),
+        C::Fold { team_lead, into } => {
+            format!(
+                "fold {} into {}",
+                agent(state, *team_lead),
+                agent(state, *into)
+            )
         }
         C::Promote { worker, .. } => format!("make {} a lead", agent(state, *worker)),
         C::Retire { agent: a } => format!("retire {}", agent(state, *a)),

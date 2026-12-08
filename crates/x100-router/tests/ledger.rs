@@ -46,15 +46,15 @@ fn project() -> Project {
 #[test]
 fn each_turn_is_charged_to_the_line_that_pays_for_its_agent() {
     let mut p = project();
-    let (ceo, lead) = (p.ceo, p.lead);
-    let under_lead = worker(&mut p, 10, lead);
-    let below_that = worker(&mut p, 11, under_lead);
+    let (ceo, team_lead) = (p.ceo, p.team_lead);
+    let under_team_lead = worker(&mut p, 10, team_lead);
+    let below_that = worker(&mut p, 11, under_team_lead);
     let under_ceo = worker(&mut p, 12, ceo);
     let cases = [
         (ceo, Payer::Project),
-        (lead, Payer::Lead(lead)),
-        (under_lead, Payer::Lead(lead)),
-        (below_that, Payer::Lead(lead)),
+        (team_lead, Payer::TeamLead(team_lead)),
+        (under_team_lead, Payer::TeamLead(team_lead)),
+        (below_that, Payer::TeamLead(team_lead)),
         (under_ceo, Payer::Project),
     ];
     for (agent, payer) in cases {
@@ -90,12 +90,12 @@ fn each_turn_is_charged_to_the_line_that_pays_for_its_agent() {
 #[test]
 fn a_charge_that_reaches_a_budget_says_so_once() {
     let mut p = project();
-    let lead = p.lead;
+    let team_lead = p.team_lead;
     let charge = |p: &Project, micros| {
         bill(
             p.state(),
             LEASE,
-            lead,
+            team_lead,
             Usage::default(),
             Money::from_micros(micros),
             CostBasis::Reported,
@@ -103,12 +103,12 @@ fn a_charge_that_reaches_a_budget_says_so_once() {
         .unwrap()
     };
     assert!(charge(&p, 9_000_000).reached.is_empty());
-    p.spend(Payer::Lead(lead), 9_000_000);
+    p.spend(Payer::TeamLead(team_lead), 9_000_000);
     assert_eq!(
         charge(&p, 1_000_000).reached,
-        vec![BudgetReached::Lead(lead)]
+        vec![BudgetReached::TeamLead(team_lead)]
     );
-    p.spend(Payer::Lead(lead), 1_000_000);
+    p.spend(Payer::TeamLead(team_lead), 1_000_000);
     assert!(
         charge(&p, 1).reached.is_empty(),
         "a budget already reached is not reached again"

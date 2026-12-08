@@ -20,7 +20,7 @@ pub enum Target {
         spec: x100_core::spec::SpecKind,
         item: String,
     },
-    Lead(AgentId),
+    TeamLead(AgentId),
     Setting(Setting),
     DaemonSetting(x100_client::daemon_settings::Field),
     Credential(CredentialRef),

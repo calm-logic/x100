@@ -248,15 +248,15 @@ async fn fernleaf_runs_through_the_daemon() {
     let role = |r: &str| agent(&s, r);
     let (tech, product, marketing) = (role("Tech"), role("Product"), role("Marketing"));
 
-    let leads: BTreeSet<_> = s
+    let team_leads: BTreeSet<_> = s
         .project()
         .unwrap()
         .team
         .members()
-        .filter(|(_, p)| matches!(p, Position::Lead { .. }))
+        .filter(|(_, p)| matches!(p, Position::TeamLead { .. }))
         .map(|(id, _)| id)
         .collect();
-    assert_eq!(leads, BTreeSet::from([tech, product, marketing]));
+    assert_eq!(team_leads, BTreeSet::from([tech, product, marketing]));
     let under = |a: AgentId| -> BTreeSet<String> {
         s.children(a)
             .into_iter()

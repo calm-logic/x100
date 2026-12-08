@@ -10,7 +10,7 @@ use crate::ledger::Payer;
 use crate::money::Money;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct LeadSpec {
+pub struct TeamLeadSpec {
     pub role: String,
     pub charter: String,
     pub effort: EffortRange,
@@ -20,9 +20,9 @@ pub struct LeadSpec {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TeamChange {
-    AddLead(LeadSpec),
+    AddTeamLead(TeamLeadSpec),
     Fold {
-        lead: AgentId,
+        team_lead: AgentId,
         into: AgentId,
     },
     Promote {
@@ -279,7 +279,7 @@ pub enum TeamError {
     #[error("{0} is not a worker")]
     NotAWorker(AgentId),
     #[error("{0} is not a lead")]
-    NotALead(AgentId),
+    NotATeamLead(AgentId),
     #[error("moving {agent} under {under} would put it below itself")]
     Cycle { agent: AgentId, under: AgentId },
     #[error("{0} still has agents under it")]
@@ -339,7 +339,7 @@ impl Team {
     pub fn parent(&self, agent: AgentId) -> Option<AgentId> {
         match self.position(agent)? {
             Position::Ceo { .. } => None,
-            Position::Lead { .. } => Some(self.ceo),
+            Position::TeamLead { .. } => Some(self.ceo),
             Position::Worker { parent, .. } => Some(*parent),
         }
     }
@@ -351,13 +351,13 @@ impl Team {
             .filter(move |a| self.parent(*a) == Some(agent))
     }
 
-    pub fn lead_budgets(&self) -> impl Iterator<Item = (AgentId, Money)> + '_ {
+    pub fn team_lead_budgets(&self) -> impl Iterator<Item = (AgentId, Money)> + '_ {
         self.members.iter().filter_map(|(id, m)| {
             if m.retired {
                 return None;
             }
             match m.position {
-                Position::Lead { budget, .. } => Some((*id, budget)),
+                Position::TeamLead { budget, .. } => Some((*id, budget)),
                 Position::Worker {
                     manager: true,
                     budget: Some(budget),
@@ -372,7 +372,9 @@ impl Team {
         let mut at = agent;
         for _ in 0..self.members.len() {
             match self.position(at)? {
-                Position::Ceo { effort } | Position::Lead { effort, .. } => return Some(*effort),
+                Position::Ceo { effort } | Position::TeamLead { effort, .. } => {
+                    return Some(*effort);
+                }
                 Position::Worker {
                     effort: Some(effort),
                     ..
@@ -392,12 +394,12 @@ impl Team {
         for _ in 0..self.members.len() {
             match self.position(at)? {
                 Position::Ceo { .. } => return Some(Payer::Project),
-                Position::Lead { .. }
+                Position::TeamLead { .. }
                 | Position::Worker {
                     manager: true,
                     budget: Some(_),
                     ..
-                } => return Some(Payer::Lead(at)),
+                } => return Some(Payer::TeamLead(at)),
                 Position::Worker { parent, .. } if *parent == self.ceo => {
                     return Some(Payer::Project);
                 }
@@ -437,7 +439,7 @@ impl Team {
                 }
                 match position {
                     Position::Ceo { .. } => return Err(TeamError::SecondCeo),
-                    Position::Lead { .. } => {}
+                    Position::TeamLead { .. } => {}
                     Position::Worker { parent, .. } => {
                         self.live(*parent)?;
                     }
@@ -487,7 +489,7 @@ impl Team {
                 }
                 team.set_position(
                     *agent,
-                    Position::Lead {
+                    Position::TeamLead {
                         effort: *effort,
                         budget: *budget,
                     },
@@ -522,8 +524,8 @@ impl Team {
                 parent,
                 effort,
             } => {
-                if !matches!(self.live(*agent)?.position, Position::Lead { .. }) {
-                    return Err(TeamError::NotALead(*agent));
+                if !matches!(self.live(*agent)?.position, Position::TeamLead { .. }) {
+                    return Err(TeamError::NotATeamLead(*agent));
                 }
                 self.live(*parent)?;
                 if self.is_within(*parent, *agent) {
@@ -545,7 +547,7 @@ impl Team {
             TeamOp::SetEffort { agent, range } => {
                 let position = match self.live(*agent)?.position.clone() {
                     Position::Ceo { .. } => Position::Ceo { effort: *range },
-                    Position::Lead { budget, .. } => Position::Lead {
+                    Position::TeamLead { budget, .. } => Position::TeamLead {
                         effort: *range,
                         budget,
                     },
@@ -565,7 +567,7 @@ impl Team {
             }
             TeamOp::SetBudget { agent, budget } => {
                 let next_pos = match self.live(*agent)?.position.clone() {
-                    Position::Lead { effort, .. } => Position::Lead {
+                    Position::TeamLead { effort, .. } => Position::TeamLead {
                         effort,
                         budget: *budget,
                     },
@@ -580,7 +582,7 @@ impl Team {
                         manager: true,
                         budget: Some(*budget),
                     },
-                    _ => return Err(TeamError::NotALead(*agent)),
+                    _ => return Err(TeamError::NotATeamLead(*agent)),
                 };
                 team.set_position(*agent, next_pos);
             }

@@ -67,7 +67,7 @@ fn worker_gets(models: Vec<ModelOffer>) -> String {
     let occupancy = occupied(0, None);
     let w = world(&daemon, p.state(), &installed, &occupancy, START);
     let need = Need {
-        agent: p.lead,
+        agent: p.team_lead,
         task: None,
         purpose: RunPurpose::Work,
         warm: None,

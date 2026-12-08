@@ -222,7 +222,7 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
             words::money(view.project.budget)
         ),
     );
-    for (id, line) in &view.leads {
+    for (id, line) in &view.team_leads {
         let row = text
             .lines()
             .find(|l| l.contains(&p.agent(*id).unwrap().role) && l.contains(" of "))
@@ -245,19 +245,19 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
     o.wait("the machine's room is shown", |s| {
         s.contains("connections live") && s.contains("free of") && s.contains("floor")
     });
-    let lead = *view
-        .leads
+    let team_lead = *view
+        .team_leads
         .keys()
         .min_by_key(|id| p.agent(**id).map(|a| (a.joined, a.role.clone())))
         .unwrap();
-    let role = p.agent(lead).unwrap().role.clone();
+    let role = p.agent(team_lead).unwrap().role.clone();
     o.screen.press(KeyCode::Char('e'));
     o.screen.type_text("6");
     o.screen.press(KeyCode::Enter);
     o.wait("the lead's budget changed", |s| s.contains("of $6.00"));
     let now = o.state().budget().unwrap();
     assert_eq!(
-        now.leads[&lead].budget,
+        now.team_leads[&team_lead].budget,
         x100_core::money::Money::from_dollars(6),
         "{role}"
     );

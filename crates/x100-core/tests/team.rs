@@ -3,7 +3,7 @@ use x100_core::action::AskMeAbout;
 use x100_core::agent::Position;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::id::AgentId;
-use x100_core::ledger::{Budgets, LeadsOverTotal, Payer};
+use x100_core::ledger::{Budgets, Payer, TeamLeadsOverTotal};
 use x100_core::money::Money;
 use x100_core::project::Settings;
 use x100_core::team::{Team, TeamError, TeamOp};
@@ -16,10 +16,10 @@ fn range(min: Effort, max: Effort) -> EffortRange {
     EffortRange::new(min, max).unwrap()
 }
 
-fn lead(n: u128) -> TeamOp {
+fn team_lead(n: u128) -> TeamOp {
     TeamOp::Join {
         agent: id(n),
-        position: Position::Lead {
+        position: Position::TeamLead {
             effort: EffortRange::FULL,
             budget: Money::from_dollars(1),
         },
@@ -39,18 +39,24 @@ fn worker(n: u128, parent: u128) -> TeamOp {
 }
 
 fn team() -> Team {
-    [lead(1), worker(2, 1), worker(3, 2), lead(4), worker(5, 0)]
-        .iter()
-        .try_fold(Team::new(id(0), EffortRange::FULL), |t, op| t.apply(op))
-        .unwrap()
+    [
+        team_lead(1),
+        worker(2, 1),
+        worker(3, 2),
+        team_lead(4),
+        worker(5, 0),
+    ]
+    .iter()
+    .try_fold(Team::new(id(0), EffortRange::FULL), |t, op| t.apply(op))
+    .unwrap()
 }
 
 #[test]
-fn costs_go_to_the_lead_at_the_top_of_the_branch() {
+fn costs_go_to_the_team_lead_at_the_top_of_the_branch() {
     let t = team();
     assert_eq!(t.payer(id(0)), Some(Payer::Project));
-    assert_eq!(t.payer(id(1)), Some(Payer::Lead(id(1))));
-    assert_eq!(t.payer(id(3)), Some(Payer::Lead(id(1))));
+    assert_eq!(t.payer(id(1)), Some(Payer::TeamLead(id(1))));
+    assert_eq!(t.payer(id(3)), Some(Payer::TeamLead(id(1))));
     assert_eq!(t.payer(id(5)), Some(Payer::Project));
     assert_eq!(t.payer(id(9)), None);
 }
@@ -84,7 +90,7 @@ fn shape_changes_that_would_break_the_tree_are_refused() {
     };
     assert_eq!(t.apply(&ceo), Err(TeamError::SecondCeo));
     assert_eq!(t.apply(&worker(7, 9)), Err(TeamError::Unknown(id(9))));
-    assert_eq!(t.apply(&lead(1)), Err(TeamError::AlreadyOnTeam(id(1))));
+    assert_eq!(t.apply(&team_lead(1)), Err(TeamError::AlreadyOnTeam(id(1))));
     assert_eq!(
         t.apply(&TeamOp::Move {
             agent: id(2),
@@ -125,12 +131,12 @@ fn shape_changes_that_would_break_the_tree_are_refused() {
             agent: id(2),
             budget: Money::ZERO
         }),
-        Err(TeamError::NotALead(id(2)))
+        Err(TeamError::NotATeamLead(id(2)))
     );
 }
 
 #[test]
-fn folding_a_lead_into_another_moves_its_workers_then_retires_it() {
+fn folding_a_team_lead_into_another_moves_its_workers_then_retires_it() {
     let t = team()
         .apply(&TeamOp::Move {
             agent: id(2),
@@ -140,7 +146,7 @@ fn folding_a_lead_into_another_moves_its_workers_then_retires_it() {
     let t = t.apply(&TeamOp::Retire { agent: id(1) }).unwrap();
     assert!(t.is_retired(id(1)));
     assert_eq!(t.parent(id(2)), Some(id(4)));
-    assert_eq!(t.payer(id(3)), Some(Payer::Lead(id(4))));
+    assert_eq!(t.payer(id(3)), Some(Payer::TeamLead(id(4))));
     assert_eq!(t.apply(&worker(8, 1)), Err(TeamError::Retired(id(1))));
 }
 
@@ -154,14 +160,14 @@ fn a_promoted_worker_reports_to_the_ceo_and_pays_for_its_branch() {
         })
         .unwrap();
     assert_eq!(t.parent(id(2)), Some(id(0)));
-    assert_eq!(t.payer(id(3)), Some(Payer::Lead(id(2))));
+    assert_eq!(t.payer(id(3)), Some(Payer::TeamLead(id(2))));
 }
 
 fn op(n: u128) -> impl Strategy<Value = TeamOp> {
     let a = 1..n;
     let b = 0..n;
     prop_oneof![
-        a.clone().prop_map(lead),
+        a.clone().prop_map(team_lead),
         (a.clone(), b.clone()).prop_map(|(x, p)| worker(x, p)),
         (a.clone(), b).prop_map(|(x, u)| TeamOp::Move {
             agent: id(x),
@@ -217,33 +223,33 @@ fn settings(total: u64) -> Settings {
     }
 }
 
-fn lead_with(n: u128, dollars: u64) -> TeamOp {
+fn team_lead_with(n: u128, dollars: u64) -> TeamOp {
     TeamOp::Join {
         agent: id(n),
-        position: Position::Lead {
+        position: Position::TeamLead {
             effort: EffortRange::FULL,
             budget: Money::from_dollars(dollars),
         },
     }
 }
 
-fn check(total: u64, team: &Team) -> Result<(), LeadsOverTotal> {
-    Budgets::in_force(&settings(total), team).check_leads()
+fn check(total: u64, team: &Team) -> Result<(), TeamLeadsOverTotal> {
+    Budgets::in_force(&settings(total), team).check_team_leads()
 }
 
 #[test]
 fn a_form_team_whose_budgets_pass_the_total_is_refused() {
     let base = Team::new(id(0), EffortRange::FULL);
-    let fits = [lead_with(1, 20), lead_with(2, 30)]
+    let fits = [team_lead_with(1, 20), team_lead_with(2, 30)]
         .iter()
         .try_fold(base.clone(), |t, op| t.apply(op))
         .unwrap();
     assert_eq!(check(50, &fits), Ok(()));
-    let over = fits.apply(&lead_with(3, 1)).unwrap();
+    let over = fits.apply(&team_lead_with(3, 1)).unwrap();
     assert_eq!(
         check(50, &over),
-        Err(LeadsOverTotal {
-            leads: Money::from_dollars(51),
+        Err(TeamLeadsOverTotal {
+            team_leads: Money::from_dollars(51),
             total: Money::from_dollars(50)
         })
     );
@@ -251,7 +257,7 @@ fn a_form_team_whose_budgets_pass_the_total_is_refused() {
 
 #[test]
 fn set_budget_and_the_builders_changes_are_checked_against_the_total() {
-    let t = [lead_with(1, 20), lead_with(2, 20)]
+    let t = [team_lead_with(1, 20), team_lead_with(2, 20)]
         .iter()
         .try_fold(Team::new(id(0), EffortRange::FULL), |t, op| t.apply(op))
         .unwrap();
@@ -267,13 +273,13 @@ fn set_budget_and_the_builders_changes_are_checked_against_the_total() {
 }
 
 #[test]
-fn a_retired_leads_budget_no_longer_counts() {
-    let t = [lead_with(1, 30), lead_with(2, 20)]
+fn a_retired_team_leads_budget_no_longer_counts() {
+    let t = [team_lead_with(1, 30), team_lead_with(2, 20)]
         .iter()
         .try_fold(Team::new(id(0), EffortRange::FULL), |t, op| t.apply(op))
         .unwrap();
     let t = t.apply(&TeamOp::Retire { agent: id(2) }).unwrap();
-    let t = t.apply(&lead_with(3, 20)).unwrap();
+    let t = t.apply(&team_lead_with(3, 20)).unwrap();
     assert_eq!(check(50, &t), Ok(()));
-    assert_eq!(t.lead_budgets().count(), 2);
+    assert_eq!(t.team_lead_budgets().count(), 2);
 }

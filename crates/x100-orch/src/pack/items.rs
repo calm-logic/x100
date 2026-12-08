@@ -369,9 +369,9 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             "{} is waiting for a connection: {why:?}\nAgent: {agent}",
             who(state, Party::Agent(*agent))
         ),
-        InboxItem::BudgetReached { lead } => format!(
-            "{} reached its budget.\nLead: {lead}",
-            who(state, Party::Agent(*lead))
+        InboxItem::BudgetReached { team_lead } => format!(
+            "{} reached its budget.\nLead: {team_lead}",
+            who(state, Party::Agent(*team_lead))
         ),
         InboxItem::Scored { round } => crate::rounds::words(state, *round),
         InboxItem::TeamReverted { change } => {

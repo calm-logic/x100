@@ -117,8 +117,8 @@ fn team(
     let mut outlines = Vec::new();
     for change in changes {
         match change {
-            TeamChange::AddLead(lead) => {
-                if lead.role.trim().is_empty() {
+            TeamChange::AddTeamLead(team_lead) => {
+                if team_lead.role.trim().is_empty() {
                     return Err("every lead needs a role".into());
                 }
                 let role_of = |a: AgentId| {
@@ -128,17 +128,17 @@ fn team(
                         .or_else(|| at.state.agent(a).map(|r| r.role.as_str()))
                 };
                 if team
-                    .lead_budgets()
-                    .any(|(a, _)| role_of(a) == Some(lead.role.as_str()))
+                    .team_lead_budgets()
+                    .any(|(a, _)| role_of(a) == Some(team_lead.role.as_str()))
                 {
                     return Err(format!(
                         "the team has a team lead {} already: a new team lead takes a role of its own",
-                        lead.role
+                        team_lead.role
                     ));
                 }
-                charter_fits(&lead.charter)?;
+                charter_fits(&team_lead.charter)?;
                 let id = new_id(at.ctx.clock, AgentId::new);
-                joined.insert(id, lead.role.as_str());
+                joined.insert(id, team_lead.role.as_str());
                 let appearance = at.child_look(&outlines);
                 outlines.push(appearance.outline);
                 push(
@@ -146,11 +146,11 @@ fn team(
                     &mut steps,
                     TeamStep::Join(x100_core::agent::Agent {
                         id,
-                        role: lead.role.clone(),
-                        charter: lead.charter.clone(),
-                        position: Position::Lead {
-                            effort: lead.effort,
-                            budget: lead.budget,
+                        role: team_lead.role.clone(),
+                        charter: team_lead.charter.clone(),
+                        position: Position::TeamLead {
+                            effort: team_lead.effort,
+                            budget: team_lead.budget,
                         },
                         appearance,
                         max_concurrency: 1,
@@ -189,16 +189,16 @@ fn team(
                 retirable(at, *agent)?;
                 push(&mut team, &mut steps, TeamStep::Retire { agent: *agent })?;
             }
-            TeamChange::Fold { lead, into } => {
-                retirable(at, *lead)?;
-                if !matches!(team.position(*into), Some(Position::Lead { .. })) {
+            TeamChange::Fold { team_lead, into } => {
+                retirable(at, *team_lead)?;
+                if !matches!(team.position(*into), Some(Position::TeamLead { .. })) {
                     return Err(format!(
                         "a lead's workers fold into another lead, and {} is not a lead",
                         who(at.state, Party::Agent(*into))
                     ));
                 }
                 let workers: Vec<AgentId> = team
-                    .children(*lead)
+                    .children(*team_lead)
                     .filter(|w| !team.is_retired(*w))
                     .collect();
                 for w in workers {
@@ -208,12 +208,16 @@ fn team(
                         &mut steps,
                         TeamStep::Move {
                             agent: w,
-                            from: *lead,
+                            from: *team_lead,
                             to: *into,
                         },
                     )?;
                 }
-                push(&mut team, &mut steps, TeamStep::Retire { agent: *lead })?;
+                push(
+                    &mut team,
+                    &mut steps,
+                    TeamStep::Retire { agent: *team_lead },
+                )?;
             }
             TeamChange::Charter { agent, charter } => {
                 let a = at.live_agent(*agent)?;
@@ -250,7 +254,7 @@ fn team(
         }
     }
     Budgets::in_force(&at.project.settings, &team)
-        .check_leads()
+        .check_team_leads()
         .map_err(|e| e.to_string())?;
     let changed = TeamChanged {
         action: Some(at.ctx.action),

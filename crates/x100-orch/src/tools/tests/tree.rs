@@ -78,7 +78,7 @@ fn a_new_projects_chief_can_form_a_team_and_delegate_its_first_task() {
     s.state = s.folds(
         ceo,
         &ToolCall::FormTeam {
-            leads: vec![LeadSpec {
+            team_leads: vec![TeamLeadSpec {
                 role: "Engineering".into(),
                 charter: "Build the project.".into(),
                 effort: EffortRange::FULL,
@@ -86,7 +86,7 @@ fn a_new_projects_chief_can_form_a_team_and_delegate_its_first_task() {
             }],
         },
     );
-    let lead = s.state.children(ceo)[0];
+    let team_lead = s.state.children(ceo)[0];
     s.state = s.folds(
         ceo,
         &ToolCall::WriteSpec {
@@ -98,9 +98,9 @@ fn a_new_projects_chief_can_form_a_team_and_delegate_its_first_task() {
     s.state = s.folds(ceo, &raise("Launch", None, brd(Some("Launch"))));
     let epic = opened(&s.state, "Launch");
     s.state = s.folds(ceo, &ToolCall::StartTask { task: epic });
-    s.state = s.folds(ceo, &delegate_under(lead, "Build it", Some(epic)));
+    s.state = s.folds(ceo, &delegate_under(team_lead, "Build it", Some(epic)));
     let task = s.state.task(opened(&s.state, "Build it")).unwrap();
-    assert_eq!(task.state.assignment().unwrap().assignee, lead);
+    assert_eq!(task.state.assignment().unwrap().assignee, team_lead);
 }
 
 #[test]
@@ -181,7 +181,7 @@ fn a_task_that_names_no_spec_and_has_no_parent_is_refused() {
 }
 
 #[test]
-fn workers_cannot_raise_tasks_and_leads_raise_under_existing_work() {
+fn workers_cannot_raise_tasks_and_team_leads_raise_under_existing_work() {
     let s = scene();
     let step = raise("Write the handler", Some(s.f.api), None);
     let why = s.refused(s.f.backend, &step);
@@ -198,8 +198,8 @@ fn workers_cannot_raise_tasks_and_leads_raise_under_existing_work() {
         "{why}"
     );
 
-    let lead_idea = raise("Add analytics", Some(s.f.brief), None);
-    let after = s.folds(s.f.tech, &lead_idea);
+    let team_lead_idea = raise("Add analytics", Some(s.f.brief), None);
+    let after = s.folds(s.f.tech, &team_lead_idea);
     let raised = opened(&after, "Add analytics");
     assert_eq!(after.task(raised).unwrap().task.parent, Some(s.f.brief));
     let ceo = after.agent(s.f.ceo).unwrap();
@@ -838,7 +838,7 @@ fn review_discard_closes_task_without_merge_and_update_project_settings_is_tier1
 }
 
 #[test]
-fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
+fn a_team_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
     let mut s = scene();
     let polish = Delegated::New {
         title: "Polish the footer".into(),

@@ -18,7 +18,7 @@ use crate::size::Size;
 use crate::skill::{SkillChange, SkillName};
 use crate::spec::{SpecKind, SpecPart, SpecStatus};
 use crate::task::{Covered, Progress, Verdict};
-use crate::team::{LeadSpec, TeamChange};
+use crate::team::{TeamChange, TeamLeadSpec};
 use crate::time::Timestamp;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -194,14 +194,14 @@ pub enum ToolCall {
         filter: Box<crate::thread_search::Query>,
     },
     FormTeam {
-        leads: Vec<LeadSpec>,
+        team_leads: Vec<TeamLeadSpec>,
     },
     SetEffort {
         agent: AgentId,
         range: EffortRange,
     },
     SetBudget {
-        lead: AgentId,
+        team_lead: AgentId,
         budget: Money,
     },
     ReadLog {

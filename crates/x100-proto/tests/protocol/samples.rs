@@ -968,9 +968,9 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
-            SetLeadBudget {
+            SetTeamLeadBudget {
                 project: prj,
-                lead: agt,
+                team_lead: agt,
                 budget: Money::from_dollars(15),
             },
             Done {},

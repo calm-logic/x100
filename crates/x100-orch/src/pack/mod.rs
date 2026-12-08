@@ -213,14 +213,14 @@ fn calls_section(calls: &[history::Call], max: usize) -> String {
 fn always(position: guide::Position) -> &'static [&'static str] {
     match position {
         guide::Position::Ceo => &[x100_skills::EXECUTIVE_SUMMARY],
-        guide::Position::Lead | guide::Position::Worker => &[],
+        guide::Position::TeamLead | guide::Position::Worker => &[],
     }
 }
 
 fn hidden(position: guide::Position) -> &'static [&'static str] {
     match position {
         guide::Position::Ceo => &[],
-        guide::Position::Lead | guide::Position::Worker => &[x100_skills::EXECUTIVE_SUMMARY],
+        guide::Position::TeamLead | guide::Position::Worker => &[x100_skills::EXECUTIVE_SUMMARY],
     }
 }
 
@@ -301,8 +301,8 @@ fn head_split(
                 guide::Position::Ceo,
                 "You are the project lead, and you answer to the builder.".to_owned(),
             ),
-            Some(Position::Lead { budget, .. }) => (
-                guide::Position::Lead,
+            Some(Position::TeamLead { budget, .. }) => (
+                guide::Position::TeamLead,
                 format!(
                     "You are {}, a lead under the project lead, with a budget of {} micro-dollars.",
                     a.role,
@@ -315,7 +315,7 @@ fn head_split(
                 budget,
                 ..
             }) => (
-                guide::Position::Lead,
+                guide::Position::TeamLead,
                 match budget {
                     Some(b) => format!(
                         "You are {}, a manager worker under {}, with a budget of {} micro-dollars.",
@@ -402,16 +402,17 @@ fn head_split(
                 sys.push_str(&member(state, c));
             }
         }
-        let leads: Vec<_> = team
+        let team_leads: Vec<_> = team
             .members()
             .filter(|(id, pos)| {
-                *id != agent && matches!(pos, Position::Lead { .. }) && !team.is_retired(*id)
+                *id != agent && matches!(pos, Position::TeamLead { .. }) && !team.is_retired(*id)
             })
             .map(|(id, _)| id)
             .collect();
-        if matches!(team.position(agent), Some(Position::Lead { .. })) && !leads.is_empty() {
+        if matches!(team.position(agent), Some(Position::TeamLead { .. })) && !team_leads.is_empty()
+        {
             sys.push_str("\nTHE OTHER MANAGERS (coordinate via task comments and @mentions):\n");
-            for l in leads {
+            for l in team_leads {
                 sys.push_str(&member(state, l));
             }
         }
@@ -872,7 +873,7 @@ fn member(state: &ProjectState, agent: AgentId) -> String {
     let role = state.agent(agent).map_or("", |a| a.role.as_str());
     match state.project().and_then(|p| p.team.position(agent)) {
         Some(Position::Ceo { .. }) => format!("Project lead: {agent}\n"),
-        Some(Position::Lead { .. }) => format!("Team lead {role}: {agent}\n"),
+        Some(Position::TeamLead { .. }) => format!("Team lead {role}: {agent}\n"),
         _ => format!("Worker {role}: {agent}\n"),
     }
 }

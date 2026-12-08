@@ -13,7 +13,7 @@ use x100_core::process::ProcessName;
 use x100_core::settings::DaemonSettings;
 use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::task::{Progress, TaskState, Verdict};
-use x100_core::team::LeadSpec;
+use x100_core::team::TeamLeadSpec;
 use x100_core::testing::{Fernleaf, fernleaf};
 use x100_core::time::{Clock, FakeClock};
 use x100_core::tool::{AgentOutcome, Delegated, Delegatee, JobRequest, Recipient, ToolCall};
@@ -312,7 +312,7 @@ fn progress() -> Progress {
 fn only_the_ceo_forms_the_team_and_only_the_first_time() {
     let s = scene();
     let call = ToolCall::FormTeam {
-        leads: vec![LeadSpec {
+        team_leads: vec![TeamLeadSpec {
             role: "Ops".into(),
             charter: "Ops.".into(),
             effort: EffortRange::FULL,
@@ -333,13 +333,13 @@ fn only_the_ceo_forms_the_team_and_only_the_first_time() {
 #[test]
 fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
     let mut s = scene();
-    let first_lead =
+    let first_team_lead =
         s.f.log
             .iter()
             .position(|e| matches!(e.event, x100_core::event::ProjectEvent::AgentAdded(_)))
             .unwrap();
-    s.state = ProjectState::fold(&s.f.log[..first_lead]).unwrap();
-    let leads = [
+    s.state = ProjectState::fold(&s.f.log[..first_team_lead]).unwrap();
+    let team_leads = [
         "Tech",
         "Product",
         "Marketing",
@@ -348,14 +348,14 @@ fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
         "Sales",
         "Data",
     ]
-    .map(|role| LeadSpec {
+    .map(|role| TeamLeadSpec {
         role: role.into(),
         charter: format!("{role}."),
         effort: EffortRange::FULL,
         budget: Money::from_dollars(1),
     })
     .to_vec();
-    let after = s.folds(s.f.ceo, &ToolCall::FormTeam { leads });
+    let after = s.folds(s.f.ceo, &ToolCall::FormTeam { team_leads });
     let ceo = after.agent(s.f.ceo).unwrap().appearance;
     assert_eq!(ceo, Appearance::default());
     let looks: Vec<Appearance> = after
@@ -410,8 +410,8 @@ fn only_the_ceo_sets_effort_and_budgets_and_budgets_stay_inside_the_total() {
             .contains("only the project lead calls `set_effort`")
     );
     assert!(s.call(s.f.ceo, &effort).is_ok());
-    let budget = |lead, dollars| ToolCall::SetBudget {
-        lead,
+    let budget = |team_lead, dollars| ToolCall::SetBudget {
+        team_lead,
         budget: Money::from_dollars(dollars),
     };
     assert!(
@@ -506,11 +506,14 @@ fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
         s.refused(s.f.tech, &delegate(research, Effort::Low))
             .contains("not one of your workers")
     );
-    let lead = s.refused(
+    let team_lead = s.refused(
         s.f.tech,
         &delegate(Delegatee::Child(s.f.product), Effort::Low),
     );
-    assert!(lead.contains("comments on a task thread"), "{lead}");
+    assert!(
+        team_lead.contains("comments on a task thread"),
+        "{team_lead}"
+    );
     assert!(
         s.refused(s.f.tech, &delegate(Delegatee::Child(s.f.tech), Effort::Low))
             .contains("itself")
@@ -628,14 +631,14 @@ fn the_chief_can_create_and_delegate_to_managers_and_non_managers() {
     assert!(after.project().unwrap().team.is_manager(plat.id));
 
     let mut s_pre = scene();
-    let first_lead = s_pre
+    let first_team_lead = s_pre
         .f
         .log
         .iter()
         .position(|e| matches!(e.event, x100_core::event::ProjectEvent::AgentAdded(_)))
         .unwrap();
-    s_pre.state = ProjectState::fold(&s_pre.f.log[..first_lead]).unwrap();
-    let empty = s_pre.refused(s_pre.f.ceo, &ToolCall::FormTeam { leads: vec![] });
+    s_pre.state = ProjectState::fold(&s_pre.f.log[..first_team_lead]).unwrap();
+    let empty = s_pre.refused(s_pre.f.ceo, &ToolCall::FormTeam { team_leads: vec![] });
     assert!(empty.contains("at least one lead"), "{empty}");
 }
 

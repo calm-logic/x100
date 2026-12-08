@@ -4,7 +4,7 @@ use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::skill::{SkillChange, SkillName};
-use x100_core::team::{LeadSpec, TeamChange, TeamStep};
+use x100_core::team::{TeamChange, TeamLeadSpec, TeamStep};
 use x100_core::testing::deploy_skill;
 use x100_core::tool::{Proposal, ToolCall};
 
@@ -82,20 +82,20 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
             signals: vec![super::signal()],
         })
     };
-    let lead = TeamChange::AddLead(LeadSpec {
+    let team_lead = TeamChange::AddTeamLead(TeamLeadSpec {
         role: "Ops".into(),
         charter: "Keeps it running.".into(),
         effort: EffortRange::FULL,
         budget: Money::from_dollars(1),
     });
     let telemetry = "Deploys failed 4 of 6 times in the log (#120, #188); nobody owns them.";
-    let after = s.folds(s.f.ceo, &team(vec![lead.clone()], telemetry));
+    let after = s.folds(s.f.ceo, &team(vec![team_lead.clone()], telemetry));
     assert!(
         after.agents().any(|a| a.role == "Ops"),
         "the new lead joins once the events are appended"
     );
     assert!(
-        s.refused(s.f.ceo, &team(vec![lead], "  "))
+        s.refused(s.f.ceo, &team(vec![team_lead], "  "))
             .contains("telemetry")
     );
     assert!(
@@ -132,7 +132,7 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
         e,
         ProjectEvent::TeamChanged(c) if c.steps == [TeamStep::Retire { agent: idle.id }]
     )));
-    let idle_lead = s
+    let idle_team_lead = s
         .state
         .agents()
         .find(|a| {
@@ -140,14 +140,14 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
                 && a.open_tasks.is_empty()
                 && matches!(
                     s.state.project().unwrap().team.position(a.id),
-                    Some(x100_core::agent::Position::Lead { .. })
+                    Some(x100_core::agent::Position::TeamLead { .. })
                 )
         })
         .expect("Fernleaf has an idle lead")
         .id;
     let into_chief = team(
         vec![TeamChange::Fold {
-            lead: idle_lead,
+            team_lead: idle_team_lead,
             into: s.f.ceo,
         }],
         telemetry,
@@ -156,7 +156,7 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
     assert!(refused.contains("is not a lead"), "{refused}");
     let into_tech = team(
         vec![TeamChange::Fold {
-            lead: idle_lead,
+            team_lead: idle_team_lead,
             into: s.f.tech,
         }],
         telemetry,

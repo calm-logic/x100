@@ -632,11 +632,11 @@ impl Orchestrator {
     pub async fn set_budget(
         &self,
         project: ProjectId,
-        lead: AgentId,
+        team_lead: AgentId,
         budget: Money,
     ) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
-        blocking(move || builder::set_budget(&ctx, lead, budget)).await
+        blocking(move || builder::set_budget(&ctx, team_lead, budget)).await
     }
 
     pub async fn set_effort(

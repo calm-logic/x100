@@ -24,7 +24,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Queue up" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Queue up three features", ask = "Ship A, B and C.", attachments = [] } }, effort = "medium" } }, save = "epic" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech has it.", done = 10 } } } },
 ]
@@ -343,7 +343,7 @@ async fn a_pending_task_cancelled_frees_nothing_and_is_never_delivered() {
     w.finish().await;
 }
 
-const LEAD: &str = r#"
+const TEAM_LEAD: &str = r#"
 [harness]
 name = "fake-queue"
 
@@ -357,7 +357,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Two for Tech" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "First for Tech", ask = "One.", attachments = [] } }, effort = "medium" } }, save = "one" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Second for Tech", ask = "Two.", attachments = [] } }, effort = "medium" } }, save = "two" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech has both.", done = 10 } } } },
@@ -373,8 +373,8 @@ steps = [
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lead_given_a_second_task_while_it_holds_one_is_started_on_it() {
-    let w = World::new(Setup::new(LEAD)).await;
+async fn a_team_lead_given_a_second_task_while_it_holds_one_is_started_on_it() {
+    let w = World::new(Setup::new(TEAM_LEAD)).await;
     w.send("Two for Tech").await;
     w.until("Tech holds both", |s| {
         ["First for Tech", "Second for Tech"].iter().all(|t| {

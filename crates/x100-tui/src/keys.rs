@@ -628,8 +628,8 @@ impl App {
         match key.code {
             KeyCode::Char('b') => self.ask("Project budget in dollars", Then::ProjectBudget),
             KeyCode::Char('e') => {
-                if let Some(Target::Lead(lead)) = self.selected() {
-                    self.ask("Lead's budget in dollars", Then::LeadBudget(lead));
+                if let Some(Target::TeamLead(team_lead)) = self.selected() {
+                    self.ask("Lead's budget in dollars", Then::TeamLeadBudget(team_lead));
                 }
             }
             _ => {}

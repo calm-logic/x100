@@ -12,7 +12,7 @@ use x100_core::run::{Incompatible, Lease};
 use x100_core::skill::{SkillChange, SkillName};
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
 use x100_core::task::{Progress, Verdict};
-use x100_core::team::{LeadSpec, TeamChange};
+use x100_core::team::{TeamChange, TeamLeadSpec};
 use x100_core::time::Timestamp;
 use x100_core::tool::{
     AgentOutcome, Delegated, Delegatee, JobRequest, Proposal, Recipient, ToolCall,
@@ -176,7 +176,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             filter: Default::default(),
         },
         ToolCall::FormTeam {
-            leads: vec![LeadSpec {
+            team_leads: vec![TeamLeadSpec {
                 role: "Product".into(),
                 charter: "c".into(),
                 effort: range,
@@ -188,7 +188,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             range,
         },
         ToolCall::SetBudget {
-            lead: agent(1),
+            team_lead: agent(1),
             budget: Money::from_dollars(8),
         },
         ToolCall::ReadLog {
@@ -206,7 +206,7 @@ fn every_tool_call_round_trips_inside_an_action() {
         ToolCall::ProposeChange(Proposal::Team {
             changes: vec![
                 TeamChange::Fold {
-                    lead: agent(1),
+                    team_lead: agent(1),
                     into: agent(3),
                 },
                 TeamChange::Promote {
@@ -251,7 +251,9 @@ fn inbox_items_and_routines_round_trip() {
             task: TaskId::from_u128(1),
             turns: 2,
         },
-        InboxItem::BudgetReached { lead: agent(1) },
+        InboxItem::BudgetReached {
+            team_lead: agent(1),
+        },
         InboxItem::Raised {
             task: TaskId::from_u128(2),
         },

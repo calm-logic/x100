@@ -38,7 +38,7 @@ steps = [
   { call = { start_task = { task = "{{launch.task}}" } } },
   { text = "Reading the brief: the BRD first, then a team." },
   { call = { write_spec = { spec = "prd", status = "draft", body = "# PRD\n- PRD-1: Waitlist signup form and plant showcase." } } },
-  { call = { form_team = { leads = [
+  { call = { form_team = { team_leads = [
       { role = "Tech", charter = "Tech for Fernleaf.", effort = { min = "medium", max = "max" }, budget = 15000000 },
       { role = "Product", charter = "Product for Fernleaf.", effort = { min = "low", max = "high" }, budget = 8000000 },
       { role = "Marketing", charter = "Marketing for Fernleaf.", effort = { min = "low", max = "medium" }, budget = 5000000 },

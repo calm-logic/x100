@@ -172,7 +172,7 @@ fn project() -> Log {
         (
             TECH,
             "Tech",
-            Position::Lead {
+            Position::TeamLead {
                 effort: EffortRange::FULL,
                 budget: Money::from_micros(1_000_000),
             },
@@ -180,7 +180,7 @@ fn project() -> Log {
         (
             DESIGN,
             "Design",
-            Position::Lead {
+            Position::TeamLead {
                 effort: EffortRange::FULL,
                 budget: Money::from_micros(1_000_000),
             },

@@ -132,25 +132,25 @@ impl Open {
 }
 
 #[test]
-fn the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page() {
+fn the_ceo_is_drawn_like_its_team_leads_and_its_look_changes_from_its_page() {
     let mut o = fernleaf();
     let s = o.state();
     let ceo = s.project().unwrap().ceo;
 
     assert_eq!(o.ceo_look(), Appearance::default());
-    let leads: Vec<Appearance> = s
+    let team_leads: Vec<Appearance> = s
         .children(ceo)
         .into_iter()
         .map(|a| s.agent(a).unwrap().appearance)
         .collect();
-    assert_eq!(leads.len(), 3);
+    assert_eq!(team_leads.len(), 3);
     assert!(
-        leads
+        team_leads
             .iter()
             .all(|l| l.hue.is_none() && l.outline != Outline::Circle)
     );
-    let outlines: BTreeSet<_> = leads.iter().map(|l| l.outline).collect();
-    assert_eq!(outlines.len(), 3, "{leads:?}");
+    let outlines: BTreeSet<_> = team_leads.iter().map(|l| l.outline).collect();
+    assert_eq!(outlines.len(), 3, "{team_leads:?}");
     for (_, look) in s.agents().map(|a| (a.id, a.appearance)) {
         assert!(Outline::ALL.contains(&look.outline));
     }
@@ -162,7 +162,7 @@ fn the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page() {
     if o.has("idle-agents".into()) {
         click(&mut o.vcx, "idle-agents");
     }
-    for look in &leads {
+    for look in &team_leads {
         assert!(o.has(x100_app::face::selector(*look)), "{look:?}");
     }
 

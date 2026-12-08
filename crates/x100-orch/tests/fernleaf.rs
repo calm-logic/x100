@@ -83,12 +83,12 @@ async fn fernleaf_runs_as_an_organisation() {
     assert!(s.spec(SpecKind::Prd).is_some() && s.spec(SpecKind::Add).is_some());
 
     let team = &s.project().unwrap().team;
-    let leads: BTreeSet<_> = team
+    let team_leads: BTreeSet<_> = team
         .members()
-        .filter(|(_, p)| matches!(p, Position::Lead { .. }))
+        .filter(|(_, p)| matches!(p, Position::TeamLead { .. }))
         .map(|(id, _)| id)
         .collect();
-    assert_eq!(leads, BTreeSet::from([tech, product, marketing]));
+    assert_eq!(team_leads, BTreeSet::from([tech, product, marketing]));
     let under = |a: AgentId| -> BTreeSet<String> {
         s.children(a)
             .into_iter()
@@ -106,14 +106,14 @@ async fn fernleaf_runs_as_an_organisation() {
     );
     assert_eq!(under(marketing), ["Copywriter"].map(String::from).into());
 
-    for lead in [tech, product, marketing] {
+    for team_lead in [tech, product, marketing] {
         let first_item = first_seq(
             &log,
-            |e| matches!(e, ProjectEvent::Agent { agent, event: AgentEvent::Delivered { .. } } if *agent == lead),
+            |e| matches!(e, ProjectEvent::Agent { agent, event: AgentEvent::Delivered { .. } } if *agent == team_lead),
         );
         let first_lease = first_seq(
             &log,
-            |e| matches!(e, ProjectEvent::RunOpened(r) if r.agent == lead),
+            |e| matches!(e, ProjectEvent::RunOpened(r) if r.agent == team_lead),
         );
         assert!(
             first_item < first_lease,
@@ -173,19 +173,22 @@ async fn fernleaf_runs_as_an_organisation() {
         "{ceo_pack}"
     );
     assert!(ceo_pack.contains("It does not apply to your own work"));
-    let lead_pack = first_pack(tech);
+    let team_lead_pack = first_pack(tech);
     assert!(
-        lead_pack.contains("SKILLS YOU CAN LOAD (`load_skill`, by name):\n"),
-        "{lead_pack}"
+        team_lead_pack.contains("SKILLS YOU CAN LOAD (`load_skill`, by name):\n"),
+        "{team_lead_pack}"
     );
     for name in ["build-and-verify", "design", "brand-kit", "brand-voice"] {
         assert!(
-            lead_pack.contains(&format!("\n- {name} (version ")),
-            "{lead_pack}"
+            team_lead_pack.contains(&format!("\n- {name} (version ")),
+            "{team_lead_pack}"
         );
     }
-    assert!(!lead_pack.contains("\nSKILL "), "{lead_pack}");
-    assert!(!lead_pack.contains("executive-summary"), "{lead_pack}");
+    assert!(!team_lead_pack.contains("\nSKILL "), "{team_lead_pack}");
+    assert!(
+        !team_lead_pack.contains("executive-summary"),
+        "{team_lead_pack}"
+    );
 
     let statuses: Vec<_> = log
         .iter()

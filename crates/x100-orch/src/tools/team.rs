@@ -10,7 +10,7 @@ use x100_core::ledger::Budgets;
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::spec::{SpecKind, SpecRevision, SpecStatus};
-use x100_core::team::{LeadSpec, TeamOp};
+use x100_core::team::{TeamLeadSpec, TeamOp};
 
 use super::{At, Plan, Refusal};
 use crate::ids::new_id;
@@ -30,11 +30,11 @@ fn one(at: &At, event: ProjectEvent) -> Plan {
     }
 }
 
-pub(super) fn form(at: &At, leads: &[LeadSpec]) -> Result<Plan, Refusal> {
+pub(super) fn form(at: &At, team_leads: &[TeamLeadSpec]) -> Result<Plan, Refusal> {
     let team = &at.project.team;
     if team
         .members()
-        .any(|(_, p)| matches!(p, Position::Lead { .. }))
+        .any(|(_, p)| matches!(p, Position::TeamLead { .. }))
     {
         return Err(
             "the team is formed already: every later change to it is proposed to the builder \
@@ -42,7 +42,7 @@ pub(super) fn form(at: &At, leads: &[LeadSpec]) -> Result<Plan, Refusal> {
                 .into(),
         );
     }
-    if leads.is_empty() {
+    if team_leads.is_empty() {
         return Err(
             "a team needs at least one lead, since the project lead hands work only to leads. One is \
              enough for a small project: name it for the area of the work, such as Tech for a \
@@ -51,23 +51,23 @@ pub(super) fn form(at: &At, leads: &[LeadSpec]) -> Result<Plan, Refusal> {
         );
     }
     let mut roles = BTreeSet::new();
-    for lead in leads {
-        let role = lead.role.trim().to_lowercase();
+    for team_lead in team_leads {
+        let role = team_lead.role.trim().to_lowercase();
         if role.is_empty() {
             return Err("every lead needs a role".into());
         }
         if !roles.insert(role) {
-            return Err(format!("two leads are named {}", lead.role));
+            return Err(format!("two leads are named {}", team_lead.role));
         }
     }
     let mut events = Vec::new();
     let mut shaped = team.clone();
     let mut outlines = Vec::new();
-    for lead in leads {
+    for team_lead in team_leads {
         let id = new_id(at.ctx.clock, AgentId::new);
-        let position = Position::Lead {
-            effort: lead.effort,
-            budget: lead.budget,
+        let position = Position::TeamLead {
+            effort: team_lead.effort,
+            budget: team_lead.budget,
         };
         shaped = shaped
             .apply(&TeamOp::Join {
@@ -81,8 +81,8 @@ pub(super) fn form(at: &At, leads: &[LeadSpec]) -> Result<Plan, Refusal> {
             Actor::Agent(at.id()),
             ProjectEvent::AgentAdded(Agent {
                 id,
-                role: lead.role.clone(),
-                charter: lead.charter.clone(),
+                role: team_lead.role.clone(),
+                charter: team_lead.charter.clone(),
                 position,
                 appearance,
                 max_concurrency: 1,
@@ -90,7 +90,7 @@ pub(super) fn form(at: &At, leads: &[LeadSpec]) -> Result<Plan, Refusal> {
         ));
     }
     Budgets::in_force(&at.project.settings, &shaped)
-        .check_leads()
+        .check_team_leads()
         .map_err(|e| e.to_string())?;
     Ok(Plan {
         events,
@@ -107,21 +107,21 @@ pub(super) fn set_effort(at: &At, agent: AgentId, range: EffortRange) -> Result<
     Ok(one(at, event))
 }
 
-pub(super) fn set_budget(at: &At, lead: AgentId, budget: Money) -> Result<Plan, Refusal> {
-    at.live_agent(lead)?;
+pub(super) fn set_budget(at: &At, team_lead: AgentId, budget: Money) -> Result<Plan, Refusal> {
+    at.live_agent(team_lead)?;
     let shaped = at
         .project
         .team
         .apply(&TeamOp::SetBudget {
-            agent: lead,
+            agent: team_lead,
             budget,
         })
         .map_err(|e| e.to_string())?;
     Budgets::in_force(&at.project.settings, &shaped)
-        .check_leads()
+        .check_team_leads()
         .map_err(|e| e.to_string())?;
     let event = ProjectEvent::Agent {
-        agent: lead,
+        agent: team_lead,
         event: AgentEvent::BudgetSet(budget),
     };
     Ok(one(at, event))
@@ -437,7 +437,7 @@ pub(super) fn create_worker(
         })
         .map_err(|e| e.to_string())?;
     Budgets::in_force(&at.project.settings, &shaped)
-        .check_leads()
+        .check_team_leads()
         .map_err(|e| e.to_string())?;
     let appearance = at.child_look(&[]);
     let agent = Agent {

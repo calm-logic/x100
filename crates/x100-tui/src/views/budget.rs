@@ -170,12 +170,12 @@ pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
     prompt_cache(&mut page, &v.cache);
     capacity(&mut page, c, room);
     page.blank().heading("Leads");
-    if v.leads.is_empty() {
+    if v.team_leads.is_empty() {
         page.text("  No leads yet.");
     }
-    let mut leads: Vec<_> = v.leads.iter().collect();
-    leads.sort_by_key(|(id, _)| c.p.agent(**id).map(|a| (a.joined, a.role.clone())));
-    for (id, l) in leads {
+    let mut team_leads: Vec<_> = v.team_leads.iter().collect();
+    team_leads.sort_by_key(|(id, _)| c.p.agent(**id).map(|a| (a.joined, a.role.clone())));
+    for (id, l) in team_leads {
         let mut parts = vec![
             span(
                 format!("  {}", cell(&super::role(c.p, *id), 14)),
@@ -187,7 +187,7 @@ pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
         if l.stopped {
             parts.push(span("  Stopped at its budget", BAD));
         }
-        page.row(spans(parts), Target::Lead(*id));
+        page.row(spans(parts), Target::TeamLead(*id));
     }
     page.blank().heading("Spend per agent");
     let mut agents: Vec<_> = c.p.agents().collect();

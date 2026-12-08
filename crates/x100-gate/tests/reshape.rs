@@ -11,14 +11,14 @@ use x100_core::party::{Actor, Party};
 use x100_core::project::SettingChange;
 use x100_core::signal::{Reflection, Trigger};
 use x100_core::task::{Assignment, Opening, Task};
-use x100_core::team::{LeadSpec, TeamChange, TeamChanged, TeamStep};
+use x100_core::team::{TeamChange, TeamChanged, TeamLeadSpec, TeamStep};
 use x100_core::testing::Fernleaf;
 use x100_core::time::Timestamp;
 use x100_core::tool::{Proposal, ToolCall};
 use x100_gate::rule;
 
-fn lead(budget: Money) -> LeadSpec {
-    LeadSpec {
+fn team_lead(budget: Money) -> TeamLeadSpec {
+    TeamLeadSpec {
         role: "Research".into(),
         charter: "Finds out why the score is flat.".into(),
         effort: EffortRange::new(Effort::Low, Effort::High).unwrap(),
@@ -108,7 +108,9 @@ fn close(state: &mut ProjectState) {
 }
 
 fn add(dollars: u64) -> Vec<TeamChange> {
-    vec![TeamChange::AddLead(lead(Money::from_dollars(dollars)))]
+    vec![TeamChange::AddTeamLead(team_lead(Money::from_dollars(
+        dollars,
+    )))]
 }
 
 fn allowed(state: &ProjectState, f: &Fernleaf, call: ToolCall) {
@@ -140,7 +142,7 @@ fn the_chiefs_own_change_waits_only_for_every_decision() {
     for level in LEVELS {
         let (state, f, given) = ready(level);
         let call = propose(
-            vec![TeamChange::AddLead(lead(Money::from_dollars(1)))],
+            vec![TeamChange::AddTeamLead(team_lead(Money::from_dollars(1)))],
             vec![given],
         );
         let r = ruling(&state, &tool(f.ceo, call));
@@ -164,7 +166,7 @@ fn with_the_setting_off_the_same_change_is_held_at_every_level() {
         let (mut state, f, given) = ready(level);
         reshape(&mut state, false);
         let call = propose(
-            vec![TeamChange::AddLead(lead(Money::from_dollars(1)))],
+            vec![TeamChange::AddTeamLead(team_lead(Money::from_dollars(1)))],
             vec![given],
         );
         let held = why(&state, &f, call);
@@ -179,7 +181,7 @@ fn with_the_setting_off_the_same_change_is_held_at_every_level() {
 fn outside_its_bounds_a_change_is_held_and_says_why() {
     let (mut state, f) = fern(AskMeAbout::Nothing);
     reshape(&mut state, true);
-    let add = || vec![TeamChange::AddLead(lead(Money::from_dollars(1)))];
+    let add = || vec![TeamChange::AddTeamLead(team_lead(Money::from_dollars(1)))];
     let first_signal = state.signals()[0].seq;
     let held = why(&state, &f, propose(add(), vec![first_signal]));
     assert!(held.contains("only from a reflection"), "{held}");
@@ -191,7 +193,7 @@ fn outside_its_bounds_a_change_is_held_and_says_why() {
     let marketing = f.marketing;
     let recycled = vec![
         TeamChange::Retire { agent: marketing },
-        TeamChange::AddLead(lead(Money::from_dollars(21))),
+        TeamChange::AddTeamLead(team_lead(Money::from_dollars(21))),
     ];
     let held = why(&state, &f, propose(recycled, vec![given]));
     assert!(held.contains("a retired lead spent"), "{held}");
@@ -221,7 +223,7 @@ fn outside_its_bounds_a_change_is_held_and_says_why() {
         id: x100_core::id::AgentId::from_u128(0x7ea),
         role: "Research".into(),
         charter: "c".into(),
-        position: x100_core::agent::Position::Lead {
+        position: x100_core::agent::Position::TeamLead {
             effort: EffortRange::FULL,
             budget: Money::from_dollars(1),
         },
@@ -247,7 +249,7 @@ fn outside_its_bounds_a_change_is_held_and_says_why() {
 fn a_held_change_says_whether_it_waits_at_every_level() {
     let (state, f, given) = ready(AskMeAbout::EveryDecision);
     let call = propose(
-        vec![TeamChange::AddLead(lead(Money::from_dollars(1)))],
+        vec![TeamChange::AddTeamLead(team_lead(Money::from_dollars(1)))],
         vec![given],
     );
     let action = tool(f.ceo, call);
@@ -347,10 +349,10 @@ fn a_change_after_its_reflection_ended_is_held() {
 
 #[test]
 fn a_change_past_the_chiefs_bounds_is_held_for_the_builder() {
-    use x100_gate::{CHIEF_CHANGES, CHIEF_LEADS, CHIEF_LEAST_BUDGET};
+    use x100_gate::{CHIEF_CHANGES, CHIEF_LEAST_BUDGET, CHIEF_TEAM_LEADS};
     let (mut state, f, given) = ready(AskMeAbout::Nothing);
-    let leads = |s: &ProjectState| s.project().unwrap().team.lead_budgets().count();
-    assert_eq!(leads(&state), 3, "Tech, Product and Marketing");
+    let team_leads = |s: &ProjectState| s.project().unwrap().team.team_lead_budgets().count();
+    assert_eq!(team_leads(&state), 3, "Tech, Product and Marketing");
 
     let many: Vec<TeamChange> = (0..=CHIEF_CHANGES).flat_map(|_| add(1)).collect();
     let held = why(&state, &f, propose(many, vec![given]));
@@ -365,7 +367,7 @@ fn a_change_past_the_chiefs_bounds_is_held_for_the_builder() {
     let held = why(
         &state,
         &f,
-        propose(vec![TeamChange::AddLead(lead(under))], vec![given]),
+        propose(vec![TeamChange::AddTeamLead(team_lead(under))], vec![given]),
     );
     assert!(held.contains("under the"), "{held}");
     let promote = TeamChange::Promote {
@@ -382,7 +384,7 @@ fn a_change_past_the_chiefs_bounds_is_held_for_the_builder() {
     let held = why(&state, &f, propose(everyone, vec![given]));
     assert!(held.contains("no lead"), "{held}");
 
-    for n in 0..(CHIEF_LEADS - leads(&state)) {
+    for n in 0..(CHIEF_TEAM_LEADS - team_leads(&state)) {
         push(
             &mut state,
             Actor::Agent(f.ceo),
@@ -390,7 +392,7 @@ fn a_change_past_the_chiefs_bounds_is_held_for_the_builder() {
                 id: x100_core::id::AgentId::from_u128(0xa00 + n as u128),
                 role: format!("Lead {n}"),
                 charter: "c".into(),
-                position: x100_core::agent::Position::Lead {
+                position: x100_core::agent::Position::TeamLead {
                     effort: EffortRange::FULL,
                     budget: Money::from_dollars(1),
                 },
@@ -399,16 +401,16 @@ fn a_change_past_the_chiefs_bounds_is_held_for_the_builder() {
             }),
         );
     }
-    assert_eq!(leads(&state), CHIEF_LEADS);
+    assert_eq!(team_leads(&state), CHIEF_TEAM_LEADS);
     let held = why(&state, &f, propose(add(1), vec![given]));
     assert!(
-        held.contains(&format!("it would leave {} leads", CHIEF_LEADS + 1)),
+        held.contains(&format!("it would leave {} leads", CHIEF_TEAM_LEADS + 1)),
         "{held}"
     );
     let swap = || {
         vec![
             TeamChange::Retire { agent: f.marketing },
-            TeamChange::AddLead(lead(Money::from_dollars(1))),
+            TeamChange::AddTeamLead(team_lead(Money::from_dollars(1))),
         ]
     };
     allowed(&state, &f, propose(swap(), vec![given]));
@@ -420,7 +422,7 @@ fn a_change_past_the_chiefs_bounds_is_held_for_the_builder() {
             id: x100_core::id::AgentId::from_u128(0xaff),
             role: "Lead the builder added".into(),
             charter: "c".into(),
-            position: x100_core::agent::Position::Lead {
+            position: x100_core::agent::Position::TeamLead {
                 effort: EffortRange::FULL,
                 budget: Money::from_dollars(1),
             },
@@ -428,11 +430,11 @@ fn a_change_past_the_chiefs_bounds_is_held_for_the_builder() {
             max_concurrency: 1,
         }),
     );
-    assert_eq!(leads(&state), CHIEF_LEADS + 1);
+    assert_eq!(team_leads(&state), CHIEF_TEAM_LEADS + 1);
     allowed(&state, &f, propose(swap(), vec![given]));
     let held = why(&state, &f, propose(add(1), vec![given]));
     assert!(
-        held.contains(&format!("it would leave {} leads", CHIEF_LEADS + 2)),
+        held.contains(&format!("it would leave {} leads", CHIEF_TEAM_LEADS + 2)),
         "{held}"
     );
 }

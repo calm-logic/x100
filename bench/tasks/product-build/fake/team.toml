@@ -35,7 +35,7 @@ steps = [
   { call = { write_spec = { spec = "prd", status = "draft", body = "- PRD-1: Books are added, lent, returned and searched, on the page and in the API." } } },
   { call = { write_spec = { spec = "add", status = "draft", body = "- ADD-1: One Python app serves the page and the API." } } },
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds Shelf's page and API.", effort = { min = "low", max = "high" }, budget = 2000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds Shelf's page and API.", effort = { min = "low", max = "high" }, budget = 2000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the books", ask = "Adding and listing books, on the page and in the API.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
@@ -45,7 +45,7 @@ steps = [
 when = { input_contains = "Stall signal: " }
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { propose_change = { team = { changes = [{ add_lead = { role = "Product", charter = "Reads the brief against what is built, and builds what is missing.", effort = { min = "low", max = "high" }, budget = 1000000 } }], telemetry = "The score has been 15 of 25 for three rounds while Tech polished.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "reshaped" },
+  { call = { propose_change = { team = { changes = [{ add_team_lead = { role = "Product", charter = "Reads the brief against what is built, and builds what is missing.", effort = { min = "low", max = "high" }, budget = 1000000 } }], telemetry = "The score has been 15 of 25 for three rounds while Tech polished.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "reshaped" },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Added a Product lead." } } },
   { call = { delegate = { to = { child = "{{reshaped.Product}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Find what the brief asks for that is missing, and build it.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Product.", done = 10 } } } },

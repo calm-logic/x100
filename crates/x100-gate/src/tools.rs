@@ -53,7 +53,7 @@ pub fn rule(
             };
         }
         T::FormTeam { .. } => {
-            if has_lead(state) {
+            if has_team_lead(state) {
                 &rule::TEAM_CHANGE
             } else {
                 &rule::FORM_FIRST
@@ -79,7 +79,7 @@ pub fn rule(
                 &rule::EFFORT_LOWERED
             }
         }
-        T::SetBudget { lead, budget } => return budget_rule(state, *lead, *budget),
+        T::SetBudget { team_lead, budget } => return budget_rule(state, *team_lead, *budget),
         T::ReadSpec { .. }
         | T::ReadFile { .. }
         | T::SearchLog { .. }
@@ -146,17 +146,17 @@ pub fn rule(
     Matched::of(row)
 }
 
-fn has_lead(state: &ProjectState) -> bool {
+fn has_team_lead(state: &ProjectState) -> bool {
     state.project().is_some_and(|p| {
         p.team
             .members()
-            .any(|(_, pos)| matches!(pos, Position::Lead { .. }))
+            .any(|(_, pos)| matches!(pos, Position::TeamLead { .. }))
     })
 }
 
 pub const CHIEF_CHANGES: usize = 3;
 
-pub const CHIEF_LEADS: usize = 6;
+pub const CHIEF_TEAM_LEADS: usize = 6;
 
 pub const CHIEF_SIGNALS: usize = 10;
 
@@ -218,8 +218,8 @@ fn chief_reshapes(
         ));
     }
     let team = &project.team;
-    let lead_budget = |a: AgentId| match team.position(a) {
-        Some(Position::Lead { budget, .. }) if !team.is_retired(a) => budget.micros(),
+    let team_lead_budget = |a: AgentId| match team.position(a) {
+        Some(Position::TeamLead { budget, .. }) if !team.is_retired(a) => budget.micros(),
         _ => 0,
     };
     let mut retiring: BTreeSet<AgentId> = BTreeSet::new();
@@ -227,9 +227,12 @@ fn chief_reshapes(
     let mut joining = 0;
     for change in changes {
         let budget = match change {
-            TeamChange::AddLead(lead) => lead.budget,
+            TeamChange::AddTeamLead(team_lead) => team_lead.budget,
             TeamChange::Promote { budget, .. } => *budget,
-            TeamChange::Retire { agent } | TeamChange::Fold { lead: agent, .. } => {
+            TeamChange::Retire { agent }
+            | TeamChange::Fold {
+                team_lead: agent, ..
+            } => {
                 retiring.insert(*agent);
                 continue;
             }
@@ -246,33 +249,35 @@ fn chief_reshapes(
         added = added.saturating_add(budget.micros());
         joining += 1;
     }
-    let leads = team.lead_budgets().count();
+    let team_leads = team.team_lead_budgets().count();
     let leaving = retiring
         .iter()
         .filter(|a| {
-            matches!(team.position(**a), Some(Position::Lead { .. })) && !team.is_retired(**a)
+            matches!(team.position(**a), Some(Position::TeamLead { .. })) && !team.is_retired(**a)
         })
         .count();
-    let after = leads + joining - leaving;
-    if after > CHIEF_LEADS && after > leads {
+    let after = team_leads + joining - leaving;
+    if after > CHIEF_TEAM_LEADS && after > team_leads {
         return Err(format!(
-            "it would leave {after} leads, and the project lead takes the team past {CHIEF_LEADS} leads \
+            "it would leave {after} leads, and the project lead takes the team past {CHIEF_TEAM_LEADS} leads \
              only with the builder"
         ));
     }
-    if after == 0 && leads > 0 {
+    if after == 0 && team_leads > 0 {
         return Err("it would leave the team with no lead".into());
     }
     let held: u64 = team
-        .lead_budgets()
+        .team_lead_budgets()
         .filter(|(a, _)| !retiring.contains(a))
         .map(|(_, b)| b.micros())
         .sum();
     let spent_by_gone: u64 = state
         .spend()
-        .leads
+        .team_leads
         .iter()
-        .filter(|(a, _)| team.is_retired(**a) || (retiring.contains(a) && lead_budget(**a) > 0))
+        .filter(|(a, _)| {
+            team.is_retired(**a) || (retiring.contains(a) && team_lead_budget(**a) > 0)
+        })
         .map(|(_, m)| m.micros())
         .sum();
     let total = project.settings.budget.micros();
@@ -286,11 +291,11 @@ fn chief_reshapes(
     Ok(())
 }
 
-fn budget_rule(state: &ProjectState, lead: AgentId, new: x100_core::money::Money) -> Matched {
+fn budget_rule(state: &ProjectState, team_lead: AgentId, new: x100_core::money::Money) -> Matched {
     let Some(project) = state.project() else {
         return Matched::of(&rule::BUDGET_LOWERED);
     };
-    let Some(Position::Lead { budget: now, .. }) = project.team.position(lead) else {
+    let Some(Position::TeamLead { budget: now, .. }) = project.team.position(team_lead) else {
         return Matched::of(&rule::BUDGET_LOWERED);
     };
     if new <= *now {
@@ -298,8 +303,8 @@ fn budget_rule(state: &ProjectState, lead: AgentId, new: x100_core::money::Money
     }
     let others: u64 = project
         .team
-        .lead_budgets()
-        .filter(|(id, _)| *id != lead)
+        .team_lead_budgets()
+        .filter(|(id, _)| *id != team_lead)
         .map(|(_, b)| b.micros())
         .sum();
     let total = others.saturating_add(new.micros());

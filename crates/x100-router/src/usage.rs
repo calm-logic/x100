@@ -38,7 +38,9 @@ pub fn heard(
         return Vec::new();
     }
     let settings = daemon.settings();
-    let lowest = settings.new_work_below.min(settings.chief_and_leads_below);
+    let lowest = settings
+        .new_work_below
+        .min(settings.chief_and_team_leads_below);
     let mut out = Vec::new();
     for w in &windows {
         let at = w.resets_at.unwrap_or(now + settings.limit_fallback);
@@ -188,7 +190,9 @@ pub fn release(
     now: Timestamp,
 ) -> Result<(DaemonEvent, Released), NotHeld> {
     let settings = daemon.settings();
-    let lowest = settings.new_work_below.min(settings.chief_and_leads_below);
+    let lowest = settings
+        .new_work_below
+        .min(settings.chief_and_team_leads_below);
     let known = daemon
         .windows(account)
         .iter()

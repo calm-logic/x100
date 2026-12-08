@@ -183,7 +183,7 @@ fn all_settings(s: &DaemonSettings) -> Vec<DaemonSetting> {
         D::CoolOff(s.cool_off),
         D::TerminalConnectionsPerLogin(s.terminal_connections_per_login),
         D::NewWorkBelow(s.new_work_below),
-        D::ChiefAndLeadsBelow(s.chief_and_leads_below),
+        D::ChiefAndTeamLeadsBelow(s.chief_and_team_leads_below),
         D::LimitFallback(s.limit_fallback),
         D::MemoryFloor(s.memory_floor),
         D::DiskFloor(s.disk_floor),

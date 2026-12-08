@@ -25,7 +25,7 @@ when = { input_contains = "Make the page" }
 steps = [
   { write = "own.txt", content = "the chief's own" },
   { run = "git add -A && git -c user.name=chief -c user.email=chief@x100 commit -qm 'my own'" },
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is with Tech.", done = 20 } } } },
 ]
@@ -96,7 +96,7 @@ steps = [
 [[turn]]
 when = { input_contains = "Build the API" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the API part", ask = "The routes.", attachments = [] } }, effort = "low" } }, save = "api" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The API is with Tech.", done = 20 } } } },
 ]
@@ -200,7 +200,7 @@ async fn a_chiefs_own_files_and_commits_never_reach_main() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lead_can_edit_files_itself_while_chief_stays_delegate_only() {
+async fn a_team_lead_can_edit_files_itself_while_chief_stays_delegate_only() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let task = w.send("Build the API").await;
     w.settle().await;

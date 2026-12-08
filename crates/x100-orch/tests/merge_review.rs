@@ -93,7 +93,7 @@ steps = [
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Ship it" }}
 steps = [
-  {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
+  {{ call = {{ form_team = {{ team_leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site is with Tech.", done = 10 }} }} }} }},
 ]
@@ -1387,7 +1387,7 @@ steps = [
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Ship it" }}
 steps = [
-  {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
+  {{ call = {{ form_team = {{ team_leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site is with Tech.", done = 10 }} }} }} }},
 ]
@@ -1436,7 +1436,7 @@ fn seq_of(w: &World, task: TaskId, is: impl Fn(&TaskEvent) -> bool) -> u64 {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_work() {
+async fn a_check_on_every_merge_tells_the_worker_why_and_its_team_lead_waits_for_the_work() {
     let script = every_merge_script();
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(false)));
@@ -1682,7 +1682,7 @@ async fn a_comment_on_a_removed_line_reaches_the_agent_whose_task_removed_it() {
     w.finish().await;
 }
 
-fn one_lead_two_workers_script() -> String {
+fn one_team_lead_two_workers_script() -> String {
     let worker = |part: &str| {
         format!(
             r#"
@@ -1710,7 +1710,7 @@ price = {{ input = 1.0, output = 5.0 }}
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Ship it" }}
 steps = [
-  {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
+  {{ call = {{ form_team = {{ team_leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "With Tech.", done = 10 }} }} }} }},
 ]
@@ -1750,7 +1750,7 @@ steps = [{{ text = "noted: {{{{input}}}}" }}]
 
 #[tokio::test(flavor = "multi_thread")]
 async fn checks_of_merges_into_the_same_branch_run_one_after_another_on_what_landed() {
-    let script = one_lead_two_workers_script();
+    let script = one_team_lead_two_workers_script();
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(false)));
     let times = w.dir.path().join("times");
@@ -1939,7 +1939,7 @@ async fn an_approved_merge_made_again_with_the_same_change_lands_once_and_says_m
 }
 
 async fn two_held_merges_approved_in_turn(order: [&str; 2]) {
-    let script = one_lead_two_workers_script();
+    let script = one_team_lead_two_workers_script();
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(true)));
     w.send("Ship it").await;
@@ -2077,11 +2077,11 @@ async fn a_daemon_stopped_between_the_merge_made_again_and_its_new_hold_holds_it
 }
 
 fn accept_reply(w: &World) -> String {
-    let lead = w.agent("Tech");
+    let team_lead = w.agent("Tech");
     let items: Vec<_> = w
         .store
         .threads
-        .read_agent(lead, None, 1_000)
+        .read_agent(team_lead, None, 1_000)
         .unwrap()
         .into_iter()
         .map(|(_, e)| e.body)

@@ -38,7 +38,9 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
         ),
         Incompatible::Budget(b) => match b {
             BudgetReached::Project => "the project is at its budget".into(),
-            BudgetReached::Lead(lead) => format!("{} is at its budget", n.agent(*lead)),
+            BudgetReached::TeamLead(team_lead) => {
+                format!("{} is at its budget", n.agent(*team_lead))
+            }
         },
         Incompatible::Allowance {
             account,

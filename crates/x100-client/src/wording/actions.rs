@@ -174,12 +174,12 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         }
         ToolCall::SearchLog { query, .. } => format!("search the log for {}", quote(query)),
         ToolCall::Thread { .. } => "search or read a thread".into(),
-        ToolCall::FormTeam { leads } => format!("form a team of {} leads", leads.len()),
+        ToolCall::FormTeam { team_leads } => format!("form a team of {} leads", team_leads.len()),
         ToolCall::SetEffort { agent, .. } => format!("change {}'s effort range", n.agent(*agent)),
-        ToolCall::SetBudget { lead, budget } => {
+        ToolCall::SetBudget { team_lead, budget } => {
             format!(
                 "set {}'s budget to {}",
-                n.agent(*lead),
+                n.agent(*team_lead),
                 words::money(*budget)
             )
         }
@@ -225,14 +225,16 @@ fn tool(n: &Names, call: &ToolCall) -> String {
 fn team_change_short(n: &Names, change: &x100_core::team::TeamChange) -> String {
     use x100_core::team::TeamChange as C;
     match change {
-        C::AddLead(lead) => {
+        C::AddTeamLead(team_lead) => {
             format!(
                 "add team lead {} ({})",
-                lead.role,
-                words::money(lead.budget)
+                team_lead.role,
+                words::money(team_lead.budget)
             )
         }
-        C::Fold { lead, into } => format!("fold {} into {}", n.agent(*lead), n.agent(*into)),
+        C::Fold { team_lead, into } => {
+            format!("fold {} into {}", n.agent(*team_lead), n.agent(*into))
+        }
         C::Promote { worker, budget, .. } => {
             format!(
                 "promote {} to lead ({})",
@@ -268,18 +270,18 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
         }) => {
             for change in changes {
                 match change {
-                    x100_core::team::TeamChange::AddLead(lead) => {
+                    x100_core::team::TeamChange::AddTeamLead(team_lead) => {
                         let parts = [
-                            format!("Add team lead {}", lead.role),
-                            format!("budget {}", words::money(lead.budget)),
+                            format!("Add team lead {}", team_lead.role),
+                            format!("budget {}", words::money(team_lead.budget)),
                             format!(
                                 "effort {} to {}",
-                                words::effort(lead.effort.min()),
-                                words::effort(lead.effort.max())
+                                words::effort(team_lead.effort.min()),
+                                words::effort(team_lead.effort.max())
                             ),
                         ];
                         lines.push(parts.join(" \u{b7} "));
-                        let charter = clip_detail(&lead.charter, 200);
+                        let charter = clip_detail(&team_lead.charter, 200);
                         if !charter.is_empty() {
                             lines.push(format!("Charter: {charter}"));
                         }
@@ -297,8 +299,12 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
                             words::effort(effort.max()),
                         ));
                     }
-                    x100_core::team::TeamChange::Fold { lead, into } => {
-                        lines.push(format!("Fold {} into {}", n.agent(*lead), n.agent(*into)));
+                    x100_core::team::TeamChange::Fold { team_lead, into } => {
+                        lines.push(format!(
+                            "Fold {} into {}",
+                            n.agent(*team_lead),
+                            n.agent(*into)
+                        ));
                     }
                     x100_core::team::TeamChange::Retire { agent } => {
                         lines.push(format!("Retire {}", n.agent(*agent)));
@@ -317,19 +323,19 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
                 lines.push(format!("Reason: {reason}"));
             }
         }
-        ToolCall::FormTeam { leads } => {
-            for lead in leads {
+        ToolCall::FormTeam { team_leads } => {
+            for team_lead in team_leads {
                 let parts = [
-                    format!("Team lead {}", lead.role),
-                    format!("budget {}", words::money(lead.budget)),
+                    format!("Team lead {}", team_lead.role),
+                    format!("budget {}", words::money(team_lead.budget)),
                     format!(
                         "effort {} to {}",
-                        words::effort(lead.effort.min()),
-                        words::effort(lead.effort.max())
+                        words::effort(team_lead.effort.min()),
+                        words::effort(team_lead.effort.max())
                     ),
                 ];
                 lines.push(parts.join(" \u{b7} "));
-                let charter = clip_detail(&lead.charter, 180);
+                let charter = clip_detail(&team_lead.charter, 180);
                 if !charter.is_empty() {
                     lines.push(format!("Charter: {charter}"));
                 }

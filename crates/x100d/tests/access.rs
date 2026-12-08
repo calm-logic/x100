@@ -51,7 +51,7 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nThe builder's pictures." } } },
   { call = { raise_task = { title = "Inspect the pictures", ask = "Look at them.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "setup" },
   { call = { start_task = { task = "{{setup.task}}" } } },
-  { call = { form_team = { leads = [{ role = "Ops", charter = "Looks at pictures.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Ops", charter = "Looks at pictures.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Look at them", ask = "LOOK", attachments = [] } }, effort = "low" } }, save = "look" },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "Ops looks.", done = 20 } } } },
 ]
@@ -374,7 +374,7 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
         "{granted:?}"
     );
 
-    let lead = run
+    let team_lead = run
         .client
         .wait_for(WAIT, |s| {
             let p = s.projects.get(&a)?;
@@ -382,7 +382,7 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
         })
         .await
         .unwrap();
-    let said = run.until(a, lead, "MARK-lead").await;
+    let said = run.until(a, team_lead, "MARK-lead").await;
     assert!(said.contains("the photo\nchief-wrote"), "{said}");
     assert!(said.contains("from-chief.txt"), "{said}");
     assert_eq!(
@@ -456,7 +456,7 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
         })
         .await
         .unwrap();
-    let said = run.until(a, lead, "MARK-lead-again").await;
+    let said = run.until(a, team_lead, "MARK-lead-again").await;
     let said = &said[said.rfind("MARK-lead").unwrap_or(0)..];
     assert!(said.contains("No such file or directory"), "{said}");
     assert!(
@@ -892,7 +892,7 @@ steps = [
   { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "set up", attachments = [] } } },
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]

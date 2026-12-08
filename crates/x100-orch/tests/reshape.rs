@@ -12,7 +12,7 @@ use x100_core::money::Money;
 use x100_core::objective::{Direction, Objective, RoundNo};
 use x100_core::signal::{ReflectEvery, ReflectionSettings, Trigger};
 use x100_core::tool::{Proposal, ToolCall};
-use x100_gate::CHIEF_LEADS;
+use x100_gate::CHIEF_TEAM_LEADS;
 
 const CLIMB: &str = r#"
 [harness]
@@ -30,7 +30,7 @@ when = { input_contains = "Stall signal: #" }
 repeat = true
 steps = [
   { usage = { input = 100000, output = 10000 } },
-  { call = { propose_change = { team = { changes = [{ add_lead = { role = "Research {{input:Stall signal}}", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 2000000 } }], telemetry = "The best score has not moved.", team_toml = "", signals = ["{{input:Stall signal}}"] } } } },
+  { call = { propose_change = { team = { changes = [{ add_team_lead = { role = "Research {{input:Stall signal}}", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 2000000 } }], telemetry = "The best score has not moved.", team_toml = "", signals = ["{{input:Stall signal}}"] } } } },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Asked for a lead." } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done." } } },
 ]
@@ -48,7 +48,7 @@ steps = [
 when = { input_contains = "A task for you: Round 1 of" }
 steps = [
   { usage = { input = 100000, output = 10000 } },
-  { call = { form_team = { leads = [
+  { call = { form_team = { team_leads = [
     { role = "Tech", charter = "Raises the score.", effort = { min = "low", max = "high" }, budget = 5000000 },
     { role = "Data", charter = "Measures it.", effort = { min = "low", max = "high" }, budget = 5000000 },
     { role = "Ops", charter = "Runs it.", effort = { min = "low", max = "high" }, budget = 5000000 },
@@ -73,9 +73,9 @@ const RESHAPING: ReflectionSettings = ReflectionSettings {
     reshape_team: true,
 };
 
-fn live_leads(s: &ProjectState) -> Vec<(String, Money)> {
+fn live_team_leads(s: &ProjectState) -> Vec<(String, Money)> {
     let team = &s.project().unwrap().team;
-    team.lead_budgets()
+    team.team_lead_budgets()
         .map(|(a, budget)| (s.agent(a).unwrap().role.clone(), budget))
         .collect()
 }
@@ -160,8 +160,8 @@ async fn ten_stalled_rounds_grow_the_team_only_as_far_as_the_bounds() {
     let held = &proposals[3].1;
     assert!(
         held.contains(&format!(
-            "it would leave {} leads, and the project lead takes the team past {CHIEF_LEADS}",
-            CHIEF_LEADS + 1
+            "it would leave {} leads, and the project lead takes the team past {CHIEF_TEAM_LEADS}",
+            CHIEF_TEAM_LEADS + 1
         )),
         "{held}"
     );
@@ -177,11 +177,11 @@ async fn ten_stalled_rounds_grow_the_team_only_as_far_as_the_bounds() {
         "each made in the round after its stall"
     );
 
-    let leads = live_leads(&s);
-    assert_eq!(leads.len(), CHIEF_LEADS);
-    let committed = leads.iter().fold(Money::ZERO, |sum, (_, b)| sum + *b);
+    let team_leads = live_team_leads(&s);
+    assert_eq!(team_leads.len(), CHIEF_TEAM_LEADS);
+    let committed = team_leads.iter().fold(Money::ZERO, |sum, (_, b)| sum + *b);
     assert_eq!(committed, Money::from_dollars(3 * 5 + 3 * 2));
-    let research = leads
+    let research = team_leads
         .iter()
         .filter(|(role, _)| role.starts_with("Research #"))
         .count();
@@ -195,11 +195,11 @@ async fn ten_stalled_rounds_grow_the_team_only_as_far_as_the_bounds() {
             && r.number.0 <= 10
         {
             let team = &folded.project().unwrap().team;
-            let leads = team
+            let team_leads = team
                 .members()
-                .filter(|(a, p)| matches!(p, Position::Lead { .. }) && !team.is_retired(*a))
+                .filter(|(a, p)| matches!(p, Position::TeamLead { .. }) && !team.is_retired(*a))
                 .count();
-            at_opening.push((r.number.0, leads));
+            at_opening.push((r.number.0, team_leads));
         }
     }
     assert_eq!(
@@ -237,7 +237,7 @@ async fn ten_stalled_rounds_grow_the_team_only_as_far_as_the_bounds() {
         .find(|c| c.change.action == Some(fourth))
         .unwrap();
     assert_eq!(applied.by, ChangedBy::Approved);
-    assert_eq!(live_leads(&s).len(), CHIEF_LEADS + 1);
+    assert_eq!(live_team_leads(&s).len(), CHIEF_TEAM_LEADS + 1);
     w.finish().await;
 }
 
@@ -255,7 +255,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "Build the shop." }
 steps = [
-  { call = { form_team = { leads = [
+  { call = { form_team = { team_leads = [
     { role = "Tech", charter = "Tech for the shop.", effort = { min = "low", max = "high" }, budget = 5000000 },
     { role = "Ops", charter = "Ops for the shop.", effort = { min = "low", max = "high" }, budget = 5000000 },
     { role = "Docs", charter = "Docs for the shop.", effort = { min = "low", max = "high" }, budget = 5000000 },
@@ -319,7 +319,7 @@ steps = [
 [[turn]]
 when = { input_contains = "Propose Big." }
 steps = [
-  { call = { propose_change = { team = { changes = [{ add_lead = { role = "Big", charter = "Takes what is left.", effort = { min = "low", max = "high" }, budget = 45000000 } }], telemetry = "Asked.", team_toml = "" } } } },
+  { call = { propose_change = { team = { changes = [{ add_team_lead = { role = "Big", charter = "Takes what is left.", effort = { min = "low", max = "high" }, budget = 45000000 } }], telemetry = "Asked.", team_toml = "" } } } },
   { call = { post = { to = "lead", text = "Proposed.", attachments = [] } } },
 ]
 
@@ -327,7 +327,7 @@ steps = [
 when = { input_contains = "Propose a lead." }
 repeat = true
 steps = [
-  { call = { propose_change = { team = { changes = [{ add_lead = { role = "{{input:Role}}", charter = "Asked for.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "Asked.", team_toml = "" } } } },
+  { call = { propose_change = { team = { changes = [{ add_team_lead = { role = "{{input:Role}}", charter = "Asked for.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "Asked.", team_toml = "" } } } },
   { call = { post = { to = "lead", text = "Proposed.", attachments = [] } } },
 ]
 

@@ -29,7 +29,7 @@ steps = [
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "A todo app with an API. A Tech lead runs it: one worker writes the API, then another the UI.", attachments = [] } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# Todo\n\nAdd, tick and delete todos, kept by a small API; they survive a reload.\n" } } },
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the todo app: its API and its UI.", effort = { min = "low", max = "medium" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the todo app: its API and its UI.", effort = { min = "low", max = "medium" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the todo app", ask = "The API, server.js on Node's built-in modules, then the UI, index.html, against it, as the project's brief says.", attachments = [] } }, effort = "low" } }, save = "app" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The app is with Tech.", done = 10 } } } },
   { usage = { input = 3000, output = 600, cost_micros = 6000 } },

@@ -21,7 +21,7 @@ when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from 
 steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nShip a page." } } },
   { call = { raise_task = { title = "SHIP", ask = "{{input}}", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship the page", ask = "Ship shipped.txt.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Tech ships it.", done = 10 } } } },
 ]

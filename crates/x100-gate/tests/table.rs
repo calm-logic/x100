@@ -9,7 +9,7 @@ use x100_core::money::Money;
 use x100_core::process::ProcessName;
 use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::task::{Progress, Verdict};
-use x100_core::team::{LeadSpec, TeamChange};
+use x100_core::team::{TeamChange, TeamLeadSpec};
 use x100_core::time::Timestamp;
 use x100_core::tool::{
     AgentOutcome, Delegated, Delegatee, JobRequest, Proposal, Recipient, ToolCall,
@@ -23,8 +23,8 @@ fn progress() -> Progress {
     }
 }
 
-fn lead(budget: Money) -> LeadSpec {
-    LeadSpec {
+fn team_lead(budget: Money) -> TeamLeadSpec {
+    TeamLeadSpec {
         role: "Tech".into(),
         charter: "c".into(),
         effort: EffortRange::FULL,
@@ -242,7 +242,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ),
         (
             ToolCall::FormTeam {
-                leads: vec![lead(Money::from_dollars(5))],
+                team_leads: vec![team_lead(Money::from_dollars(5))],
             },
             "tool.team_change",
         ),
@@ -255,7 +255,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ),
         (
             ToolCall::SetBudget {
-                lead: f.tech,
+                team_lead: f.tech,
                 budget: Money::ZERO,
             },
             "tool.set_budget.not_raised",
@@ -589,7 +589,7 @@ fn the_team_after_the_first_is_held_at_every_level() {
     for level in LEVELS {
         let (state, f) = fern(level);
         let again = ToolCall::FormTeam {
-            leads: vec![lead(Money::from_dollars(1))],
+            team_leads: vec![team_lead(Money::from_dollars(1))],
         };
         assert!(ruling(&state, &tool(f.ceo, again)).is_held(), "{level:?}");
         let propose = ToolCall::ProposeChange(Proposal::Team {
@@ -623,7 +623,7 @@ fn the_first_team_is_not_held_until_every_decision() {
     for level in LEVELS {
         let (state, ceo) = bare(level);
         let first = ToolCall::FormTeam {
-            leads: vec![lead(Money::from_dollars(5))],
+            team_leads: vec![team_lead(Money::from_dollars(5))],
         };
         let r = ruling(&state, &tool(ceo, first));
         assert_eq!(rule_of(&r).as_deref(), Some("tool.form_team.first"));
@@ -667,14 +667,14 @@ fn schedules_budgets_and_efforts_read_the_state() {
         tool(
             f.ceo,
             ToolCall::SetBudget {
-                lead: f.tech,
+                team_lead: f.tech,
                 budget: b,
             },
         )
     };
     let now = state
         .project()
-        .and_then(|p| p.team.lead_budgets().find(|(a, _)| *a == f.tech))
+        .and_then(|p| p.team.team_lead_budgets().find(|(a, _)| *a == f.tech))
         .map(|(_, b)| b)
         .expect("tech is a lead");
     let up = Money::from_micros(now.micros() + 1);
@@ -1078,7 +1078,7 @@ fn a_team_change_shows_its_changes_and_its_telemetry() {
     let (state, f) = fern(AskMeAbout::Nothing);
     let call = ToolCall::ProposeChange(Proposal::Team {
         changes: vec![
-            TeamChange::AddLead(lead(Money::from_dollars(1))),
+            TeamChange::AddTeamLead(team_lead(Money::from_dollars(1))),
             TeamChange::Retire { agent: f.research },
         ],
         telemetry: "Research was idle for 9 of the last 10 tasks (events 40 to 90).".into(),

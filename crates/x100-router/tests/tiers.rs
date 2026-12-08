@@ -23,7 +23,7 @@ use Effort::*;
 const CLAUDE: HarnessId = HarnessId::from_u128(2);
 const CODEX: HarnessId = HarnessId::from_u128(3);
 const CEO: AgentId = AgentId::from_u128(1);
-const LEAD: AgentId = AgentId::from_u128(2);
+const TEAM_LEAD: AgentId = AgentId::from_u128(2);
 const FIRST: MessageId = MessageId::from_u128(1);
 
 fn harness(id: HarnessId, kind: HarnessKind, models: Vec<ModelOffer>) -> Harness {
@@ -94,10 +94,10 @@ fn project(allowed: &[HarnessId]) -> LogBuilder {
     b.push(
         Actor::Agent(CEO),
         ProjectEvent::AgentAdded(x100_core::agent::Agent {
-            id: LEAD,
+            id: TEAM_LEAD,
             role: "Tech".into(),
             charter: "c".into(),
-            position: x100_core::agent::Position::Lead {
+            position: x100_core::agent::Position::TeamLead {
                 effort: EffortRange::FULL,
                 budget: Money::from_dollars(10),
             },
@@ -308,7 +308,7 @@ fn only_the_chiefs_connections_are_chosen_by_tier() {
     let mut b = project(&[CLAUDE]);
     rate(&mut b, Some(VeryHard));
     assert_eq!(
-        chosen(&d, b.state(), LEAD),
+        chosen(&d, b.state(), TEAM_LEAD),
         ("claude-haiku-5-5".to_owned(), Low)
     );
 }

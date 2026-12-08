@@ -16,8 +16,8 @@ use x100_proto::{
     DeleteProject, DisconnectDecisionModel, ListSkills, LogId, LogPage, Page, PostComment, ReadLog,
     ReadSkill, Reflect, RemoveCredential, RemoveFile, RenameProject, ReplaceCredential,
     ResizeTerminal, RevertTeamChange, ScopeCredential, Secret, SetAppearance,
-    SetDecisionModelEnabled, SetEffortRange, SetLeadBudget, SetObjective, SkillInfo, SkillWritten,
-    Skills, WriteSkill,
+    SetDecisionModelEnabled, SetEffortRange, SetObjective, SetTeamLeadBudget, SkillInfo,
+    SkillWritten, Skills, WriteSkill,
 };
 
 use crate::{Client, ClientError};
@@ -355,15 +355,15 @@ impl Client {
         Ok(())
     }
 
-    pub async fn set_lead_budget(
+    pub async fn set_team_lead_budget(
         &self,
         project: ProjectId,
-        lead: AgentId,
+        team_lead: AgentId,
         budget: Money,
     ) -> Result<(), ClientError> {
-        self.request(SetLeadBudget {
+        self.request(SetTeamLeadBudget {
             project,
-            lead,
+            team_lead,
             budget,
         })
         .await?;

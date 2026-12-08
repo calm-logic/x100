@@ -15,7 +15,7 @@ use x100_core::skill::{SkillChange, SkillName};
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
 use x100_core::task::{Progress, Verdict};
 use x100_core::task_search::{TaskFilter, TaskStatus};
-use x100_core::team::{LeadSpec, TeamChange};
+use x100_core::team::{TeamChange, TeamLeadSpec};
 use x100_core::time::Timestamp;
 use x100_core::tool::{
     AgentOutcome, Delegated, Delegatee, JobRequest, Proposal, Recipient, ToolCall,
@@ -35,8 +35,8 @@ fn progress(done: Option<u8>) -> Progress {
     }
 }
 
-fn lead() -> LeadSpec {
-    LeadSpec {
+fn team_lead() -> TeamLeadSpec {
+    TeamLeadSpec {
         role: "Tech".into(),
         charter: "Builds it.".into(),
         effort: EffortRange::new(Effort::Low, Effort::High).unwrap(),
@@ -758,14 +758,14 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             filter: Default::default(),
         }],
         Tool::FormTeam => vec![ToolCall::FormTeam {
-            leads: vec![lead(), lead()],
+            team_leads: vec![team_lead(), team_lead()],
         }],
         Tool::SetEffort => vec![ToolCall::SetEffort {
             agent: agent(2),
             range: EffortRange::FULL,
         }],
         Tool::SetBudget => vec![ToolCall::SetBudget {
-            lead: agent(2),
+            team_lead: agent(2),
             budget: Money::from_micros(1_500_000),
         }],
         Tool::ReadLog => vec![
@@ -795,9 +795,9 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             }),
             ToolCall::ProposeChange(Proposal::Team {
                 changes: vec![
-                    TeamChange::AddLead(lead()),
+                    TeamChange::AddTeamLead(team_lead()),
                     TeamChange::Fold {
-                        lead: agent(2),
+                        team_lead: agent(2),
                         into: agent(3),
                     },
                     TeamChange::Promote {

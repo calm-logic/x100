@@ -77,7 +77,7 @@ fn decide(p: &Project, warm: Option<x100_router::Warm>) -> Result<Decision, Vec<
     choose(
         &w,
         &Need {
-            agent: p.lead,
+            agent: p.team_lead,
             task: None,
             purpose: RunPurpose::Work,
             warm,

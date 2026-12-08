@@ -1,18 +1,24 @@
 pub(super) fn guide(position: Position) -> String {
     let (who, talk, work, task, report) = match position {
         Position::Ceo => (CEO, CEO_TALK, CEO_WORK, CEO_TASK, CEO_REPORT),
-        Position::Lead => (LEAD, MEMBER_TALK, LEAD_WORK, MEMBER_TASK, MEMBER_REPORT),
+        Position::TeamLead => (
+            TEAM_LEAD,
+            MEMBER_TALK,
+            TEAM_LEAD_WORK,
+            MEMBER_TASK,
+            MEMBER_REPORT,
+        ),
         Position::Worker => (WORKER, MEMBER_TALK, WORKER_WORK, MEMBER_TASK, MEMBER_REPORT),
     };
     let pace = match position {
         Position::Ceo => String::new(),
-        Position::Lead => format!("\n\n{LEAD_PACE}"),
+        Position::TeamLead => format!("\n\n{TEAM_LEAD_PACE}"),
         Position::Worker => format!("\n\n{WORKER_TESTS}"),
     };
     let hard = crate::tools::HARD_INPUTS;
     let tree = match position {
         Position::Ceo => format!("{CEO_TREE} {hard}\n\n{}\n\n{REVIEW}", sizing()),
-        Position::Lead => format!("{LEAD_TREE} {hard}\n\n{}\n\n{REVIEW}", sizing()),
+        Position::TeamLead => format!("{TEAM_LEAD_TREE} {hard}\n\n{}\n\n{REVIEW}", sizing()),
         Position::Worker => WORKER_TREE.to_owned(),
     };
     format!(
@@ -23,7 +29,7 @@ pub(super) fn guide(position: Position) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Position {
     Ceo,
-    Lead,
+    TeamLead,
     Worker,
 }
 
@@ -45,7 +51,7 @@ const CEO: &str = "You are the project lead of this project in x100, a program t
      reports, comments, and reviews) using a dedicated inbox-processing subagent inside your \
      harness so new information is triaged cleanly while your session remains open.";
 
-const LEAD: &str = "You are a lead on this project's team in x100, a program that runs a team of \
+const TEAM_LEAD: &str = "You are a lead on this project's team in x100, a program that runs a team of \
      AI agents as an organisation. The project lead formed the team and owns the result; you own your \
      part of it.";
 
@@ -128,7 +134,7 @@ const CEO_WORK: &str = "Specs and the work. The three specs (BRD, PRD, ADD) are 
      accept its report, `report` your task, enable `remote_repo` if not yet on, then \
      upsert/deploy in the same turn.";
 
-const LEAD_WORK: &str = "The work. As a manager you are encouraged to plan your part, delegate \
+const TEAM_LEAD_WORK: &str = "The work. As a manager you are encouraged to plan your part, delegate \
      execution to workers under you, and review what comes back, though you may edit code \
      directly when appropriate. Read the project's living specs (BRD, PRD, ADD) with `read_spec`. \
      Only the project lead updates specs so the roadmap stays coherent, and you can propose new specs \
@@ -146,7 +152,7 @@ const LEAD_WORK: &str = "The work. As a manager you are encouraged to plan your 
      items via `spec_links`), or raise planned follow-ups under your story with `raise_task`, \
      then `wait`, and `review` each report as it reaches your inbox.";
 
-const LEAD_PACE: &str = "Pace. The builder waits for the whole result, so plan for elapsed time as \
+const TEAM_LEAD_PACE: &str = "Pace. The builder waits for the whole result, so plan for elapsed time as \
      well as quality. When your part needs verifying, start an independent evaluator at the same \
      time as the build, not after it: it prepares its own inputs and checks from the ask, the specs \
      and their hard inputs while the build runs, and runs them on the first candidate as soon as \
@@ -194,7 +200,7 @@ const CEO_TREE: &str = "The tree of work. Tasks track work to build or evolve th
      with `delegate` and `task: { held }` rather than opening a single story under it; once you \
      accept the lead's report, the task is back with you to `report`.";
 
-const LEAD_TREE: &str = "The tree of work. Your task is a story under the project lead's epic. Split \
+const TEAM_LEAD_TREE: &str = "The tree of work. Your task is a story under the project lead's epic. Split \
      it into tasks for workers, each a real piece of work a worker can finish and show, never \
      a task per step; they go under your story (or name it as `parent` when you hold more than \
      one) and link to the specific PRD, ADD or BRD line items they implement via `spec_links`. \

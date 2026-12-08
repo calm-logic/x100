@@ -12,7 +12,7 @@ use crate::team::Team;
 #[serde(rename_all = "snake_case")]
 pub enum Payer {
     Project,
-    Lead(AgentId),
+    TeamLead(AgentId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -56,19 +56,19 @@ pub enum BudgetReached {
     #[error("the project has reached its budget")]
     Project,
     #[error("lead {0} has reached its budget")]
-    Lead(AgentId),
+    TeamLead(AgentId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Budgets {
     pub project: Money,
-    pub leads: BTreeMap<AgentId, Money>,
+    pub team_leads: BTreeMap<AgentId, Money>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Spend {
     pub project: Money,
-    pub leads: BTreeMap<AgentId, Money>,
+    pub team_leads: BTreeMap<AgentId, Money>,
 }
 
 impl Spend {
@@ -76,22 +76,24 @@ impl Spend {
         self.project += cost;
         match payer {
             Payer::Project => {}
-            Payer::Lead(lead) => *self.leads.entry(lead).or_default() += cost,
+            Payer::TeamLead(team_lead) => *self.team_leads.entry(team_lead).or_default() += cost,
         }
     }
 
     pub fn of(&self, payer: Payer) -> Money {
         match payer {
             Payer::Project => self.project,
-            Payer::Lead(lead) => self.leads.get(&lead).copied().unwrap_or_default(),
+            Payer::TeamLead(team_lead) => {
+                self.team_leads.get(&team_lead).copied().unwrap_or_default()
+            }
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
-#[error("the leads' budgets add up to {leads:?}, more than the project's total of {total:?}")]
-pub struct LeadsOverTotal {
-    pub leads: Money,
+#[error("the leads' budgets add up to {team_leads:?}, more than the project's total of {total:?}")]
+pub struct TeamLeadsOverTotal {
+    pub team_leads: Money,
     pub total: Money,
 }
 
@@ -99,15 +101,18 @@ impl Budgets {
     pub fn in_force(settings: &Settings, team: &Team) -> Budgets {
         Budgets {
             project: settings.budget,
-            leads: team.lead_budgets().collect(),
+            team_leads: team.team_lead_budgets().collect(),
         }
     }
 
-    pub fn check_leads(&self) -> Result<(), LeadsOverTotal> {
-        let leads = self.leads.values().fold(Money::ZERO, |sum, b| sum + *b);
-        if leads > self.project {
-            Err(LeadsOverTotal {
-                leads,
+    pub fn check_team_leads(&self) -> Result<(), TeamLeadsOverTotal> {
+        let team_leads = self
+            .team_leads
+            .values()
+            .fold(Money::ZERO, |sum, b| sum + *b);
+        if team_leads > self.project {
+            Err(TeamLeadsOverTotal {
+                team_leads,
                 total: self.project,
             })
         } else {
@@ -118,7 +123,9 @@ impl Budgets {
     pub fn of(&self, payer: Payer) -> Money {
         match payer {
             Payer::Project => self.project,
-            Payer::Lead(lead) => self.leads.get(&lead).copied().unwrap_or_default(),
+            Payer::TeamLead(team_lead) => {
+                self.team_leads.get(&team_lead).copied().unwrap_or_default()
+            }
         }
     }
 
@@ -128,7 +135,7 @@ impl Budgets {
         }
         let reached = match payer {
             Payer::Project => return Ok(()),
-            Payer::Lead(lead) => BudgetReached::Lead(lead),
+            Payer::TeamLead(team_lead) => BudgetReached::TeamLead(team_lead),
         };
         if spent.of(payer) >= self.of(payer) {
             Err(reached)
@@ -142,56 +149,59 @@ impl Budgets {
 mod tests {
     use super::*;
 
-    fn lead() -> AgentId {
+    fn team_lead() -> AgentId {
         AgentId::from_u128(1)
     }
 
     fn budgets() -> Budgets {
         Budgets {
             project: Money::from_micros(100),
-            leads: BTreeMap::from([(lead(), Money::from_micros(40))]),
+            team_leads: BTreeMap::from([(team_lead(), Money::from_micros(40))]),
         }
     }
 
     #[test]
     fn every_line_counts_against_the_project() {
         let mut spent = Spend::default();
-        spent.charge(Payer::Lead(lead()), Money::from_micros(5));
+        spent.charge(Payer::TeamLead(team_lead()), Money::from_micros(5));
         spent.charge(Payer::Project, Money::from_micros(2));
         assert_eq!(spent.of(Payer::Project), Money::from_micros(7));
-        assert_eq!(spent.of(Payer::Lead(lead())), Money::from_micros(5));
+        assert_eq!(
+            spent.of(Payer::TeamLead(team_lead())),
+            Money::from_micros(5)
+        );
     }
 
     #[test]
-    fn a_lead_at_its_budget_starts_nothing_while_others_carry_on() {
+    fn a_team_lead_at_its_budget_starts_nothing_while_others_carry_on() {
         let mut spent = Spend::default();
-        spent.charge(Payer::Lead(lead()), Money::from_micros(40));
+        spent.charge(Payer::TeamLead(team_lead()), Money::from_micros(40));
         assert_eq!(
-            budgets().admits(&spent, Payer::Lead(lead())),
-            Err(BudgetReached::Lead(lead()))
+            budgets().admits(&spent, Payer::TeamLead(team_lead())),
+            Err(BudgetReached::TeamLead(team_lead()))
         );
         assert_eq!(budgets().admits(&spent, Payer::Project), Ok(()));
         let other = AgentId::from_u128(2);
         let mut b = budgets();
-        b.leads.insert(other, Money::from_micros(40));
-        assert_eq!(b.admits(&spent, Payer::Lead(other)), Ok(()));
+        b.team_leads.insert(other, Money::from_micros(40));
+        assert_eq!(b.admits(&spent, Payer::TeamLead(other)), Ok(()));
     }
 
     #[test]
     fn a_project_at_its_total_starts_nothing() {
         let mut spent = Spend::default();
         spent.charge(Payer::Project, Money::from_micros(100));
-        for payer in [Payer::Project, Payer::Lead(lead())] {
+        for payer in [Payer::Project, Payer::TeamLead(team_lead())] {
             assert_eq!(budgets().admits(&spent, payer), Err(BudgetReached::Project));
         }
     }
 
     #[test]
-    fn a_lead_with_no_budget_set_starts_nothing() {
+    fn a_team_lead_with_no_budget_set_starts_nothing() {
         let unknown = AgentId::from_u128(9);
         assert_eq!(
-            budgets().admits(&Spend::default(), Payer::Lead(unknown)),
-            Err(BudgetReached::Lead(unknown))
+            budgets().admits(&Spend::default(), Payer::TeamLead(unknown)),
+            Err(BudgetReached::TeamLead(unknown))
         );
     }
 }

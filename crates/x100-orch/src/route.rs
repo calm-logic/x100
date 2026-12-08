@@ -359,9 +359,9 @@ pub(crate) fn charged(
     for reached in billed.reached {
         out.push((Actor::Daemon, ProjectEvent::BudgetReached(reached)));
         match reached {
-            BudgetReached::Lead(lead) => {
+            BudgetReached::TeamLead(team_lead) => {
                 if let Some(ceo) = state.project().map(|p| p.ceo) {
-                    out.push(deliver(clock, ceo, InboxItem::BudgetReached { lead }));
+                    out.push(deliver(clock, ceo, InboxItem::BudgetReached { team_lead }));
                 }
             }
             BudgetReached::Project => {
@@ -607,9 +607,9 @@ fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> 
             Incompatible::Budget(BudgetReached::Project) => {
                 "the project has reached its budget".into()
             }
-            Incompatible::Budget(BudgetReached::Lead(lead)) => format!(
+            Incompatible::Budget(BudgetReached::TeamLead(team_lead)) => format!(
                 "{} has reached its budget",
-                who(state, x100_core::party::Party::Agent(*lead))
+                who(state, x100_core::party::Party::Agent(*team_lead))
             ),
             Incompatible::Allowance {
                 account,
@@ -872,13 +872,13 @@ mod tests {
     }
 
     #[test]
-    fn work_out_of_its_leads_budget_whose_harness_is_also_cooling_off_is_told_to_its_parent() {
+    fn work_out_of_its_team_leads_budget_whose_harness_is_also_cooling_off_is_told_to_its_parent() {
         let (state, agent) = working();
         let team = &state.project().unwrap().team;
         let parent = team.parent(agent).expect("it has a parent");
-        let mut lead = agent;
-        while team.parent(lead) != Some(state.project().unwrap().ceo) {
-            lead = team.parent(lead).expect("under the project lead");
+        let mut team_lead = agent;
+        while team.parent(team_lead) != Some(state.project().unwrap().ceo) {
+            team_lead = team.parent(team_lead).expect("under the project lead");
         }
         let clock = FakeClock::new(Timestamp::from_millis(1_000_000));
         let wait = std::time::Duration::from_secs(60);
@@ -886,7 +886,7 @@ mod tests {
             harness: x100_core::id::HarnessId::from_u128(1),
             model: x100_core::harness::ModelName("m".into()),
         });
-        let budget = Incompatible::Budget(BudgetReached::Lead(lead));
+        let budget = Incompatible::Budget(BudgetReached::TeamLead(team_lead));
         let told_to = |events: &Events| -> Vec<AgentId> {
             events
                 .iter()

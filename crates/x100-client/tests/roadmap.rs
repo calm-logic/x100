@@ -85,7 +85,7 @@ impl Log {
             (
                 TECH,
                 "Tech",
-                Position::Lead {
+                Position::TeamLead {
                     effort: EffortRange::FULL,
                     budget: Money::from_micros(1_000_000),
                 },
@@ -749,7 +749,7 @@ fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
 }
 
 #[test]
-fn a_lead_holding_several_tasks_is_on_only_the_one_it_works() {
+fn a_team_lead_holding_several_tasks_is_on_only_the_one_it_works() {
     let mut log = Log::new();
     log.open(SITE, "Site epic", None, Some(CHIEF));
     let stories = [FORM, MERGING, HALTED];

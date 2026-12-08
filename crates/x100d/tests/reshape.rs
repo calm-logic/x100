@@ -24,7 +24,7 @@ const ROUND_FOUR_OFF: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: Round 4 of the objective" }
 steps = [
-  { call = { propose_change = { team = { changes = [{ add_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "proposed" },
+  { call = { propose_change = { team = { changes = [{ add_team_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "proposed" },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Asked for a Research lead." } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for the builder.", done = 10 } } } },
 ]
@@ -106,12 +106,12 @@ fn dump(p: &ProjectState) -> String {
     )
 }
 
-fn leads(p: &ProjectState) -> BTreeSet<String> {
+fn team_leads(p: &ProjectState) -> BTreeSet<String> {
     let team = &p.project().unwrap().team;
     p.agents()
         .filter(|a| !team.is_retired(a.id))
         .filter_map(|a| match team.position(a.id)? {
-            Position::Lead { effort, budget } => Some(format!(
+            Position::TeamLead { effort, budget } => Some(format!(
                 "{} | {} | {effort:?} | {}",
                 a.role,
                 a.charter,
@@ -129,7 +129,7 @@ fn whole_team(p: &ProjectState) -> BTreeMap<String, usize> {
     for a in p.agents().filter(|a| !team.is_retired(a.id)) {
         let place = match team.position(a.id).unwrap() {
             Position::Ceo { effort } => format!("chief {effort:?}"),
-            Position::Lead { effort, budget } => format!("lead {effort:?} {}", budget.micros()),
+            Position::TeamLead { effort, budget } => format!("lead {effort:?} {}", budget.micros()),
             Position::Worker { effort, .. } => format!("worker {effort:?}"),
         };
         let under = team.parent(a.id).map_or("-".to_owned(), role);
@@ -189,7 +189,7 @@ fn team_proposals(p: &ProjectState) -> Vec<ActionState> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn with_the_setting_on_the_stalls_reflection_adds_a_lead_that_round_four_works_with() {
+async fn with_the_setting_on_the_stalls_reflection_adds_a_team_lead_that_round_four_works_with() {
     let env = Env::new();
     std::fs::write(env.scripts.join("fake.toml"), ON).unwrap();
     let mut daemon = env.spawn();
@@ -302,7 +302,7 @@ async fn with_the_setting_on_the_stalls_reflection_adds_a_lead_that_round_four_w
     let tech = BTreeSet::from([
         "Tech | Raises the score. | EffortRange { min: Low, max: High } | 20000000".to_owned(),
     ]);
-    assert_eq!(leads(&p), tech, "only Tech is left");
+    assert_eq!(team_leads(&p), tech, "only Tech is left");
     let first = p.team_change(seq).unwrap().reverted_by.unwrap();
     let again = client.revert_team_change(project, seq).await.unwrap_err();
     assert!(
@@ -332,7 +332,7 @@ async fn with_the_setting_on_the_stalls_reflection_adds_a_lead_that_round_four_w
         last = p.team_change(target).unwrap().reverted_by.unwrap();
     }
     let p = client.project(project).unwrap();
-    assert_eq!(leads(&p), tech, "the chain leaves Research gone again");
+    assert_eq!(team_leads(&p), tech, "the chain leaves Research gone again");
     let refused = client
         .revert_team_change(project, seq)
         .await
@@ -450,14 +450,14 @@ steps = [
 [[turn]]
 when = { input_contains = "Cite these." }
 steps = [
-  { call = { propose_change = { team = { changes = [{ add_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Given}}", "{{input:Old}}"] } } } },
+  { call = { propose_change = { team = { changes = [{ add_team_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Given}}", "{{input:Old}}"] } } } },
   { call = { post = { to = "lead", text = "Proposed.", attachments = [] } } },
 ]
 
 [[turn]]
 when = { input_contains = "Cite the given." }
 steps = [
-  { call = { propose_change = { team = { changes = [{ add_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Given}}"] } } } },
+  { call = { propose_change = { team = { changes = [{ add_team_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Given}}"] } } } },
   { call = { post = { to = "lead", text = "Proposed.", attachments = [] } } },
 ]
 "#;
@@ -567,7 +567,7 @@ fn played_again(after: &str) -> String {
         .split_once("# Round 4, with the stall's reflection.\n")
         .unwrap();
     let (_, others) = rest.split_once("# Every other turn.\n").unwrap();
-    let propose = r#"{ call = { propose_change = { team = { changes = [{ add_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "proposed" }"#;
+    let propose = r#"{ call = { propose_change = { team = { changes = [{ add_team_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "proposed" }"#;
     format!(
         r#"{head}
 [[turn]]
@@ -606,7 +606,7 @@ async fn proposed_twice(env: &Env, reshape: bool) -> (common::DaemonProc, Client
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_change_held_twice_by_a_restart_adds_its_lead_once_when_both_are_approved() {
+async fn a_change_held_twice_by_a_restart_adds_its_team_lead_once_when_both_are_approved() {
     let env = Env::new();
     let wait = r#"{ call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for the builder.", done = 10 } } } }"#;
     std::fs::write(env.scripts.join("fake.toml"), played_again(wait)).unwrap();
@@ -715,7 +715,7 @@ const IN_THE_TURN: &str = r#"
 when = { input_contains = "A task for you: Round 4 of the objective" }
 steps = [
   { run = "echo started > started.txt; while [ ! -e go.txt ]; do sleep 0.1; done" },
-  { call = { propose_change = { team = { changes = [{ add_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "proposed" },
+  { call = { propose_change = { team = { changes = [{ add_team_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "proposed" },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Asked for a Research lead." } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for the builder.", done = 10 } } } },
 ]

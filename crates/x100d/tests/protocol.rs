@@ -870,7 +870,7 @@ async fn the_builders_controls_for_connections_work_through_the_protocol() {
     );
     assert_eq!(
         code(
-            c.request(set(DaemonSetting::ChiefAndLeadsBelow(pct(40))))
+            c.request(set(DaemonSetting::ChiefAndTeamLeadsBelow(pct(40))))
                 .await
         ),
         ErrorCode::Rejected
@@ -905,9 +905,9 @@ async fn the_builders_controls_for_connections_work_through_the_protocol() {
     let budget = x100_core::money::Money::from_dollars(1);
     assert_eq!(
         code(
-            c.request(SetLeadBudget {
+            c.request(SetTeamLeadBudget {
                 project,
-                lead: ceo,
+                team_lead: ceo,
                 budget
             })
             .await
@@ -918,9 +918,9 @@ async fn the_builders_controls_for_connections_work_through_the_protocol() {
     let nobody = x100_core::id::AgentId::from_u128(999);
     assert_eq!(
         code(
-            c.request(SetLeadBudget {
+            c.request(SetTeamLeadBudget {
                 project,
-                lead: nobody,
+                team_lead: nobody,
                 budget
             })
             .await

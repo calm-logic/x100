@@ -188,14 +188,14 @@ pub fn occupied(n: u32, login: Option<&str>) -> Occupancy {
 pub struct Project {
     pub b: LogBuilder,
     pub ceo: AgentId,
-    pub lead: AgentId,
+    pub team_lead: AgentId,
 }
 
 impl Project {
     pub fn new(allowed: &[HarnessId], range: EffortRange, budget: Money, total: Money) -> Self {
         let mut b = LogBuilder::new(START);
         let ceo = AgentId::from_u128(1);
-        let lead = AgentId::from_u128(2);
+        let team_lead = AgentId::from_u128(2);
         b.push(
             Actor::Builder,
             ProjectEvent::Created {
@@ -221,10 +221,10 @@ impl Project {
         b.push(
             Actor::Agent(ceo),
             ProjectEvent::AgentAdded(Agent {
-                id: lead,
+                id: team_lead,
                 role: "Tech".into(),
                 charter: "c".into(),
-                position: Position::Lead {
+                position: Position::TeamLead {
                     effort: range,
                     budget,
                 },
@@ -232,12 +232,12 @@ impl Project {
                 max_concurrency: 1,
             }),
         );
-        Project { b, ceo, lead }
+        Project { b, ceo, team_lead }
     }
 
     pub fn task(&mut self, effort: Effort) -> TaskId {
         self.b
-            .open_delegated(Party::Agent(self.ceo), self.lead, "t", "a", effort)
+            .open_delegated(Party::Agent(self.ceo), self.team_lead, "t", "a", effort)
     }
 
     pub fn task_on(
@@ -246,7 +246,7 @@ impl Project {
         models: Vec<x100_core::harness::ModelChoice>,
     ) -> TaskId {
         self.b
-            .open_delegated_on(Party::Agent(self.ceo), self.lead, effort, models)
+            .open_delegated_on(Party::Agent(self.ceo), self.team_lead, effort, models)
     }
 
     pub fn spend(&mut self, payer: Payer, micros: u64) {
@@ -264,12 +264,18 @@ impl Project {
     }
 
     pub fn warm(&mut self, of: HarnessModel, effort: Effort, context_used: u64) -> Warm {
-        let task = self.b.state().current_task(self.lead).map(|t| t.task.id);
-        let lease = self.b.grant_lease(self.lead, of, effort, LeaseStart::Wake);
+        let task = self
+            .b
+            .state()
+            .current_task(self.team_lead)
+            .map(|t| t.task.id);
+        let lease = self
+            .b
+            .grant_lease(self.team_lead, of, effort, LeaseStart::Wake);
         let given = self
             .b
             .state()
-            .agent(self.lead)
+            .agent(self.team_lead)
             .unwrap()
             .inbox
             .waiting()

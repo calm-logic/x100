@@ -32,7 +32,7 @@ fn some_lease(s: &ProjectState) -> Lease {
 fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_answers() {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log);
-    let marketing = Key::Budget(BudgetReached::Lead(f.marketing));
+    let marketing = Key::Budget(BudgetReached::TeamLead(f.marketing));
     let question = Key::Question(f.budget_question);
     assert!(has(b.state(), marketing), "{:?}", keys(b.state()));
     assert!(has(b.state(), question), "{:?}", keys(b.state()));
@@ -318,7 +318,7 @@ fn stopped_work_and_a_paused_project_wait_until_started_again_and_resumed() {
     assert!(has(b.state(), Key::Stopped(target)));
     assert!(has(
         b.state(),
-        Key::Budget(BudgetReached::Lead(f.marketing))
+        Key::Budget(BudgetReached::TeamLead(f.marketing))
     ));
     let json = serde_json::to_string(b.state()).expect("a snapshot serialises");
     let back: ProjectState = serde_json::from_str(&json).unwrap();

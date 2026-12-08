@@ -350,7 +350,7 @@ fn waits(kind: &WaitingKind) -> Option<Waits> {
         WaitingKind::Question { .. } => Waits::Question,
         WaitingKind::Budget { budget, .. } => match budget {
             BudgetReached::Project => return None,
-            BudgetReached::Lead(_) => Waits::LeadBudget,
+            BudgetReached::TeamLead(_) => Waits::TeamLeadBudget,
         },
         WaitingKind::Stuck { why, .. } => match why {
             Stuck::NoRoom(_) => Waits::NoRoom,
@@ -593,17 +593,17 @@ pub(crate) fn team_lines(p: &ProjectState) -> Vec<String> {
     let live = |a: &&x100_core::fold::AgentRecord| a.state != AgentState::Retired;
     p.agents()
         .filter(live)
-        .filter(|a| matches!(team.position(a.id), Some(Position::Lead { .. })))
-        .map(|lead| {
+        .filter(|a| matches!(team.position(a.id), Some(Position::TeamLead { .. })))
+        .map(|team_lead| {
             let workers = p
                 .agents()
                 .filter(live)
-                .filter(|w| team.parent(w.id) == Some(lead.id))
+                .filter(|w| team.parent(w.id) == Some(team_lead.id))
                 .count();
             match workers {
-                0 => lead.role.clone(),
-                1 => format!("{}, with 1 worker", lead.role),
-                n => format!("{}, with {n} workers", lead.role),
+                0 => team_lead.role.clone(),
+                1 => format!("{}, with 1 worker", team_lead.role),
+                n => format!("{}, with {n} workers", team_lead.role),
             }
         })
         .collect::<std::collections::BTreeSet<_>>()

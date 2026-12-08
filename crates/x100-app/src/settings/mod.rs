@@ -54,7 +54,7 @@ const ASK: [AskMeAbout; 4] = [
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LeadModel {
+pub struct TeamLeadModel {
     pub id: AgentId,
     pub name: String,
     pub budget: Money,
@@ -78,7 +78,7 @@ pub struct SettingsModel {
     pub remote_repo: Option<String>,
     pub ask: AskMeAbout,
     pub budget: Money,
-    pub leads: Vec<LeadModel>,
+    pub team_leads: Vec<TeamLeadModel>,
     pub harnesses: Vec<HarnessChoice>,
     pub after_merge: String,
 }
@@ -86,15 +86,15 @@ pub struct SettingsModel {
 impl SettingsModel {
     pub fn read(p: &ProjectState, daemon: &DaemonState) -> Option<SettingsModel> {
         let project = p.project()?;
-        let mut leads: Vec<_> = project
+        let mut team_leads: Vec<_> = project
             .team
             .members()
             .filter_map(|(id, pos)| match pos {
-                Position::Lead { budget, .. } => {
+                Position::TeamLead { budget, .. } => {
                     let a = p.agent(id)?;
                     Some((
                         a.joined,
-                        LeadModel {
+                        TeamLeadModel {
                             id,
                             name: a.role.clone(),
                             budget: *budget,
@@ -104,7 +104,7 @@ impl SettingsModel {
                 _ => None,
             })
             .collect();
-        leads.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
+        team_leads.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
 
         let active_ids: std::collections::BTreeSet<HarnessId> = daemon
             .machines()
@@ -163,7 +163,7 @@ impl SettingsModel {
             remote_repo,
             ask: project.settings.ask_me_about,
             budget: project.settings.budget,
-            leads: leads.into_iter().map(|(_, l)| l).collect(),
+            team_leads: team_leads.into_iter().map(|(_, l)| l).collect(),
             harnesses,
             after_merge: after_merge_words(project),
         })
@@ -196,7 +196,7 @@ pub enum Control {
     Name,
     Ask,
     Budget,
-    LeadBudget(AgentId),
+    TeamLeadBudget(AgentId),
     Harness(HarnessId),
     ConnectHarness,
     Archive,
@@ -421,7 +421,7 @@ impl SettingsView {
                     remote_repo: None,
                     ask: AskMeAbout::HighRiskOnly,
                     budget: Money::ZERO,
-                    leads: Vec::new(),
+                    team_leads: Vec::new(),
                     harnesses: Vec::new(),
                     after_merge: String::new(),
                 }));
@@ -468,8 +468,8 @@ impl SettingsView {
         match control {
             Control::Name => m.name.clone(),
             Control::Budget => Some(words::money(m.budget)),
-            Control::LeadBudget(id) => m
-                .leads
+            Control::TeamLeadBudget(id) => m
+                .team_leads
                 .iter()
                 .find(|l| l.id == id)
                 .map(|l| words::money(l.budget)),
@@ -493,13 +493,17 @@ impl SettingsView {
             let amount = words::money(m.budget);
             field.update(cx, |f, cx| f.set_text(amount, cx));
         }
-        for lead in &m.leads {
-            let old_budget =
-                old.and_then(|o| o.leads.iter().find(|l| l.id == lead.id).map(|l| l.budget));
-            if let Some((field, _)) = self.fields.get(&Control::LeadBudget(lead.id))
-                && old_budget != Some(lead.budget)
+        for team_lead in &m.team_leads {
+            let old_budget = old.and_then(|o| {
+                o.team_leads
+                    .iter()
+                    .find(|l| l.id == team_lead.id)
+                    .map(|l| l.budget)
+            });
+            if let Some((field, _)) = self.fields.get(&Control::TeamLeadBudget(team_lead.id))
+                && old_budget != Some(team_lead.budget)
             {
-                let amount = words::money(lead.budget);
+                let amount = words::money(team_lead.budget);
                 field.update(cx, |f, cx| f.set_text(amount, cx));
             }
         }
@@ -732,10 +736,10 @@ impl SettingsView {
         };
         let current = match control {
             Control::Budget => self.model.as_ref().map(|m| m.budget),
-            Control::LeadBudget(lead) => self
+            Control::TeamLeadBudget(team_lead) => self
                 .model
                 .as_ref()
-                .and_then(|m| m.leads.iter().find(|l| l.id == lead))
+                .and_then(|m| m.team_leads.iter().find(|l| l.id == team_lead))
                 .map(|l| l.budget),
             _ => None,
         };
@@ -755,9 +759,9 @@ impl SettingsView {
                 },
                 cx,
             ),
-            Control::LeadBudget(lead) => self.send(
+            Control::TeamLeadBudget(team_lead) => self.send(
                 control,
-                async move { client.set_lead_budget(project, lead, money).await },
+                async move { client.set_team_lead_budget(project, team_lead, money).await },
                 cx,
             ),
             _ => {}
@@ -1089,23 +1093,23 @@ impl Render for SettingsView {
             after_merge.into_any_element(),
         ];
 
-        for lead in &m.leads {
-            let id = lead.id;
-            let lead_money = words::money(lead.budget);
+        for team_lead in &m.team_leads {
+            let id = team_lead.id;
+            let team_lead_money = words::money(team_lead.budget);
             let amount = self.amount(
-                Control::LeadBudget(id),
-                format!("lead-budget-{}", lead.name),
-                lead_money.clone(),
+                Control::TeamLeadBudget(id),
+                format!("lead-budget-{}", team_lead.name),
+                team_lead_money.clone(),
                 120.,
                 cx,
             );
             project_rows.push(
                 ui::row(
-                    gpui::ElementId::Name(format!("help-lead-budget-{}", lead.name).into()),
-                    format!("{} budget", lead.name),
+                    gpui::ElementId::Name(format!("help-lead-budget-{}", team_lead.name).into()),
+                    format!("{} budget", team_lead.name),
                     Some(SharedString::from(format!(
-                        "Spending limit for {}, in dollars. Current: {lead_money}.",
-                        lead.name
+                        "Spending limit for {}, in dollars. Current: {team_lead_money}.",
+                        team_lead.name
                     ))),
                     amount,
                 )

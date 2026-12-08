@@ -165,7 +165,7 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
         } => {
             let whose = match budget {
                 BudgetReached::Project => "The project".to_owned(),
-                BudgetReached::Lead(lead) => n.agent(*lead),
+                BudgetReached::TeamLead(team_lead) => n.agent(*team_lead),
             };
             format!(
                 "{whose} has spent {} of its {} budget",

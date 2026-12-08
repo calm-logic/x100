@@ -474,7 +474,7 @@ methods! {
     DecideAction, "actions.decide", DecideAction => Done, [NotFound, WrongState, Rejected];
 
     /// Sets a lead's budget. All leads' budgets together may not pass the project's total.
-    SetLeadBudget, "agents.set_budget", SetLeadBudget => Done, [NotFound, Rejected];
+    SetTeamLeadBudget, "agents.set_budget", SetTeamLeadBudget => Done, [NotFound, Rejected];
 
     /// Sets an agent's effort range. A connection outside the new range is handed on.
     SetEffortRange, "agents.set_effort", SetEffortRange => Done, [NotFound, Rejected];

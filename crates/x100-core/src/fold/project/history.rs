@@ -151,7 +151,7 @@ impl ProjectState {
                 }
                 TeamStep::Demote { effort, budget, .. }
                     if team.position(agent)
-                        != Some(&Position::Lead {
+                        != Some(&Position::TeamLead {
                             effort: *effort,
                             budget: *budget,
                         }) =>
@@ -177,7 +177,7 @@ impl ProjectState {
             steps.push(undo);
         }
         Budgets::in_force(&project.settings, &team)
-            .check_leads()
+            .check_team_leads()
             .map_err(|e| CannotRevert(e.to_string()))?;
         Ok(TeamChanged {
             action: None,
@@ -281,7 +281,7 @@ impl ProjectState {
             }
             TeamStep::Demote { effort, budget, .. } => {
                 team.position(agent)
-                    == Some(&Position::Lead {
+                    == Some(&Position::TeamLead {
                         effort: *effort,
                         budget: *budget,
                     })
@@ -301,7 +301,7 @@ impl ProjectState {
     pub(super) fn bare_team_step(&self, event: &ProjectEvent) -> Option<TeamStep> {
         let team = &self.project.as_ref()?.team;
         match event {
-            ProjectEvent::AgentAdded(a) if matches!(a.position, Position::Lead { .. }) => {
+            ProjectEvent::AgentAdded(a) if matches!(a.position, Position::TeamLead { .. }) => {
                 Some(TeamStep::Join(a.clone()))
             }
             ProjectEvent::Agent { agent, event } => {

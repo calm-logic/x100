@@ -255,13 +255,13 @@ fn the_budget_tab_shows_spend_against_each_budget() {
     assert_eq!(b.project.spent, dollars(7_295_090));
     assert!(!b.project.stopped);
 
-    let tech = b.leads[&f.tech];
+    let tech = b.team_leads[&f.tech];
     assert_eq!(tech.budget, Money::from_dollars(18));
     assert_eq!(tech.spent, dollars(1_235_000));
     assert!(!tech.stopped);
-    let product = b.leads[&f.product];
+    let product = b.team_leads[&f.product];
     assert_eq!(product.spent, dollars(350_000));
-    let marketing = b.leads[&f.marketing];
+    let marketing = b.team_leads[&f.marketing];
     assert_eq!(marketing.spent, dollars(5_000_090));
     assert!(marketing.stopped);
 

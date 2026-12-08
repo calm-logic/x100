@@ -190,7 +190,7 @@ impl Loop {
                     p.team
                         .members()
                         .filter(|(_, at)| {
-                            matches!(at, Position::Ceo { .. } | Position::Lead { .. })
+                            matches!(at, Position::Ceo { .. } | Position::TeamLead { .. })
                         })
                         .map(|(id, _)| id)
                         .collect()

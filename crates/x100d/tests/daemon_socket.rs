@@ -271,7 +271,7 @@ steps = [
   {{ call = {{ raise_task = {{ title = "One page", ask = "One page.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
   {{ call = {{ post = {{ to = "lead", text = "set up", attachments = [] }} }} }},
-  {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
+  {{ call = {{ form_team = {{ team_leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
   {{ call = {{ wait = {{ task = "{{{{requested.task}}}}", progress = {{ note = "The site is with Tech.", done = 10 }} }} }} }},
 ]

@@ -236,7 +236,7 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
     let budget = o.open::<BudgetTab>(Tab::Budget);
     let daemon = o.client.state().daemon;
     let want = BudgetModel::read(&state, &daemon, None).expect("a budget");
-    assert_eq!(want.view.leads.len(), 3);
+    assert_eq!(want.view.team_leads.len(), 3);
     assert!(
         want.view.project.spent.micros() > 0,
         "the script spends money"
@@ -271,7 +271,7 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
     let settings = o.open::<SettingsView>(Tab::Settings);
     let daemon = o.client.state().daemon;
     let want = SettingsModel::read(&state, &daemon).expect("settings");
-    assert_eq!(want.leads.len(), 3);
+    assert_eq!(want.team_leads.len(), 3);
     o.pump_until("the settings are shown", |vcx| {
         vcx.read(|cx| settings.read(cx).shown().cloned()) == Some(want.clone())
     });
@@ -481,7 +481,7 @@ fn controls_whose_method_is_not_available_yet_say_so(o: &mut Open) {
     let tech_budget = move |p: &ProjectState| {
         SettingsModel::read(p, &client.state().daemon)
             .unwrap()
-            .leads
+            .team_leads
             .iter()
             .find(|l| l.id == tech)
             .map(|l| l.budget)
@@ -502,7 +502,7 @@ fn controls_whose_method_is_not_available_yet_say_so(o: &mut Open) {
         let outcome = vcx.read(|cx| {
             settings
                 .read(cx)
-                .outcome(Control::LeadBudget(tech))
+                .outcome(Control::TeamLeadBudget(tech))
                 .cloned()
         });
         outcome != Some(Outcome::Working)
@@ -511,7 +511,7 @@ fn controls_whose_method_is_not_available_yet_say_so(o: &mut Open) {
     let outcome = vcx_read(&o.vcx, |cx| {
         settings
             .read(cx)
-            .outcome(Control::LeadBudget(tech))
+            .outcome(Control::TeamLeadBudget(tech))
             .cloned()
     });
     let now = tech_budget(&o.state());
@@ -530,7 +530,7 @@ fn controls_whose_method_is_not_available_yet_say_so(o: &mut Open) {
     assert!(matches!(
         vcx_read(&o.vcx, |cx| settings
             .read(cx)
-            .outcome(Control::LeadBudget(tech))
+            .outcome(Control::TeamLeadBudget(tech))
             .cloned()),
         Some(Outcome::Failed(_))
     ));

@@ -34,7 +34,7 @@ const THREE: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO THREE" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Crasher", charter = "Crashes.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Crasher", charter = "Crashes.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Crasher}}" }, task = { new = { title = "Crash", ask = "Crash every time.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on the crasher.", done = 10 } } } },
 ]
@@ -132,7 +132,7 @@ const RESTART: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO RESTART" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Parts", charter = "Runs both parts.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Parts", charter = "Runs both parts.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Parts}}" }, task = { new = { title = "Both parts", ask = "Parts A and B.", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Both parts are with Parts.", coverage = [{ spec = "BRD: Request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }] } } },
 ]

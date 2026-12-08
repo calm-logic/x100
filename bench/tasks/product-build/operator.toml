@@ -16,5 +16,5 @@ merge = "approve"
 gave_up = { answer = "Please carry on with the brief." }
 unanswered = { answer = "Please carry on with the brief." }
 # A lead's budget reached is the project lead's to manage.
-lead_budget = "leave"
+team_lead_budget = "leave"
 # Anything else that waits for the builder blocks the run.

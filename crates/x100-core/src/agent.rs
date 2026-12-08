@@ -38,7 +38,7 @@ pub enum Position {
     Ceo {
         effort: EffortRange,
     },
-    Lead {
+    TeamLead {
         effort: EffortRange,
         budget: Money,
     },
@@ -56,7 +56,9 @@ impl Position {
     pub fn is_manager(&self) -> bool {
         matches!(
             self,
-            Position::Ceo { .. } | Position::Lead { .. } | Position::Worker { manager: true, .. }
+            Position::Ceo { .. }
+                | Position::TeamLead { .. }
+                | Position::Worker { manager: true, .. }
         )
     }
 }

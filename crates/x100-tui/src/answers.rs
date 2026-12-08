@@ -182,9 +182,9 @@ impl App {
                 Some(m) => self.change(project, SettingChange::Budget(m)),
                 None => self.fail("That is not an amount of dollars"),
             },
-            Then::LeadBudget(lead) => match parse_money(&text) {
+            Then::TeamLeadBudget(team_lead) => match parse_money(&text) {
                 Some(m) => self.spawn(async move {
-                    client.set_lead_budget(project, lead, m).await?;
+                    client.set_team_lead_budget(project, team_lead, m).await?;
                     Ok(String::new())
                 }),
                 None => self.fail("That is not an amount of dollars"),

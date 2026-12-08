@@ -27,7 +27,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Two at once" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "max" }, budget = 10000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "max" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build it", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
@@ -122,7 +122,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
         .id;
     let (ceo_lease, tech_lease) = (acting(&s, w.ceo), acting(&s, tech));
     let ceo = Client::new(&endpoint(&w, ceo_lease));
-    let lead = Client::new(&endpoint(&w, tech_lease));
+    let team_lead = Client::new(&endpoint(&w, tech_lease));
     let base = w.tools.as_ref().unwrap().url();
     assert!(base.starts_with("http://127.0.0.1:"), "{base}");
     assert_eq!(
@@ -151,27 +151,27 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
             .await;
         (info, tools, spec, wait)
     };
-    let lead_side = async {
-        let info = lead.initialize().await;
-        let names = lead.names().await;
-        let update = lead
+    let team_lead_side = async {
+        let info = team_lead.initialize().await;
+        let names = team_lead.names().await;
+        let update = team_lead
             .call(
                 "update_task",
                 json!({ "task": tech_task, "progress": { "note": "Half built.", "done": 50 } }),
             )
             .await;
-        let form = lead
+        let form = team_lead
             .call(
                 "form_team",
-                json!({ "leads": [{ "role": "Ops", "charter": "Runs it.", "effort": { "min": "low", "max": "max" }, "budget": 1 }] }),
+                json!({ "team_leads": [{ "role": "Ops", "charter": "Runs it.", "effort": { "min": "low", "max": "max" }, "budget": 1 }] }),
             )
             .await;
         (info, names, update, form)
     };
-    let ((info, tools, spec, wait), (lead_info, lead_names, update, form)) =
-        tokio::join!(ceo_side, lead_side);
+    let ((info, tools, spec, wait), (team_lead_info, team_lead_names, update, form)) =
+        tokio::join!(ceo_side, team_lead_side);
 
-    for i in [&info, &lead_info] {
+    for i in [&info, &team_lead_info] {
         assert_eq!(i["protocolVersion"], PROTOCOL);
         assert_eq!(i["serverInfo"]["name"], "x100");
         assert!(i["capabilities"]["tools"].is_object(), "{i}");
@@ -187,7 +187,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     for name in CEO_ONLY {
         assert!(ceo_names.contains(&name), "the CEO is offered {name}");
         assert!(
-            !lead_names.iter().any(|n| n == name),
+            !team_lead_names.iter().any(|n| n == name),
             "a lead is not offered {name}"
         );
     }
@@ -196,7 +196,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
         .copied()
         .filter(|n| !CEO_ONLY.contains(n))
         .collect();
-    let mut got: Vec<&str> = lead_names.iter().map(String::as_str).collect();
+    let mut got: Vec<&str> = team_lead_names.iter().map(String::as_str).collect();
     expected.sort();
     got.sort();
     assert_eq!(got, expected, "a lead gets every other tool the CEO gets");
@@ -204,7 +204,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     for name in ["thread", "load_skill", "search_log"] {
         assert!(ceo_names.contains(&name), "the CEO is offered {name}");
         assert!(
-            lead_names.iter().any(|n| n == name),
+            team_lead_names.iter().any(|n| n == name),
             "a lead is offered {name}"
         );
     }
@@ -220,7 +220,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     ] {
         assert!(!ceo_names.contains(&removed), "removed tool {removed}");
         assert!(
-            !lead_names.iter().any(|n| n == removed),
+            !team_lead_names.iter().any(|n| n == removed),
             "removed tool {removed}"
         );
     }

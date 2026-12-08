@@ -272,9 +272,9 @@ pub struct DecideAction {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SetLeadBudget {
+pub struct SetTeamLeadBudget {
     pub project: ProjectId,
-    pub lead: AgentId,
+    pub team_lead: AgentId,
     pub budget: Money,
 }
 

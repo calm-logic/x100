@@ -27,7 +27,7 @@ impl ProjectState {
             .record(Record::Agent(a.id));
         if matches!(
             a.position,
-            Position::Lead { .. }
+            Position::TeamLead { .. }
                 | Position::Worker {
                     manager: true,
                     budget: Some(_),

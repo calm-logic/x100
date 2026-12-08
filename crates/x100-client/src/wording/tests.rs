@@ -360,7 +360,7 @@ fn held_team_change_names_what_it_changes_and_its_details() {
     use x100_core::action::Request;
     use x100_core::effort::{Effort, EffortRange};
     use x100_core::money::Money;
-    use x100_core::team::{LeadSpec, TeamChange};
+    use x100_core::team::{TeamChange, TeamLeadSpec};
     use x100_core::tool::{Proposal, ToolCall};
 
     let f = fernleaf();
@@ -375,7 +375,7 @@ fn held_team_change_names_what_it_changes_and_its_details() {
     let req = Request::Tool {
         lease: Lease::first(RunId::from_u128(1)),
         call: ToolCall::ProposeChange(Proposal::Team {
-            changes: vec![TeamChange::AddLead(LeadSpec {
+            changes: vec![TeamChange::AddTeamLead(TeamLeadSpec {
                 role: "Design".into(),
                 charter: "Makes mockups with an image model and hands them to Tech.".into(),
                 effort: EffortRange::new(Effort::Low, Effort::High).unwrap(),

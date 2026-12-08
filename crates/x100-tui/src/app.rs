@@ -83,7 +83,7 @@ pub enum Then {
     NewProjectDir,
     AttachPath,
     ProjectBudget,
-    LeadBudget(AgentId),
+    TeamLeadBudget(AgentId),
     Steer(AgentId),
     Comment(x100_core::comment::Target),
     CredentialName,

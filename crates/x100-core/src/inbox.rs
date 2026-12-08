@@ -56,7 +56,7 @@ pub enum InboxItem {
         why: Vec<Incompatible>,
     },
     BudgetReached {
-        lead: AgentId,
+        team_lead: AgentId,
     },
     Nudge {
         task: TaskId,

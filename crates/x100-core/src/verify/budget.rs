@@ -12,7 +12,7 @@ type Admits = fn(&Budgets, &Spend, Payer) -> Result<(), BudgetReached>;
 
 const PAYERS: [Payer; 3] = [
     Payer::Project,
-    Payer::Lead(AgentId::from_u128(1)),
+    Payer::TeamLead(AgentId::from_u128(1)),
     Payer::Project,
 ];
 const COSTS: [u64; 2] = [1, 3];
@@ -22,7 +22,7 @@ const TURNS_EACH: u8 = 4;
 fn budgets() -> Budgets {
     Budgets {
         project: Money::from_micros(6),
-        leads: BTreeMap::from([(AgentId::from_u128(1), Money::from_micros(8))]),
+        team_leads: BTreeMap::from([(AgentId::from_u128(1), Money::from_micros(8))]),
     }
 }
 
@@ -115,10 +115,12 @@ impl Model for Spending {
     }
 }
 
-fn checks_lead_only(b: &Budgets, spent: &Spend, payer: Payer) -> Result<(), BudgetReached> {
+fn checks_team_lead_only(b: &Budgets, spent: &Spend, payer: Payer) -> Result<(), BudgetReached> {
     match payer {
-        Payer::Lead(lead) if spent.of(payer) >= b.of(payer) => Err(BudgetReached::Lead(lead)),
-        Payer::Lead(_) => Ok(()),
+        Payer::TeamLead(team_lead) if spent.of(payer) >= b.of(payer) => {
+            Err(BudgetReached::TeamLead(team_lead))
+        }
+        Payer::TeamLead(_) => Ok(()),
         _ => b.admits(spent, payer),
     }
 }
@@ -138,7 +140,7 @@ fn a_check_that_forgets_the_project_total_is_caught() {
     refute(
         "budget with bug checks_lead_only",
         Spending {
-            admits: checks_lead_only,
+            admits: checks_team_lead_only,
         },
         "no turn starts once the budget that pays for it is reached",
     );

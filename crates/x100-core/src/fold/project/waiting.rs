@@ -460,7 +460,8 @@ impl ProjectState {
         let budgets = Budgets::in_force(&project.settings, &project.team);
         let mut lines = vec![BudgetReached::Project];
         lines.extend(project.team.members().filter_map(|(id, p)| {
-            matches!(p, crate::agent::Position::Lead { .. }).then_some(BudgetReached::Lead(id))
+            matches!(p, crate::agent::Position::TeamLead { .. })
+                .then_some(BudgetReached::TeamLead(id))
         }));
         let before = self.budgets_reached.len();
         for line in lines {
@@ -472,9 +473,9 @@ impl ProjectState {
                 self.budgets_reached.remove(&line);
             }
         }
-        let leads: Vec<_> = project.team.members().map(|(id, _)| id).collect();
+        let team_leads: Vec<_> = project.team.members().map(|(id, _)| id).collect();
         self.budgets_reached.retain(|b, _| match b {
-            BudgetReached::Lead(l) => leads.contains(l) && !project.team.is_retired(*l),
+            BudgetReached::TeamLead(l) => team_leads.contains(l) && !project.team.is_retired(*l),
             _ => true,
         });
         if self.budgets_reached.len() != before {
@@ -623,6 +624,6 @@ impl DaemonState {
 fn payer(budget: BudgetReached) -> Payer {
     match budget {
         BudgetReached::Project => Payer::Project,
-        BudgetReached::Lead(lead) => Payer::Lead(lead),
+        BudgetReached::TeamLead(team_lead) => Payer::TeamLead(team_lead),
     }
 }

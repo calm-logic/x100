@@ -85,7 +85,7 @@ pub enum Field {
     CoolOff,
     TerminalConnectionsPerLogin,
     NewWorkBelow,
-    ChiefAndLeadsBelow,
+    ChiefAndTeamLeadsBelow,
     LimitFallback,
     MemoryFloor,
     DiskFloor,
@@ -125,7 +125,7 @@ impl Field {
         Field::CoolOff,
         Field::TerminalConnectionsPerLogin,
         Field::NewWorkBelow,
-        Field::ChiefAndLeadsBelow,
+        Field::ChiefAndTeamLeadsBelow,
         Field::LimitFallback,
         Field::MemoryFloor,
         Field::DiskFloor,
@@ -161,7 +161,7 @@ impl Field {
             | F::StartPackShare
             | F::CoolOff
             | F::TerminalConnectionsPerLogin => Group::Agents,
-            F::NewWorkBelow | F::ChiefAndLeadsBelow | F::LimitFallback => Group::Windows,
+            F::NewWorkBelow | F::ChiefAndTeamLeadsBelow | F::LimitFallback => Group::Windows,
             F::MemoryFloor
             | F::DiskFloor
             | F::ProjectsRoot
@@ -189,7 +189,7 @@ impl Field {
             | F::CompactAtContext
             | F::StartPackShare
             | F::NewWorkBelow
-            | F::ChiefAndLeadsBelow
+            | F::ChiefAndTeamLeadsBelow
             | F::DecisionThreshold => Kind::Share,
             F::RetireAfterTasks
             | F::TurnsWithoutProgress
@@ -233,7 +233,7 @@ impl Field {
             F::CoolOff => "Cool-off after a provider fails",
             F::TerminalConnectionsPerLogin => "Terminal connections per login",
             F::NewWorkBelow => "New work waits past",
-            F::ChiefAndLeadsBelow => "Project lead and team leads wait past",
+            F::ChiefAndTeamLeadsBelow => "Project lead and team leads wait past",
             F::LimitFallback => "A limit with no reset time lasts",
             F::MemoryFloor => "Free memory, at least",
             F::DiskFloor => "Free disk, at least",
@@ -303,7 +303,7 @@ impl Field {
                 "Past this share of any of a login's usage windows, new work below the project lead \
                  and the team leads waits until the window resets."
             }
-            F::ChiefAndLeadsBelow => {
+            F::ChiefAndTeamLeadsBelow => {
                 "Past this share, the project lead's and the team leads' turns wait as well. What is left \
                  is kept for work already in flight."
             }
@@ -406,7 +406,7 @@ impl Field {
             F::CoolOff => words::duration(s.cool_off),
             F::TerminalConnectionsPerLogin => s.terminal_connections_per_login.to_string(),
             F::NewWorkBelow => share(s.new_work_below),
-            F::ChiefAndLeadsBelow => share(s.chief_and_leads_below),
+            F::ChiefAndTeamLeadsBelow => share(s.chief_and_team_leads_below),
             F::LimitFallback => words::duration(s.limit_fallback),
             F::MemoryFloor => bytes(s.memory_floor),
             F::DiskFloor => bytes(s.disk_floor),
@@ -460,7 +460,7 @@ impl Field {
             F::CoolOff => "cool_off",
             F::TerminalConnectionsPerLogin => "terminal_connections_per_login",
             F::NewWorkBelow => "new_work_below",
-            F::ChiefAndLeadsBelow => "chief_and_leads_below",
+            F::ChiefAndTeamLeadsBelow => "chief_and_leads_below",
             F::LimitFallback => "limit_fallback",
             F::MemoryFloor => "memory_floor",
             F::DiskFloor => "disk_floor",
@@ -517,7 +517,7 @@ impl Field {
                 S::TerminalConnectionsPerLogin(s.terminal_connections_per_login)
             }
             F::NewWorkBelow => S::NewWorkBelow(s.new_work_below),
-            F::ChiefAndLeadsBelow => S::ChiefAndLeadsBelow(s.chief_and_leads_below),
+            F::ChiefAndTeamLeadsBelow => S::ChiefAndTeamLeadsBelow(s.chief_and_team_leads_below),
             F::LimitFallback => S::LimitFallback(s.limit_fallback),
             F::MemoryFloor => S::MemoryFloor(s.memory_floor),
             F::DiskFloor => S::DiskFloor(s.disk_floor),
@@ -565,7 +565,7 @@ impl Field {
             F::CoolOff => S::CoolOff(time(text)?),
             F::TerminalConnectionsPerLogin => S::TerminalConnectionsPerLogin(count(text)?),
             F::NewWorkBelow => S::NewWorkBelow(share(text)?),
-            F::ChiefAndLeadsBelow => S::ChiefAndLeadsBelow(share(text)?),
+            F::ChiefAndTeamLeadsBelow => S::ChiefAndTeamLeadsBelow(share(text)?),
             F::LimitFallback => S::LimitFallback(time(text)?),
             F::MemoryFloor => S::MemoryFloor(parse_bytes(text)?),
             F::DiskFloor => S::DiskFloor(parse_bytes(text)?),
@@ -842,7 +842,7 @@ mod tests {
             cool_off: Duration::from_secs(1200),
             terminal_connections_per_login: 2,
             new_work_below: Percent::new(80).unwrap(),
-            chief_and_leads_below: Percent::new(95).unwrap(),
+            chief_and_team_leads_below: Percent::new(95).unwrap(),
             limit_fallback: Duration::from_secs(1800),
             memory_floor: ByteCount::gib(4),
             disk_floor: ByteCount::gib(70),

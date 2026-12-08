@@ -21,7 +21,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "A task for you: Round 4 of the objective" }
 steps = [
-  { call = { propose_change = { team = { changes = [{ add_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "reshaped" },
+  { call = { propose_change = { team = { changes = [{ add_team_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "reshaped" },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Added a Research lead." } } },
   { call = { delegate = { to = { child = "{{reshaped.Research}}" }, task = { new = { title = "Find out why", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "find" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Research.", done = 10 } } } },
@@ -49,7 +49,7 @@ steps = [
 [[turn]]
 when = { input_contains = "A task for you: Round 1 of the objective" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Raises the score.", effort = { min = "low", max = "high" }, budget = 20000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Raises the score.", effort = { min = "low", max = "high" }, budget = 20000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]

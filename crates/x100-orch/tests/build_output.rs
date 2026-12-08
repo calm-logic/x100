@@ -46,7 +46,7 @@ const CHIEF: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
 steps = [
-  { call = { form_team = { leads = [
+  { call = { form_team = { team_leads = [
       { role = "Alpha", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 },
       { role = "Beta", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 },
   ] } }, save = "team" },

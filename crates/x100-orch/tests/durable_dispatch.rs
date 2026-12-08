@@ -83,7 +83,7 @@ steps = [{look}, {wait_flag}, {look}, {{ text = "Turn over." }}]
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Start: steer-closed" }}
 steps = [
-  {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
+  {{ call = {{ form_team = {{ team_leads = [{{ role = "Tech", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Steer-closed work", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }} }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "Delegated.", done = 10 }} }} }} }},
 ]

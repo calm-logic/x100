@@ -21,7 +21,7 @@ const CAP: u32 = 3;
 #[derive(Debug, Clone)]
 enum Op {
     Charge { who: usize, micros: u64 },
-    SetBudget { lead: usize, dollars: u64 },
+    SetBudget { team_lead: usize, dollars: u64 },
     SetTotal { dollars: u64 },
     SetRange { who: usize, a: Effort, b: Effort },
     Allow { which: usize, on: bool },
@@ -36,7 +36,7 @@ fn effort() -> impl Strategy<Value = Effort> {
 fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
         (0..4usize, 0..4_000_000u64).prop_map(|(who, micros)| Op::Charge { who, micros }),
-        (0..2usize, 0..25u64).prop_map(|(lead, dollars)| Op::SetBudget { lead, dollars }),
+        (0..2usize, 0..25u64).prop_map(|(team_lead, dollars)| Op::SetBudget { team_lead, dollars }),
         (0..60u64).prop_map(|dollars| Op::SetTotal { dollars }),
         (0..4usize, effort(), effort()).prop_map(|(who, a, b)| Op::SetRange { who, a, b }),
         (0..2usize, any::<bool>()).prop_map(|(which, on)| Op::Allow { which, on }),
@@ -66,7 +66,7 @@ impl Run {
             Money::from_dollars(10),
             Money::from_dollars(30),
         );
-        let (ceo, lead) = (p.ceo, p.lead);
+        let (ceo, team_lead) = (p.ceo, p.team_lead);
         let other = AgentId::from_u128(3);
         let worker = AgentId::from_u128(4);
         let add = |p: &mut Project, id, role: &str, position| {
@@ -86,7 +86,7 @@ impl Run {
             &mut p,
             other,
             "Product",
-            Position::Lead {
+            Position::TeamLead {
                 effort: EffortRange::FULL,
                 budget: Money::from_dollars(10),
             },
@@ -96,7 +96,7 @@ impl Run {
             worker,
             "Backend",
             Position::Worker {
-                parent: lead,
+                parent: team_lead,
                 effort: None,
                 manager: false,
                 budget: None,
@@ -104,7 +104,7 @@ impl Run {
         );
         Run {
             p,
-            agents: [ceo, lead, other, worker],
+            agents: [ceo, team_lead, other, worker],
             cooling: Vec::new(),
         }
     }
@@ -136,25 +136,25 @@ impl Run {
     }
 
     fn apply(&mut self, op: &Op) -> Result<(), TestCaseError> {
-        let leads = [self.agents[1], self.agents[2]];
+        let team_leads = [self.agents[1], self.agents[2]];
         match *op {
             Op::Charge { who, micros } => {
                 let payer = self.team().payer(self.agents[who]).unwrap();
                 self.p.spend(payer, micros);
             }
-            Op::SetBudget { lead, dollars } => {
+            Op::SetBudget { team_lead, dollars } => {
                 let team = self.team().clone();
                 let op = x100_core::team::TeamOp::SetBudget {
-                    agent: leads[lead],
+                    agent: team_leads[team_lead],
                     budget: Money::from_dollars(dollars),
                 };
                 let settings = &self.state().project().unwrap().settings;
                 if Budgets::in_force(settings, &team.apply(&op).unwrap())
-                    .check_leads()
+                    .check_team_leads()
                     .is_ok()
                 {
                     self.agent_event(
-                        leads[lead],
+                        team_leads[team_lead],
                         AgentEvent::BudgetSet(Money::from_dollars(dollars)),
                     );
                 }
@@ -163,7 +163,7 @@ impl Run {
                 let mut settings = self.state().project().unwrap().settings.clone();
                 settings.budget = Money::from_dollars(dollars);
                 if Budgets::in_force(&settings, self.team())
-                    .check_leads()
+                    .check_team_leads()
                     .is_ok()
                 {
                     self.setting(SettingChange::Budget(Money::from_dollars(dollars)));
@@ -344,7 +344,11 @@ fn compatible(
     let view = state.budget().unwrap();
     let spend = Spend {
         project: view.project.spent,
-        leads: view.leads.iter().map(|(id, l)| (*id, l.spent)).collect(),
+        team_leads: view
+            .team_leads
+            .iter()
+            .map(|(id, l)| (*id, l.spent))
+            .collect(),
     };
     let payer: Payer = project.team.payer(agent).unwrap();
     let rule7 = Budgets::in_force(&project.settings, &project.team)

@@ -50,7 +50,7 @@ fn run(c: &Case) -> Upkeep {
         p.task(Effort::Low);
     } else {
         p.deliver(
-            p.lead,
+            p.team_lead,
             InboxItem::Job {
                 job: JobId::from_u128(9),
                 note: "n".into(),
@@ -204,7 +204,7 @@ fn hand_off_of(
     let warm = p.warm(small(), Effort::Low, context_used);
     p.task(task_needs);
     if let Some(range) = narrow_to {
-        p.set_effort(p.lead, range);
+        p.set_effort(p.team_lead, range);
     }
     let daemon = daemon(8, &[]);
     let installed = installed();

@@ -32,7 +32,7 @@ use crate::id::{
     HarnessId, JobId, MachineId, MessageId, ProjectId, RunId, SpecDocId, SpecId, TaskId,
 };
 use crate::inbox::InboxError;
-use crate::ledger::LeadsOverTotal;
+use crate::ledger::TeamLeadsOverTotal;
 use crate::run::Lease;
 use crate::spec::SpecKind;
 use crate::team::TeamError;
@@ -152,7 +152,7 @@ pub enum Corrupt {
     #[error(transparent)]
     Inbox(#[from] InboxError),
     #[error(transparent)]
-    Budgets(#[from] LeadsOverTotal),
+    Budgets(#[from] TeamLeadsOverTotal),
     #[error("{0}")]
     EnvironmentHttpAuthority(&'static str),
     #[error("no such record")]

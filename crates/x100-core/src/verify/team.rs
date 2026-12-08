@@ -32,7 +32,7 @@ impl Model for Teams {
             let agent = id(a);
             actions.push(TeamOp::Join {
                 agent,
-                position: Position::Lead {
+                position: Position::TeamLead {
                     effort: EffortRange::FULL,
                     budget: Money::ZERO,
                 },

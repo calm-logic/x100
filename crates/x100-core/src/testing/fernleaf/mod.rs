@@ -340,7 +340,7 @@ pub fn fernleaf() -> Fernleaf {
         b.push(
             Actor::Daemon,
             ProjectEvent::Charged(Charge {
-                payer: Payer::Lead(marketing),
+                payer: Payer::TeamLead(marketing),
                 source: ChargeSource::OneOff { call },
                 usage: Usage {
                     input: 900,
@@ -362,9 +362,14 @@ pub fn fernleaf() -> Fernleaf {
     });
     b.push(
         Actor::Daemon,
-        ProjectEvent::BudgetReached(BudgetReached::Lead(marketing)),
+        ProjectEvent::BudgetReached(BudgetReached::TeamLead(marketing)),
     );
-    b.deliver(ceo, InboxItem::BudgetReached { lead: marketing });
+    b.deliver(
+        ceo,
+        InboxItem::BudgetReached {
+            team_lead: marketing,
+        },
+    );
     b.went_idle(marketing);
 
     let mut budget_question = question;

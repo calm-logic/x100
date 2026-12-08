@@ -2,7 +2,7 @@ use x100_harness::terminal::Size;
 use x100_proto::{
     CancelJob, DecideAction, Done, ErrorCode, Inbox, InboxEntry, InterruptTurn, ReadInbox,
     ReadWaits, ResizeTerminal, RevertTeamChange, RpcError, SetAppearance, SetEffortRange,
-    SetLeadBudget, Waits,
+    SetTeamLeadBudget, Waits,
 };
 
 use super::{project, refused, terminal_of};
@@ -109,10 +109,10 @@ fn ended() -> RpcError {
     RpcError::new(ErrorCode::WrongState, "the connection has ended already")
 }
 
-pub async fn set_budget(hub: &Hub, p: SetLeadBudget) -> Result<Done, RpcError> {
+pub async fn set_budget(hub: &Hub, p: SetTeamLeadBudget) -> Result<Done, RpcError> {
     project(hub, p.project)?;
     hub.orch
-        .set_budget(p.project, p.lead, p.budget)
+        .set_budget(p.project, p.team_lead, p.budget)
         .await
         .map_err(refused)?;
     Ok(Done {})

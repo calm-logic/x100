@@ -32,7 +32,7 @@ mod lead_tests {
     use x100_core::testing::fernleaf;
 
     #[test]
-    fn no_page_says_chief_or_lead_lead_when_a_team_lead_is_named_lead() {
+    fn no_page_says_chief_or_team_lead_team_lead_when_a_team_team_lead_is_named_team_lead() {
         let mut f = fernleaf();
         for e in &mut f.log {
             if let ProjectEvent::AgentAdded(a) = &mut e.event

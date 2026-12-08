@@ -23,7 +23,7 @@ struct Setup {
     needs: Effort,
     budget: u64,
     total: u64,
-    lead_spent: u64,
+    team_lead_spent: u64,
     project_spent: u64,
     cooling: Vec<HarnessModel>,
     avoid: Vec<HarnessModel>,
@@ -51,7 +51,7 @@ fn base() -> Setup {
         needs: Low,
         budget: 10,
         total: 50,
-        lead_spent: 0,
+        team_lead_spent: 0,
         project_spent: 0,
         cooling: vec![],
         avoid: vec![],
@@ -86,7 +86,7 @@ enum Expect {
 
 const CHEAP_LOGIN: &str = "/home/builder/.cheap";
 
-const LEAD: x100_core::id::AgentId = x100_core::id::AgentId::from_u128(2);
+const TEAM_LEAD: x100_core::id::AgentId = x100_core::id::AgentId::from_u128(2);
 
 fn run(s: &Setup) -> Expect {
     let range = EffortRange::new(s.range.0, s.range.1).unwrap();
@@ -109,10 +109,10 @@ fn run(s: &Setup) -> Expect {
         p.task_on(s.needs, s.list.clone());
     }
     if let Some((min, max)) = s.narrow_to {
-        p.set_effort(p.lead, EffortRange::new(min, max).unwrap());
+        p.set_effort(p.team_lead, EffortRange::new(min, max).unwrap());
     }
-    if s.lead_spent > 0 {
-        p.spend(Payer::Lead(p.lead), s.lead_spent);
+    if s.team_lead_spent > 0 {
+        p.spend(Payer::TeamLead(p.team_lead), s.team_lead_spent);
     }
     if s.project_spent > 0 {
         p.spend(Payer::Project, s.project_spent);
@@ -159,7 +159,7 @@ fn run(s: &Setup) -> Expect {
         occupancy.take(&slot(&daemon, harness, MACHINE));
     }
     let need = Need {
-        agent: p.lead,
+        agent: p.team_lead,
         task: None,
         purpose: RunPurpose::Work,
         warm,
@@ -385,15 +385,15 @@ fn the_choice_follows_the_table() {
         (
             "a lead at its budget starts nothing",
             Setup {
-                lead_spent: 10_000_000,
+                team_lead_spent: 10_000_000,
                 ..base()
             },
-            Expect::Waits(vec![budget(BudgetReached::Lead(LEAD))]),
+            Expect::Waits(vec![budget(BudgetReached::TeamLead(TEAM_LEAD))]),
         ),
         (
             "a lead just under its budget starts",
             Setup {
-                lead_spent: 9_999_999,
+                team_lead_spent: 9_999_999,
                 ..base()
             },
             Expect::Start(mid(), Medium),
@@ -565,10 +565,10 @@ fn the_choice_follows_the_table() {
             "a warm connection takes no turn once the budget is reached",
             Setup {
                 warm: Some((mid(), Medium, 10_000)),
-                lead_spent: 10_000_000,
+                team_lead_spent: 10_000_000,
                 ..base()
             },
-            Expect::Waits(vec![budget(BudgetReached::Lead(LEAD))]),
+            Expect::Waits(vec![budget(BudgetReached::TeamLead(TEAM_LEAD))]),
         ),
         (
             "an unfit warm connection is not ended when nothing else would do",
@@ -654,11 +654,11 @@ fn changing_a_range_or_a_budget_changes_the_next_decision() {
     assert_eq!(before, Expect::Start(mid(), Medium));
     assert_eq!(after, Expect::Start(large(), Max));
     let stopped = run(&Setup {
-        lead_spent: 10_000_000,
+        team_lead_spent: 10_000_000,
         ..base()
     });
     let raised = run(&Setup {
-        lead_spent: 10_000_000,
+        team_lead_spent: 10_000_000,
         budget: 20,
         ..base()
     });
@@ -728,7 +728,7 @@ fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_connection
 }
 
 #[test]
-fn a_lead_fixed_to_the_chat_picks_model_runs_on_it_at_its_own_effort() {
+fn a_team_lead_fixed_to_the_chat_picks_model_runs_on_it_at_its_own_effort() {
     let fixed = |model: HarnessModel| Setup {
         model: Some(model.model),
         fixed: true,
@@ -855,7 +855,7 @@ fn a_warm_connection_that_has_ended_is_neither_reused_nor_its_room_freed_again()
     p.task(Low);
     let warm = p.warm(mid(), Medium, 10_000);
     let need = Need {
-        agent: p.lead,
+        agent: p.team_lead,
         task: None,
         purpose: RunPurpose::Work,
         warm: Some(warm.clone()),
@@ -866,8 +866,8 @@ fn a_warm_connection_that_has_ended_is_neither_reused_nor_its_room_freed_again()
         wider_than: None,
     };
     let installed = installed();
-    let task = p.state().current_task(p.lead).unwrap().task.id;
-    p.deliver(p.lead, InboxItem::Nudge { task, turns: 1 });
+    let task = p.state().current_task(p.team_lead).unwrap().task.id;
+    p.deliver(p.team_lead, InboxItem::Nudge { task, turns: 1 });
     let with_it = occupied(cap, None);
     assert!(matches!(
         choose(&world(&d, p.state(), &installed, &with_it, START), &need),
@@ -920,19 +920,19 @@ impl OneLogin {
         );
         p.b.builder_says("Go on.", None);
         let mut tasks = std::collections::BTreeMap::new();
-        tasks.insert(p.lead, p.task(Low));
+        tasks.insert(p.team_lead, p.task(Low));
         let workers: Vec<_> = (first..first + workers)
             .map(x100_core::id::AgentId::from_u128)
             .collect();
         for w in &workers {
             p.b.push(
-                Actor::Agent(p.lead),
+                Actor::Agent(p.team_lead),
                 ProjectEvent::AgentAdded(Agent {
                     id: *w,
                     role: "Builder".into(),
                     charter: "c".into(),
                     position: Position::Worker {
-                        parent: p.lead,
+                        parent: p.team_lead,
                         effort: None,
                         manager: false,
                         budget: None,
@@ -941,7 +941,8 @@ impl OneLogin {
                     max_concurrency: 1,
                 }),
             );
-            let t = p.b.open_delegated(Party::Agent(p.lead), *w, "w", "a", Low);
+            let t =
+                p.b.open_delegated(Party::Agent(p.team_lead), *w, "w", "a", Low);
             tasks.insert(*w, t);
         }
         let daemon = daemon_on_login(8, &[], true, Some((CHEAP_LOGIN, cap)));
@@ -1016,7 +1017,7 @@ impl OneLogin {
 }
 
 #[test]
-fn workers_leave_a_slot_on_the_login_for_each_chief_and_lead_without_a_connection() {
+fn workers_leave_a_slot_on_the_login_for_each_chief_and_team_lead_without_a_connection() {
     let mut t = OneLogin::new(4, 4, 10);
     let mut refused = Vec::new();
     for w in t.workers.clone() {
@@ -1025,7 +1026,7 @@ fn workers_leave_a_slot_on_the_login_for_each_chief_and_lead_without_a_connectio
         }
     }
     assert_eq!(refused, vec![OneLogin::kept(), OneLogin::kept()]);
-    t.start(t.p.lead)
+    t.start(t.p.team_lead)
         .expect("the lead gets one of the kept slots");
     assert_eq!(t.start(t.workers[2]), Err(OneLogin::kept()));
     t.start(t.p.ceo).expect("the chief gets the last slot");
@@ -1033,7 +1034,7 @@ fn workers_leave_a_slot_on_the_login_for_each_chief_and_lead_without_a_connectio
 }
 
 #[test]
-fn a_chief_or_lead_is_never_refused_for_the_slots_kept_for_managers() {
+fn a_chief_or_team_lead_is_never_refused_for_the_slots_kept_for_managers() {
     for cap in 1..=5u32 {
         for live in 0..=cap {
             let mut t = OneLogin::new(cap, u128::from(live) + 1, 10);
@@ -1044,7 +1045,7 @@ fn a_chief_or_lead_is_never_refused_for_the_slots_kept_for_managers() {
             let waiting = t.workers[live as usize];
             let all = [t.p.state()];
             let full = Err(OneLogin::full());
-            for manager in [t.p.ceo, t.p.lead] {
+            for manager in [t.p.ceo, t.p.team_lead] {
                 let got = t.ask(manager, &all);
                 if live < cap {
                     assert!(
@@ -1072,7 +1073,7 @@ fn a_chief_or_lead_is_never_refused_for_the_slots_kept_for_managers() {
 }
 
 #[test]
-fn an_idle_projects_chief_and_lead_keep_no_slots() {
+fn an_idle_projects_chief_and_team_lead_keep_no_slots() {
     let idle = Project::new(
         &[CHEAP],
         EffortRange::FULL,
@@ -1104,7 +1105,7 @@ fn another_projects_workers_leave_the_slots_kept_for_managers() {
     let ours = OneLogin::new(6, 0, 10);
     let mut theirs = OneLogin::new(6, 3, 20);
     theirs.start(theirs.p.ceo).unwrap();
-    theirs.start(theirs.p.lead).unwrap();
+    theirs.start(theirs.p.team_lead).unwrap();
     for w in theirs.workers.clone() {
         let decision = theirs.ask(w, &[ours.p.state(), theirs.p.state()]);
         match decision {

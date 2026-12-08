@@ -55,7 +55,7 @@ const TURNS: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
 steps = [
-  { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "max" }, budget = 1000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "max" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
 ]
@@ -71,7 +71,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Team: " }
 steps = [
-  { call = { form_team = { leads = [
+  { call = { form_team = { team_leads = [
       { role = "Tech", charter = "Tech.", effort = { min = "low", max = "max" }, budget = 1000000 },
       { role = "Product", charter = "Product.", effort = { min = "low", max = "max" }, budget = 5000000 },
     ] } }, save = "team" },
@@ -527,7 +527,7 @@ async fn a_wait_for_a_connection_past_its_deadline_gives_nothing_up() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lead_at_its_budget_starts_nothing_while_other_leads_carry_on() {
+async fn a_team_lead_at_its_budget_starts_nothing_while_other_team_leads_carry_on() {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Team: Tech and Product").await;
     w.until("Tech's first task is done", |s| done(s, "costly-a"))
@@ -542,11 +542,11 @@ async fn a_lead_at_its_budget_starts_nothing_while_other_leads_carry_on() {
     let log = w.log();
     assert!(log.iter().any(|e| matches!(
         &e.event,
-        ProjectEvent::BudgetReached(BudgetReached::Lead(l)) if *l == tech
+        ProjectEvent::BudgetReached(BudgetReached::TeamLead(l)) if *l == tech
     )));
     assert!(log.iter().any(|e| matches!(&e.event,
-        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::BudgetReached { lead }, .. } }
-            if *agent == ceo && *lead == tech)), "the CEO is told");
+        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::BudgetReached { team_lead }, .. } }
+            if *agent == ceo && *team_lead == tech)), "the CEO is told");
 
     say(&w, "Both: one each").await;
     w.until("Product's task is done", |s| done(s, "spec-b"))
@@ -558,7 +558,7 @@ async fn a_lead_at_its_budget_starts_nothing_while_other_leads_carry_on() {
     let s = w.state();
     assert_eq!(
         waiting_for_room(&s, tech).unwrap(),
-        vec![Incompatible::Budget(BudgetReached::Lead(tech))]
+        vec![Incompatible::Budget(BudgetReached::TeamLead(tech))]
     );
     assert_eq!(
         leases(&s, tech).iter().map(|d| d.turns).sum::<u32>(),
@@ -693,7 +693,7 @@ steps = [{ text = "Ready." }]
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Try tier routing" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Manager", charter = "Manages.", effort = { min = "high", max = "high" }, budget = 1000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Manager", charter = "Manages.", effort = { min = "high", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Manager}}" }, task = { new = { title = "Manages", ask = "Start the leaf.", attachments = [] } }, effort = "high" } }, save = "lead" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Manager." } } } },
 ]
@@ -726,13 +726,13 @@ async fn delegated_models_follow_the_actual_parent_tier_and_new_leaves_can_run_a
             Some(x100_core::harness::Tier::Top)
         );
     }
-    let lead = &leases(&s, role_id(&s, "Manager"))[0];
-    assert_eq!(lead.grant.model.0, "parent-top");
-    assert_eq!(lead.grant.effort, Effort::High);
+    let team_lead = &leases(&s, role_id(&s, "Manager"))[0];
+    assert_eq!(team_lead.grant.model.0, "parent-top");
+    assert_eq!(team_lead.grant.effort, Effort::High);
     let leaf = &leases(&s, role_id(&s, "Leaf"))[0];
     assert_eq!(leaf.grant.model.0, "mid-cheap");
     assert_eq!(leaf.grant.effort, Effort::Low);
-    let pack = w.start_pack(lead.lease).unwrap();
+    let pack = w.start_pack(team_lead.lease).unwrap();
     assert!(pack.contains("Your connection uses `parent-top` on the Top tier."));
     assert!(
         pack.contains("for child managers. The automatic target for your leaf workers is Mid.")

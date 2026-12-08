@@ -29,7 +29,7 @@ steps = [
   { call = { upsert_spec = { doc = "{{doc.doc}}", code = "PERF-2", title = "Heap overhead", body = "Keep heap overhead under 64MB.", category = "Performance", subcategory = "Memory", order = 1, status = "approved" } }, save = "mem" },
   { call = { upsert_environment = { name = "local-bench", kind = { local = {} }, purpose = "compute", status = "active" } }, save = "env_local" },
   { call = { upsert_environment = { name = "staging-homebox", kind = { homebox = { instance = "https://hb.example", project_id = "hb_1", project_name = "query-engine", environment = "staging" } }, purpose = "staging", url = "https://staging.hb.example", status = "active" } }, save = "env_hb" },
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Runs performance engineering.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs performance engineering.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Optimize query engine", ask = "Benchmark three strategies in parallel and land the fastest.", attachments = [], spec_ids = ["{{lat.spec}}"] } }, effort = "medium" } }, save = "opt" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Specs and environments recorded; Tech is running strategy swarm.", done = 20 } } } },
 ]

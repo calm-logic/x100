@@ -779,7 +779,7 @@ impl ProjectState {
             }
         }
         Budgets::in_force(&settings, &project.team)
-            .check_leads()
+            .check_team_leads()
             .map_err(|e| (None, e.into()))?;
         project.settings = settings;
         if let SettingChange::Homebox(link) = change {
@@ -801,7 +801,7 @@ impl ProjectState {
         let project = self.project_mut()?;
         let team = project.team.apply(op).map_err(on(record))?;
         Budgets::in_force(&project.settings, &team)
-            .check_leads()
+            .check_team_leads()
             .map_err(on(record))?;
         project.team = team;
         Ok(())

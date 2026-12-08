@@ -13,7 +13,7 @@ use crate::project::{Identity, Settings};
 use crate::run::{Lease, LeaseEvent, LeaseStart};
 use crate::spec::{SpecKind, SpecPart, SpecStatus};
 use crate::task::{Assignment, Opening as TaskOpening, Task};
-use crate::team::LeadSpec;
+use crate::team::TeamLeadSpec;
 use crate::testing::{CLAUDE, CODEX, LogBuilder, gpt, opus, sonnet};
 use crate::tool::{JobRequest, Recipient, ToolCall};
 
@@ -157,7 +157,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         Effort::High,
         LeaseStart::NewTask { task: brief },
     );
-    let mut leads = Vec::new();
+    let mut team_leads = Vec::new();
     let (mut site, mut prd, mut question) = (brief, brief, brief_message);
     b.turn(dc, 420_000, |b| {
         b.post_lead(dc, "On it: BRD first, then a team.", None);
@@ -172,14 +172,14 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             ("Product", range(Effort::Low, Effort::High), 8),
             ("Marketing", range(Effort::Low, Effort::Medium), 5),
         ]
-        .map(|(role, effort, dollars)| LeadSpec {
+        .map(|(role, effort, dollars)| TeamLeadSpec {
             role: role.into(),
             charter: format!("{role} for Fernleaf."),
             effort,
             budget: Money::from_dollars(dollars),
         });
         let call = ToolCall::FormTeam {
-            leads: specs.to_vec(),
+            team_leads: specs.to_vec(),
         };
         b.tool(dc, call, |b| {
             for spec in specs {
@@ -188,7 +188,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                     id,
                     role: spec.role,
                     charter: spec.charter,
-                    position: Position::Lead {
+                    position: Position::TeamLead {
                         effort: spec.effort,
                         budget: spec.budget,
                     },
@@ -196,17 +196,23 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                     max_concurrency: 1,
                 };
                 b.push(Actor::Agent(ceo), ProjectEvent::AgentAdded(agent));
-                leads.push(id);
+                team_leads.push(id);
             }
         });
         site = b.delegate(
             dc,
-            leads[0],
+            team_leads[0],
             "Build the site",
             "Astro site with a waitlist.",
             Effort::Medium,
         );
-        prd = b.delegate(dc, leads[1], "Write the PRD", "From the BRD.", Effort::Low);
+        prd = b.delegate(
+            dc,
+            team_leads[1],
+            "Write the PRD",
+            "From the BRD.",
+            Effort::Low,
+        );
         question = b.post_lead(dc, "Forest greens or ocean blues?", None);
         b.wait(
             dc,
@@ -215,7 +221,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             15,
         );
     });
-    let [tech, product, marketing] = [leads[0], leads[1], leads[2]];
+    let [tech, product, marketing] = [team_leads[0], team_leads[1], team_leads[2]];
 
     let dt = b.grant_lease(
         tech,

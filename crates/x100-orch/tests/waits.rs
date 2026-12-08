@@ -103,13 +103,13 @@ steps = [
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_waiting_lead_is_woken_by_a_report_on_a_task_it_delegated_before_its_latest() {
+async fn a_waiting_team_lead_is_woken_by_a_report_on_a_task_it_delegated_before_its_latest() {
     let script = script(
         r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship two parts" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Both parts", ask = "Ship both parts.", attachments = [] } }, effort = "medium" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships both.", done = 10 } } } },
 ]

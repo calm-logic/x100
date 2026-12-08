@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use x100_core::id::AgentId;
 
-use super::{array, effort_range, id, lead_spec, money, object, one_of, text, variant};
+use super::{array, effort_range, id, money, object, one_of, team_lead_spec, text, variant};
 
 pub(super) fn proposal() -> Value {
     let skill_change = || {
@@ -23,12 +23,12 @@ pub(super) fn proposal() -> Value {
     let agent = |what| id(AgentId::PREFIX, what);
     let team_change = one_of(
         vec![
-            variant("add_lead", lead_spec()),
+            variant("add_team_lead", team_lead_spec()),
             variant(
                 "fold",
                 object(
                     &[
-                        ("lead", agent("The lead.")),
+                        ("team_lead", agent("The lead.")),
                         ("into", agent("Its new lead.")),
                     ],
                     &[],

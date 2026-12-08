@@ -125,7 +125,7 @@ impl Actor_ {
                     s.project().and_then(|p| p.team.position(agent)),
                     Some(
                         x100_core::agent::Position::Ceo { .. }
-                            | x100_core::agent::Position::Lead { .. }
+                            | x100_core::agent::Position::TeamLead { .. }
                     )
                 );
                 (

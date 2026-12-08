@@ -520,14 +520,14 @@ impl ProjectState {
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Place {
     Chief,
-    Lead,
+    TeamLead,
     Worker,
 }
 
 fn kind(p: &Position) -> Place {
     match p {
         Position::Ceo { .. } => Place::Chief,
-        Position::Lead { .. } => Place::Lead,
+        Position::TeamLead { .. } => Place::TeamLead,
         Position::Worker { .. } => Place::Worker,
     }
 }

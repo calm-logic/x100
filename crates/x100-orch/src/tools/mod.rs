@@ -310,9 +310,9 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         } => talk::wait(&at, *deadline, *task, progress, *observe),
         ToolCall::Schedule { when, does } => talk::schedule(&at, *when, does),
         ToolCall::CancelJob { job } => talk::cancel(&at, *job),
-        ToolCall::FormTeam { leads } => team::form(&at, leads),
+        ToolCall::FormTeam { team_leads } => team::form(&at, team_leads),
         ToolCall::SetEffort { agent, range } => team::set_effort(&at, *agent, *range),
-        ToolCall::SetBudget { lead, budget } => team::set_budget(&at, *lead, *budget),
+        ToolCall::SetBudget { team_lead, budget } => team::set_budget(&at, *team_lead, *budget),
         ToolCall::ReadSpec { spec } => team::read_spec(&at, *spec),
         ToolCall::ReadFile { file } => team::read_file(&at, *file),
         ToolCall::WriteSpec { spec, status, body } => team::write_spec(&at, *spec, *status, body),
@@ -724,14 +724,14 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
         }),
         ToolCall::CancelJob { job } => json!({ "job": job, "cancelled": true }),
         ToolCall::FormTeam { .. } => {
-            let leads: serde_json::Map<_, _> = events
+            let team_leads: serde_json::Map<_, _> = events
                 .iter()
                 .filter_map(|e| match e {
                     ProjectEvent::AgentAdded(a) => Some((a.role.clone(), json!(a.id))),
                     _ => None,
                 })
                 .collect();
-            Value::Object(leads)
+            Value::Object(team_leads)
         }
         ToolCall::ProposeChange(x100_core::tool::Proposal::Team { .. }) => {
             let mut out = serde_json::Map::new();
@@ -748,7 +748,7 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             Value::Object(out)
         }
         ToolCall::SetEffort { agent, .. } => json!({ "agent": agent }),
-        ToolCall::SetBudget { lead, .. } => json!({ "agent": lead }),
+        ToolCall::SetBudget { team_lead, .. } => json!({ "agent": team_lead }),
         ToolCall::CreateWorker { .. } => {
             let added = events.iter().find_map(|e| match e {
                 ProjectEvent::AgentAdded(a) => Some(json!({

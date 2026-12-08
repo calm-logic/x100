@@ -805,7 +805,7 @@ impl Render for BudgetTab {
         .child(prompt_cache(&v.cache, &open, cx))
         .child(capacity(&m.capacity, &open, cx))
         .child(section("Leads"))
-        .children(v.leads.iter().map(|(id, l)| {
+        .children(v.team_leads.iter().map(|(id, l)| {
             line(
                 name(*id),
                 look(*id),
@@ -814,7 +814,7 @@ impl Render for BudgetTab {
                 l.stopped.then_some(AT_BUDGET),
             )
         }))
-        .when(v.leads.is_empty(), |d| {
+        .when(v.team_leads.is_empty(), |d| {
             d.child(
                 div()
                     .text_size(px(theme::SMALL))
