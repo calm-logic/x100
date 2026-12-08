@@ -32,7 +32,6 @@ steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
-# A turn whose connection crashes, so the run takes it over at its next lease generation.
 [[turn]]
 when = { input_contains = "CRASH", start_pack_contains = "which failed" }
 steps = [
@@ -353,6 +352,26 @@ async fn a_crashed_lease_is_fenced_off_and_its_runs_next_generation_acts() {
         !calls_by(&s, w.ceo)
             .iter()
             .any(|(d, t)| *d == first && t == "write_spec")
+    );
+    let written: std::collections::BTreeSet<_> = w
+        .store
+        .threads
+        .read_agent(w.ceo, None, 10_000)
+        .unwrap()
+        .into_iter()
+        .filter(|(_, i)| i.lease == Some(first) || i.lease == Some(second))
+        .map(|(_, i)| (i.thread, i.lease))
+        .collect();
+    let threads: std::collections::BTreeSet<_> = written.iter().map(|(t, _)| t).collect();
+    assert_eq!(
+        threads.len(),
+        1,
+        "one thread across both generations: {written:?}"
+    );
+    assert_eq!(
+        written.len(),
+        2,
+        "both generations wrote to it: {written:?}"
     );
     w.finish().await;
 }

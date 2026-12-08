@@ -732,15 +732,19 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .await
         .unwrap();
     assert!(waits.waits.is_empty(), "the fake's CEO never waits");
-    assert!(
-        common::start_pack(
-            &c,
+    let unknown = c
+        .request(x100_proto::ReadThread {
             project,
-            x100_core::run::Lease::first(RunId::from_u128(9))
-        )
+            thread: x100_core::thread::ThreadKey::run(ceo, RunId::from_u128(9)).into(),
+            after: None,
+            limit: 10,
+        })
         .await
-        .is_none(),
-        "a lease the log does not hold has no start pack"
+        .unwrap_err();
+    assert_eq!(
+        rpc_code(unknown),
+        ErrorCode::NotFound,
+        "a run the log does not hold has no thread"
     );
     d.finish().await;
 }

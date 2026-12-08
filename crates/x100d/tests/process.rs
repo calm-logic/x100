@@ -623,26 +623,50 @@ async fn a_tool_call_from_a_connection_is_carried_out_and_recorded() {
     daemon.terminate();
 }
 
+fn lines(path: &std::path::Path) -> usize {
+    std::fs::read_to_string(path).map_or(0, |s| s.lines().count())
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn a_crashed_connection_is_reaped_and_its_message_goes_to_its_runs_next_lease() {
+async fn a_crashed_connection_is_reaped_before_its_runs_next_lease_takes_its_message() {
     use x100_core::run::Failure;
     let env = Env::new();
     let mut daemon = env.spawn();
     let client = env.client().await;
     let project = create_project(&client, &env, "fall").await;
     client.request(say(project, "FALL OVER")).await.unwrap();
-    let first = client
+    let (first, ceo) = client
         .wait_for(WAIT, |s| {
-            let d = ceo_lease(&s.projects[&project])?;
-            (!d.state.is_live()).then(|| (d.lease, d.state.clone()))
+            let p = &s.projects[&project];
+            let d = ceo_lease(p)?;
+            (d.state == LeaseState::Running).then(|| (d.lease, p.project().unwrap().ceo))
+        })
+        .await
+        .unwrap();
+    let worktree = x100_store::Git::new(env.project_dir("fall")).worktree_path(ceo);
+    let heartbeat = worktree.join("heartbeat");
+    let until = std::time::Instant::now() + WAIT;
+    while lines(&heartbeat) < 2 {
+        assert!(
+            std::time::Instant::now() < until,
+            "the background process never ran"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let pids = lease_pids(&env.data, first);
+    assert!(!pids.is_empty(), "{first} has a process on record");
+    std::fs::write(worktree.join("go"), "").unwrap();
+    let failed = client
+        .wait_for(WAIT, |s| {
+            let d = s.projects[&project].lease(first)?;
+            (!d.state.is_live()).then(|| d.state.clone())
         })
         .await
         .unwrap();
     assert_eq!(
-        first.1,
+        failed,
         LeaseState::Failed(Failure::ProcessExited { code: Some(3) })
     );
-    let first = first.0;
     let reply = client
         .wait_for(WAIT, |s| {
             s.projects[&project]
@@ -661,11 +685,46 @@ async fn a_crashed_connection_is_reaped_and_its_message_goes_to_its_runs_next_le
             generation: first.generation + 1
         }
     );
+    assert_eq!(
+        std::fs::read_to_string(worktree.join("at_takeover"))
+            .unwrap()
+            .trim(),
+        "reaped",
+        "generation 1's background process had stopped when generation 2's first turn ran"
+    );
+    let beats = lines(&heartbeat);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(
+        lines(&heartbeat),
+        beats,
+        "nothing of generation 1 still runs"
+    );
+    for pid in &pids {
+        assert!(
+            !running(*pid) && group_members(*pid).is_empty(),
+            "{first}'s process group {pid} is gone"
+        );
+    }
     let owners: Vec<String> = env.recorded_pids().into_iter().map(|(o, _)| o).collect();
     assert_eq!(
         owners,
         [second.to_string()],
-        "the crashed lease's processes are reaped and forgotten"
+        "the crashed lease's processes are forgotten"
+    );
+    let headless = client
+        .request(x100_proto::ReadTerminal {
+            project,
+            run: first.run,
+            generation: Some(first.generation),
+            after: None,
+            limit: 10,
+        })
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        headless.contains(&format!("lease {first} runs headless")),
+        "generation 1 is still found after the takeover: {headless}"
     );
     daemon.terminate();
 }
