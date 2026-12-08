@@ -141,6 +141,8 @@ impl ProjectState {
                 run,
                 grant: grant.clone(),
                 state: run::LeaseState::INITIAL,
+                receipts: run::Receipts::default(),
+                session: None,
                 started: s.at,
                 ended: None,
                 turns: 0,
@@ -348,29 +350,28 @@ impl ProjectState {
         }
         let rec = self.leases.get(&id).ok_or(unknown(record))?;
         let next = run::next(&rec.state, event).map_err(on(record))?;
+        let receipts = run::received(rec.receipts, event).ok_or((
+            Some(record),
+            Corrupt::Rejected(Rejected {
+                machine: MachineKind::Lease,
+                state: rec.state.name(),
+                event: event.name(),
+            }),
+        ))?;
         let agent = rec.run.agent;
         let a = self.agent_mut(agent)?;
-        match event {
-            LeaseEvent::TurnStarted { given } | LeaseEvent::ItemsGiven { given, .. } => {
-                a.inbox.give(given, id).map_err(on(record))?;
-                let read: Vec<MessageId> = given
-                    .iter()
-                    .filter_map(|i| match a.items.get(i) {
-                        Some(InboxItem::Message { message }) => Some(*message),
-                        _ => None,
-                    })
-                    .collect();
-                self.builder_read(&read, ch);
-            }
-            LeaseEvent::TurnEnded => {
-                for item in a.inbox.turn_completed(id) {
-                    a.items.remove(&item);
-                }
-            }
-            LeaseEvent::Failed(_) | LeaseEvent::Stopped(_) | LeaseEvent::TurnInterrupted => {
-                a.inbox.turn_lost(id);
-            }
-            _ => {}
+        for item in a.inbox.apply(id, event).map_err(on(record))? {
+            a.items.remove(&item);
+        }
+        if let LeaseEvent::TurnStarted { given } | LeaseEvent::ItemsGiven { given, .. } = event {
+            let read: Vec<MessageId> = given
+                .iter()
+                .filter_map(|i| match a.items.get(i) {
+                    Some(InboxItem::Message { message }) => Some(*message),
+                    _ => None,
+                })
+                .collect();
+            self.builder_read(&read, ch);
         }
         let (current, limit) = self.agents.get(&agent).map_or((None, 1), |a| {
             (a.open_tasks.last().copied(), a.max_concurrency)
@@ -383,6 +384,7 @@ impl ProjectState {
                 rec.task = run::acts_for(limit, rec.run.task, current);
                 turn_on = rec.task;
             }
+            LeaseEvent::Launched { session } => rec.session.clone_from(session),
             LeaseEvent::ContextReported(fill) => rec.context = Some(*fill),
             LeaseEvent::CompactionStarted => rec.context = None,
             _ => {}
@@ -391,6 +393,7 @@ impl ProjectState {
             rec.ended = Some(at);
         }
         rec.state = next;
+        rec.receipts = receipts;
         if let Some(t) = turn_on.and_then(|t| self.tasks.get_mut(&t)) {
             t.turns += 1;
             ch.part(ProjectPart::Tasks).record(Record::Task(t.task.id));

@@ -19,7 +19,7 @@ use crate::message::Message;
 use crate::money::{Money, Usage};
 use crate::party::Actor;
 use crate::process::{Exposed, ProcessName};
-use crate::run::{ContextFill, Lease, LeaseGrant, LeaseState, Run};
+use crate::run::{ContextFill, Lease, LeaseGrant, LeaseState, Receipts, Run};
 use crate::sandbox::BuildOutput;
 use crate::signal::Reflection;
 use crate::size::{Size, SizeChange};
@@ -117,6 +117,8 @@ pub struct LeaseRecord {
     pub run: Run,
     pub grant: LeaseGrant,
     pub state: LeaseState,
+    pub receipts: Receipts,
+    pub session: Option<String>,
     pub started: Timestamp,
     pub ended: Option<Timestamp>,
     pub turns: u32,

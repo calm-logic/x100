@@ -199,6 +199,16 @@ pub(super) fn lease_event(n: &Names, lease: Lease, event: &LeaseEvent) -> String
     match event {
         LeaseEvent::TurnStarted { .. } => format!("{who} started a turn"),
         LeaseEvent::TurnEnded => format!("{who} finished a turn"),
+        LeaseEvent::Launched { .. } => format!("{who}'s connection launched"),
+        LeaseEvent::PromptAccepted => format!("{who}'s connection took its first prompt"),
+        LeaseEvent::SteerRead { items } => match items.len() {
+            1 => format!("{who} read a steer"),
+            n => format!("{who} read {n} steers"),
+        },
+        LeaseEvent::Rewound => format!(
+            "{who}'s connection never took its prompt before the daemon restarted, so its start \
+             is made again"
+        ),
         LeaseEvent::ItemsGiven { given, via } => {
             let how = match via {
                 x100_core::run::Via::Wait => "as the answer to its wait",

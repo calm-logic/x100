@@ -18,6 +18,9 @@ pub fn ended(state: &LeaseState) -> Option<String> {
         LeaseState::Ended(EndReason::Retired(r)) => format!("retired, {}", retired(*r)),
         LeaseState::Ended(EndReason::HandedOff(p)) => format!("handed off, {}", planned(*p)),
         LeaseState::Ended(EndReason::Stopped(s)) => format!("stopped, {}", stop_reason(*s)),
+        LeaseState::Ended(EndReason::Rewound) => {
+            "rewound, the daemon restarted before it took its prompt".into()
+        }
         LeaseState::Failed(f) => format!("failed, {}", failure(f)),
         _ => return None,
     })

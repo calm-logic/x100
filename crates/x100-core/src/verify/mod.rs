@@ -1,5 +1,6 @@
 mod action;
 mod budget;
+mod dispatch;
 mod job;
 mod takeover;
 mod team;
@@ -28,13 +29,15 @@ where
     M::State: Clone + Debug + Hash + PartialEq + Send + Sync,
     M::Action: Clone + Debug + PartialEq + Send + Sync,
 {
+    let names: Vec<&str> = model.properties().iter().map(|p| p.name).collect();
     let checker = model.checker().threads(threads()).spawn_bfs().join();
     checker.assert_properties();
     let unique = checker.unique_state_count();
     println!(
-        "proved {name}: {unique} unique states ({} visited), max depth {}, every property holds",
+        "proved {name}: {unique} unique states ({} visited), max depth {}, every property holds: {}",
         checker.state_count(),
-        checker.max_depth()
+        checker.max_depth(),
+        names.join("; ")
     );
     unique
 }

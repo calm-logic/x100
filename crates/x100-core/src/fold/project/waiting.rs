@@ -568,7 +568,7 @@ impl ProjectState {
                             agent,
                             FailureRun {
                                 count: count + 1,
-                                counted: counted + u32::from(!f.is_usage_limit()),
+                                counted: counted + u32::from(crate::run::counts_toward_holding(f)),
                                 since: at,
                                 tried_since: false,
                                 last: f.clone(),
