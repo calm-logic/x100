@@ -1003,20 +1003,23 @@ say whether its teams climb better than a lone agent or a team that never change
     - An approval card says who wants to do what, links the task and the agent's thread (in the app, opening in the
       side panel) with the time it began, shows the exact request in a box, and says how risky it is and why it
       was flagged. A merge has Review, Approve and Send back; any other action has Approve and Deny. The
-      buttons are disabled while a decision is on its way. An action already settled elsewhere leaves with no
-      error. A request of more than about 4,000 characters shows its beginning and its end and says how much is
-      left out.
+      buttons are disabled while a decision is on its way, and come back with the error if it fails, so the builder
+      can try again. An action already settled elsewhere leaves with no error. A request of more than about 4,000
+      characters shows its first 2,000 and its last 2,000 characters, even when it is one line, and says how many
+      are left out. In the app each button names its key in a tooltip.
     - The dock takes at most two fifths of the chat's height in the app, and of the body in the terminal
       interface. Its header and its buttons stay fixed and the card between them scrolls (in the terminal
       interface Alt+PgUp and Alt+PgDn), so the box to write in stays in view and Approve is never pushed out.
     - Keys. Alt+Y approves and Alt+N denies, or sends a merge back (Option on macOS). Both are ignored for one
       second after an item comes on screen, so a key meant for the last item never decides the next. Alt+Up and
-      Alt+Down move through the stack. A digit chooses an option of the question on screen when the box to write
+      Alt+Down move through the stack. Alt+Y and Alt+N do nothing while the card is folded. A digit chooses an option of the question on screen when the box to write
       in is empty (in the terminal interface an option number and Enter).
     - A message the builder writes answers the question on screen. While an approval is on screen it goes to the
       project lead as an ordinary message and the approval stays held.
     - In an agent's own thread a held action keeps its "held for you" block, with an "Open in chat" link that
-      shows it in the dock.
+      shows it in the dock. The lead's own chat has no such link, since the dock is below it.
+    - A question's post in the chat puts its header, the question and each option with its description on their
+      own lines, and says "Answered: <the option or the text>" once it is answered.
     - Not part of this: always allowing an action, a note with a denial, and the project thread's own record rows
       for other agents' holds. Approve and Deny are the only decisions.
 - **v1** One list, across every project, shows everything that waits for the builder (the owner's decision of

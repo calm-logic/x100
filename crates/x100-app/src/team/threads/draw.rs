@@ -1,5 +1,3 @@
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use crate::zoom::px;
 use gpui::{
     AnyElement, Context, FontWeight, SharedString, StyleRefinement, Window, div, prelude::*,
@@ -9,21 +7,12 @@ use x100_client::thread_view::{
     first_line,
 };
 
-use x100_core::time::Timestamp;
-
 use super::{OPEN_CHARS, RawState, ThreadPane};
 use crate::{select, theme, widgets};
 
 impl ThreadPane {
     fn host(&self) -> &'static str {
         if self.chat.is_some() { "chat" } else { "agent" }
-    }
-
-    fn now() -> Timestamp {
-        let ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-        Timestamp::from_millis(ms)
     }
 
     fn title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -285,7 +274,13 @@ impl ThreadPane {
                     }))
                     .child(md)
                     .children(previews)
-                    .when(post.answered, |d| d.child("Answered"))
+                    .children(post.answered.clone().map(|label| {
+                        div()
+                            .debug_selector(|| "answered".into())
+                            .text_size(px(theme::SMALL))
+                            .text_color(theme::muted())
+                            .child(select::text(format!("Answered: {label}")))
+                    }))
                     .when_some(
                         post.question.zip(self.chat.as_ref()),
                         |d, (id, (composer, _))| {
@@ -379,7 +374,7 @@ impl ThreadPane {
                     .flatten()
                     .collect::<Vec<_>>()
                     .join(" · ");
-                let elapsed = tv::sub_elapsed(&sub, Self::now());
+                let elapsed = tv::sub_elapsed(&sub, crate::words::now());
                 let partial = (!sub.partial.is_empty()).then(|| tv::partial_words(&sub.partial));
                 div()
                     .w_full()
@@ -459,7 +454,8 @@ impl ThreadPane {
                     .into_any_element()
             }
             Item::Action(a) => {
-                let held = matches!(a.standing(), x100_core::thread::Step::Held);
+                let held =
+                    self.chat.is_none() && matches!(a.standing(), x100_core::thread::Step::Held);
                 let (session, project, action) = (self.session.clone(), self.project, a.action);
                 div()
                     .w_full()

@@ -58,13 +58,6 @@ fn thread_name(c: &Ctx, t: &ThreadUi, key: &ThreadKey) -> String {
     }
 }
 
-pub(crate) fn now() -> Timestamp {
-    let ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-    Timestamp::from_millis(ms)
-}
-
 pub fn page(c: &Ctx, t: &ThreadUi) -> Page {
     timeline(c, t, false)
 }
@@ -234,7 +227,10 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
                         crate::page::BOLD,
                     ),
                     span(format!(" · {}", state.word()), colour),
-                    span(format!(" · {}", tv::sub_elapsed(sub, now())), DIM),
+                    span(
+                        format!(" · {}", tv::sub_elapsed(sub, x100_client::words::now())),
+                        DIM,
+                    ),
                     span(" ›", DIM),
                 ]),
                 Target::Subagent(shown.key.clone()),
@@ -269,6 +265,9 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
             said(page, msg.at, msg.label(), msg.builder(), tag, &msg.text, w);
             for file in &msg.files {
                 page.text(format!("[{}]", file.name));
+            }
+            if let Some(label) = &msg.answered {
+                page.styled(format!("  Answered: {label}"), DIM);
             }
         }
         Item::RunBoundary { title, .. } => {
@@ -376,7 +375,11 @@ fn said(
     width: usize,
 ) {
     page.blank();
-    let when = x100_client::words::when(at, now(), &x100_client::words::local_zone());
+    let when = x100_client::words::when(
+        at,
+        x100_client::words::now(),
+        &x100_client::words::local_zone(),
+    );
     let text = match label {
         Some(label) => format!("{label} · {when}"),
         None => when,

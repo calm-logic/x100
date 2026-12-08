@@ -14,6 +14,8 @@ pub mod program;
 mod dump;
 #[allow(unused_imports)]
 pub use dump::dump;
+#[path = "../../../x100-client/tests/common/held_command.rs"]
+mod held_command;
 #[path = "../../../x100d/tests/common/until.rs"]
 mod until;
 #[allow(unused_imports)]
@@ -226,14 +228,7 @@ steps = [{ text = "Noted." }]
     ) {
         self.daemon.stop();
         let data = self.daemon.dir.path().join("data");
-        let dir = x100_store::project_dir(&data, project);
-        let clock = std::sync::Arc::new(x100_core::time::FakeClock::new(at));
-        let store = x100_store::ProjectStore::open(&dir, clock).expect("the project store");
-        store
-            .log
-            .append_all(events)
-            .expect("the fixture events are stored");
-        drop(store);
+        held_command::append(&data, project, at, events);
         self.daemon.restart(at);
     }
 
@@ -460,44 +455,97 @@ impl Run {
         project: ProjectId,
         lines: usize,
     ) -> x100_core::id::ActionId {
-        use x100_core::action::{
-            Action, ActionEvent, ActionKind, Classification, ClassifiedBy, Request, Risk,
-        };
-        use x100_core::event::ProjectEvent;
-        use x100_core::party::Actor;
         let (ceo, lease) = {
             let p = client.project(project).expect("the project");
             let ceo = p.project().expect("created").ceo;
             let lease = p.leases().next().expect("a connection was granted").lease;
             (ceo, lease)
         };
-        let command = (1..=lines)
-            .map(|n| format!("step {n:03}"))
-            .collect::<Vec<_>>()
-            .join("\n");
         let id = x100_core::id::ActionId::from_u128(0x5eed);
-        let classification = Classification {
-            kind: ActionKind::SendOutside,
-            risk: Risk::High,
-            by: ClassifiedBy::Rules,
-            why: "It sends the migration out.".into(),
-        };
-        let held = |event| (Actor::Daemon, ProjectEvent::Action { action: id, event });
-        let events = vec![
-            (
-                Actor::Agent(ceo),
-                ProjectEvent::ActionProposed(Action {
-                    id,
-                    agent: ceo,
-                    request: Request::Command { lease, command },
-                }),
-            ),
-            held(ActionEvent::Classified(classification)),
-            held(ActionEvent::Held),
-        ];
+        let events = held_command::command(ceo, lease, id, held_command::numbered_lines(lines));
         self.seed_events(project, START, events);
         id
     }
+}
+
+const REVIEW_SCRIPT: &str = include_str!("../../screenshots/review.toml");
+
+pub fn held_merge() -> (Run, Client, ProjectId, x100_core::id::TaskId) {
+    let run = Run::scripted(REVIEW_SCRIPT);
+    let client = run.client();
+    run.long_waits(&client);
+    let (project, task) = run.rt.block_on(async {
+        let project = client
+            .request(CreateProject {
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
+                settings: None,
+            })
+            .await
+            .expect("the project is created")
+            .project;
+        client
+            .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
+            .await
+            .expect("the client holds it");
+        client
+            .send_chat(project, "Ship the Fernleaf site", vec![], None)
+            .await
+            .expect("the first message is sent");
+        let question = client
+            .wait_for(WAIT, |s| {
+                let p = s.projects.get(&project)?;
+                p.agent(p.project()?.ceo)?.waits.values().next()?;
+                p.chat().iter().rev().find_map(|e| match e.item {
+                    x100_core::fold::ChatItem::Message(m) => Some(m),
+                    _ => None,
+                })
+            })
+            .await
+            .expect("the chief asks to be told to go");
+        client
+            .change_setting(
+                project,
+                x100_core::project::SettingChange::MergeReview(Some(true)),
+            )
+            .await
+            .unwrap();
+        let check = x100_core::review::CheckCommand {
+            command: "true".into(),
+            dir: "".into(),
+            limit: Duration::from_secs(60),
+            network: false,
+        };
+        client
+            .change_setting(
+                project,
+                x100_core::project::SettingChange::Check(Some(check)),
+            )
+            .await
+            .unwrap();
+        client
+            .send_chat(project, "Go ahead", vec![], Some(question))
+            .await
+            .unwrap();
+        let task = client
+            .wait_for(WAIT * 4, |s| {
+                let p = s.projects.get(&project)?;
+                let task = p
+                    .tasks()
+                    .find(|t| t.task.title == "Write the page")?
+                    .task
+                    .id;
+                p.held_actions()
+                    .any(|a| a.action.request == x100_core::action::Request::Merge { task })
+                    .then_some(task)
+            })
+            .await
+            .expect("the worker's landing on main waits for review");
+        (project, task)
+    });
+    run.settle(&client, project);
+    (run, client, project, task)
 }
 
 pub fn questions_in_stack_order(p: &ProjectState) -> Vec<x100_client::questions::Card> {

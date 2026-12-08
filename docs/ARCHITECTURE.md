@@ -122,8 +122,8 @@ says it is a link (not "another daemon is running").
 | `x100-skills` | The machine-wide skills library, per-project skill overrides, and embedded read-only skill assets. |
 | `x100-orchestrate` | The orchestration helper: a library and one binary that check a plan graph and keep claims and state for a coordinating agent. Depends on no other crate of the workspace. |
 | `x100d` | The daemon binary. Wires the crates together, runs the job clock and serves the protocol. |
-| `x100-client` | What every interface shares: the connection to the daemon and the state each tab draws from. |
-| `x100-app` | The desktop interface, in GPUI. |
+| `x100-client` | What every interface shares: the connection to the daemon and the state each tab draws from, and the approval stack (`stack`) that both interfaces' docks show. |
+| `x100-app` | The desktop interface, in GPUI. Its chat column ends in the approval dock above the composer. |
 | `x100-preview` | The Preview tab's helper process, which shows the project's page in an OS web view, and the protocol the app talks to it in. |
 | `x100-tui` | The terminal interface. |
 | `x100-mcp` | The builder's MCP server: the builder's tools for an outside agent, over stdio. |
@@ -4598,7 +4598,7 @@ Neither interface holds logic of its own beyond drawing and input.
   and `LogLines::raw_iter` exposes every row for audit. `x100 log` folds the history it reads at once; with
   `-f` it folds within each read, since a printed line cannot change. `x100 log --raw` prints every event, one
   line each, none folded or hidden, for audit.
-- Tabs: Chat, Held, Team, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). An agent opens to any depth, with
+- Tabs: Chat, Team, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). An agent opens to any depth, with
   its agents, output, waits and jobs, and skills. A terminal connection's screen is drawn through
   `vt100`, without its program's input box. A secret is typed masked and never drawn.
 - The last project and tab are kept in `x100-tui.state` beside the daemon's socket, and on Windows in
@@ -4788,12 +4788,27 @@ range cannot be distinguished by the cursor alone.
 so existing logs still read. A recommendation is allowed only on the first option. A structured question
 counts as open even without punctuation or an explicit reply wait. `x100_client::questions` projects cards
 in chat order, formats numbered history and converts replies to the chosen label or `free-form: <text>`.
-The app, terminal and MCP use that projection; explicit reply ids select their question and an ordinary
-send selects the oldest. MCP accepts either message or choice, refusing both together and invalid numbers.
+The app, terminal and MCP use that projection. MCP and `x100 send` answer the oldest open question when no id is
+given; the app and the terminal answer the question on screen in the approval stack (below), and a plain message
+goes to the lead as an ordinary message while an approval is on screen. MCP accepts either message or choice,
+refusing both together and invalid numbers.
 
 Terminal sends resolve the target id and option label from one immutable project snapshot through
-`questions::terminal_answer`. `questions::prepare` rejects a choice when its card has closed, before
+`questions::terminal_answer`, which takes the card on screen. `questions::prepare` rejects a choice when its card has closed, before
 an app send takes the draft or its attachments. A plain question still accepts an attachment alone;
 a decision with options needs a choice or nonempty text. Numeric shortcuts require unmodified keys.
+
+**The approval stack.** One list holds what waits for the builder to decide in the open project: held approvals,
+held merges and the lead's questions. `x100_client::stack::items` makes it from `waiting()`, in its order (oldest
+first, ties by key), keeping the `Held`, `Merge` and `Question` kinds, each with the acts `Waiting::acts` gives it.
+`stack::settle` says which item shows: the one selected while it is still open; when it leaves, the next open item
+after it, else the nearest before it; with none selected, the oldest; and something whenever any item waits. A new
+item never changes what is shown, only the count. `stack::shown`, `position`, `step` and `reply_target` read the
+list for both interfaces, and `stack::clip_middle` cuts a request of more than 4,000 characters to its first and
+last 2,000, naming how many are left out. The app draws it as `Dock` (`x100-app` `dock.rs`) between the chat's
+thread and its composer, and the terminal as a row of its own between the chat and the input. Each keeps the item
+selected by key, the time it came on screen, the fold per item and, in the app, the decisions in flight. Alt+Y and
+Alt+N are ignored for one second after an item comes on screen, on the clock the tests control: the executor's in
+the app, an injected `Clock` in the terminal. Nothing else reads the stack: the Needs you list is unchanged.
 
 **Decided (owner, 2026-12-03).** Builder task edits use issue fields. The project writer applies each patch to the latest folded record under its write lock and checks an optional expected revision there. A builder creation records its client request id for replay and retries. The builder authors its own specification revisions. Person assignments prevent agent delegation. Edit notices enter the agent inbox without starting a turn or ending a wait. The daemon writes the edit summary to the thread. Reflection counts direct builder comments as steering and excludes these automatic summaries. A passive edit can join a running worker turn or a turn started by another item. It cannot wake a held wait.

@@ -42,15 +42,15 @@ impl Card {
                 .ok_or_else(|| "choose a listed option number".into()),
             None if text.trim().is_empty() => Err("the answer is empty".into()),
             None if self.options.is_empty() => Ok(text.to_owned()),
-            None => Ok(format!("free-form: {}", text.trim())),
+            None => Ok(format!("{FREE_FORM}{}", text.trim())),
         }
     }
 
     pub fn numbered(&self) -> String {
-        let mut text = format!("{}\n{}", self.header, self.body);
+        let mut text = format!("{}  \n{}", self.header, self.body);
         for (i, o) in self.options.iter().enumerate() {
             text.push_str(&format!(
-                "\n{}. {}{}\n   {}",
+                "\n{}. {}{}  \n   {}",
                 i + 1,
                 o.label,
                 if o.recommended { " (Recommended)" } else { "" },
@@ -60,6 +60,8 @@ impl Card {
         text
     }
 }
+
+pub const FREE_FORM: &str = "free-form: ";
 
 pub fn display(message: &x100_core::message::Message) -> String {
     match &message.question {
@@ -107,7 +109,7 @@ mod tests {
         assert!(card.answer(Some(0), "").is_err());
         assert!(card.answer(Some(3), "").is_err());
         assert!(card.answer(None, " ").is_err());
-        assert!(display(&m).contains("1. Ready (Recommended)\n   Start now"));
+        assert!(display(&m).contains("1. Ready (Recommended)  \n   Start now"));
         assert_eq!(
             serde_json::from_str::<Message>(&serde_json::to_string(&m).unwrap()).unwrap(),
             m

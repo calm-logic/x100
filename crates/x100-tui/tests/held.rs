@@ -1,5 +1,7 @@
 mod common;
 
+use x100_client::stack::{self, Item};
+
 use std::time::Duration;
 
 use common::*;
@@ -28,7 +30,15 @@ fn a_mixed_stack_is_decided_in_order_from_the_dock_above_the_input() {
     let mut screen = run.tui_sized(Remember::none(), 120, 48);
     screen.tui.app.open_project(s.project);
     let text = screen.wait_for("the first approval", |t| t.contains("Approval · 1 of 3"));
-    assert!(text.contains(" wants to "), "{text}");
+    let shown = stack::items(&state(&run, s.project), &Default::default());
+    let first = shown
+        .iter()
+        .find_map(Item::approval)
+        .expect("an approval is first");
+    assert!(
+        text.contains(&format!("{} wants to {}", first.role, first.what)),
+        "{text}"
+    );
     let dock = first_line_of(&text, "Approval · 1 of 3").unwrap();
     let input = first_line_of(&text, "Message the project lead").unwrap();
     assert!(dock < input, "the dock is above the input:\n{text}");
@@ -212,7 +222,7 @@ fn a_plain_line_with_an_approval_on_screen_goes_to_the_lead_and_the_approval_sta
 fn the_dock_stays_in_place_while_the_chat_scrolls() {
     let run = Run::scripted(STACK_SCRIPT, &[]);
     let s = run.stacked();
-    let mut screen = run.tui_sized(Remember::none(), 120, 30);
+    let mut screen = run.tui_sized(Remember::none(), 120, 24);
     screen.tui.app.open_project(s.project);
     let before = screen.wait_for("the first approval", |t| t.contains("Approval · 1 of 3"));
     let at = first_line_of(&before, "Approval · 1 of 3").unwrap();
@@ -225,6 +235,8 @@ fn the_dock_stays_in_place_while_the_chat_scrolls() {
         Some(at),
         "{after}"
     );
+    let above = |t: &str| t.lines().take(at).collect::<Vec<_>>().join("\n");
+    assert_ne!(above(&before), above(&after), "PageUp scrolled the chat");
     assert!(after.contains("Message the project lead"), "{after}");
 }
 
@@ -305,8 +317,11 @@ fn there_is_no_held_tab_and_a_and_d_type_letters_in_the_chat() {
     assert!(!tabs.contains("Held"), "{tabs}");
     assert_eq!(Tab::from_name("Held"), None);
     screen.type_text("ad");
-    let text = screen.text();
-    assert!(text.contains("ad"), "{text}");
+    assert_eq!(
+        screen.tui.app.project_ui().unwrap().input.text(),
+        "ad",
+        "the letters went into the input"
+    );
     std::thread::sleep(Duration::from_millis(300));
     assert!(
         matches!(
@@ -333,4 +348,9 @@ fn the_dock_says_the_time_since_the_item_waited_and_the_clock_it_reads_is_the_ap
     let zone = x100_client::words::local_zone();
     let expected = x100_client::words::when(since, screen.clock.now(), &zone);
     assert!(text.contains(&format!("since {expected}")), "{text}");
+    assert!(
+        text.contains("Alt+Y approve") && text.contains("Ctrl-Y copies a message"),
+        "{text}"
+    );
+    assert!(text.matches("Tab next").count() <= 1, "{text}");
 }

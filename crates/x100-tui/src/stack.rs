@@ -83,8 +83,7 @@ impl App {
         let Some(ui) = self.project_ui_mut() else {
             return Vec::new();
         };
-        let shown = items.iter().position(|i| Some(i.key) == ui.stack.shown);
-        let Some(at) = shown else {
+        let Some(at) = stack::position(&items, ui.stack.shown) else {
             ui.stack.hint = None;
             return Vec::new();
         };
@@ -208,11 +207,7 @@ impl App {
     fn decide_shown(&mut self, items: &[Item], decision: Decision) {
         let Some(ui) = self.project_ui() else { return };
         let (project, shown, appeared) = (ui.id, ui.stack.shown, ui.stack.appeared);
-        let Some(approval) = items
-            .iter()
-            .find(|i| Some(i.key) == shown)
-            .and_then(Item::approval)
-        else {
+        let Some(approval) = stack::shown(items, shown).and_then(Item::approval) else {
             return;
         };
         let seen = appeared.is_some_and(|at| self.clock.now().since(at) >= DECIDE_AFTER);

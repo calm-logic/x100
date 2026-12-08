@@ -48,7 +48,7 @@ fn tab_bar(app: &App) -> Line<'static> {
     let waiting = app.client.with_state(|s| {
         s.projects
             .get(&ui.id)
-            .map_or(0, |p| p.held_actions().count() + p.open_questions().count())
+            .map_or(0, |p| x100_client::stack::items(p, &s.daemon).len())
     });
     let mut spans = Vec::new();
     for (i, tab) in TABS.iter().enumerate() {
@@ -91,16 +91,9 @@ fn hints(app: &App) -> String {
                 crate::views::review::keys(model.as_ref(), r)
             });
             let tab = match ui.tab {
-                Tab::Chat => match ui.stack.hint {
-                    Some(hint) => {
-                        return format!(
-                            "{hint} · Enter sends · Ctrl-A attaches · PgUp/PgDn scroll  ·  Tab next · p projects · q quits"
-                        );
-                    }
-                    None => {
-                        "Enter sends · Ctrl-A attaches · Ctrl-Y copies a message · PgUp/PgDn scroll"
-                    }
-                },
+                Tab::Chat => {
+                    "Enter sends · Ctrl-A attaches · Ctrl-Y copies a message · PgUp/PgDn scroll"
+                }
                 Tab::Team => match &ui.agent {
                     Some(a) if a.mode == crate::app::AgentMode::Skills => {
                         "Esc back · n new skill · e rewrite it · c h w m k g switch · l look"
@@ -129,7 +122,11 @@ fn hints(app: &App) -> String {
                      Ctrl-G for every project"
                 }
             };
-            format!("{tab}  ·  Tab next · p projects · q quits")
+            let keys = format!("{tab}  ·  Tab next · p projects · q quits");
+            match ui.stack.hint.filter(|_| ui.tab == Tab::Chat) {
+                Some(hint) => format!("{hint} · {keys}"),
+                None => keys,
+            }
         }
     }
 }

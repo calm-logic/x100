@@ -57,6 +57,9 @@ fn cards_show_numbered_options_and_accept_number_then_text() {
             }));
         if i == 0 {
             screen.wait_for("the next card", |t| t.contains("Decision · 1 of 2"));
+            screen.wait_for("the post says what was answered", |t| {
+                t.contains("Answered: Later")
+            });
             screen.type_text("Tomorrow");
             screen.press(KeyCode::Enter);
         }

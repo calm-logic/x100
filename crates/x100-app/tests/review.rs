@@ -1,95 +1,14 @@
 mod common;
 
-use std::time::Duration;
-
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::review::ReviewView;
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_app::tasks::TasksView;
-use x100_client::Client;
 use x100_client::review::{LINE_ROWS, Row};
-use x100_core::action::Request;
 use x100_core::comment::Said;
 use x100_core::id::{ProjectId, TaskId};
-use x100_core::project::SettingChange;
-use x100_core::review::CheckCommand;
-use x100_proto::CreateProject;
-
-const SCRIPT: &str = include_str!("../screenshots/review.toml");
-
-fn held() -> (Run, Client, ProjectId, TaskId) {
-    let run = Run::scripted(SCRIPT);
-    let client = run.client();
-    run.long_waits(&client);
-    let (project, task) = run.rt.block_on(async {
-        let project = client
-            .request(CreateProject {
-                source: x100_proto::ProjectSource::New {
-                    name: "Project".into(),
-                },
-                settings: None,
-            })
-            .await
-            .expect("the project is created")
-            .project;
-        client
-            .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
-            .await
-            .expect("the client holds it");
-        client
-            .send_chat(project, "Ship the Fernleaf site", vec![], None)
-            .await
-            .expect("the first message is sent");
-        let question = client
-            .wait_for(WAIT, |s| {
-                let p = s.projects.get(&project)?;
-                p.agent(p.project()?.ceo)?.waits.values().next()?;
-                p.chat().iter().rev().find_map(|e| match e.item {
-                    x100_core::fold::ChatItem::Message(m) => Some(m),
-                    _ => None,
-                })
-            })
-            .await
-            .expect("the chief asks to be told to go");
-        client
-            .change_setting(project, SettingChange::MergeReview(Some(true)))
-            .await
-            .unwrap();
-        let check = CheckCommand {
-            command: "true".into(),
-            dir: "".into(),
-            limit: Duration::from_secs(60),
-            network: false,
-        };
-        client
-            .change_setting(project, SettingChange::Check(Some(check)))
-            .await
-            .unwrap();
-        client
-            .send_chat(project, "Go ahead", vec![], Some(question))
-            .await
-            .unwrap();
-        let task = client
-            .wait_for(WAIT * 4, |s| {
-                let p = s.projects.get(&project)?;
-                let task = p
-                    .tasks()
-                    .find(|t| t.task.title == "Write the page")?
-                    .task
-                    .id;
-                p.held_actions()
-                    .any(|a| a.action.request == Request::Merge { task })
-                    .then_some(task)
-            })
-            .await
-            .expect("the worker's landing on main waits for review");
-        (project, task)
-    });
-    run.settle(&client, project);
-    (run, client, project, task)
-}
 
 fn review(
     window: WindowHandle<Shell>,
@@ -158,7 +77,7 @@ fn into_view(vcx: &mut VisualTestContext, selector: &'static str) {
 
 #[test]
 fn a_long_line_wraps_inside_the_pane_and_a_line_of_thousands_shows_all_on_request() {
-    let (mut run, client, project, task) = held();
+    let (mut run, client, project, task) = held_merge();
     let (window, mut vcx) = run.open(client.clone());
     let view = review(window, &mut vcx, project, task);
     let pane = bounds(&mut vcx, "review-diff-pane").expect("the diff's pane");
@@ -204,7 +123,7 @@ fn a_long_line_wraps_inside_the_pane_and_a_line_of_thousands_shows_all_on_reques
 
 #[test]
 fn each_check_names_the_file_with_the_whole_of_its_output() {
-    let (mut run, client, project, task) = held();
+    let (mut run, client, project, task) = held_merge();
     let (window, mut vcx) = run.open(client.clone());
     let view = review(window, &mut vcx, project, task);
     let p = client.project(project).expect("the project");

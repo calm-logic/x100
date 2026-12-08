@@ -438,6 +438,13 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
+pub fn now() -> Timestamp {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    Timestamp::from_millis(ms)
+}
+
 pub fn when(at: Timestamp, now: Timestamp, zone: &jiff::tz::TimeZone) -> String {
     let (shown, today) = (zoned(at, zone), zoned(now, zone));
     if now.since(at) < std::time::Duration::from_secs(86_400) {

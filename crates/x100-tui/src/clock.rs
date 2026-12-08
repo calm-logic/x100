@@ -4,6 +4,6 @@ pub struct WallClock;
 
 impl Clock for WallClock {
     fn now(&self) -> Timestamp {
-        crate::views::thread::now()
+        x100_client::words::now()
     }
 }

@@ -41,6 +41,8 @@ pub use binary_helper::binary;
 
 #[path = "../../../x100d/tests/common/dump.rs"]
 mod dump;
+#[path = "../../../x100-client/tests/common/held_command.rs"]
+mod held_command;
 pub use dump::dump;
 
 pub struct Daemon {
@@ -399,58 +401,17 @@ impl Run {
         project: ProjectId,
         lines: usize,
     ) -> x100_core::id::ActionId {
-        use x100_core::action::{
-            Action, ActionEvent, ActionKind, Classification, ClassifiedBy, Risk,
-        };
-        use x100_core::event::ProjectEvent;
-        use x100_core::party::Actor;
         let (ceo, lease) = {
             let p = self.client.project(project).expect("the project");
             let ceo = p.project().expect("created").ceo;
             let lease = p.leases().next().expect("a connection was granted").lease;
             (ceo, lease)
         };
-        let command = (1..=lines)
-            .map(|n| format!("step {n:03}"))
-            .collect::<Vec<_>>()
-            .join("\n");
         let id = x100_core::id::ActionId::from_u128(0x5eed);
-        let classification = Classification {
-            kind: ActionKind::SendOutside,
-            risk: Risk::High,
-            by: ClassifiedBy::Rules,
-            why: "It sends the migration out.".into(),
-        };
-        let events = vec![
-            (
-                Actor::Agent(ceo),
-                ProjectEvent::ActionProposed(Action {
-                    id,
-                    agent: ceo,
-                    request: Request::Command { lease, command },
-                }),
-            ),
-            (
-                Actor::Daemon,
-                ProjectEvent::Action {
-                    action: id,
-                    event: ActionEvent::Classified(classification),
-                },
-            ),
-            (
-                Actor::Daemon,
-                ProjectEvent::Action {
-                    action: id,
-                    event: ActionEvent::Held,
-                },
-            ),
-        ];
+        let events = held_command::command(ceo, lease, id, held_command::numbered_lines(lines));
         self.daemon.stop_now();
-        let dir = x100_store::project_dir(&self.daemon.dir.path().join("data"), project);
-        let clock = std::sync::Arc::new(FakeClock::new(START));
-        let store = x100_store::ProjectStore::open(&dir, clock).expect("the project store");
-        store.log.append_all(events).expect("the events are stored");
-        drop(store);
+        let data = self.daemon.dir.path().join("data");
+        held_command::append(&data, project, START, events);
         self.daemon.start_again();
         let mut options = Options::new(self.daemon.socket(), "test");
         options.startup_timeout = WAIT;

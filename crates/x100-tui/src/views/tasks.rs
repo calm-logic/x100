@@ -183,7 +183,7 @@ pub fn thread(c: &Ctx, on: On, runs: &[x100_core::thread::ThreadInfo]) -> Page {
         };
         let when = x100_client::words::when(
             e.at,
-            super::thread::now(),
+            x100_client::words::now(),
             &x100_client::words::local_zone(),
         );
         super::thread::message_header(

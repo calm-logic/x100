@@ -21,6 +21,18 @@ use crate::tabs::MainPanel;
 use crate::{glass, select, theme, widgets, words};
 
 pub const SHARE: f32 = 0.4;
+pub fn alt_key(key: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!("\u{2325}{key}")
+    } else {
+        format!("Alt+{key}")
+    }
+}
+
+fn tip(text: String) -> impl Fn(&mut Window, &mut gpui::App) -> gpui::AnyView + 'static {
+    move |_, cx| cx.new(|_| widgets::HoverTip(text.clone().into())).into()
+}
+
 pub const DECIDE_AFTER: Duration = Duration::from_secs(1);
 
 pub struct Dock {
@@ -85,11 +97,7 @@ impl Dock {
     }
 
     pub fn shown_question(&self) -> Option<&Card> {
-        let shown = self.shown?;
-        self.items
-            .iter()
-            .find(|i| i.key == shown)
-            .and_then(Item::question)
+        stack::shown(&self.items, self.shown).and_then(Item::question)
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -111,6 +119,8 @@ impl Dock {
                 .iter()
                 .any(|i| i.approval().is_some_and(|a| a.action == *id))
         });
+        self.folded
+            .retain(|key| items.iter().any(|i| i.key == *key));
         self.items = items;
         if changed {
             cx.notify();
@@ -134,11 +144,7 @@ impl Dock {
     }
 
     fn shown_approval(&self) -> Option<&Approval> {
-        let shown = self.shown?;
-        self.items
-            .iter()
-            .find(|i| i.key == shown)
-            .and_then(Item::approval)
+        stack::shown(&self.items, self.shown).and_then(Item::approval)
     }
 
     pub fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -163,7 +169,8 @@ impl Dock {
         let Some(action) = self.shown_approval().map(|a| a.action) else {
             return;
         };
-        if seen {
+        let folded = self.shown.is_some_and(|key| self.folded.contains(&key));
+        if seen && !folded {
             self.decide(action, decision, window, cx);
         }
     }
@@ -176,7 +183,7 @@ impl Dock {
         cx: &mut Context<Self>,
     ) {
         self.focus_composer(window, cx);
-        if self.outcomes.contains_key(&action) {
+        if matches!(self.outcomes.get(&action), Some(Outcome::Working)) {
             return;
         }
         self.outcomes.insert(action, Outcome::Working);
@@ -190,7 +197,7 @@ impl Dock {
         .detach();
     }
 
-    fn decided(
+    pub fn decided(
         &mut self,
         action: ActionId,
         result: Result<(), ClientError>,
@@ -212,34 +219,15 @@ impl Dock {
         self.composer.update(cx, |c, cx| c.focus(window, cx));
     }
 
-    fn open_task(
+    fn open(
         &mut self,
-        task: x100_core::id::TaskId,
         window: &mut Window,
         cx: &mut Context<Self>,
+        go: impl FnOnce(&mut MainPanel, &mut Context<MainPanel>),
     ) {
         self.focus_composer(window, cx);
         if let Some(main) = self.main.upgrade() {
-            main.update(cx, |m, cx| m.open_task(task, cx));
-        }
-    }
-
-    fn open_run(
-        &mut self,
-        key: x100_core::thread::ThreadKey,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.focus_composer(window, cx);
-        if let Some(main) = self.main.upgrade() {
-            main.update(cx, |m, cx| m.open_run(key, cx));
-        }
-    }
-
-    fn review(&mut self, task: x100_core::id::TaskId, window: &mut Window, cx: &mut Context<Self>) {
-        self.focus_composer(window, cx);
-        if let Some(main) = self.main.upgrade() {
-            main.update(cx, |m, cx| m.review(task, cx));
+            main.update(cx, go);
         }
     }
 }
@@ -274,12 +262,14 @@ impl Dock {
                      symbol: &'static str,
                      ends: bool,
                      by: isize,
+                     hint: String,
                      cx: &mut Context<Self>| {
             if ends {
                 return off(format!("{id}-off"), symbol).into_any_element();
             }
             widgets::round_button(id, symbol)
                 .debug_selector(move || id.to_owned())
+                .tooltip(tip(hint))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.focus_composer(window, cx);
                     this.step(by, cx);
@@ -290,8 +280,22 @@ impl Dock {
             .flex()
             .items_center()
             .gap(px(4.))
-            .child(arrow("dock-prev", "\u{2039}", first, -1, cx))
-            .child(arrow("dock-next", "\u{203a}", last, 1, cx))
+            .child(arrow(
+                "dock-prev",
+                "\u{2039}",
+                first,
+                -1,
+                format!("Previous ({})", alt_key("\u{2191}")),
+                cx,
+            ))
+            .child(arrow(
+                "dock-next",
+                "\u{203a}",
+                last,
+                1,
+                format!("Next ({})", alt_key("\u{2193}")),
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -348,12 +352,7 @@ impl Dock {
 
     fn approval_body(&self, item: &Item, a: &Approval, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let zone = words::local_zone();
-        let now = x100_core::time::Timestamp::from_millis(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),
-        );
-        let when = words::when(item.since, now, &zone);
+        let when = words::when(item.since, words::now(), &zone);
         let link = |id: &'static str, text: String| {
             widgets::clickable(id)
                 .debug_selector(move || id.to_owned())
@@ -368,15 +367,20 @@ impl Dock {
             .text_size(px(theme::TINY))
             .text_color(theme::muted());
         if let Some((task, title)) = a.task.clone() {
-            meta = meta.child(link("dock-task", title).on_click(
-                cx.listener(move |this, _, window, cx| this.open_task(task, window, cx)),
-            ));
+            meta = meta.child(link("dock-task", title).on_click(cx.listener(
+                move |this, _, window, cx| {
+                    this.open(window, cx, move |m, cx| m.open_task(task, cx))
+                },
+            )));
         }
         if let Some(run) = a.run.clone() {
             meta = meta.child(
-                link("dock-thread", format!("{}\u{2019}s thread", a.role)).on_click(
-                    cx.listener(move |this, _, window, cx| this.open_run(run.clone(), window, cx)),
-                ),
+                link("dock-thread", format!("{}\u{2019}s thread", a.role)).on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        let run = run.clone();
+                        this.open(window, cx, move |m, cx| m.open_run(run, cx))
+                    },
+                )),
             );
         }
         meta = meta.child(div().debug_selector(|| "dock-time".into()).child(when));
@@ -486,7 +490,7 @@ impl Dock {
             .gap(px(8.))
             .px(px(12.))
             .py(px(8.));
-        for act in item.acts() {
+        for act in item.acts {
             row = match act {
                 Act::Review => {
                     let task = a.task.as_ref().map(|(t, _)| *t);
@@ -495,30 +499,39 @@ impl Dock {
                             .debug_selector(|| "dock-review".into())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if let Some(task) = task {
-                                    this.review(task, window, cx);
+                                    this.open(window, cx, move |m, cx| m.review(task, cx));
                                 }
                             })),
                     )
                 }
                 Act::Approve if busy => row.child(off("dock-approve-off".into(), "Approve")),
                 Act::Approve => row.child(
-                    glass::primary("dock-approve", "Approve")
-                        .selector("dock-approve")
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.decide(action, Decision::Approved, window, cx)
-                        })),
+                    div()
+                        .id("dock-approve-tip")
+                        .tooltip(tip(format!("Approve ({})", alt_key("Y"))))
+                        .child(
+                            glass::primary("dock-approve", "Approve")
+                                .selector("dock-approve")
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.decide(action, Decision::Approved, window, cx)
+                                })),
+                        ),
                 ),
                 Act::Deny | Act::SendBack if busy => row.child(off(
                     "dock-deny-off".into(),
                     if a.merge { "Send back" } else { "Deny" },
                 )),
-                Act::Deny | Act::SendBack => row.child(
-                    widgets::button("dock-deny", if a.merge { "Send back" } else { "Deny" })
-                        .debug_selector(|| "dock-deny".into())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.decide(action, Decision::Denied, window, cx)
-                        })),
-                ),
+                Act::Deny | Act::SendBack => {
+                    let word = if a.merge { "Send back" } else { "Deny" };
+                    row.child(
+                        widgets::button("dock-deny", word)
+                            .debug_selector(|| "dock-deny".into())
+                            .tooltip(tip(format!("{word} ({})", alt_key("N"))))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.decide(action, Decision::Denied, window, cx)
+                            })),
+                    )
+                }
                 _ => row,
             };
         }
@@ -532,10 +545,7 @@ impl Dock {
 
 impl Render for Dock {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let shown = self
-            .shown
-            .and_then(|key| self.items.iter().position(|i| i.key == key));
-        let Some(at) = shown else {
+        let Some(at) = stack::position(&self.items, self.shown) else {
             return div().into_any_element();
         };
         let item = self.items[at].clone();
@@ -557,12 +567,6 @@ impl Render for Dock {
             .flex_col()
             .rounded(px(12.))
             .bg(theme::raised())
-            .child(
-                div()
-                    .absolute()
-                    .size(px(1.))
-                    .debug_selector(move || format!("dock-item-{id}")),
-            )
             .child(self.header(&item, at, folded, cx));
         if folded {
             card = card.child(
@@ -596,6 +600,7 @@ impl Render for Dock {
             }
         }
         div()
+            .debug_selector(move || format!("dock-item-{id}"))
             .w_full()
             .flex_none()
             .max_h(gpui::relative(SHARE))

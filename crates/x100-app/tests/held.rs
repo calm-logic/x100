@@ -5,9 +5,11 @@ use std::time::Duration;
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::chat::Composer;
+use x100_app::dock::Dock;
 use x100_app::shell::Shell;
+use x100_app::tabs::{MainPanel, Tab};
 use x100_app::team::{ItemShown, ThreadPane};
-use x100_client::Client;
+use x100_client::{Client, ClientError};
 use x100_core::action::{ActionState, AskMeAbout, Decision, Request};
 use x100_core::comment::PostTarget;
 use x100_core::fold::ProjectState;
@@ -15,7 +17,7 @@ use x100_core::id::{ActionId, ProjectId};
 use x100_core::message::Route;
 use x100_core::project::SettingChange;
 use x100_core::tool::ToolCall;
-use x100_proto::{ChangeProjectSetting, CreateProject, ProjectSource};
+use x100_proto::{ChangeProjectSetting, CreateProject, ErrorCode, ProjectSource, RpcError};
 
 const MANY: &str = r##"
 [harness]
@@ -119,6 +121,32 @@ impl Open {
         selected_composer(self.window, &self.vcx)
     }
 
+    fn dock(&self) -> Entity<Dock> {
+        self.vcx.read(|cx| {
+            self.window
+                .read(cx)
+                .unwrap()
+                .project(self.project())
+                .unwrap()
+                .chat
+                .read(cx)
+                .dock()
+                .clone()
+        })
+    }
+
+    fn main(&self) -> Entity<MainPanel> {
+        self.vcx.read(|cx| {
+            self.window
+                .read(cx)
+                .unwrap()
+                .project(self.project())
+                .unwrap()
+                .main
+                .clone()
+        })
+    }
+
     fn project(&self) -> ProjectId {
         self.stack.project
     }
@@ -209,6 +237,11 @@ fn deciding_the_first_of_three_shows_the_next_and_the_last_decision_empties_the_
 
     click(&mut o.vcx, "dock-deny");
     o.decided(last, ActionState::Denied);
+    assert!(
+        o.state().spec(x100_core::spec::SpecKind::Brd).is_none(),
+        "the denied specification was not written"
+    );
+    assert!(!o.drawn("dock-error"), "no error was shown");
     pump_until(&mut o.vcx, "the dock is gone", |vcx| {
         bounds(vcx, "dock").is_none()
     });
@@ -270,7 +303,7 @@ fn an_item_decided_elsewhere_leaves_the_dock_with_no_error_and_what_was_shown_st
 }
 
 #[test]
-fn a_click_on_approve_for_an_item_settled_elsewhere_shows_no_error_and_the_item_leaves() {
+fn a_click_on_approve_for_an_item_denied_elsewhere_leaves_the_dock_and_changes_nothing() {
     let mut o = open_stacked();
     let (client, project, first) = (o.client.clone(), o.project(), o.stack.first);
     o.run
@@ -282,11 +315,134 @@ fn a_click_on_approve_for_an_item_settled_elsewhere_shows_no_error_and_the_item_
         .simulate_click(button.center(), gpui::Modifiers::none());
     pump(&mut o.vcx);
     o.shows(1, 2);
-    assert!(
-        !o.drawn("dock-error"),
-        "the daemon said wrong state, silently"
-    );
     assert_eq!(o.state().action(first).unwrap().state, ActionState::Denied);
+}
+
+#[test]
+fn a_wrong_state_answer_leaves_the_card_with_no_error_and_any_other_error_shows() {
+    let mut o = open_stacked();
+    let (dock, first) = (o.dock(), o.stack.first);
+    let wrong = ClientError::Rpc(RpcError::new(ErrorCode::WrongState, "already decided"));
+    dock.update(&mut o.vcx, |d, cx| d.decided(first, Err(wrong), cx));
+    pump(&mut o.vcx);
+    assert!(o.item(first), "the item is still shown");
+    assert!(!o.drawn("dock-error"), "wrong state is silent");
+    assert!(o.drawn("dock-approve"), "the buttons are as they were");
+
+    let broken = ClientError::Rpc(RpcError::new(ErrorCode::Internal, "the daemon broke"));
+    dock.update(&mut o.vcx, |d, cx| d.decided(first, Err(broken), cx));
+    pump(&mut o.vcx);
+    assert!(o.drawn("dock-error"), "any other error is shown");
+}
+
+#[test]
+fn after_a_failed_decision_approve_is_live_and_a_second_click_decides() {
+    let mut o = open_stacked();
+    let first = o.stack.first;
+    o.run.daemon.stop();
+    click(&mut o.vcx, "dock-approve");
+    pump_until(&mut o.vcx, "the failure is shown", |vcx| {
+        bounds(vcx, "dock-error").is_some()
+    });
+    assert!(
+        o.drawn("dock-approve") && o.drawn("dock-deny"),
+        "the buttons come back"
+    );
+    o.run.daemon.restart(START);
+    let (client, project) = (o.client.clone(), o.project());
+    o.run.rt.block_on(async {
+        let until = std::time::Instant::now() + WAIT;
+        while client
+            .request(x100_proto::GetProject { project })
+            .await
+            .is_err()
+        {
+            assert!(
+                std::time::Instant::now() < until,
+                "the daemon never came back"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    });
+    click(&mut o.vcx, "dock-approve");
+    o.decided(first, ActionState::CarriedOut);
+}
+
+#[test]
+fn a_plain_message_with_an_approval_on_screen_goes_to_the_lead_and_the_approval_stays_held() {
+    let mut o = open_stacked();
+    let (composer, first) = (o.composer(), o.stack.first);
+    composer.update(&mut o.vcx, |c, cx| c.set_text("Use the green one", cx));
+    click(&mut o.vcx, "composer-input");
+    o.vcx.simulate_keystrokes("enter");
+    let (client, project) = (o.client.clone(), o.project());
+    pump_for(&mut o.vcx, &client, ("the message is stored", WAIT), |s| {
+        let sent = s.projects.get(&project)?.messages().find(|m| {
+            m.message.route == Route::BuilderToCeo && m.message.body == "Use the green one"
+        })?;
+        assert_eq!(sent.message.in_reply_to, None, "an ordinary message");
+        Some(())
+    });
+    assert_eq!(o.state().action(first).unwrap().state, ActionState::Held);
+    assert!(
+        o.state().open_questions().next().is_some(),
+        "the question was not answered by it"
+    );
+    o.shows(1, 3);
+}
+
+#[test]
+fn alt_y_right_after_moving_to_an_item_does_nothing_until_a_second_has_passed() {
+    let mut o = open_stacked();
+    o.type_in_composer();
+    o.vcx.executor().advance_clock(SECOND);
+    o.vcx.simulate_keystrokes("alt-down");
+    o.shows(2, 3);
+    o.vcx.simulate_keystrokes("alt-up");
+    o.shows(1, 3);
+    o.vcx.simulate_keystrokes("alt-y");
+    pump(&mut o.vcx);
+    std::thread::sleep(Duration::from_millis(200));
+    pump(&mut o.vcx);
+    let first = o.stack.first;
+    assert_eq!(
+        o.state().action(first).unwrap().state,
+        ActionState::Held,
+        "the item had been on screen before, but it came back just now"
+    );
+    o.vcx.executor().advance_clock(SECOND);
+    o.vcx.simulate_keystrokes("alt-y");
+    o.decided(first, ActionState::CarriedOut);
+}
+
+#[test]
+fn alt_y_does_nothing_while_the_approval_is_folded() {
+    let mut o = open_stacked();
+    click(&mut o.vcx, "dock-fold");
+    o.vcx.executor().advance_clock(SECOND);
+    o.vcx.simulate_keystrokes("alt-y");
+    pump(&mut o.vcx);
+    std::thread::sleep(Duration::from_millis(200));
+    pump(&mut o.vcx);
+    let first = o.stack.first;
+    assert_eq!(o.state().action(first).unwrap().state, ActionState::Held);
+    click(&mut o.vcx, "dock-fold");
+    o.vcx.executor().advance_clock(SECOND);
+    o.vcx.simulate_keystrokes("alt-y");
+    o.decided(first, ActionState::CarriedOut);
+}
+
+#[test]
+fn approve_and_deny_say_their_keys_in_the_platforms_form() {
+    assert_eq!(
+        x100_app::dock::alt_key("Y"),
+        if cfg!(target_os = "macos") {
+            "\u{2325}Y"
+        } else {
+            "Alt+Y"
+        }
+    );
+    assert!(x100_app::dock::alt_key("N").ends_with('N'));
 }
 
 #[test]
@@ -581,7 +737,7 @@ fn ten_held_actions_are_one_card_in_a_dock_that_keeps_its_share_of_the_chat() {
     assert!(dock.size.height <= gpui::px(900.) * SHARE);
     assert!(composer.top() >= dock.bottom() && composer.bottom() <= gpui::px(900.));
     assert!(
-        bounds(&mut vcx, "dock-approve").is_some() && bounds(&mut vcx, "dock-approve-9").is_none(),
+        bounds(&mut vcx, "dock-approve").is_some(),
         "one card, one Approve"
     );
 }
@@ -616,19 +772,22 @@ fn the_chevron_folds_the_card_to_its_header_and_the_fold_is_kept_per_item() {
 }
 
 #[test]
-fn an_approval_names_its_time_and_the_open_in_chat_link_of_a_held_row_selects_it() {
+fn an_approval_names_its_time_and_the_open_in_chat_link_of_a_held_row_in_an_agents_thread_selects_it()
+ {
     let mut o = open_stacked();
     assert!(o.drawn("dock-time"), "the time is on the card");
+    let key = x100_client::stack::items(&o.state(), &Default::default())
+        .into_iter()
+        .find_map(|i| i.approval().and_then(|a| a.run.clone()))
+        .expect("a held call names its run");
+    let main = o.main();
+    main.update(&mut o.vcx, |m, cx| m.open_run(key, cx));
     let pane: Entity<ThreadPane> = o.vcx.read(|cx| {
-        o.window
+        main.read(cx)
+            .team()
             .read(cx)
-            .unwrap()
-            .project(o.project())
-            .unwrap()
-            .chat
-            .read(cx)
-            .thread()
-            .expect("the lead chat")
+            .threads()
+            .expect("the lead's thread is open")
     });
     let held_row = |vcx: &VisualTestContext| -> Option<usize> {
         let shown: Vec<ItemShown> = vcx.read(|cx| pane.read(cx).items_shown(cx));
@@ -640,6 +799,9 @@ fn an_approval_names_its_time_and_the_open_in_chat_link_of_a_held_row_selects_it
         held_row(vcx).is_some()
     });
     let i = held_row(&o.vcx).unwrap();
+    o.type_in_composer();
+    o.vcx.simulate_keystrokes("alt-up");
+    o.shows(1, 3);
     click(&mut o.vcx, leak(format!("open-in-chat-{i}")));
     o.shows(3, 3);
     let last = o.stack.last;
@@ -802,4 +964,42 @@ fn shows(
             "timed out waiting until {what}: {shown:#?}"
         );
     }
+}
+
+#[test]
+fn the_open_in_chat_link_is_not_drawn_in_the_chat_it_would_point_at() {
+    let mut o = open_stacked();
+    let pane: Entity<ThreadPane> = o.vcx.read(|cx| {
+        o.window
+            .read(cx)
+            .unwrap()
+            .project(o.project())
+            .unwrap()
+            .chat
+            .read(cx)
+            .thread()
+            .expect("the lead chat")
+    });
+    pump_until(&mut o.vcx, "the held row is in the chat", |vcx| {
+        vcx.read(|cx| {
+            pane.read(cx)
+                .items_shown(cx)
+                .iter()
+                .any(|i| i.kind == "action" && i.text.ends_with("held for you"))
+        })
+    });
+    assert!(!o.drawn("open-in-chat-0") && !o.drawn("open-in-chat-1") && !o.drawn("open-in-chat-2"));
+}
+
+#[test]
+fn the_thread_link_opens_the_agents_run_in_the_team_tab() {
+    let mut o = open_stacked();
+    assert!(o.drawn("dock-thread"));
+    click(&mut o.vcx, "dock-thread");
+    let main = o.main();
+    pump_until(&mut o.vcx, "the Team tab opens", |vcx| {
+        vcx.read(|cx| main.read(cx).open_tab() == Tab::Team)
+    });
+    let pane = o.vcx.read(|cx| main.read(cx).team().read(cx).threads());
+    assert!(pane.is_some(), "the lead's thread is open");
 }

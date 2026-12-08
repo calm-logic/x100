@@ -494,7 +494,7 @@ pub struct Posted {
     pub text: String,
     pub files: Vec<x100_core::file::FileRef>,
     pub question: Option<x100_core::id::MessageId>,
-    pub answered: bool,
+    pub answered: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -550,7 +550,17 @@ pub fn enrich_posted(project: &ProjectState, shown: &mut [Shown]) {
                 .collect();
             post.question =
                 (m.message.is_builder_question() && m.reply.is_none()).then_some(m.message.id);
-            post.answered = m.message.is_builder_question() && m.reply.is_some();
+            post.answered = m
+                .reply
+                .filter(|_| m.message.is_builder_question())
+                .and_then(|reply| project.message(reply))
+                .map(|r| {
+                    r.message
+                        .body
+                        .strip_prefix(crate::questions::FREE_FORM)
+                        .unwrap_or(&r.message.body)
+                        .to_owned()
+                });
         } else if let Some(seq_str) = row.key.rsplit_once("report:").map(|(_, rest)| rest)
             && let Ok(seq_num) = seq_str.parse::<u64>()
         {
@@ -825,7 +835,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                         text: text.clone(),
                         files: Vec::new(),
                         question: None,
-                        answered: false,
+                        answered: None,
                     }),
                 });
             }
@@ -843,7 +853,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                     text: summary.clone(),
                     files: Vec::new(),
                     question: None,
-                    answered: false,
+                    answered: None,
                 }),
             }),
             Block::Post {
@@ -860,7 +870,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                     text: text.clone(),
                     files: Vec::new(),
                     question: None,
-                    answered: false,
+                    answered: None,
                 }),
             }),
         }

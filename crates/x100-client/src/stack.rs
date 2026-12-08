@@ -36,6 +36,7 @@ pub enum Body {
 pub struct Item {
     pub key: Key,
     pub since: Timestamp,
+    pub acts: &'static [Act],
     pub body: Body,
 }
 
@@ -59,14 +60,6 @@ impl Item {
         match &self.body {
             Body::Approval(a) => Some(a),
             Body::Question(_) => None,
-        }
-    }
-
-    pub fn acts(&self) -> &'static [Act] {
-        match &self.body {
-            Body::Approval(a) if a.merge => &[Act::Review, Act::Approve, Act::SendBack],
-            Body::Approval(_) => &[Act::Approve, Act::Deny],
-            Body::Question(_) => &[Act::Answer],
         }
     }
 }
@@ -101,6 +94,7 @@ fn item(
     Some(Item {
         key: w.key(),
         since: w.since,
+        acts: w.acts(),
         body,
     })
 }
@@ -176,51 +170,42 @@ fn exact(names: &Names, request: &Request) -> (String, Vec<String>) {
 }
 
 pub fn clip_middle(lines: Vec<String>) -> Vec<String> {
-    let total: usize = lines.iter().map(|l| l.chars().count() + 1).sum();
+    let text = lines.join("\n");
+    let total = text.chars().count();
     if total <= LONGEST_REQUEST {
         return lines;
     }
     let half = LONGEST_REQUEST / 2;
-    let (mut head, mut tail) = (Vec::new(), Vec::new());
-    let (mut taken, mut from_end) = (0, 0);
-    for line in &lines {
-        let n = line.chars().count() + 1;
-        if taken + n > half {
-            break;
-        }
-        taken += n;
-        head.push(line.clone());
-    }
-    for line in lines.iter().skip(head.len()).rev() {
-        let n = line.chars().count() + 1;
-        if from_end + n > half {
-            break;
-        }
-        from_end += n;
-        tail.push(line.clone());
-    }
-    tail.reverse();
-    let left_out = total - taken - from_end;
-    head.push(format!("{left_out} characters in the middle are not shown"));
-    head.extend(tail);
-    head
+    let head: String = text.chars().take(half).collect();
+    let tail: String = text.chars().skip(total - half).collect();
+    let mut clipped: Vec<String> = head.split('\n').map(str::to_owned).collect();
+    clipped.push(format!(
+        "{} characters in the middle are not shown",
+        total - 2 * half
+    ));
+    clipped.extend(tail.split('\n').map(str::to_owned));
+    clipped
 }
 
 pub fn settle(items: &[Item], selected: Option<Key>, before: &[Key]) -> Option<Key> {
     let open = |key: &&Key| items.iter().any(|i| i.key == **key);
-    if let Some(key) = selected {
+    let kept = selected.and_then(|key| {
         if open(&&key) {
             return Some(key);
         }
-        if let Some(at) = before.iter().position(|b| *b == key) {
-            return before[at + 1..]
-                .iter()
-                .find(open)
-                .or_else(|| before[..at].iter().rev().find(open))
-                .copied();
-        }
-    }
-    items.first().map(|i| i.key)
+        let at = before.iter().position(|b| *b == key)?;
+        before[at + 1..]
+            .iter()
+            .find(open)
+            .or_else(|| before[..at].iter().rev().find(open))
+            .copied()
+    });
+    kept.or_else(|| items.first().map(|i| i.key))
+}
+
+pub fn shown(items: &[Item], key: Option<Key>) -> Option<&Item> {
+    let key = key?;
+    items.iter().find(|i| i.key == key)
 }
 
 pub fn position(items: &[Item], shown: Option<Key>) -> Option<usize> {
@@ -234,11 +219,8 @@ pub fn step(items: &[Item], shown: Option<Key>, by: isize) -> Option<Key> {
     items.get(to).map(|i| i.key)
 }
 
-pub fn reply_target(items: &[Item], shown: Option<Key>) -> Option<MessageId> {
-    let shown = shown?;
-    items
-        .iter()
-        .find(|i| i.key == shown)
+pub fn reply_target(items: &[Item], shown_key: Option<Key>) -> Option<MessageId> {
+    shown(items, shown_key)
         .and_then(Item::question)
         .map(|card| card.id)
 }

@@ -91,6 +91,15 @@ fn three_cards_fold_and_answer_by_number_click_and_free_form_in_order() {
     pump_until(&mut vcx, "all cards close", |vcx| {
         bounds(vcx, "dock").is_none()
     });
+    let thread = bounds(&mut vcx, "chat-thread").expect("the thread is drawn");
+    pump_until(&mut vcx, "the posts say what was answered", |vcx| {
+        vcx.simulate_event(gpui::ScrollEvent {
+            position: thread.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(150.))),
+            ..Default::default()
+        });
+        bounds(vcx, "answered").is_some()
+    });
 }
 
 #[test]

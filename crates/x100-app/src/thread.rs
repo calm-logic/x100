@@ -923,12 +923,7 @@ pub(crate) fn hovered(
     cx: &gpui::App,
 ) -> gpui::AnyElement {
     let zone = crate::words::local_zone();
-    let now = x100_core::time::Timestamp::from_millis(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),
-    );
-    let when = crate::words::when(hover.at, now, &zone);
+    let when = crate::words::when(hover.at, crate::words::now(), &zone);
     let full: SharedString = crate::words::when_full(hover.at, &zone).into();
     let done = copied.read(cx).shows(&hover.id);
     let group: SharedString = format!("hover-{}", hover.id).into();

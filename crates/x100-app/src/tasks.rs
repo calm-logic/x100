@@ -520,10 +520,7 @@ impl TasksView {
         {
             return last.end;
         }
-        let ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as u64);
-        Timestamp::from_millis(ms)
+        crate::words::now()
     }
 
     fn filtered(&mut self, cx: &mut Context<Self>) {
