@@ -12,8 +12,8 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::party::{Actor, Party};
 use x100_core::run::{
-    self, EndReason, FAILURES_BEFORE_HOLDING, Failure, Handoff, HandoffCause, InFlight, Lease,
-    LeaseEvent, LeaseStart, LeaseState, StopReason, TakeoverCause,
+    self, EndReason, Failure, Handoff, HandoffCause, InFlight, Lease, LeaseEvent, LeaseStart,
+    LeaseState, StopReason, TakeoverCause,
 };
 use x100_core::thread::{ItemBody, NewThreadItem, ThreadKey, TurnEnd};
 use x100_core::time::Clock;
@@ -271,7 +271,7 @@ impl Loop {
             self.commit(move |s, clock| could_not_start(s, clock, agent, task, failure))
                 .await;
         }
-        if count < FAILURES_BEFORE_HOLDING {
+        if !run::holds(count) {
             return;
         }
         let newer = failed_at

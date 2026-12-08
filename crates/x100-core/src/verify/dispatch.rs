@@ -13,16 +13,19 @@ use crate::run::{
 
 type LeaseNext = fn(&LeaseState, &LeaseEvent) -> Result<LeaseState, Rejected>;
 type Received = fn(Receipts, &LeaseEvent) -> Option<Receipts>;
-type AtRestart = fn(&LeaseState, Receipts) -> Option<LeaseEvent>;
-type Counts = fn(&Failure) -> bool;
+type Receipt = fn(&LeaseState, Receipts) -> Option<LeaseEvent>;
+type Counts = fn(&LeaseEvent) -> bool;
+type Holds = fn(u32) -> bool;
 type InboxApply = fn(&mut Inbox, Lease, &LeaseEvent) -> Result<Vec<InboxItemId>, InboxError>;
 
 #[derive(Clone, Copy)]
 struct Machines {
     lease: LeaseNext,
     received: Received,
-    at_restart: AtRestart,
+    at_restart: Receipt,
+    accepting: Receipt,
     counts: Counts,
+    holds: Holds,
     inbox: InboxApply,
 }
 
@@ -30,7 +33,9 @@ const REAL: Machines = Machines {
     lease: run::next,
     received: run::received,
     at_restart: run::at_restart,
+    accepting: run::accepting,
     counts: run::counts_toward_holding,
+    holds: run::holds,
     inbox: Inbox::apply,
 };
 
@@ -38,6 +43,7 @@ const RUN: RunId = RunId::from_u128(1);
 const TASK_ITEM: InboxItemId = InboxItemId::from_u128(1);
 const STEER: InboxItemId = InboxItemId::from_u128(2);
 const START_FAILURE: Failure = Failure::ProcessExited { code: Some(1) };
+const CRASHES: u8 = 2;
 
 struct Dispatch {
     m: Machines,
@@ -47,6 +53,8 @@ struct Dispatch {
 struct Leased {
     state: LeaseState,
     receipts: Receipts,
+    launches: u8,
+    took_effect: bool,
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
@@ -56,14 +64,14 @@ struct State {
     up: bool,
     runner: Option<u32>,
     process: Option<u32>,
-    crashed: bool,
+    crashes: u8,
+    owed: bool,
     pending_at_crash: bool,
-    launches_after_crash: u8,
     unaccepted_at_restart: Vec<u32>,
     counted_at_restart: bool,
     start_failures: u8,
+    failing: u32,
     failed_in_a_row: u8,
-    counted: u32,
     held: bool,
     steer_sent: bool,
     steer_read: bool,
@@ -78,6 +86,7 @@ enum Step {
     Launched,
     StartTurn,
     Accept,
+    TakeEffect,
     FailStart,
     SteerArrives,
     GiveSteer,
@@ -118,7 +127,11 @@ impl Dispatch {
         let receipts = (self.m.received)(l.receipts, event)?;
         let handled = (self.m.inbox)(&mut s.inbox, lease(generation), event).ok()?;
         s.handled.extend(handled);
-        s.leases[generation as usize - 1] = Leased { state, receipts };
+        s.leases[generation as usize - 1] = Leased {
+            state,
+            receipts,
+            ..l
+        };
         Some(())
     }
 }
@@ -138,14 +151,14 @@ impl Model for Dispatch {
             up: true,
             runner: None,
             process: None,
-            crashed: false,
+            crashes: 0,
+            owed: false,
             pending_at_crash: false,
-            launches_after_crash: 0,
             unaccepted_at_restart: Vec::new(),
             counted_at_restart: false,
             start_failures: 0,
+            failing: 0,
             failed_in_a_row: 0,
-            counted: 0,
             held: false,
             steer_sent: false,
             steer_read: false,
@@ -161,6 +174,7 @@ impl Model for Dispatch {
             Step::Launched,
             Step::StartTurn,
             Step::Accept,
+            Step::TakeEffect,
             Step::FailStart,
             Step::SteerArrives,
             Step::GiveSteer,
@@ -180,6 +194,8 @@ impl Model for Dispatch {
                 s.leases.push(Leased {
                     state: LeaseState::INITIAL,
                     receipts: Receipts::default(),
+                    launches: 0,
+                    took_effect: false,
                 });
                 s.runner = Some(s.leases.len() as u32);
             }
@@ -188,7 +204,8 @@ impl Model for Dispatch {
                 if s.of(g).receipts.launched {
                     return None;
                 }
-                s.launches_after_crash += u8::from(s.crashed);
+                s.leases[g as usize - 1].launches += 1;
+                s.owed = false;
                 s.process = Some(g);
             }
             Step::Launched if s.up => {
@@ -208,7 +225,18 @@ impl Model for Dispatch {
                 let g = s.running()?;
                 self.apply(&mut s, g, &LeaseEvent::PromptAccepted)?;
             }
-            Step::FailStart if s.up && !s.crashed && s.start_failures < 3 => {
+            Step::TakeEffect => {
+                let g = s.running()?;
+                if s.of(g).took_effect {
+                    return None;
+                }
+                let l = s.of(g).clone();
+                if let Some(event) = (self.m.accepting)(&l.state, l.receipts) {
+                    self.apply(&mut s, g, &event)?;
+                }
+                s.leases[g as usize - 1].took_effect = true;
+            }
+            Step::FailStart if s.up && s.start_failures < 3 => {
                 let g = s.live().filter(|g| s.runner == Some(*g))?;
                 if s.of(g).receipts.accepted {
                     return None;
@@ -218,8 +246,8 @@ impl Model for Dispatch {
                 s.process = None;
                 s.start_failures += 1;
                 s.failed_in_a_row += 1;
-                s.counted += u32::from((self.m.counts)(&START_FAILURE));
-                s.held = s.counted >= FAILURES_BEFORE_HOLDING;
+                s.failing += 1;
+                s.held = (self.m.holds)(s.failing);
             }
             Step::SteerArrives if !s.steer_sent => {
                 s.steer_sent = true;
@@ -250,11 +278,15 @@ impl Model for Dispatch {
                 }
                 self.apply(&mut s, g, &LeaseEvent::TurnEnded)?;
             }
-            Step::Crash if s.up && !s.crashed => {
+            Step::Crash if s.up && s.crashes < CRASHES => {
                 s.up = false;
-                s.crashed = true;
+                s.crashes += 1;
                 s.runner = None;
-                s.pending_at_crash = s.live().is_some_and(|g| !s.of(g).receipts.launched);
+                s.failing = 0;
+                s.failed_in_a_row = 0;
+                let pending = s.live().is_some_and(|g| !s.of(g).receipts.launched);
+                s.pending_at_crash |= pending;
+                s.owed |= pending;
             }
             Step::Restart if !s.up => {
                 s.process = None;
@@ -262,9 +294,7 @@ impl Model for Dispatch {
                     let l = s.of(g).clone();
                     if let Some(event) = (self.m.at_restart)(&l.state, l.receipts) {
                         self.apply(&mut s, g, &event)?;
-                        if let LeaseEvent::Failed(f) = &event {
-                            s.counted_at_restart |= (self.m.counts)(f);
-                        }
+                        s.counted_at_restart |= (self.m.counts)(&event);
                     }
                     if !l.receipts.accepted {
                         s.unaccepted_at_restart.push(g);
@@ -274,7 +304,7 @@ impl Model for Dispatch {
             }
             Step::Retry if s.held => {
                 s.held = false;
-                s.counted = 0;
+                s.failing = 0;
                 s.failed_in_a_row = 0;
             }
             _ => return None,
@@ -285,16 +315,21 @@ impl Model for Dispatch {
     fn properties(&self) -> Vec<Property<Self>> {
         vec![
             Property::always(
-                "an intent pending at a crash is carried out exactly once after the restart",
+                "an intent pending at a crash is carried out after the restart, and no lease twice",
                 |m, s: &State| {
-                    s.launches_after_crash <= 1
-                        && (!is_terminal(m, s)
-                            || !s.pending_at_crash
-                            || s.launches_after_crash == 1)
+                    s.leases.iter().all(|l| l.launches <= 1) && (!is_terminal(m, s) || !s.owed)
                 },
             ),
             Property::always(
-                "an unaccepted start is rewound at a restart and not counted",
+                "a lease whose call took effect is never rewound",
+                |_, s: &State| {
+                    s.leases.iter().all(|l| {
+                        !l.took_effect || l.state != LeaseState::Ended(run::EndReason::Rewound)
+                    })
+                },
+            ),
+            Property::always(
+                "an unaccepted start is rewound at a restart, and a restart counts no failure",
                 |_, s: &State| {
                     !s.counted_at_restart
                         && s.unaccepted_at_restart
@@ -319,10 +354,16 @@ impl Model for Dispatch {
             Property::sometimes("a start pending at a crash is rewound", |_, s: &State| {
                 s.pending_at_crash && s.handled.contains(&TASK_ITEM)
             }),
+            Property::sometimes("a start fails after a crash", |_, s: &State| {
+                s.crashes > 0 && s.failed_in_a_row > 0
+            }),
+            Property::sometimes("the daemon crashes twice", |_, s: &State| {
+                s.crashes == CRASHES && s.up
+            }),
             Property::sometimes(
                 "an accepted lease is taken over after a crash",
                 |_, s: &State| {
-                    s.crashed
+                    s.crashes > 0
                         && s.leases.iter().any(|l| {
                             l.state == LeaseState::Failed(Failure::DaemonRestarted)
                                 || l.state
@@ -355,8 +396,16 @@ fn counts_unaccepted(state: &LeaseState, r: Receipts) -> Option<LeaseEvent> {
     }
 }
 
-fn counts_nothing(_: &Failure) -> bool {
+fn counts_rewound(event: &LeaseEvent) -> bool {
+    *event == LeaseEvent::Rewound || run::counts_toward_holding(event)
+}
+
+fn never_holds(_: u32) -> bool {
     false
+}
+
+fn accepts_nothing(_: &LeaseState, _: Receipts) -> Option<LeaseEvent> {
+    None
 }
 
 fn handles_unread_steers(
@@ -394,7 +443,7 @@ fn a_restart_that_leaves_an_unlaunched_intent_live_is_caught() {
             at_restart: reconciles_only_launched,
             ..REAL
         },
-        "an intent pending at a crash is carried out exactly once after the restart",
+        "an intent pending at a crash is carried out after the restart, and no lease twice",
     );
 }
 
@@ -406,7 +455,7 @@ fn a_restart_that_fails_an_unaccepted_start_is_caught() {
             at_restart: fails_unaccepted,
             ..REAL
         },
-        "an unaccepted start is rewound at a restart and not counted",
+        "an unaccepted start is rewound at a restart, and a restart counts no failure",
     );
     seeded(
         "counts_unaccepted",
@@ -414,19 +463,43 @@ fn a_restart_that_fails_an_unaccepted_start_is_caught() {
             at_restart: counts_unaccepted,
             ..REAL
         },
-        "an unaccepted start is rewound at a restart and not counted",
+        "an unaccepted start is rewound at a restart, and a restart counts no failure",
     );
 }
 
 #[test]
-fn start_failures_that_never_count_are_caught() {
+fn a_restart_that_counts_a_rewound_start_is_caught() {
     seeded(
-        "counts_nothing",
+        "counts_rewound",
         Machines {
-            counts: counts_nothing,
+            counts: counts_rewound,
+            ..REAL
+        },
+        "an unaccepted start is rewound at a restart, and a restart counts no failure",
+    );
+}
+
+#[test]
+fn start_failures_that_never_hold_are_caught() {
+    seeded(
+        "never_holds",
+        Machines {
+            holds: never_holds,
             ..REAL
         },
         "three start failures while the daemon runs hold the agent",
+    );
+}
+
+#[test]
+fn a_call_that_takes_effect_before_its_prompt_is_accepted_is_caught() {
+    seeded(
+        "accepts_nothing",
+        Machines {
+            accepting: accepts_nothing,
+            ..REAL
+        },
+        "a lease whose call took effect is never rewound",
     );
 }
 

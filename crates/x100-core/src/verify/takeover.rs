@@ -12,10 +12,7 @@ use crate::inbox::{Inbox, InboxError, InboxItem};
 use crate::job::{self, JobEvent, JobState, Schedule};
 use crate::party::{Actor, Party};
 use crate::run::{self, Fenced, Holding, Lease, LeaseEvent, LeaseState, Ungranted};
-use crate::run::{
-    FAILURES_BEFORE_HOLDING, Failure, Incompatible, NextTask, PlannedReason, RetireReason,
-    StopReason,
-};
+use crate::run::{Failure, Incompatible, NextTask, PlannedReason, RetireReason, StopReason};
 use crate::task::{self, Assignment, Outcome, Report, TaskEvent, TaskFailure, TaskState, Verdict};
 use crate::time::Timestamp;
 
@@ -519,7 +516,7 @@ impl Model for Takeover {
                         redoing,
                     })?;
                 }
-                if u32::from(s.in_a_row) >= FAILURES_BEFORE_HOLDING {
+                if run::holds(u32::from(s.in_a_row)) {
                     s.held = true;
                     s.was_held = true;
                 }

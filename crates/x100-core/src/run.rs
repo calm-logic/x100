@@ -695,8 +695,13 @@ pub fn at_restart(state: &LeaseState, r: Receipts) -> Option<LeaseEvent> {
     }
 }
 
-pub fn counts_toward_holding(failure: &Failure) -> bool {
-    failure.counts_against_harness() && failure.blocks().is_none() && !failure.is_usage_limit()
+pub fn counts_toward_holding(event: &LeaseEvent) -> bool {
+    matches!(event, LeaseEvent::Failed(f)
+        if f.counts_against_harness() && f.blocks().is_none() && !f.is_usage_limit())
+}
+
+pub fn holds(failures_in_a_row: u32) -> bool {
+    failures_in_a_row >= FAILURES_BEFORE_HOLDING
 }
 
 #[cfg(test)]
