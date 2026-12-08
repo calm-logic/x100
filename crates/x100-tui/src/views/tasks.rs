@@ -163,36 +163,39 @@ pub fn thread(c: &Ctx, on: On, runs: &[x100_core::thread::ThreadInfo]) -> Page {
     }
     page.blank();
     for e in &t.entries {
-        let (did, body): (&str, &str) = match &e.what {
-            What::Asked { body, .. } => ("asked", body),
-            What::Comment { body, .. } => ("commented", body),
-            What::Report {
-                failed: true,
-                summary,
-                ..
-            } => ("reported it could not be done", summary),
-            What::Report { summary, .. } => ("reported it done", summary),
-            What::Recording { .. } => ("recorded the work", ""),
-            What::Check { words, .. } => ("ran the check", words),
-            What::Remade { words } => ("made the approved merge again", words),
-            What::Size { words } => ("sized the task", words),
+        let did = match &e.what {
+            What::Asked { .. } => "asked",
+            What::Comment { .. } => "commented",
+            What::Report { failed: true, .. } => "reported it could not be done",
+            What::Report { .. } => "reported it done",
+            What::Recording { .. } => "recorded the work",
+            What::Check { .. } => "ran the check",
+            What::Remade { .. } => "made the approved merge again",
+            What::Size { .. } => "sized the task",
+        };
+        let body = match &e.what {
+            What::Recording { .. } => "",
+            what => what.text(),
         };
         let indent = match e.who {
             Who::Builder => "      ",
             Who::Agent { .. } | Who::Daemon => "  ",
         };
-        let author = format!("{} {did} · {}", e.who.name(), e.at);
-        super::thread::message_block(
+        let when = x100_client::words::when(
+            e.at,
+            super::thread::now(),
+            &x100_client::words::local_zone(),
+        );
+        super::thread::message_header(
             &mut page,
-            &author,
+            format!("{} {did} · {when}", e.who.name()),
             match e.who {
                 Who::Builder => GOOD,
                 Who::Agent { .. } => ACCENT,
                 Who::Daemon => DIM,
             },
             "",
-            "",
-            c.width,
+            body,
         );
         if let What::Comment {
             answers: Some(a), ..

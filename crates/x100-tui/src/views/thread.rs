@@ -1,6 +1,7 @@
 use ratatui::text::Line;
 use x100_client::thread_view::{
-    self as tv, Item, Separator, Shown, SubState, call_input, call_line, call_output, first_line,
+    self as tv, Group, Item, Part, Separator, Shown, SubState, call_input, call_line, call_output,
+    first_line,
 };
 use x100_core::thread::ThreadKey;
 use x100_core::time::Timestamp;
@@ -57,7 +58,7 @@ fn thread_name(c: &Ctx, t: &ThreadUi, key: &ThreadKey) -> String {
     }
 }
 
-fn now() -> Timestamp {
+pub(super) fn now() -> Timestamp {
     let ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
@@ -190,10 +191,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
     let w = c.width;
     let open = t.is_open(&shown.key);
     match &shown.item {
-        Item::Message { text, .. } => {
-            page.blank();
-            message_block(page, "Agent", ACCENT, text, "", w);
-        }
+        Item::Message { at, text } => said(page, *at, None, false, "", text, w),
         Item::Input { text, .. } => {
             open_row(
                 page,
@@ -211,78 +209,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
                 block(page, text, 2, w, Default::default());
             }
         }
-        Item::Thinking { text, .. } => {
-            open_row(
-                page,
-                w,
-                OpenRow {
-                    key: &shown.key,
-                    open,
-                    indent: 0,
-                    glyph: "◌",
-                    text: &first_line(text),
-                    style: DIM,
-                },
-            );
-            if open {
-                block(page, text, 2, w, DIM);
-            }
-        }
-        Item::Work(work) => {
-            let glyph = if work
-                .tools
-                .iter()
-                .any(|t| tv::kind(&t.name) == tv::Kind::Change)
-            {
-                "✎"
-            } else {
-                "›_"
-            };
-            let mut text = work.summary();
-            if work.errors() > 0 {
-                text.push_str(&format!(" · {} failed", work.errors()));
-            }
-            if work.running() {
-                text.push_str(" · running");
-            }
-            open_row(
-                page,
-                w,
-                OpenRow {
-                    key: &shown.key,
-                    open,
-                    indent: 0,
-                    glyph,
-                    text: &text,
-                    style: DIM,
-                },
-            );
-            if open {
-                for call in &work.tools {
-                    let key = format!("{}:call:{}", shown.key, call.call);
-                    let call_open = t.is_open(&key);
-                    let failed = matches!(call.result, Some((_, true)));
-                    open_row(
-                        page,
-                        w,
-                        OpenRow {
-                            key: &key,
-                            open: call_open,
-                            indent: 2,
-                            glyph: "•",
-                            text: &call_line(call),
-                            style: if failed { BAD } else { DIM },
-                        },
-                    );
-                    if call_open {
-                        block(page, &call_input(call), 4, w, Default::default());
-                        if let Some((out, error)) = call_output(call) {
-                            block(page, out, 4, w, if error { BAD } else { DIM });
-                        }
-                    }
-                }
-            }
-        }
+        Item::Group(g) => group(page, t, &shown.key, g, w),
         Item::Delegated(call) => {
             let mut text = format!("↗ Delegated {}", call_line(call));
             if call.result.is_some() {
@@ -339,7 +266,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
             } else {
                 ""
             };
-            message_block(page, &msg.author, ACCENT, &msg.text, tag, w);
+            said(page, msg.at, msg.label(), msg.builder(), tag, &msg.text, w);
             for file in &msg.files {
                 page.text(format!("[{}]", file.name));
             }
@@ -349,8 +276,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
         }
         Item::Separator(at, what) => {
             let style = match what {
-                Separator::TurnEnded(x100_core::thread::TurnEnd::Failed { .. })
-                | Separator::Error(_) => BAD,
+                Separator::TurnFailed(_) | Separator::Error(_) => BAD,
                 _ => DIM,
             };
             page.styled(clip(&format!("── {} ──", what.words(at.turn)), w), style);
@@ -367,39 +293,109 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
     }
 }
 
-pub(super) fn message_block(
-    page: &mut Page,
-    who: &str,
-    style: ratatui::style::Style,
-    body: &str,
-    tag: &str,
-    width: usize,
-) {
-    if who.chars().count() > 6 || body.is_empty() {
-        page.line(spans(vec![
-            span(who.to_owned(), style),
-            span(tag.to_owned(), WARN),
-        ]));
-        if !body.is_empty() {
-            page.paragraph(body, "  ", width);
-        }
+fn group(page: &mut Page, t: &ThreadUi, key: &str, g: &Group, w: usize) {
+    let open = t.is_open(key);
+    let mut text = g.summary();
+    if g.running() {
+        text.push_str(" · running");
+    }
+    open_row(
+        page,
+        w,
+        OpenRow {
+            key,
+            open,
+            indent: 0,
+            glyph: if g.changes() { "✎" } else { "›_" },
+            text: &text,
+            style: if g.failures() > 0 { BAD } else { DIM },
+        },
+    );
+    if !open {
         return;
     }
-    let mut first = true;
-    for line in crate::page::wrap(body, width.saturating_sub(7).max(10)) {
-        if first {
-            let mut parts = vec![
-                span(format!("{who:<6}"), style),
-                span(" ", Default::default()),
-                span(line, Default::default()),
-            ];
-            if !tag.is_empty() {
-                parts.push(span(tag.to_owned(), WARN));
+    for part in &g.parts {
+        let part_key = format!("{key}:{}", part.key());
+        let part_open = t.is_open(&part_key);
+        let style = if part.failed() { BAD } else { DIM };
+        match part {
+            Part::Thinking { text, .. } => {
+                open_row(
+                    page,
+                    w,
+                    OpenRow {
+                        key: &part_key,
+                        open: part_open,
+                        indent: 2,
+                        glyph: "◌",
+                        text: &first_line(text),
+                        style,
+                    },
+                );
+                if part_open {
+                    block(page, text, 4, w, DIM);
+                }
             }
-            page.line(spans(parts));
-            first = false;
-        } else {
-            page.text(format!("       {line}"));
+            Part::Call { tool, outcome } => {
+                open_row(
+                    page,
+                    w,
+                    OpenRow {
+                        key: &part_key,
+                        open: part_open,
+                        indent: 2,
+                        glyph: "•",
+                        text: &call_line(tool),
+                        style,
+                    },
+                );
+                if part_open {
+                    block(page, &call_input(tool), 4, w, Default::default());
+                    if let Some((out, error)) = call_output(tool) {
+                        block(page, out, 4, w, if error { BAD } else { DIM });
+                    }
+                }
+                if let Some(a) = outcome.as_ref().filter(|_| part_open || part.failed()) {
+                    page.styled(clip(&format!("    ◆ {}", tv::outcome_line(a)), w), style);
+                }
+            }
+            Part::Outcome(a) => {
+                page.styled(clip(&format!("  ◆ {}", tv::action_line(a)), w), style);
+            }
         }
+    }
+}
+
+fn said(
+    page: &mut Page,
+    at: Timestamp,
+    label: Option<&str>,
+    builder: bool,
+    tag: &str,
+    body: &str,
+    width: usize,
+) {
+    page.blank();
+    let when = x100_client::words::when(at, now(), &x100_client::words::local_zone());
+    let text = match label {
+        Some(label) => format!("{label} · {when}"),
+        None => when,
+    };
+    message_header(page, text, if builder { GOOD } else { ACCENT }, tag, body);
+    page.paragraph(body, if builder { "      " } else { "  " }, width);
+}
+
+pub(super) fn message_header(
+    page: &mut Page,
+    text: String,
+    style: ratatui::style::Style,
+    tag: &str,
+    body: &str,
+) {
+    let line = spans(vec![span(text, style), span(tag.to_owned(), WARN)]);
+    if body.is_empty() {
+        page.line(line);
+    } else {
+        page.row(line, Target::Message(body.to_owned()));
     }
 }

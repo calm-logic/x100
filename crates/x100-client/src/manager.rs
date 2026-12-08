@@ -23,6 +23,7 @@ struct Manager {
     followers: HashMap<u64, Target>,
     next_follower: u64,
     replaced: bool,
+    rechecks: Vec<oneshot::Sender<()>>,
 }
 
 struct Conn {
@@ -63,6 +64,7 @@ pub(crate) async fn run(
         followers: HashMap::new(),
         next_follower: 0,
         replaced: false,
+        rechecks: Vec::new(),
     };
     let mut ready = Some(ready);
     let mut pause = Duration::from_millis(25);
@@ -82,7 +84,9 @@ pub(crate) async fn run(
             End::Refused => pause = (pause * 2).min(Duration::from_secs(2)),
             End::Replacing => pause = Duration::from_millis(100),
         }
-        tokio::time::sleep(pause).await;
+        if !m.rest(pause).await {
+            return;
+        }
     }
 }
 
@@ -92,6 +96,30 @@ impl Manager {
             self.shared.connected.store(connected, Ordering::SeqCst);
         }
         let _ = self.shared.changes.send(change);
+    }
+
+    fn settled(&mut self) {
+        for done in self.rechecks.drain(..) {
+            let _ = done.send(());
+        }
+    }
+
+    async fn rest(&mut self, pause: Duration) -> bool {
+        let nap = tokio::time::sleep(pause);
+        tokio::pin!(nap);
+        loop {
+            tokio::select! {
+                () = &mut nap => return true,
+                cmd = self.cmds.recv() => match cmd {
+                    None | Some(Cmd::Close) => return false,
+                    Some(Cmd::Recheck(done)) => {
+                        self.rechecks.push(done);
+                        return true;
+                    }
+                    Some(cmd) => self.offline(cmd),
+                },
+            }
+        }
     }
 
     fn awaiting(&self, step: Awaiting) {
@@ -145,18 +173,12 @@ impl Manager {
                         }
                     }
                     self.tried(e.to_string());
+                    *self.shared.mismatch.lock().expect("mismatch lock") = None;
+                    self.settled();
                 }
             }
-            let nap = tokio::time::sleep(backoff);
-            tokio::pin!(nap);
-            loop {
-                tokio::select! {
-                    () = &mut nap => break,
-                    cmd = self.cmds.recv() => match cmd {
-                        None | Some(Cmd::Close) => return None,
-                        Some(cmd) => self.offline(cmd),
-                    },
-                }
+            if !self.rest(backoff).await {
+                return None;
             }
             backoff = (backoff * 2).min(Duration::from_millis(500));
         }
@@ -174,6 +196,7 @@ impl Manager {
             Cmd::Unfollow(id) => {
                 self.followers.remove(&id);
             }
+            Cmd::Recheck(done) => self.rechecks.push(done),
             Cmd::Reconnect | Cmd::Close => {}
         }
     }
@@ -232,6 +255,7 @@ impl Manager {
             }
             Ok(Handshake::Replacing) => return End::Replacing,
             Err(e @ ClientError::Mismatch(_)) => {
+                self.settled();
                 if let Some(r) = ready.take() {
                     let _ = r.send(Err(e));
                     return End::Closed;
@@ -250,10 +274,12 @@ impl Manager {
                     };
                     self.tried(why);
                 }
+                self.settled();
                 return End::Refused;
             }
         }
         self.announce(Change::Connection { connected: true });
+        self.settled();
         if let Some(r) = ready.take() {
             let _ = r.send(Ok(()));
         }
@@ -458,6 +484,9 @@ impl Manager {
         match cmd {
             Cmd::Request(call, reply) => conn.send(*call, reply),
             Cmd::Follow { .. } => unreachable!("the session loop follows"),
+            Cmd::Recheck(done) => {
+                let _ = done.send(());
+            }
             Cmd::Unfollow(id) => {
                 self.followers.remove(&id);
                 if let Some((sub, _)) = conn.follows.iter().find(|(_, l)| **l == id) {

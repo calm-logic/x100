@@ -392,6 +392,10 @@ pub fn pump_for<T>(
     }
 }
 
+pub fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
 pub fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<Pixels>> {
     vcx.debug_bounds(selector)
 }

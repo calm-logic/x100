@@ -2,9 +2,10 @@ use x100_client::wording;
 
 use std::collections::HashMap;
 
+use crate::zoom::px;
 use gpui::{
     Context, Entity, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div,
-    prelude::*, px, uniform_list,
+    prelude::*, uniform_list,
 };
 use x100_client::Change;
 use x100_client::loglines::{LogLines, Row, View};

@@ -59,7 +59,8 @@ fn creation_opens_a_ready_project_and_the_next_run_reopens_it() {
     let text = first.wait_for("the project is open on its chat", |s| {
         s.contains("x100 · Fernleaf") && s.contains("Fernleaf it is")
     });
-    assert!(text.contains("You    Launch Fernleaf"), "{text}");
+    assert!(text.contains("\n      Launch Fernleaf"), "{text}");
+    assert!(!text.contains("You "), "{text}");
     let project = first.tui.app.project_ui().expect("a project is open").id;
     run.settle(project);
     assert_eq!(run.client.state().projects.len(), 1);

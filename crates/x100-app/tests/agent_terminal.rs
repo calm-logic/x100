@@ -1084,18 +1084,25 @@ fn what_is_open_in_one_thread_is_not_open_in_another_and_is_kept_for_its_own() {
     ));
     let w = Arc::new(w);
     let mut p = open(&mut cx, &w, w.research);
-    p.until("run 2's thought is shown", |p| {
-        p.has("thinking", "Weighing B")
+    let thought = |p: &Pane| {
+        p.texts()
+            .iter()
+            .enumerate()
+            .filter(|(_, (k, t))| k == "work" && t == "Thought once")
+            .map(|(at, _)| at)
+            .collect::<Vec<_>>()
+    };
+    p.until("both runs have their thinking group", |p| {
+        thought(p).len() == 2
     });
-    p.until("both runs have their thinking row", |p| {
-        p.has("thinking", "Weighing A")
-    });
-    let at = p.place("thinking", "Weighing B");
-    let key = p.pane.read_with(&p.vcx, |t, _| t.item_keys()[at].clone());
+    let [a, b] = thought(&p)[..] else {
+        unreachable!()
+    };
+    let key = p.pane.read_with(&p.vcx, |t, _| t.item_keys()[b].clone());
     p.pane.update(&mut p.vcx, |t, cx| t.toggle(&key, cx));
     let shown = p.pane.read_with(&p.vcx, |t, cx| t.items_shown(cx));
-    assert_eq!(shown[at].open, ["Weighing B"]);
-    assert!(shown[p.place("thinking", "Weighing A")].open.is_empty());
+    assert_eq!(shown[b].open, ["thinking: Weighing B"]);
+    assert!(shown[a].open.is_empty());
 }
 
 #[test]

@@ -130,10 +130,6 @@ fn scroll_down(vcx: &mut VisualTestContext) {
     pump(vcx);
 }
 
-fn leak(s: String) -> &'static str {
-    Box::leak(s.into_boxed_str())
-}
-
 #[test]
 fn fernleaf_tabs_show_and_change_the_daemons_state() {
     let mut o = script();

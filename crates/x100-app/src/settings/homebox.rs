@@ -1,4 +1,5 @@
-use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
+use crate::zoom::px;
+use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;

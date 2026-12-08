@@ -3,8 +3,9 @@ mod raw;
 mod row;
 mod threads;
 
+use crate::zoom::px;
 use gpui::{
-    AnyElement, Context, Entity, Focusable, FontWeight, Subscription, Window, div, prelude::*, px,
+    AnyElement, Context, Entity, Focusable, FontWeight, Subscription, Window, div, prelude::*,
 };
 use x100_client::Change;
 use x100_core::fold::{ProjectPart, ProjectState};

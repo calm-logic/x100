@@ -1,6 +1,7 @@
+use crate::zoom::px;
 use gpui::{
     BoxShadow, Context, Div, ElementId, Rgba, SharedString, Stateful, Window, div, point,
-    prelude::*, px, relative,
+    prelude::*, relative,
 };
 use x100_core::effort::{Effort, EffortRange};
 

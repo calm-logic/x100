@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*, px};
+use crate::zoom::px;
+use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*};
 use x100_client::waiting::{self, Item};
 use x100_core::action::Decision;
 use x100_core::control::StopTarget;

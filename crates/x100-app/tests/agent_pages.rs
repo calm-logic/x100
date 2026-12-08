@@ -72,10 +72,6 @@ impl Open {
     }
 }
 
-fn leak(s: String) -> &'static str {
-    Box::leak(s.into_boxed_str())
-}
-
 fn indent(o: &mut Open, selector: String, base: gpui::Pixels) -> f32 {
     let b = bounds(&mut o.vcx, leak(selector.clone())).unwrap_or_else(|| panic!("{selector}"));
     f32::from(b.left() - base)

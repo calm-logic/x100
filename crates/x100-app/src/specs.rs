@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
+use crate::zoom::px;
 use gpui::{
     Context, Entity, EventEmitter, FontWeight, SharedString, Subscription, Window, div, prelude::*,
-    px,
 };
 use x100_client::Change;
 use x100_client::roadmap::{self, SpecItemRow};

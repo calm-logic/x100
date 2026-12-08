@@ -4,11 +4,12 @@ mod timeline_view;
 use std::collections::HashMap;
 use std::time::Duration;
 
+use crate::zoom::px;
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, Context, Div, ElementId, Entity, EventEmitter, Focusable,
     FontWeight, KeyDownEvent, PathBuilder, Pixels, Rgba, ScrollHandle, SharedString, Stateful,
     StyleRefinement, Subscription, UniformListScrollHandle, Window, canvas, div, point, prelude::*,
-    px, uniform_list,
+    uniform_list,
 };
 use x100_client::Change;
 use x100_client::roadmap::{Folding, Roadmap, Row, Status};
@@ -76,12 +77,12 @@ fn filter_icon(active: bool) -> impl IntoElement {
                 let s = f32::from(bounds.size.width.min(bounds.size.height));
                 let o = bounds.origin;
                 let pts = [
-                    point(o.x + px(s * 0.12), o.y + px(s * 0.18)),
-                    point(o.x + px(s * 0.88), o.y + px(s * 0.18)),
-                    point(o.x + px(s * 0.58), o.y + px(s * 0.54)),
-                    point(o.x + px(s * 0.58), o.y + px(s * 0.86)),
-                    point(o.x + px(s * 0.42), o.y + px(s * 0.78)),
-                    point(o.x + px(s * 0.42), o.y + px(s * 0.54)),
+                    point(o.x + gpui::px(s * 0.12), o.y + gpui::px(s * 0.18)),
+                    point(o.x + gpui::px(s * 0.88), o.y + gpui::px(s * 0.18)),
+                    point(o.x + gpui::px(s * 0.58), o.y + gpui::px(s * 0.54)),
+                    point(o.x + gpui::px(s * 0.58), o.y + gpui::px(s * 0.86)),
+                    point(o.x + gpui::px(s * 0.42), o.y + gpui::px(s * 0.78)),
+                    point(o.x + gpui::px(s * 0.42), o.y + gpui::px(s * 0.54)),
                 ];
                 let mut builder = PathBuilder::stroke(px(1.2));
                 builder.add_polygon(&pts, true);

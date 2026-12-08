@@ -1,8 +1,9 @@
 use std::time::Duration;
 
+use crate::zoom::px;
 use gpui::{
     Bounds, BoxShadow, Context, Entity, FontWeight, PathBuilder, Pixels, SharedString,
-    Subscription, Window, canvas, div, point, prelude::*, px,
+    Subscription, Window, canvas, div, point, prelude::*,
 };
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
@@ -41,7 +42,7 @@ fn agent_icon() -> impl IntoElement {
             |bounds: Bounds<Pixels>, (), window, _| {
                 let s = f32::from(bounds.size.width.min(bounds.size.height));
                 let o = bounds.origin;
-                let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+                let at = |x: f32, y: f32| point(o.x + gpui::px(x * s), o.y + gpui::px(y * s));
                 let colour = theme::body();
 
                 let corners = [
@@ -64,10 +65,13 @@ fn agent_icon() -> impl IntoElement {
                 let (ew, eh) = (s * 0.15, s * 0.21);
                 for cx in [0.36, 0.64] {
                     let b = Bounds::new(
-                        point(o.x + px(cx * s - ew / 2.), o.y + px(0.48 * s - eh / 2.)),
-                        gpui::size(px(ew), px(eh)),
+                        point(
+                            o.x + gpui::px(cx * s - ew / 2.),
+                            o.y + gpui::px(0.48 * s - eh / 2.),
+                        ),
+                        gpui::size(gpui::px(ew), gpui::px(eh)),
                     );
-                    window.paint_quad(gpui::fill(b, colour).corner_radii(px(ew / 2.)));
+                    window.paint_quad(gpui::fill(b, colour).corner_radii(gpui::px(ew / 2.)));
                 }
             },
         )
@@ -90,7 +94,10 @@ fn settings_icon() -> impl IntoElement {
                 let inner_pts: Vec<_> = (0..16)
                     .map(|i| {
                         let a = i as f32 * std::f32::consts::TAU / 16.;
-                        point(px(cx + r_inner * a.cos()), px(cy + r_inner * a.sin()))
+                        point(
+                            gpui::px(cx + r_inner * a.cos()),
+                            gpui::px(cy + r_inner * a.sin()),
+                        )
                     })
                     .collect();
                 let mut inner = PathBuilder::stroke(stroke);
@@ -103,7 +110,10 @@ fn settings_icon() -> impl IntoElement {
                 let body_pts: Vec<_> = (0..24)
                     .map(|i| {
                         let a = i as f32 * std::f32::consts::TAU / 24.;
-                        point(px(cx + r_body * a.cos()), px(cy + r_body * a.sin()))
+                        point(
+                            gpui::px(cx + r_body * a.cos()),
+                            gpui::px(cy + r_body * a.sin()),
+                        )
                     })
                     .collect();
                 let mut body = PathBuilder::stroke(stroke);
@@ -116,8 +126,14 @@ fn settings_icon() -> impl IntoElement {
                 for i in 0..8 {
                     let a = i as f32 * std::f32::consts::FRAC_PI_4;
                     let mut tooth = PathBuilder::stroke(px(1.6));
-                    tooth.move_to(point(px(cx + r_body * a.cos()), px(cy + r_body * a.sin())));
-                    tooth.line_to(point(px(cx + r_tip * a.cos()), px(cy + r_tip * a.sin())));
+                    tooth.move_to(point(
+                        gpui::px(cx + r_body * a.cos()),
+                        gpui::px(cy + r_body * a.sin()),
+                    ));
+                    tooth.line_to(point(
+                        gpui::px(cx + r_tip * a.cos()),
+                        gpui::px(cy + r_tip * a.sin()),
+                    ));
                     if let Ok(path) = tooth.build() {
                         window.paint_path(path, colour);
                     }

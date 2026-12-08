@@ -30,6 +30,7 @@ pub mod term;
 pub mod theme;
 pub mod thread;
 pub mod widgets;
+pub mod zoom;
 pub use x100_client::words;
 
 use std::cell::Cell;
@@ -59,6 +60,7 @@ pub fn init(cx: &mut App) {
         ::log::warn!("could not load the bundled Inter font: {e}");
     }
     input::bind_keys(cx);
+    zoom::init(cx);
     cx.set_global(platform::FileDialog::here());
     if let Some(helper) = preview::PageHelper::here() {
         cx.set_global(helper);
@@ -70,7 +72,8 @@ pub fn open_window_with(
     client: Client,
     notifier: session::Notifier,
 ) -> gpui::Result<WindowHandle<Shell>> {
-    cx.open_window(window_options(cx), |_, cx| {
+    cx.open_window(window_options(cx), |window, cx| {
+        zoom::apply(window);
         let session = cx.new(|cx| Session::with_notifier(client, notifier, cx));
         cx.new(|cx| Shell::new(session, cx))
     })
@@ -94,7 +97,8 @@ fn open_main_with(
     notifier: session::Notifier,
     failed: Rc<Cell<bool>>,
 ) -> gpui::Result<WindowHandle<Shell>> {
-    cx.open_window(options, |_, cx| {
+    cx.open_window(options, |window, cx| {
+        zoom::apply(window);
         let session = cx.new(|cx| Session::connecting(client, ready, notifier, failed, cx));
         cx.new(|cx| Shell::new(session, cx))
     })

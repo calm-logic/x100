@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::zoom::px;
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
@@ -10,7 +11,7 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use gpui::{
     Bounds, Font, FontId, FontStyle, FontWeight, GlyphId, Hsla, Pixels, TextRun, Window, fill,
-    font, point, px, size,
+    font, point, size,
 };
 
 use super::palette::{self, resolve};

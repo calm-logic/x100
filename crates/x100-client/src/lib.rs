@@ -171,6 +171,7 @@ pub(crate) enum Cmd {
         reply: oneshot::Sender<Result<u64, ClientError>>,
     },
     Unfollow(u64),
+    Recheck(oneshot::Sender<()>),
     Reconnect,
     Close,
 }
@@ -299,6 +300,14 @@ impl Client {
             Some(m) => link::Stale::OtherBuild(m),
             None => link::Stale::Lost,
         })
+    }
+
+    pub async fn recheck(&self) -> Option<link::Stale> {
+        let (done, settled) = oneshot::channel();
+        if self.inner.cmds.send(Cmd::Recheck(done)).is_ok() {
+            let _ = settled.await;
+        }
+        self.stale()
     }
 
     pub fn with_state<R>(&self, f: impl FnOnce(&Snapshot) -> R) -> R {

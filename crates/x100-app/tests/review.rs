@@ -91,10 +91,6 @@ fn held() -> (Run, Client, ProjectId, TaskId) {
     (run, client, project, task)
 }
 
-fn leak(s: String) -> &'static str {
-    Box::leak(s.into_boxed_str())
-}
-
 fn review(
     window: WindowHandle<Shell>,
     vcx: &mut VisualTestContext,

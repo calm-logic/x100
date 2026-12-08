@@ -29,11 +29,7 @@ pub enum Item {
         at: Timestamp,
         text: String,
     },
-    Thinking {
-        at: Timestamp,
-        text: String,
-    },
-    Work(Work),
+    Group(Group),
     Delegated(Tool),
     Subagent(Subagent),
     Action(ActionBlock),
@@ -48,8 +44,8 @@ pub enum Item {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Separator {
-    TurnStarted,
-    TurnEnded(TurnEnd),
+    TurnFailed(String),
+    TurnInterrupted,
     ConnectionStarted {
         first: bool,
         model: String,
@@ -68,12 +64,10 @@ impl Separator {
     pub fn words(&self, turn: Option<u32>) -> String {
         let n = turn.map_or(String::new(), |n| format!(" {n}"));
         match self {
-            Separator::TurnStarted => format!("Turn{n} started"),
-            Separator::TurnEnded(TurnEnd::Completed) => format!("Turn{n} ended"),
-            Separator::TurnEnded(TurnEnd::Failed { detail }) => {
+            Separator::TurnFailed(detail) => {
                 format!("Turn{n} failed: {}", one_line(detail, 160))
             }
-            Separator::TurnEnded(TurnEnd::Interrupted) => format!("Turn{n} interrupted"),
+            Separator::TurnInterrupted => format!("Turn{n} interrupted"),
             Separator::ConnectionStarted { first: true, model } => {
                 format!("The agent's first connection, on {model}")
             }
@@ -106,8 +100,59 @@ impl Separator {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Work {
-    pub tools: Vec<Tool>,
+pub struct Group {
+    pub parts: Vec<Part>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Part {
+    Thinking {
+        at: Timestamp,
+        n: usize,
+        text: String,
+    },
+    Call {
+        tool: Tool,
+        outcome: Option<ActionBlock>,
+    },
+    Outcome(ActionBlock),
+}
+
+impl Part {
+    pub fn key(&self) -> String {
+        match self {
+            Part::Thinking { n, .. } => format!("thinking:{n}"),
+            Part::Call { tool, .. } => format!("call:{}", tool.call),
+            Part::Outcome(a) => format!("action:{}", a.action),
+        }
+    }
+
+    pub fn failed(&self) -> bool {
+        match self {
+            Part::Thinking { .. } => false,
+            Part::Call { tool, outcome } => {
+                matches!(tool.result, Some((_, true)))
+                    || outcome.as_ref().is_some_and(outcome_failed)
+            }
+            Part::Outcome(a) => outcome_failed(a),
+        }
+    }
+
+    fn at(&self) -> Timestamp {
+        match self {
+            Part::Thinking { at, .. } => *at,
+            Part::Call { tool, .. } => tool.at,
+            Part::Outcome(a) => a.at,
+        }
+    }
+}
+
+fn outcome_failed(a: &ActionBlock) -> bool {
+    matches!(a.standing(), Step::Failed { .. })
+}
+
+pub fn outcome_line(a: &ActionBlock) -> String {
+    format!("x100 {}", step_words(a.standing()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,7 +165,7 @@ pub enum Kind {
 }
 
 pub fn kind(tool: &str) -> Kind {
-    let tool = tool.rsplit("__").next().unwrap_or(tool);
+    let tool = short_name(tool);
     match tool {
         "Edit"
         | "Write"
@@ -148,20 +193,32 @@ pub fn kind(tool: &str) -> Kind {
     }
 }
 
-impl Work {
-    pub fn running(&self) -> bool {
-        self.tools.iter().any(|t| t.result.is_none())
+fn short_name(tool: &str) -> &str {
+    tool.rsplit("__").next().unwrap_or(tool)
+}
+
+impl Group {
+    pub fn tools(&self) -> impl Iterator<Item = &Tool> {
+        self.parts.iter().filter_map(|p| match p {
+            Part::Call { tool, .. } => Some(tool),
+            _ => None,
+        })
     }
 
-    pub fn errors(&self) -> usize {
-        self.tools
-            .iter()
-            .filter(|t| matches!(t.result, Some((_, true))))
-            .count()
+    pub fn running(&self) -> bool {
+        self.tools().any(|t| t.result.is_none())
+    }
+
+    pub fn failures(&self) -> usize {
+        self.parts.iter().filter(|p| p.failed()).count()
+    }
+
+    pub fn changes(&self) -> bool {
+        self.tools().any(|t| kind(&t.name) == Kind::Change)
     }
 
     pub fn summary(&self) -> String {
-        let count = |k: Kind| self.tools.iter().filter(|t| kind(&t.name) == k).count();
+        let count = |k: Kind| self.tools().filter(|t| kind(&t.name) == k).count();
         let (files, commands, reads, searches, others) = (
             self.changed_files(),
             count(Kind::Command),
@@ -169,7 +226,16 @@ impl Work {
             count(Kind::Search),
             count(Kind::Other),
         );
-        let mut parts: Vec<String> = Vec::new();
+        let outcomes = self
+            .parts
+            .iter()
+            .filter(|p| matches!(p, Part::Outcome(_)))
+            .count();
+        let thoughts = self
+            .parts
+            .iter()
+            .filter(|p| matches!(p, Part::Thinking { .. }))
+            .count();
         let plural = |n: usize, one: &str, many: &str| {
             if n == 1 {
                 format!("1 {one}")
@@ -177,21 +243,35 @@ impl Work {
                 format!("{n} {many}")
             }
         };
-        let changed = parts_of(&[
+        let thought = match thoughts {
+            1 => "once".to_owned(),
+            n => format!("{n} times"),
+        };
+        let parts = parts_of(&[
             (files, "Changed", plural(files, "file", "files")),
             (commands, "ran", plural(commands, "command", "commands")),
             (reads, "read", plural(reads, "file", "files")),
             (searches, "searched", plural(searches, "time", "times")),
             (others, "used", plural(others, "tool", "tools")),
+            (
+                outcomes,
+                "took",
+                plural(outcomes, "x100 action", "x100 actions"),
+            ),
+            (thoughts, "thought", thought),
         ]);
-        parts.extend(changed);
-        join_and(&parts)
+        let mut line = join_and(&parts);
+        match self.failures() {
+            0 => {}
+            n => line.push_str(&format!(" \u{b7} {n} failed")),
+        }
+        line
     }
 
     fn changed_files(&self) -> usize {
         let mut paths: Vec<String> = Vec::new();
         let mut unnamed = 0;
-        for t in &self.tools {
+        for t in self.tools() {
             if kind(&t.name) != Kind::Change {
                 continue;
             }
@@ -203,6 +283,59 @@ impl Work {
         }
         paths.len() + unnamed
     }
+
+    fn attach_outcomes(&mut self) {
+        let mut o = 0;
+        while o < self.parts.len() {
+            let Some(call) = self.unambiguous_call(o) else {
+                o += 1;
+                continue;
+            };
+            let Part::Outcome(outcome) = self.parts.remove(o) else {
+                unreachable!("only an outcome has a call");
+            };
+            let call = if o < call { call - 1 } else { call };
+            if let Part::Call { outcome: slot, .. } = &mut self.parts[call] {
+                *slot = Some(outcome);
+            }
+        }
+    }
+
+    fn unambiguous_call(&self, o: usize) -> Option<usize> {
+        let Part::Outcome(outcome) = &self.parts[o] else {
+            return None;
+        };
+        let alike = self
+            .parts
+            .iter()
+            .filter(|p| matches!(p, Part::Outcome(a) if a.brief == outcome.brief))
+            .count();
+        let mut calls = self.parts.iter().enumerate().filter(
+            |(_, p)| matches!(p, Part::Call { tool, outcome: None } if answers(outcome, tool)),
+        );
+        match (calls.next(), calls.next(), alike) {
+            (Some((call, _)), None, 1) => Some(call),
+            _ => None,
+        }
+    }
+}
+
+fn answers(outcome: &ActionBlock, tool: &Tool) -> bool {
+    match outcome.brief.kind.as_str() {
+        "tool" => short_name(&tool.name) == outcome.brief.text,
+        "command" => {
+            kind(&tool.name) == Kind::Command
+                && command_of(&tool.input).is_some_and(|c| c == outcome.brief.text)
+        }
+        _ => false,
+    }
+}
+
+pub fn notable(a: &ActionBlock) -> bool {
+    a.brief.kind == "merge"
+        || a.steps
+            .iter()
+            .any(|(_, s)| matches!(s, Step::Held | Step::Approved | Step::Denied))
 }
 
 fn parts_of(each: &[(usize, &str, String)]) -> Vec<String> {
@@ -356,7 +489,7 @@ pub fn first_line(text: &str) -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Posted {
-    pub author: String,
+    pub by: By,
     pub at: Timestamp,
     pub text: String,
     pub files: Vec<x100_core::file::FileRef>,
@@ -364,15 +497,32 @@ pub struct Posted {
     pub answered: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum By {
+    Builder,
+    Thread,
+    Named(String),
+}
+
+impl Posted {
+    pub fn label(&self) -> Option<&str> {
+        match &self.by {
+            By::Named(name) => Some(name),
+            By::Builder | By::Thread => None,
+        }
+    }
+
+    pub fn builder(&self) -> bool {
+        self.by == By::Builder
+    }
+}
+
 impl Item {
-    fn timestamp(&self) -> Option<Timestamp> {
+    pub fn at(&self) -> Option<Timestamp> {
         match self {
-            Self::Input { at, .. }
-            | Self::Thinking { at, .. }
-            | Self::Message { at, .. }
-            | Self::Pack(at, _) => Some(*at),
+            Self::Input { at, .. } | Self::Message { at, .. } | Self::Pack(at, _) => Some(*at),
             Self::Posted(msg) => Some(msg.at),
-            Self::Work(w) => w.tools.first().map(|t| t.at),
+            Self::Group(g) => g.parts.first().map(Part::at),
             Self::Delegated(t) => Some(t.at),
             Self::Subagent(s) => Some(s.at),
             Self::Action(a) => Some(a.at),
@@ -414,13 +564,13 @@ pub fn enrich_posted(project: &ProjectState, shown: &mut [Shown]) {
                     entry.seq,
                     !matches!(report.outcome, x100_core::task::Outcome::Completed),
                 );
-                post.author = format!(
+                post.by = By::Named(format!(
                     "Project lead report on {} · {}",
                     project
                         .task(*task)
                         .map_or("a task", |t| t.task.title.as_str()),
                     card.words()
-                );
+                ));
             }
         }
     }
@@ -435,16 +585,16 @@ pub fn merge_lead_view(
     let mut posts = items(lead);
     enrich_posted(project, &mut posts);
     if older_unread {
-        let floor = run_rows.iter().filter_map(|row| row.item.timestamp()).min();
-        posts.retain(|post| post.item.timestamp() >= floor);
+        let floor = run_rows.iter().filter_map(|row| row.item.at()).min();
+        posts.retain(|post| post.item.at() >= floor);
     }
-    posts.sort_by_key(|row| row.item.timestamp());
+    posts.sort_by_key(|row| row.item.at());
     let mut entries = run_rows.drain(..).peekable();
     let mut merged = Vec::new();
     for post in posts {
-        let builder = matches!(&post.item, Item::Posted(p) if p.author == "You");
+        let builder = matches!(&post.item, Item::Posted(p) if p.builder());
         while entries.peek().is_some_and(|row| {
-            let (at, posted) = (row.item.timestamp(), post.item.timestamp());
+            let (at, posted) = (row.item.at(), post.item.at());
             if builder { at < posted } else { at <= posted }
         }) {
             merged.push(entries.next().unwrap());
@@ -559,18 +709,36 @@ pub fn items(view: &View) -> Vec<Shown> {
                     });
                 }
             }
-            Block::Tool(t) => match out.last_mut() {
-                Some(Shown {
-                    item: Item::Work(w),
-                    ..
-                }) => w.tools.push(t.clone()),
-                _ => out.push(Shown {
-                    key: format!("work:{}", t.call),
-                    item: Item::Work(Work {
-                        tools: vec![t.clone()],
-                    }),
-                }),
-            },
+            Block::Tool(t) => work(
+                &mut out,
+                Part::Call {
+                    tool: t.clone(),
+                    outcome: None,
+                },
+            ),
+            Block::Thinking(at, text) => {
+                thoughts += 1;
+                work(
+                    &mut out,
+                    Part::Thinking {
+                        at: at.at,
+                        n: thoughts,
+                        text: text.clone(),
+                    },
+                );
+            }
+            Block::Action(a) if notable(a) => out.push(Shown {
+                key: format!("action:{}", a.action),
+                item: Item::Action(a.clone()),
+            }),
+            Block::Action(a) if a.brief.text.starts_with("env_http ") => work(
+                &mut out,
+                Part::Call {
+                    tool: http_call(a),
+                    outcome: None,
+                },
+            ),
+            Block::Action(a) => work(&mut out, Part::Outcome(a.clone())),
             Block::Pack(at, text) => out.push(Shown {
                 key: format!("pack:{}", at.at.as_millis()),
                 item: Item::Pack(at.at, text.chars().count()),
@@ -589,57 +757,9 @@ pub fn items(view: &View) -> Vec<Shown> {
                     text: text.clone(),
                 },
             }),
-            Block::Thinking(at, text) => {
-                thoughts += 1;
-                out.push(Shown {
-                    key: format!("thinking:{thoughts}"),
-                    item: Item::Thinking {
-                        at: at.at,
-                        text: text.clone(),
-                    },
-                });
-            }
             Block::Subagent(s) => out.push(Shown {
                 key: format!("subagent:{}", s.call),
                 item: Item::Subagent(s.clone()),
-            }),
-            Block::Action(a) if a.brief.text.starts_with("env_http ") => {
-                let evidence = a.steps.iter().rev().find_map(|(_, step)| match step {
-                    Step::EnvironmentHttp(e) => Some(e.as_ref()),
-                    _ => None,
-                });
-                let input = evidence
-                    .and_then(|e| e.request.as_ref())
-                    .and_then(|request| serde_json::to_value(request).ok())
-                    .unwrap_or_else(|| serde_json::json!({"operation_id": a.action}));
-                let result = evidence.map(|e| {
-                    (
-                        serde_json::to_string_pretty(e).expect("HTTP evidence serializes"),
-                        e.status != x100_core::environment::http::HttpStatus::Answered,
-                    )
-                });
-                out.push(Shown {
-                    key: format!("action:{}", a.action),
-                    item: Item::Work(Work {
-                        tools: vec![Tool {
-                            at: a.at,
-                            turn: None,
-                            call: a.action.to_string(),
-                            name: "env_http".into(),
-                            input,
-                            live: if result.is_none() {
-                                step_words(a.standing())
-                            } else {
-                                String::new()
-                            },
-                            result,
-                        }],
-                    }),
-                });
-            }
-            Block::Action(a) => out.push(Shown {
-                key: format!("action:{}", a.action),
-                item: Item::Action(a.clone()),
             }),
             Block::Compaction(at, detail) => {
                 out.push(separator(
@@ -657,15 +777,16 @@ pub fn items(view: &View) -> Vec<Shown> {
             Block::CaptureGap(at, why) => {
                 out.push(separator(at, Separator::CaptureGap(why.clone()), out.len()));
             }
-            Block::TurnStarted(at) => out.push(separator(at, Separator::TurnStarted, out.len())),
-            Block::TurnEnded(at, TurnEnd::Completed)
-                if matches!(out.last().map(|row| &row.item),
-                    Some(Item::Separator(start, Separator::TurnStarted)) if start.turn == at.turn) =>
-            {
-                out.pop();
+            Block::TurnStarted(_) | Block::TurnEnded(_, TurnEnd::Completed) => {}
+            Block::TurnEnded(at, TurnEnd::Failed { detail }) => {
+                out.push(separator(
+                    at,
+                    Separator::TurnFailed(detail.clone()),
+                    out.len(),
+                ));
             }
-            Block::TurnEnded(at, how) => {
-                out.push(separator(at, Separator::TurnEnded(how.clone()), out.len()));
+            Block::TurnEnded(at, TurnEnd::Interrupted) => {
+                out.push(separator(at, Separator::TurnInterrupted, out.len()));
             }
             Block::ConnectionStarted(at, from, model) => out.push(separator(
                 at,
@@ -690,16 +811,16 @@ pub fn items(view: &View) -> Vec<Shown> {
                 text,
                 ..
             } => {
-                let author = match route {
+                let by = match route {
                     x100_core::message::Route::BuilderToCeo
-                    | x100_core::message::Route::BuilderToAgent { .. } => "You",
-                    x100_core::message::Route::CeoToBuilder => "Lead",
-                    _ => "x100",
+                    | x100_core::message::Route::BuilderToAgent { .. } => By::Builder,
+                    x100_core::message::Route::CeoToBuilder => By::Thread,
+                    _ => By::Named("x100".into()),
                 };
                 out.push(Shown {
                     key: format!("message:{message}"),
                     item: Item::Posted(Posted {
-                        author: author.into(),
+                        by,
                         at: *at,
                         text: text.clone(),
                         files: Vec::new(),
@@ -717,7 +838,7 @@ pub fn items(view: &View) -> Vec<Shown> {
             } => out.push(Shown {
                 key: format!("report:{}", seq.0),
                 item: Item::Posted(Posted {
-                    author: format!("Project lead report on {task}"),
+                    by: By::Named(format!("Project lead report on {task}")),
                     at: *at,
                     text: summary.clone(),
                     files: Vec::new(),
@@ -734,7 +855,7 @@ pub fn items(view: &View) -> Vec<Shown> {
             } => out.push(Shown {
                 key: format!("comment:{comment}"),
                 item: Item::Posted(Posted {
-                    author: author.clone(),
+                    by: By::Named(author.clone()),
                     at: *at,
                     text: text.clone(),
                     files: Vec::new(),
@@ -744,7 +865,57 @@ pub fn items(view: &View) -> Vec<Shown> {
             }),
         }
     }
+    for row in &mut out {
+        if let Item::Group(g) = &mut row.item {
+            g.attach_outcomes();
+        }
+    }
     out
+}
+
+fn work(out: &mut Vec<Shown>, part: Part) {
+    if let Some(Shown {
+        item: Item::Group(g),
+        ..
+    }) = out.last_mut()
+    {
+        g.parts.push(part);
+        return;
+    }
+    out.push(Shown {
+        key: format!("work:{}", part.key()),
+        item: Item::Group(Group { parts: vec![part] }),
+    });
+}
+
+fn http_call(a: &ActionBlock) -> Tool {
+    let evidence = a.steps.iter().rev().find_map(|(_, step)| match step {
+        Step::EnvironmentHttp(e) => Some(e.as_ref()),
+        _ => None,
+    });
+    let input = evidence
+        .and_then(|e| e.request.as_ref())
+        .and_then(|request| serde_json::to_value(request).ok())
+        .unwrap_or_else(|| serde_json::json!({"operation_id": a.action}));
+    let result = evidence.map(|e| {
+        (
+            serde_json::to_string_pretty(e).expect("HTTP evidence serializes"),
+            e.status != x100_core::environment::http::HttpStatus::Answered,
+        )
+    });
+    Tool {
+        at: a.at,
+        turn: None,
+        call: a.action.to_string(),
+        name: "env_http".into(),
+        input,
+        live: if result.is_none() {
+            step_words(a.standing())
+        } else {
+            String::new()
+        },
+        result,
+    }
 }
 
 fn separator(at: &Stamp, what: Separator, n: usize) -> Shown {
@@ -1120,7 +1291,7 @@ mod tests {
             .iter()
             .map(|s| match &s.item {
                 Item::Message { .. } => "message",
-                Item::Work(_) => "work",
+                Item::Group(_) => "work",
                 _ => "other",
             })
             .collect();
@@ -1128,7 +1299,7 @@ mod tests {
         let summaries: Vec<String> = shown
             .iter()
             .filter_map(|s| match &s.item {
-                Item::Work(w) => Some(w.summary()),
+                Item::Group(g) => Some(g.summary()),
                 _ => None,
             })
             .collect();
@@ -1136,7 +1307,7 @@ mod tests {
             summaries,
             ["Changed 1 file and ran 1 command", "Ran 2 commands"]
         );
-        assert!(matches!(&shown[3].item, Item::Work(w) if w.running()));
+        assert!(matches!(&shown[3].item, Item::Group(g) if g.running()));
     }
 
     #[test]
@@ -1331,30 +1502,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod empty_turn_tests {
-    use super::*;
-
-    #[test]
-    fn empty_completed_turns_disappear_but_failures_stay_visible() {
-        let stamp = Stamp {
-            at: Timestamp::from_millis(1),
-            turn: Some(1),
-        };
-        let mut view = View::default();
-        view.blocks = vec![
-            Block::TurnStarted(stamp.clone()),
-            Block::TurnEnded(stamp.clone(), TurnEnd::Completed),
-            Block::TurnStarted(stamp.clone()),
-            Block::TurnEnded(stamp, TurnEnd::Interrupted),
-        ];
-        let shown = items(&view);
-        assert_eq!(shown.len(), 2);
-        assert!(matches!(
-            shown[1].item,
-            Item::Separator(_, Separator::TurnEnded(TurnEnd::Interrupted))
-        ));
-    }
-}
+mod view_tests;
 
 #[cfg(test)]
 mod post_order_tests {
@@ -1410,7 +1558,8 @@ mod post_order_tests {
     fn order(rows: &[Shown]) -> Vec<String> {
         rows.iter()
             .map(|row| match &row.item {
-                Item::Posted(post) => format!("{}: {}", post.author, post.text),
+                Item::Posted(post) if post.builder() => format!("You: {}", post.text),
+                Item::Posted(post) => post.text.clone(),
                 Item::Message { text, .. } => text.clone(),
                 _ => String::new(),
             })

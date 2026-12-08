@@ -1,4 +1,5 @@
-use gpui::{Context, Entity, EventEmitter, FontWeight, Window, div, prelude::*, px};
+use crate::zoom::px;
+use gpui::{Context, Entity, EventEmitter, FontWeight, Window, div, prelude::*};
 use x100_core::agent::Position;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{DaemonState, ProjectState};

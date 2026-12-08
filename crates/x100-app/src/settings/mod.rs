@@ -15,8 +15,9 @@ pub(crate) mod ui;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use crate::zoom::px;
 use gpui::{
-    AnyElement, Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*, px,
+    AnyElement, Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*,
 };
 use x100_client::Change;
 use x100_core::action::AskMeAbout;

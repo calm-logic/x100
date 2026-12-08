@@ -5,9 +5,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::zoom::px;
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, ClickEvent, Corners, ElementId, Hsla, MouseButton, Pixels,
-    Point, RenderImage, SharedString, Window, canvas, div, hsla, point, prelude::*, px, quad, size,
+    Point, RenderImage, SharedString, Window, canvas, div, hsla, point, prelude::*, quad, size,
 };
 
 use crate::theme;
@@ -260,7 +261,7 @@ impl Glass {
             bounds.size.width * sx * grow,
             bounds.size.height * sy * grow,
         );
-        let centre = bounds.center() - point(px(0.), px(lift));
+        let centre = bounds.center() - point(px(0.), gpui::px(lift));
         let rect = Bounds::new(centre - point(w / 2., h / 2.), size(w, h));
         let corners = Corners::all(w.min(h) / 2.);
         let s = kind.shadows[0].lerp(kind.shadows[1], shade);

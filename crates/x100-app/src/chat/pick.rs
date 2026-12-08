@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
+use crate::zoom::px;
 use gpui::{
-    Context, Entity, EventEmitter, Focusable, Global, Subscription, Window, div, prelude::*, px,
+    Context, Entity, EventEmitter, Focusable, Global, Subscription, Window, div, prelude::*,
 };
 use x100_client::paths::{self, Entry};
 use x100_core::id::ProjectId;

@@ -140,7 +140,8 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     let text = x.wait_for("the CEO's answer", |s| {
         s.contains("x100 · Fernleaf") && s.contains("Fernleaf it is")
     });
-    assert!(text.contains("You    Launch Fernleaf"), "{text}");
+    assert!(text.contains("      Launch Fernleaf"), "{text}");
+    assert!(!text.contains("You "), "{text}");
     let project = *run
         .client
         .state()
@@ -150,7 +151,7 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
         .expect("the daemon holds a project");
     run.settle(project);
     let text = x.wait_for("the question is asked", |s| {
-        s.contains("Forest greens or ocean blues?  (asks you)")
+        s.contains("(asks you)") && s.contains("Forest greens or ocean blues?")
     });
     capture("chat", &text);
 
@@ -201,7 +202,7 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     x.wait_for("its agents", |s| s.contains("[c agents]"));
     open_row(&mut x, "Migrations");
     let text = x.wait_for("Migrations' thread", |s| {
-        s.contains("Lead > Tech > Backend > Migrations") && s.contains("Turn 1 ended")
+        s.contains("Lead > Tech > Backend > Migrations") && s.contains("Waiting for its next turn")
     });
     assert!(text.contains("↳ Input"), "{text}");
     capture("agent-thread", &text);

@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
-use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
+use crate::zoom::px;
+use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::credential::{CredentialScope, Projects, VaultScope};
 use x100_core::fold::DaemonPart;

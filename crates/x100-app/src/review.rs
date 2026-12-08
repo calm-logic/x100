@@ -1,8 +1,9 @@
 use std::collections::BTreeSet;
 
+use crate::zoom::px;
 use gpui::{
     Context, Entity, EventEmitter, FontWeight, ListAlignment, ListState, SharedString,
-    Subscription, Window, div, list, prelude::*, px,
+    Subscription, Window, div, list, prelude::*,
 };
 use x100_client::Change;
 use x100_client::review::{Review, Row, rows, summary, wrap};

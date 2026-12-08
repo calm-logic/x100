@@ -9,6 +9,7 @@ use x100_core::party::{Actor, Party};
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{Level, Outcome, Phase, ReviewState, TaskState};
 use x100_core::task_search::{Matcher, Numbered, OPEN, TaskFilter, TaskStatus, ancestors};
+use x100_core::time::Timestamp;
 
 use crate::words;
 
@@ -490,9 +491,20 @@ pub enum What {
     },
 }
 
+impl What {
+    pub fn text(&self) -> &str {
+        match self {
+            What::Asked { body, .. } | What::Comment { body, .. } => body,
+            What::Report { summary, .. } => summary,
+            What::Recording { name, .. } => name,
+            What::Remade { words } | What::Size { words } | What::Check { words, .. } => words,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
-    pub at: String,
+    pub at: Timestamp,
     pub who: Who,
     pub what: What,
 }
@@ -691,7 +703,7 @@ impl Thread {
                 let id = *id;
                 let t = p.task(id)?;
                 entries.push(Entry {
-                    at: words::moment(t.opened),
+                    at: t.opened,
                     who: who(p, t.task.raised_by),
                     what: What::Asked {
                         title: t.task.title.clone(),
@@ -920,7 +932,7 @@ impl Thread {
                 ),
             };
             entries.push(Entry {
-                at: words::moment(e.at),
+                at: e.at,
                 who: who_,
                 what,
             });

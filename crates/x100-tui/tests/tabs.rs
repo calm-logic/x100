@@ -82,7 +82,17 @@ fn the_chat_shows_the_conversation_and_sending_reaches_the_ceo() {
             }
         }
     }
-    shows(&text, "Forest greens or ocean blues?  (asks you)");
+    shows(&text, "Forest greens or ocean blues?");
+    let tag = text
+        .lines()
+        .position(|l| l.ends_with("(asks you)"))
+        .expect("the question's header is tagged");
+    assert!(
+        text.lines()
+            .nth(tag + 1)
+            .is_some_and(|l| l.contains("Forest greens or ocean blues?")),
+        "{text}"
+    );
 
     o.screen.type_text("Forest greens, please");
     o.screen.press(KeyCode::Enter);
@@ -93,7 +103,7 @@ fn the_chat_shows_the_conversation_and_sending_reaches_the_ceo() {
         .message
         .id;
     o.wait("the answer is on screen", |s| {
-        s.contains("You    Forest greens, please")
+        s.contains("\n      Forest greens, please")
     });
     let p = o.state();
     let answer = p

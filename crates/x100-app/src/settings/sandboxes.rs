@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use gpui::{Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*, px};
+use crate::zoom::px;
+use gpui::{Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*};
 use x100_client::{Change, words};
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;

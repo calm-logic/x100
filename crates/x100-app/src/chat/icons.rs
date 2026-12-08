@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use gpui::{Image, ImageFormat, IntoElement, ObjectFit, Styled, StyledImage, img, px};
+use crate::zoom::px;
+use gpui::{Image, ImageFormat, IntoElement, ObjectFit, Styled, StyledImage, img};
 
 const STROKE: &str = "#9b9ba1";
 const MAXIMIZE: &str = r#"<path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/>"#;

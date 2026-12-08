@@ -376,7 +376,7 @@ fn thread_parts(p: &ProjectState, on: Target) -> Option<(String, String)> {
                 format!("check: {words}\n    {}", block(&tail.join("\n")))
             }
         };
-        let _ = writeln!(out, "  {} {}: {what}", e.at, e.who.name());
+        let _ = writeln!(out, "  {} {}: {what}", words::moment(e.at), e.who.name());
     }
     let ids: Vec<String> = p
         .thread(on)

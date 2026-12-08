@@ -132,10 +132,6 @@ impl Open {
     }
 }
 
-fn leak(s: String) -> &'static str {
-    Box::leak(s.into_boxed_str())
-}
-
 fn rows(vcx: &VisualTestContext, tasks: &Entity<TasksView>) -> Vec<Row> {
     vcx.read(|cx| {
         tasks

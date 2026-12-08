@@ -90,26 +90,28 @@ fn hints(app: &App) -> String {
                 crate::views::review::keys(model.as_ref(), r)
             });
             let tab = match ui.tab {
-                Tab::Chat => "Enter sends · Ctrl-A attaches · PgUp/PgDn scroll",
+                Tab::Chat => {
+                    "Enter sends · Ctrl-A attaches · Ctrl-Y copies a message · PgUp/PgDn scroll"
+                }
                 Tab::Held => "a approve · d deny",
                 Tab::Team => match &ui.agent {
                     Some(a) if a.mode == crate::app::AgentMode::Skills => {
                         "Esc back · n new skill · e rewrite it · c h w m k g switch · l look"
                     }
                     Some(a) if a.mode == crate::app::AgentMode::Thread => {
-                        "Esc back · Enter opens a row or a subagent · i message agent · t its task · T comment on it · R raw terminal · c h w m k g switch"
+                        "Esc back · Enter opens a row or a subagent · y copy · i message agent · t its task · T comment on it · R raw terminal · c h w m k g switch"
                     }
                     Some(_) => "Esc back · c h w m k g switch what is shown · l look",
                     None if ui.leases => "d agents",
                     None => "Enter opens · d connections · S stop or start again · P pause",
                 },
                 Tab::Specs if ui.open_thread().is_some() => {
-                    "c comment · ↑/↓ PgUp/PgDn scroll · Esc back"
+                    "c comment · y copy · ↑/↓ PgUp/PgDn scroll · Esc back"
                 }
                 Tab::Specs => "←/→ switch document · Enter thread · c comment · ↑/↓ scroll",
                 Tab::Tasks if let Some(keys) = &review => keys,
                 Tab::Tasks if ui.open_thread().is_some() => {
-                    "c comment · r review a merge waiting for you · ↑/↓ PgUp/PgDn scroll · Esc back"
+                    "c comment · y copy · r review a merge waiting for you · ↑/↓ PgUp/PgDn scroll · Esc back"
                 }
                 Tab::Tasks => "Enter thread · c comment · Space fold · f finished · S stop",
                 Tab::Budget => "b project budget · e lead budget",
@@ -339,21 +341,13 @@ impl App {
                 && let Some(line) = selected_line
             {
                 let top = max_top.saturating_sub(*off);
-                if line < top {
-                    *off = max_top - line;
-                } else if line >= top + h {
-                    *off = max_top.saturating_sub(line + 1 - h);
-                }
+                *off = max_top - revealed(top, line, block_end(&page, line), h).min(max_top);
             }
             max_top.saturating_sub(*off)
         } else {
             let mut top = (*off).min(max_top);
             if let Some(line) = selected_line {
-                if line < top {
-                    top = line;
-                } else if line >= top + h {
-                    top = line + 1 - h;
-                }
+                top = revealed(top, line, block_end(&page, line), h);
             }
             *off = top;
             top
@@ -446,6 +440,26 @@ pub(crate) fn prompt_lines(frame: &mut Frame, p: &Prompt, area: Rect) -> Positio
         area.x + 2 + cx,
         area.y + row.min(area.height.saturating_sub(1)),
     )
+}
+
+fn block_end(page: &crate::page::Page, line: usize) -> usize {
+    page.items
+        .iter()
+        .enumerate()
+        .skip(line + 1)
+        .take_while(|(_, item)| item.target.is_none() && item.line.width() > 0)
+        .last()
+        .map_or(line, |(i, _)| i)
+}
+
+fn revealed(top: usize, line: usize, end: usize, height: usize) -> usize {
+    if line < top {
+        return line;
+    }
+    if end >= top + height {
+        return line.min(end + 1 - height);
+    }
+    top
 }
 
 #[cfg(test)]

@@ -63,6 +63,50 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     workspace build, clippy and fmt. `scripts/test.sh` for the whole workspace was left to the orchestrator. Not
     verified on macOS.
 
+- **K6-pre, thread and window polish (2026-12-08).** On k6-pre from c2299948 (K4b, not yet on main).
+  - Threads: between two text blocks, tool calls, thinking and routine x100 outcomes are one closed work group
+    with a summary ("Ran 1 command, used 1 tool and thought 2 times · 1 failed"). The client builds it
+    (`thread_view::Group`), leaving core's trail and fold alone. An outcome joins its call only when exactly one
+    call and one outcome match; otherwise it stays in the group and names its tool. Holds, approvals, denials,
+    merges, pending questions, live subagents and failed or interrupted turns stay outside; a completed turn
+    draws no separator; run boundaries stay.
+  - Messages in an agent's own thread, the lead chat included, carry no author (`Posted::by`); reports keep
+    their tag; task and spec discussions keep names.
+  - App: hovering a message shows its time and a copy icon for its Markdown source, in an 18 px line kept
+    under each message. `words::when` gives the time alone under 24 hours old ("2:30am"), the date and time
+    before ("Dec 2, 2:30pm") and the year when it differs ("Dec 2, 2025, 2:30pm"); the full time is in a
+    tooltip. The icon has the tooltip "Copy" and shows a check for 1.5 s after a click, in the same 18 px
+    square. Terminal: the same `words::when` time is on the message's header line; Ctrl-Y in the chat and `y`
+    in task, spec and agent threads copy the selected message by OSC 52.
+  - Run boundary lines ("Started from a start pack of ...", "A new connection took over, on ...") lost their
+    rules and were clipped at 150% in the lead chat's column. The words now shrink and wrap, centred, between
+    rules at least 16 px wide. `output.rs` checks at 150% that each drawn boundary in the chat keeps its text
+    between its rules and inside the list; on the old layout it failed with the text 443 px wide in a 368 px
+    row and both rules 0 px.
+  - App zoom: Ctrl+= or Ctrl++ in, Ctrl+- out, Ctrl+0 back to 100% (Cmd on macOS), 50% to 200%, saved in the
+    local config folder (`x100/zoom`). Every app length goes through `zoom::px`; paint code that works from
+    measured bounds uses gpui's.
+  - App held strip: at most two fifths of the chat's height, scrolling inside itself.
+  - MCP "another build" message: the client backed off up to 2 s after a refused hello while still holding the
+    refusal. `Client::recheck` cuts the back-off and settles on the next answer, and the MCP server rechecks a
+    stale connection before refusing a call. `x100-client/tests/other_build.rs` shows the recheck clears in
+    under 1.5 s after the right daemon is back; the tightened `x100-mcp` builder test also passed with the
+    recheck disabled, so it is not the timing proof.
+  - Checked on Linux/WSL2 by targeted runs of x100-client, x100-app, x100-tui (in a systemd user scope, TMPDIR
+    /tmp) and x100-mcp: 337 passed, none skipped by prerequisite; clippy on those crates with `-D warnings` and
+    `cargo fmt --check` clean. The app was also run in Xvfb with x100d on the fake clock to capture screenshots.
+    No screen fixtures are checked in for these views, so none changed. Not verified on macOS. The full
+    workspace suite is the orchestrator's.
+  - The time format, copy icon and boundary wrap were checked on Linux/WSL2 by targeted runs of x100-client,
+    x100-app and x100-tui in a systemd user scope with TMPDIR /tmp: 307 passed, none skipped by prerequisite,
+    and the one ignored test (`real_e2e`, a real provider) not run. `cargo build --workspace --tests`,
+    workspace clippy with `-D warnings` and `cargo fmt --check` were clean. Screenshots were taken in Xvfb with
+    x100d on the fake clock, once 20 minutes behind the wall clock and once on 11 Nov. Not verified on macOS.
+  - Seen, not changed: the TUI's "Woken by its inbox · 11 Nov 09:00:00" line comes from `words::moment`, which
+    keeps its own day-month form in UTC.
+  - Seen, not changed: in the capture of `threads.toml`, the lead's failed `report` outcome sits in the work
+    group before the text that preceded the call. Its place comes from the view's block order, not from the
+    grouping.
 - **Antigravity on `agy` 1.5.26 (2026-12-08).**
   - After `agy` went from 1.5.14 to 1.5.26, two harness tests failed: the model was never offered x100's MCP
     tools, and a native child could not call them. `agy` 1.5.26 loads an ACP client's MCP servers lazily, behind

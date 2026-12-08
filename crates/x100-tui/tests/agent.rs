@@ -100,21 +100,16 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_arrives() {
         if seen.last().map(String::as_str) != Some(s) {
             seen.push(s.to_owned());
         }
-        s.contains("Turn 1 ended")
+        turn_shown(s) && s.contains("Used ")
     });
     assert!(seen.len() > 1, "the thread arrived in one piece: {seen:#?}");
     shows_trail(&text, &["Lead", "Tech", "Backend", "Migrations"]);
     in_order(
         &text,
-        &[
-            "Write the schema migrations",
-            "── Turn 1 started ──",
-            "↳ Input",
-            "Used 2 tools",
-            "◆ x100 · tool report · carried out",
-            "── Turn 1 ended ──",
-        ],
+        &["Write the schema migrations", "↳ Input", "Used 2 tools"],
     );
+    assert!(!text.contains("◆ x100 · tool report"), "{text}");
+    assert!(!text.contains("Turn 1"), "{text}");
     assert!(!text.contains("migrations/0001.sql\n"), "{text}");
     let opened = open_work(&mut o);
     assert!(opened.contains("migrations/0001.sql"), "{opened}");
@@ -139,6 +134,10 @@ fn work_key(o: &mut Open) -> String {
         .expect("a row of calls")
 }
 
+fn turn_shown(s: &str) -> bool {
+    s.contains("Waiting for its next turn") || s.contains("Ended · ")
+}
+
 fn shows_trail(text: &str, roles: &[&str]) {
     let trail = roles.join(" > ");
     assert!(text.contains(&trail), "{trail:?} is not on\n{text}");
@@ -149,9 +148,7 @@ fn a_new_connection_carries_on_in_the_runs_thread_with_the_change_marked() {
     let mut o = started();
     o.run.settle(o.project);
     o.open("Research");
-    o.wait("Research's first turn is shown", |s| {
-        s.contains("Turn 1 ended")
-    });
+    o.wait("Research's first turn is shown", turn_shown);
 
     let client = o.run.client.clone();
     o.run
@@ -162,7 +159,7 @@ fn a_new_connection_carries_on_in_the_runs_thread_with_the_change_marked() {
         .expect("the clock moves");
     o.run.settle(o.project);
     let after = o.wait("the second connection's turn is shown", |s| {
-        s.contains("A new connection took over") && s.contains("Turn 1 ended")
+        s.contains("A new connection took over") && turn_shown(s)
     });
     assert!(after.contains("A new connection took over"), "{after}");
     assert!(!after.contains("Runs "));
@@ -197,10 +194,10 @@ fn an_agent_that_runs_agents_opens_on_its_own_thread() {
     );
     shows_trail(&text, &["Lead", "Product"]);
     let text = o.wait("Product's own thread", |s| {
-        s.contains("↳ Input") && s.contains("Turn 1 ended")
+        s.contains("↳ Input") && turn_shown(s)
     });
     assert!(
-        text.contains("◆ x100 · tool delegate") && text.contains("◆ x100 · tool post"),
+        !text.contains("◆ x100 · tool delegate") && !text.contains("◆ x100 · tool post"),
         "{text}"
     );
     assert!(text.contains("›_ Used "), "{text}");
@@ -257,7 +254,7 @@ fn a_crashed_connections_work_is_taken_over_by_its_runs_next_lease() {
         .expect("the clock moves");
     o.run.settle(o.project);
     let text = o.wait("the handoff is marked", |s| {
-        s.contains("A new connection took over") && s.contains("Turn 1 ended")
+        s.contains("A new connection took over") && turn_shown(s)
     });
     let opened = open_work(&mut o);
     assert!(opened.contains("Two of three price per seat."), "{opened}");

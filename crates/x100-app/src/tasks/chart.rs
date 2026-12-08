@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-use gpui::{AnyElement, Context, SharedString, div, prelude::*, px, relative};
+use crate::zoom::px;
+use gpui::{AnyElement, Context, SharedString, div, prelude::*, relative};
 use x100_core::task_history::Range;
 use x100_core::task_search::ALL;
 
