@@ -166,3 +166,41 @@ fn a_closed_run_starts_no_turn_and_a_finished_task_opens_no_run() {
         .apply(&opened(c, 79))
         .expect("a task the agent holds opens its run");
 }
+
+#[test]
+fn a_review_run_opens_on_a_task_in_review_and_a_work_run_by_the_reviewer_does_not() {
+    let f = fernleaf();
+    let state = x100_core::fold::ProjectState::fold(&f.log).expect("fernleaf folds");
+    let (task, reviewer) = state
+        .tasks()
+        .find_map(|t| match &t.state {
+            x100_core::task::TaskState::InReview(a, ..) => match a.delegator {
+                Party::Agent(d) if d != a.assignee => Some((t.task.id, d)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("a task in review by an agent");
+    let last = f.log.last().unwrap();
+    let opened = |purpose, id| Envelope {
+        seq: Seq(last.seq.0 + 1),
+        at: last.at,
+        by: Actor::Daemon,
+        event: ProjectEvent::RunOpened(Run {
+            id: RunId::from_u128(id),
+            agent: reviewer,
+            purpose,
+            task: Some(task),
+            parent: None,
+        }),
+    };
+    state
+        .clone()
+        .apply(&opened(RunPurpose::Review, 81))
+        .expect("a reviewer's review run opens on the task in review");
+    let err = state
+        .clone()
+        .apply(&opened(RunPurpose::Work, 82))
+        .unwrap_err();
+    assert_eq!(*err.cause, Corrupt::RunOver(RunId::from_u128(82)));
+}

@@ -747,8 +747,37 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
     let child_lease = Lease::first(RunId::from_u128(0xaa_1103));
     let child_run = child_lease.run;
 
+    let check = TaskId::from_u128(0xaa_1106);
     for store in [&store_a, &store_b] {
-        for (lease, run, purpose, parent, agent, effort) in [
+        let mut asked = x100_core::task::Assignment::new(
+            Party::Agent(f.tech),
+            f.product,
+            x100_core::effort::Effort::Low,
+        );
+        asked.parent_run = Some(reviewer_run);
+        store
+            .log
+            .append(
+                Actor::Agent(f.tech),
+                ProjectEvent::TaskOpened {
+                    task: x100_core::task::Task {
+                        id: check,
+                        title: "Check the API's limits".into(),
+                        ask: "Try the rate limits.".into(),
+                        part: None,
+                        raised_by: Party::Agent(f.tech),
+                        attachments: vec![],
+                        parent: Some(f.api),
+                        serves: None,
+                        also_serves: vec![],
+                        spec_ids: vec![],
+                        codebases: vec![],
+                    },
+                    opening: x100_core::task::Opening::Delegated(asked),
+                },
+            )
+            .unwrap();
+        for (lease, run, purpose, parent, agent, effort, task) in [
             (
                 parent_lease,
                 parent_run,
@@ -756,6 +785,7 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
                 None,
                 f.backend,
                 x100_core::effort::Effort::Medium,
+                f.api,
             ),
             (
                 reviewer_lease,
@@ -764,6 +794,7 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
                 Some(parent_run),
                 f.tech,
                 x100_core::effort::Effort::Medium,
+                f.api,
             ),
             (
                 child_lease,
@@ -772,6 +803,7 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
                 Some(reviewer_run),
                 f.product,
                 x100_core::effort::Effort::Low,
+                check,
             ),
         ] {
             let live: Vec<Lease> = store.log.with_state(|s| {
@@ -802,7 +834,7 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
                         id: run,
                         agent,
                         purpose,
-                        task: Some(f.api),
+                        task: Some(task),
                         parent,
                     }),
                 )

@@ -429,16 +429,17 @@ conversation, is internal to the daemon.
 A run opens when its agent's work on its task first starts, and closes, for good, when:
 
 - its task is finished (Done, Cancelled or done by a person);
-- its task is no longer its agent's, unless its agent handed it on whole and it may come back;
+- its task is no longer its agent's, unless its agent handed it on whole and it may come back (a review run,
+  whose agent reviews a task it never held, is exempt and closes only when the task is finished);
 - its agent retires.
 
 It stays open through review, a send-back and a hand-on-whole, so the work's next lease is the same run's next
 generation and its thread carries on. The project lead's run never closes. A task that is reopened, or that comes
-back to an agent after its run closed, opens a new run with a new thread. The fold enforces this: a run is never
-opened for a task its agent no longer holds (`Corrupt::RunOver`), and a closed run gets no new lease and starts no
-turn (`Corrupt::RunClosed`), though its last lease's ending is still recorded. `x100_core::run` holds these rules
-(`assignment_over`, `next_lease`, `grantable`), and the fold, the orchestrator and the Stateright model of
-takeover all call them.
+back to an agent after its run closed, opens a new run with a new thread. The fold enforces this: a run other
+than a review run is never opened for a task its agent does not hold (`Corrupt::RunOver`), and a closed run gets
+no new lease and starts no turn (`Corrupt::RunClosed`), though its last lease's ending is still recorded.
+`x100_core::run` holds these rules (`run_over`, `assignment_over`, `next_lease`, `grantable`); the fold, the
+orchestrator and the Stateright model of takeover call them.
 
 | Term | Meaning |
 |---|---|

@@ -38,8 +38,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - Fixed after an independent review (ACCEPT WITH FIXES):
     - A run closes when its task is finished, when the task is no longer its agent's (unless handed on whole) and
       when its agent retires; the project lead's run never closes. ARCHITECTURE.md says so under "Agents and
-      runs". The fold refuses a turn or a steer on a closed run (`Corrupt::RunClosed`) and a run opened for a task
-      its agent no longer holds (`Corrupt::RunOver`).
+      runs". The fold refuses a turn or a steer on a closed run (`Corrupt::RunClosed`) and a work run opened for a
+      task its agent does not hold (`Corrupt::RunOver`). A review run needs only an unfinished task.
     - A warm reuse no longer works a turn on another run's lease. Loose items go to a live lease only when its run
       is still open, and a concurrency-1 worker holding a task takes them in that task's run. A warm connection
       whose run is not the turn's is carried to the right run or ended. `crates/x100-orch/tests/run_identity.rs`

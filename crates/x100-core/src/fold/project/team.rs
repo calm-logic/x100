@@ -176,9 +176,9 @@ impl ProjectState {
             .as_ref()
             .is_some_and(|p| p.team.is_retired(run.agent));
         retired
-            || run.task.is_some_and(|t| {
-                run::assignment_over(run.agent, self.tasks.get(&t).map(|r| &r.state))
-            })
+            || run
+                .task
+                .is_some_and(|t| run::run_over(run, self.tasks.get(&t).map(|r| &r.state)))
     }
 
     pub(super) fn process_started(

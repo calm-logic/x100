@@ -66,6 +66,13 @@ pub fn assignment_over(agent: AgentId, task: Option<&TaskState>) -> bool {
     })
 }
 
+pub fn run_over(run: &Run, task: Option<&TaskState>) -> bool {
+    match run.purpose {
+        RunPurpose::Review => task.is_none_or(TaskState::is_finished),
+        RunPurpose::Work | RunPurpose::Lead => assignment_over(run.agent, task),
+    }
+}
+
 pub fn next_lease(open: Option<(RunId, u32)>, fresh: RunId) -> Lease {
     match open {
         Some((run, generations)) => Lease {
