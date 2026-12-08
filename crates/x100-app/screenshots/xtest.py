@@ -9,7 +9,7 @@ Usage: xtest.py WINDOW_ID command...
   down / up         press or release the left button where the pointer is
   scroll X Y N      N wheel notches down (up if negative) at a point
   type TEXT         type text (letters, digits, punctuation, spaces)
-  key NAME          press a key, e.g. Return or shift+Return
+  key NAME          press a key, e.g. Return, shift+Return or alt+Down
   sleep SECONDS
 """
 import ctypes
@@ -81,14 +81,14 @@ def send(code, down, state):
     x11.XSendEvent(d, TARGET[0], 1, mask, ctypes.byref(e))
 
 
-def press(keysym_name, shift=False):
+def press(keysym_name, shift=False, alt=False):
     keysym = x11.XStringToKeysym(keysym_name.encode())
     code = x11.XKeysymToKeycode(d, keysym)
     if not code:
         sys.exit(f"no key for {keysym_name}")
     # A keysym that is not the key's unshifted one needs Shift.
     shift = shift or x11.XKeycodeToKeysym(d, code, 0) != keysym
-    state = 1 if shift else 0
+    state = (1 if shift else 0) | (8 if alt else 0)
     send(code, True, state)
     send(code, False, state)
     x11.XFlush(d)
@@ -137,7 +137,7 @@ def main():
             args = args[1:]
         elif cmd == "key":
             parts = args[0].split("+")
-            press(parts[-1], shift="shift" in parts[:-1])
+            press(parts[-1], shift="shift" in parts[:-1], alt="alt" in parts[:-1])
             args = args[1:]
         elif cmd == "sleep":
             time.sleep(float(args[0]))

@@ -1,0 +1,26 @@
+# The approval stack for capture-stack.sh: the lead raises a task, posts a note and asks two questions. capture-stack.sh holds commands
+# for the builder by appending their events to the project's log between two runs of the daemon.
+
+[harness]
+name = "fake-stack"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Launch Fernleaf" }
+steps = [
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA waitlist page for a plant shop." } } },
+  { call = { raise_task = { title = "Build the waitlist page", ask = "Build the waitlist page.", attachments = [], serves = { spec = "brd", section = "Request" } } } },
+  { call = { post = { to = "lead", text = "Fernleaf is a waitlist page for a plant shop.", attachments = [] } } },
+  { call = { post = { to = "lead", text = "Which state first?", question = { header = "States", options = [ { label = "Ready", description = "Start now", recommended = true }, { label = "Later", description = "Wait for tomorrow" } ] }, attachments = [] } } },
+  { call = { post = { to = "lead", text = "Which colours?", question = { header = "Palette", options = [ { label = "Forest greens", description = "Calm" }, { label = "Ocean blues", description = "Cool" } ] }, attachments = [] } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
