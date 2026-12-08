@@ -18,7 +18,7 @@ price={input=1.0,output=5.0}
 [[turn]]
 when={input_contains="Form the team"}
 steps=[
- {call={form_team={leads=[{role="Tech",charter="Build.",effort={min="low",max="high"},budget=10000000}]}}},
+ {call={form_team={team_leads=[{role="Tech",charter="Build.",effort={min="low",max="high"},budget=10000000}]}}},
 ]
 [[turn]]
 when={input_contains="Delegate the check"}

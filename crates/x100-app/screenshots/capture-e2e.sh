@@ -218,7 +218,7 @@ drive click 635 21 sleep 2
 shot team-after
 # The project lead's one lead, Tech, opened: the two workers it started are under it.
 drive click 998 620 sleep 2
-shot team-project-lead
+shot team-lead
 
 # Part two.
 #

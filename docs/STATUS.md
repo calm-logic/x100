@@ -2503,7 +2503,7 @@ In the order they were accepted.
     tests](#known-flaky-tests-not-traced)); another agent's build was running beside the run. With the project lead's
     refusal removed from `tools/work.rs`, the new test in `x100-orch/tests/hands_out.rs` failed, and passed again
     with it restored. Its own `capture-e2e.sh --dry-run` exited 0: main held the three workers' commits, and
-    `team-project-lead.png` shows Tech under the project lead with the API and UI workers beneath it.
+    `team-lead.png` shows Tech under the project lead with the API and UI workers beneath it.
   - The subagent's run, rebased on 37c00d4, with `X100_REQUIRE_SANDBOX=1` and
     `X100_REQUIRE_BROWSER=1`: 744 passed, 2 failed, 15 ignored, nothing skipped, clippy and fmt clean. The two
     failures are under "Known flaky tests"; each file passed twice alone after.
@@ -2514,7 +2514,7 @@ In the order they were accepted.
     `x100-orch/tests/evidence.rs`'s no-recorder test failed with the reason given twice, "The recorder failed.;
     The recorder failed.".
   - `capture-e2e.sh --dry-run` exited 0, deploy included. `team-after.png` shows the project lead over one lead, Tech, "2
-    agents"; the new `team-project-lead.png`, Tech opened, shows the API and UI workers under it. `files.png` lists
+    agents"; the new `team-lead.png`, Tech opened, shows the API and UI workers under it. `files.png` lists
     `write-the-ui.gif` tagged Evidence with "Write the UI". Main ended as three worker commits. The run took 16
     turns: the project lead 8, Tech 5, the three workers 1 each. Before, by its script and not measured, it took 12: the
     project lead 9 and the workers 3, so the lead costs about four turns on this run. The script's own charges went

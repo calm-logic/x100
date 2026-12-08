@@ -24,7 +24,7 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "Make the page" }
 steps = [
   { write = "own.txt", content = "the project lead's own" },
-  { run = "git add -A && git -c user.name=project lead -c user.email=project lead@x100 commit -qm 'my own'" },
+  { run = "git add -A && git -c user.name=project-lead -c user.email=project-lead@x100 commit -qm 'my own'" },
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is with Tech.", done = 20 } } } },
@@ -191,7 +191,7 @@ async fn a_leads_own_files_and_commits_never_reach_main() {
     let by_lead = std::process::Command::new("git")
         .arg("-C")
         .arg(w.project_dir())
-        .args(["log", "--format=%s", "--author=project lead", "HEAD"])
+        .args(["log", "--format=%s", "--author=project-lead", "HEAD"])
         .output()
         .unwrap();
     assert!(

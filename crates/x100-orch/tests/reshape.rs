@@ -296,7 +296,7 @@ steps = [
 when = { input_contains = "Propose a fold." }
 repeat = true
 steps = [
-  { call = { propose_change = { team = { changes = [{ fold = { lead = "{{input:Lead}}", into = "{{input:Into}}" } }], telemetry = "Asked.", team_toml = "" } } } },
+  { call = { propose_change = { team = { changes = [{ fold = { team_lead = "{{input:Lead}}", into = "{{input:Into}}" } }], telemetry = "Asked.", team_toml = "" } } } },
   { call = { post = { to = "lead", text = "Proposed.", attachments = [] } } },
 ]
 

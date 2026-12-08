@@ -3,13 +3,6 @@ use std::path::{Path, PathBuf};
 
 use x100_core::testing::RETIRED_TITLE;
 
-const DEFERRED_WIRE_KEYS: [&str; 4] = [
-    "lead_and_team_leads_below",
-    "lead_range_set",
-    "tool.team_change.lead",
-    "LeadRated",
-];
-
 const TEST_ATTRIBUTE: &str = "#[cfg(test)]";
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
