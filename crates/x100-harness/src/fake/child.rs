@@ -7,7 +7,7 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc;
 
-use super::script::{ChildStep, FailKind, Script, Step};
+use super::script::{ChildStep, FailKind, Script, Shown, Step};
 use super::wire::{ChildSaid, FromFake, ToFake};
 
 pub fn main() {
@@ -167,11 +167,11 @@ impl Player {
     }
 
     async fn turn(&mut self, input: String) -> Flow {
-        let mut flow = self.play_input(input).await;
+        let mut flow = self.play_input(input, true).await;
         while matches!(flow, Flow::Done)
             && let Some(arrived) = self.arrived.take()
         {
-            flow = self.play_input(arrived).await;
+            flow = self.play_input(arrived, false).await;
         }
         if !matches!(flow, Flow::Park) {
             out(&FromFake::TurnEnded {
@@ -188,7 +188,7 @@ impl Player {
         flow
     }
 
-    async fn play_input(&mut self, input: String) -> Flow {
+    async fn play_input(&mut self, input: String, confirm: bool) -> Flow {
         let chosen = self
             .script
             .turns
@@ -214,8 +214,13 @@ impl Player {
         };
         self.used[index] = true;
         self.chosen = Some(index);
-        self.input = input;
         let steps = self.script.turns[index].steps.clone();
+        if confirm && steps.first().is_none_or(Step::takes_its_prompt) {
+            out(&FromFake::InputConfirmed {
+                text: input.clone(),
+            });
+        }
+        self.input = input;
         self.steps(&steps).await
     }
 
@@ -285,7 +290,12 @@ impl Player {
                 self.source = None;
                 return flow;
             }
-            Step::Call { call, save, crash } => {
+            Step::Call {
+                call,
+                save,
+                crash,
+                shown,
+            } => {
                 let input = match self.fill_json(call) {
                     Ok(input) => input,
                     Err(e) => return lookup_failed(e),
@@ -300,6 +310,7 @@ impl Player {
                     name,
                     input,
                     daemon: true,
+                    seen: *shown != Shown::Nothing,
                 });
                 if let Some(code) = crash {
                     std::process::exit(*code);
@@ -310,11 +321,13 @@ impl Player {
                 let Some(ToFake::DaemonResult { text, ok, .. }) = reply else {
                     return Flow::Interrupted;
                 };
-                out(&FromFake::ToolResult {
-                    id,
-                    output: text.clone(),
-                    is_error: !ok,
-                });
+                if *shown == Shown::All {
+                    out(&FromFake::ToolResult {
+                        id,
+                        output: text.clone(),
+                        is_error: !ok,
+                    });
+                }
                 if name_is_wait(call)
                     && let Some(arrived) = serde_json::from_str::<Value>(&text)
                         .ok()
@@ -337,6 +350,7 @@ impl Player {
                     name: "write".into(),
                     input: serde_json::json!({ "path": path }),
                     daemon: false,
+                    seen: true,
                 });
                 let written = write_file(Path::new(&path), &content);
                 out(&FromFake::ToolResult {
@@ -397,6 +411,7 @@ impl Player {
                 name: "run".into(),
                 input: serde_json::json!({ "command": command }),
                 daemon: false,
+                seen: true,
             },
             "",
         ));
@@ -456,6 +471,7 @@ impl Player {
             name: tool.clone(),
             input: input.clone(),
             daemon: false,
+            seen: true,
         });
         out(&FromFake::Permission {
             id: ask_id.clone(),

@@ -3,8 +3,9 @@ use std::sync::Arc;
 
 use tokio::sync::{mpsc, oneshot};
 use x100_core::agent::Position;
+use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::{AgentId, InboxItemId, TaskId};
-use x100_core::run::{Lease, NextTask, OverShare, RetireReason};
+use x100_core::run::{Lease, LeaseStart, NextTask, OverShare, RetireReason};
 use x100_core::time::Timestamp;
 use x100_router::{Upkeep, Warm};
 
@@ -52,6 +53,36 @@ pub(super) struct Resumable {
     expires_at: Timestamp,
     carried: BTreeSet<TaskId>,
     accepted: bool,
+}
+
+impl Resumable {
+    pub(super) fn restored(
+        s: &ProjectState,
+        rewound: &LeaseRecord,
+        now: Timestamp,
+    ) -> Option<Self> {
+        let LeaseStart::Resumed { from } = rewound.grant.why else {
+            return None;
+        };
+        let before = s.lease(from)?;
+        let grant = &rewound.grant;
+        Some(Resumable {
+            lease: from,
+            choice: x100_router::Choice {
+                harness: grant.harness,
+                model: grant.model.clone(),
+                effort: grant.effort,
+                machine: grant.machine,
+                chosen: grant.chosen,
+            },
+            session: before.session.clone()?,
+            dir: None,
+            task: before.run.task,
+            expires_at: now + x100_router::DEFAULT_WARM,
+            carried: before.run.task.into_iter().collect(),
+            accepted: false,
+        })
+    }
 }
 
 impl Live {

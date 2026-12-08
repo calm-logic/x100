@@ -7,7 +7,7 @@ use crate::comment::Target;
 use crate::event::Seq;
 use crate::id::{ActionId, AgentId, CommentId, InboxItemId, JobId, MessageId, TaskId, WaitId};
 use crate::objective::RoundNo;
-use crate::run::{Failure, Incompatible, Lease};
+use crate::run::{Failure, Incompatible, Lease, LeaseEvent, Via};
 use crate::stuck::StuckWork;
 use crate::time::Timestamp;
 use crate::wait::WaitEnd;
@@ -112,6 +112,8 @@ struct Slot {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     passive: bool,
     given: Option<Lease>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unread: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
@@ -120,6 +122,8 @@ pub enum InboxError {
     AlreadyDelivered(InboxItemId),
     #[error("{0} is not waiting for a turn")]
     NotWaiting(InboxItemId),
+    #[error("{0} is not an unread steer of this lease")]
+    NotUnread(InboxItemId),
 }
 
 impl Inbox {
@@ -151,6 +155,7 @@ impl Inbox {
                 arrived,
                 passive,
                 given: None,
+                unread: false,
             },
         );
         Ok(())
@@ -196,7 +201,60 @@ impl Inbox {
         Ok(())
     }
 
+    pub fn apply(
+        &mut self,
+        lease: Lease,
+        event: &LeaseEvent,
+    ) -> Result<Vec<InboxItemId>, InboxError> {
+        match event {
+            LeaseEvent::TurnStarted { given }
+            | LeaseEvent::ItemsGiven {
+                given,
+                via: Via::Wait,
+            } => self.give(given, lease)?,
+            LeaseEvent::ItemsGiven {
+                given,
+                via: Via::Steer,
+            } => self.steer(given, lease)?,
+            LeaseEvent::SteerRead { items } => self.steer_read(items, lease)?,
+            LeaseEvent::TurnEnded => return Ok(self.turn_completed(lease)),
+            LeaseEvent::Failed(_)
+            | LeaseEvent::Stopped(_)
+            | LeaseEvent::TurnInterrupted
+            | LeaseEvent::Rewound => {
+                self.turn_lost(lease);
+            }
+            _ => {}
+        }
+        Ok(Vec::new())
+    }
+
+    pub fn steer(&mut self, items: &[InboxItemId], lease: Lease) -> Result<(), InboxError> {
+        self.give(items, lease)?;
+        for item in items {
+            if let Some(slot) = self.items.get_mut(item) {
+                slot.unread = true;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn steer_read(&mut self, items: &[InboxItemId], lease: Lease) -> Result<(), InboxError> {
+        let unread: Vec<_> = self.unread_steers(lease).collect();
+        if let Some(bad) = items.iter().find(|i| !unread.contains(i)) {
+            return Err(InboxError::NotUnread(*bad));
+        }
+        for item in items {
+            if let Some(slot) = self.items.get_mut(item) {
+                slot.unread = false;
+            }
+        }
+        Ok(())
+    }
+
     pub fn turn_completed(&mut self, lease: Lease) -> Vec<InboxItemId> {
+        let unread: Vec<_> = self.unread_steers(lease).collect();
+        self.give_back(&unread);
         let handled: Vec<_> = self.held_by(lease).collect();
         for item in &handled {
             self.items.remove(item);
@@ -206,12 +264,24 @@ impl Inbox {
 
     pub(crate) fn turn_lost(&mut self, lease: Lease) -> Vec<InboxItemId> {
         let back: Vec<_> = self.held_by(lease).collect();
-        for item in &back {
+        self.give_back(&back);
+        back
+    }
+
+    fn give_back(&mut self, items: &[InboxItemId]) {
+        for item in items {
             if let Some(slot) = self.items.get_mut(item) {
                 slot.given = None;
+                slot.unread = false;
             }
         }
-        back
+    }
+
+    pub fn unread_steers(&self, lease: Lease) -> impl Iterator<Item = InboxItemId> + '_ {
+        self.items
+            .iter()
+            .filter(move |(_, slot)| slot.given == Some(lease) && slot.unread)
+            .map(|(id, _)| *id)
     }
 
     pub fn held_by(&self, lease: Lease) -> impl Iterator<Item = InboxItemId> + '_ {
@@ -309,6 +379,34 @@ mod tests {
             inbox.waiting().collect::<Vec<_>>(),
             [item(3), item(1), item(2)]
         );
+    }
+
+    #[test]
+    fn an_unread_steer_waits_again_after_its_turn_and_a_read_one_is_handled() {
+        let d = Lease::first(RunId::from_u128(1));
+        let mut inbox = Inbox::default();
+        for n in 1..=3 {
+            inbox.deliver(item(n), Seq(n as u64)).unwrap();
+        }
+        inbox.give(&[item(1)], d).unwrap();
+        inbox.steer(&[item(2)], d).unwrap();
+        inbox.steer(&[item(3)], d).unwrap();
+        assert_eq!(
+            inbox.unread_steers(d).collect::<Vec<_>>(),
+            [item(2), item(3)]
+        );
+        inbox.steer_read(&[item(3)], d).unwrap();
+        assert_eq!(
+            inbox.steer_read(&[item(1)], d),
+            Err(InboxError::NotUnread(item(1)))
+        );
+        assert_eq!(inbox.turn_completed(d), [item(1), item(3)]);
+        assert_eq!(inbox.waiting().collect::<Vec<_>>(), [item(2)]);
+        assert!(inbox.wakes(item(2)));
+        let next = Lease::first(RunId::from_u128(2));
+        inbox.give(&[item(2)], next).unwrap();
+        assert_eq!(inbox.turn_completed(next), [item(2)]);
+        assert!(inbox.is_empty());
     }
 
     #[test]

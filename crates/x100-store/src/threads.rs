@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use x100_core::id::{AgentId, RunId, TaskId};
+use x100_core::run;
 use x100_core::thread::{
     NewThreadItem, Pos, ReadState, ThreadItem, ThreadKey, ThreadKind, UNATTRIBUTED_PREFIX,
 };
@@ -191,7 +192,14 @@ impl ThreadStore {
     }
 
     pub fn upsert(&self, item: NewThreadItem) -> Result<(UpsertOutcome, ThreadItem)> {
+        self.write(item, false)
+    }
+
+    fn write(&self, item: NewThreadItem, fenced: bool) -> Result<(UpsertOutcome, ThreadItem)> {
         let mut sh = self.log.shared();
+        if let Some(lease) = item.lease.filter(|_| fenced) {
+            run::admit(sh.state.live_lease_of(lease.run), lease).map_err(Error::Fenced)?;
+        }
         let hidden = sh.state.hidden_commands();
         let redactor = sh.redactor.clone();
         let mut local_next = HashMap::new();
@@ -218,36 +226,8 @@ impl ThreadStore {
         Ok((outcome, stored))
     }
 
-    pub fn mark_steer_read(&self, thread: &str, item_id: &str) -> Result<Option<ThreadItem>> {
-        let mut sh = self.log.shared();
-        let updated = {
-            let tx = sh
-                .conn
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let changed = tx.execute(
-                &format!(
-                    "UPDATE thread_items SET read_state = 'read', revision = {NEXT_REVISION} \
-                     WHERE thread = ?1 AND item_id = ?2 AND read_state = 'unread'"
-                ),
-                params![thread, item_id],
-            )?;
-            let item = if changed > 0 {
-                let sql = format!(
-                    "SELECT {SELECT_COLS} FROM thread_items WHERE thread = ?1 AND item_id = ?2"
-                );
-                Some(tx.query_row(&sql, params![thread, item_id], decode_row)?)
-            } else {
-                None
-            };
-            tx.commit()?;
-            item
-        };
-        if let Some((_, item)) = updated {
-            let item = item?;
-            sh.notify_item(&item);
-            return Ok(Some(item));
-        }
-        Ok(None)
+    pub fn upsert_from_live(&self, item: NewThreadItem) -> Result<(UpsertOutcome, ThreadItem)> {
+        self.write(item, true)
     }
 
     pub fn unread_steers(&self, thread: &str) -> Result<Vec<ThreadItem>> {
@@ -669,6 +649,27 @@ fn clean_search_text(raw: &str, redactor: Option<&Redactor>, hidden: &[String]) 
         Some(f) => f(&text),
         None => text,
     }
+}
+
+pub(crate) fn mark_read_in_tx(
+    tx: &Connection,
+    thread: &str,
+    item_id: &str,
+) -> Result<Option<(UpsertOutcome, ThreadItem)>> {
+    let changed = tx.execute(
+        &format!(
+            "UPDATE thread_items SET read_state = 'read', revision = {NEXT_REVISION} \
+             WHERE thread = ?1 AND item_id = ?2 AND read_state = 'unread'"
+        ),
+        params![thread, item_id],
+    )?;
+    if changed == 0 {
+        return Ok(None);
+    }
+    let sql = format!("SELECT {SELECT_COLS} FROM thread_items WHERE thread = ?1 AND item_id = ?2");
+    let (_, item) = tx.query_row(&sql, params![thread, item_id], decode_row)?;
+    let item = item?;
+    Ok(Some((UpsertOutcome::Updated(item.position), item)))
 }
 
 pub(crate) fn scrub_hidden_in_tx(tx: &Connection, command: &str) -> Result<()> {

@@ -723,6 +723,10 @@ pub struct ThreadKey {
     pub call: Option<String>,
 }
 
+pub fn steer_item_id(lease: Lease, first: InboxItemId) -> String {
+    format!("x100:{lease}:steer:{first}")
+}
+
 impl ThreadKey {
     pub fn run(agent: AgentId, run: RunId) -> Self {
         Self {

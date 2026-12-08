@@ -2,15 +2,17 @@ use std::sync::Arc;
 
 use tokio::sync::mpsc;
 use x100_core::event::ProjectEvent;
-use x100_core::id::AgentId;
+use x100_core::fold::ProjectState;
+use x100_core::id::{AgentId, InboxItemId};
 use x100_core::party::Actor;
-use x100_core::run::LeaseEvent;
+use x100_core::run::{Lease, LeaseEvent};
 use x100_core::terminal::Chunk;
 use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ThreadKey};
 use x100_harness::{ConnectionControl, ConnectionOutput, Entry, Spent, TurnEnd};
 use x100_store::UpsertOutcome;
 
 use crate::admit;
+use crate::ctx::Events;
 use crate::project::Msg;
 use crate::redact;
 use crate::route;
@@ -90,7 +92,7 @@ impl Actor_ {
             return Recorded::Failed;
         };
         let ctx = Arc::clone(&self.ctx);
-        match blocking(move || ctx.store.threads.upsert(item)).await {
+        match blocking(move || ctx.store.threads.upsert_from_live(item)).await {
             Ok((UpsertOutcome::Duplicate(_), _)) => Recorded::Duplicate,
             Ok(_) => Recorded::Stored,
             Err(e) => {
@@ -104,24 +106,36 @@ impl Actor_ {
         if confirmed_text.is_empty() {
             return;
         }
-        let thread = ThreadKey::run(self.agent, self.lease.run).to_string();
+        let (agent, lease) = (self.agent, self.lease);
+        let thread = ThreadKey::run(agent, lease.run).to_string();
         let raw = confirmed_text.to_owned();
         let redacted = self.shared.redactor.redact_str(confirmed_text);
         let ctx = Arc::clone(&self.ctx);
-        let _ = blocking(move || -> x100_store::Result<()> {
-            let unread = ctx.store.threads.unread_steers(&thread)?;
-            for steer in unread {
-                let ItemBody::Input { text, .. } = &steer.body else {
-                    continue;
-                };
-                let needle = text.trim();
-                if !needle.is_empty() && (raw.contains(needle) || redacted.contains(needle)) {
-                    ctx.store.threads.mark_steer_read(&thread, &steer.item_id)?;
-                }
+        let confirmed = blocking(move || -> x100_store::Result<()> {
+            let read: Vec<Vec<InboxItemId>> = ctx
+                .store
+                .threads
+                .unread_steers(&thread)?
+                .into_iter()
+                .filter_map(|steer| match steer.body {
+                    ItemBody::Input { text, inbox, .. } => {
+                        let needle = text.trim();
+                        let seen = !needle.is_empty()
+                            && (raw.contains(needle) || redacted.contains(needle));
+                        seen.then_some(inbox)
+                    }
+                    _ => None,
+                })
+                .collect();
+            if read.is_empty() {
+                return Ok(());
             }
-            Ok(())
+            ctx.commit(|s, _| (steers_read(s, agent, lease, &read), ()))
         })
         .await;
+        if let Err(e) = confirmed {
+            eprintln!("x100: a steer {lease} read is not in the log: {e}");
+        }
     }
 
     pub(super) async fn record_chunk(&self, chunk: Chunk) {
@@ -137,6 +151,17 @@ impl Actor_ {
         out: ConnectionOutput,
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<Option<Exit>, String> {
+        if !self.accepted
+            && self.turn.is_some()
+            && self.handing_off.is_none()
+            && out.accepts_prompt()
+        {
+            let (ctx, lease) = (Arc::clone(&self.ctx), self.lease);
+            blocking(move || ctx.commit(|s, _| (super::prompt_accepted(s, lease), ())))
+                .await
+                .map_err(|e| format!("the log refused a connection's events: {e}"))?;
+            self.accepted = true;
+        }
         let spent = out.spent();
         let out = match out.entry(self.lease.run) {
             Ok(entry) => {
@@ -297,4 +322,25 @@ impl Actor_ {
             eprintln!("x100: charge for {}: {e}", self.lease);
         }
     }
+}
+
+fn steers_read(
+    s: &ProjectState,
+    agent: AgentId,
+    lease: Lease,
+    read: &[Vec<InboxItemId>],
+) -> Events {
+    let Some(a) = s.agent(agent) else {
+        return Vec::new();
+    };
+    let unread: Vec<InboxItemId> = a.inbox.unread_steers(lease).collect();
+    read.iter()
+        .filter(|items| !items.is_empty() && items.iter().all(|i| unread.contains(i)))
+        .map(|items| {
+            let event = LeaseEvent::SteerRead {
+                items: items.clone(),
+            };
+            (Actor::Daemon, ProjectEvent::Lease { lease, event })
+        })
+        .collect()
 }

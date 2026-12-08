@@ -15,6 +15,9 @@ name = "x100-orch-fake-harness"
 path = "src/bin/fake_harness.rs"
 test = false
 
+[features]
+testing = []
+
 [dependencies]
 x100-core = { path = "../x100-core" }
 x100-store = { path = "../x100-store" }
@@ -54,6 +57,7 @@ tokio = { version = "1", features = ["rt", "sync", "time", "macros", "net", "pro
 ulid = "3"
 
 [dev-dependencies]
+x100-orch = { path = ".", features = ["testing"] }
 x100-core = { path = "../x100-core", features = ["testing"] }
 x100-harness = { path = "../x100-harness", features = ["testing"] }
 hyper = { version = "1", features = ["client", "http1"] }

@@ -18,7 +18,7 @@ use crate::message::Route;
 use crate::money::Money;
 use crate::party::Party;
 use crate::review::CheckOutcome;
-use crate::run::{FAILURES_BEFORE_HOLDING, Failure, Incompatible, LeaseEvent, RoomWait};
+use crate::run::{Failure, Incompatible, LeaseEvent, RoomWait};
 use crate::stuck::StuckWork;
 use crate::task::{Outcome, TaskFailure, TaskState};
 use crate::time::Timestamp;
@@ -432,9 +432,7 @@ impl ProjectState {
             ) if *agent == a.id => Some(due),
             _ => None,
         });
-        ((run.counted >= FAILURES_BEFORE_HOLDING || retry_at.is_some())
-            && !run.tried_since
-            && !live)
+        ((crate::run::holds(run.counted) || retry_at.is_some()) && !run.tried_since && !live)
             .then_some((run, retry_at))
     }
 
@@ -568,7 +566,8 @@ impl ProjectState {
                             agent,
                             FailureRun {
                                 count: count + 1,
-                                counted: counted + u32::from(!f.is_usage_limit()),
+                                counted: counted
+                                    + u32::from(crate::run::counts_toward_holding(event)),
                                 since: at,
                                 tried_since: false,
                                 last: f.clone(),

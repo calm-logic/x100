@@ -9,7 +9,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
 use x100_core::run::{Lease, LeaseEvent};
-use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ReadState, ThreadKey};
+use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ReadState, ThreadKey, steer_item_id};
 
 use super::{Desk, Ticket, fence};
 use crate::ctx::ProjectCtx;
@@ -249,17 +249,17 @@ impl Desk {
                 let acting = s.lease(lease).and_then(|d| d.task).or(task);
                 let stored_text = redactor.redact_str(&text);
                 let first_id = still[0];
-                let (kind, read_state, tag, via) = match which {
+                let (kind, read_state, source, via) = match which {
                     Take::Everything => (
                         InputKind::WaitResult,
                         None,
-                        "wait",
+                        format!("x100:{lease}:wait:{first_id}"),
                         x100_core::run::Via::Wait,
                     ),
                     Take::Steers => (
                         InputKind::Steer,
                         Some(ReadState::Unread),
-                        "steer",
+                        steer_item_id(lease, first_id),
                         x100_core::run::Via::Steer,
                     ),
                 };
@@ -267,7 +267,7 @@ impl Desk {
                     &ThreadKey::run(agent, lease.run),
                     lease,
                     lease.run,
-                    format!("x100:{lease}:{tag}:{first_id}"),
+                    source,
                     clock.now(),
                     ItemBody::Input {
                         kind,

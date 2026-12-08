@@ -333,6 +333,7 @@ pub enum EndReason {
     Retired(RetireReason),
     HandedOff(PlannedReason),
     Stopped(StopReason),
+    Rewound,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -576,9 +577,22 @@ impl LeaseState {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LeaseEvent {
-    TurnStarted { given: Vec<InboxItemId> },
+    Launched {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+    },
+    PromptAccepted,
+    TurnStarted {
+        given: Vec<InboxItemId>,
+    },
     TurnEnded,
-    ItemsGiven { given: Vec<InboxItemId>, via: Via },
+    ItemsGiven {
+        given: Vec<InboxItemId>,
+        via: Via,
+    },
+    SteerRead {
+        items: Vec<InboxItemId>,
+    },
     TurnInterrupted,
     ContextReported(ContextFill),
     OverShare(OverShare),
@@ -588,14 +602,18 @@ pub enum LeaseEvent {
     Retired(RetireReason),
     Stopped(StopReason),
     Failed(Failure),
+    Rewound,
 }
 
 impl LeaseEvent {
     pub fn name(&self) -> &'static str {
         match self {
+            LeaseEvent::Launched { .. } => "Launched",
+            LeaseEvent::PromptAccepted => "PromptAccepted",
             LeaseEvent::TurnStarted { .. } => "TurnStarted",
             LeaseEvent::TurnEnded => "TurnEnded",
             LeaseEvent::ItemsGiven { .. } => "ItemsGiven",
+            LeaseEvent::SteerRead { .. } => "SteerRead",
             LeaseEvent::TurnInterrupted => "TurnInterrupted",
             LeaseEvent::ContextReported(_) => "ContextReported",
             LeaseEvent::OverShare(_) => "OverShare",
@@ -605,6 +623,7 @@ impl LeaseEvent {
             LeaseEvent::Retired(_) => "Retired",
             LeaseEvent::Stopped(_) => "Stopped",
             LeaseEvent::Failed(_) => "Failed",
+            LeaseEvent::Rewound => "Rewound",
         }
     }
 }
@@ -614,6 +633,8 @@ pub fn next(state: &LeaseState, event: &LeaseEvent) -> Result<LeaseState, Reject
     use LeaseState as S;
     let next = match (state, event) {
         (S::Ended(_) | S::Failed(_), _) => None,
+        (S::Starting, E::Launched { .. }) => Some(S::Starting),
+        (S::Running, E::PromptAccepted | E::SteerRead { .. }) => Some(S::Running),
         (S::Starting | S::Warm, E::TurnStarted { .. }) => Some(S::Running),
         (S::Running, E::TurnEnded | E::TurnInterrupted) => Some(S::Warm),
         (S::Running, E::ItemsGiven { .. }) => Some(S::Running),
@@ -626,6 +647,7 @@ pub fn next(state: &LeaseState, event: &LeaseEvent) -> Result<LeaseState, Reject
         (S::Warm, E::Retired(why)) => Some(S::Ended(EndReason::Retired(*why))),
         (_, E::Stopped(why)) => Some(S::Ended(EndReason::Stopped(*why))),
         (_, E::Failed(failure)) => Some(S::Failed(failure.clone())),
+        (_, E::Rewound) => Some(S::Ended(EndReason::Rewound)),
         _ => None,
     };
     next.ok_or(Rejected {
@@ -633,6 +655,53 @@ pub fn next(state: &LeaseState, event: &LeaseEvent) -> Result<LeaseState, Reject
         state: state.name(),
         event: event.name(),
     })
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Receipts {
+    pub launched: bool,
+    pub accepted: bool,
+}
+
+pub fn received(r: Receipts, event: &LeaseEvent) -> Option<Receipts> {
+    match event {
+        LeaseEvent::Launched { .. } if !r.launched => Some(Receipts {
+            launched: true,
+            ..r
+        }),
+        LeaseEvent::PromptAccepted if r.launched && !r.accepted => Some(Receipts {
+            accepted: true,
+            ..r
+        }),
+        LeaseEvent::Launched { .. } | LeaseEvent::PromptAccepted => None,
+        LeaseEvent::Rewound if r.accepted => None,
+        _ => Some(r),
+    }
+}
+
+pub fn accepting(state: &LeaseState, r: Receipts) -> Option<LeaseEvent> {
+    (*state == LeaseState::Running && r.launched && !r.accepted)
+        .then_some(LeaseEvent::PromptAccepted)
+}
+
+pub fn at_restart(state: &LeaseState, r: Receipts) -> Option<LeaseEvent> {
+    match state {
+        _ if !state.is_live() => None,
+        _ if !r.accepted => Some(LeaseEvent::Rewound),
+        LeaseState::Running | LeaseState::HandingOff(_) => {
+            Some(LeaseEvent::Failed(Failure::DaemonRestarted))
+        }
+        _ => Some(LeaseEvent::Stopped(StopReason::DaemonRestarted)),
+    }
+}
+
+pub fn counts_toward_holding(event: &LeaseEvent) -> bool {
+    matches!(event, LeaseEvent::Failed(f)
+        if f.counts_against_harness() && f.blocks().is_none() && !f.is_usage_limit())
+}
+
+pub fn holds(failures_in_a_row: u32) -> bool {
+    failures_in_a_row >= FAILURES_BEFORE_HOLDING
 }
 
 #[cfg(test)]

@@ -91,7 +91,9 @@ async fn a_message_to_the_ceo_is_answered_as_events() {
         names,
         [
             "started",
+            "Launched",
             "TurnStarted",
+            "PromptAccepted",
             "reply",
             "charged",
             "ContextReported",

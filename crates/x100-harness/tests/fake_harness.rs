@@ -69,6 +69,7 @@ async fn replay_once() -> (Vec<ConnectionOutput>, String, usize) {
 async fn the_fake_replays_a_script_deterministically() {
     let (first, written, calls) = replay_once().await;
     let expected = vec![
+        ConnectionOutput::InputConfirmed("build it".into()),
         ConnectionOutput::Text("Reading the brief: build it".into()),
         ConnectionOutput::ToolCall {
             id: "call-1".into(),
@@ -117,6 +118,7 @@ async fn the_fake_replays_a_script_deterministically() {
             window: 200_000,
         }),
         ConnectionOutput::TurnEnded(TurnEnd::Completed),
+        ConnectionOutput::InputConfirmed("again".into()),
         ConnectionOutput::Text("second".into()),
         ConnectionOutput::Spent(Spent {
             usage: Usage {
@@ -421,7 +423,10 @@ steps = [{ sleep_ms = 60000 }, { text = "never" }]"#,
     control.interrupt().await.unwrap();
     assert_eq!(
         until_end(&mut handle).await,
-        [ConnectionOutput::TurnEnded(TurnEnd::Interrupted)]
+        [
+            ConnectionOutput::InputConfirmed("long".into()),
+            ConnectionOutput::TurnEnded(TurnEnd::Interrupted)
+        ]
     );
 }
 

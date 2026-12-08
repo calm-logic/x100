@@ -294,6 +294,27 @@ impl Run {
             .unwrap_or_else(|_| panic!("x100 never said {what}\n{}", dump(&self.client, project)))
     }
 
+    async fn granted_count(
+        &self,
+        project: ProjectId,
+        count: usize,
+    ) -> Vec<(PathBuf, Access, Given)> {
+        self.client
+            .wait_for(WAIT, |s| {
+                let p = s.projects.get(&project)?;
+                (p.grants().count() == count).then_some(())
+            })
+            .await
+            .unwrap_or_else(|_| {
+                panic!(
+                    "never {count} grants: {:?}\n{}",
+                    self.granted(project),
+                    dump(&self.client, project)
+                )
+            });
+        self.granted(project)
+    }
+
     fn granted(&self, project: ProjectId) -> Vec<(PathBuf, Access, Given)> {
         self.client
             .project(project)
@@ -395,7 +416,7 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
         .revoke_access(a, album.clone())
         .await
         .expect("the folder is taken back");
-    assert_eq!(run.granted(a).len(), 1);
+    run.granted_count(a, 1).await;
     run.client
         .wait_for(WAIT, |s| (!watching(s)).then_some(()))
         .await
@@ -644,8 +665,7 @@ async fn a_mention_with_a_space_grants_the_path_meant_or_is_refused_and_says_wha
     assert_eq!(written, format!("@\"{}\"", file.display()));
     let sent = run.send(a, &format!("copy {written} here")).await.unwrap();
     assert_eq!(sent.granted, vec![file.clone()]);
-    let granted = run.granted(a);
-    assert_eq!(granted.len(), 1, "{granted:?}");
+    let granted = run.granted_count(a, 1).await;
     assert_eq!(granted[0].0, file);
     assert_eq!(
         granted[0].2,

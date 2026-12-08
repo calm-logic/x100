@@ -4,7 +4,7 @@ mod lifecycle;
 mod streams;
 mod turn;
 
-pub(crate) use end::{Exit, checkpoint, checkpointed};
+pub(crate) use end::{Exit, checkpoint_since, checkpointed};
 pub(crate) use lifecycle::run;
 
 use std::collections::{BTreeSet, HashMap};
@@ -22,8 +22,8 @@ use x100_core::run::{
 };
 use x100_core::thread::ItemBody;
 use x100_core::time::Timestamp;
-use x100_harness::StartError;
 use x100_harness::terminal::Size;
+use x100_harness::{ConnectionControl, StartError};
 use x100_router::Choice;
 
 use crate::Shared;
@@ -140,6 +140,7 @@ struct Actor_ {
     lease: Lease,
     task: Option<TaskId>,
     grant: Option<LeaseGrant>,
+    control: Option<ConnectionControl>,
     carried: BTreeSet<TaskId>,
     ended: bool,
     offer: Option<ModelOffer>,
@@ -152,7 +153,7 @@ struct Actor_ {
     too_long: Option<TooLong>,
     prompt: Prompt,
     pending_initial: Option<String>,
-    launched: bool,
+    accepted: bool,
     login: Option<crate::sandbox::ShownLogin>,
     acting: Option<TaskId>,
     turns: u32,
@@ -201,6 +202,14 @@ impl Actor_ {
         };
         self.append(vec![(Actor::Daemon, event)]).await
     }
+}
+
+pub(crate) fn prompt_accepted(s: &ProjectState, lease: Lease) -> Events {
+    s.lease(lease)
+        .and_then(|d| x100_core::run::accepting(&d.state, d.receipts))
+        .map(|event| (Actor::Daemon, ProjectEvent::Lease { lease, event }))
+        .into_iter()
+        .collect()
 }
 
 pub(crate) fn ready_for(

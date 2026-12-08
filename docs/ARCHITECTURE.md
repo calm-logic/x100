@@ -1260,9 +1260,31 @@ three failures in a row, with no turn completed between them, the agent is held 
 progress. A real task (T-214) was reported failed after its connections failed to start three times, through no
 fault of the work, and so this replaced the earlier rule that reported the task failed to its delegator.
 
-**proposed** Connections are child processes of the daemon and do not outlive it. When the daemon restarts, every
-lease the log shows as Starting, Running, Compacting or Handing off is marked Failed, warm ones are Ended, and
-every Working agent is taken over as above, by its run's next lease.
+**proposed** Connections are child processes of the daemon and do not outlive it. The log is the outbox for
+dispatch (K4c): a lease's grant (`RunEvent::LeaseGranted`) is the intent, committed before its connection
+starts, and two lease events are its receipts, `Launched { session }` once the process runs and `PromptAccepted`
+once the harness took its first prompt. A daemon tool call commits `PromptAccepted` before it takes effect when
+the lease's output has not yet done so (`run::accepting`), so a lease whose calls changed anything is never
+rewound. When a project's loop starts after a restart, it ends every live lease by `run::at_restart` in one
+commit, and if the log refuses that commit the project's loop stops:
+- A lease with no `PromptAccepted` is rewound (`LeaseEvent::Rewound`, `EndReason::Rewound`): what it held waits
+  in the inbox again, nothing counts it as a failure and nobody is told of one, and the next dispatch grants the
+  run's next generation once, for the same reason. A rewound takeover's handoff is made again. A rewound carry or
+  resume (`LeaseStart::Resumed { from }`) is granted again from `from`'s session, the one its `Launched` receipt
+  recorded. The session's files are not copied, since their folder is not in the log, so a harness that cannot
+  find them starts fresh, as after any failed resume.
+- An accepted lease that was Running or Handing off is marked Failed, any other is Stopped, and every Working
+  agent whose task is open is taken over as above, by its run's next lease. The takeover checkpoints the worktree
+  unless it is unchanged since the run's last checkpoint (`RunRecord::checkpoint`).
+
+A graceful shutdown ends its leases by the same rule. Rewinding applies only across a restart: a start that
+fails while the daemon runs, accepted or not, counts toward the three failures below. The dispatch model
+(`verify/dispatch.rs`) checks these rules through two crashes, with start failures before and after them. The
+outbox covers run dispatch only. A lease that failed while the daemon ran, before its takeover was granted, is
+not covered either: the takeover's handoff is kept in memory, so if the daemon dies then, the next start has no
+takeover pack, though what the lease held and the agent's `TurnFailed` item survive. Merges
+(`merging::underway`), checks and after-merge runs (`after_merge::Run::of`) keep their own recovery, and
+`recover` ends what environment calls and processes were left and clears the scratch of checks and merges.
 
 **As built (M9).**
 
@@ -1271,6 +1293,17 @@ every Working agent is taken over as above, by its run's next lease.
   A call after the close is refused. So a call in flight when a connection dies takes effect once, and its result
   is in the next lease's start pack.
 - **Order at a lease's end.** Close the desk, record the end, stop the process, checkpoint the worktree.
+- **A thread written by its live lease only (K4c).** A connection writes its run thread only while its lease is
+  the run's live one, checked under the lock the log commits under (`ThreadStore::upsert_from_live`). A write
+  that finishes after a restart ended its lease leaves nothing under the dead generation.
+- **A prompt accepted (K4c).** An adapter's confirmation of the turn's input accepts the prompt where there is
+  one: Claude's stream-json echo of the user message, Codex app-server's completed `userMessage` item and
+  Antigravity's `user_message_chunk` all arrive as `InputConfirmed`. Otherwise the turn's first work does: text,
+  thinking, a tool call or result, a command, a file change, a permission request, a charge or a completed turn
+  end (`ConnectionOutput::accepts_prompt`). The Claude terminal adapter has no confirmation, so its first output of
+  the turn is the acceptance. The fake harness confirms each turn's input unless the turn's first step crashes,
+  stalls or fails. `PromptAccepted` is committed once, by the connection on the first such output of its first
+  turn or by the desk before the lease's first daemon tool call takes effect, whichever comes first.
 - **Mid-task**, for a planned handoff, means a turn that ended with the task neither reported nor waited on. A
   connection that is unfit between tasks is retired, not handed off.
 - **The builder stopping a warm connection** whose agent has an open task makes the agent's next lease, once
@@ -1289,19 +1322,21 @@ every Working agent is taken over as above, by its run's next lease.
     `redoing` lists what the failed turn held, which waits for its next turn again, so the next turn says what it
     redoes and that the failed one may have done part of it. A planned handoff's last turn holds nothing and is
     not told; the takeover says it.
-  - *A connection that never started* (its worktree could not be made ready, its sandbox could not be placed, its
-    harness is not registered or would not start): the agent cannot mend that, so the delegator of its task is
-    told at once, with `InboxItem::CouldNotStart { agent, task, failure }`, on the first such failure since a turn
-    of the agent's completed. The delegator may wait, comment, or tell its own delegator. The builder's own task
-    has no inbox to go to; the list below shows it once the agent is held.
-- **Hold.** After three failures in a row the agent is held: no lease is granted for it, its task stays with it,
-  and the builder's list shows it as "Stuck: connections failed", with the count, the task and the last failure. It
-  is tried again when something new reaches it (word of its own turn failing is not new, or each failure would
-  start the next connection), or when its retry job (`ProjectRoutine::RetryHeld`) fires: the daemon's cool-off
-  after the first hold, twice as long each hold after, up to an hour, so a fault that mends by itself or that
-  someone mends (WSL interop, a full disk, a broken worktree) does not leave the work stopped. Something new
-  calls the job off. A held agent tried again is held again on its next failure, until a turn of its completes.
-  The hold and its backoff are kept in memory: after a restart the agent is tried again at once.
+  - *A connection that never took its prompt* (its worktree could not be made ready, its sandbox could not be
+    placed, its harness is not registered or would not start, or its process failed before the provider accepted
+    its first prompt): the agent cannot mend that, so the delegator of its task is told at once, with
+    `InboxItem::CouldNotStart { agent, task, failure }`, on the first such failure since a turn of the agent's
+    completed. Whether the prompt was accepted is the lease's `PromptAccepted` receipt in the log. The delegator
+    may wait, comment, or tell its own delegator. The builder's own task has no inbox to go to; the list below
+    shows it once the agent is held.
+- **Hold.** After three failures in a row (`run::holds`, which the Stuck view reads too) the agent is held: no lease
+  is granted for it, its task stays with it, and the builder's list shows it as "Stuck: connections failed", with the
+  count, the task and the last failure. It is tried again when something new reaches it (word of its own turn failing
+  is not new, or each failure would start the next connection), or when its retry job (`ProjectRoutine::RetryHeld`)
+  fires: the daemon's cool-off after the first hold, twice as long each hold after, up to an hour, so a fault that
+  mends by itself or that someone mends (WSL interop, a full disk, a broken worktree) does not leave the work
+  stopped. Something new calls the job off. A held agent tried again is held again on its next failure, until a turn
+  of its completes. The hold and its backoff are kept in memory: after a restart the agent is tried again at once.
 - **A prompt too long (T-226).** A model that refuses the prompt as longer than its context window fails as
   `Failure::PromptTooLong`. Its words are Claude Code's "Prompt is too long", Codex's `contextWindowExceeded`
   ("Codex ran out of room in the model's context window") and Gemini's "The input token count (N) exceeds the
@@ -1557,9 +1592,17 @@ and its task open (tsk_01M8JJVSTY92NFNZE6SKAFR9BD, `x100d/tests/done_on_main.rs`
 supervisor or the builder rides on its next tool result, after the line "STEER (act on this now):", and is
 given to the turn the same way (`via: steer`). Each item given inside a turn has its kind in its `Delivered`,
 as a turn's first items do, so a count of turns started and one of items handled inside a turn read the same
-events. It goes to the inbox first, so it is not lost if no tool result comes. The builder's
-`agents.interrupt_turn` stops the running turn (`LeaseEvent::TurnInterrupted`): what it was given goes back to
-the inbox, the connection stays warm, and the inbox starts the next turn. A connection restarts only for what `RetireReason` names; waiting inside the turn removes the turn
+events. It goes to the inbox first, so it is not lost if no tool result comes. A steer stays unread until the
+harness confirms the model read it, by the steer's text in a confirmed input or a tool result; the connection
+then commits `LeaseEvent::SteerRead`, and the store marks its run-thread item read in the same transaction. A
+turn that ends with a steer unread does not count it as handled: it waits in the inbox again, in its place, and
+the agent's next turn is given it. When the steer's run has closed by then (its task was cancelled or handed on,
+its report accepted, or its agent retired), the sender is told rather than the run thread, which holds only
+what the model processed: the builder by a card in the lead thread, an agent by a note in the task's
+discussion. The builder's `agents.interrupt_turn`, and a cancel of the task the turn works on, stop the running
+turn (`LeaseEvent::TurnInterrupted`): what it was given goes back to the inbox, unread steers included, the
+connection stays warm, and the inbox starts the next turn. When the cancel closed the steer's run, its sender is
+told as above. A connection restarts only for what `RetireReason` names; waiting inside the turn removes the turn
 ends and starts, the warm period's job scheduled and called off, and the branch refresh at each start that every
 inbox item used to bring.
 

@@ -21,6 +21,8 @@ pub enum Error {
         column: &'static str,
         value: String,
     },
+    #[error("{0}: its thread items are refused")]
+    Fenced(x100_core::run::Fenced),
     #[error("database: {0}")]
     Db(#[from] rusqlite::Error),
     #[error("{path}: {source}")]

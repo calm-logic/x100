@@ -197,6 +197,7 @@ pub enum Step {
         call: Value,
         save: Option<String>,
         crash: Option<i32>,
+        shown: Shown,
     },
     Write {
         path: String,
@@ -217,6 +218,30 @@ pub enum Step {
         kind: FailKind,
         detail: String,
     },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Shown {
+    #[default]
+    All,
+    Call,
+    Nothing,
+}
+
+impl Step {
+    pub fn takes_its_prompt(&self) -> bool {
+        !matches!(
+            self,
+            Step::Crash(_)
+                | Step::Stall
+                | Step::Fail { .. }
+                | Step::Call {
+                    shown: Shown::Nothing,
+                    ..
+                }
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -250,6 +275,7 @@ struct RawStep {
     windows: Option<Vec<WindowSpec>>,
     sleep_ms: Option<u64>,
     crash: Option<i32>,
+    shown: Option<Shown>,
     stall: Option<bool>,
     fail: Option<FailKind>,
     detail: Option<String>,
@@ -304,9 +330,12 @@ impl TryFrom<RawStep> for Step {
                 call,
                 save: raw.save.clone(),
                 crash: raw.crash,
+                shown: raw.shown.unwrap_or_default(),
             });
         } else if raw.save.is_some() {
             return Err("`save` belongs with `call`".into());
+        } else if raw.shown.is_some() {
+            return Err("`shown` belongs with `call`".into());
         }
         if let Some(path) = raw.write {
             steps.push(Step::Write {
@@ -544,6 +573,35 @@ mod tests {
             script.turns[0].steps[..],
             [Step::Call { crash: Some(9), .. }]
         ));
+    }
+
+    #[test]
+    fn a_call_may_show_only_itself_or_nothing() {
+        let shown = |what: &str| {
+            format!(
+                "{MINIMAL}\n[[turn]]\nsteps = [{{ call = {{ set_preview = {{ url = \"http://x\" }} }}, shown = \"{what}\" }}]"
+            )
+        };
+        let call = Script::parse(&shown("call")).unwrap();
+        assert!(matches!(
+            call.turns[0].steps[..],
+            [Step::Call {
+                shown: Shown::Call,
+                ..
+            }]
+        ));
+        let nothing = Script::parse(&shown("nothing")).unwrap();
+        assert!(matches!(
+            nothing.turns[0].steps[..],
+            [Step::Call {
+                shown: Shown::Nothing,
+                ..
+            }]
+        ));
+        assert!(!nothing.turns[0].steps[0].takes_its_prompt());
+        assert!(call.turns[0].steps[0].takes_its_prompt());
+        let stray = format!("{MINIMAL}\n[[turn]]\nsteps = [{{ text = \"a\", shown = \"call\" }}]");
+        assert!(Script::parse(&stray).is_err());
     }
 
     #[test]

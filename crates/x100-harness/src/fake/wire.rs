@@ -12,6 +12,9 @@ pub(crate) enum FromFake {
         #[serde(default)]
         session: Option<String>,
     },
+    InputConfirmed {
+        text: String,
+    },
     Text {
         text: String,
         #[serde(default)]
@@ -37,6 +40,7 @@ pub(crate) enum FromFake {
         name: String,
         input: Value,
         daemon: bool,
+        seen: bool,
     },
     ToolResult {
         id: String,

@@ -30,7 +30,6 @@ pub(crate) enum Exit {
         failure: Failure,
         in_flight: InFlight,
         prompt: super::Prompt,
-        launched: bool,
     },
     Stopped {
         why: StopReason,
@@ -128,11 +127,10 @@ impl Actor_ {
             failure,
             in_flight,
             prompt: self.prompt,
-            launched: self.launched,
         }
     }
 
-    pub(super) async fn stopped(&mut self, how: How, control: &ConnectionControl) -> Exit {
+    pub(super) async fn stopped(&mut self, how: How) -> Exit {
         let mid_turn = self.turn.take().is_some();
         let mut items = Vec::new();
         if mid_turn
@@ -142,14 +140,19 @@ impl Actor_ {
         {
             items.push(end_item);
         }
+        let lease = self.lease;
         let event = match how {
             How::Halt => LeaseEvent::Stopped(StopReason::StoppedByBuilder),
             How::TakenBack => LeaseEvent::Stopped(StopReason::AccessTakenBack),
-            How::Shutdown if mid_turn => LeaseEvent::Failed(Failure::DaemonRestarted),
-            How::Shutdown => LeaseEvent::Stopped(StopReason::DaemonRestarted),
+            How::Shutdown => self
+                .read(move |s| {
+                    s.lease(lease)
+                        .and_then(|d| x100_core::run::at_restart(&d.state, d.receipts))
+                })
+                .await
+                .unwrap_or(LeaseEvent::Stopped(StopReason::DaemonRestarted)),
         };
         let in_flight = self.end(vec![event], items, None).await;
-        control.stop().await;
         self.checkpoint_now().await;
         match how {
             How::Halt => Exit::Stopped {
@@ -229,21 +232,24 @@ impl Actor_ {
         let last = self.shared.desk.close(self.lease).await;
         let in_flight = in_flight(&self.open, last);
         self.open.clear();
+        self.reap().await;
         let (ctx, lease, agent, task) = (Arc::clone(&self.ctx), self.lease, self.agent, self.task);
         let ended = blocking(move || {
             ctx.commit_with_items(|s, clock| {
                 let told =
                     tell.and_then(|failure| turn_failed(s, clock, agent, lease, task, failure));
+                let (steers, notes) = turns::steers_unread(s, clock, lease);
                 let mut events: Events = ending
                     .into_iter()
                     .map(|event| (Actor::Daemon, ProjectEvent::Lease { lease, event }))
                     .chain(told)
+                    .chain(steers)
                     .collect();
                 if let Some(job) = turns::warm_period_job(s, lease) {
                     let cancel = JobEvent::Cancelled { by: Actor::Daemon };
                     events.push((Actor::Daemon, ProjectEvent::Job { job, event: cancel }));
                 }
-                (events, items, ())
+                (events, items.into_iter().chain(notes).collect(), ())
             })
         })
         .await;
@@ -254,6 +260,20 @@ impl Actor_ {
             );
         }
         in_flight
+    }
+
+    async fn reap(&mut self) {
+        if let Some(control) = self.control.take() {
+            control.stop().await;
+        }
+        self.forget_processes().await;
+    }
+
+    pub(super) async fn forget_processes(&self) {
+        let (processes, lease) = (Arc::clone(&self.shared.processes), self.lease);
+        if let Err(e) = blocking(move || processes.forget(lease)).await {
+            eprintln!("x100: could not cross connection {lease}'s process off the list: {e}");
+        }
     }
 
     async fn checkpoint_now(&self) {
@@ -299,6 +319,27 @@ pub(crate) fn checkpointed(run: RunId, commit: CommitId) -> (Actor, ProjectEvent
             event: RunEvent::Checkpointed { commit },
         },
     )
+}
+
+pub(crate) fn checkpoint_since(
+    ctx: &ProjectCtx,
+    agent: AgentId,
+    task: Option<TaskId>,
+    since: Option<&CommitId>,
+) -> Option<CommitId> {
+    let unchanged = since.is_some_and(|since| {
+        let git = ctx.git();
+        let dir = git
+            .as_ref()
+            .map(|g| crate::branches::worktree_dir(g, agent, task));
+        git.zip(dir)
+            .and_then(|(git, dir)| git.diff_since(&dir, since).ok())
+            .is_some_and(|d| d.files.is_empty())
+    });
+    if unchanged {
+        return None;
+    }
+    checkpoint(ctx, agent, task)
 }
 
 pub(crate) fn checkpoint(

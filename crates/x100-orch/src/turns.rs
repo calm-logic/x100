@@ -9,9 +9,11 @@ use x100_core::git::CommitId;
 use x100_core::id::{AgentId, InboxItemId, JobId, MessageId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
-use x100_core::party::Actor;
+use x100_core::message::Route;
+use x100_core::party::{Actor, Party};
 use x100_core::run::{Lease, LeaseEvent, LeaseGrant, PlannedReason};
 use x100_core::task::TaskFailure;
+use x100_core::thread::{ItemBody, NewThreadItem};
 use x100_core::time::{Clock, Timestamp};
 use x100_core::tool::ToolCall;
 
@@ -199,7 +201,8 @@ fn unfinished(state: &ProjectState, agent: AgentId, lease: Lease, waited: bool) 
         .waiting()
         .any(|i| a.inbox.wakes(i) && a.items.get(&i) == Some(&InboxItem::Task { task }));
     let answer_to_come = waited && a.inbox.has_waking_item();
-    (!answer_to_come && a.waits.is_empty() && !to_come).then_some(task)
+    let steered = a.inbox.unread_steers(lease).next().is_some();
+    (!answer_to_come && a.waits.is_empty() && !to_come && !steered).then_some(task)
 }
 
 pub(crate) fn waits_opened(state: &ProjectState, lease: Lease) -> usize {
@@ -270,7 +273,8 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
             }
             None => false,
         };
-        let nothing_waiting = !a.inbox.has_waking_item();
+        let nothing_waiting =
+            !a.inbox.has_waking_item() && a.inbox.unread_steers(e.lease).next().is_none();
         let next = if !a.waits.is_empty() {
             Some(AgentEvent::StillWaiting)
         } else {
@@ -296,6 +300,76 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
         out.push((Actor::Daemon, ProjectEvent::JobScheduled(job)));
     }
     out
+}
+
+pub(crate) fn steers_unread(
+    state: &ProjectState,
+    clock: &dyn Clock,
+    lease: Lease,
+) -> (Events, Vec<NewThreadItem>) {
+    let mut told = (Vec::new(), Vec::new());
+    let closed = state.run(lease.run).is_some_and(|r| !r.is_open());
+    let Some(d) = state.lease(lease).filter(|_| closed) else {
+        return told;
+    };
+    let Some(a) = state.agent(d.run.agent) else {
+        return told;
+    };
+    let task = d.run.task.and_then(|t| state.task(t));
+    let on = task.map_or_else(
+        || "its run".to_owned(),
+        |t| format!("its run on “{}”", t.task.title),
+    );
+    for item in a.inbox.unread_steers(lease) {
+        let Some((sender, said)) = a.items.get(&item).and_then(|i| steer_of(state, i)) else {
+            continue;
+        };
+        let then = match a.state {
+            AgentState::Retired => "it has retired, so it will not read it",
+            _ => "it waits in its inbox for its next turn",
+        };
+        let text = format!(
+            "{} did not read your steer before {on} closed; {then}: “{}”",
+            a.role,
+            clip(&said)
+        );
+        match (sender, task) {
+            (Party::Builder, _) => told.0.push(route::notice(clock, text)),
+            (Party::Agent(_), Some(t)) => told.1.push(NewThreadItem::for_task(
+                t.task.id,
+                format!("x100:{lease}:steer_unread:{item}"),
+                Some(a.id),
+                "daemon",
+                clock.now(),
+                ItemBody::TaskNote {
+                    kind: "steer_unread".into(),
+                    text,
+                },
+            )),
+            (Party::Agent(_), None) => {}
+        }
+    }
+    told
+}
+
+fn steer_of(state: &ProjectState, item: &InboxItem) -> Option<(Party, String)> {
+    match item {
+        InboxItem::Message { message } => {
+            let m = &state.message(*message)?.message;
+            let sender = match m.route {
+                Route::BuilderToAgent { .. } => Party::Builder,
+                Route::Between { from, .. } => Party::Agent(from),
+                _ => return None,
+            };
+            Some((sender, m.body.clone()))
+        }
+        InboxItem::Comment { on, comment } => state.thread(on.clone())?.iter().find_map(|e| {
+            e.comment()
+                .filter(|c| c.id == *comment)
+                .map(|c| (c.by, c.body.clone()))
+        }),
+        _ => None,
+    }
 }
 
 fn unanswered(

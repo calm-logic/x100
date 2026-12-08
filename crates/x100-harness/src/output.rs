@@ -106,6 +106,34 @@ pub enum Decision {
 }
 
 impl ConnectionOutput {
+    pub fn accepts_prompt(&self) -> bool {
+        match self {
+            ConnectionOutput::Placed { output, .. } => output.accepts_prompt(),
+            ConnectionOutput::InputConfirmed(_)
+            | ConnectionOutput::Text(_)
+            | ConnectionOutput::Thinking(_)
+            | ConnectionOutput::Subagent { .. }
+            | ConnectionOutput::ToolCall { .. }
+            | ConnectionOutput::ToolResult { .. }
+            | ConnectionOutput::Command { .. }
+            | ConnectionOutput::FileChange { .. }
+            | ConnectionOutput::PermissionRequest(_)
+            | ConnectionOutput::Spent(_)
+            | ConnectionOutput::TurnEnded(TurnEnd::Completed) => true,
+            ConnectionOutput::Input(_)
+            | ConnectionOutput::ModelChanged { .. }
+            | ConnectionOutput::CaptureGap(_)
+            | ConnectionOutput::CompactionBoundary(_)
+            | ConnectionOutput::Context(_)
+            | ConnectionOutput::Usage(_)
+            | ConnectionOutput::TurnEnded(TurnEnd::Interrupted)
+            | ConnectionOutput::Compacted
+            | ConnectionOutput::Warning(_)
+            | ConnectionOutput::Terminal(_)
+            | ConnectionOutput::Failed(_) => false,
+        }
+    }
+
     pub fn placed(self, parent: Option<String>, source: Option<String>) -> ConnectionOutput {
         self.placed_streaming(parent, source, false)
     }
@@ -122,5 +150,26 @@ impl ConnectionOutput {
             streaming,
             output: Box::new(self),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prompt_is_accepted_by_a_confirmation_or_the_turns_first_work_and_nothing_else() {
+        let confirmed = ConnectionOutput::InputConfirmed("go".into()).placed(None, None);
+        assert!(confirmed.accepts_prompt());
+        assert!(ConnectionOutput::Text("on it".into()).accepts_prompt());
+        assert!(ConnectionOutput::TurnEnded(TurnEnd::Completed).accepts_prompt());
+        let silent = [
+            ConnectionOutput::Input("go".into()),
+            ConnectionOutput::Warning("slow".into()),
+            ConnectionOutput::TurnEnded(TurnEnd::Interrupted),
+            ConnectionOutput::Failed(Failure::StreamBroke),
+            ConnectionOutput::Context(ContextFill { used: 1, window: 2 }),
+        ];
+        assert!(silent.iter().all(|o| !o.accepts_prompt()));
     }
 }

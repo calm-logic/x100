@@ -182,6 +182,7 @@ impl Protocol for FakeProtocol {
                 return;
             }
             FromFake::Sourced { .. } => unreachable!("taken off above"),
+            FromFake::InputConfirmed { text } => ConnectionOutput::InputConfirmed(text),
             FromFake::Text { text, source } => match source {
                 Some(source) => ConnectionOutput::Text(text).placed(None, Some(source)),
                 None => ConnectionOutput::Text(text),
@@ -220,6 +221,7 @@ impl Protocol for FakeProtocol {
                 name,
                 input,
                 daemon,
+                seen,
             } => {
                 if daemon {
                     match ToolCall::from_model(input.clone()) {
@@ -234,6 +236,9 @@ impl Protocol for FakeProtocol {
                             return;
                         }
                     }
+                }
+                if !seen {
+                    return;
                 }
                 ConnectionOutput::ToolCall { id, name, input }
             }
