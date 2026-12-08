@@ -69,6 +69,8 @@ repeat = true
 steps = [{ text = "noted" }]
 "##;
 
+const SHARE: f32 = 0.4;
+
 const SECOND: Duration = Duration::from_secs(1);
 
 struct Open {
@@ -491,7 +493,7 @@ fn a_held_command_of_two_hundred_lines_scrolls_inside_a_dock_that_keeps_its_shar
     let composer = bounds(&mut vcx, "composer-input").expect("the composer is drawn");
     let window_height = gpui::px(900.);
     assert!(
-        dock.size.height <= window_height * x100_app::dock::SHARE,
+        dock.size.height <= window_height * SHARE,
         "the dock takes {:?} of {window_height:?}",
         dock.size.height
     );
@@ -575,7 +577,7 @@ fn ten_held_actions_are_one_card_in_a_dock_that_keeps_its_share_of_the_chat() {
     });
     let dock = bounds(&mut vcx, "dock").expect("the dock is drawn");
     let composer = bounds(&mut vcx, "composer-input").expect("the composer is drawn");
-    assert!(dock.size.height <= gpui::px(900.) * x100_app::dock::SHARE);
+    assert!(dock.size.height <= gpui::px(900.) * SHARE);
     assert!(composer.top() >= dock.bottom() && composer.bottom() <= gpui::px(900.));
     assert!(
         bounds(&mut vcx, "dock-approve").is_some() && bounds(&mut vcx, "dock-approve-9").is_none(),
