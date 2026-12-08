@@ -58,6 +58,17 @@ fn hold_the_next_write(part: &std::path::Path) -> (File, usize) {
     (reader, filled)
 }
 
+fn harness_exited(pid_file: &std::path::Path) -> bool {
+    let Some(pid) = std::fs::read_to_string(pid_file)
+        .ok()
+        .and_then(|p| p.trim().parse::<u32>().ok())
+    else {
+        return false;
+    };
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .map_or(true, |stat| stat.rsplit(") ").next().is_some_and(|rest| rest.starts_with('Z')))
+}
+
 fn read_all(mut reader: File) -> (File, Vec<u8>) {
     let mut bytes = Vec::new();
     reader.read_to_end(&mut bytes).expect("the pipe reads");
@@ -127,7 +138,7 @@ when = { input_contains = "Get started." }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "max", max = "max" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "Build", ask = "Build at max effort.", attachments = [] } }, effort = "max" } }, save = "dev" },
-  { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Check the build." } } } }, save = "check" },
+  { call = { schedule = { when = { once = { at = 1794389400000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Check the build." } } } }, save = "check" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting to check the build.", done = 25 } } } },
 ]
 
@@ -140,7 +151,7 @@ steps = [
 
 [[turn]]
 when = { input_contains = "Check the build." }
-steps = [{ text = "checking" }, { crash = 3 }]
+steps = [{ run = "echo $PPID > harness.pid" }, { text = "checking" }, { crash = 3 }]
 "#;
     let w = World::new(Setup::new(script)).await;
     let cool_off = w.daemon.with_state(|s| {
@@ -167,13 +178,24 @@ steps = [{ text = "checking" }, { crash = 3 }]
     let lease = w.state().acting_lease(w.ceo).expect("a warm connection");
     let (reader, _) = hold_the_next_write(&w.dir.path().join("connections.part"));
 
-    w.clock_to(START + HOUR).await;
+    w.clock_to(START + HOUR / 2).await;
     let turns = w.state().lease(lease).unwrap().turns;
     w.until("the lead's check starts", |s| {
         s.lease(lease).unwrap().turns > turns
     })
     .await;
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    let pid = x100_store::Git::new(w.project_dir())
+        .worktree_path(w.ceo)
+        .join("harness.pid");
+    let started = std::time::Instant::now();
+    while !harness_exited(&pid) {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the lead's harness never crashed"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
     let running = w.orch.leases_running(w.project).await;
     assert_eq!(
         w.state().agent(w.ceo).unwrap().leases,
