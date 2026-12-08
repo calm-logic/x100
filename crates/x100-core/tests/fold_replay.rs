@@ -241,7 +241,11 @@ fn granted_on(
 fn a_second_live_lease_for_an_agent_is_an_error() {
     let f = fernleaf();
     let grant = x100_core::testing::grant(opus(), Effort::High, LeaseStart::Wake);
-    let api = ProjectState::fold(&f.log).unwrap().agent(f.backend).unwrap().open_tasks[0];
+    let api = ProjectState::fold(&f.log)
+        .unwrap()
+        .agent(f.backend)
+        .unwrap()
+        .open_tasks[0];
     let (mut state, e) = granted_on(&f, f.backend, Some(api), grant.clone());
     let err = state.apply(&e).unwrap_err();
     assert_eq!(*err.cause, Corrupt::AgentFull(f.backend_lease));

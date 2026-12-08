@@ -61,8 +61,7 @@ impl RunEvent {
 pub fn assignment_over(agent: AgentId, task: Option<&TaskState>) -> bool {
     task.is_none_or(|t| {
         t.is_finished()
-            || t
-                .assignment()
+            || t.assignment()
                 .is_none_or(|a| a.assignee != agent && !a.handed_on_by(agent))
     })
 }
@@ -106,7 +105,11 @@ pub fn grantable(h: &Holding<'_>, generation: u32) -> Result<(), Ungranted> {
     if let Some(live) = h.live {
         return Err(Ungranted::Held(live));
     }
-    if let Some(first) = h.acting.first().filter(|_| h.acting.len() >= h.limit.max(1) as usize) {
+    if let Some(first) = h
+        .acting
+        .first()
+        .filter(|_| h.acting.len() >= h.limit.max(1) as usize)
+    {
         return Err(Ungranted::AgentFull(*first));
     }
     match h.on_task {

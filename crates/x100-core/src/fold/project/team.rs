@@ -338,7 +338,12 @@ impl ProjectState {
             .ok_or(unknown(Record::Run(id.run)))?
             .is_open();
         run::admit(self.live_lease_of(id.run), id).map_err(|e| (Some(record), e.into()))?;
-        if !open && matches!(event, LeaseEvent::TurnStarted { .. } | LeaseEvent::ItemsGiven { .. }) {
+        if !open
+            && matches!(
+                event,
+                LeaseEvent::TurnStarted { .. } | LeaseEvent::ItemsGiven { .. }
+            )
+        {
             return Err((Some(record), Corrupt::RunClosed(id.run)));
         }
         let rec = self.leases.get(&id).ok_or(unknown(record))?;

@@ -158,9 +158,10 @@ async fn a_message_beside_the_next_task_is_worked_in_that_tasks_run_not_the_fini
     let (w, s, log) = finished(&format!("{HEAD}{AFTER_A_TASK}")).await;
     let worker = w.agent("Implementer");
     let (a, b) = (titled(&s, "Fix D1-D4"), titled(&s, "Fix D5-D9"));
-    let accepted = first_seq(&log, |e| {
-        matches!(e, ProjectEvent::Task { task, event: TaskEvent::Reviewed(Verdict::Accept) } if *task == a)
-    });
+    let accepted = first_seq(
+        &log,
+        |e| matches!(e, ProjectEvent::Task { task, event: TaskEvent::Reviewed(Verdict::Accept) } if *task == a),
+    );
     let turns = turns_after(&s, &log, accepted, worker);
     assert!(!turns.is_empty(), "the worker works after A is accepted");
     assert!(
@@ -196,7 +197,10 @@ async fn a_message_beside_a_task_is_not_worked_in_the_run_for_no_task() {
     let (w, s, log) = finished(&format!("{HEAD}{AFTER_NO_TASK}")).await;
     let worker = w.agent("Implementer");
     let b = titled(&s, "Fix D5-D9");
-    let delegated = first_seq(&log, |e| matches!(e, ProjectEvent::Task { task, .. } if *task == b));
+    let delegated = first_seq(
+        &log,
+        |e| matches!(e, ProjectEvent::Task { task, .. } if *task == b),
+    );
     let turns = turns_after(&s, &log, delegated, worker);
     assert!(!turns.is_empty(), "the worker works on B");
     assert!(

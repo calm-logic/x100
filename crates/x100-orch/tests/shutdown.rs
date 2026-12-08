@@ -65,8 +65,11 @@ fn harness_exited(pid_file: &std::path::Path) -> bool {
     else {
         return false;
     };
-    std::fs::read_to_string(format!("/proc/{pid}/stat"))
-        .map_or(true, |stat| stat.rsplit(") ").next().is_some_and(|rest| rest.starts_with('Z')))
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+        stat.rsplit(") ")
+            .next()
+            .is_some_and(|rest| rest.starts_with('Z'))
+    })
 }
 
 fn read_all(mut reader: File) -> (File, Vec<u8>) {
