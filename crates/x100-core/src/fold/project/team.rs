@@ -56,6 +56,9 @@ impl ProjectState {
         if let Some(open) = self.open_run(r.agent, r.task) {
             return Err((Some(record), Corrupt::SecondOpenRun(open.run.id)));
         }
+        if self.assignment_over(r) {
+            return Err((Some(record), Corrupt::RunOver(r.id)));
+        }
         self.runs.insert(
             r.id,
             RunRecord {
@@ -106,37 +109,25 @@ impl ProjectState {
         };
         let record = Some(Record::Lease(lease));
         let r = self.runs.get(&id).ok_or(unknown(Record::Run(id)))?;
-        if !r.is_open() {
-            return Err((record, Corrupt::RunClosed(id)));
-        }
-        if generation != r.generations + 1 {
-            let expected = r.generations + 1;
-            return Err((record, Corrupt::GenerationOutOfOrder { expected }));
-        }
-        if let Some(previous) = r.latest().filter(|l| self.lease_is_live(*l)) {
-            return Err((record, Corrupt::SecondLiveLease(previous)));
-        }
-        let run = r.run.clone();
-        let team = &self.project_mut()?.team;
-        if team.is_retired(run.agent) {
+        let (run, open, generations) = (r.run.clone(), r.is_open(), r.generations);
+        if self.project_mut()?.team.is_retired(run.agent) {
             return Err((
                 Some(Record::Agent(run.agent)),
                 TeamError::Retired(run.agent).into(),
             ));
         }
-        let limit = self
-            .agents
-            .get(&run.agent)
-            .map_or(1, |a| a.max_concurrency.max(1)) as usize;
-        let live = self.acting_leases(run.agent);
-        if live.len() >= limit {
-            return Err((record, Corrupt::AgentFull(live[0])));
-        }
-        if let Some(task) = run.task
-            && let Some(other) = self.acting_lease_for(run.agent, Some(task))
-        {
-            return Err((record, Corrupt::SecondLiveLease(other)));
-        }
+        let acting = self.acting_leases(run.agent);
+        let holding = run::Holding {
+            open,
+            generations,
+            live: self.live_lease_of(id),
+            acting: &acting,
+            on_task: run
+                .task
+                .and_then(|task| self.acting_lease_for(run.agent, Some(task))),
+            limit: self.agents.get(&run.agent).map_or(1, |a| a.max_concurrency),
+        };
+        run::grantable(&holding, generation).map_err(|u| (record, ungranted(id, u)))?;
         self.agent_mut(run.agent)?.leases.push(lease);
         if let Some(r) = self.runs.get_mut(&id) {
             r.generations = generation;
@@ -184,13 +175,10 @@ impl ProjectState {
             .project
             .as_ref()
             .is_some_and(|p| p.team.is_retired(run.agent));
-        let task_over = run.task.is_some_and(|t| {
-            self.tasks.get(&t).is_none_or(|rec| {
-                rec.state.is_finished()
-                    || rec.state.assignment().map(|a| a.assignee) != Some(run.agent)
+        retired
+            || run.task.is_some_and(|t| {
+                run::assignment_over(run.agent, self.tasks.get(&t).map(|r| &r.state))
             })
-        });
-        retired || task_over
     }
 
     pub(super) fn process_started(
@@ -344,13 +332,15 @@ impl ProjectState {
         ch: &mut Ch,
     ) -> Result<(), Fail> {
         let record = Record::Lease(id);
-        let live = self
+        let open = self
             .runs
             .get(&id.run)
             .ok_or(unknown(Record::Run(id.run)))?
-            .latest()
-            .filter(|l| self.lease_is_live(*l));
-        run::admit(live, id).map_err(|e| (Some(record), e.into()))?;
+            .is_open();
+        run::admit(self.live_lease_of(id.run), id).map_err(|e| (Some(record), e.into()))?;
+        if !open && matches!(event, LeaseEvent::TurnStarted { .. } | LeaseEvent::ItemsGiven { .. }) {
+            return Err((Some(record), Corrupt::RunClosed(id.run)));
+        }
         let rec = self.leases.get(&id).ok_or(unknown(record))?;
         let next = run::next(&rec.state, event).map_err(on(record))?;
         let agent = rec.run.agent;
@@ -428,5 +418,14 @@ impl ProjectState {
         self.usage += c.usage;
         ch.part(ProjectPart::Budget);
         Ok(())
+    }
+}
+
+fn ungranted(run: RunId, why: run::Ungranted) -> Corrupt {
+    match why {
+        run::Ungranted::RunClosed => Corrupt::RunClosed(run),
+        run::Ungranted::OutOfOrder { expected } => Corrupt::GenerationOutOfOrder { expected },
+        run::Ungranted::Held(lease) => Corrupt::SecondLiveLease(lease),
+        run::Ungranted::AgentFull(lease) => Corrupt::AgentFull(lease),
     }
 }

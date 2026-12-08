@@ -86,6 +86,8 @@ steps = [
   {{ write = "target/CACHEDIR.TAG", content = "{TAG}" }},
   {{ write = "target/debug/.fingerprint/mark", content = "m" }},
   {{ write = "target/debug/deps/libwork.rlib", content = "{big}" }},
+  {{ write = "java/target/classes/A.class", content = "{big}" }},
+  {{ write = "src/main.rs", content = "fn main() {{}}" }},
   {{ text = "Built again." }},
 ]
 "#,
@@ -238,21 +240,27 @@ async fn a_turn_end_measures_the_build_output_and_the_next_turn_past_the_cap_nam
     assert!(told.contains("Tell me what you were told."), "{told}");
     assert!(!told.contains("cargo clean"), "{told}");
 
-    w.orch
-        .comment(
-            w.project,
-            Target::Task(task("alpha-work")),
-            "Tell me what you were told.".into(),
-            None,
-            None,
-        )
-        .await
-        .unwrap();
-    w.settle().await;
-    let said = std::fs::read_to_string(worktree(&w, alpha).join("told.txt")).unwrap();
+    for body in ["build again", "Tell me what you were told."] {
+        w.orch
+            .comment(
+                w.project,
+                Target::Task(task("alpha-work")),
+                body.into(),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        w.settle().await;
+    }
+    let now = worktree(&w, alpha);
+    let said = std::fs::read_to_string(now.join("told.txt")).unwrap();
     assert!(said.contains("Tell me what you were told."), "{said}");
     assert!(said.contains("cargo clean"), "{said}");
-    assert!(said.contains(&target.display().to_string()), "{said}");
+    assert!(
+        said.contains(&now.join("target").display().to_string()),
+        "{said}"
+    );
     w.finish().await;
 }
 

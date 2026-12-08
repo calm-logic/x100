@@ -8,7 +8,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::id::{AgentId, InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::run::{
-    Handoff, HandoffCause, InFlight, Incompatible, NextTask, PlannedReason, RetireReason,
+    self, Handoff, HandoffCause, InFlight, Incompatible, NextTask, PlannedReason, RetireReason,
     RunPurpose,
 };
 use x100_core::task::TaskEvent;
@@ -33,16 +33,18 @@ fn by_task(
         grouped.insert(None, items);
         return grouped;
     }
+    let held = |t: &TaskId| !run::assignment_over(a.id, s.task(*t).map(|r| &r.state));
     for id in items {
         let own = |task: &TaskId| {
             s.ancestry(*task).into_iter().find(|t| {
-                a.open_tasks.contains(t)
-                    || s.task_branches(*t)
-                        .any(|b| b.worker == a.id && b.status == BranchStatus::Active)
+                held(t)
+                    && (a.open_tasks.contains(t)
+                        || s.task_branches(*t)
+                            .any(|b| b.worker == a.id && b.status == BranchStatus::Active))
             })
         };
         let task = a.items.get(&id).and_then(|item| match item {
-            InboxItem::Task { task } => Some(*task),
+            InboxItem::Task { task } => Some(*task).filter(held),
             InboxItem::Nudge { task, .. }
             | InboxItem::Comment {
                 on: x100_core::comment::Target::Task(task),
@@ -61,15 +63,19 @@ fn by_task(
     }
     if let Some(loose) = grouped.remove(&None) {
         let open = |t: &Option<TaskId>| t.is_none_or(|t| a.open_tasks.contains(&t));
+        let runs_on = |t: &Option<TaskId>| match t {
+            Some(t) => held(t),
+            None => a.max_concurrency > 1 || a.open_tasks.is_empty(),
+        };
         let handed = s
             .branches()
-            .filter(|b| b.worker == a.id && b.status == BranchStatus::Active)
+            .filter(|b| b.worker == a.id && b.status == BranchStatus::Active && held(&b.task))
             .filter_map(|b| Some((s.task(b.task)?.seq, b.task)))
             .max()
             .map(|(_, t)| Some(t));
         let home = live
             .iter()
-            .filter(|(agent, _)| *agent == a.id)
+            .filter(|(agent, t)| *agent == a.id && runs_on(t))
             .map(|(_, t)| (!open(t), *t))
             .min()
             .map(|(_, t)| t)
@@ -230,6 +236,16 @@ impl Loop {
         }
     }
 
+    fn elsewhere(&self, slot: Slot, task: Option<TaskId>) -> Option<Slot> {
+        let live = self.pool.live.get(&slot)?.lease.run;
+        let (agent, slot_task) = slot;
+        self.ctx.store.log.with_state(|s| {
+            let key = s.run_task(agent, task);
+            let open = s.open_run(agent, key).map(|r| r.run.id);
+            (open != Some(live) || key != slot_task).then_some((agent, key))
+        })
+    }
+
     async fn turn(
         &mut self,
         slot: Slot,
@@ -343,6 +359,9 @@ impl Loop {
                 if let Some(from) = moving_from {
                     return self.carry(from, slot, items, task).await;
                 }
+                if let Some(to) = self.elsewhere(slot, task) {
+                    return self.carry(slot, to, items, task).await;
+                }
                 if let Some(live) = self.pool.live.get_mut(&slot) {
                     live.state = LiveState::Busy;
                     live.warm_since = None;
@@ -380,6 +399,14 @@ impl Loop {
                         .filter(|_| matches!(why, RetireReason::Unfit(_)));
                     self.end(from, why, over).await;
                     self.pool.resumable.extend(session.map(|r| (from, r)));
+                } else if let Some(to) = self.elsewhere(slot, task) {
+                    let (why, over) = ending
+                        .map_or((RetireReason::NextTask(NextTask::Kept), None), |e| {
+                            (e.why, e.over)
+                        });
+                    self.end(slot, why, over).await;
+                    self.start(to, lease, choice, items, task);
+                    return true;
                 } else if let Some(e) = ending {
                     if e.over.is_some() && task.is_some() {
                         self.handoffs.insert(
@@ -425,32 +452,38 @@ mod tests {
     use std::collections::BTreeMap;
 
     use x100_core::codebase::Branch;
-    use x100_core::event::{Envelope, Seq};
-    use x100_core::fold::ProjectState;
+    use x100_core::effort::Effort;
     use x100_core::git::CommitId;
     use x100_core::id::{BranchId, CodebaseId, InboxItemId};
     use x100_core::inbox::InboxItem;
-    use x100_core::party::Actor;
-    use x100_core::testing::fernleaf;
+    use x100_core::party::{Actor, Party};
+    use x100_core::task::Assignment;
+    use x100_core::testing::{LogBuilder, fernleaf};
 
     use super::*;
 
     #[test]
     fn a_report_on_a_task_handed_on_whole_goes_to_that_tasks_slot() {
         let f = fernleaf();
-        let mut s = ProjectState::fold(&f.log).expect("the scenario folds");
-        let worker = f.frontend;
-        let (first, second) = if f.landing < f.schema {
-            (f.landing, f.schema)
-        } else {
-            (f.schema, f.landing)
-        };
-        for (n, task) in [first, second].into_iter().enumerate() {
-            let e = Envelope {
-                seq: Seq(s.seq().unwrap().0 + 1),
-                at: f.log.last().unwrap().at,
-                by: Actor::Daemon,
-                event: ProjectEvent::BranchCreated(Branch {
+        let (worker, below) = (f.frontend, f.backend);
+        let mut b = LogBuilder::after(f.log);
+        let mut handed = Vec::new();
+        for (n, title) in ["Hero", "Footer"].into_iter().enumerate() {
+            let task = b.open_delegated(Party::Agent(f.ceo), worker, title, "Build it.", Effort::Low);
+            b.push(
+                Actor::Agent(worker),
+                ProjectEvent::Task {
+                    task,
+                    event: TaskEvent::Delegated(Assignment::new(
+                        Party::Agent(worker),
+                        below,
+                        Effort::Low,
+                    )),
+                },
+            );
+            b.push(
+                Actor::Daemon,
+                ProjectEvent::BranchCreated(Branch {
                     id: BranchId::from_u128(0xb0 + n as u128),
                     codebase: CodebaseId::primary(),
                     task,
@@ -460,18 +493,20 @@ mod tests {
                     head: CommitId("0".repeat(40)),
                     status: BranchStatus::Active,
                 }),
-            };
-            s.apply(&e).expect("folds");
+            );
+            handed.push(task);
         }
+        let s = b.state();
+        let (first, second) = (handed[0], handed[1]);
         let mut a = s.agent(worker).unwrap().clone();
-        a.open_tasks.clear();
+        assert!(!a.open_tasks.contains(&first), "handed on, it is not open");
         let (on_first, on_second) = (InboxItemId::from_u128(1), InboxItemId::from_u128(2));
         a.items.insert(on_first, InboxItem::Report { task: first });
         a.items
             .insert(on_second, InboxItem::Report { task: second });
         let live = [(worker, Some(first)), (worker, Some(second))];
         assert_eq!(
-            by_task(&s, &a, &live, vec![on_first, on_second]),
+            by_task(s, &a, &live, vec![on_first, on_second]),
             BTreeMap::from([
                 (Some(first), vec![on_first]),
                 (Some(second), vec![on_second]),

@@ -46,6 +46,13 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The form asks for an email.", no_evidence = "This test has no browser." } } },
 ]
 
+# UI has retired, so a comment on its task reaches Tech, the agent above it.
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Why only an email?" }
+steps = [
+  { call = { post = { to = "{{input:On}}", text = "UI has left the team, so I answer: the BRD asks for an email only.", in_reply_to = "{{input:Comment}}" } } },
+]
+
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The form asks for an email." }
 steps = [
@@ -58,13 +65,6 @@ when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The waitlist fo
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist is live." } } },
-]
-
-# UI has retired, so a comment on its task reaches Tech, the agent above it.
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Why only an email?" }
-steps = [
-  { call = { post = { to = "{{input:On}}", text = "UI has left the team, so I answer: the BRD asks for an email only.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 # The builder's upload is on no task, so a comment on it reaches the chief.
