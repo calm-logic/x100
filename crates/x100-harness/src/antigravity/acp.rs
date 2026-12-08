@@ -163,6 +163,17 @@ impl AntigravityAcp {
         }
     }
 
+    fn session_meta(&self, with_start_pack: bool) -> Value {
+        let mut antigravity = serde_json::Map::new();
+        if self.tools.is_some() {
+            antigravity.insert("eagerMcpServers".into(), json!([TOOLS_SERVER]));
+        }
+        if with_start_pack && !self.start_pack.is_empty() {
+            antigravity.insert("systemPrompt".into(), json!({ "append": self.start_pack }));
+        }
+        json!({ "antigravity": antigravity })
+    }
+
     fn open_session(&mut self, fx: &mut Effects) {
         let mcp = self.mcp_servers();
         if let Some(session_id) = self.resume.clone() {
@@ -170,24 +181,17 @@ impl AntigravityAcp {
                 "sessionId": session_id,
                 "cwd": self.cwd,
                 "mcpServers": mcp,
+                "_meta": self.session_meta(false),
             });
             self.request(Request::SessionResume, "session/resume", params, fx);
-        } else {
-            let mut params = json!({
-                "cwd": self.cwd,
-                "mcpServers": mcp,
-            });
-            if !self.start_pack.is_empty() {
-                params["_meta"] = json!({
-                    "antigravity": {
-                        "systemPrompt": {
-                            "append": self.start_pack,
-                        }
-                    }
-                });
-            }
-            self.request(Request::SessionNew, "session/new", params, fx);
+            return;
         }
+        let params = json!({
+            "cwd": self.cwd,
+            "mcpServers": mcp,
+            "_meta": self.session_meta(true),
+        });
+        self.request(Request::SessionNew, "session/new", params, fx);
     }
 
     fn record_thought_levels(&mut self, result: &Value) {
@@ -953,7 +957,7 @@ mod tests {
         p.line(
             &json!({
                 "jsonrpc": "2.0", "id": 1,
-                "result": { "protocolVersion": 1, "agentInfo": { "name": "antigravity", "version": "1.5.14" } }
+                "result": { "protocolVersion": 1, "agentInfo": { "name": "antigravity", "version": "1.5.26" } }
             })
             .to_string(),
             &mut fx,
@@ -973,6 +977,10 @@ mod tests {
             "STATIC-START-PACK"
         );
         assert_eq!(snew["params"]["mcpServers"][0]["name"], "x100");
+        assert_eq!(
+            snew["params"]["_meta"]["antigravity"]["eagerMcpServers"],
+            json!(["x100"])
+        );
 
         fx.send.clear();
         p.line(
@@ -1013,7 +1021,7 @@ mod tests {
             &mut fx,
         );
         let ready = fx.started.unwrap().unwrap();
-        assert_eq!(ready.version, "1.5.14");
+        assert_eq!(ready.version, "1.5.26");
         assert_eq!(ready.session.as_deref(), Some("sess-1"));
     }
 
@@ -1536,13 +1544,17 @@ mod tests {
         p.line(
             &json!({
                 "jsonrpc": "2.0", "id": 1,
-                "result": { "agentInfo": { "version": "1.5.14" } }
+                "result": { "agentInfo": { "version": "1.5.26" } }
             })
             .to_string(),
             &mut fx,
         );
         assert_eq!(sent_json(&fx)[0]["method"], "session/resume");
         assert_eq!(sent_json(&fx)[0]["params"]["sessionId"], "prev-sess");
+        assert_eq!(
+            sent_json(&fx)[0]["params"]["_meta"]["antigravity"]["eagerMcpServers"],
+            json!(["x100"])
+        );
 
         p.session = Some("prev-sess".into());
         fx.send.clear();

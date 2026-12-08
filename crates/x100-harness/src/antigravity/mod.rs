@@ -21,7 +21,7 @@ use crate::version::VersionPolicy;
 pub(crate) const VERSIONS: VersionPolicy = VersionPolicy {
     harness: "Antigravity",
     minimum: "1.5.0",
-    tested: "1.5.14",
+    tested: "1.5.26",
 };
 
 const API_HOST: &str = "generativelanguage.googleapis.com";

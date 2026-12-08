@@ -5,6 +5,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Antigravity on `agy` 1.5.26 (2026-12-08).**
+  - After `agy` went from 1.5.14 to 1.5.26, two harness tests failed: the model was never offered x100's MCP
+    tools, and a native child could not call them. `agy` 1.5.26 loads an ACP client's MCP servers lazily, behind
+    one `call_mcp_tool`, unless the session's `_meta.antigravity.eagerMcpServers` names them. The adapter now sends
+    `["x100"]` there on `session/new` and `session/resume`, and the tested version is 1.5.26.
+  - The resume test now gives the resumed session the MCP endpoint and asserts `mcp_x100_ping` is declared to the
+    model; without the key on resume it is not.
+  - Checked on Linux/WSL2: `cargo nextest run -p x100-harness`, 144 passed, 6 ignored (real providers and logins,
+    not run), workspace clippy and fmt. Not verified on macOS, on 1.5.14, or against a real Gemini provider.
+
 - **K4b, runs and leases (2026-12-07).**
   - `Run` (an agent's work on one task, or the project lead's one run) and `Lease` (`run_.../N`, a connection's
     generation of that run) replace the per-process record and its id in core, store, protocol, orchestration,
