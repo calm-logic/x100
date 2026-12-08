@@ -439,19 +439,20 @@ const MONTHS: [&str; 12] = [
 ];
 
 pub fn when(at: Timestamp, now: Timestamp, zone: &jiff::tz::TimeZone) -> String {
-    let (at, now) = (zoned(at, zone), zoned(now, zone));
-    let (day, today) = (at.date(), now.date());
-    if day == today {
-        return clock(&at);
+    let (shown, today) = (zoned(at, zone), zoned(now, zone));
+    if now.since(at) < std::time::Duration::from_secs(86_400) {
+        return clock(&shown);
     }
-    if today.yesterday().is_ok_and(|y| y == day) {
-        return format!("Yesterday {}", clock(&at));
+    let month = MONTHS[usize::try_from(shown.month() - 1).unwrap_or(0)];
+    if shown.year() == today.year() {
+        return format!("{month} {}, {}", shown.day(), clock(&shown));
     }
-    let month = MONTHS[usize::try_from(at.month() - 1).unwrap_or(0)];
-    if day.year() == today.year() {
-        return format!("{} {month}", at.day());
-    }
-    format!("{} {month} {}", at.day(), at.year())
+    format!(
+        "{month} {}, {}, {}",
+        shown.day(),
+        shown.year(),
+        clock(&shown)
+    )
 }
 
 pub fn when_full(at: Timestamp, zone: &jiff::tz::TimeZone) -> String {
@@ -729,25 +730,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_time_reads_as_a_clock_today_yesterday_or_a_date() {
+    fn a_time_reads_as_a_clock_within_a_day_and_a_date_and_clock_before() {
         let zone = jiff::tz::TimeZone::fixed(jiff::tz::offset(-5));
         let at = |s: &str| {
             let t: jiff::Timestamp = s.parse().unwrap();
             Timestamp::from_millis(u64::try_from(t.as_millisecond()).unwrap())
         };
         let now = at("2026-12-08T22:30:00Z");
+        assert_eq!(when(now, now, &zone), "5:30pm");
+        assert_eq!(when(at("2026-12-08T22:29:30Z"), now, &zone), "5:29pm");
         assert_eq!(when(at("2026-12-08T17:00:00Z"), now, &zone), "12:00pm");
         assert_eq!(when(at("2026-12-08T05:05:00Z"), now, &zone), "12:05am");
+        assert_eq!(when(at("2026-12-07T22:31:00Z"), now, &zone), "5:31pm");
+        assert_eq!(when(at("2026-12-07T22:30:01Z"), now, &zone), "5:30pm");
+        assert_eq!(
+            when(at("2026-12-07T22:30:00Z"), now, &zone),
+            "Dec 7, 5:30pm"
+        );
         assert_eq!(
             when(at("2026-12-07T21:12:00Z"), now, &zone),
-            "Yesterday 4:12pm"
+            "Dec 7, 4:12pm"
         );
         assert_eq!(
-            when(at("2026-12-08T04:59:00Z"), now, &zone),
-            "Yesterday 11:59pm"
+            when(at("2026-12-02T19:30:00Z"), now, &zone),
+            "Dec 2, 2:30pm"
         );
-        assert_eq!(when(at("2026-12-03T15:00:00Z"), now, &zone), "3 Dec");
-        assert_eq!(when(at("2025-12-03T15:00:00Z"), now, &zone), "3 Dec 2025");
+        assert_eq!(
+            when(at("2026-01-01T07:30:00Z"), now, &zone),
+            "Jan 1, 2:30am"
+        );
+        assert_eq!(
+            when(at("2025-12-02T19:30:00Z"), now, &zone),
+            "Dec 2, 2025, 2:30pm"
+        );
+        assert_eq!(
+            when(at("2026-01-01T04:59:00Z"), now, &zone),
+            "Dec 31, 2025, 11:59pm"
+        );
         assert_eq!(
             when_full(at("2026-12-08T17:00:05Z"), &zone),
             "Tuesday 8 December 2026, 12:00:05 -05"

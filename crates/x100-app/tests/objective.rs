@@ -177,10 +177,6 @@ impl Open {
     }
 }
 
-fn leak(s: String) -> &'static str {
-    Box::leak(s.into_boxed_str())
-}
-
 #[test]
 fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
     let mut o = climb();

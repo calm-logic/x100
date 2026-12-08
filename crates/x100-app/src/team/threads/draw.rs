@@ -15,6 +15,10 @@ use super::{OPEN_CHARS, RawState, ThreadPane};
 use crate::{select, theme, widgets};
 
 impl ThreadPane {
+    fn host(&self) -> &'static str {
+        if self.chat.is_some() { "chat" } else { "agent" }
+    }
+
     fn now() -> Timestamp {
         let ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -248,6 +252,7 @@ impl ThreadPane {
             .is_some_and(tv::live);
         let open = self.is_open(&shown.key);
         let key = shown.key.clone();
+        let place = format!("{}-{i}", self.host());
         let body = match shown.item {
             Item::Posted(post) => {
                 let id: SharedString = key.clone().into();
@@ -457,15 +462,16 @@ impl ThreadPane {
                         .child(line(tv::action_line(&a))),
                 )
                 .into_any_element(),
-            Item::RunBoundary { title: text, .. } => separator(text, theme::dim()),
+            Item::RunBoundary { title: text, .. } => separator(place, text, theme::dim()),
             Item::Separator(at, what) => {
                 let colour = match &what {
                     Separator::TurnFailed(_) | Separator::Error(_) => theme::error(),
                     _ => theme::dim(),
                 };
-                separator(what.words(at.turn), colour)
+                separator(place, what.words(at.turn), colour)
             }
             Item::Pack(_, chars) => separator(
+                place,
                 format!("Started from a start pack of {chars} characters"),
                 theme::dim(),
             ),
@@ -632,7 +638,7 @@ impl ThreadPane {
                     .min_h_0()
                     .w_full()
                     .child(crate::thread::thread_list(
-                        if self.chat.is_some() { "chat" } else { "agent" },
+                        self.host(),
                         self.list.clone(),
                         cx.processor(Self::item),
                     )),
@@ -757,8 +763,21 @@ fn outcome_row(i: usize, n: usize, text: String, indent: f32, colour: gpui::Rgba
         .into_any_element()
 }
 
-fn separator(text: String, colour: gpui::Rgba) -> AnyElement {
+fn separator(place: String, text: String, colour: gpui::Rgba) -> AnyElement {
+    let rule = |side: &'static str| {
+        let place = place.clone();
+        div()
+            .debug_selector(move || format!("separator-{side}-{place}"))
+            .flex_1()
+            .min_w(px(16.))
+            .h(px(1.))
+            .bg(theme::line())
+    };
     div()
+        .debug_selector({
+            let place = place.clone();
+            move || format!("separator-{place}")
+        })
         .w_full()
         .flex()
         .items_center()
@@ -767,9 +786,19 @@ fn separator(text: String, colour: gpui::Rgba) -> AnyElement {
         .py(px(8.))
         .text_size(px(theme::TINY))
         .text_color(colour)
-        .child(div().flex_1().h(px(1.)).bg(theme::line()))
-        .child(div().flex_none().child(select::label(text)))
-        .child(div().flex_1().h(px(1.)).bg(theme::line()))
+        .child(rule("left"))
+        .child(
+            div()
+                .debug_selector({
+                    let place = place.clone();
+                    move || format!("separator-text-{place}")
+                })
+                .flex_initial()
+                .min_w_0()
+                .text_center()
+                .child(select::label(text)),
+        )
+        .child(rule("right"))
         .into_any_element()
 }
 

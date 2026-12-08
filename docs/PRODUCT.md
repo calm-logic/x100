@@ -197,7 +197,8 @@ Each item is tagged:
   deleted from project Settings. The website's demo shows one project only because it is scripted.
 - **v1 (owner, 2026-12-08)** Ctrl+= or Ctrl++ zooms the app in, Ctrl+- zooms out and Ctrl+0 goes back to
   100% (Cmd on macOS). Zoom steps from 50% to 200% and scales text and layout together. The app remembers it
-  for the user on this machine, in the platform's local config folder.
+  for the user on this machine, in the platform's local config folder. A thread's run boundary lines wrap
+  their words inside the column at any zoom, with a short rule kept on each side.
 - **later** Theming: accent colour, corner radius, sidebar side, density.
 
 ### Chat
@@ -305,9 +306,11 @@ Each item is tagged:
   author name: the builder's are set apart by their place and colour, and a report keeps its tag ("Project
   lead report on T-4"). Task and spec discussions keep each author's name.
 - **v1 (owner, 2026-12-08)** Hovering a message in any thread of the app shows, in a line kept free under it,
-  when it was sent ("12:00pm" today, "Yesterday 4:12pm", "3 Dec" this year, "3 Dec 2025" before) with the full time in
-  a tooltip, and a Copy button that copies the message's Markdown source and reads "Copied" for a moment.
-  Nothing moves when it shows. In the terminal interface the time is on the message's header line, and Ctrl-Y
+  when it was sent with the full time in a tooltip: the time alone within the last 24 hours ("2:30am"), the date
+  and time before that ("Dec 2, 2:30pm"), and the year too when it is not this year ("Dec 2, 2025, 2:30pm").
+  Beside it a copy icon, with the tooltip "Copy", copies the message's Markdown source and turns into a check
+  for a moment. Nothing moves when it shows. In the terminal interface the time, in the same form, is on the
+  message's header line, and Ctrl-Y
   in the chat (`y` in a task, spec or agent thread) copies the selected message through the terminal's
   clipboard (OSC 52) where the terminal takes it, and says so where it does not.
 - **v1** Skills and Events open beside the thread. Events shows the

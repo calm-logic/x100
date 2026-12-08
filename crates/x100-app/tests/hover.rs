@@ -48,12 +48,8 @@ fn items(vcx: &VisualTestContext, pane: &Entity<ThreadPane>) -> Vec<ItemShown> {
     vcx.read(|cx| pane.read(cx).items_shown(cx))
 }
 
-fn leak(s: String) -> &'static str {
-    Box::leak(s.into_boxed_str())
-}
-
 #[test]
-fn hovering_a_message_shows_its_time_and_a_copy_button_without_moving_anything() {
+fn hovering_a_message_shows_its_time_and_a_copy_icon_without_moving_anything() {
     let mut run = Run::start();
     let client = run.client();
     let project = run.fernleaf_project(&client);
@@ -91,6 +87,8 @@ fn hovering_a_message_shows_its_time_and_a_copy_button_without_moving_anything()
     );
     assert_eq!(before, after, "hovering moves nothing");
 
+    let button = bounds(&mut vcx, copy).expect("the copy button");
+    assert_eq!(button.size.width, button.size.height, "{button:?}");
     click(&mut vcx, copy);
     assert_eq!(
         vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
@@ -102,6 +100,11 @@ fn hovering_a_message_shows_its_time_and_a_copy_button_without_moving_anything()
         bounds(&mut vcx, row),
         Some(after.0),
         "Copied takes the same row"
+    );
+    assert_eq!(
+        bounds(&mut vcx, copy),
+        Some(button),
+        "the check takes the copy icon's place"
     );
     vcx.executor().advance_clock(Duration::from_secs(2));
     pump(&mut vcx);

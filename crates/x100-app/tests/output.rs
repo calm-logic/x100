@@ -4,6 +4,7 @@ use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::shell::Shell;
 use x100_app::team::{ItemShown, TeamView, ThreadPane};
+use x100_app::zoom::{self, Zoom};
 use x100_client::Client;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, ProjectId};
@@ -227,6 +228,88 @@ fn research_carries_on_in_the_same_run_after_a_change_of_connection() {
 }
 
 #[test]
+fn a_run_boundary_keeps_its_rules_and_its_whole_text_in_the_chat_column_at_150_percent() {
+    let mut run = Run::start();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("zoom");
+    std::fs::write(&file, "1.5\n").unwrap();
+    run.cx.update(|cx| zoom::remember(cx, Zoom::at(file)));
+    let (client, project, window, mut vcx) = started(&mut run);
+    assert_eq!(zoom::level(), 1.5);
+    run.settle(&client, project);
+    run.rt
+        .block_on(client.request(SetClock { at: START + HOUR }))
+        .expect("the clock moves");
+    run.settle(&client, project);
+    let chat = vcx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .project(project)
+            .unwrap()
+            .chat
+            .read(cx)
+            .thread()
+            .expect("the lead's chat is drawn")
+    });
+    let took_over = |vcx: &VisualTestContext| {
+        items(vcx, &chat)
+            .iter()
+            .position(|i| i.text.starts_with("A new connection took over"))
+    };
+    pump_until(&mut vcx, "the lead's takeover is listed", |vcx| {
+        took_over(vcx).is_some()
+    });
+    let took_over = took_over(&vcx).unwrap();
+    pump_until(&mut vcx, "the takeover is scrolled into view", |vcx| {
+        let drawn = bounds(vcx, leak(format!("separator-text-chat-{took_over}"))).is_some();
+        if !drawn {
+            wheel(vcx, "thread-list-chat", 3.);
+        }
+        drawn
+    });
+
+    let list = bounds(&mut vcx, "thread-list-chat").expect("the chat's list");
+    let shown = items(&vcx, &chat);
+    let mut checked = Vec::new();
+    for (at, item) in shown.iter().enumerate() {
+        if !matches!(item.kind, "separator" | "pack" | "divider") {
+            continue;
+        }
+        let Some(text) = bounds(&mut vcx, leak(format!("separator-text-chat-{at}"))) else {
+            continue;
+        };
+        let row = bounds(&mut vcx, leak(format!("separator-chat-{at}"))).unwrap();
+        let left = bounds(&mut vcx, leak(format!("separator-left-chat-{at}"))).unwrap();
+        let right = bounds(&mut vcx, leak(format!("separator-right-chat-{at}"))).unwrap();
+        let line = format!(
+            "{:?} in a list {list:?}: row {row:?}, text {text:?}, rules {left:?} {right:?}",
+            item.text
+        );
+        assert!(
+            row.left() >= list.left() && row.right() <= list.right(),
+            "{line}"
+        );
+        assert!(
+            text.left() >= left.right() && text.right() <= right.left(),
+            "{line}"
+        );
+        assert!(
+            left.size.width >= gpui::px(16.) && right.size.width >= gpui::px(16.),
+            "{line}"
+        );
+        assert!(text.size.height <= row.size.height, "{line}");
+        checked.push(item.text.clone());
+    }
+    assert!(
+        checked
+            .iter()
+            .any(|t| t.starts_with("A new connection took over")),
+        "{checked:?} in {shown:#?}"
+    );
+}
+
+#[test]
 fn an_agent_that_runs_agents_shows_its_own_thread_too() {
     let mut run = Run::start();
     let (client, project, window, mut vcx) = started(&mut run);
@@ -317,10 +400,8 @@ fn a_tasks_discussion_lists_its_runs_and_one_opens_that_runs_thread_on_its_agent
     });
 }
 
-fn wheel(vcx: &mut VisualTestContext, lines: f32) {
-    let at = bounds(vcx, "thread-list")
-        .expect("the agent's thread is drawn")
-        .center();
+fn wheel(vcx: &mut VisualTestContext, list: &'static str, lines: f32) {
+    let at = bounds(vcx, list).expect("the thread is drawn").center();
     vcx.simulate_event(gpui::ScrollEvent {
         position: at,
         delta: gpui::ScrollDelta::Lines(gpui::point(0., lines)),
@@ -399,7 +480,7 @@ steps = [
     });
 
     assert!(bounds(&mut vcx, "latest-output").is_none());
-    wheel(&mut vcx, 3.);
+    wheel(&mut vcx, "thread-list", 3.);
     assert!(bounds(&mut vcx, "latest-output").is_some());
     click(&mut vcx, "latest-output");
     assert!(bounds(&mut vcx, "latest-output").is_none());

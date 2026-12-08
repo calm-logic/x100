@@ -12,6 +12,7 @@ use x100_core::fold::{ProjectPart, Record};
 use x100_core::id::{FileId, ProjectId, TaskId};
 use x100_core::spec::SpecKind;
 
+use crate::chat::icons;
 use crate::input::{InputEvent, TextInput};
 use crate::markdown::Markdown;
 use crate::notice::{self, Outcome};
@@ -905,6 +906,9 @@ impl Copied {
     }
 }
 
+const COPY: &str = r#"<rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/>"#;
+const CHECK: &str = r#"<path d="M4 12.5l5 5L20 6.5"/>"#;
+
 pub(crate) struct Hover {
     pub id: SharedString,
     pub at: x100_core::time::Timestamp,
@@ -956,19 +960,24 @@ pub(crate) fn hovered(
                 .child(when),
         )
         .child(
-            widgets::clickable(SharedString::from(format!("hover-copy-{id}")))
+            widgets::clickable_active(SharedString::from(format!("hover-copy-{id}")), done)
                 .debug_selector({
                     let id = id.clone();
                     move || format!("hover-copy-{id}")
                 })
-                .w(px(44.))
+                .size(px(18.))
                 .flex()
+                .items_center()
                 .justify_center()
+                .tooltip(move |_, cx| {
+                    cx.new(|_| widgets::HoverTip(if done { "Copied" } else { "Copy" }.into()))
+                        .into()
+                })
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(source.clone()));
                     copied.update(cx, |c, cx| c.mark(id.clone(), cx));
                 })
-                .child(if done { "Copied" } else { "Copy" }),
+                .child(icons::drawn(if done { CHECK } else { COPY }, 12.)),
         );
     div()
         .w_full()

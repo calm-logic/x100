@@ -14,10 +14,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     draws no separator; run boundaries stay.
   - Messages in an agent's own thread, the lead chat included, carry no author (`Posted::by`); reports keep
     their tag; task and spec discussions keep names.
-  - App: hovering a message shows its time ("12:00pm", "Yesterday 4:12pm", "3 Dec", "3 Dec 2025"; the full
-    time in a tooltip) and a Copy button for its Markdown source, in an 18 px line kept under each message.
-    Terminal: the time is on the message's header line; Ctrl-Y in the chat and `y` in task, spec and agent
-    threads copy the selected message by OSC 52.
+  - App: hovering a message shows its time and a copy icon for its Markdown source, in an 18 px line kept
+    under each message. `words::when` gives the time alone under 24 hours old ("2:30am"), the date and time
+    before ("Dec 2, 2:30pm") and the year when it differs ("Dec 2, 2025, 2:30pm"); the full time is in a
+    tooltip. The icon has the tooltip "Copy" and shows a check for 1.5 s after a click, in the same 18 px
+    square. Terminal: the same `words::when` time is on the message's header line; Ctrl-Y in the chat and `y`
+    in task, spec and agent threads copy the selected message by OSC 52.
+  - Run boundary lines ("Started from a start pack of ...", "A new connection took over, on ...") lost their
+    rules and were clipped at 150% in the lead chat's column. The words now shrink and wrap, centred, between
+    rules at least 16 px wide. `output.rs` checks at 150% that each drawn boundary in the chat keeps its text
+    between its rules and inside the list; on the old layout it failed with the text 443 px wide in a 368 px
+    row and both rules 0 px.
   - App zoom: Ctrl+= or Ctrl++ in, Ctrl+- out, Ctrl+0 back to 100% (Cmd on macOS), 50% to 200%, saved in the
     local config folder (`x100/zoom`). Every app length goes through `zoom::px`; paint code that works from
     measured bounds uses gpui's.
@@ -32,6 +39,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `cargo fmt --check` clean. The app was also run in Xvfb with x100d on the fake clock to capture screenshots.
     No screen fixtures are checked in for these views, so none changed. Not verified on macOS. The full
     workspace suite is the orchestrator's.
+  - The time format, copy icon and boundary wrap were checked on Linux/WSL2 by targeted runs of x100-client,
+    x100-app and x100-tui in a systemd user scope with TMPDIR /tmp: 307 passed, none skipped by prerequisite,
+    and the one ignored test (`real_e2e`, a real provider) not run. `cargo build --workspace --tests`,
+    workspace clippy with `-D warnings` and `cargo fmt --check` were clean. Screenshots were taken in Xvfb with
+    x100d on the fake clock, once 20 minutes behind the wall clock and once on 11 Nov. Not verified on macOS.
+  - Seen, not changed: the TUI's "Woken by its inbox · 11 Nov 09:00:00" line comes from `words::moment`, which
+    keeps its own day-month form in UTC.
   - Seen, not changed: in the capture of `threads.toml`, the lead's failed `report` outcome sits in the work
     group before the text that preceded the call. Its place comes from the view's block order, not from the
     grouping.
