@@ -33,7 +33,6 @@ pub struct Dock {
     appeared: Option<Instant>,
     folded: HashSet<Key>,
     outcomes: HashMap<ActionId, Outcome>,
-    sent: usize,
     scroll: ScrollHandle,
     _subscription: Subscription,
 }
@@ -78,7 +77,6 @@ impl Dock {
             appeared: None,
             folded: HashSet::new(),
             outcomes: HashMap::new(),
-            sent: 0,
             scroll: ScrollHandle::new(),
             _subscription: subscription,
         };
@@ -92,10 +90,6 @@ impl Dock {
             .iter()
             .find(|i| i.key == shown)
             .and_then(Item::question)
-    }
-
-    pub fn decisions_sent(&self) -> usize {
-        self.sent
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -186,7 +180,6 @@ impl Dock {
             return;
         }
         self.outcomes.insert(action, Outcome::Working);
-        self.sent += 1;
         cx.notify();
         let client = self.session.read(cx).client().clone();
         let project = self.project;

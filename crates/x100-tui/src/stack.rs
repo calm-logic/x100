@@ -70,7 +70,7 @@ pub fn dock(item: &Item, at: (usize, usize), width: usize, now: Timestamp) -> Do
 
 pub fn rows_for(body: usize, share: usize) -> (usize, usize) {
     let cap = share.max(3);
-    if 1 + body <= cap {
+    if body < cap {
         return (1 + body, body);
     }
     (cap, cap.saturating_sub(2))
