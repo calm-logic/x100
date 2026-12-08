@@ -8,7 +8,8 @@ use x100_client::{daemon_settings, output_log, review, words};
 use x100_core::comment::Target;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{ChatItem, DaemonState, ProjectState, WaitingKind};
-use x100_core::id::{AgentId, FileId, ProjectId, SpecDocId, TaskId};
+use x100_core::id::{AgentId, FileId, ProjectId, TaskId};
+use x100_core::spec::{SpecList, SpecText};
 use x100_core::message::Route;
 use x100_core::party::Party;
 use x100_core::task_search::{self, TaskStatus};
@@ -190,120 +191,63 @@ pub fn chat(p: &ProjectState, after: Option<Seq>) -> String {
     out
 }
 
-pub fn specs(p: &ProjectState) -> String {
-    let mut docs: Vec<_> = p.spec_docs().collect();
-    docs.sort_by_key(|d| (d.at, d.doc.id));
-    if docs.is_empty() {
-        return "No specs yet: the project lead writes them.".into();
+pub fn specs(p: &ProjectState, list: &SpecList) -> String {
+    let at = list
+        .commit
+        .as_ref()
+        .map_or_else(|| "main has no commit yet".to_owned(), |c| format!("main at {}", c.0));
+    if list.files.is_empty() {
+        return format!(
+            "No spec files under {}/ on {at}. Specs are Markdown files the project keeps in its \
+             repository; the project lead writes them.\n",
+            list.dir
+        );
     }
-    let mut out = String::new();
-    for d in docs {
-        let items = p.specs_in_doc(d.doc.id);
+    let numbers = roadmap::task_numbers(p);
+    let code = |t: &TaskId| roadmap::task_code(numbers.get(t).copied().unwrap_or(0));
+    let mut out = format!("Spec files under {}/ on {at}:\n", list.dir);
+    for f in &list.files {
+        let _ = writeln!(out, "{}", f.path);
+        for h in &f.headings {
+            let linked = match h.tasks.is_empty() {
+                true => String::new(),
+                false => format!(
+                    " · linked by {}",
+                    h.tasks.iter().map(code).collect::<Vec<_>>().join(", ")
+                ),
+            };
+            let _ = writeln!(
+                out,
+                "{}{} `{}#{}`{linked}",
+                "  ".repeat(usize::from(h.level)),
+                h.text,
+                f.path,
+                h.anchor
+            );
+        }
+    }
+    for m in &list.missing {
         let _ = writeln!(
             out,
-            "{} {} · {} · revision {} · {}",
-            d.doc.id,
-            d.doc.title,
-            words::spec_status(d.doc.status),
-            d.doc.revision,
-            count(items.len(), "specification")
+            "{} links {}, which main does not have.",
+            code(&m.task),
+            m.link
         );
-        for s in items {
-            let _ = writeln!(out, "  {}", spec_line(s));
-        }
     }
     out
 }
 
-fn spec_line(s: &x100_core::fold::SpecItemRecord) -> String {
-    let category = match &s.spec.subcategory {
-        Some(sub) => format!("{} / {sub}", s.spec.category),
-        None => s.spec.category.clone(),
-    };
-    let category = if category.is_empty() {
-        String::new()
-    } else {
-        format!(" · {category}")
-    };
-    let code = s
-        .spec
-        .code
-        .as_deref()
-        .filter(|c| *c != s.spec.title)
-        .map(|c| format!("{c} "))
-        .unwrap_or_default();
-    format!(
-        "{} {code}{}{category} · {} · revision {} by {} · {}",
-        s.spec.id,
-        s.spec.title,
-        words::spec_status(s.spec.status),
-        s.spec.revision,
-        s.spec
-            .author
-            .map_or_else(|| "builder".to_owned(), |id| id.to_string()),
-        count(
-            s.thread.iter().filter(|e| e.comment().is_some()).count(),
-            "comment"
-        ),
-    )
-}
-
-pub fn spec_doc(p: &ProjectState, doc: SpecDocId) -> Option<String> {
-    let d = p.spec_doc(doc)?;
-    let mut out = format!(
-        "{} {} · {} · revision {}\n",
-        d.doc.id,
-        d.doc.title,
-        words::spec_status(d.doc.status),
-        d.doc.revision
-    );
-    if !d.doc.description.is_empty() {
-        let _ = writeln!(out, "{}", d.doc.description);
-    }
-    for s in p.specs_in_doc(doc) {
-        let _ = writeln!(out, "\n{}\n    {}", spec_line(s), block(&s.spec.body));
-    }
-    Some(out)
-}
-
-pub fn thread(p: &ProjectState, on: Target) -> Option<String> {
-    let (head, rest) = thread_parts(p, on)?;
-    Some(head + &rest)
+pub fn spec_text(read: &SpecText) -> String {
+    format!("{} on main at {}\n\n{}", read.path, read.commit.0, read.text)
 }
 
 fn thread_parts(p: &ProjectState, on: Target) -> Option<(String, String)> {
     let t = Thread::read(p, on.clone())?;
     let head = format!("{}\n{}\n", t.title, t.about);
     let mut out = String::new();
-    if let Target::Spec(id) = &on
-        && let Some(s) = p.spec_entity(*id)
-    {
-        let _ = writeln!(out, "{}\n    {}", spec_line(s), block(&s.spec.body));
-    }
-    if !t.spec_links.is_empty() {
-        let links: Vec<String> = t
-            .spec_links
-            .iter()
-            .map(|l| {
-                if l.missing {
-                    format!("{} (no longer in the spec)", l.label)
-                } else {
-                    l.label.clone()
-                }
-            })
-            .collect();
-        let _ = writeln!(out, "Serves: {}", links.join("; "));
-    }
-    for a in &t.active_tasks {
-        let _ = writeln!(
-            out,
-            "Active task: {} {} ({}) · {} · {}",
-            a.code,
-            a.title,
-            a.id,
-            a.status.label(),
-            a.targets.join("; ")
-        );
+    if !t.specs.is_empty() {
+        let links: Vec<&str> = t.specs.iter().map(|l| l.as_str()).collect();
+        let _ = writeln!(out, "Specs: {}", links.join(", "));
     }
     let _ = writeln!(
         out,
@@ -436,8 +380,8 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
         if let Some(n) = r.needs_words() {
             extra.push(n);
         }
-        if !r.serves.is_empty() {
-            extra.push(format!("serves {}", r.serves.join(", ")));
+        if !r.specs.is_empty() {
+            extra.push(format!("specs {}", r.specs.join(", ")));
         }
         if let Some(task) = p.task(r.id) {
             if task.assigned_to_builder {
@@ -550,11 +494,6 @@ pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
         t.revision,
         party(p, t.task.raised_by)
     );
-    for id in t.spec_ids() {
-        if let Some(record) = p.spec_entity(*id) {
-            let _ = writeln!(out, "Specification: {} ({id})", record.spec.title);
-        }
-    }
     if let Some(milestone) = &t.milestone {
         let _ = writeln!(out, "Milestone: {milestone}");
     }
@@ -987,6 +926,17 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
     );
     let _ = writeln!(
         out,
+        "Specs: {}  change {{\"specs\": {}}}",
+        if s.specs { "on" } else { "off" },
+        s.specs
+    );
+    let _ = writeln!(
+        out,
+        "Spec folder: {}/  change {{\"spec_dir\": \"{}\"}}",
+        s.spec_dir, s.spec_dir
+    );
+    let _ = writeln!(
+        out,
         "Harness accounts, each change {{\"allow\": {{\"harness\": ID, \"allowed\": true|false}}}}:"
     );
     for h in d.harnesses() {
@@ -1229,7 +1179,18 @@ mod lead_tests {
         let views = [
             ("lead", lead(&p)),
             ("chat", chat(&p, None)),
-            ("specs", specs(&p)),
+            (
+                "specs",
+                specs(
+                    &p,
+                    &x100_core::spec::listed(
+                        "specs",
+                        None,
+                        [("specs/brief.md".to_owned(), "# Brief\n## Launch\n".to_owned())],
+                        p.tasks().flat_map(|t| t.task.specs.iter().map(|l| (t.task.id, l))),
+                    ),
+                ),
+            ),
             ("team", team(&p, &d)),
             ("tasks", tasks(&p, false)),
             ("settings", settings(&p, &d).unwrap_or_default()),

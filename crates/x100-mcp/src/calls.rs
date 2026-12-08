@@ -11,7 +11,7 @@ use x100_core::event::{ProjectEvent, Seq};
 use x100_core::fold::{ChatItem, DaemonState, ProjectState};
 use x100_core::harness::ModelName;
 use x100_core::id::{
-    ActionId, AgentId, CommentId, EvidenceId, FileId, MessageId, ProjectId, SpecDocId, TaskId,
+    ActionId, AgentId, CommentId, EvidenceId, FileId, MessageId, ProjectId, TaskId,
 };
 use x100_core::message::{ChatPick, Route};
 use x100_core::project::SettingChange;
@@ -92,17 +92,7 @@ pub async fn call(
             read(c, a, |p, _| Ok(view::chat(p, after)))
         }
         Tool::Thread => thread(c, a).await,
-        Tool::Specs => read(c, a, |p, _| Ok(view::specs(p))),
-        Tool::Spec => {
-            let id = a.needed("id");
-            read(c, a, |p, _| {
-                let found = match id.parse::<SpecDocId>() {
-                    Ok(doc) => view::spec_doc(p, doc),
-                    Err(_) => view::thread(p, id.parse::<Target>()?),
-                };
-                found.ok_or_else(|| format!("no spec {id} in this project"))
-            })
-        }
+        Tool::Specs => specs(c, a).await,
         Tool::Post => post(c, a).await,
         Tool::Tasks => {
             let finished = a.flag("finished").unwrap_or(true);
@@ -162,60 +152,6 @@ pub async fn call(
             .await
             .map_err(failed)?;
             serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
-        }
-        Tool::CreateSpecDocument => {
-            let project = project(c, a)?;
-            let doc = c
-                .request(x100_proto::CreateSpecDocument {
-                    project,
-                    title: a.needed("title").into(),
-                    description: a.text("description").unwrap_or_default().into(),
-                })
-                .await
-                .map_err(failed)?;
-            c.wait_for(SETTLE, |snapshot| {
-                snapshot
-                    .projects
-                    .get(&project)?
-                    .spec_doc(doc.id)
-                    .map(|_| ())
-            })
-            .await
-            .map_err(failed)?;
-            Ok(format!("{} revision {}", doc.id, doc.revision))
-        }
-        Tool::CreateSpec | Tool::UpdateSpec => {
-            let project = project(c, a)?;
-            let data = Value::Object(a.given(&[
-                "spec",
-                "document",
-                "section",
-                "title",
-                "text",
-                "status",
-                "if_revision",
-            ]));
-            let result = if tool == Tool::CreateSpec {
-                c.request(x100_proto::CreateSpecification {
-                    project,
-                    item: serde_json::from_value(data).map_err(|e| e.to_string())?,
-                })
-                .await
-            } else {
-                c.request(x100_proto::UpdateSpecification {
-                    project,
-                    item: serde_json::from_value(data).map_err(|e| e.to_string())?,
-                })
-                .await
-            }
-            .map_err(failed)?;
-            c.wait_for(SETTLE, |snapshot| {
-                let current = snapshot.projects.get(&project)?.spec_entity(result.id)?;
-                (current.spec.revision >= result.revision).then_some(())
-            })
-            .await
-            .map_err(failed)?;
-            Ok(format!("{} revision {}", result.id, result.revision))
         }
         Tool::SetTaskSize => set_task_size(c, a).await,
         Tool::ReviewReport => review_report(c, a).await,
@@ -560,6 +496,25 @@ async fn change_setting(c: &Client, confirms: &Confirmations, a: &Args) -> Resul
         .await;
     let now = read(c, a, |p, d| Ok(view::settings(p, d).unwrap_or_default()))?;
     Ok(format!("Changed {value}.\n\n{now}"))
+}
+
+async fn specs(c: &Client, a: &Args) -> Result<String, String> {
+    let project = project(c, a)?;
+    if let Some(path) = a.text("path") {
+        let read = c
+            .request(x100_proto::ReadSpec {
+                project,
+                path: path.into(),
+            })
+            .await
+            .map_err(failed)?;
+        return Ok(view::spec_text(&read));
+    }
+    let list = c
+        .request(x100_proto::ListSpecs { project })
+        .await
+        .map_err(failed)?;
+    read(c, a, |p, _| Ok(view::specs(p, &list)))
 }
 
 async fn run_after_merge(c: &Client, a: &Args) -> Result<String, String> {
@@ -1697,7 +1652,7 @@ mod tests {
         }];
         let covered = |requirement: &str, met| Covered {
             requirement: requirement.into(),
-            spec: Some("PRD-3".into()),
+            spec: Some("specs/convert.md#prd-3".into()),
             met,
             how: "a file of my own".into(),
             evidence: vec![],
@@ -1734,7 +1689,7 @@ mod tests {
         for line in [
             "Merge request: x100/api at cccccccccccc, against main at bbbbbbbbbbbb: 1 file, +40 -2.",
             "Coverage, 1 of 2 NOT MET:",
-            "  NOT MET: Tables kept (PRD-3). Checked: a file of my own. Shown by: ran `./convert`: done.",
+            "  NOT MET: Tables kept (specs/convert.md#prd-3). Checked: a file of my own. Shown by: ran `./convert`: done.",
         ] {
             assert!(detail.contains(line), "{line:?} is not in: {detail}");
         }

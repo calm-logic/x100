@@ -19,16 +19,12 @@ pub enum Tool {
     Chat,
     Thread,
     Specs,
-    Spec,
     Post,
     Tasks,
     TasksOverTime,
     Task,
     CreateTask,
     UpdateTask,
-    CreateSpecDocument,
-    CreateSpec,
-    UpdateSpec,
     SetTaskSize,
     ReviewReport,
     TaskThroughput,
@@ -136,7 +132,7 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::DeleteProject,
         name: "delete_project",
-        about: "Permanently delete a project and x100's local data for it: its log, specs, files, \
+        about: "Permanently delete a project and x100's local data for it: its log, files, \
                 project skills, worktrees and project credentials. The folder it was imported from is \
                 not deleted. Remote Homebox infrastructure and the GitHub repository are kept \
                 unless asked for. This cannot be undone.",
@@ -158,7 +154,7 @@ pub(crate) const TOOLS: &[Spec] = &[
         tool: Tool::Settings,
         name: "settings",
         about: "Read a project's settings: Ask me about, the chat pick the project lead runs on, \
-                budget, harness accounts and their models, merge review, check command, sandbox, reflection, remote repository, \
+                budget, harness accounts and their models, merge review, check command, sandbox, reflection, remote repository, specs and the spec folder, \
                 the after-merge command and its last run. \
                 Each line shows the `change` that `change_setting` takes for it.",
         params: &[PROJECT],
@@ -209,7 +205,9 @@ pub(crate) const TOOLS: &[Spec] = &[
                 {\"check\": {\"command\": \"cargo test\", \"dir\": \"\", \"limit\": {\"secs\": 5400, \
                 \"nanos\": 0}, \"network\": false}} or null, {\"sandbox\": \
                 {...}} (the whole setup, as `settings` shows it), {\"remote_repo\": false}, \
-                {\"reshape_team\": false}, \
+                {\"reshape_team\": false}, {\"specs\": false} (off: tasks need no spec link \
+                and the Specs tab is hidden), {\"spec_dir\": \"docs/specs\"} (the folder of spec \
+                files, from the repository's root), \
                 {\"after_merge\": {\"command\": \"make install\", \"on_host\": false, \"timeout\": \
                 {\"secs\": 3600, \"nanos\": 0}, \"quiet_for\": {\"secs\": 300, \"nanos\": 0}, \
                 \"network\": false}} or null (the command run after x100 merges into main; \
@@ -368,7 +366,7 @@ pub(crate) const TOOLS: &[Spec] = &[
         tool: Tool::Thread,
         name: "thread",
         about: "Search or read quoted evidence from the project's threads: run threads (messages, \
-                thinking, tool calls) and task, specification and project lead threads. One call \
+                thinking, tool calls) and task and project lead threads. One call \
                 searches every thread kind, ranked, and each passage comes back with a reference \
                 (thread, agent, task, run, position, author, time). Task reads also return bound \
                 runs. To read around a hit, pass its reference as `around`, or page one thread \
@@ -377,7 +375,7 @@ pub(crate) const TOOLS: &[Spec] = &[
         params: &[
             PROJECT,
             opt("query", Kind::Text, "Full-text words."),
-            opt("thread_kind", Kind::Text, "run, lead, task or spec."),
+            opt("thread_kind", Kind::Text, "run, lead or task."),
             opt("kind", Kind::Text, "message, thinking, tool or subagent."),
             opt("thread", Kind::Text, "A returned thread id."),
             opt("run", Kind::Text, "Run id (run_...)."),
@@ -420,30 +418,25 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::Specs,
         name: "specs",
-        about: "List the project's spec documents and the specifications in each: ids, codes, \
-                titles, status, revision and comment counts.",
-        params: &[PROJECT],
-    },
-    Spec {
-        tool: Tool::Spec,
-        name: "spec",
-        about: "Read a spec document (sdc_...) with every specification's text, or one \
-                specification (spc_...) or legacy spec item (spec:brd:<item>) with its comment \
-                thread and the tasks linked to it.",
+        about: "The project's specs: the Markdown files under its spec folder on main, each \
+                heading with its `path#anchor` link and the tasks that link it, and links main \
+                no longer has. With `path`, that file's text on main. Specs are files in the \
+                repository: they change through the project lead's work like any file. Refused \
+                while specs are off in the project.",
         params: &[
             PROJECT,
-            req(
-                "id",
+            opt(
+                "path",
                 Kind::Text,
-                "The document's, the specification's or the item's id.",
+                "A spec file's path from the repository's root, such as specs/product.md.",
             ),
         ],
     },
     Spec {
         tool: Tool::Post,
         name: "post",
-        about: "Post on a task (tsk_... or T-NNN), a specification (spc_...), a legacy spec item \
-                (spec:brd:<item>), a file (fil_...), or the project lead chat (`lead`). Carries no \
+        about: "Post on a task (tsk_... or T-NNN), a file (fil_...), or the project lead chat \
+                (`lead`). Carries no \
                 state changes. With `file` and `line` on a task under review, anchors the post to \
                 a line of the merge diff.",
         params: &[
@@ -451,7 +444,7 @@ pub(crate) const TOOLS: &[Spec] = &[
             req(
                 "to",
                 Kind::Text,
-                "Target: task id, specification id, legacy spec item, file id, or \"lead\".",
+                "Target: task id, file id, or \"lead\".",
             ),
             req("text", Kind::Text, "The post text."),
             opt(
@@ -527,8 +520,8 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt(
                 "spec",
                 Kind::Text,
-                "Only tasks serving this specification: its id, its code (PRD-105), or a heading \
-                 or line item a task links to.",
+                "Only tasks linking this spec heading: its link (specs/product.md#signup), its \
+                 file or its anchor.",
             ),
             opt(
                 "priority",
@@ -565,8 +558,8 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::Task,
         name: "task",
-        about: "Read one task: what it asks, its assignee, status and progress, the specs it \
-                serves, its whole thread (comments, reports, checks), its evidence, and its merge \
+        about: "Read one task: what it asks, its assignee, status and progress, the spec \
+                headings it links, its whole thread (comments, reports, checks), its evidence, and its merge \
                 if one waits for you. Ends with the run threads that acted for it, which `thread` \
                 reads.",
         params: &[
@@ -590,7 +583,12 @@ pub(crate) const TOOLS: &[Spec] = &[
                 Kind::NullableText,
                 "Reuse this client id for idempotent retries.",
             ),
-            opt("specs", Kind::List, "Linked specification ids."),
+            opt(
+                "specs",
+                Kind::List,
+                "Spec headings the task links, each `path#anchor` (specs/product.md#signup). \
+                 Each must be on main.",
+            ),
             opt("ask", Kind::Text, "Issue body."),
             opt(
                 "priority",
@@ -621,8 +619,12 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt("task", Kind::Text, "Task id."),
             opt("title", Kind::Text, "New title."),
             opt("if_revision", Kind::Number, "Expected task revision."),
-            opt("link_specs", Kind::List, "Link specification ids."),
-            opt("unlink_specs", Kind::List, "Unlink specification ids."),
+            opt(
+                "specs",
+                Kind::List,
+                "The spec headings the task links, each `path#anchor`, in place of the ones it \
+                 has. Each must be on main.",
+            ),
             opt(
                 "state",
                 Kind::OneOf(&["cancel", "discard", "done", "reopen"]),
@@ -649,55 +651,7 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt(
                 "items",
                 Kind::Items,
-                "Each object names task and the fields to change: title, ask, parent, priority, size, link_specs, unlink_specs, milestone, assignee or state. Optional if_revision. Cancel requires reason, discard requires reason and survivor, done requires sha on main. Reopen with state reopen.",
-            ),
-        ],
-    },
-    Spec {
-        tool: Tool::CreateSpecDocument,
-        name: "create_spec_document",
-        about: "Create a specification document. The project lead reads its notice at its next turn.",
-        params: &[
-            PROJECT,
-            req("title", Kind::Text, "Document title."),
-            opt("description", Kind::Text, "Document description."),
-        ],
-    },
-    Spec {
-        tool: Tool::CreateSpec,
-        name: "create_spec",
-        about: "Write a specification. The project lead sees the revision in its inbox on its next turn.",
-        params: &[
-            PROJECT,
-            req("document", Kind::Text, "Document id."),
-            req("title", Kind::Text, "Specification title."),
-            req("text", Kind::Text, "Specification body."),
-            opt("section", Kind::Text, "Document section."),
-            opt(
-                "status",
-                Kind::OneOf(&["draft", "approved", "withdrawn"]),
-                "Revision status.",
-            ),
-        ],
-    },
-    Spec {
-        tool: Tool::UpdateSpec,
-        name: "update_spec",
-        about: "Revise the named fields of a specification. The project lead sees the revision in its inbox on its next turn.",
-        params: &[
-            PROJECT,
-            req("spec", Kind::Text, "Specification id."),
-            opt("title", Kind::Text, "New title."),
-            opt("text", Kind::Text, "New body."),
-            opt(
-                "if_revision",
-                Kind::Number,
-                "Require the specification to have this revision.",
-            ),
-            opt(
-                "status",
-                Kind::OneOf(&["draft", "approved", "withdrawn"]),
-                "New status.",
+                "Each object names task and the fields to change: title, ask, parent, priority, size, specs, milestone, assignee or state. Optional if_revision. Cancel requires reason, discard requires reason and survivor, done requires sha on main. Reopen with state reopen.",
             ),
         ],
     },
@@ -802,8 +756,8 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt(
                 "spec",
                 Kind::Text,
-                "Only tasks serving this specification: its id, its code (PRD-105), or a heading \
-                 or line item a task links to.",
+                "Only tasks linking this spec heading: its link (specs/product.md#signup), its \
+                 file or its anchor.",
             ),
             opt(
                 "priority",

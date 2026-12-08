@@ -34,12 +34,12 @@ when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the MCP d
 steps = [
   { text = "The builder wants a demo." },
   { call = { post = { to = "lead", text = "A demo it is. Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { write = "specs/request.md", content = "# Request\n\n## Request\nWhat the builder asked for.\n" },
+  { write = "specs/demo.md", content = "# Demo\n\n## BRD-1: The builder follows the work over MCP\n\n## BRD-4: Who approves a release\nRead the [release guide](https://example.org/guide).\n" },
+  { run = "git add specs && (git diff --cached --quiet || git -c user.name=Lead -c user.email=lead@example.invalid commit -qm 'The specs')" },
   { call = { raise_task = { title = "Build the MCP demo", ask = "Build the MCP demo.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
+  { call = { raise_task = { title = "Demo page", ask = "One page that says hello.", attachments = [], specs = ["specs/demo.md#brd-1"], size = 3 } }, save = "page" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- BRD-1: The builder follows the work over MCP.\n" } } },
-  { call = { upsert_spec = { doc = "sdc_00000000000000000000000001", code = "BRD-4", title = "Who approves a release", body = "The builder reviews the release.", category = "Demo", status = "approved" } } },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- **BRD-1** The builder follows the work over MCP.\n- BRD-4: Read the [release guide](https://example.org/guide).\n" } } },
-  { call = { raise_task = { title = "Demo page", ask = "One page that says hello.", attachments = [], serves = { spec = "brd", section = "Demo" }, size = 3 } }, save = "page" },
   { call = { post = { to = "{{page.task}}", text = "Start with the header." } } },
   { call = { post = { to = "lead", text = "Blue or green?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
@@ -55,6 +55,8 @@ steps = [
 repeat = true
 steps = [{ text = "noted" }]
 "##;
+
+const DEMO_SPEC: &str = "# Demo\n\n## BRD-1: The builder follows the work over MCP\n\n## BRD-4: Who approves a release\nRead the [release guide](https://example.org/guide).\n";
 
 #[path = "../../x100d/tests/common/binary.rs"]
 mod binary_helper;
@@ -199,6 +201,26 @@ fn after(text: &str) -> u64 {
         .next()
         .and_then(|n| n.parse().ok())
         .expect("a sequence number")
+}
+
+async fn with_request(mcp: &Mcp, daemon: &Daemon, message: &str) -> String {
+    let dir = daemon.dir.path().join("projects/fernleaf");
+    std::fs::create_dir_all(dir.join("specs")).unwrap();
+    std::fs::write(
+        dir.join("specs/request.md"),
+        "# Request\n\n## Request\nWhat the builder asked for.\n",
+    )
+    .unwrap();
+    for args in [&["add", "specs"][..], &["commit", "-qm", "The request"][..]] {
+        let out = Command::new("git")
+            .current_dir(&dir)
+            .args(["-c", "user.name=Builder", "-c", "user.email=b@example.invalid"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+    call(mcp, "send", json!({ "message": message })).await
 }
 
 struct Session {
@@ -381,6 +403,8 @@ async fn the_builder_runs_a_project_over_mcp() {
     );
     let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     std::fs::write(folder.path().join("README.md"), "A demo.\n").unwrap();
+    std::fs::create_dir(folder.path().join("specs")).unwrap();
+    std::fs::write(folder.path().join("specs/demo.md"), DEMO_SPEC).unwrap();
     let dir = folder.path().canonicalize().unwrap().display().to_string();
     let created = call(&mcp, "new_project", json!({ "kind":"local", "path": dir })).await;
     assert!(created.contains("The project is ready"), "{created}");
@@ -547,18 +571,20 @@ async fn the_builder_runs_a_project_over_mcp() {
         "{task}"
     );
     let specs = call(&mcp, "specs", json!({})).await;
-    assert!(specs.contains("BRD-1"), "{specs}");
+    assert!(specs.contains("\nspecs/demo.md\n"), "{specs}");
     assert!(
-        specs.contains("BRD-1 The builder follows the work over MCP."),
+        specs.contains(
+            "BRD-1: The builder follows the work over MCP \
+             `specs/demo.md#brd-1-the-builder-follows-the-work-over-mcp` · linked by T-002"
+        ),
         "{specs}"
     );
-    assert!(specs.contains("BRD-4 Who approves a release"), "{specs}");
-    let doc = id_in(&specs, "revision", "sdc_");
-    let brd = call(&mcp, "spec", json!({ "id": doc })).await;
     assert!(
-        brd.contains("The builder follows the work over MCP."),
-        "{brd}"
+        specs.contains("BRD-4: Who approves a release `specs/demo.md#brd-4-who-approves-a-release`\n"),
+        "{specs}"
     );
+    let demo = call(&mcp, "specs", json!({ "path": "specs/demo.md" })).await;
+    assert!(demo.ends_with(DEMO_SPEC.trim_end()), "{demo}");
     let posted = call(
         &mcp,
         "post",
@@ -752,13 +778,14 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
         mut server,
         mcp,
     } = session(REVIEW).await;
-    let created = call(
+    call(
         &mcp,
         "new_project",
-        json!({ "kind":"new", "name":"Fernleaf", "message": "Ship the Fernleaf site" }),
+        json!({ "kind":"new", "name":"Fernleaf" }),
     )
     .await;
-    assert!(created.contains("Sent the first message"), "{created}");
+    let sent = with_request(&mcp, &daemon, "Ship the Fernleaf site").await;
+    assert!(sent.starts_with("Sent msg_"), "{sent}");
     wait_for(&mcp, "inbox", "then say Go ahead").await;
     let listed = call(&mcp, "projects", json!({})).await;
     assert!(listed.contains("Fernleaf"), "{listed}");
@@ -1168,6 +1195,8 @@ async fn an_after_merge_command_on_the_host_is_set_only_with_its_code_over_mcp()
     } = bare_session().await;
     let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     std::fs::write(folder.path().join("README.md"), "A demo.\n").unwrap();
+    std::fs::create_dir(folder.path().join("specs")).unwrap();
+    std::fs::write(folder.path().join("specs/demo.md"), DEMO_SPEC).unwrap();
     let dir = folder.path().canonicalize().unwrap().display().to_string();
     let created = call(&mcp, "new_project", json!({ "kind":"local", "path": dir })).await;
     let project = id_in(&created, "Created project", "prj_");
@@ -1330,6 +1359,8 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ask me three things" }
 steps = [
   { call = { post = { to = "lead", text = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { write = "specs/request.md", content = "# Request\n\n## Request\nWhat the builder asked for.\n" },
+  { run = "git add specs && (git diff --cached --quiet || git -c user.name=Lead -c user.email=lead@example.invalid commit -qm 'The specs')" },
   { call = { raise_task = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "Which revoke case comes first?", attachments = [] } } },
@@ -1805,9 +1836,10 @@ async fn three_decision_cards_keep_their_options_and_answers_reach_the_lead() {
     let created = call(
         &mcp,
         "new_project",
-        json!({ "kind":"new", "name":"Fernleaf", "message":"Ask me three things"}),
+        json!({ "kind":"new", "name":"Fernleaf" }),
     )
     .await;
+    with_request(&mcp, &daemon, "Ask me three things").await;
     let project: x100_core::id::ProjectId =
         id_in(&created, "Created project", "prj_").parse().unwrap();
     let inbox = wait_for(&mcp, "inbox", "Restart on current main?").await;
@@ -1956,9 +1988,10 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
     call(
         &mcp,
         "new_project",
-        json!({ "kind":"new", "name":"Fernleaf", "message": "Ship the Fernleaf site" }),
+        json!({ "kind":"new", "name":"Fernleaf" }),
     )
     .await;
+    with_request(&mcp, &daemon, "Ship the Fernleaf site").await;
     wait_for(&mcp, "inbox", "then say Go ahead").await;
     let listed = call(&mcp, "projects", json!({})).await;
     let project = id_in(&listed, "Fernleaf", "prj_");
@@ -2259,6 +2292,12 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
         mcp,
     } = session(THREAD_SCRIPT).await;
     let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    std::fs::create_dir(folder.path().join("specs")).unwrap();
+    std::fs::write(
+        folder.path().join("specs/request.md"),
+        "# Request\n\n## Request\nWhat the builder asked for.\n",
+    )
+    .unwrap();
     let dir = folder.path().canonicalize().unwrap().display().to_string();
     let created = call(&mcp, "new_project", json!({ "kind":"local", "path": dir })).await;
     let project = id_in(&created, "Created project", "prj_");
@@ -2354,6 +2393,12 @@ async fn builder_edits_a_paused_project_in_batches() {
     } = session(SCRIPT).await;
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     std::fs::write(dir.path().join("README.md"), "Evidence").unwrap();
+    std::fs::create_dir(dir.path().join("specs")).unwrap();
+    std::fs::write(
+        dir.path().join("specs/work.md"),
+        "# Work\n\n## Offline edits\nWork offline.\n",
+    )
+    .unwrap();
     let created = call(
         &mcp,
         "new_project",
@@ -2372,20 +2417,7 @@ async fn builder_edits_a_paused_project_in_batches() {
     let revision = rows[0]["revision"].as_u64().unwrap();
     let retry: Value = serde_json::from_str(&call(&mcp, "create_task", batch).await).unwrap();
     assert_eq!(rows, retry);
-    let doc = call(&mcp, "create_spec_document", json!({"title":"Work"})).await;
-    let document = doc.split_whitespace().next().unwrap();
-    let doc_read = call(&mcp, "spec", json!({"id":document})).await;
-    assert!(
-        doc_read.contains("Work") && doc_read.contains("revision 1"),
-        "{doc_read}"
-    );
-    let spec = call(
-        &mcp,
-        "create_spec",
-        json!({"document":document,"title":"Offline edits","text":"Work offline."}),
-    )
-    .await;
-    let spec = spec.split_whitespace().next().unwrap();
+    let spec = "specs/work.md#offline-edits";
     let (first, second) = tokio::join!(
         call(
             &mcp,
@@ -2395,7 +2427,7 @@ async fn builder_edits_a_paused_project_in_batches() {
         call(
             &mcp,
             "update_task",
-            json!({"items":[{"task":task,"ask":"Ship it","priority":"urgent","size":4,"link_specs":[spec]}]})
+            json!({"items":[{"task":task,"ask":"Ship it","priority":"urgent","size":4,"specs":[spec]}]})
         )
     );
     for reply in [first, second] {
@@ -2409,19 +2441,6 @@ async fn builder_edits_a_paused_project_in_batches() {
     )
     .await;
     assert!(stale.contains("current revision"), "{stale}");
-    call(
-        &mcp,
-        "update_spec",
-        json!({"spec":spec,"text":"Retired requirement","status":"withdrawn","if_revision":1}),
-    )
-    .await;
-    let view = call(&mcp, "spec", json!({"id":spec})).await;
-    assert!(
-        view.contains("Withdrawn")
-            && view.contains("revision 2 by builder")
-            && view.contains("Retired requirement"),
-        "{view}"
-    );
     let list = call(&mcp, "tasks", json!({})).await;
     assert!(
         list.lines()
@@ -2431,15 +2450,16 @@ async fn builder_edits_a_paused_project_in_batches() {
     let view = call(&mcp, "task", json!({"task":task})).await;
     assert!(
         view.contains("Ship it")
-            && view.contains("Offline edits")
+            && view.contains("Specs: specs/work.md#offline-edits")
             && view.contains("Assignee: builder"),
         "{view}"
     );
     assert!(list.contains("assigned to builder"), "{list}");
+    let listed = call(&mcp, "specs", json!({})).await;
     assert!(
-        !call(&mcp, "spec", json!({"id":spec}))
-            .await
-            .contains("·  ·")
+        listed.contains("Offline edits `specs/work.md#offline-edits` · linked by T-001")
+            && !listed.contains("·  ·"),
+        "{listed}"
     );
     let generated = call(
         &mcp,
@@ -2486,7 +2506,7 @@ async fn builder_edits_a_paused_project_in_batches() {
     assert_eq!(results[0]["code"], "rejected");
     assert_eq!(results[1]["task"], task);
     assert_eq!(results[2]["task"], other);
-    let reopened=call(&mcp,"update_task",json!({"items":[{"task":task,"state":"reopen","priority":"urgent","size":3,"unlink_specs":[spec]},{"task":task,"state":"cancel","reason":"Stopped by builder"}]})).await;
+    let reopened=call(&mcp,"update_task",json!({"items":[{"task":task,"state":"reopen","priority":"urgent","size":3,"specs":[]},{"task":task,"state":"cancel","reason":"Stopped by builder"}]})).await;
     assert!(!reopened.contains("reason"), "{reopened}");
     mcp.cancel().await.unwrap();
     server.wait().await.unwrap();
