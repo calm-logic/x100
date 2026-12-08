@@ -4,7 +4,7 @@
     "credentials": {},
     "events": 4,
     "harnesses": {
-      "hns_01M74XBRM09EXQ2H315S92ECMK": {
+      "hns_01M74XBRM0YC3FVC7FF50V9VY3": {
         "kind": {
           "custom": {
             "name": "fake-anthropic"
@@ -20,14 +20,14 @@
     },
     "jobs": {},
     "machines": {
-      "mch_01M74XBRM090TY9MCDRRCDK8WN": {
+      "mch_01M74XBRM0GTF29GW931SE7YN0": {
         "cap": 16,
         "harnesses": 1,
         "name": "local"
       }
     },
     "projects": [
-      "prj_01M74XBRM0WNS6QZFYZC078XME"
+      "prj_01M74XBRM0YCGTND1P0BDB6EA7"
     ],
     "settings": {
       "accounts": [],
@@ -36,7 +36,6 @@
       "build_output_cap": 32212254720,
       "build_slots": 2,
       "build_slots_dir": null,
-      "chief_and_leads_below": 97,
       "compact_at_context": 40,
       "cool_off": {
         "nanos": 0,
@@ -56,6 +55,7 @@
         "nanos": 0,
         "secs": 180
       },
+      "lead_and_team_leads_below": 97,
       "limit_fallback": {
         "nanos": 0,
         "secs": 3600
@@ -105,15 +105,15 @@
     }
   },
   "projects": {
-    "prj_01M74XBRM0WNS6QZFYZC078XME": {
+    "prj_01M74XBRM0YCGTND1P0BDB6EA7": {
       "actions": {},
       "agents": {
-        "agt_01M74XBRM09VZZNJMDE0WWD9W9": {
+        "agt_01M74XBRM0XMVSD5GRBWHBZKZM": {
           "connections": 1,
           "cost": 0,
           "open_tasks": 0,
           "parent": null,
-          "position": "ceo",
+          "position": "lead",
           "processes": [],
           "retired": false,
           "role": null,
@@ -123,12 +123,11 @@
         }
       },
       "chat": [],
-      "chief_rating": null,
       "code_dir": "/work/test/threads",
       "connections": {
         "run_0000000000000000000000000B/1": {
           "accepted": false,
-          "agent": "agt_01M74XBRM09VZZNJMDE0WWD9W9",
+          "agent": "agt_01M74XBRM0XMVSD5GRBWHBZKZM",
           "cost": 0,
           "ended": false,
           "harness": "hns_00000000000000000000000009",
@@ -147,7 +146,8 @@
       "homebox": false,
       "intent": "",
       "jobs": {},
-      "lead": "agt_01M74XBRM09VZZNJMDE0WWD9W9",
+      "lead": "agt_01M74XBRM0XMVSD5GRBWHBZKZM",
+      "lead_rating": null,
       "messages": {},
       "name": "threads",
       "preview": null,
@@ -156,7 +156,7 @@
       "repository": null,
       "settings": {
         "allowed": [
-          "hns_01M74XBRM09EXQ2H315S92ECMK"
+          "hns_01M74XBRM0YC3FVC7FF50V9VY3"
         ],
         "ask_me_about": "high_risk_only",
         "budget": 100000000,
@@ -186,7 +186,7 @@
         "run_0000000000000000000000000B/1": 1
       },
       "thread_items": {
-        "agt_01M74XBRM09VZZNJMDE0WWD9W9": {
+        "agt_01M74XBRM0XMVSD5GRBWHBZKZM": {
           "text": 1
         }
       }
