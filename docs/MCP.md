@@ -79,7 +79,7 @@ the server's own build answers again, the calls answer from it.
 | `read_file` | Returns a text file inline, and saves a binary one on this machine and gives its path. |
 | `inbox` | Lists what waits for the builder across projects: every question of the project lead's not yet answered, one line each, with the `in_reply_to` that answers it, and the rest of the list `x100 waiting` and the app show. |
 | `decide` | Approves or denies a held action. |
-| `team` | Reads the team tree with each agent's state, task and driver, and what its builds take on the disk once measured (`builds 12.3 GB`, and past the daemon's `build_output_cap`, `over the 30.0 GB cap`). |
+| `team` | Reads the team tree with each agent's state, task and connection, and what its builds take on the disk once measured (`builds 12.3 GB`, and past the daemon's `build_output_cap`, `over the 30.0 GB cap`). |
 | `skills` | Lists skills in the machine-wide library and, when `project` is given, that project's overrides, showing each skill's origin, revision, shadowing and read-only assets path. |
 | `read_skill` | Reads one skill's full markdown and metadata (origin, revision, whether it shadows or is shadowed, and assets path) from the library or a project override. |
 | `write_skill` | Writes a skill to the machine-wide library (`scope=library`) or a project override (`scope=project`, requiring `project`), enforcing `base_revision` to prevent overwriting concurrent edits. |
@@ -111,7 +111,7 @@ log and task evidence follow the production disclosure policy.
 ### A switch that asks first
 
 `change_daemon_setting` turns on a setting the app asks about before it turns it on (`Field::ask_before_on` in
-`x100_client::daemon_settings`, today running drivers without a sandbox) only in a second call. The first call is
+`x100_client::daemon_settings`, today running connections without a sandbox) only in a second call. The first call is
 refused, changes nothing, and says the app's question and a code made at random then. A later call that gives the
 same name and value with `confirm` set to that code turns it on. The code is for that setting and value only,
 works once, lasts five minutes and lives in the server's memory, so no single call can turn the switch on however

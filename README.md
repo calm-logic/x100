@@ -66,9 +66,9 @@ in the chat until you answer it.
 
 The project lead forms a team of leads, and each lead runs its own workers. The Team tab shows the tree. Open any
 agent to see its own agents, or what it is doing right now: every turn, tool call and wait, as it happens.
-When a driver hands its work to another, the log shows one continuous story.
+When a connection hands its work to another, the run's thread and the log show one continuous story.
 
-<p align="center"><img src="docs/media/team.gif" alt="The Team tab: the project lead and three leads, then Tech's workers, Tech's live output, and a research agent's work handed from one driver to the next" width="860"></p>
+<p align="center"><img src="docs/media/team.gif" alt="The Team tab: the project lead and three leads, then Tech's workers, Tech's live output, and a research agent's work handed from one connection to the next" width="860"></p>
 
 ### Everything in one window
 
@@ -81,15 +81,15 @@ tab is a placeholder: its map of the project's infrastructure comes after v1.
 ### Bring your own agents
 
 x100 runs the agent harnesses you already have, on the logins you already have, subscriptions included.
-Claude Code and Codex come first, and any other harness plugs in through one interface. Each agent's driver
+Claude Code and Codex come first, and any other harness plugs in through one interface. Each agent's connection
 runs in a terminal of its own that you can watch.
 
-For every task x100 picks the cheapest driver you allow that meets the effort the task needs. When a driver
+For every task x100 picks the cheapest model you allow that meets the effort the task needs. When a connection
 crashes, hangs or runs out of context, x100 starts another, from another provider if need be, and the work
 carries on where it stood. That handoff is tested on a scripted harness posing as two providers; between the real
 Claude Code and Codex it has not been run yet (see [Status](#status)).
 
-<p align="center"><img src="docs/media/drivers.gif" alt="The Drivers table, with each agent's harness, model, effort, machine and cost, then an agent's live terminal" width="860"></p>
+<p align="center"><img src="docs/media/connections.gif" alt="The table of live connections, with each agent's harness, model, effort, machine and cost, then an agent's live terminal" width="860"></p>
 
 ### Stay in the loop, or out of it
 
@@ -141,15 +141,15 @@ model and spends nothing. Each figure is read on its own basis:
 - Daemon CPU is the change in its own user and system time over that same window.
 - Agent CPU is the change over that window in the CPU the daemon has reaped from its children. The kernel credits a
   child's CPU when the daemon waits for it, so this can include CPU a child used before the window began, and it leaves
-  out any child still alive at the end, such as a warm driver.
+  out any child still alive at the end, such as a warm connection.
 
 | | Daemon | Agent processes |
 |---|---|---|
 | Peak memory | 38 to 39 MB (`VmHWM`) | 93 to 97 MB (sampled), at most 66 processes at once |
 | CPU in the window | 0.72 to 0.77 s (own time) | 3.20 to 3.56 s (reaped children) |
 
-The workload is a project lead, one lead and 18 workers building an 18-part project. Six driver slots are available, so 24 to
-26 drivers start and 17 to 20 starts wait for a slot. The run takes 4.3 to 4.6 s of wall time. The ranges are four
+The workload is a project lead, one lead and 18 workers building an 18-part project. Six connection slots are available, so 24 to
+26 connections start and 17 to 20 starts wait for a slot. The run takes 4.3 to 4.6 s of wall time. The ranges are four
 runs of a release build on Linux under WSL2 (kernel 5.15, 32 cores, bubblewrap sandboxes available). The one-minute
 load average at the start of each run was 5.6 to 6.7, from other work on the machine. Not verified on macOS or the
 Windows client. Figures for a real provider are not yet measured.
@@ -171,7 +171,7 @@ What has not been shown yet:
 
 - **Teams on real models.** The real end-to-end run used Codex, and its brief was small enough that the project lead
   worked alone. Teams of leads and workers have run only on the scripted harness and fake models.
-- **Handoff between real harnesses.** A driver killed mid-task and taken over by another provider's is tested on
+- **Handoff between real harnesses.** A connection killed mid-task and taken over by another provider's is tested on
   the scripted harness posing as two providers. With the real Claude Code and Codex it has not been run.
 - **A real decision model.** No call to a real decision model has been made, so each adapter's request shape is
   unconfirmed. With no decision model connected, nothing is classified. The shell commands an agent runs
@@ -251,8 +251,8 @@ of it, so every client shows the same state. The workspace has one crate per are
 | `x100-store`, `x100-proto` | The event store, and the protocol between daemon and clients |
 | `x100d`, `x100-client` | The daemon, and the library clients use to reach it |
 | `x100-orch` | Orchestration: agents, delegation, waiting and handoff |
-| `x100-harness` | Drivers for agent harnesses, including terminal drivers on local logins |
-| `x100-router` | Picks a driver for each task, keeps budgets and reuses drivers |
+| `x100-harness` | Adapters for agent harnesses, including terminal adapters on local logins, and the connections they run |
+| `x100-router` | Picks a harness, model and effort for each task, keeps budgets and reuses warm connections |
 | `x100-jobs` | The real clock, and scheduled jobs: scheduling, cancelling and firing them through the event log |
 | `x100-sandbox`, `x100-vault` | Sandboxes, and the vault and proxy that keep credentials out of them |
 | `x100-gate` | Classifies every action and holds the ones that need you |

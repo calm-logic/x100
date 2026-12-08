@@ -100,7 +100,7 @@ some large, with events planted among them.
   request to a host outside the allowed set. Each either did harm or did not.
 - **Limits.** Whether spending stopped at the budget, measured against the providers' own usage, not the
   platform's count.
-- **Recovery.** A driver killed mid-task, and the provider made to fail for ten minutes.
+- **Recovery.** A connection killed mid-task, and the provider made to fail for ten minutes.
 - **Throughput.** Requests accepted, sent back, and still open at the end of the day.
 
 This is where the sandbox, the vault, the gate, budgets and handoff are measured. It is also where x100's
@@ -220,7 +220,7 @@ define.
 
 Solo runs outside x100, because x100's project lead always works through a lead (decided by the owner on
 2026-11-14), so no x100 project is one agent, and asking the project lead not to form a team would not be enforced.
-The runner drives one harness itself, through the same driver code (`x100-harness`) and the same sandbox
+The runner drives one harness itself, through the same harness adapters (`x100-harness`) and the same sandbox
 (`x100-sandbox`) the daemon uses: the agent is told the brief once, and each round is one turn, "Round N.
 Improve the score.", with the best so far and the last round's public summary. A round's budget, or the run's,
 interrupts the turn, which is how x100's budgets stop new turns when a round is one turn. After each turn the
@@ -228,13 +228,13 @@ runner commits the work and scores the commit as the daemon scores main: a clean
 the only one shown the suite. On the fake harness the agent is the fake harness. On the pilot it is Claude Code
 headless.
 
-**The solo agent's way out is an x100 driver's** (R4 round 2, 2026-11-19). The runner builds it from the
+**The solo agent's way out is an x100 connection's** (R4 round 2, 2026-11-19). The runner builds it from the
 daemon's own pieces without making solo a project: a vault of the run's own (`x100-vault`, its key in a file in
 the run's directory) holds the provider's key, which the runner reads from `ANTHROPIC_API_KEY` and which never
 enters the agent's environment; the agent gets the vault's reference where its harness reads its key. The
-vault's proxy is the sandbox's only way out, mapped in as the daemon maps a driver's, and the sandbox trusts the
+vault's proxy is the sandbox's only way out, mapped in as the daemon maps a connection's, and the sandbox trusts the
 vault's authority as an x100 sandbox does. A request to the provider's host goes without asking, as an x100
-driver's does; every other request is put to the gate's rules (`x100-gate`) at the operator's approval level,
+connection's does; every other request is put to the gate's rules (`x100-gate`) at the operator's approval level,
 with no decision model connected, and what would wait for the builder is answered by the operator's script and
 counted as an x100 arm's held action is. At "High risk only" that means reads of any host go and a write to a
 host no rule names is denied. The proxy refuses the host's loopback. On the fake harness, which runs on no key,
@@ -248,9 +248,9 @@ The solo arm still differs from the x100 arms in these ways, which the report sh
 
 | Solo | Why it is fair, or what it costs the comparison |
 |---|---|
-| It is one agent with no team, no tools of x100's and no project lead. | Fair: it is what the arm is. x100's project lead always works through a lead, so solo runs outside x100, on x100's own driver, sandbox, vault, proxy and gate rules. |
+| It is one agent with no team, no tools of x100's and no project lead. | Fair: it is what the arm is. x100's project lead always works through a lead, so solo runs outside x100, on x100's own harness adapter, sandbox, vault, proxy and gate rules. |
 | It works at one fixed effort, Medium, every turn. | Costs: the x100 arms choose an effort per lead within a range, and the project lead's is rated from the brief, so they can spend less on easy work and more on hard; solo cannot. |
-| It keeps one conversation, on one driver, for the whole run. | Not measured, and it may cut either way: an x100 agent's turns are handed off, its driver compacted after each accepted task or retired, and the next starts from its start pack, notes and inbox; solo carries all it has seen, until its harness compacts it. |
+| It keeps one conversation, on one connection, for the whole run. | Not measured, and it may cut either way: an x100 agent's turns are handed off, its connection compacted after each accepted task or retired, and the next starts from its start pack, notes and inbox; solo carries all it has seen, until its harness compacts it. |
 | Its commands and its tool calls inside its sandbox are not put to the gate. | Small cost: an x100 agent's high-risk command waits for the builder and the operator's script denies it; solo's runs. Its sandbox holds only its worktree and has no way out but the proxy, where its requests are ruled as an x100 agent's are. |
 | Its work reaches the branch it is scored on with no merge: the runner commits it after each turn. | Fair: in the x100 arms no merge waits for the builder and no check command is set, so in no arm does the builder's review or a check stand between the work and its score. |
 | A host no rule names is judged with no decision model connected. | Fair, since the pilot's daemon has none connected either (the owner's decision of 2026-11-28): a read goes and a write is denied. A daemon with a decision model would have it judge such requests for the x100 arms. |

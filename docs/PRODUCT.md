@@ -19,7 +19,7 @@ x100.dev. Changed with the owner's decisions since.
     [Settings](#settings-per-project), [Settings for every project](#settings-for-every-project),
     [Objective and rounds](#objective-and-rounds)
   - What x100 does underneath: [Bring your own](#bring-your-own-tools-agents-stack-os),
-    [Drivers and handoff](#drivers-and-handoff), [Anywhere](#control-everything-from-anywhere),
+    [Runs and handoff](#runs-and-handoff), [Anywhere](#control-everything-from-anywhere),
     [In the loop](#stay-in-the-loop-or-out-of-it), [Security](#strict-security),
     [Reflection](#automatic-reflection-and-evolution), [Performance](#maximum-performance),
     [Free](#free-forever-make-it-yours)
@@ -56,15 +56,17 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 |---|---|
 | Builder | The person using x100. Say "builder", not "developer". |
 | Project | One body of work with one project lead. Projects are separate from each other. |
-| Worker | A durable member of a project's team: the project lead, a lead, a manager worker, or a leaf worker. It keeps its role, sandbox ownership, and work while agents (drivers) come and go. Stored logs preserve the wire id `agt_` and field name `agent`. |
+| Worker | A durable member of a project's team: the project lead, a lead, a manager worker, or a leaf worker. It keeps its role, sandbox ownership, and work while its runs' connections come and go. Stored logs preserve the wire id `agt_` and field name `agent`. |
 | Project lead | The project manager-type worker: the single worker a builder talks to in main chat. It owns the outcome, exclusively edits specification documents and specifications, curates tasks, and delegates work. Not "CEO". |
 | Team lead | A standing lead under the project lead, shown by its role (for example "Tech") and called a team lead where a label is empty, repeated or could be taken for the project lead's. **Decided by the owner, 2026-12-05:** the top agent is the project lead, and standing team leads go in phase 3b of the design, when any agent may delegate and only the project's lead is special. |
 | Manager | A worker allowed to create workers under it, raise tasks, delegate, review reports, and update operational project settings, codebases, and environments: the project lead, leads, and workers created with `manager: true`. |
 | Leaf worker | A non-manager worker (`manager: false`) that executes assigned tasks and reports back. It cannot create workers, raise tasks, delegate, or review reports in x100, though the coding agent driving it may use internal subagents inside its sandbox. |
-| Agent (Driver) | The swappable harness and model runtime driving a worker's turn on a local or remote environment. Not pinned 1:1 to a worker: when an agent fails or hands off, another takes over. Stored logs preserve the wire id `drv_` and field name `driver`. |
-| Swarm | One durable worker with `max_concurrency > 1` running multiple tasks concurrently, each on its own agent (driver), `(Worker, Task)` sandbox, and per-task branch of its own (`x100/<agent>-<task>`, so a task handed on to another such agent has a branch for each), sharing the project's skills. |
+| Run | A durable piece of a worker's work: one for each task it holds, and one for the project lead's whole conversation. Its thread carries on across its leases. Its wire id is `run_`. |
+| Lease | One start of a run, numbered by generation (`run_<ulid>/N`). A takeover, a handoff, a wake or a restart starts the run's next generation, and a call from an older one is refused. |
+| Connection | The swappable harness and model runtime behind a lease, on a local or remote environment: the harness process and its provider conversation. Not pinned 1:1 to a worker: when a connection fails or hands off, the run's next lease takes over on another. |
+| Swarm | One durable worker with `max_concurrency > 1` running multiple tasks concurrently, each in its own run, `(Worker, Task)` sandbox, and per-task branch of its own (`x100/<agent>-<task>`, so a task handed on to another such agent has a branch for each), sharing the project's skills. |
 | Team | The project lead and all workers beneath it. |
-| Effort | How much capability a task needs, and an agent (driver) gives: Low, Medium, High or Max. |
+| Effort | How much capability a task needs, and a connection gives: Low, Medium, High or Max. |
 | Harness | An agent program x100 runs: Claude Code, Codex, Antigravity, or a custom harness around an LLM. |
 | Model | A provider's LLM that a harness runs, for example a Claude model. |
 | Environment | A first-class local or Homebox remote environment attached to a project for sandbox compute, live preview, dev/staging/production deployment, and evidence capture. |
@@ -72,8 +74,8 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | SpecDocument / Specification | Project lead-owned living specification documents (`0..*` per project) containing free-form categorized, subcategorized, and ordered specifications, each with its own comment thread. |
 | Evidence | First-class verification artifacts (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a task and the environment they were captured on. |
 | Vault / Secret | Global vault (shared across projects) and per-project vaults storing encrypted secrets. Workers read only placeholder references via `list_secrets`, never raw values. |
-| Machine | A computer or VM that runs drivers. In v1, the builder's own plus Homebox remote environments. |
-| Handoff | A worker's work moving from one agent (driver) to another, mid-task included. The worker and its work carry on. |
+| Machine | A computer or VM that runs connections. In v1, the builder's own plus Homebox remote environments. |
+| Handoff | A worker's work moving from one connection to another, under the run's next lease, mid-task included. The worker and its work carry on. |
 | Delegate | Give a task to a worker below you. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. Handing it on, even further down, takes nobody's wait away: each delegator above is woken by the report that comes to it, and keeps its own progress note on the task. |
 | Job | Something x100 does at a set time or on a repeat: wake a worker, or delegate a task to it. |
 | Skill | A reusable, versioned instruction set a worker can load, stored in the machine-wide library or overridden per project, with optional read-only assets. |
@@ -129,7 +131,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    review, a completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
    can always give up.
 9. An agent may message its immediate manager or any agent below it for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder in the lead thread with `post { to: "lead" }` (including question cards). Task and specification discussions stay on their threads via `post`, which carries zero state changes. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07.
-10. No agent is tied to a driver or a provider. A task runs within its assignee's effort range. New leaf workers
+10. No agent is tied to a connection or a provider. A task runs within its assignee's effort range. New leaf workers
     default to Low through High when the project lead supplies no range. Manager workers inherit their parent's range
     by default. The router can choose a different harness for each task and switch providers after a failure.
 11. The project lead can reshape the team after a piece of work: add a lead, fold one into another, or promote a worker
@@ -205,7 +207,7 @@ Each item is tagged:
   and handoffs included) until the builder picks something else or Auto. Restarting the app shows the same pick,
   and MCP (`send` `model`/`effort`, `model: "auto"`; `settings` shows it) reads and sets the same value; the
   terminal's command line does not set it yet. The Log says when the pick changes and that the builder changed it.
-  Switching to Auto keeps the picked model while the project lead's driver on it is warm; after its warm period the
+  Switching to Auto keeps the picked model while the project lead's connection on it is warm; after its warm period the
   router chooses. (PRD-13, PRD-83.)
 - **v1** "Fix subagents", a checkbox at the picker's bottom left, holds every agent of the project to the picked
   model, so a run can be made on one model alone (a Haiku-only run, say). With it on, every lead and worker runs on that model on whichever allowed harness offers it, overriding the router and a task's own list
@@ -213,11 +215,11 @@ Each item is tagged:
   offers when it offers none inside them. If no allowed harness offers the model, the turn waits and says so; it
   never runs on another model. On Auto the checkbox is off and disabled. The pick carries it, so it is kept with
   the project and sent with the next message; the picker's button adds "All agents", MCP `send` takes
-  `fix_subagents`, `settings` says "subagents fixed to it", and the Log says a driver was chosen "as subagents
+  `fix_subagents`, `settings` says "subagents fixed to it", and the Log says a connection was chosen "as subagents
   are fixed to the chat pick". (Owner, 2026-12-02.)
 - **v1** The project lead's messages to the builder are an executive summary: what it did and what it needs, with more
   only when asked or when the builder would clearly need it. This governs its messages to the builder only,
-  never its own work or its driver's output. While the project lead is working, the chat shows "Working for 3m 0s",
+  never its own work or its connection's output. While the project lead is working, the chat shows "Working for 3m 0s",
   with the tasks opened since the builder last wrote (done of total) and how many agents have worked on them, the
   project lead included. Under it one line names what the project lead is doing now ("Read src/foo.rs", "Run tests",
   "Thinking"), with light running across it. Clicking that line lists every step of the turn, each with an icon
@@ -292,13 +294,13 @@ Each item is tagged:
   outcomes recorded about the agent's work. The terminal keys are `k` and `g`.
 - **v1** A worker's composer addresses the agent by default. The builder can instead post on its current task.
   In the terminal, `i` writes to the agent, `t` opens its task and `T` writes to the task.
-- **v1** **decided (owner, 2026-12-03)** Every driver of an agent, and every subagent it starts, has a **thread**:
+- **v1** **decided (owner, 2026-12-03)** Every run of an agent, and every subagent it starts, has a **thread**:
   what it was given, what it thought and said, each tool call with its result, the subagents it started (each a
   link to a thread of its own, joined to the call that started it), and what x100 did about its actions (the gate's
   proposals and rulings, held actions, what was carried out, and landings), in the order they happened, like a
   session of Claude Code or T3 Code. All its context is in the thread: a person need not read terminal bytes to know
   what a run did. A thread whose capture is partial says so, and says how: a subagent whose call could not be told,
-  a gap, or a harness that gives only a summary. Two drivers of one agent on two tasks are two threads. **Built:**
+  a gap, or a harness that gives only a summary. Two runs of one agent on two tasks are two threads, and a run's thread carries on across its leases. **Built:**
   the builder's MCP server reads threads (`thread`, and the threads of a task at the end of `task`), the protocol
   carries them (`threads.list`, `threads.read`, `threads.subscribe`), the Team view of the app and of the terminal
   interface shows them as above, and a task's discussion lists the runs that acted for it, each a link that opens
@@ -314,7 +316,7 @@ Each item is tagged:
   words. Each change the team has not moved on from has Revert, which puts the team back as the change found
   it; one that cannot be reverted says why. In the app it is the Team tab's History; in the terminal interface,
   under the Team tab's tree.
-- **v1** The Team tab can list drivers instead of agents: every live and warm driver in the project, with its
+- **v1** The Team tab can list connections instead of agents: every live and warm connection in the project, with its
   agent, harness, model, effort, machine, state, how full its context is, and what it has cost.
 - **later** Richer per-agent views: a live browser view for an agent driving a browser, an editor view with the
   file and line being changed.
@@ -578,7 +580,7 @@ Each item is tagged:
   97% the project lead and the leads wait too, and work already begun runs to the end of the window. A turn that stops on
   a limit anyway moves its work to another allowed harness, or queues it until the time the limit names; nothing
   is retried in a loop. A limit that comes back on the same model before the reset it named counts toward the
-  three driver failures that hold an agent for a while. **v1 (T-226)** The builder can release a window x100
+  three connection failures that hold an agent for a while. **v1 (T-226)** The builder can release a window x100
   held wrongly with `x100 release-window` or the MCP tool `release_window`. The window then reads as unknown
   until its harness reports it again. When the window resets, queued work starts in order: work in flight, the project lead, the leads,
   then workers, urgent before normal before later as the delegator marked them. The thresholds are settings.
@@ -593,7 +595,7 @@ Each item is tagged:
 
 ### Log
 
-- **v1** Every action by every agent, newest first: who, when, what. Includes driver choices and handoffs, jobs
+- **v1** Every action by every agent, newest first: who, when, what. Includes connection choices and handoffs, jobs
   scheduled and fired, workers started, files added or removed, deploys, settings the builder changed, and the
   rating of the builder's first message with the project lead's model and effort it chose.
 - **v1** Each line about a network request names its method, its path and its host, such as "POST
@@ -612,7 +614,7 @@ Each item is tagged:
 
 The Log opens on Compact outcomes in the app, terminal and builder MCP. Show housekeeping adds
 only warm-period scheduling and cancellation, checkpoints, context reports, turn charges and branch
-refreshes. Audit shows every raw row. User jobs, driver transitions, failures, notices and
+refreshes. Audit shows every raw row. User jobs, lease transitions, failures, notices and
 decision-model charges remain in Compact. The terminal Log uses `h` for housekeeping and `a` for
 audit; `x100 log --housekeeping` and `--raw` select the same views.
 
@@ -675,7 +677,7 @@ unknown outcome and the builder checks what happened upstream before another wri
 - **v1** Harnesses x100 may use: lists only configured harnesses, one row per harness and account rather than per
   model, with a toggle to allow or turn off each account. An allowed account brings every model its harness
   reports it offers, so no setting names a model. A new project allows every local login x100 finds, and no API
-  key until the builder allows it. Turning one off hands the work of any driver using it to another driver. A `+` button connects additional Claude Code, Codex or Antigravity accounts, each with its own
+  key until the builder allows it. Turning one off hands the work of any connection using it to another. A `+` button connects additional Claude Code, Codex or Antigravity accounts, each with its own
   local login directory or vault API key, so multiple subscriptions or keys can run with seamless handover.
 - **v1** Each agent's effort range is the project lead's to manage. Settings does not show it, and the builder does
   not set it there.
@@ -699,8 +701,8 @@ unknown outcome and the builder checks what happened upstream before another wri
   Decisions API, or TypeSafe AI's Jev). One or more providers can be added with `+`, toggled on or off
   independently, and configured via a settings cog shown on hover to the left of the toggle (to adjust confidence
   threshold, replace the API key, or remove the provider). The active enabled provider rates the risk of actions no
-  rule covers, rates how hard the builder's first message and each new task of the builder's are (see [Drivers
-  and handoff](#drivers-and-handoff)), routes cold follow-up turns within a lead's effort range, suppresses wakes on FYI-only worker comments that
+  rule covers, rates how hard the builder's first message and each new task of the builder's are (see [Runs
+  and handoff](#runs-and-handoff)), routes cold follow-up turns within a lead's effort range, suppresses wakes on FYI-only worker comments that
   mention no one, auto-retries flaky merge checks once before failing the merge, and backs the `classify_batch`
   tool so agents can classify batches of items in parallel without burning frontier tokens. With none enabled,
   unruled reads go through, unruled writes are held, triage defaults safely (no effort override, comments wake,
@@ -756,8 +758,8 @@ unknown outcome and the builder checks what happened upstream before another wri
     cargo's registry token, `~/.git-credentials`, `~/.ssh`, `~/.config/gh`, a harness's login, x100's own data),
     or the project's own folder, is refused; so is a variable x100 sets itself or one whose name says it holds
     a secret. The paths and variables reach every agent's sandbox, the check command's and the objective's, and
-    take effect at an agent's next turn. With a build room set, a driver of the project starts only while the
-    disk has the daemon's floor free and the build room again for it and for each of the project's live drivers;
+    take effect at an agent's next turn. With a build room set, a connection of the project starts only while the
+    disk has the daemon's floor free and the build room again for it and for each of the project's live connections;
     a check waits for the floor and one build room. Settings has a part of its own for these in the app and
     three rows in the terminal interface.
   - **proposed (R12)** Once an agent's work has merged and it holds no other task, the files git ignores in its
@@ -798,7 +800,7 @@ unknown outcome and the builder checks what happened upstream before another wri
     for text fields; immediately on selection for dropdowns, toggles, and file/folder pickers) with no "Set"
     button beside field values. In the terminal interface, Ctrl-G opens it from anywhere but a question being
     answered, the first message's box included, and Esc goes back to where the builder was.
-  - **proposed** It shows every setting `daemon.set_setting` takes, under Agents and drivers, Usage windows, The
+  - **proposed** It shows every setting `daemon.set_setting` takes, under Agents and connections, Usage windows, The
     machine's room, Scheduling, Sandbox, Decision model and The desktop app. Each has a label, a sentence on what
     it does, its value as the daemon holds it, and its default.
   - **proposed** A length of time is written as `10m`, `2h` or `90s`, a bare number being minutes; a size as `50G`
@@ -810,7 +812,7 @@ unknown outcome and the builder checks what happened upstream before another wri
   - **proposed** Where new projects' folders are made has no Default: until it is set, it is the daemon's own
     (`~/x100`, or the daemon's `--projects-root`), which no change can name. Once set, it can only be set to
     another folder. Making that possible changes a stored event, which is the owner's to decide.
-  - **proposed** Running drivers without a sandbox asks before it turns on, on this page and in a project's
+  - **proposed** Running connections without a sandbox asks before it turns on, on this page and in a project's
     Sandbox part alike, and turns off without asking.
   - **proposed** Connecting a decision model, Homebox or GitHub takes a key or a sign-in, so each stays a part of a
     project's Settings tab, which the page names and opens. In the app those parts and the Sandbox part are headed
@@ -867,15 +869,15 @@ say whether its teams climb better than a lone agent or a team that never change
 
 ### Bring your own tools, agents, stack, O/S
 
-- **v1** x100 runs the agent harnesses the builder already has as drivers, on the builder's existing logins,
-  subscriptions included. Each such driver runs in a terminal of its own, which the builder sees by opening the
+- **v1** x100 runs the agent harnesses the builder already has, each as a connection, on the builder's existing logins,
+  subscriptions included. Each such connection runs in a terminal of its own, which the builder sees by opening the
   agent in the Team tab. First targets are Claude Code, Codex and Antigravity. Others, including a custom harness around any
   LLM, plug in through one harness interface.
 - **v1** Agents use the builder's own tools and accounts: git hosting, cloud, databases.
 - **v1** Runs on the builder's operating system. `ARCHITECTURE.md` says which come first.
 - **page only** The fifty-odd logos are illustrative. They are not a list of integrations to build.
 
-### Drivers and handoff
+### Runs and handoff
 
 - **v1 (PRD-83)** The builder's model and effort pick in chat stays in force for the project lead until the builder
   changes it. Managers can give each task an ordered list of model and effort pairs with `delegate.models`.
@@ -885,7 +887,7 @@ say whether its teams climb better than a lone agent or a team that never change
   looks across every allowed harness for the cheapest eligible model at the target tier (the newest of those at
   one price), then steps down one tier at a
   time, then steps up to the nearest higher tier that fits. The Log explains the tier and any fallback when a
-  driver starts. For difficult architecture, security, concurrency or merge work, managers can
+  connection starts. For difficult architecture, security, concurrency or merge work, managers can
   explicitly choose stronger models. The builder can ask for Opus on all subtasks, or for Opus on manager tasks
   and Sonnet on leaf tasks. Managers apply that instruction with per-task lists and pass it to their managers.
 - **v1 (owner, 2026-11-17, asked 2026-11-14)** The project lead's model and effort fit what the builder asked for.
@@ -903,45 +905,46 @@ say whether its teams climb better than a lone agent or a team that never change
     leaves the project lead's range as it was, Medium to High for a new project. If no allowed harness offers a
     model on the rated tier, the project lead runs on the highest tier one does offer, so it always starts. Each harness
     says which tier each of its models is in, so a harness with other model names maps onto the same tiers.
-    The Log has the rating and its reason, and the line for the project lead's first driver names its model, effort
+    The Log has the rating and its reason, and the line for the project lead's first connection names its model, effort
     and tier and the rating that chose them. The first task, set up from the first message, is that message's
     request and is not rated again; a reflection is never rated, and a task started again is not new.
-- **v1** When a driver fails mid-task (it crashes, hangs, or its provider fails), x100 starts a compatible one,
-  from another provider if need be, which carries on from where the work stood. The agent, its task, its files
+- **v1** When a connection fails mid-task (it crashes, hangs, or its provider fails), x100 starts a compatible one,
+  from another provider if need be, under the run's next lease, which carries on from where the work stood. The agent, its task, its files
   and its history are unchanged, and the Log says what happened.
-- **v1 (T-210, owner, 2026-12-01)** A driver failing never fails the work. The agent whose turn failed is told
-  how, in the daemon's own words, and which items it is redoing. A driver that could not start at all (a broken
+- **v1 (T-210, owner, 2026-12-01)** A connection failing never fails the work. The agent whose turn failed is told
+  how, in the daemon's own words, and which items it is redoing. A connection that could not start at all (a broken
   worktree, a full disk, a program that would not run) is told to the agent's delegator at once, since the agent
   cannot mend it. After three failures in a row the agent is held, keeps its task, and shows in the list of what
   needs the builder with the last error; it is tried again when something new reaches it, and by itself after a
   wait that starts at the cool-off and doubles up to an hour.
-- **v1 (owner, 2026-12-01)** Infrastructure never fails a task. An agent that waits for a driver past its
+- **v1 (owner, 2026-12-01)** Infrastructure never fails a task. An agent that waits for room for a connection past its
   deadline (a day past when it was expected to start, by default) keeps its tasks and goes on waiting: it
   starts by itself once capacity returns, and the list of what needs the builder shows it with the reasons
   until then. A worker queued behind a weekly usage limit loses nothing.
 - **v1 (T-211, 2026-12-01)** Nothing sits stuck silently. A watchdog looks over each project when something
   could have become stuck and tells the manager who can act, in one inbox item, most urgent first: a report it
   has not reviewed (failed, or with nothing under it still going) after an hour, tasks waiting in a busy
-  worker's queue after two hours (with how many, since when and in what order), and an agent waiting for a
-  driver an hour past when it was expected to start, or held after its drivers kept failing. A manager is not
+  worker's queue after two hours (with how many, since when and in what order), and an agent waiting for
+  room an hour past when it was expected to start, or held after its connections kept failing. A manager is not
   told the same thing again for four hours, but is told at once of anything new. Each of these lengths is a
   daemon setting. A paused project, or one where nothing is stuck, hears nothing.
 - **v1 (T-226, 2026-11-30)** A model that refuses a turn's prompt as longer than its context window ("Prompt
   is too long") is not a usage limit or a provider failure.
   - Nothing is held or cooled off.
-  - The next driver prefers an allowed model with a larger window. Without one, it gets a shorter prompt: half of
+  - The next connection prefers an allowed model with a larger window. Without one, it gets a shorter prompt: half of
     the start pack's changing part and of the turn's inbox items. So the same model never gets the same prompt
     twice.
-  - After three refusals in a row, the agent is held as for any three driver failures; its task stays with it.
+  - After three refusals in a row, the agent is held as for any three connection failures; its task stays with it.
   - A turn's inbox items take at most a quarter of the model's window, and never more than 60,000
     characters. What does not fit waits, unhandled, for the agent's next turn, which is told how many wait.
-- **v1** x100 keeps every driver's context under half its window. Before an agent's next turn, a driver past
+- **v1** x100 keeps every connection's context under half its window. Before an agent's next turn, a connection past
   that share is compacted, or, where its harness cannot compact or compacting leaves it past the share, replaced
-  by a new driver that carries on from the progress note. A wait held open in a turn past the share ends the
+  by a new connection that carries on from the progress note. A wait held open in a turn past the share ends the
   turn. The Log shows each of these in one line, with the share the context was at.
-- **v1** x100 also hands work to a new driver on purpose: when a task's effort changes, or when the builder turns
-  off the driver's harness or model.
-- **v1** The builder can replace an agent's driver from the agent's view. The work hands off the same way.
+- **v1** x100 also hands work to a new connection on purpose: when a task's effort changes, or when the builder turns
+  off the connection's harness or model.
+- **v1** The builder has no control that replaces or stops one connection. Work moves to a new connection only by
+  a takeover or a planned handoff, and the builder stops work with Stop and Start again.
 
 ### Control everything from anywhere
 
@@ -949,8 +952,8 @@ say whether its teams climb better than a lone agent or a team that never change
   one.
 - **later** The same project, in step, on more than one device. A message typed on a phone appears on the
   laptop at once.
-- **later** Run drivers on any machine the builder has access to: a build server, a cloud GPU, another desktop,
-  a VM. A Machines list shows which drivers run where, and a handoff can move an agent's work from one machine
+- **later** Run connections on any machine the builder has access to: a build server, a cloud GPU, another desktop,
+  a VM. A Machines list shows which connections run where, and a handoff can move an agent's work from one machine
   to another.
 
 ### Stay in the loop, or out of it
@@ -964,8 +967,8 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** One list, across every project, shows everything that waits for the builder (the owner's decision of
   2026-11-17): held actions, every question the project lead asked that the builder has not answered, merges to review,
   budgets reached, agents stuck (an agent nothing allowed can run, a task reported failed that its delegator has
-  not reviewed, an agent that has waited too long for a driver, whose work is never given up for it, an agent
-  whose drivers kept failing, named with the
+  not reviewed, an agent that has waited too long for room, whose work is never given up for it, an agent
+  whose connections kept failing, named with the
   last error and when it is tried again, a project lead that
   stopped without answering), a harness that needs the
   builder (no login, its program gone, or a key or login still refused after a quarter of an hour of the
@@ -990,10 +993,10 @@ say whether its teams climb better than a lone agent or a team that never change
   what another trigger would have reflected on waits for the next reflection. Reflect now says the project is
   paused.
 - **v1** The builder stops a task or agent via the terminal interface (S) or CLI (`x100 stop`); in the desktop app,
-  Stop buttons are omitted from the Team and Tasks views. Every driver working under a stopped target ends at
+  Stop buttons are omitted from the Team and Tasks views. Every connection working under a stopped target ends at
   once, its work stays on its branch and in its worktree, its delegator is told, and it waits until the builder
   starts it again, which the same agents do. Stop everything, at the top of the list, pauses every project and
-  ends every driver at once; resuming a project starts it again.
+  ends every connection at once; resuming a project starts it again.
 - **v1** **decided (owner, 2026-11-28)** Pause, stop and the list of what needs the builder stand as built in R8: a
   running turn is let end on pause, a stop leaves the work uncommitted in the agent's worktree, and the other
   choices in `ARCHITECTURE.md`'s sections on them.
@@ -1050,7 +1053,7 @@ say whether its teams climb better than a lone agent or a team that never change
     a failed merge; the builder's message after the project lead's report as a correction, and one while the project lead works
     as a steer; a comment from the builder on a task or a file; a task that cost over twice what is usual at its
     effort. And five more beside the owner's list: work that failed, a report with no evidence, a score that rose,
-    a driver taken over after a crash, and work accepted first time. An agent's page and a task's row show them.
+    a connection taken over after a crash, and work accepted first time. An agent's page and a task's row show them.
 - **v1 (owner, 2026-11-17)** Reflection without a button. The project lead reflects by itself at each round's end, when
   the score has not improved for two rounds, after the builder's task is accepted, and on the builder's schedule,
   each a setting the builder can turn off.

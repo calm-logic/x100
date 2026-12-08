@@ -28,10 +28,10 @@ The owner's goal, 2026-11-17: "to transition into x100 itself for work instead o
 
    Its `origin` is then your checkout, a local path. x100 never pushes. When you want the work, pull it into
    your checkout from the clone (`git pull /home/ant/x100-in main`) and push as you do today.
-2. **Have room.** The daemon refuses a new driver under 50 GB free (`disk_floor`). Each agent that builds this
+2. **Have room.** The daemon refuses a new connection under 50 GB free (`disk_floor`). Each agent that builds this
    workspace and runs its tests takes up to 70 GB in its worktree (measured: see
    STATUS, R12). Set the project's build room below to 70 GB so that four agents need 330 GB free to all run.
-3. **Raise the stall timeout.** A driver silent for the stall timeout is taken over, and one that waits on a
+3. **Raise the stall timeout.** A connection silent for the stall timeout is taken over, and one that waits on a
    command it started gets six times that. The whole test suite of this workspace is one command of 15 to 40
    minutes in a sandbox, past the default of 30. In the app, open "Settings for every project" at the foot of the
    sidebar (Ctrl-G in the terminal interface) and set Stall timeout to `10m`, which gives a running command an
@@ -51,7 +51,7 @@ Then, in the project's Settings, before the first message:
 | Setting | Value | Why |
 |---|---|---|
 | The project's sandboxes, shown read-only | `~/.cargo/bin:~/.cargo/registry:~/.cargo/git:~/.rustup`, written out in full | The toolchain pinned by `rust-toolchain.toml` and the crates already fetched. Never `~/.cargo` whole, which x100 refuses: it would show a registry token. |
-| Variables | `CARGO_HOME=/home/ant/.cargo RUSTUP_HOME=/home/ant/.rustup CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=8` | Without the first two, `cargo` in a sandbox finds no toolchain, and rustup downloads 1.5 GB of one into each driver's home through x100's proxy (seen in R12). The jobs keep four builds from taking the machine down, as on 2026-11-17.  |
+| Variables | `CARGO_HOME=/home/ant/.cargo RUSTUP_HOME=/home/ant/.rustup CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=8` | Without the first two, `cargo` in a sandbox finds no toolchain, and rustup downloads 1.5 GB of one into each connection's home through x100's proxy (seen in R12). The jobs keep four builds from taking the machine down, as on 2026-11-17.  |
 | Disk for each build | 70G | See above. |
 | Review before merge | On | Every task's landing on main waits for you. |
 | Check command | see below | |
@@ -119,7 +119,7 @@ project's code directory too, with a unit test on two paths and a test through t
 
 Why it is small and safe: one function and the place the daemon builds the probe, one test of each kind, no stored
 shape and no protocol change, and it changes nothing for a project under the projects root. A wrong fix refuses
-drivers it should not, which the existing capacity tests catch.
+connections it should not, which the existing capacity tests catch.
 
 The brief, as you would send it in the chat: "Build the fix in docs/DOGFOOD.md, The first milestone, under the
 rules in AGENTS.md. A worker builds it with its test, another worker verifies it without the first one's help:
@@ -146,14 +146,14 @@ As far as can be told before running it:
   carries `AGENTS.md` (shown in R12); `CLAUDE.local.md` is not in git, so no agent sees its rules: the rules it
   holds that an agent needs (one cargo command at a time, the build jobs) are in the variables above.
 - Record the run in `docs/STATUS.md`, unless the brief asks the project lead to.
-- Watch the first long command: a real Claude Code driver stops a command it runs itself after its own limit (two
+- Watch the first long command: a real Claude Code connection stops a command it runs itself after its own limit (two
   minutes unless the command asks for up to ten). The suite is longer, so a worker must run it with
   `start_process` and read its log, or leave it to the check. The start pack says the first; whether a real model
   does is what this run finds out.
 
 ## Stopping, and getting the repository back
 
-- **Stop:** Stop everything in x100 (or `x100 stop-everything`), which ends every driver and keeps all work on
+- **Stop:** Stop everything in x100 (or `x100 stop-everything`), which ends every connection and keeps all work on
   its branches.
 - **Leave the repository as you found it:**
 

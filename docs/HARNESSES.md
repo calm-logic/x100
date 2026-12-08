@@ -1,6 +1,6 @@
 # How Claude Code, Codex and Antigravity are run
 
-Research notes for anyone working on the harness drivers (`crates/x100-harness`): how each program is started,
+Research notes for anyone working on the harness adapters (`crates/x100-harness`): how each program is started,
 what it reports, and what running it showed. The first part covers the structured interfaces M3 drives. The
 second covers running each as a terminal program on a local login, which M3T drives.
 
@@ -33,7 +33,7 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   API-key requests. (installed) `--resume <id>` finds the session by its id under any project folder of its
   config directory, so it resumes from another working directory: checked on 2.1.333 with a session file
   under `projects/<dir a>/`, started from `dir b` against a local capture server, whose request held the
-  earlier messages (2026-12-02). An agent's driver on its next task relies on it, with the session's files
+  earlier messages (2026-12-02). An agent's connection on its next task relies on it, with the session's files
   copied into the new sandbox's config directory.
 - **Cost and context.** `total_cost_usd` is a running total at list price, so a turn's cost is the difference.
   Context fill comes from `get_context_usage` or `modelUsage[model].contextWindow`.
@@ -44,7 +44,7 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
 - **MCP for one run.** `--mcp-config <file-or-json> --strict-mcp-config`. Server types: stdio, http, sse, ws.
   No Unix socket. Tools appear as `mcp__x100__<tool>`.
 - **Model and effort.** `--model`, `--effort low|medium|high|xhigh|max`. `CLAUDE_CODE_EFFORT_LEVEL` overrides
-  the flag, so drivers get a clean environment.
+  the flag, so connections get a clean environment.
 - **Stop.** `interrupt` ends the turn. Closing stdin ends the process. SIGTERM exits 143 and kills the process
   trees of running Bash commands. Whether stdio MCP children are always reaped is unknown, so kill the group.
 - **Provider failures.** Error categories on `assistant.error` and `api_retry.error`. Provider or account:
@@ -64,7 +64,7 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
 - **Proxy.** Honours `HTTPS_PROXY` and takes extra authorities from `NODE_EXTRA_CA_CERTS`. `ANTHROPIC_BASE_URL`
   moves the base URL. Main host `api.anthropic.com`. `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` cuts the
   optional hosts.
-- **Isolation.** `--bare`, `--setting-sources ""`, `--strict-mcp-config`, a per-driver `CLAUDE_CONFIG_DIR`,
+- **Isolation.** `--bare`, `--setting-sources ""`, `--strict-mcp-config`, a per-connection `CLAUDE_CONFIG_DIR`,
   `DISABLE_AUTOUPDATER=1`. The CLI updates itself often, so record the version and feature-detect from
   `system/init.capabilities`.
 - **Prices per million tokens** (docs). Fable 5.2: 8 in, 40 out. Opus 5.5: 4 and 20. Sonnet 5.5: 2 and 10.
@@ -77,7 +77,7 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
 
 - **Run.** `codex app-server --listen stdio://`. JSON-RPC 2.0 as JSON lines: `initialize`, `initialized`,
   `thread/start`, `turn/start`. Marked experimental, and used by Codex's own IDE clients. `codex exec --json`
-  is one turn per process with string-only errors, so it is not the base for a driver. (installed)
+  is one turn per process with string-only errors, so it is not the base for an adapter. (installed)
 - **Stream.** `item/agentMessage/delta`; `item/started` and `item/completed` for commands, file changes and MCP
   calls; `thread/tokenUsage/updated`; `turn/completed` with a status and `codexErrorInfo`. The schema is
   generated for the exact installed version.
@@ -90,7 +90,7 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
 - **Permission hook.** `item/commandExecution/requestApproval` and `item/fileChange/requestApproval`. With
   Codex's own sandbox off they fire only when `approvalPolicy: "untrusted"` is sent on `thread/start`; the
   config file refuses that value. A denial is `decline` and carries no reason.
-- **MCP for one run.** `-c mcp_servers.x100.url=...` with `bearer_token_env_var`, or a per-driver `CODEX_HOME`.
+- **MCP for one run.** `-c mcp_servers.x100.url=...` with `bearer_token_env_var`, or a per-connection `CODEX_HOME`.
   stdio and HTTP. No Unix socket. Tool timeout defaults to 60 seconds.
 - **Model and effort.** Set on `thread/start` and `turn/start`. Efforts low to max, plus `ultra`, which starts
   sub-agents of its own and is not offered by x100. Live list from `model/list`.
@@ -109,7 +109,7 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   model describing the failure in its own words. The warning's reason varies (a missing host, the feature
   off), and so does its ending: "Code mode will fail closed" leaves the model no `exec`, while "Falling back to
   direct tools" still reaches x100's tools. Any code-mode outage that fails closed, whatever its reason, fails
-  the driver and blocks the harness (`Blocked::ProgramMissing`) until the builder acts, and the Log line says
+  the connection and blocks the harness (`Blocked::ProgramMissing`) until the builder acts, and the Log line says
   so: "Codex is blocked until you act: its code mode failed closed, so its model cannot reach x100's tools.
   Codex said: …". A fallback is passed on as a warning only. The model's words are not read. Recorded against the fake provider in
   `crates/x100-harness/fixtures/failures/` and checked by
@@ -118,7 +118,7 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   ChatGPT login is OAuth with refresh, not a static token.
 - **Proxy.** `CODEX_CA_CERTIFICATE` for the authority. It honours `HTTPS_PROXY`. With its optional features
   on it reaches for chatgpt.com and github.com; with x100's list turned off it reaches for nothing else.
-- **Isolation.** A per-driver `CODEX_HOME` with a config x100 writes: `project_doc_max_bytes=0`,
+- **Isolation.** A per-connection `CODEX_HOME` with a config x100 writes: `project_doc_max_bytes=0`,
   `sandbox_mode="danger-full-access"`, `approval_policy="never"`, `check_for_update_on_startup=false`, and
   `[agents] enabled=false`, without which Codex 0.171 offers the model `spawn_agent` and its other sub-agent
   tools even with the deprecated `[features] multi_agent=false`.
@@ -151,7 +151,7 @@ Researched and verified against `agy 1.5.14` on the local fake provider (no mode
   conversation.
 - **Compaction.** `session/prompt` with `/compact` compacts the conversation.
 - **Permission hook.** Without `--dangerously-skip-permissions`, `agy` sends `session/request_permission`
-  JSON-RPC requests with `toolCall` and `options` (`allow_once` / `reject_once`). The driver forwards them to
+  JSON-RPC requests with `toolCall` and `options` (`allow_once` / `reject_once`). The adapter forwards them to
   the daemon and auto-allows `mcp_x100_*` calls since the daemon gates its own tools.
 - **MCP for one run.** Passed in `session/new` and `session/resume` as an HTTP MCP server (`name: "x100"`,
   `url`, `Authorization: Bearer <token>`). Tools are declared to the model as `mcp_x100_<tool>` (with a
@@ -159,9 +159,9 @@ Researched and verified against `agy 1.5.14` on the local fake provider (no mode
 - **Provider failures.** When Gemini returns an HTTP error (401, 403, 500, or exhausted 429 retries), `agy`
   emits an `agent_message_chunk` prefixed with `agent executor error:` carrying the HTTP status and RPC status
   (`UNAUTHENTICATED`, `PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, `INTERNAL`) before finishing `session/prompt`.
-  The driver detects that chunk and emits `ConnectionOutput::Failed` with `classify_antigravity`. In 1.5.14, 401,
+  The adapter detects that chunk and emits `ConnectionOutput::Failed` with `classify_antigravity`. In 1.5.14, 401,
   403 and 500 fail promptly, while 429 uses internal backoff before giving up. A `RESOURCE_EXHAUSTED` that
-  reaches the driver is a spent quota: it spends the account, since the next cheapest model is often on the
+  reaches the adapter is a spent quota: it spends the account, since the next cheapest model is often on the
   same account (T-011). No raw line of a real one has been recorded; its fixture has the shape above and says
   so. That shape carries only the HTTP status, a message and the RPC status, with no quota id or retry delay
   to tell a per-minute quota from a daily one, and no reset. So the account is held for its backoff (owner,
@@ -185,11 +185,11 @@ Researched and verified against `agy 1.5.14` on the local fake provider (no mode
     models (`gemini-4-neon` top, `gemini-4-hydrogen` mid, `gemini-3.8-flash` small).
   - `AntigravityLogin` (`HarnessKind::AntigravityLogin`): uses the builder's local Google login at
     `~/.gemini/antigravity-cli` (overridable via `--antigravity-login` or `X100_ANTIGRAVITY_LOGIN`). Each
-    driver gets its own `HOME` and symlinks `antigravity-oauth-token` without x100 ever reading it. In a
+    connection gets its own `HOME` and symlinks `antigravity-oauth-token` without x100 ever reading it. In a
     sandbox the link names that file bound alone; how `agy` rewrites it on a refresh was not seen, and a rename
-    over it fails, when the driver's failure says to sign in to `agy` again outside x100. Also offers
+    over it fails, when the connection's failure says to sign in to `agy` again outside x100. Also offers
     `gemini-4-argon` and hosted Claude models (`claude-opus-5-5`, `claude-sonnet-5-5`).
-- **Isolation.** Each driver runs with `HOME=<driver_dir>/home` so `~/.gemini/GEMINI.md` and personal settings
+- **Isolation.** Each connection runs with `HOME=<connection_dir>/home` so `~/.gemini/GEMINI.md` and personal settings
   are never loaded, with telemetry and built-in customizations disabled. `agy` sends a background title request
   to `flash-lite`; `FakeProvider` answers it without consuming the test queue.
 
@@ -237,7 +237,7 @@ speaks ACP directly via `agy acp`.
   failure, that the placeholder key reaches the proxy, and that the proxy and authority settings are honoured.
 - **Paid**, each under about a cent, on Haiku 5.5 and gpt-6-luna at low effort, about six runs per harness:
   two turns keep context; compaction on request; the permission hook (under `--bare` for Claude, with the
-  sandbox off for Codex); an MCP tool call with a per-driver token; a clean stop with nothing left running;
+  sandbox off for Codex); an MCP tool call with a per-connection token; a clean stop with nothing left running;
   and M3's own check, the one-file edit.
 
 ## As terminal programs, on local logins (M3T)
@@ -299,7 +299,7 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   thread and started a turn got the structured events, and the terminal drew the turn. Not yet tried: the
   daemon creating the thread first and the terminal attaching to it.
 - **Fallback: the terminal alone.** `codex --no-daemon --dangerously-bypass-approvals-and-sandbox "first
-  prompt"` with a per-driver `CODEX_HOME`. The pack goes in `developer_instructions`. Hooks go in `hooks.json`,
+  prompt"` with a per-connection `CODEX_HOME`. The pack goes in `developer_instructions`. Hooks go in `hooks.json`,
   trusted by a hash in the config: `Stop`, `Interrupt`, and `PostModelRequest` with each request's tokens and
   its failure. There is no hook for a failed turn's end. It reports `OSC 7501` states unasked.
 - **A further turn.** Paste, then Enter more than 120 ms later. Enter mid-turn steers the running turn.
@@ -308,7 +308,7 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   0.171 follows a link to `auth.json`, writes the new file beside the file it names and renames it over it, and
   locks `auth.json.lock` there too; a file bound alone fails with "Resource busy (os error 16)" (seen with
   `codex login --with-api-key` on a dummy file in bubblewrap, 2026-11-28). In a sandbox that is what x100 shows
-  it, so a Codex terminal driver fails at its first refresh; the failure reads "Codex could not save its refreshed
+  it, so a Codex terminal connection fails at its first refresh; the failure reads "Codex could not save its refreshed
   login inside the sandbox ... Run `codex login` outside x100 to sign in again, then say in Settings that you have
   logged in." How often 0.171 refreshes was not found in its program.
   With a ChatGPT login the terminal needs chatgpt.com reachable at start.
@@ -333,31 +333,31 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
 - **OpenAI.** Its app-server page says a local or open-source application using app-server authentication can
   continue to, and that it was never permitted for commercial or hosted services. Heavy automation is unclear.
 
-### Corrected by M3T, which built the terminal drivers
+### Corrected by M3T, which built the terminal adapters
 
 - `SessionStart` never reaches an `http` hook, so readiness comes from `OSC 7501 idle`. The first turn is typed
   like the rest, not given as an argument.
-- Claude's session file lags the `Stop` hook. The driver re-reads it until the last message appears.
+- Claude's session file lags the `Stop` hook. The adapter re-reads it until the last message appears.
 - The answer to Claude's `OSC 7501` probe must come before the device-attributes answer from the same read.
-- `codex resume` refuses a thread not yet stored, so the driver writes one note into the thread and names it
+- `codex resume` refuses a thread not yet stored, so the adapter writes one note into the thread and names it
   before attaching the terminal. Naming it also stops the extra title request.
 - Codex's terminal fetches an announcement from raw.githubusercontent.com at every start, with no setting to
   stop it.
-- A terminal driver reaches the builder's login through a link, not a copy. In a sandbox, since 2026-11-28,
+- A terminal connection reaches the builder's login through a link, not a copy. In a sandbox, since 2026-11-28,
   its home links a directory of the agent's own into which only the builder's `.credentials.json` is bound
   (`make_home` in `crates/x100-harness/src/claude/terminal/mod.rs`), and its Codex home and Antigravity home link
   the token file, bound alone into such a directory (`crates/x100-harness/src/codex/terminal.rs`,
   `antigravity/mod.rs`); ARCHITECTURE's "What a sandbox shows of a login" says why. The M3T subagent's run on a maintainer's real
   logins started both programs with a link to the whole directory and no login screen (`docs/STATUS.md`, M3T);
   the narrower view started both on dummy logins (`x100d/tests/sandbox_real.rs`, `terminal.rs`). A token
-  refresh through either, and many drivers on one login at once, have not been observed.
+  refresh through either, and many connections on one login at once, have not been observed.
 
 ### Open until a real login settles it
 
-- **Sharing one login among many drivers.** Both programs rewrite the login file when the token refreshes. A
-  copy per driver would go stale when another driver refreshes, and a read-only mount breaks the rewrite, as a
-  single-file mount does for Codex, whose sandboxed drivers so fail at their first refresh. Claude Code takes a
-  single-file mount (see its Login above). Drivers on one
+- **Sharing one login among many connections.** Both programs rewrite the login file when the token refreshes. A
+  copy per connection would go stale when another connection refreshes, and a read-only mount breaks the rewrite, as a
+  single-file mount does for Codex, whose sandboxed connections so fail at their first refresh. Claude Code takes a
+  single-file mount (see its Login above). Connections on one
   Claude Code login share the lock beside their directories; they do not share a lock with the builder's own
   Claude Code, so a refresh by both in the same second is not ruled out. On macOS Claude's login is not a file
   at all. A real run settles it.
@@ -368,14 +368,14 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   resets 11pm" or "You've hit your weekly limit · resets Nov 16, 11pm", in the machine's local time, and older
   versions with "Claude usage limit reached. Your limit will reset at 3pm". Whether the turn's `StopFailure`
   carries these words, a category, or neither, and whether Codex's `usageLimitExceeded` comes with its windows
-  at 100%, a real login at its limit settles. The drivers read the words from the hook first and the screen
+  at 100%, a real login at its limit settles. The adapters read the words from the hook first and the screen
   second (`crates/x100-harness/src/limits.rs`). On the screen only a line that begins as Claude Code's own notice
   counts (`limits::limit_notice`), so a model's words about limits never end a turn as a usage limit. A start that
   never shows the prompt fails with the screen it showed; the thread's error item keeps only the first line.
 
 ### What a harness sends besides the work (2026-11-28)
 
-Every driver x100 starts, in a terminal or headless, has its program's own switches for telemetry and other
+Every connection x100 starts, in a terminal or headless, has its program's own switches for telemetry and other
 non-essential traffic on, so nothing of it reaches the proxy for the builder to judge. The proxy still holds a
 host no rule covers, and there is no rule that lets a telemetry host through: what sends anyway is seen.
 
@@ -386,18 +386,18 @@ host no rule covers, and there is no rule that lets a telemetry host through: wh
   every tunnel, asked for `api.anthropic.com` alone (3 attempts), as it did without them (22 attempts while it
   retried); neither run reached the point where it sends telemetry, so what a working session sends with them on
   was not seen.
-- **Codex** (the `config.toml` each driver gets): `check_for_update_on_startup = false`, `[analytics] enabled =
+- **Codex** (the `config.toml` each connection gets): `check_for_update_on_startup = false`, `[analytics] enabled =
   false`, `[feedback] enabled = false`, and `[otel]` with `exporter`, `trace_exporter` and `metrics_exporter` all
   `"none"`, which 0.171 accepts (it refuses an unknown exporter by name).
 - **Antigravity**: `agy acp --disable-telemetry`, its one switch for it.
 
-What a harness sends anyway is listed by exact request in `Harness::telemetry` and dropped on that harness's drivers'
+What a harness sends anyway is listed by exact request in `Harness::telemetry` and dropped on that harness's connections'
 proxy route alone, before the gate (`ARCHITECTURE.md`, "Gate"): Claude Code, `POST
 http-intake.logs.us5.datadoghq.com/api/v2/logs`; Antigravity, `POST play.googleapis.com/log`; Codex, none seen. Only
 what has been seen sent is listed, so another harness's telemetry or another site's host is held as before.
 
 The builder denied a `POST http-intake.logs.us5.datadoghq.com` on 2026-11-28 (action `act_01M8HN7ZJZ8HE73HP6MDN6DZMS`,
-12:03:56 CST). It was not a driver's: an agent ran the real `claude -p` by hand in its sandbox with a clean
+12:03:56 CST). It was not a connection's: an agent ran the real `claude -p` by hand in its sandbox with a clean
 environment and none of these variables, to check a login, seconds before. Anyone who runs a harness by hand in a
 sandbox sets the same variables first.
 
@@ -429,7 +429,7 @@ it, as seen on Claude Code 2.1.333 against the fake provider (no model was calle
   Only a real run with a subscription login proves a real model chooses to call a child's tool and that the login's
   own limits hold; the fake harness proves the launch configuration and the daemon's scope.
 - **Claude Code in a terminal: subagents.** `Agent` (named `Task` before) starts a subagent, in the background by default
-  (`tool_response.status: "async_launched"`, with its `agentId`), so the driver's turn can end while a subagent goes on, and
+  (`tool_response.status: "async_launched"`, with its `agentId`), so the connection's turn can end while a subagent goes on, and
   it starts a turn of its own to hear each report back (a `<task-notification>` row, then a `Stop` hook of its own).
   Under the session file `<dir>/<session>.jsonl`, each subagent has `<session>/subagents/agent-<id>.jsonl`, whose rows all say
   `isSidechain: true` and `agentId: <id>`, and `agent-<id>.meta.json`: `toolUseId` (the spawning call), `agentType`,
@@ -437,7 +437,7 @@ it, as seen on Claude Code 2.1.333 against the fake provider (no model was calle
   `SubagentStart` and `SubagentStop` (with `agent_id`, `agent_type`, `agent_transcript_path` and the last message);
   every other hook a subagent causes carries `agent_id` and `agent_type`, including its `PreToolUse`, `PostToolUse` and
   `StopFailure`; the spawning call's own `PostToolUse` carries `tool_response.agentId`. Before x100 read `agent_id`, a
-  subagent's tool call was recorded as the driver's own, and a subagent's `StopFailure` failed the driver's turn (seen on the
+  subagent's tool call was recorded as the connection's own, and a subagent's `StopFailure` failed the connection's turn (seen on the
   first run of this work). No hook order is promised: `SubagentStart` came both before and after the spawning call's
   `PostToolUse`. The session file also holds rows that are not messages (system prompt and request blobs under
   `attachment`, `api-request*`, `file-history-snapshot`); none is read. One request's content blocks are one row each, all
@@ -447,13 +447,13 @@ it, as seen on Claude Code 2.1.333 against the fake provider (no model was calle
   call) and `agent_id`; `system/task_started` has `tool_use_id`, `task_id` (the same as `agent_id`), `subagent_type`,
   `description` and `prompt`; `system/task_notification` has `status` and a `summary`; `task_progress` and `task_updated` say
   more. A turn's `result` totals the subagents' usage, and the parent starts further turns of its own, each with a `result`,
-  when subagents report. With 2.1.333, the request to a scripted provider omitted Agent even when the driver explicitly
-  supplied `--tools Bash,Edit,Read,Agent` and an x100 helper via `--agents`. The driver keeps `--bare` for
+  when subagents report. With 2.1.333, the request to a scripted provider omitted Agent even when the adapter explicitly
+  supplied `--tools Bash,Edit,Read,Agent` and an x100 helper via `--agents`. The adapter keeps `--bare` for
   isolation. A headless child therefore needs its own x100 delegated run. In the terminal the native Agent
   tool is available. With the installed CLI and a scripted provider, a child called the parent's authenticated
   x100 MCP server and received its reply. The transcript placed both on the child thread. Subscription logins
   have not been verified.
-- **Thinking and full capture, per adapter (updated K3a/K3b, 2026-12-07).** Full reasoning and tool payloads that each harness exposes are captured into `thread_items` and redacted of credential values at the storage boundary (replacing the earlier summary-only rule). Claude Code (headless and terminal): `thinking` block text (never encrypted `redacted_thinking` blobs or signatures), tool calls and results, subagent lifecycles, and compaction boundaries. Codex: `reasoning` `summary` and plain `content` text when present, plus command, file change, and tool items. Antigravity: `agent_thought_chunk` text joined into one item per run of chunks, tool calls and results, and subagent boundaries. Unattributed subagent items (`agent:<id>`) and any capture gaps are recorded explicitly (`Partial::Unattributed`, `ItemBody::CaptureGap`) and never silently dropped. Each item has a source that the harness names (a session row's uuid, a message, item or call id) or, where it names none, one x100 counts, which carries the driver (`scope:driver:tag:n`), so a later driver of the same run that replays a resumed session stores and charges nothing twice. One conversion turns a harness's output into a thread item (`x100-harness/src/entry.rs`); the daemon and the adapters' replay tests both use it. A harness's model change mid-run is a `model_change` item, apart from the `driver_started` item that opens each driver. Codex shows a growing message, reasoning or command output at its first delta and then at most every 250 ms until it completes.
+- **Thinking and full capture, per adapter (updated K3a/K3b, 2026-12-07).** Full reasoning and tool payloads that each harness exposes are captured into `thread_items` and redacted of credential values at the storage boundary (replacing the earlier summary-only rule). Claude Code (headless and terminal): `thinking` block text (never encrypted `redacted_thinking` blobs or signatures), tool calls and results, subagent lifecycles, and compaction boundaries. Codex: `reasoning` `summary` and plain `content` text when present, plus command, file change, and tool items. Antigravity: `agent_thought_chunk` text joined into one item per run of chunks, tool calls and results, and subagent boundaries. Unattributed subagent items (`agent:<id>`) and any capture gaps are recorded explicitly (`Partial::Unattributed`, `ItemBody::CaptureGap`) and never silently dropped. Each item has a source that the harness names (a session row's uuid, a message, item or call id) or, where it names none, one x100 counts, which carries the lease (`scope:<run>/<generation>:tag:n`), so a later lease of the same run that replays a resumed session stores and charges nothing twice. One conversion turns a harness's output into a thread item (`x100-harness/src/entry.rs`); the daemon and the adapters' replay tests both use it. A harness's model change mid-run is a `model_change` item, apart from the `connection_started` item that opens each lease. Codex shows a growing message, reasoning or command output at its first delta and then at most every 250 ms until it completes.
 - **Codex.** x100 disables native agents. The RPC adapter handles `turn/completed` without checking the thread id.
   A child's completion could clear the parent's active turn and release its spend. Safe native support needs
   per-thread accounting and cancellation. Use an x100 delegated run meanwhile. The schema names the call
@@ -469,13 +469,13 @@ it, as seen on Claude Code 2.1.333 against the fake provider (no model was calle
   `x100-harness/tests/antigravity.rs`). Whether a type has MCP tools is the model's choice in its definition;
   x100 cannot set it through ACP. A separately delegated x100 run gets its own endpoint.
 - **Terminal-only interactions.** What a program draws and asks only on its screen (a trust dialog, a menu) is in no session
-  file or hook. It stays in the raw terminal, `terminal.read`, and a thread says its driver has one.
+  file or hook. It stays in the raw terminal, `terminal.read`, and a thread says its connection has one.
 
 ### Usage windows (R9)
 
 - **Claude Code** gives only its status line the login's windows: `rate_limits.five_hour` and
   `rate_limits.seven_day`, each `used_percentage` and `resets_at` in Unix seconds (seen on a Max login on
-  2026-11-12). The terminal driver records what the status line was last given and passes it on at every turn's
+  2026-11-12). The terminal adapter records what the status line was last given and passes it on at every turn's
   end, and the daemon records it when it says something new. The status line runs only now and then, so the
   figure can be a turn old.
 - **Codex** sends `account/rateLimits/updated` with `primary` and `secondary`, each `usedPercent`,
