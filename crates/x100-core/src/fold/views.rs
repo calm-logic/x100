@@ -187,8 +187,8 @@ impl ProjectState {
     }
 
     pub fn run_task(&self, agent: AgentId, task: Option<TaskId>) -> Option<TaskId> {
-        let team_lead = self.project().is_some_and(|p| p.team.lead() == agent);
-        task.filter(|_| !team_lead)
+        let is_lead = self.project().is_some_and(|p| p.team.lead() == agent);
+        task.filter(|_| !is_lead)
     }
 
     pub fn next_lease(&self, agent: AgentId, task: Option<TaskId>, fresh: RunId) -> Lease {

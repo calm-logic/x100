@@ -330,5 +330,5 @@ fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
     let table = o
         .screen
         .wait_for("project lead table", |s| s.contains("Optimizer"));
-    capture("agent-project-lead", &table);
+    capture("agent-chief", &table);
 }

@@ -60,7 +60,6 @@ Errors: rejected
         "build_output_cap": 32212254720,
         "build_slots": 2,
         "build_slots_dir": null,
-        "lead_and_team_leads_below": 97,
         "compact_at_context": 40,
         "cool_off": {
           "nanos": 0,
@@ -80,6 +79,7 @@ Errors: rejected
           "nanos": 0,
           "secs": 180
         },
+        "lead_and_team_leads_below": 97,
         "limit_fallback": {
           "nanos": 0,
           "secs": 3600
@@ -169,7 +169,6 @@ Errors: rejected
         },
         "budgets_reached": [],
         "chat": [],
-        "lead_range_set": false,
         "environments": {
           "env_00000000000000000000000001": {
             "id": "env_00000000000000000000000001",
@@ -185,10 +184,10 @@ Errors: rejected
         "files": {},
         "first_message": "awaited",
         "jobs": {},
+        "lead_range_set": false,
         "leases": {},
         "messages": {},
         "project": {
-          "lead": "agt_01M74XBRM00000000000000001",
           "code_dir": null,
           "created": 1794387601000,
           "homebox": null,
@@ -196,6 +195,7 @@ Errors: rejected
             "intent": "",
             "name": "Fernleaf"
           },
+          "lead": "agt_01M74XBRM00000000000000001",
           "objective": null,
           "paused": null,
           "preview": null,
@@ -253,8 +253,8 @@ Errors: rejected
         "skills": [],
         "specs": {},
         "spend": {
-          "team_leads": {},
-          "project": 0
+          "project": 0,
+          "team_leads": {}
         },
         "stops": [],
         "tasks": {},
@@ -320,12 +320,12 @@ Errors: not_found
       "by": "builder",
       "event": {
         "created": {
-          "lead": "agt_01M74XBRM00000000000000001",
           "charter": "Own Fernleaf's launch, from brief to a live site.",
           "effort": {
             "max": "max",
             "min": "low"
           },
+          "lead": "agt_01M74XBRM00000000000000001",
           "name": "Fernleaf",
           "settings": {
             "allowed": [
@@ -717,7 +717,6 @@ Errors: none
     "build_output_cap": 32212254720,
     "build_slots": 2,
     "build_slots_dir": null,
-    "lead_and_team_leads_below": 97,
     "compact_at_context": 40,
     "cool_off": {
       "nanos": 0,
@@ -737,6 +736,7 @@ Errors: none
       "nanos": 0,
       "secs": 180
     },
+    "lead_and_team_leads_below": 97,
     "limit_fallback": {
       "nanos": 0,
       "secs": 3600
@@ -1364,7 +1364,6 @@ Errors: not_found
   },
   "budgets_reached": [],
   "chat": [],
-  "lead_range_set": false,
   "environments": {
     "env_00000000000000000000000001": {
       "id": "env_00000000000000000000000001",
@@ -1380,10 +1379,10 @@ Errors: not_found
   "files": {},
   "first_message": "awaited",
   "jobs": {},
+  "lead_range_set": false,
   "leases": {},
   "messages": {},
   "project": {
-    "lead": "agt_01M74XBRM00000000000000001",
     "code_dir": null,
     "created": 1794387601000,
     "homebox": null,
@@ -1391,6 +1390,7 @@ Errors: not_found
       "intent": "",
       "name": "Fernleaf"
     },
+    "lead": "agt_01M74XBRM00000000000000001",
     "objective": null,
     "paused": null,
     "preview": null,
@@ -1448,8 +1448,8 @@ Errors: not_found
   "skills": [],
   "specs": {},
   "spend": {
-    "team_leads": {},
-    "project": 0
+    "project": 0,
+    "team_leads": {}
   },
   "stops": [],
   "tasks": {},
@@ -2555,8 +2555,8 @@ Errors: not_found, rejected
 ```json params
 {
   "budget": 15000000,
-  "team_lead": "agt_01M74XBRM00000000000000002",
-  "project": "prj_01M74XBRM00000000000000001"
+  "project": "prj_01M74XBRM00000000000000001",
+  "team_lead": "agt_01M74XBRM00000000000000002"
 }
 ```
 

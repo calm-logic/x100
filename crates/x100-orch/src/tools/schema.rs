@@ -591,7 +591,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
         ),
         Tool::SetBudget => object(
             &[
-                ("team_lead", id(AgentId::PREFIX, "The lead.")),
+                ("team_lead", id(AgentId::PREFIX, "The team lead.")),
                 ("budget", money("Its budget.")),
             ],
             &[],

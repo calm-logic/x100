@@ -11,5 +11,5 @@
 
 › Ask Codex to do anything
 
-  GPT-6-Luna low · /home/builder/code/todo-app/.x100/worktrees/lead/target/tmp/.tmpRNRagD/data/pro…
+  GPT-6-Luna low · /home/builder/code/todo-app/.x100/worktrees/chief/target/tmp/.tmpRNRagD/data/pro…
   ← for agents · ? for shortcuts

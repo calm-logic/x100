@@ -191,7 +191,7 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     let text = x.wait_for("the project lead's page", |s| {
         s.contains("c agents") && s.contains("Product") && s.contains("…")
     });
-    capture("agent-project-lead", &text);
+    capture("agent-chief", &text);
     open_row(&mut x, "Tech");
     x.wait_for("Tech's page", |s| s.contains("Lead > Tech"));
     x.send("c");

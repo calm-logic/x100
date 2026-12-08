@@ -370,7 +370,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             who(state, Party::Agent(*agent))
         ),
         InboxItem::BudgetReached { team_lead } => format!(
-            "{} reached its budget.\nLead: {team_lead}",
+            "{} reached its budget.\nTeam lead: {team_lead}",
             who(state, Party::Agent(*team_lead))
         ),
         InboxItem::Scored { round } => crate::rounds::words(state, *round),

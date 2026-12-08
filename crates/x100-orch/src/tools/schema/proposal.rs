@@ -28,7 +28,7 @@ pub(super) fn proposal() -> Value {
                 "fold",
                 object(
                     &[
-                        ("team_lead", agent("The lead.")),
+                        ("team_lead", agent("The team lead.")),
                         ("into", agent("Its new lead.")),
                     ],
                     &[],

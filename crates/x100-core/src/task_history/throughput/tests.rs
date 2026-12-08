@@ -22,7 +22,7 @@ fn minutes(text: &str, m: u64) -> Timestamp {
     at(text) + std::time::Duration::from_secs(m * 60)
 }
 
-const TEAM_LEAD: AgentId = AgentId::from_u128(1);
+const LEAD: AgentId = AgentId::from_u128(1);
 const WORKER: AgentId = AgentId::from_u128(2);
 
 fn assignment(delegator: Party, assignee: AgentId) -> Assignment {
@@ -59,10 +59,7 @@ fn opened(id: TaskId, opening: Opening) -> ProjectEvent {
 }
 
 fn delegated(id: TaskId) -> ProjectEvent {
-    opened(
-        id,
-        Opening::Delegated(assignment(Party::Builder, TEAM_LEAD)),
-    )
+    opened(id, Opening::Delegated(assignment(Party::Builder, LEAD)))
 }
 
 fn ev(task: TaskId, event: TaskEvent) -> ProjectEvent {
@@ -100,7 +97,7 @@ fn script() -> Log {
             at("2026-12-01T08"),
             ProjectEvent::Created {
                 name: "Fernleaf".into(),
-                lead: TEAM_LEAD,
+                lead: LEAD,
                 charter: "Run it.".into(),
                 effort: EffortRange::FULL,
                 settings: Settings {
@@ -124,7 +121,7 @@ fn script() -> Log {
                 role: "Worker".into(),
                 charter: "Work.".into(),
                 position: Position::Worker {
-                    parent: TEAM_LEAD,
+                    parent: LEAD,
                     effort: None,
                     manager: false,
                     budget: None,
@@ -182,13 +179,13 @@ fn script() -> Log {
         minutes("2026-12-02T05", 10),
         ev(
             H,
-            TaskEvent::Delegated(assignment(Party::Agent(TEAM_LEAD), WORKER)),
+            TaskEvent::Delegated(assignment(Party::Agent(LEAD), WORKER)),
         ),
     ));
     landed(&mut log, H, minutes("2026-12-02T05", 20));
     log.push((
         at("2026-12-02T07"),
-        opened(Q, Opening::Delegated(assignment(Party::Builder, TEAM_LEAD))),
+        opened(Q, Opening::Delegated(assignment(Party::Builder, LEAD))),
     ));
     log.push((
         minutes("2026-12-02T07", 30),
