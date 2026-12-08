@@ -142,8 +142,8 @@ async fn kill_test(first: Program, second: Program) {
         _ => unreachable!(),
     };
     assert_eq!(report.outcome, Outcome::Completed, "{report:?}");
-    let ceo = p.project().unwrap().ceo;
-    let leases: Vec<_> = p.agent(ceo).unwrap().leases.clone();
+    let lead = p.project().unwrap().lead;
+    let leases: Vec<_> = p.agent(lead).unwrap().leases.clone();
     let at = leases.iter().position(|d| *d == task_lease).unwrap();
     let next = p.lease(leases[at + 1]).expect("a connection took over");
     assert_eq!(
@@ -165,33 +165,33 @@ async fn kill_test(first: Program, second: Program) {
             Failure::ProcessExited { .. } | Failure::StreamBroke
         ))
     ));
-    let worktree = x100_store::Git::new(&folder).worktree_path(ceo);
+    let worktree = x100_store::Git::new(&folder).worktree_path(lead);
     let hello = std::fs::read_to_string(worktree.join("hello.txt")).unwrap_or_default();
     assert!(hello.to_lowercase().contains("hello"), "{hello:?}");
     daemon.terminate();
 }
 
 fn working_on_the_task(p: &ProjectState) -> Option<Lease> {
-    let ceo = p.project()?.ceo;
+    let lead = p.project()?.lead;
     let task = p.tasks().next()?.task.id;
-    let a = p.agent(ceo)?;
+    let a = p.agent(lead)?;
     let (item, _) = a
         .items
         .iter()
         .find(|(_, i)| **i == InboxItem::Task { task })?;
     let given = a.inbox.unhandled().any(|u| u == *item) && !a.inbox.waiting().any(|w| w == *item);
-    let d = p.acting_lease(ceo)?;
+    let d = p.acting_lease(lead)?;
     (given && p.lease(d)?.state == LeaseState::Running).then_some(d)
 }
 
 async fn acted(client: &Client, project: ProjectId, lease: Lease) {
-    let ceo = client
+    let lead = client
         .project(project)
-        .and_then(|p| p.project().map(|p| p.ceo))
+        .and_then(|p| p.project().map(|p| p.lead))
         .unwrap();
     let until = std::time::Instant::now() + PATIENCE;
     loop {
-        let page = x100_client::thread_view::read_agent_items(client, project, ceo)
+        let page = x100_client::thread_view::read_agent_items(client, project, lead)
             .await
             .unwrap();
         let acted = page

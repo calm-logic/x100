@@ -24,7 +24,7 @@ fn calls(text: &str) -> [ToolCall; 2] {
 
 fn reply(s: &Scene, call: &ToolCall) -> serde_json::Value {
     let plan = s
-        .call(s.f.ceo, call)
+        .call(s.f.lead, call)
         .expect("advisory warnings do not refuse curation");
     assert_eq!(plan.events.len(), 1, "the write still produces its event");
     let events: Vec<_> = plan.events.into_iter().map(|(_, e)| e).collect();
@@ -161,7 +161,7 @@ fn a_bullet_of_progress_prose_warns_and_the_write_still_goes_through() {
 fn a_write_with_a_line_that_has_no_title_is_refused_with_its_line_and_an_example() {
     let s = scene();
     let [write, _] = calls("# BRD\n- BRD-1\n- BRD-2: The daemon owns state.\n");
-    let why = s.refused(s.f.ceo, &write);
+    let why = s.refused(s.f.lead, &write);
     assert!(why.contains("line 2") && why.contains("`BRD-1`"), "{why}");
     assert!(
         why.contains("- BRD-1: The builder controls its team."),
@@ -197,10 +197,10 @@ fn an_upsert_whose_title_is_only_its_code_is_refused_and_one_in_words_is_not() {
         order,
         status,
     };
-    let why = s.refused(s.f.ceo, &with("brd-7"));
+    let why = s.refused(s.f.lead, &with("brd-7"));
     assert!(why.contains("only the code"), "{why}");
     assert!(
-        s.call(s.f.ceo, &with("The builder controls its team."))
+        s.call(s.f.lead, &with("The builder controls its team."))
             .is_ok(),
         "a title in words is written"
     );

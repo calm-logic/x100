@@ -104,7 +104,7 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
     w.send("Build the waitlist").await;
     w.settle().await;
     let s = w.state();
-    let (chief, tech) = (w.ceo, w.agent("Tech"));
+    let (project_lead, tech) = (w.lead, w.agent("Tech"));
 
     let story = find(&s, "Waitlist form");
     assert_eq!(story.size, Some(size(4)));
@@ -112,13 +112,13 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
         changes(&story.sizes),
         [
             (
-                Actor::Agent(chief),
+                Actor::Agent(project_lead),
                 None,
                 size(3),
                 "set when delegated".to_owned()
             ),
             (
-                Actor::Agent(chief),
+                Actor::Agent(project_lead),
                 Some(size(3)),
                 size(4),
                 "It took two areas.".to_owned()

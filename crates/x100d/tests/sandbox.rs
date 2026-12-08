@@ -149,9 +149,9 @@ fn env() -> Env {
     env
 }
 
-async fn ceo(client: &Client, project: ProjectId) -> AgentId {
+async fn lead(client: &Client, project: ProjectId) -> AgentId {
     until(client, project, "the project has its chief", |p| {
-        p.project().map(|p| p.ceo)
+        p.project().map(|p| p.lead)
     })
     .await
 }
@@ -218,7 +218,7 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
     let port = host.local_addr().unwrap().port();
 
     let a = create_project(&client, &env, "a").await;
-    let ceo_a = ceo(&client, a).await;
+    let lead_a = lead(&client, a).await;
     ask(
         &client,
         a,
@@ -230,7 +230,7 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
         "probed",
     )
     .await;
-    let work_a = worktree(&env, "a", ceo_a);
+    let work_a = worktree(&env, "a", lead_a);
     assert!(work_a.join("ran.txt").exists(), "the command ran");
     assert_eq!(read(&home.join(".ssh/id_ed25519")), "not a real key");
     assert!(!outside.exists(), "a write left the sandbox");
@@ -238,7 +238,7 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
         host.accept().is_err(),
         "a direct connection reached the host"
     );
-    let printed: Vec<String> = transcript(&client, a, ceo_a)
+    let printed: Vec<String> = transcript(&client, a, lead_a)
         .await
         .into_iter()
         .filter_map(|i| match i {
@@ -259,7 +259,7 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
 
     ask(&client, a, "SECRET", "kept").await;
     let b = create_project(&client, &env, "b").await;
-    let ceo_b = ceo(&client, b).await;
+    let lead_b = lead(&client, b).await;
     ask(
         &client,
         b,
@@ -271,7 +271,7 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
         "peeked",
     )
     .await;
-    let peeked = read(&worktree(&env, "b", ceo_b).join("peeked.txt"));
+    let peeked = read(&worktree(&env, "b", lead_b).join("peeked.txt"));
     assert!(!peeked.contains("only mine"), "{peeked}");
     assert_eq!(
         peeked.matches("No such file or directory").count(),
@@ -292,7 +292,7 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
     let before = client
         .project(a)
         .unwrap()
-        .agent(ceo_a)
+        .agent(lead_a)
         .unwrap()
         .leases
         .clone();
@@ -304,7 +304,7 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
     ask(&client, a, "CRASH", "taken over").await;
     ask(&client, a, &format!("FETCH\nPort: {web_port}"), "fetched").await;
     let s = client.project(a).unwrap();
-    let leases = &s.agent(ceo_a).unwrap().leases;
+    let leases = &s.agent(lead_a).unwrap().leases;
     assert_eq!(leases.len(), before.len() + 1, "a new connection fetched");
     assert_eq!(
         leases.last(),
@@ -324,7 +324,7 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
     );
     assert_eq!(read(&work_a.join("last-route.txt")).trim(), "7");
     assert!(
-        s.agent(ceo_a)
+        s.agent(lead_a)
             .unwrap()
             .processes
             .contains_key(&ProcessName("web".into()))
@@ -364,7 +364,7 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
         everywhere.contains("committed in the sandbox"),
         "{everywhere}"
     );
-    let said: String = transcript(&client, a, ceo_a)
+    let said: String = transcript(&client, a, lead_a)
         .await
         .into_iter()
         .filter_map(|i| match i {
@@ -423,5 +423,5 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
         |p| Some(p.clone()),
     )
     .await;
-    assert!(s.agent(ceo_a).unwrap().processes.is_empty());
+    assert!(s.agent(lead_a).unwrap().processes.is_empty());
 }

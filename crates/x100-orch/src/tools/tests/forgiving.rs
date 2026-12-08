@@ -115,7 +115,7 @@ fn a_wait_never_grants_access_to_what_the_caller_may_not_see() {
             .contains("you wait on your own")
     );
     assert!(
-        s.call(s.f.ceo, &wait_on(s.f.brief, Subject::Task(s.f.landing)))
+        s.call(s.f.lead, &wait_on(s.f.brief, Subject::Task(s.f.landing)))
             .is_ok()
     );
 }
@@ -195,7 +195,7 @@ fn a_message_shows_its_reply_only_to_a_party_of_the_reply() {
 #[test]
 fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
     let mut s = scene();
-    let (ceo, tech) = (s.f.ceo, s.f.tech);
+    let (lead, tech) = (s.f.lead, s.f.tech);
     let epic = s.f.brief;
     let story_call = ToolCall::Delegate {
         to: Delegatee::Child(tech),
@@ -206,7 +206,7 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
         size: None,
         fresh: false,
     };
-    s.state = s.settles(ceo, &story_call);
+    s.state = s.settles(lead, &story_call);
     let story = s
         .state
         .tasks()
@@ -250,14 +250,14 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
         task: story,
         verdict,
     };
-    for who in [ceo, tech, platform] {
+    for who in [lead, tech, platform] {
         assert!(s.state.task(story).is_some());
         assert!(s.observes(who, story), "{who} watches the story");
     }
     assert!(!s.observes(s.f.product, story));
     assert!(!s.observes(s.f.frontend, story));
     s.refused(migrator, &review(Verdict::Accept));
-    for not_the_reviewer in [ceo, tech] {
+    for not_the_reviewer in [lead, tech] {
         let why = s.refused(not_the_reviewer, &review(Verdict::Accept));
         assert!(why.contains("you did not delegate"), "{why}");
         assert!(why.contains("`post`"), "says what they may do: {why}");
@@ -348,7 +348,7 @@ fn an_early_review_explains_the_state_and_promises_the_report_only_to_its_review
     let note = json(&by_reviewer)["note"].as_str().unwrap().to_owned();
     assert!(by_reviewer.events.is_empty() && by_reviewer.merge.is_none());
     assert!(note.contains("will reach your inbox"), "{note}");
-    let by_ancestor = s.call(s.f.ceo, &review).expect("explained");
+    let by_ancestor = s.call(s.f.lead, &review).expect("explained");
     let note = json(&by_ancestor)["note"].as_str().unwrap().to_owned();
     assert!(note.contains("not its reviewer"), "{note}");
     assert!(!note.contains("reach your inbox"), "{note}");
@@ -606,7 +606,7 @@ fn a_parent_is_inferred_only_when_one_candidate_remains_and_otherwise_listed() {
         size: None,
         fresh: false,
     };
-    s.state = s.settles(s.f.ceo, &other);
+    s.state = s.settles(s.f.lead, &other);
     let second = s
         .state
         .tasks()
@@ -626,7 +626,7 @@ fn a_parent_is_inferred_only_when_one_candidate_remains_and_otherwise_listed() {
 fn spec_scene() -> Scene {
     let mut s = scene();
     s.state = s.folds(
-        s.f.ceo,
+        s.f.lead,
         &ToolCall::WriteSpec {
             spec: SpecKind::Prd,
             status: SpecStatus::Draft,
@@ -659,9 +659,9 @@ fn raise_linking(item: &str, title: &str) -> ToolCall {
 #[test]
 fn a_spec_reference_is_exact_then_normalized_and_an_unresolved_one_is_kept_for_correction() {
     let mut s = spec_scene();
-    let plan = s.call(s.f.ceo, &raise_linking("PRD-2", "Exact")).unwrap();
+    let plan = s.call(s.f.lead, &raise_linking("PRD-2", "Exact")).unwrap();
     assert!(plan.reply.is_none(), "linked and quiet");
-    let plan = s.call(s.f.ceo, &raise_linking("prd 2", "Loose")).unwrap();
+    let plan = s.call(s.f.lead, &raise_linking("prd 2", "Loose")).unwrap();
     let opened = plan
         .events
         .iter()
@@ -672,10 +672,10 @@ fn a_spec_reference_is_exact_then_normalized_and_an_unresolved_one_is_kept_for_c
         .unwrap();
     assert_eq!(opened.spec_ids.len(), 1, "{opened:?}");
     let plan = s
-        .call(s.f.ceo, &raise_linking("PRD-77", "Unlinked"))
+        .call(s.f.lead, &raise_linking("PRD-77", "Unlinked"))
         .unwrap();
     assert_eq!(json(&plan)["unresolved"][0], "PRD-77");
-    s.state = s.folds(s.f.ceo, &raise_linking("PRD-77", "Unlinked"));
+    s.state = s.folds(s.f.lead, &raise_linking("PRD-77", "Unlinked"));
     let unlinked = s
         .state
         .tasks()
@@ -683,7 +683,7 @@ fn a_spec_reference_is_exact_then_normalized_and_an_unresolved_one_is_kept_for_c
         .unwrap()
         .task
         .id;
-    let why = s.refused(s.f.ceo, &ToolCall::StartTask { task: unlinked });
+    let why = s.refused(s.f.lead, &ToolCall::StartTask { task: unlinked });
     assert!(why.contains("not linked to a spec yet"), "{why}");
     let link = ToolCall::UpdateTask {
         task: unlinked,
@@ -696,9 +696,9 @@ fn a_spec_reference_is_exact_then_normalized_and_an_unresolved_one_is_kept_for_c
         }]),
         spec_ids: None,
     };
-    s.state = s.folds(s.f.ceo, &link);
+    s.state = s.folds(s.f.lead, &link);
     assert!(
-        s.call(s.f.ceo, &ToolCall::StartTask { task: unlinked })
+        s.call(s.f.lead, &ToolCall::StartTask { task: unlinked })
             .is_ok()
     );
     let mut dup = spec_scene();
@@ -713,9 +713,9 @@ fn a_spec_reference_is_exact_then_normalized_and_an_unresolved_one_is_kept_for_c
         order: None,
         status: SpecStatus::Approved,
     };
-    dup.state = dup.folds(dup.f.ceo, &write("ZED-1", "Twin"));
-    dup.state = dup.folds(dup.f.ceo, &write("ZED_1", "Twin two"));
-    let why = dup.refused(dup.f.ceo, &raise_linking("zed 1", "Collides"));
+    dup.state = dup.folds(dup.f.lead, &write("ZED-1", "Twin"));
+    dup.state = dup.folds(dup.f.lead, &write("ZED_1", "Twin two"));
+    let why = dup.refused(dup.f.lead, &raise_linking("zed 1", "Collides"));
     assert!(why.contains("more than one specification"), "{why}");
     assert!(
         why.contains("ZED-1 (") && why.contains("ZED_1 ("),
@@ -796,7 +796,7 @@ impl Scene {
         match *route {
             Route::Between { from, to } => agent == from || agent == to,
             Route::BuilderToAgent { to } => agent == to,
-            _ => agent == self.f.ceo,
+            _ => agent == self.f.lead,
         }
     }
 }
@@ -804,7 +804,7 @@ impl Scene {
 fn spec_with(body: &str) -> Scene {
     let mut s = scene();
     s.state = s.folds(
-        s.f.ceo,
+        s.f.lead,
         &ToolCall::WriteSpec {
             spec: SpecKind::Prd,
             status: SpecStatus::Draft,
@@ -833,7 +833,7 @@ fn a_heading_two_sections_share_is_refused_with_both_places_not_guessed() {
         codebases: vec![],
         size: None,
     };
-    let why = s.refused(s.f.ceo, &call);
+    let why = s.refused(s.f.lead, &call);
     assert!(why.contains("2 headings"), "{why}");
     assert!(
         why.contains("\"Checkout\" at line 2") && why.contains("\"checkout\" at line 4"),
@@ -853,7 +853,7 @@ fn an_exact_specification_id_is_taken_before_a_line_item_that_mentions_it() {
         "the legacy item is a specification"
     );
     let plan = s
-        .call(s.f.ceo, &raise_linking(&first.to_string(), "By id"))
+        .call(s.f.lead, &raise_linking(&first.to_string(), "By id"))
         .unwrap();
     let opened = plan
         .events
@@ -874,7 +874,7 @@ fn an_exact_specification_id_is_taken_before_a_line_item_that_mentions_it() {
 fn an_unresolved_reference_is_kept_with_the_candidates_the_lookup_offered() {
     let s = spec_scene();
     let plan = s
-        .call(s.f.ceo, &raise_linking("PRD-77", "Offered"))
+        .call(s.f.lead, &raise_linking("PRD-77", "Offered"))
         .unwrap();
     let reply = json(&plan);
     assert!(

@@ -52,14 +52,14 @@ async fn decision_cards_and_their_options_survive_restart_and_only_the_answered_
     let answer = p
         .messages()
         .find(|m| {
-            m.message.route == Route::BuilderToCeo && m.message.in_reply_to == Some(original[0].id)
+            m.message.route == Route::BuilderToLead && m.message.in_reply_to == Some(original[0].id)
         })
         .unwrap();
     assert_eq!(answer.message.body, "Later");
     until(&client, project, "the chief receives its answer", |p| {
         p.messages()
             .any(|m| {
-                m.message.route == Route::CeoToBuilder
+                m.message.route == Route::LeadToBuilder
                     && m.message
                         .body
                         .starts_with("Received A message from the builder")

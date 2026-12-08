@@ -26,7 +26,7 @@ steps = [{ text = "noted" }]
 "##;
 
 #[test]
-fn a_file_attached_in_the_terminal_reaches_the_chief_with_its_id() {
+fn a_file_attached_in_the_terminal_reaches_the_lead_with_its_id() {
     let run = Run::scripted(ECHO, &[]);
     run.long_waits();
     let mut screen = run.tui(Remember::in_dir(
@@ -56,7 +56,7 @@ fn a_file_attached_in_the_terminal_reaches_the_chief_with_its_id() {
             let file = p.files().find(|f| f.file.name == "plan.txt")?.file.id;
             let echoed = p
                 .messages()
-                .filter(|m| m.message.route == Route::CeoToBuilder)
+                .filter(|m| m.message.route == Route::LeadToBuilder)
                 .find(|m| m.message.body.contains("\nRead the plan"))?;
             Some((file, echoed.message.body.clone()))
         }))

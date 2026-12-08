@@ -171,7 +171,7 @@ mod tests {
             let events = if one_event {
                 let r = RoutineEgress {
                     action: id,
-                    agent: f.ceo,
+                    agent: f.lead,
                     lease,
                     host: host.into(),
                     method: method.into(),
@@ -181,7 +181,7 @@ mod tests {
                     why: why.into(),
                     ended: Ended::CarriedOut,
                 };
-                vec![(Actor::Agent(f.ceo), ProjectEvent::RoutineEgress(r))]
+                vec![(Actor::Agent(f.lead), ProjectEvent::RoutineEgress(r))]
             } else {
                 let request = Request::Egress {
                     lease,
@@ -199,10 +199,10 @@ mod tests {
                 let on = |event| ProjectEvent::Action { action: id, event };
                 vec![
                     (
-                        Actor::Agent(f.ceo),
+                        Actor::Agent(f.lead),
                         ProjectEvent::ActionProposed(Action {
                             id,
-                            agent: f.ceo,
+                            agent: f.lead,
                             request,
                         }),
                     ),

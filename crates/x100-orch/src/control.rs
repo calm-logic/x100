@@ -99,7 +99,7 @@ pub(crate) fn stop(
     }
     if state
         .project()
-        .is_some_and(|p| stop.agents.contains(&p.ceo))
+        .is_some_and(|p| stop.agents.contains(&p.lead))
     {
         events.push(crate::route::notice(
             clock,
@@ -179,9 +179,9 @@ mod tests {
             stop.agents.contains(&f.backend),
             "Backend works on the API under Tech"
         );
-        assert!(!stop.agents.contains(&f.ceo));
+        assert!(!stop.agents.contains(&f.lead));
         let told = events.iter().any(|(_, e)| {
-            matches!(e, ProjectEvent::Agent { agent, event: x100_core::agent::AgentEvent::Delivered { what: InboxItem::Stopped { .. }, .. } } if *agent == f.ceo)
+            matches!(e, ProjectEvent::Agent { agent, event: x100_core::agent::AgentEvent::Delivered { what: InboxItem::Stopped { .. }, .. } } if *agent == f.lead)
         });
         assert!(told);
         let done = s
@@ -194,7 +194,7 @@ mod tests {
     }
 
     #[test]
-    fn what_a_stop_holds_is_not_stopped_twice_and_stopping_the_chief_says_what_that_means() {
+    fn what_a_stop_holds_is_not_stopped_twice_and_stopping_the_lead_says_what_that_means() {
         let f = fernleaf();
         let mut b = x100_core::testing::LogBuilder::after(f.log.clone());
         let clock = FakeClock::new(f.log.last().unwrap().at);
@@ -214,8 +214,8 @@ mod tests {
         assert!(stop(b.state(), &clock, StopTarget::Agent(f.tech)).is_err());
 
         let s = ProjectState::fold(&f.log).unwrap();
-        let (stop, events) = stop(&s, &clock, StopTarget::Agent(f.ceo)).unwrap();
-        assert!(stop.agents.contains(&f.ceo));
+        let (stop, events) = stop(&s, &clock, StopTarget::Agent(f.lead)).unwrap();
+        assert!(stop.agents.contains(&f.lead));
         let said = events.iter().any(|(_, e)| {
             matches!(e, ProjectEvent::MessageSent(m) if m.route == x100_core::message::Route::DaemonToBuilder
                 && m.body.contains("start it again"))

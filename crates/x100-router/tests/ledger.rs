@@ -46,16 +46,16 @@ fn project() -> Project {
 #[test]
 fn each_turn_is_charged_to_the_line_that_pays_for_its_agent() {
     let mut p = project();
-    let (ceo, team_lead) = (p.ceo, p.team_lead);
+    let (lead, team_lead) = (p.lead, p.team_lead);
     let under_team_lead = worker(&mut p, 10, team_lead);
     let below_that = worker(&mut p, 11, under_team_lead);
-    let under_ceo = worker(&mut p, 12, ceo);
+    let under_lead = worker(&mut p, 12, lead);
     let cases = [
-        (ceo, Payer::Project),
+        (lead, Payer::Project),
         (team_lead, Payer::TeamLead(team_lead)),
         (under_team_lead, Payer::TeamLead(team_lead)),
         (below_that, Payer::TeamLead(team_lead)),
-        (under_ceo, Payer::Project),
+        (under_lead, Payer::Project),
     ];
     for (agent, payer) in cases {
         let usage = Usage {
@@ -116,7 +116,7 @@ fn a_charge_that_reaches_a_budget_says_so_once() {
     let to_total = bill(
         p.state(),
         LEASE,
-        p.ceo,
+        p.lead,
         Usage::default(),
         Money::from_dollars(40),
         CostBasis::Reported,

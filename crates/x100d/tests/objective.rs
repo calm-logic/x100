@@ -180,8 +180,8 @@ async fn an_agent_in_its_sandbox_cannot_read_or_change_the_objective_or_its_hidd
     })
     .await;
 
-    let ceo = state.project().unwrap().ceo;
-    let worktree = x100_store::Git::new(env.project_dir("climb")).worktree_path(ceo);
+    let lead = state.project().unwrap().lead;
+    let worktree = x100_store::Git::new(env.project_dir("climb")).worktree_path(lead);
     let probe = std::fs::read_to_string(worktree.join("probe.txt")).unwrap();
     assert!(!probe.contains("the hidden suite"), "{probe}");
     let listed = |name: &str| probe.lines().any(|l| l.trim() == name);

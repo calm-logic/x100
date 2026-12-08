@@ -212,14 +212,14 @@ fn calls_section(calls: &[history::Call], max: usize) -> String {
 
 fn always(position: guide::Position) -> &'static [&'static str] {
     match position {
-        guide::Position::Ceo => &[x100_skills::EXECUTIVE_SUMMARY],
+        guide::Position::Lead => &[x100_skills::EXECUTIVE_SUMMARY],
         guide::Position::TeamLead | guide::Position::Worker => &[],
     }
 }
 
 fn hidden(position: guide::Position) -> &'static [&'static str] {
     match position {
-        guide::Position::Ceo => &[],
+        guide::Position::Lead => &[],
         guide::Position::TeamLead | guide::Position::Worker => &[x100_skills::EXECUTIVE_SUMMARY],
     }
 }
@@ -297,8 +297,8 @@ fn head_split(
         }
         let team = &project.team;
         let (position, place) = match team.position(agent) {
-            Some(Position::Ceo { .. }) => (
-                guide::Position::Ceo,
+            Some(Position::Lead { .. }) => (
+                guide::Position::Lead,
                 "You are the project lead, and you answer to the builder.".to_owned(),
             ),
             Some(Position::TeamLead { budget, .. }) => (
@@ -345,7 +345,7 @@ fn head_split(
         };
         let _ = write!(sys, "\nHOW YOU WORK:\n{}", guide::guide(position));
         let _ = write!(sys, "\nYOUR WORKING DIRECTORY:\n{}\n", for_.workspace);
-        if position == guide::Position::Ceo
+        if position == guide::Position::Lead
             && let Some(objective) = crate::rounds::standing(state)
         {
             let _ = write!(sys, "\nOBJECTIVE:\n{objective}\n");
@@ -390,13 +390,13 @@ fn head_split(
         }
         let _ = write!(sys, "\nCHARTER:\n{}\n", a.charter);
         let children = state.children(agent);
-        let chief = position == guide::Position::Ceo;
-        if chief && children.is_empty() {
+        let project_lead = position == guide::Position::Lead;
+        if project_lead && children.is_empty() {
             sys.push_str(
                 "\nYOUR LEADS: none yet. You hand work only to leads, so form at least one with \
                  `form_team`, named for an area of the work, before you hand any out.\n",
             );
-        } else if chief && !children.is_empty() {
+        } else if project_lead && !children.is_empty() {
             sys.push_str("\nYOUR LEADS (delegate your work to them):\n");
             for c in children {
                 sys.push_str(&member(state, c));
@@ -422,7 +422,7 @@ fn head_split(
     }
 
     if let Some(project) = state.project()
-        && matches!(project.team.position(agent), Some(Position::Ceo { .. }))
+        && matches!(project.team.position(agent), Some(Position::Lead { .. }))
     {
         match (&project.preview, &project.preview_command) {
             (Some(url), _) => {
@@ -444,7 +444,7 @@ fn head_split(
             }
         }
     }
-    let is_chief = state.project().is_some_and(|p| p.ceo == agent);
+    let is_lead = state.project().is_some_and(|p| p.lead == agent);
     let is_manager = state.project().is_some_and(|p| p.team.is_manager(agent));
     if is_manager {
         if let Some((model, tier)) = &for_.connection_model {
@@ -491,7 +491,7 @@ fn head_split(
             for_.allowed_models.trim_end()
         );
     }
-    if !is_chief && is_manager {
+    if !is_lead && is_manager {
         let children = state.children(agent);
         if !children.is_empty() {
             init.push_str(
@@ -557,7 +557,7 @@ fn head_split(
     let reflecting = state
         .open_reflection()
         .filter(|r| {
-            Some(r.reflection.task) != current && state.project().is_some_and(|p| p.ceo == agent)
+            Some(r.reflection.task) != current && state.project().is_some_and(|p| p.lead == agent)
         })
         .and_then(|r| state.task(r.reflection.task));
     if let Some(t) = reflecting {
@@ -600,7 +600,7 @@ fn head_split(
         );
         init.push_str(&recent);
     }
-    if state.project().is_some_and(|p| p.ceo == agent) {
+    if state.project().is_some_and(|p| p.lead == agent) {
         let chat = chat(state);
         if !chat.is_empty() {
             let _ = write!(init, "\nYOUR CHAT WITH THE BUILDER, LATEST LAST:\n{chat}");
@@ -846,8 +846,8 @@ fn chat(state: &ProjectState) -> String {
         .messages()
         .filter_map(|m| {
             let who = match m.message.route {
-                Route::BuilderToCeo => "The builder",
-                Route::CeoToBuilder => "You",
+                Route::BuilderToLead => "The builder",
+                Route::LeadToBuilder => "You",
                 _ => return None,
             };
             let mut body: String = m.message.body.chars().take(CHAT_CHARS).collect();
@@ -872,7 +872,7 @@ fn chat(state: &ProjectState) -> String {
 fn member(state: &ProjectState, agent: AgentId) -> String {
     let role = state.agent(agent).map_or("", |a| a.role.as_str());
     match state.project().and_then(|p| p.team.position(agent)) {
-        Some(Position::Ceo { .. }) => format!("Project lead: {agent}\n"),
+        Some(Position::Lead { .. }) => format!("Project lead: {agent}\n"),
         Some(Position::TeamLead { .. }) => format!("Team lead {role}: {agent}\n"),
         _ => format!("Worker {role}: {agent}\n"),
     }
@@ -968,8 +968,8 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
             );
         }
     }
-    let chief = state.project().is_some_and(|p| p.ceo == agent);
-    for m in state.open_questions().filter(|_| chief) {
+    let project_lead = state.project().is_some_and(|p| p.lead == agent);
+    for m in state.open_questions().filter(|_| project_lead) {
         let _ = writeln!(
             b,
             "- Message {} awaits a reply: {}",

@@ -65,8 +65,8 @@ pub fn turn_input_within(
         ));
     }
     parts.extend(notes.iter().cloned());
-    let is_chief = state.project().is_some_and(|p| p.ceo == agent);
-    if !is_chief {
+    let is_lead = state.project().is_some_and(|p| p.lead == agent);
+    if !is_lead {
         let existing: Vec<String> = state
             .children(agent)
             .into_iter()
@@ -200,9 +200,9 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
         InboxItem::Message { message } => match state.message(*message) {
             Some(m) => {
                 let from = match m.message.route {
-                    Route::BuilderToCeo | Route::BuilderToAgent { .. } => Party::Builder,
+                    Route::BuilderToLead | Route::BuilderToAgent { .. } => Party::Builder,
                     Route::Between { from, .. } => Party::Agent(from),
-                    Route::CeoToBuilder | Route::DaemonToBuilder => Party::Builder,
+                    Route::LeadToBuilder | Route::DaemonToBuilder => Party::Builder,
                 };
                 let mut text = format!(
                     "A message from {}.\nMessage: {message}\nFrom: {}",
@@ -212,9 +212,9 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 if let Some(r) = m.message.in_reply_to {
                     text.push_str(&format!("\nIn reply to: {r}"));
                 }
-                if m.message.route == Route::BuilderToCeo
-                    && let Some(ceo) = state.project().map(|p| p.ceo)
-                    && let Some(task) = crate::builder::builder_task_open(state, ceo)
+                if m.message.route == Route::BuilderToLead
+                    && let Some(lead) = state.project().map(|p| p.lead)
+                    && let Some(task) = crate::builder::builder_task_open(state, lead)
                 {
                     text.push_str(&format!("\nTask for the builder: {task}"));
                 }
@@ -223,7 +223,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     m.message.body,
                     attachments(state, &m.message.attachments)
                 ));
-                if m.message.route == Route::BuilderToCeo {
+                if m.message.route == Route::BuilderToLead {
                     text.push_str(&paths_named(state, *message, &m.message.body));
                 }
                 text
@@ -716,13 +716,13 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
     }
     let finished = matches!(on, Target::Task(t)
         if state.task(*t).is_some_and(|r| r.state.is_finished()));
-    let chief = state.project().map(|p| p.ceo);
+    let project_lead = state.project().map(|p| p.lead);
     text.push_str(if matches!(on, Target::SpecItem { .. } | Target::Spec(_)) {
         "\nReview this comment on the specification. If it changes the requirement, update the \
          spec (with `upsert_spec` or `write_spec` as project lead) and update any affected tasks or notify \
          the relevant worker via task comments, then reply in this thread with `post` and \
          `in_reply_to` if a response is needed."
-    } else if finished && state.comment_route(on.clone()) == chief {
+    } else if finished && state.comment_route(on.clone()) == project_lead {
         "\nThat work is finished. Reply in its thread with `post` and `in_reply_to` if a \
          response is needed. If the comment asks for a change, raise it with `raise_task` under \
          that task, take it up with `start_task` and delegate it, and say so in your reply."

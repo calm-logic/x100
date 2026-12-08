@@ -21,7 +21,7 @@ pub fn by(by: ChangedBy) -> &'static str {
     match by {
         ChangedBy::Formed => "The project lead formed the team",
         ChangedBy::Approved => "The project lead, approved by you",
-        ChangedBy::Chief => "The project lead, by the project's setting",
+        ChangedBy::Lead => "The project lead, by the project's setting",
         ChangedBy::Reverted => "You reverted a change",
     }
 }

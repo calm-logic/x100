@@ -63,7 +63,7 @@ pub struct Rig {
     pub daemon: DaemonProc,
     pub client: Client,
     pub project: ProjectId,
-    pub ceo: AgentId,
+    pub lead: AgentId,
     pub dir: PathBuf,
 }
 
@@ -121,8 +121,8 @@ impl Rig {
             .await
             .unwrap()
             .project;
-        let ceo = client
-            .wait_for(WAIT, |s| Some(s.projects.get(&project)?.project()?.ceo))
+        let lead = client
+            .wait_for(WAIT, |s| Some(s.projects.get(&project)?.project()?.lead))
             .await
             .unwrap();
         let dir = PathBuf::from(env.project_dir(name));
@@ -131,7 +131,7 @@ impl Rig {
             daemon,
             client,
             project,
-            ceo,
+            lead,
             dir,
         }
     }
@@ -149,8 +149,8 @@ impl Rig {
                 let question = p
                     .messages()
                     .find(|m| m.message.body == format!("Ready for {word}?"))?;
-                let chief = p.agent(self.ceo)?;
-                (!chief.waits.is_empty()).then_some((task.task.id, question.message.id))
+                let project_lead = p.agent(self.lead)?;
+                (!project_lead.waits.is_empty()).then_some((task.task.id, question.message.id))
             })
             .await;
         self.client

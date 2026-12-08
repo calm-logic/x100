@@ -131,7 +131,7 @@ fn without_placeholders(literal: &str) -> String {
 }
 
 #[test]
-fn no_string_in_the_source_says_chief_outside_the_deferred_wire_keys() {
+fn no_string_in_the_source_says_lead_outside_the_deferred_wire_keys() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();
     for entry in fs::read_dir(&crates).unwrap() {
@@ -157,7 +157,7 @@ fn no_string_in_the_source_says_chief_outside_the_deferred_wire_keys() {
 }
 
 #[test]
-fn the_protocol_document_and_the_method_descriptions_say_no_chief_outside_the_deferred_wire_keys() {
+fn the_protocol_document_and_the_method_descriptions_say_no_lead_outside_the_deferred_wire_keys() {
     let proto = Path::new(env!("CARGO_MANIFEST_DIR")).join("../x100-proto");
     let document = fs::read_to_string(proto.join("PROTOCOL.md")).unwrap();
     let methods = fs::read_to_string(proto.join("src/methods.rs")).unwrap();

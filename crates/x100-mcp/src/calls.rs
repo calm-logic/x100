@@ -1414,7 +1414,7 @@ async fn wait(c: &Client, a: &Args) -> Result<String, String> {
                         && match e.item {
                             ChatItem::Message(m) => p
                                 .message(m)
-                                .is_some_and(|m| m.message.route != Route::BuilderToCeo),
+                                .is_some_and(|m| m.message.route != Route::BuilderToLead),
                             ChatItem::Report { .. } => true,
                         }
                 }),
@@ -1426,14 +1426,14 @@ async fn wait(c: &Client, a: &Args) -> Result<String, String> {
         })
         .await;
     let snapshot = c.state();
-    let (seq, name, chat, chief) = {
+    let (seq, name, chat, project_lead) = {
         let s = &snapshot;
         let p = s.projects.get(&id);
         (
             p.and_then(|p| p.seq()),
             words::project_name(p),
             p.map(|p| view::chat_lines(p, after)).unwrap_or_default(),
-            p.map(view::chief).unwrap_or_default(),
+            p.map(view::lead).unwrap_or_default(),
         )
     };
     let seq_words = seq.map_or_else(|| "0".to_owned(), |s| s.0.to_string());
@@ -1489,7 +1489,7 @@ async fn wait(c: &Client, a: &Args) -> Result<String, String> {
             out.push_str(&format!("New inbox items:\n{}\n", waiting.join("\n")));
         }
     }
-    out.push_str(&chief);
+    out.push_str(&project_lead);
     out.push_str(&format!(
         "\nNext: `wait` project={id} after={seq_words}{}",
         if until == "event" {
@@ -1529,14 +1529,14 @@ mod tests {
         let idle = TaskId::from_u128(77);
         apply(
             &mut p,
-            Actor::Agent(f.ceo),
+            Actor::Agent(f.lead),
             ProjectEvent::TaskOpened {
                 task: Task {
                     id: idle,
                     title: "Survey the shops".into(),
                     ask: "Look at three.".into(),
                     part: None,
-                    raised_by: Party::Agent(f.ceo),
+                    raised_by: Party::Agent(f.lead),
                     attachments: vec![],
                     parent: Some(f.brief),
                     serves: None,
@@ -1545,7 +1545,7 @@ mod tests {
                     codebases: vec![],
                 },
                 opening: Opening::Delegated(Assignment::new(
-                    Party::Agent(f.ceo),
+                    Party::Agent(f.lead),
                     f.research,
                     Effort::Low,
                 )),
@@ -1777,7 +1777,7 @@ mod tests {
             at,
             by: Actor::Builder,
             event: ProjectEvent::BuilderNotice {
-                agent: f.ceo,
+                agent: f.lead,
                 item: InboxItemId::from_u128(101),
                 what: InboxItem::Task { task: f.api },
             },
@@ -1792,7 +1792,7 @@ mod tests {
             at,
             by: Actor::Daemon,
             event: ProjectEvent::Agent {
-                agent: f.ceo,
+                agent: f.lead,
                 event: AgentEvent::Delivered {
                     item: InboxItemId::from_u128(102),
                     what: InboxItem::Task { task: f.api },

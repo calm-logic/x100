@@ -641,10 +641,10 @@ fn two_stream_non_leakage_keeps_run_chatter_out_of_task_and_lead_threads() {
     store
         .log
         .append(
-            Actor::Agent(f.ceo),
+            Actor::Agent(f.lead),
             ProjectEvent::MessageSent(x100_core::message::Message {
                 id: x100_core::id::MessageId::from_u128(91904),
-                route: x100_core::message::Route::CeoToBuilder,
+                route: x100_core::message::Route::LeadToBuilder,
                 body: "deliberate_lead_post_19_3".into(),
                 attachments: vec![],
                 in_reply_to: None,
@@ -1098,7 +1098,7 @@ fn immediate_parent_grant_is_non_transitive_across_grandparent_parent_child() {
             gp_lease,
             gp_run,
             None,
-            f.ceo,
+            f.lead,
             Some(f.brief),
             x100_core::effort::Effort::High,
         ),
@@ -1177,7 +1177,7 @@ fn immediate_parent_grant_is_non_transitive_across_grandparent_parent_child() {
 
     push_item(
         &store,
-        f.ceo,
+        f.lead,
         gp_lease,
         Some(f.brief),
         None,
@@ -1278,7 +1278,7 @@ fn immediate_parent_grant_is_non_transitive_across_grandparent_parent_child() {
         .search_threads(
             child,
             &Query {
-                thread: Some(ThreadKey::run(f.ceo, gp_lease.run).to_string()),
+                thread: Some(ThreadKey::run(f.lead, gp_lease.run).to_string()),
                 limit: Some(20),
                 ..Default::default()
             },

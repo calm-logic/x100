@@ -177,11 +177,11 @@ table! {
         High,
         "Any change to the team after the first is always held, whatever the level.",
     );
-    TEAM_CHANGE_CHIEF = row(
+    TEAM_CHANGE_LEAD = row(
         "tool.team_change.chief",
         "propose_change of a team from a reflection, citing its signals, when the project lets \
          the project lead reshape its team: one per reflection, paid from budget no lead holds or spent",
-        TeamChangeByChief,
+        TeamChangeByLead,
         Low,
         "The project lets the project lead reshape its team: the change is applied at once and shows \
          in the team's history, where the builder can revert it.",

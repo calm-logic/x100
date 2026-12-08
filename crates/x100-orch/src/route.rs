@@ -328,7 +328,7 @@ pub(crate) fn deadline_passed(
     let AgentState::Waiting(Waiting::ForRoom(why)) = &a.state else {
         return Vec::new();
     };
-    if state.project().is_none_or(|p| p.ceo != agent) {
+    if state.project().is_none_or(|p| p.lead != agent) {
         return Vec::new();
     }
     vec![notice(
@@ -360,8 +360,8 @@ pub(crate) fn charged(
         out.push((Actor::Daemon, ProjectEvent::BudgetReached(reached)));
         match reached {
             BudgetReached::TeamLead(team_lead) => {
-                if let Some(ceo) = state.project().map(|p| p.ceo) {
-                    out.push(deliver(clock, ceo, InboxItem::BudgetReached { team_lead }));
+                if let Some(lead) = state.project().map(|p| p.lead) {
+                    out.push(deliver(clock, lead, InboxItem::BudgetReached { team_lead }));
                 }
             }
             BudgetReached::Project => {
@@ -877,7 +877,7 @@ mod tests {
         let team = &state.project().unwrap().team;
         let parent = team.parent(agent).expect("it has a parent");
         let mut team_lead = agent;
-        while team.parent(team_lead) != Some(state.project().unwrap().ceo) {
+        while team.parent(team_lead) != Some(state.project().unwrap().lead) {
             team_lead = team.parent(team_lead).expect("under the project lead");
         }
         let clock = FakeClock::new(Timestamp::from_millis(1_000_000));

@@ -15,7 +15,7 @@ pub const HEADER_HEIGHT: f32 = 196.;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentModel {
     pub name: String,
-    pub ceo: bool,
+    pub lead: bool,
     pub manager: bool,
     pub max_concurrency: u32,
     pub look: Appearance,
@@ -47,8 +47,8 @@ impl AgentModel {
         });
         Some(AgentModel {
             name: row.agent.role.clone(),
-            ceo: matches!(row.position, Position::Ceo { .. }),
-            manager: row.position.is_manager() && !matches!(row.position, Position::Ceo { .. }),
+            lead: matches!(row.position, Position::Lead { .. }),
+            manager: row.position.is_manager() && !matches!(row.position, Position::Lead { .. }),
             max_concurrency: row.agent.max_concurrency,
             look: row.agent.appearance,
             working: row.agent.state == x100_core::agent::AgentState::Working,

@@ -234,7 +234,7 @@ async fn until<T>(
 
 async fn replied(client: &Client, project: ProjectId, id: ActionId, status: &str) {
     let state = common::caught_up(client, project).await;
-    let agent = state.project().unwrap().ceo;
+    let agent = state.project().unwrap().lead;
     tokio::time::timeout(WAIT, async {
         loop {
             let entries = x100_client::thread_view::read_agent_items(client, project, agent)
@@ -301,8 +301,8 @@ async fn prepared_project(client: &Client, folder: Option<String>) -> ProjectId 
         .project;
     say(client, project, "SETUP ENV HTTP").await;
     until(client, project, "the chief has an active task", |p| {
-        let chief = p.project()?.ceo;
-        p.current_task(chief)
+        let project_lead = p.project()?.lead;
+        p.current_task(project_lead)
             .filter(|t| matches!(t.state, x100_core::task::TaskState::InProgress(_)))
             .map(|_| ())
     })
@@ -697,7 +697,7 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
     let thread = client
         .request(x100_proto::ReadThread {
             project,
-            thread: x100_core::thread::ThreadKey::run(folded.project().unwrap().ceo, lease.run)
+            thread: x100_core::thread::ThreadKey::run(folded.project().unwrap().lead, lease.run)
                 .into(),
             after: Default::default(),
             limit: 500,
@@ -711,8 +711,8 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
                 if steps.iter().any(|s| matches!(&s.step, Step::EnvironmentHttp(ev) if ev.operation_id == first))
         )
     }));
-    let ceo = folded.project().unwrap().ceo;
-    let entries = x100_client::thread_view::read_agent_items(&client, project, ceo)
+    let lead = folded.project().unwrap().lead;
+    let entries = x100_client::thread_view::read_agent_items(&client, project, lead)
         .await
         .unwrap();
     let discovery = entries

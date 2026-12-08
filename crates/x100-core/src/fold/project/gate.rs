@@ -118,7 +118,7 @@ mod tests {
     fn act(state: &mut ProjectState, id: u128, request: Request, ends: &[ActionEvent]) {
         let action = Action {
             id: ActionId::from_u128(id),
-            agent: CEO,
+            agent: LEAD,
             request,
         };
         push(state, ProjectEvent::ActionProposed(action));
@@ -137,7 +137,7 @@ mod tests {
         }
     }
 
-    const CEO: AgentId = AgentId::from_u128(1);
+    const LEAD: AgentId = AgentId::from_u128(1);
     const STRANGER: AgentId = AgentId::from_u128(2);
     const LEASE: Lease = Lease::first(RunId::from_u128(3));
 
@@ -162,12 +162,12 @@ mod tests {
         let publish = Permit::of(&command("npm publish")).expect("a permit");
         let send = Permit::of(&post("api.acme.example")).expect("a permit");
         (
-            state.unused_approvals(CEO, &publish).collect(),
-            state.unused_approvals(CEO, &send).collect(),
+            state.unused_approvals(LEAD, &publish).collect(),
+            state.unused_approvals(LEAD, &send).collect(),
             [
                 state.host_approved("api.acme.example"),
                 state.host_approved("history.example"),
-                state.ever_assigned(CEO),
+                state.ever_assigned(LEAD),
                 state.ever_assigned(STRANGER),
             ],
         )
@@ -180,7 +180,7 @@ mod tests {
             &mut state,
             ProjectEvent::Created {
                 name: "Fernleaf".into(),
-                ceo: CEO,
+                lead: LEAD,
                 charter: "Test".into(),
                 effort: EffortRange::FULL,
                 settings: Settings {
@@ -226,7 +226,7 @@ mod tests {
             let opening = Opening::Delegated(Assignment {
                 delegator: Party::Builder,
                 parent_run: None,
-                assignee: CEO,
+                assignee: LEAD,
                 effort: Effort::Medium,
                 models: vec![],
                 parent_tier: None,

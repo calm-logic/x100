@@ -15,7 +15,7 @@ use x100_core::party::Actor;
 use x100_core::project::{Identity, Settings};
 use x100_core::time::Timestamp;
 
-const CEO: AgentId = AgentId::from_u128(1);
+const LEAD: AgentId = AgentId::from_u128(1);
 
 fn objective() -> Objective {
     Objective {
@@ -33,7 +33,7 @@ fn start() -> Vec<ProjectEvent> {
     vec![
         ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo: CEO,
+            lead: LEAD,
             charter: "Own the outcome.".into(),
             effort: EffortRange::FULL,
             settings: Settings {

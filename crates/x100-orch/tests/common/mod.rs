@@ -39,7 +39,7 @@ pub struct World {
     pub clock: FakeClock,
     pub store: ProjectStore,
     pub project: ProjectId,
-    pub ceo: AgentId,
+    pub lead: AgentId,
     pub orch: Orchestrator,
     pub scheduler: Scheduler<ProjectState>,
     pub daemon: DaemonLog,
@@ -183,7 +183,7 @@ fn all_settings(s: &DaemonSettings) -> Vec<DaemonSetting> {
         D::CoolOff(s.cool_off),
         D::TerminalConnectionsPerLogin(s.terminal_connections_per_login),
         D::NewWorkBelow(s.new_work_below),
-        D::ChiefAndTeamLeadsBelow(s.chief_and_team_leads_below),
+        D::LeadAndTeamLeadsBelow(s.lead_and_team_leads_below),
         D::LimitFallback(s.limit_fallback),
         D::MemoryFloor(s.memory_floor),
         D::DiskFloor(s.disk_floor),
@@ -301,10 +301,10 @@ impl World {
             .filter(|n| setup.allowed.is_none_or(|a| a.contains(n)))
             .map(harness_id)
             .collect();
-        let ceo = x100_orch::new_id(&*shared, AgentId::new);
+        let lead = x100_orch::new_id(&*shared, AgentId::new);
         let created = ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo,
+            lead,
             charter: "Own Fernleaf's launch, from brief to a live site.".into(),
             effort: EffortRange::FULL,
             settings: ProjectSettings {
@@ -340,7 +340,7 @@ impl World {
                 name: "Fernleaf".into(),
                 intent: "A waitlist page for Fernleaf, a plant shop.".into(),
             };
-            events.push((Actor::Agent(ceo), ProjectEvent::Renamed(identity)));
+            events.push((Actor::Agent(lead), ProjectEvent::Renamed(identity)));
         }
         store.log.append_all(events).expect("created");
 
@@ -398,7 +398,7 @@ impl World {
             clock,
             store,
             project,
-            ceo,
+            lead,
             orch,
             scheduler,
             daemon,
@@ -528,7 +528,7 @@ impl World {
                 title: body.lines().next().unwrap_or(body).to_owned(),
                 ask: body.to_owned(),
                 part: None,
-                raised_by: x100_core::party::Party::Agent(self.ceo),
+                raised_by: x100_core::party::Party::Agent(self.lead),
                 attachments: vec![],
                 parent: None,
                 serves: Some(x100_core::spec::SpecPart {
@@ -542,7 +542,7 @@ impl World {
             },
             opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
                 delegator: x100_core::party::Party::Builder,
-                assignee: self.ceo,
+                assignee: self.lead,
                 effort: x100_core::effort::Effort::High,
                 models: vec![],
                 parent_tier: None,
@@ -553,7 +553,7 @@ impl World {
         };
         self.store
             .log
-            .append(Actor::Agent(self.ceo), opened)
+            .append(Actor::Agent(self.lead), opened)
             .expect("the task opens");
         self.say(body).await;
         task

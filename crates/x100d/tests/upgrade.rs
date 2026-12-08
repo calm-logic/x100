@@ -258,9 +258,9 @@ fn args(env: &Env, extra: &[&str]) -> Vec<std::ffi::OsString> {
     args
 }
 
-fn chief_running(p: &ProjectState) -> Option<Lease> {
-    let ceo = p.project()?.ceo;
-    p.agent(ceo)?
+fn lead_running(p: &ProjectState) -> Option<Lease> {
+    let lead = p.project()?.lead;
+    p.agent(lead)?
         .leases
         .iter()
         .filter_map(|d| p.lease(*d))
@@ -277,7 +277,7 @@ fn state_of(p: &ProjectState, lease: Lease) -> LeaseState {
 
 fn said(p: &ProjectState, text: &str) -> bool {
     p.messages()
-        .any(|m| m.message.route == Route::CeoToBuilder && m.message.body.contains(text))
+        .any(|m| m.message.route == Route::LeadToBuilder && m.message.body.contains(text))
 }
 
 fn turns_started(events: &[ProjectEvent]) -> usize {
@@ -308,7 +308,7 @@ async fn a_turn_running_when_the_program_is_replaced_ends_before_the_daemon_move
         .send_chat(project, "LONG work", vec![], None)
         .await
         .unwrap();
-    let lease = until(&client, project, "the chief's turn runs", chief_running).await;
+    let lease = until(&client, project, "the chief's turn runs", lead_running).await;
 
     install.replace("");
     exits(&mut daemon).await;
@@ -482,13 +482,7 @@ async fn a_turn_that_never_ends_lets_the_drain_end_it_and_no_turn_starts_meanwhi
         .send_chat(forever, "FOREVER", vec![], None)
         .await
         .unwrap();
-    let lease = until(
-        &client,
-        forever,
-        "the never-ending turn runs",
-        chief_running,
-    )
-    .await;
+    let lease = until(&client, forever, "the never-ending turn runs", lead_running).await;
 
     install.replace("--fake-clock 1794000362000");
     logged(&client, &pending()).await;
@@ -511,8 +505,8 @@ async fn a_turn_that_never_ends_lets_the_drain_end_it_and_no_turn_starts_meanwhi
     );
     let (p, events) = stored(&env, other);
     assert_eq!(turns_started(&events), 1, "no turn started while draining");
-    let ceo = p.project().unwrap().ceo;
-    assert_eq!(p.agent(ceo).unwrap().inbox.waiting().count(), 1);
+    let lead = p.project().unwrap().lead;
+    assert_eq!(p.agent(lead).unwrap().inbox.waiting().count(), 1);
     assert_eq!(steps_stored(&env), [pending(), draining.clone()]);
 
     install.go();
@@ -549,9 +543,9 @@ async fn a_held_wait_ends_its_turn_when_the_daemon_drains() {
         .await
         .unwrap();
     let lease = until(&client, project, "the chief holds its wait", |p| {
-        let ceo = p.project()?.ceo;
-        let waits = !p.agent(ceo)?.waits.is_empty();
-        chief_running(p).filter(|_| waits)
+        let lead = p.project()?.lead;
+        let waits = !p.agent(lead)?.waits.is_empty();
+        lead_running(p).filter(|_| waits)
     })
     .await;
 
@@ -564,8 +558,8 @@ async fn a_held_wait_ends_its_turn_when_the_daemon_drains() {
         steps,
         [pending(), Upgrade::Draining { turns: 1 }, started()]
     );
-    let ceo = client.project(project).unwrap().project().unwrap().ceo;
-    let answered = x100_client::thread_view::read_agent_items(&client, project, ceo)
+    let lead = client.project(project).unwrap().project().unwrap().lead;
+    let answered = x100_client::thread_view::read_agent_items(&client, project, lead)
         .await
         .unwrap()
         .into_iter()

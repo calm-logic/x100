@@ -150,14 +150,14 @@ fn ordinary_tool_calls_and_merges_leave_no_grant() {
     let (_, f) = fern(AskMeAbout::HighRiskOnly);
     let mut once = AllowedOnce::new();
     let read_log = tool(
-        f.ceo,
+        f.lead,
         x100_core::tool::ToolCall::ReadLog {
             from: x100_core::event::Seq(1),
             to: None,
         },
     );
     assert!(!once.grant(&read_log, None));
-    assert!(!once.grant(&merge(f.ceo, f.brief), None));
+    assert!(!once.grant(&merge(f.lead, f.brief), None));
     assert!(once.grants().is_empty());
 }
 
@@ -251,12 +251,12 @@ fn the_record_is_rebuilt_from_the_log() {
 
 #[test]
 fn an_agent_that_never_had_a_task_keeps_its_grant_through_a_rebuild() {
-    let (mut state, ceo) = bare(AskMeAbout::HighRiskOnly);
+    let (mut state, lead) = bare(AskMeAbout::HighRiskOnly);
     assert!(state.tasks().next().is_none());
-    let approved = egress(ceo, "api.vercel.com", "POST");
+    let approved = egress(lead, "api.vercel.com", "POST");
     decide(&mut state, &approved, Decision::Approved);
-    let mut once = AllowedOnce::for_request(&state, ceo, &approved.request);
-    assert_eq!(once.take(ceo, None, &approved.request), Some(approved.id));
+    let mut once = AllowedOnce::for_request(&state, lead, &approved.request);
+    assert_eq!(once.take(lead, None, &approved.request), Some(approved.id));
 }
 
 #[test]
@@ -291,7 +291,7 @@ fn what_the_builder_sees_for_the_held_deploy() {
 #[test]
 fn a_merge_and_a_tool_call_read_in_plain_words() {
     let (mut state, f) = fern(AskMeAbout::MediumAndUp);
-    let m = merge(f.ceo, f.brief);
+    let m = merge(f.lead, f.brief);
     decide(&mut state, &m, Decision::Approved);
     let shown = Shown::of(&state, state.action(m.id).expect("recorded")).expect("classified");
     assert!(
@@ -302,7 +302,7 @@ fn a_merge_and_a_tool_call_read_in_plain_words() {
     assert_eq!(shown.task.as_ref().map(|t| t.id), Some(f.brief));
 
     let team = tool(
-        f.ceo,
+        f.lead,
         x100_core::tool::ToolCall::ProposeChange(x100_core::tool::Proposal::Team {
             changes: vec![x100_core::team::TeamChange::Retire { agent: f.research }],
             telemetry: "Research was idle for a week".into(),
@@ -321,7 +321,7 @@ fn a_merge_and_a_tool_call_read_in_plain_words() {
 fn a_homebox_deploy_says_what_it_will_do_from_where_the_project_stands() {
     let (mut state, f) = fern(AskMeAbout::HighRiskOnly);
     let first = tool(
-        f.ceo,
+        f.lead,
         x100_core::tool::ToolCall::Deploy { environment: None },
     );
     decide(&mut state, &first, Decision::Denied);
@@ -347,7 +347,7 @@ fn a_homebox_deploy_says_what_it_will_do_from_where_the_project_stands() {
         )),
     );
     let linked = tool(
-        f.ceo,
+        f.lead,
         x100_core::tool::ToolCall::Deploy { environment: None },
     );
     decide(&mut state, &linked, Decision::Denied);

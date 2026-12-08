@@ -10,7 +10,7 @@ use x100_core::settings::DaemonSetting;
 use x100_proto::{LogId, LogPage, Page, ReadLog, SendChat, SetDaemonSetting};
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_the_chief_leaves_unanswered_brings_a_reminder_then_a_notice_in_the_chat() {
+async fn a_message_the_lead_leaves_unanswered_brings_a_reminder_then_a_notice_in_the_chat() {
     let env = Env::new();
     let mut daemon = env.spawn();
     let client = env.client().await;

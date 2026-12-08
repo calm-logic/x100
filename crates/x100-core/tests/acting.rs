@@ -11,15 +11,15 @@ fn swarm() -> (LogBuilder, AgentId, TaskId, TaskId) {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log);
     let worker = b.id(AgentId::new);
-    let appearance = b.child_look(f.ceo, worker);
+    let appearance = b.child_look(f.lead, worker);
     b.push(
-        Actor::Agent(f.ceo),
+        Actor::Agent(f.lead),
         ProjectEvent::AgentAdded(Agent {
             id: worker,
             role: "Optimizer".into(),
             charter: "Tries strategies side by side.".into(),
             position: Position::Worker {
-                parent: f.ceo,
+                parent: f.lead,
                 effort: None,
                 manager: false,
                 budget: None,
@@ -28,7 +28,7 @@ fn swarm() -> (LogBuilder, AgentId, TaskId, TaskId) {
             max_concurrency: 3,
         }),
     );
-    let from = Party::Agent(f.ceo);
+    let from = Party::Agent(f.lead);
     let a = b.open_delegated(from, worker, "Strategy A", "Index scan.", Effort::Medium);
     let c = b.open_delegated(from, worker, "Strategy C", "Bloom filter.", Effort::Medium);
     (b, worker, a, c)

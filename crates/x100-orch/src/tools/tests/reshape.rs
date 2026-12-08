@@ -47,7 +47,7 @@ fn push(state: &mut ProjectState, by: Actor, event: ProjectEvent) -> Result<Seq,
 }
 
 fn change(s: &mut Scene, changes: Vec<TeamChange>) -> Seq {
-    s.state = s.folds(s.f.ceo, &propose(changes));
+    s.state = s.folds(s.f.lead, &propose(changes));
     s.state.team_history().last().unwrap().seq
 }
 
@@ -134,7 +134,7 @@ fn each_step_records_what_it_replaced() {
         }],
     );
     let record = s.state.team_change(seq).unwrap();
-    assert_eq!(record.by, ChangedBy::Chief);
+    assert_eq!(record.by, ChangedBy::Lead);
     assert_eq!(
         record.change.steps,
         [
@@ -276,18 +276,18 @@ fn the_first_team_from_an_older_log_is_in_the_history_and_is_not_reverted() {
 fn only_the_builder_turns_the_setting_on_or_reverts() {
     let mut s = scene();
     let on = ProjectEvent::SettingChanged(SettingChange::ReshapeTeam(true));
-    let by_chief = push(&mut s.state.clone(), Actor::Agent(s.f.ceo), on.clone());
-    assert_eq!(by_chief, Err(Corrupt::BuildersOnly));
+    let by_lead = push(&mut s.state.clone(), Actor::Agent(s.f.lead), on.clone());
+    assert_eq!(by_lead, Err(Corrupt::BuildersOnly));
     push(&mut s.state, Actor::Builder, on).unwrap();
     assert!(s.state.project().unwrap().settings.reflection.reshape_team);
     let seq = change(&mut s, vec![TeamChange::AddTeamLead(ops())]);
     let undo = s.state.revert(seq).unwrap();
-    let by_chief = push(
+    let by_lead = push(
         &mut s.state.clone(),
-        Actor::Agent(s.f.ceo),
+        Actor::Agent(s.f.lead),
         ProjectEvent::TeamChanged(undo.clone()),
     );
-    assert_eq!(by_chief, Err(Corrupt::BuildersOnly));
+    assert_eq!(by_lead, Err(Corrupt::BuildersOnly));
     push(
         &mut s.state,
         Actor::Builder,
@@ -298,10 +298,10 @@ fn only_the_builder_turns_the_setting_on_or_reverts() {
 
 fn carried(s: &mut Scene, steps: Vec<TeamStep>) -> (x100_core::id::ActionId, TeamChanged) {
     let id = x100_core::id::ActionId::from_u128(0xbad);
-    let ceo = Actor::Agent(s.f.ceo);
+    let lead = Actor::Agent(s.f.lead);
     let action = x100_core::action::Action {
         id,
-        agent: s.f.ceo,
+        agent: s.f.lead,
         request: x100_core::action::Request::Tool {
             lease: x100_core::run::Lease::first(RunId::from_u128(1)),
             call: propose(vec![]),
@@ -314,7 +314,7 @@ fn carried(s: &mut Scene, steps: Vec<TeamStep>) -> (x100_core::id::ActionId, Tea
             by: x100_core::action::ClassifiedBy::Rules,
             why: "the chief's own [tool.team_change.chief]".into(),
         });
-    push(&mut s.state, ceo, ProjectEvent::ActionProposed(action)).unwrap();
+    push(&mut s.state, lead, ProjectEvent::ActionProposed(action)).unwrap();
     for event in [classified, x100_core::action::ActionEvent::Allowed] {
         let ruled = ProjectEvent::Action { action: id, event };
         push(&mut s.state, Actor::Daemon, ruled).unwrap();
@@ -341,14 +341,14 @@ fn a_step_that_misstates_what_it_replaced_does_not_fold() {
     let (_, change) = carried(&mut s, wrong);
     let folded = push(
         &mut s.state,
-        Actor::Agent(s.f.ceo),
+        Actor::Agent(s.f.lead),
         ProjectEvent::TeamChanged(change),
     );
     assert_eq!(folded, Err(Corrupt::NotAsStated));
 }
 
 #[test]
-fn a_chiefs_own_change_that_cites_no_signal_does_not_fold() {
+fn a_leads_own_change_that_cites_no_signal_does_not_fold() {
     let not_a_signal = Seq(1);
     let past = Seq(9_999_999);
     let first = scene().state.signals()[0].seq;
@@ -369,16 +369,16 @@ fn a_chiefs_own_change_that_cites_no_signal_does_not_fold() {
         let marketing = s.f.marketing;
         let (_, mut change) = carried(&mut s, vec![TeamStep::Retire { agent: marketing }]);
         change.signals = cited.clone();
-        let ceo = Actor::Agent(s.f.ceo);
-        let folded = push(&mut s.state, ceo, ProjectEvent::TeamChanged(change));
+        let lead = Actor::Agent(s.f.lead);
+        let folded = push(&mut s.state, lead, ProjectEvent::TeamChanged(change));
         assert_eq!(folded, Err(Corrupt::NotSignals), "{cited:?}");
     }
     let mut s = scene();
     let marketing = s.f.marketing;
     let (_, change) = carried(&mut s, vec![TeamStep::Retire { agent: marketing }]);
-    let ceo = Actor::Agent(s.f.ceo);
-    push(&mut s.state, ceo, ProjectEvent::TeamChanged(change)).unwrap();
-    assert_eq!(s.state.team_history().last().unwrap().by, ChangedBy::Chief);
+    let lead = Actor::Agent(s.f.lead);
+    push(&mut s.state, lead, ProjectEvent::TeamChanged(change)).unwrap();
+    assert_eq!(s.state.team_history().last().unwrap().by, ChangedBy::Lead);
 }
 
 #[test]
@@ -386,14 +386,19 @@ fn a_proposal_changes_the_team_once_at_most() {
     let mut s = scene();
     let marketing = s.f.marketing;
     let (id, change) = carried(&mut s, vec![TeamStep::Retire { agent: marketing }]);
-    let ceo = Actor::Agent(s.f.ceo);
-    push(&mut s.state, ceo, ProjectEvent::TeamChanged(change.clone())).unwrap();
+    let lead = Actor::Agent(s.f.lead);
+    push(
+        &mut s.state,
+        lead,
+        ProjectEvent::TeamChanged(change.clone()),
+    )
+    .unwrap();
     let done = ProjectEvent::Action {
         action: id,
         event: x100_core::action::ActionEvent::CarriedOut,
     };
     push(&mut s.state, Actor::Daemon, done).unwrap();
-    let again = push(&mut s.state, ceo, ProjectEvent::TeamChanged(change));
+    let again = push(&mut s.state, lead, ProjectEvent::TeamChanged(change));
     assert_eq!(again, Err(Corrupt::Duplicate));
 }
 
@@ -418,19 +423,19 @@ fn a_change_the_limits_refuse_is_refused_whatever_the_setting() {
         (
             vec![TeamChange::Fold {
                 team_lead: marketing,
-                into: s.f.ceo,
+                into: s.f.lead,
             }],
             "is not a lead",
         ),
         (
             vec![TeamChange::Charter {
-                agent: s.f.ceo,
+                agent: s.f.lead,
                 charter: "Do the work yourself.".into(),
             }],
             "the builder's",
         ),
     ] {
-        let refused = s.refused(s.f.ceo, &propose(changes));
+        let refused = s.refused(s.f.lead, &propose(changes));
         assert!(refused.contains(why), "{why}: {refused}");
     }
 }
@@ -453,14 +458,14 @@ fn a_charter_longer_than_the_limit_is_refused() {
         ]
     };
     for change in changes("é".repeat(CHARTER_CHARS + 1)) {
-        let refused = s.refused(s.f.ceo, &propose(vec![change]));
+        let refused = s.refused(s.f.lead, &propose(vec![change]));
         assert!(
             refused.contains(&format!("at most {CHARTER_CHARS} characters")),
             "{refused}"
         );
     }
     for change in changes("é".repeat(CHARTER_CHARS)) {
-        s.call(s.f.ceo, &propose(vec![change]))
+        s.call(s.f.lead, &propose(vec![change]))
             .expect("the longest charter");
     }
 }
@@ -524,7 +529,7 @@ fn an_agent_a_stop_holds_is_not_retired_folded_or_demoted() {
             into: product,
         },
     ] {
-        let why = s.refused(s.f.ceo, &propose(vec![change]));
+        let why = s.refused(s.f.lead, &propose(vec![change]));
         assert!(why.contains(&stopped(marketing)), "{why}");
     }
 
@@ -538,7 +543,7 @@ fn an_agent_a_stop_holds_is_not_retired_folded_or_demoted() {
         team_lead: product,
         into: marketing,
     };
-    let why = s.refused(s.f.ceo, &propose(vec![fold.clone()]));
+    let why = s.refused(s.f.lead, &propose(vec![fold.clone()]));
     assert!(why.contains(&stopped(research)), "{why}");
 
     let mut s = scene();

@@ -88,15 +88,15 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     let csv = std::fs::read_to_string(out.join("evolving-1/curve.csv")).unwrap();
     assert!(csv.contains("\n5,2.50,0.50,3,3,"), "{csv}");
 
-    let by_chief: Vec<_> = evolving
+    let by_lead: Vec<_> = evolving
         .team_changes
         .iter()
         .filter(|c| c.by.starts_with("the project lead, from"))
         .collect();
-    assert_eq!(by_chief.len(), 1, "{:#?}", evolving.team_changes);
-    assert_eq!(by_chief[0].round, Some(5));
-    assert!(by_chief[0].steps[0].starts_with("Product joins"));
-    assert!(by_chief[0].signals[0].starts_with("ScoreStalled"));
+    assert_eq!(by_lead.len(), 1, "{:#?}", evolving.team_changes);
+    assert_eq!(by_lead[0].round, Some(5));
+    assert!(by_lead[0].steps[0].starts_with("Product joins"));
+    assert!(by_lead[0].signals[0].starts_with("ScoreStalled"));
     let team = |r: &RunResult, n: u32| r.rounds.iter().find(|x| x.round == n).unwrap().team.clone();
     assert!(!team(evolving, 5).iter().any(|l| l.starts_with("Product")));
     assert!(team(evolving, 6).iter().any(|l| l.starts_with("Product")));

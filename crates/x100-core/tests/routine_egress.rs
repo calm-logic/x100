@@ -16,7 +16,7 @@ const WHY: &str = "Downloads packages. [egress.registry.read: GET registry.npmjs
 struct Log {
     state: ProjectState,
     events: Vec<Envelope<ProjectEvent>>,
-    ceo: AgentId,
+    lead: AgentId,
 }
 
 impl Log {
@@ -25,7 +25,7 @@ impl Log {
         Log {
             state: ProjectState::fold(&f.log).expect("the scenario folds"),
             events: f.log,
-            ceo: f.ceo,
+            lead: f.lead,
         }
     }
 
@@ -43,7 +43,7 @@ impl Log {
 
     fn old_form(&mut self, id: u128, error: Option<&str>) -> ActionId {
         let id = ActionId::from_u128(id);
-        let (agent, request) = (self.ceo, registry_read());
+        let (agent, request) = (self.lead, registry_read());
         self.push(
             Actor::Agent(agent),
             ProjectEvent::ActionProposed(Action { id, agent, request }),
@@ -67,7 +67,7 @@ impl Log {
     fn routine(&self, id: u128, error: Option<&str>) -> RoutineEgress {
         RoutineEgress {
             action: ActionId::from_u128(id),
-            agent: self.ceo,
+            agent: self.lead,
             lease: LEASE,
             host: "registry.npmjs.org".into(),
             method: "GET".into(),
@@ -81,7 +81,7 @@ impl Log {
 
     fn new_form(&mut self, id: u128, error: Option<&str>) -> ActionId {
         let r = self.routine(id, error);
-        self.push(Actor::Agent(self.ceo), ProjectEvent::RoutineEgress(r));
+        self.push(Actor::Agent(self.lead), ProjectEvent::RoutineEgress(r));
         ActionId::from_u128(id)
     }
 
@@ -148,7 +148,7 @@ fn one_event_that_reuses_an_action_or_names_a_stranger_is_corruption() {
     let mut log = Log::new();
     let taken = log.old_form(1, None);
     let reused = log.routine(1, None);
-    let e = log.envelope(Actor::Agent(log.ceo), ProjectEvent::RoutineEgress(reused));
+    let e = log.envelope(Actor::Agent(log.lead), ProjectEvent::RoutineEgress(reused));
     let err = log
         .state
         .clone()

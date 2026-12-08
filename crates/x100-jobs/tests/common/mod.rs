@@ -30,14 +30,14 @@ pub fn every(n: u64) -> Interval {
     Interval::new(ms(n)).unwrap()
 }
 
-pub fn ceo() -> AgentId {
+pub fn lead() -> AgentId {
     AgentId::from_u128(1)
 }
 
 pub fn wake(note: &str) -> ProjectJob {
     ProjectJob::Wake {
-        scheduled_by: ceo(),
-        agent: ceo(),
+        scheduled_by: lead(),
+        agent: lead(),
         note: note.into(),
     }
 }
@@ -81,7 +81,7 @@ pub fn open_project_on(
             Actor::Builder,
             ProjectEvent::Created {
                 name: "Fernleaf".into(),
-                ceo: ceo(),
+                lead: lead(),
                 charter: "Test.".into(),
                 effort: EffortRange::FULL,
                 settings: Settings {

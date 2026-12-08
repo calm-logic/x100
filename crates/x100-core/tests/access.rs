@@ -16,7 +16,7 @@ use x100_core::run::Lease;
 use x100_core::time::Timestamp;
 use x100_core::tool::ToolCall;
 
-const CEO: AgentId = AgentId::from_u128(1);
+const LEAD: AgentId = AgentId::from_u128(1);
 const PHOTOS: &str = "/srv/photos";
 
 struct Log {
@@ -32,7 +32,7 @@ impl Log {
         };
         let created = ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo: CEO,
+            lead: LEAD,
             charter: "Own the outcome.".into(),
             effort: EffortRange::FULL,
             settings: Settings {
@@ -69,8 +69,8 @@ impl Log {
     fn message(&mut self, n: u128, route: Route, body: &str) -> MessageId {
         let id = MessageId::from_u128(n);
         let by = match route {
-            Route::BuilderToCeo => Actor::Builder,
-            _ => Actor::Agent(CEO),
+            Route::BuilderToLead => Actor::Builder,
+            _ => Actor::Agent(LEAD),
         };
         let message = Message {
             id,
@@ -101,13 +101,13 @@ impl Log {
         };
         let action = Action {
             id,
-            agent: CEO,
+            agent: LEAD,
             request: Request::Tool {
                 lease: Lease::first(RunId::from_u128(9)),
                 call,
             },
         };
-        self.push(Actor::Agent(CEO), ProjectEvent::ActionProposed(action))
+        self.push(Actor::Agent(LEAD), ProjectEvent::ActionProposed(action))
             .unwrap();
         let classified = ActionEvent::Classified(Classification {
             kind: ActionKind::PathAccess,
@@ -145,16 +145,16 @@ fn by_mention(message: MessageId, written: &str) -> ProjectEvent {
 #[test]
 fn an_at_in_a_message_of_the_builders_grants_and_nothing_else_does() {
     let mut log = Log::new();
-    let theirs = log.message(1, Route::BuilderToCeo, "resize @/srv/photos");
-    let chiefs = log.message(2, Route::CeoToBuilder, "may I see @/srv/photos?");
+    let theirs = log.message(1, Route::BuilderToLead, "resize @/srv/photos");
+    let leads = log.message(2, Route::LeadToBuilder, "may I see @/srv/photos?");
     let by_mention = |message| by_mention(message, "@/srv/photos");
     assert_eq!(
-        log.push(Actor::Agent(CEO), by_mention(theirs)),
+        log.push(Actor::Agent(LEAD), by_mention(theirs)),
         Err(Corrupt::BuildersOnly),
         "an agent cannot write the builder's grant"
     );
     assert_eq!(
-        log.push(Actor::Builder, by_mention(chiefs)),
+        log.push(Actor::Builder, by_mention(leads)),
         Err(Corrupt::BuildersOnly),
         "a grant names a message of the builder's"
     );
@@ -171,7 +171,7 @@ fn an_at_in_a_message_of_the_builders_grants_and_nothing_else_does() {
 #[test]
 fn a_grant_by_at_names_a_mention_its_message_makes() {
     let mut log = Log::new();
-    let theirs = log.message(1, Route::BuilderToCeo, "resize the photos at @/srv/other");
+    let theirs = log.message(1, Route::BuilderToLead, "resize the photos at @/srv/other");
     for written in ["@/srv/photos", "/srv/other", "@/srv/oth"] {
         assert_eq!(
             log.push(Actor::Builder, by_mention(theirs, written)),
@@ -179,7 +179,7 @@ fn a_grant_by_at_names_a_mention_its_message_makes() {
             "{written} is no mention the message makes"
         );
     }
-    let quoted = log.message(2, Route::BuilderToCeo, "resize @\"/srv/photos\"");
+    let quoted = log.message(2, Route::BuilderToLead, "resize @\"/srv/photos\"");
     log.push(Actor::Builder, by_mention(quoted, "@\"/srv/photos\""))
         .unwrap();
     let before = grant(
@@ -198,20 +198,20 @@ fn a_request_grants_only_once_the_builder_approves_it_and_as_it_was_asked() {
     let held = log.request(10);
     let by_request = grant(PHOTOS, Given::Request { action: held });
     assert_eq!(
-        log.push(Actor::Agent(CEO), by_request.clone()),
+        log.push(Actor::Agent(LEAD), by_request.clone()),
         Err(Corrupt::BuildersOnly),
         "a held request grants nothing"
     );
     log.decide(held, ActionEvent::Approved);
     assert_eq!(
         log.push(
-            Actor::Agent(CEO),
+            Actor::Agent(LEAD),
             grant("/srv", Given::Request { action: held })
         ),
         Err(Corrupt::BuildersOnly),
         "an approval grants the path the builder saw, not another"
     );
-    log.push(Actor::Agent(CEO), by_request).unwrap();
+    log.push(Actor::Agent(LEAD), by_request).unwrap();
     assert!(
         log.state
             .granted(Path::new(PHOTOS), Access::ReadWrite)
@@ -228,23 +228,27 @@ fn a_denial_stands_until_the_builder_names_the_path_again() {
         log.state.denial(Path::new(PHOTOS)).map(|d| d.action),
         Some(denied)
     );
-    log.message(1, Route::BuilderToCeo, "never mind the photos");
+    log.message(1, Route::BuilderToLead, "never mind the photos");
     assert!(log.state.denial(Path::new(PHOTOS)).is_some());
-    log.message(2, Route::BuilderToCeo, "fine, resize /srv/photos after all");
+    log.message(
+        2,
+        Route::BuilderToLead,
+        "fine, resize /srv/photos after all",
+    );
     assert!(log.state.denial(Path::new(PHOTOS)).is_none());
 }
 
 #[test]
 fn only_the_builder_takes_a_grant_back() {
     let mut log = Log::new();
-    let theirs = log.message(1, Route::BuilderToCeo, "resize @/srv/photos");
+    let theirs = log.message(1, Route::BuilderToLead, "resize @/srv/photos");
     log.push(Actor::Builder, by_mention(theirs, "@/srv/photos"))
         .unwrap();
     let revoke = ProjectEvent::AccessRevoked {
         path: PHOTOS.into(),
     };
     assert_eq!(
-        log.push(Actor::Agent(CEO), revoke.clone()),
+        log.push(Actor::Agent(LEAD), revoke.clone()),
         Err(Corrupt::BuildersOnly)
     );
     log.push(Actor::Builder, revoke.clone()).unwrap();

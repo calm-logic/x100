@@ -17,7 +17,7 @@ use crate::time::Timestamp;
 pub enum ChangedBy {
     Formed,
     Approved,
-    Chief,
+    Lead,
     Reverted,
 }
 
@@ -224,7 +224,7 @@ impl ProjectState {
                     if change.signals.is_empty() || !change.signals.iter().all(signal) {
                         return Err((Some(Record::Action(action)), Corrupt::NotSignals));
                     }
-                    ChangedBy::Chief
+                    ChangedBy::Lead
                 }
             }
             (None, None) => return Err((None, Corrupt::Unknown)),

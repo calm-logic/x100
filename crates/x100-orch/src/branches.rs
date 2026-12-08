@@ -34,7 +34,7 @@ pub(crate) fn hands_out(state: &ProjectState, agent: AgentId) -> bool {
     state
         .project()
         .and_then(|p| p.team.position(agent))
-        .is_some_and(|p| matches!(p, Position::Ceo { .. }))
+        .is_some_and(|p| matches!(p, Position::Lead { .. }))
 }
 
 pub(crate) fn commit(git: &Git, agent: AgentId) -> Result<(), String> {

@@ -186,10 +186,10 @@ mod reply_tests {
         let second = MessageId::from_u128(9002);
         for (id, label) in [(first, "Later"), (second, "Keep")] {
             b.push(
-                Actor::Agent(f.ceo),
+                Actor::Agent(f.lead),
                 ProjectEvent::MessageSent(Message {
                     id,
-                    route: Route::CeoToBuilder,
+                    route: Route::LeadToBuilder,
                     body: "Choose a state".into(),
                     attachments: vec![],
                     in_reply_to: None,

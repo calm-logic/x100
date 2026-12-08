@@ -58,7 +58,7 @@ async fn a_greeting_on_an_existing_folder_is_answered_from_its_worktree() {
     );
     assert!(
         x100_store::Git::new(&existing)
-            .worktree_path(w.ceo)
+            .worktree_path(w.lead)
             .join("README.md")
             .is_file()
     );
@@ -72,6 +72,6 @@ async fn a_greeting_on_an_existing_folder_is_answered_from_its_worktree() {
             .any(|m| m.message.in_reply_to == Some(message) && m.message.body == "Hello!")
     );
     assert_eq!(state.tasks().count(), 0);
-    assert_eq!(state.agent(w.ceo).unwrap().state, AgentState::Idle);
+    assert_eq!(state.agent(w.lead).unwrap().state, AgentState::Idle);
     w.finish().await;
 }

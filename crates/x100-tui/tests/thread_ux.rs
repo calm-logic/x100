@@ -107,7 +107,7 @@ fn a_message_in_the_lead_chat_shows_its_time_and_copies_with_ctrl_y() {
     let p = h.run.client.project(h.project).unwrap();
     let brief = p
         .messages()
-        .find(|m| m.message.route == Route::BuilderToCeo)
+        .find(|m| m.message.route == Route::BuilderToLead)
         .expect("the brief");
     let when = x100_client::words::when(
         brief.at,

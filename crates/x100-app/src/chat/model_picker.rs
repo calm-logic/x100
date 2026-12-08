@@ -1192,7 +1192,7 @@ mod tests {
                 by: Actor::Builder,
                 event: ProjectEvent::Created {
                     name: "Fernleaf".into(),
-                    ceo: AgentId::from_u128(1),
+                    lead: AgentId::from_u128(1),
                     charter: "Own it".into(),
                     effort: EffortRange::FULL,
                     settings,

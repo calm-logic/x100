@@ -12,7 +12,7 @@ use x100_core::message::{Message, Route};
 use x100_core::money::{Money, Percent};
 use x100_core::party::Actor;
 use x100_core::project::Settings;
-use x100_core::rating::{ChiefRating, Difficulty, Rated};
+use x100_core::rating::{Difficulty, LeadRating, Rated};
 use x100_core::run::RunPurpose;
 use x100_core::testing::{LogBuilder, START};
 use x100_router::{Decision, Installed, Need, choose};
@@ -22,7 +22,7 @@ use Effort::*;
 
 const CLAUDE: HarnessId = HarnessId::from_u128(2);
 const CODEX: HarnessId = HarnessId::from_u128(3);
-const CEO: AgentId = AgentId::from_u128(1);
+const LEAD: AgentId = AgentId::from_u128(1);
 const TEAM_LEAD: AgentId = AgentId::from_u128(2);
 const FIRST: MessageId = MessageId::from_u128(1);
 
@@ -73,7 +73,7 @@ fn project(allowed: &[HarnessId]) -> LogBuilder {
         Actor::Builder,
         ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo: CEO,
+            lead: LEAD,
             charter: "c".into(),
             effort: EffortRange::new(Low, Medium).unwrap(),
             settings: Settings {
@@ -90,9 +90,9 @@ fn project(allowed: &[HarnessId]) -> LogBuilder {
             },
         },
     );
-    b.rename(CEO, "Shop", "A shop.");
+    b.rename(LEAD, "Shop", "A shop.");
     b.push(
-        Actor::Agent(CEO),
+        Actor::Agent(LEAD),
         ProjectEvent::AgentAdded(x100_core::agent::Agent {
             id: TEAM_LEAD,
             role: "Tech".into(),
@@ -109,7 +109,7 @@ fn project(allowed: &[HarnessId]) -> LogBuilder {
         Actor::Builder,
         ProjectEvent::MessageSent(Message {
             id: FIRST,
-            route: Route::BuilderToCeo,
+            route: Route::BuilderToLead,
             body: "build it".into(),
             attachments: Vec::new(),
             in_reply_to: None,
@@ -128,17 +128,17 @@ fn rate(b: &mut LogBuilder, rated: Option<Difficulty>) {
         },
         None => Rated::NotConnected,
     };
-    let rating = ChiefRating::new(FIRST, rated);
+    let rating = LeadRating::new(FIRST, rated);
     let set = rating
         .effort
-        .filter(|_| !b.state().chief_range_set())
+        .filter(|_| !b.state().lead_range_set())
         .map(|e| EffortRange::new(e, e).unwrap());
-    b.push(Actor::Daemon, ProjectEvent::ChiefRated(rating));
+    b.push(Actor::Daemon, ProjectEvent::LeadRated(rating));
     if let Some(range) = set {
         b.push(
             Actor::Daemon,
             ProjectEvent::Agent {
-                agent: CEO,
+                agent: LEAD,
                 event: x100_core::agent::AgentEvent::EffortSet(range),
             },
         );
@@ -188,7 +188,7 @@ fn rated_with(
 ) -> (String, Effort) {
     let mut b = project(&[harness]);
     rate(&mut b, rated);
-    chosen(daemon, b.state(), CEO)
+    chosen(daemon, b.state(), LEAD)
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn each_rating_gives_the_stated_tier_and_effort_on_either_harness() {
 }
 
 #[test]
-fn with_no_rating_the_chief_gets_the_mid_tier_at_the_effort_of_its_range() {
+fn with_no_rating_the_lead_gets_the_mid_tier_at_the_effort_of_its_range() {
     assert_eq!(
         rated_on(CLAUDE, None),
         ("claude-sonnet-5-5".to_owned(), Low)
@@ -227,7 +227,7 @@ fn with_no_rating_the_chief_gets_the_mid_tier_at_the_effort_of_its_range() {
 }
 
 #[test]
-fn what_the_allowed_harness_offers_bounds_the_tier_and_never_stops_the_chief() {
+fn what_the_allowed_harness_offers_bounds_the_tier_and_never_stops_the_lead() {
     let haiku = "claude-haiku-5-5";
     let sonnet = "claude-sonnet-5-5";
     let opus = "claude-opus-5-5";
@@ -250,7 +250,7 @@ fn what_the_allowed_harness_offers_bounds_the_tier_and_never_stops_the_chief() {
 }
 
 #[test]
-fn at_one_price_the_chief_gets_the_newest_model_of_its_tier() {
+fn at_one_price_the_lead_gets_the_newest_model_of_its_tier() {
     let at_one_price = |models: &[(&str, Tier)]| -> Vec<ModelOffer> {
         let template = |tier| {
             x100_harness::claude::models()
@@ -287,23 +287,23 @@ fn a_range_set_before_the_rating_stays_and_the_tier_still_holds() {
     b.push(
         Actor::Builder,
         ProjectEvent::Agent {
-            agent: CEO,
+            agent: LEAD,
             event: x100_core::agent::AgentEvent::EffortSet(EffortRange::new(Low, Medium).unwrap()),
         },
     );
     rate(&mut b, Some(VeryHard));
     assert_eq!(
-        b.state().project().unwrap().team.effort(CEO),
+        b.state().project().unwrap().team.effort(LEAD),
         Some(EffortRange::new(Low, Medium).unwrap())
     );
     assert_eq!(
-        chosen(&d, b.state(), CEO),
+        chosen(&d, b.state(), LEAD),
         ("claude-opus-5-5".to_owned(), Low)
     );
 }
 
 #[test]
-fn only_the_chiefs_connections_are_chosen_by_tier() {
+fn only_the_leads_connections_are_chosen_by_tier() {
     let d = daemon();
     let mut b = project(&[CLAUDE]);
     rate(&mut b, Some(VeryHard));
@@ -318,12 +318,12 @@ fn a_log_from_before_ratings_chooses_as_it_did() {
     let d = daemon();
     let mut b = project(&[CLAUDE]);
     b.grant_lease(
-        CEO,
+        LEAD,
         on(CLAUDE, "claude-haiku-5-5"),
         Low,
         x100_core::run::LeaseStart::Wake,
     );
     assert_eq!(b.state().rating_due(), None);
-    assert_eq!(b.state().chief_rating(), None);
-    assert_eq!(chosen(&d, b.state(), CEO).0, "claude-haiku-5-5");
+    assert_eq!(b.state().lead_rating(), None);
+    assert_eq!(chosen(&d, b.state(), LEAD).0, "claude-haiku-5-5");
 }

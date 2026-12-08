@@ -129,11 +129,11 @@ fn a_steer_read_event_marks_its_thread_item_read_in_the_same_commit() {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log.clone());
     b.builder_says("pivot to tests", None);
-    let given: Vec<InboxItemId> = b.state().agent(f.ceo).unwrap().inbox.waiting().collect();
+    let given: Vec<InboxItemId> = b.state().agent(f.lead).unwrap().inbox.waiting().collect();
     let (lease, running) = b
         .state()
         .live_leases()
-        .find(|d| d.run.agent == f.ceo)
+        .find(|d| d.run.agent == f.lead)
         .map(|d| (d.lease, d.state == LeaseState::Running))
         .expect("the chief's live connection");
     let on = |event| (Actor::Daemon, ProjectEvent::Lease { lease, event });
@@ -155,9 +155,9 @@ fn a_steer_read_event_marks_its_thread_item_read_in_the_same_commit() {
         clock.set(e.at).unwrap();
         store.log.append(e.by, e.event.clone()).unwrap();
     }
-    let thread = ThreadKey::run(f.ceo, lease.run).to_string();
+    let thread = ThreadKey::run(f.lead, lease.run).to_string();
     let mut steer = run_item(
-        f.ceo,
+        f.lead,
         lease,
         &steer_item_id(lease, given[0]),
         log.last().unwrap().at.as_millis(),
@@ -181,7 +181,7 @@ fn a_steer_read_event_marks_its_thread_item_read_in_the_same_commit() {
         .unwrap();
     assert!(store.threads.unread_steers(&thread).unwrap().is_empty());
     assert!(store.log.with_state(|s| {
-        s.agent(f.ceo)
+        s.agent(f.lead)
             .unwrap()
             .inbox
             .unread_steers(lease)
@@ -206,14 +206,15 @@ fn an_item_from_a_lease_that_is_not_its_runs_live_one_is_not_written() {
         .log
         .with_state(|s| {
             s.live_leases()
-                .find(|d| d.run.agent == f.ceo)
+                .find(|d| d.run.agent == f.lead)
                 .map(|d| (d.lease, x100_core::run::at_restart(&d.state, d.receipts)))
         })
         .expect("the chief's live connection");
-    let thread = ThreadKey::run(f.ceo, lease.run).to_string();
+    let thread = ThreadKey::run(f.lead, lease.run).to_string();
     let at = f.log.last().unwrap().at.as_millis();
-    let said =
-        |id: &str, text: &str| run_item(f.ceo, lease, id, at, ItemBody::Text { text: text.into() });
+    let said = |id: &str, text: &str| {
+        run_item(f.lead, lease, id, at, ItemBody::Text { text: text.into() })
+    };
     store
         .threads
         .upsert_from_live(said("live:1", "while live"))

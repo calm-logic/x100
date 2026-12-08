@@ -2,7 +2,7 @@ use super::super::Tool;
 use super::super::schema::schema;
 
 #[test]
-fn no_tool_name_description_or_schema_says_chief() {
+fn no_tool_name_description_or_schema_says_lead() {
     for tool in Tool::ALL {
         let text = format!("{} {} {}", tool.name(), tool.description(), schema(tool));
         assert!(

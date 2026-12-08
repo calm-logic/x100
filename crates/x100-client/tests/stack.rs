@@ -22,12 +22,12 @@ struct Stack {
 
 fn question(b: &mut LogBuilder, body: &str) -> MessageId {
     let id = b.id(MessageId::new);
-    let ceo = b.state().project().expect("created").ceo;
+    let lead = b.state().project().expect("created").lead;
     b.push(
-        Actor::Agent(ceo),
+        Actor::Agent(lead),
         ProjectEvent::MessageSent(Message {
             id,
-            route: Route::CeoToBuilder,
+            route: Route::LeadToBuilder,
             body: body.into(),
             attachments: vec![],
             in_reply_to: None,
@@ -52,7 +52,7 @@ fn question(b: &mut LogBuilder, body: &str) -> MessageId {
 }
 
 fn held_command(b: &mut LogBuilder, command: &str) -> ActionId {
-    let agent = b.state().project().expect("created").ceo;
+    let agent = b.state().project().expect("created").lead;
     let lease = b
         .state()
         .live_leases()
@@ -81,9 +81,9 @@ fn stack_of_three() -> Stack {
     b.advance(Duration::from_secs(60));
     let question = question(&mut b, "Which state first?");
     b.advance(Duration::from_secs(60));
-    let ceo = b.state().project().unwrap().ceo;
+    let lead = b.state().project().unwrap().lead;
     let merge = b.held(
-        ceo,
+        lead,
         Request::Merge { task: f.site },
         ActionKind::Merge,
         ClassifiedBy::Rules,

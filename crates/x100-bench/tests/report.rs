@@ -97,7 +97,7 @@ fn result(arm: Arm, run: u32, rounds: Vec<RoundRow>, ending: Ending) -> RunResul
         reflections: Vec::new(),
         operator,
         waiting_at_end: Vec::new(),
-        chief: None,
+        lead: None,
         windows: Vec::new(),
         cache: None,
         seconds: 12.0,

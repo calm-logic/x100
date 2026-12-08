@@ -260,7 +260,7 @@ pub fn script(dir: &Path, name: &str, body: &str) {
 
 pub struct Project {
     pub id: ProjectId,
-    pub ceo: AgentId,
+    pub lead: AgentId,
     pub dir: PathBuf,
 }
 
@@ -273,10 +273,10 @@ pub async fn project(r: &Rig, name: &str) -> Project {
         })
         .await
         .unwrap();
-    let ceo = r.client.project(id).unwrap().project().unwrap().ceo;
+    let lead = r.client.project(id).unwrap().project().unwrap().lead;
     Project {
         id,
-        ceo,
+        lead,
         dir: PathBuf::from(r.env.project_dir(name)),
     }
 }
@@ -341,10 +341,10 @@ pub async fn approve(r: &Rig, p: &Project, action: ActionId) {
         .expect("approved");
 }
 
-pub async fn ceo_saw(r: &Rig, p: &Project, needle: &str) -> String {
+pub async fn lead_saw(r: &Rig, p: &Project, needle: &str) -> String {
     let until = Instant::now() + WAIT;
     loop {
-        let entries = x100_client::thread_view::read_agent_items(&r.client, p.id, p.ceo)
+        let entries = x100_client::thread_view::read_agent_items(&r.client, p.id, p.lead)
             .await
             .unwrap();
         let hit = entries.into_iter().find_map(|e| match e.body {
@@ -426,8 +426,8 @@ pub async fn no_key_anywhere(r: &Rig, values: &[&str]) {
             &serde_json::to_vec(&events(&r.client, LogId::Project(id)).await).unwrap(),
         );
         let state = r.client.project(id).unwrap();
-        let ceo = state.project().unwrap().ceo;
-        let transcript = x100_client::thread_view::read_agent_items(&r.client, id, ceo)
+        let lead = state.project().unwrap().lead;
+        let transcript = x100_client::thread_view::read_agent_items(&r.client, id, lead)
             .await
             .unwrap();
         check("a transcript", &serde_json::to_vec(&transcript).unwrap());

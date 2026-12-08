@@ -407,7 +407,7 @@ fn a_tasks_thread_lists_its_runs_and_enter_opens_one_on_its_agents_page() {
     assert_eq!(ui.agent.as_ref().unwrap().mode, AgentMode::Thread);
 }
 
-fn chief_rows(o: &Open) -> Vec<(AgentId, usize, bool)> {
+fn lead_rows(o: &Open) -> Vec<(AgentId, usize, bool)> {
     let page = o.screen.tui.app.page(120).expect("a page");
     page.items
         .iter()
@@ -428,16 +428,16 @@ fn chief_rows(o: &Open) -> Vec<(AgentId, usize, bool)> {
 }
 
 #[test]
-fn the_chiefs_page_is_a_table_of_the_working_agents_by_hierarchy_with_one_grey_idle_row() {
+fn the_leads_page_is_a_table_of_the_working_agents_by_hierarchy_with_one_grey_idle_row() {
     let mut o = started();
     o.run.settle(o.project);
     let p = o.state();
-    let chief = p.project().unwrap().ceo;
-    o.screen.tui.app.open_agent(chief);
+    let project_lead = p.project().unwrap().lead;
+    o.screen.tui.app.open_agent(project_lead);
 
     let (short, more) = x100_client::team_view::hierarchy(&p, false);
     assert!(more, "the script leaves more than one idle agent");
-    let drawn = chief_rows(&o);
+    let drawn = lead_rows(&o);
     assert_eq!(
         drawn.iter().map(|r| r.0).collect::<Vec<_>>(),
         short.iter().map(|r| r.agent).collect::<Vec<_>>()
@@ -456,7 +456,7 @@ fn the_chiefs_page_is_a_table_of_the_working_agents_by_hierarchy_with_one_grey_i
     assert!(o.screen.select(&Target::IdleAgents));
     o.screen.press(KeyCode::Enter);
     let (all, _) = x100_client::team_view::hierarchy(&p, true);
-    let drawn = chief_rows(&o);
+    let drawn = lead_rows(&o);
     assert_eq!(
         drawn.iter().map(|r| r.0).collect::<Vec<_>>(),
         all.iter().map(|r| r.agent).collect::<Vec<_>>()

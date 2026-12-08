@@ -24,7 +24,7 @@ struct Log {
     events: Vec<Envelope<ProjectEvent>>,
     from: usize,
     serial: u128,
-    ceo: AgentId,
+    lead: AgentId,
     tech: AgentId,
     task: TaskId,
     elapsed_ms: u64,
@@ -39,7 +39,7 @@ impl Log {
             from: f.log.len(),
             events: f.log,
             serial: 0,
-            ceo: f.ceo,
+            lead: f.lead,
             tech: f.tech,
             task: f.site,
             elapsed_ms: 0,
@@ -224,9 +224,9 @@ fn four(who: &str, method: &str, host: &str) -> Vec<String> {
 #[test]
 fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
     let mut log = Log::new();
-    let (ceo, tech) = (log.ceo, log.tech);
-    let a = log.propose(ceo, "GET", NPM);
-    let b = log.propose(ceo, "GET", NPM);
+    let (lead, tech) = (log.lead, log.tech);
+    let a = log.propose(lead, "GET", NPM);
+    let b = log.propose(lead, "GET", NPM);
     log.rate(a);
     log.rate(b);
     log.step(a, Actor::Daemon, ActionEvent::Allowed);
@@ -235,13 +235,13 @@ fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
     log.step(b, Actor::Daemon, ActionEvent::CarriedOut);
     log.step(a, Actor::Daemon, ActionEvent::CarriedOut);
     for _ in 0..3 {
-        log.egress(ceo, "GET", NPM);
+        log.egress(lead, "GET", NPM);
     }
-    log.egress(ceo, "POST", NPM);
-    log.egress(ceo, "GET", NPM);
-    log.egress(ceo, "GET", NPM);
-    log.loads_a_skill(ceo);
-    log.egress(ceo, "GET", NPM);
+    log.egress(lead, "POST", NPM);
+    log.egress(lead, "GET", NPM);
+    log.egress(lead, "GET", NPM);
+    log.loads_a_skill(lead);
+    log.egress(lead, "GET", NPM);
 
     let mut want = vec![
         "Lead: Sent 7 read requests to registry.npmjs.org (low risk, by rule). Downloads packages."
@@ -265,9 +265,9 @@ fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
 #[test]
 fn successful_low_risk_actions_are_one_line_and_repeat_counts_keep_actors_distinct() {
     let mut log = Log::new();
-    let (ceo, tech) = (log.ceo, log.tech);
-    log.low_tool(ceo, ToolCall::ListIntegrations {});
-    log.low_tool(ceo, ToolCall::ListIntegrations {});
+    let (lead, tech) = (log.lead, log.tech);
+    log.low_tool(lead, ToolCall::ListIntegrations {});
+    log.low_tool(lead, ToolCall::ListIntegrations {});
     log.low_tool(tech, ToolCall::ListIntegrations {});
 
     let shown = log.shown();
@@ -288,7 +288,7 @@ fn successful_low_risk_actions_are_one_line_and_repeat_counts_keep_actors_distin
 fn successful_low_risk_actions_fold_across_pages_but_raw_rows_remain_available() {
     let mut log = Log::new();
     for _ in 0..3 {
-        log.low_tool(log.ceo, ToolCall::ListIntegrations {});
+        log.low_tool(log.lead, ToolCall::ListIntegrations {});
     }
     let split = log.from + 7;
     let (older, newer) = (&log.events[log.from..split], &log.events[split..]);
@@ -319,7 +319,7 @@ fn successful_low_risk_actions_fold_across_pages_but_raw_rows_remain_available()
 #[test]
 fn medium_actions_keep_their_rating_and_lifecycle_rows() {
     let mut log = Log::new();
-    let id = log.propose(log.ceo, "POST", NPM);
+    let id = log.propose(log.lead, "POST", NPM);
     log.rate_as(id, Risk::Medium);
     log.step(id, Actor::Daemon, ActionEvent::Allowed);
     log.step(id, Actor::Daemon, ActionEvent::CarriedOut);
@@ -341,22 +341,22 @@ fn medium_actions_keep_their_rating_and_lifecycle_rows() {
 #[test]
 fn held_denied_and_failed_egress_never_folds_and_ends_the_run() {
     let mut log = Log::new();
-    let ceo = log.ceo;
-    log.egress(ceo, "GET", NPM);
-    log.egress(ceo, "GET", NPM);
-    let held = log.propose(ceo, "GET", NPM);
+    let lead = log.lead;
+    log.egress(lead, "GET", NPM);
+    log.egress(lead, "GET", NPM);
+    let held = log.propose(lead, "GET", NPM);
     log.rate(held);
     log.step(held, Actor::Daemon, ActionEvent::Held);
     log.step(held, Actor::Builder, ActionEvent::Denied);
-    log.egress(ceo, "GET", NPM);
-    log.egress(ceo, "GET", NPM);
-    let approved = log.propose(ceo, "GET", NPM);
+    log.egress(lead, "GET", NPM);
+    log.egress(lead, "GET", NPM);
+    let approved = log.propose(lead, "GET", NPM);
     log.rate(approved);
     log.step(approved, Actor::Daemon, ActionEvent::Held);
     log.step(approved, Actor::Builder, ActionEvent::Approved);
     log.step(approved, Actor::Daemon, ActionEvent::CarriedOut);
-    log.egress(ceo, "GET", NPM);
-    let failed = log.propose(ceo, "GET", NPM);
+    log.egress(lead, "GET", NPM);
+    let failed = log.propose(lead, "GET", NPM);
     log.rate(failed);
     log.step(failed, Actor::Daemon, ActionEvent::Allowed);
     log.step(
@@ -401,10 +401,10 @@ fn held_denied_and_failed_egress_never_folds_and_ends_the_run() {
 #[test]
 fn a_request_still_under_way_shows_its_lines_then_joins_the_run_once_carried_out() {
     let mut log = Log::new();
-    let ceo = log.ceo;
-    log.egress(ceo, "GET", NPM);
-    log.egress(ceo, "GET", NPM);
-    let late = log.propose(ceo, "GET", NPM);
+    let lead = log.lead;
+    log.egress(lead, "GET", NPM);
+    log.egress(lead, "GET", NPM);
+    let late = log.propose(lead, "GET", NPM);
     log.rate(late);
     log.step(late, Actor::Daemon, ActionEvent::Allowed);
     let so_far = log.events.len();
@@ -433,9 +433,9 @@ fn a_request_still_under_way_shows_its_lines_then_joins_the_run_once_carried_out
 #[test]
 fn a_run_read_in_two_pages_shows_as_one_line_where_it_began() {
     let mut log = Log::new();
-    let ceo = log.ceo;
+    let lead = log.lead;
     for _ in 0..6 {
-        log.egress(ceo, "GET", NPM);
+        log.egress(lead, "GET", NPM);
     }
     let mid = log.from + 10;
     let (older, newer) = (&log.events[log.from..mid], &log.events[mid..]);
@@ -450,7 +450,7 @@ fn a_run_read_in_two_pages_shows_as_one_line_where_it_began() {
     );
     let first = lines.front().expect("a line");
     assert_eq!(first.seq, older[0].seq);
-    assert_eq!(first.by, Some(ceo));
+    assert_eq!(first.by, Some(lead));
     assert_eq!(shown_from(&log.state, older, newer), text(&lines));
 }
 
@@ -459,28 +459,28 @@ fn a_run_recorded_one_event_a_request_folds_as_the_step_by_step_one_did() {
     let mut old = Log::new();
     let mut new = Log::new();
     let mut mixed = Log::new();
-    let (ceo, tech) = (old.ceo, old.tech);
+    let (lead, tech) = (old.lead, old.tech);
     for n in 0..5 {
-        old.egress(ceo, "GET", NPM);
-        new.routine(ceo, "GET", NPM, None);
+        old.egress(lead, "GET", NPM);
+        new.routine(lead, "GET", NPM, None);
         if n % 2 == 0 {
-            mixed.egress(ceo, "GET", NPM);
+            mixed.egress(lead, "GET", NPM);
         } else {
-            mixed.routine(ceo, "GET", NPM, None);
+            mixed.routine(lead, "GET", NPM, None);
         }
     }
     old.egress(tech, "GET", "crates.io");
     new.routine(tech, "GET", "crates.io", None);
     mixed.routine(tech, "GET", "crates.io", None);
-    old.egress(ceo, "POST", NPM);
-    new.egress(ceo, "POST", NPM);
-    mixed.egress(ceo, "POST", NPM);
+    old.egress(lead, "POST", NPM);
+    new.egress(lead, "POST", NPM);
+    mixed.egress(lead, "POST", NPM);
     for _ in 0..2 {
-        old.egress(ceo, "GET", NPM);
-        new.routine(ceo, "GET", NPM, None);
+        old.egress(lead, "GET", NPM);
+        new.routine(lead, "GET", NPM, None);
     }
-    mixed.routine(ceo, "GET", NPM, None);
-    mixed.egress(ceo, "GET", NPM);
+    mixed.routine(lead, "GET", NPM, None);
+    mixed.egress(lead, "GET", NPM);
 
     let run = |count| {
         format!(
@@ -512,12 +512,12 @@ fn a_run_recorded_one_event_a_request_folds_as_the_step_by_step_one_did() {
 #[test]
 fn a_routine_request_that_failed_shows_on_its_own_line_and_ends_the_run() {
     let mut log = Log::new();
-    let ceo = log.ceo;
-    log.routine(ceo, "GET", NPM, None);
-    log.routine(ceo, "GET", NPM, None);
-    log.routine(ceo, "GET", NPM, Some("connection reset"));
-    log.routine(ceo, "GET", NPM, None);
-    log.egress(ceo, "GET", NPM);
+    let lead = log.lead;
+    log.routine(lead, "GET", NPM, None);
+    log.routine(lead, "GET", NPM, None);
+    log.routine(lead, "GET", NPM, Some("connection reset"));
+    log.routine(lead, "GET", NPM, None);
+    log.egress(lead, "GET", NPM);
 
     assert_eq!(
         log.shown(),
@@ -534,21 +534,21 @@ fn a_routine_request_that_failed_shows_on_its_own_line_and_ends_the_run() {
 #[test]
 fn reads_of_different_paths_share_a_host_count_and_writes_keep_each_method_and_path() {
     let mut log = Log::new();
-    let (ceo, tech) = (log.ceo, log.tech);
+    let (lead, tech) = (log.lead, log.tech);
     for (agent, method, host, path) in [
-        (ceo, "GET", NPM, "/alpha"),
-        (ceo, "POST", NPM, "/beta"),
+        (lead, "GET", NPM, "/alpha"),
+        (lead, "POST", NPM, "/beta"),
         (tech, "GET", NPM, "/alpha"),
-        (ceo, "HEAD", NPM, "/beta"),
-        (ceo, "POST", NPM, "/beta"),
-        (ceo, "GET", "crates.io", "/metadata"),
-        (ceo, "GET", NPM, "/beta"),
-        (ceo, "POST", NPM, "/alpha"),
+        (lead, "HEAD", NPM, "/beta"),
+        (lead, "POST", NPM, "/beta"),
+        (lead, "GET", "crates.io", "/metadata"),
+        (lead, "GET", NPM, "/beta"),
+        (lead, "POST", NPM, "/alpha"),
     ] {
         log.routine_path(agent, method, host, path, None);
     }
     log.elapsed_ms += 3_600_000;
-    log.routine_path(ceo, "GET", NPM, "/beta", None);
+    log.routine_path(lead, "GET", NPM, "/beta", None);
     assert_eq!(
         log.shown(),
         [
@@ -568,7 +568,7 @@ fn different_search_filters_are_distinct_but_log_pages_share_one_count() {
     let mut log = Log::new();
     for query in ["launch", "waitlist"] {
         log.low_tool(
-            log.ceo,
+            log.lead,
             ToolCall::SearchTasks {
                 filter: x100_core::task_search::TaskFilter {
                     query: Some(query.into()),
@@ -579,7 +579,7 @@ fn different_search_filters_are_distinct_but_log_pages_share_one_count() {
     }
     for from in [1, 10] {
         log.low_tool(
-            log.ceo,
+            log.lead,
             ToolCall::ReadLog {
                 from: Seq(from),
                 to: None,
@@ -606,7 +606,7 @@ fn the_same_read_under_two_rules_keeps_both_ratings() {
         "Recorded by the proxy. [egress.provider]",
         "Registry read. [egress.registry_read]",
     ] {
-        let id = log.propose(log.ceo, "GET", NPM);
+        let id = log.propose(log.lead, "GET", NPM);
         log.step(
             id,
             Actor::Daemon,
@@ -632,7 +632,7 @@ fn a_task_comments_own_row_is_the_rated_outcome_even_across_pages() {
     let task = log.task;
     let body = "Ready for another look.";
     let id = log.propose_tool(
-        log.ceo,
+        log.lead,
         ToolCall::Post {
             to: x100_core::comment::PostTarget::Task(task),
             text: format!(" {body}  "),
@@ -654,7 +654,7 @@ fn a_task_comments_own_row_is_the_rated_outcome_even_across_pages() {
     );
     log.step(id, Actor::Daemon, ActionEvent::Allowed);
     let comment_index = log.events.len();
-    for by in [Party::Builder, Party::Agent(log.ceo)] {
+    for by in [Party::Builder, Party::Agent(log.lead)] {
         log.push(
             by.into(),
             ProjectEvent::Commented(Comment {
@@ -715,7 +715,7 @@ fn a_task_comments_own_row_is_the_rated_outcome_even_across_pages() {
     log.push(
         Actor::Daemon,
         ProjectEvent::BranchRefreshed {
-            agent: log.ceo,
+            agent: log.lead,
             from: Party::Builder,
             commit: commit("refreshed"),
         },
@@ -755,8 +755,8 @@ fn housekeeping_selectors_hide_only_the_named_typed_records() {
         (
             user,
             ProjectJob::Wake {
-                scheduled_by: log.ceo,
-                agent: log.ceo,
+                scheduled_by: log.lead,
+                agent: log.lead,
                 note: "EndWarmPeriod Checkpointed".into(),
             },
         ),
@@ -788,7 +788,7 @@ fn housekeeping_selectors_hide_only_the_named_typed_records() {
             },
         },
         ProjectEvent::BranchRefreshed {
-            agent: log.ceo,
+            agent: log.lead,
             from: Party::Builder,
             commit: commit("1234"),
         },
@@ -803,7 +803,7 @@ fn housekeeping_selectors_hide_only_the_named_typed_records() {
             payer: Payer::Project,
             source: ChargeSource::Turn {
                 lease: LEASE,
-                agent: log.ceo,
+                agent: log.lead,
             },
             usage: Usage::default(),
             cost: Money::ZERO,

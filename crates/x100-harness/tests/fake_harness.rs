@@ -169,18 +169,18 @@ fn texts(outputs: &[ConnectionOutput]) -> Vec<String> {
 #[tokio::test]
 async fn a_script_branches_on_markers_in_the_start_pack_and_the_input() {
     let s = setup(BRANCHING);
-    let mut ceo_spec = spec_in(&s.work);
-    ceo_spec.start_pack = "ROLE: Lead of the project".into();
-    let mut ceo = s.harness.start(ceo_spec).await.unwrap();
-    ceo.turn("the report from a lead").await.unwrap();
-    assert_eq!(texts(&until_end(&mut ceo).await), ["a report arrived"]);
-    ceo.turn("here is the brief").await.unwrap();
+    let mut lead_spec = spec_in(&s.work);
+    lead_spec.start_pack = "ROLE: Lead of the project".into();
+    let mut lead = s.harness.start(lead_spec).await.unwrap();
+    lead.turn("the report from a lead").await.unwrap();
+    assert_eq!(texts(&until_end(&mut lead).await), ["a report arrived"]);
+    lead.turn("here is the brief").await.unwrap();
     assert_eq!(
-        texts(&until_end(&mut ceo).await),
+        texts(&until_end(&mut lead).await),
         ["the CEO read the brief"]
     );
-    ceo.turn("another brief").await.unwrap();
-    match until_end(&mut ceo).await.last() {
+    lead.turn("another brief").await.unwrap();
+    match until_end(&mut lead).await.last() {
         Some(ConnectionOutput::Failed(Failure::Error {
             detail,
             provider: None,

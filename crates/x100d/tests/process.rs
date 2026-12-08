@@ -17,7 +17,7 @@ fn say(project: x100_core::id::ProjectId, body: &str) -> SendChat {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_to_the_ceo_is_answered_as_events() {
+async fn a_message_to_the_lead_is_answered_as_events() {
     let env = Env::new();
     let mut daemon = env.spawn();
     let client = env.client().await;
@@ -28,7 +28,7 @@ async fn a_message_to_the_ceo_is_answered_as_events() {
         .wait_for(WAIT, |s| {
             s.projects[&project]
                 .messages()
-                .find(|m| m.message.route == Route::CeoToBuilder)
+                .find(|m| m.message.route == Route::LeadToBuilder)
                 .cloned()
         })
         .await
@@ -47,8 +47,8 @@ async fn a_message_to_the_ceo_is_answered_as_events() {
     let done = client
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];
-            let d = ceo_lease(p)?;
-            (d.state == LeaseState::Warm && p.agent(p.project()?.ceo)?.inbox.is_empty())
+            let d = lead_lease(p)?;
+            (d.state == LeaseState::Warm && p.agent(p.project()?.lead)?.inbox.is_empty())
                 .then(|| d.clone())
         })
         .await
@@ -83,7 +83,7 @@ async fn a_message_to_the_ceo_is_answered_as_events() {
                 event: x100_core::run::RunEvent::Checkpointed { .. },
                 ..
             } => Some("checkpointed"),
-            ProjectEvent::MessageSent(m) if m.route == Route::CeoToBuilder => Some("reply"),
+            ProjectEvent::MessageSent(m) if m.route == Route::LeadToBuilder => Some("reply"),
             _ => None,
         })
         .collect();
@@ -119,8 +119,8 @@ async fn killing_the_daemon_mid_turn_fails_that_connection_and_ends_the_warm_one
 
     let (busy_lease, calm_lease) = client
         .wait_for(WAIT, |s| {
-            let b = ceo_lease(&s.projects[&busy])?;
-            let c = ceo_lease(&s.projects[&calm])?;
+            let b = lead_lease(&s.projects[&busy])?;
+            let c = lead_lease(&s.projects[&calm])?;
             (b.state == LeaseState::Running && c.state == LeaseState::Warm)
                 .then_some((b.lease, c.lease))
         })
@@ -189,7 +189,7 @@ async fn killing_the_daemon_mid_turn_fails_that_connection_and_ends_the_warm_one
 
     let again = client
         .wait_for(WAIT, |s| {
-            let d = ceo_lease(&s.projects[&busy])?;
+            let d = lead_lease(&s.projects[&busy])?;
             (d.lease != busy_lease && d.state == LeaseState::Running).then_some(d.lease)
         })
         .await
@@ -202,7 +202,7 @@ async fn killing_the_daemon_mid_turn_fails_that_connection_and_ends_the_warm_one
             s.projects[&calm]
                 .messages()
                 .find(|m| {
-                    m.message.body.contains("ping again") && m.message.route == Route::CeoToBuilder
+                    m.message.body.contains("ping again") && m.message.route == Route::LeadToBuilder
                 })
                 .cloned()
         })
@@ -211,7 +211,7 @@ async fn killing_the_daemon_mid_turn_fails_that_connection_and_ends_the_warm_one
     assert!(reply.message.body.starts_with("heard:"));
     let lease = client
         .wait_for(WAIT, |s| {
-            let d = ceo_lease(&s.projects[&calm])?;
+            let d = lead_lease(&s.projects[&calm])?;
             (d.state == LeaseState::Warm).then_some(d.lease)
         })
         .await
@@ -242,7 +242,7 @@ async fn two_clients_see_the_same_events() {
         client
             .wait_for(WAIT, |s| {
                 let p = s.projects.get(&project)?;
-                let d = ceo_lease(p)?;
+                let d = lead_lease(p)?;
                 (d.state == LeaseState::Warm && p.messages().count() == 2).then_some(())
             })
             .await
@@ -297,9 +297,9 @@ async fn a_client_that_reconnects_resumes_without_a_gap_or_a_repeat() {
             let p = &s.projects[&project];
             let replies = p
                 .messages()
-                .filter(|m| m.message.route == Route::CeoToBuilder)
+                .filter(|m| m.message.route == Route::LeadToBuilder)
                 .count();
-            (replies >= 1 && p.agent(p.project()?.ceo)?.inbox.is_empty()).then_some(())
+            (replies >= 1 && p.agent(p.project()?.lead)?.inbox.is_empty()).then_some(())
         })
         .await
         .expect("the CEO caught up");
@@ -344,7 +344,7 @@ async fn closing_every_client_does_not_stop_a_running_turn() {
     client.request(say(project, "SLOW")).await.unwrap();
     let lease = client
         .wait_for(WAIT, |s| {
-            let d = ceo_lease(&s.projects[&project])?;
+            let d = lead_lease(&s.projects[&project])?;
             (d.state == LeaseState::Running).then_some(d.lease)
         })
         .await
@@ -357,8 +357,8 @@ async fn closing_every_client_does_not_stop_a_running_turn() {
             let p = &s.projects[&project];
             let reply = p
                 .messages()
-                .find(|m| m.message.route == Route::CeoToBuilder)?;
-            Some((reply.message.body.clone(), ceo_lease(p)?.clone()))
+                .find(|m| m.message.route == Route::LeadToBuilder)?;
+            Some((reply.message.body.clone(), lead_lease(p)?.clone()))
         })
         .await
         .expect("the turn went on without a client");
@@ -374,18 +374,18 @@ async fn the_thread_subscription_delivers_a_turns_entries_in_order() {
     let mut daemon = env.spawn();
     let client = env.client().await;
     let project = create_project(&client, &env, "talk").await;
-    let ceo = client.with_state(|s| s.projects[&project].project().unwrap().ceo);
+    let lead = client.with_state(|s| s.projects[&project].project().unwrap().lead);
     client.request(say(project, "ping")).await.unwrap();
     let lease = client
         .wait_for(WAIT, |s| {
             s.projects[&project]
                 .leases()
-                .find(|d| d.run.agent == ceo)
+                .find(|d| d.run.agent == lead)
                 .map(|d| d.lease)
         })
         .await
         .expect("a connection starts");
-    let key = ThreadKey::run(ceo, lease.run);
+    let key = ThreadKey::run(lead, lease.run);
     let mut stream = client
         .follow_thread(project, key.clone(), None)
         .await
@@ -478,24 +478,24 @@ async fn a_message_soon_after_another_goes_to_the_same_warm_connection() {
     client.request(say(project, "SLOW")).await.unwrap();
     client
         .wait_for(WAIT, |s| {
-            (ceo_lease(&s.projects[&project])?.state == LeaseState::Running).then_some(())
+            (lead_lease(&s.projects[&project])?.state == LeaseState::Running).then_some(())
         })
         .await
         .unwrap();
     client.request(say(project, "ping")).await.unwrap();
-    let ceo = client
+    let lead = client
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];
             let replies = p
                 .messages()
-                .filter(|m| m.message.route == Route::CeoToBuilder)
+                .filter(|m| m.message.route == Route::LeadToBuilder)
                 .count();
-            let d = ceo_lease(p)?;
+            let d = lead_lease(p)?;
             (replies == 2 && d.state == LeaseState::Warm).then(|| d.clone())
         })
         .await
         .expect("both are answered");
-    assert_eq!(ceo.turns, 2);
+    assert_eq!(lead.turns, 2);
     assert_eq!(
         leases(&client.state(), project).len(),
         1,
@@ -515,13 +515,13 @@ async fn a_connection_that_fails_is_recorded_with_its_reason_and_its_message_is_
     let failed = client
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];
-            let ceo = p.agent(p.project()?.ceo)?;
-            let all_failed = ceo.leases.len() == 3
-                && ceo.leases.iter().all(|d| {
+            let lead = p.agent(p.project()?.lead)?;
+            let all_failed = lead.leases.len() == 3
+                && lead.leases.iter().all(|d| {
                     p.lease(*d)
                         .is_some_and(|d| matches!(d.state, LeaseState::Failed(_)))
                 });
-            all_failed.then(|| ceo_lease(p).cloned()).flatten()
+            all_failed.then(|| lead_lease(p).cloned()).flatten()
         })
         .await
         .unwrap();
@@ -529,11 +529,11 @@ async fn a_connection_that_fails_is_recorded_with_its_reason_and_its_message_is_
         failed.state,
         LeaseState::Failed(Failure::ProcessExited { code: Some(3) })
     );
-    let ceo = client.with_state(|s| s.projects[&project].project().unwrap().ceo);
+    let lead = client.with_state(|s| s.projects[&project].project().unwrap().lead);
     let inbox = client
         .request(x100_proto::ReadInbox {
             project,
-            agent: ceo,
+            agent: lead,
         })
         .await
         .unwrap();
@@ -562,7 +562,7 @@ async fn a_connection_that_fails_is_recorded_with_its_reason_and_its_message_is_
         vec![(None, Failure::ProcessExited { code: Some(3) }); 3]
     );
     assert_eq!(leases(&client.state(), project).len(), 3);
-    let entries = x100_client::thread_view::read_agent_items(&client, project, ceo)
+    let entries = x100_client::thread_view::read_agent_items(&client, project, lead)
         .await
         .unwrap();
     let last = entries.last().unwrap();
@@ -583,18 +583,18 @@ async fn a_tool_call_from_a_connection_is_carried_out_and_recorded() {
     let client = env.client().await;
     let project = create_project(&client, &env, "tools").await;
     client.request(say(project, "TOOL")).await.unwrap();
-    let ceo = client.with_state(|s| s.projects[&project].project().unwrap().ceo);
+    let lead = client.with_state(|s| s.projects[&project].project().unwrap().lead);
     let lease = client
         .wait_for(WAIT, |s| {
             s.projects[&project]
                 .leases()
-                .find(|d| d.run.agent == ceo)
+                .find(|d| d.run.agent == lead)
                 .map(|d| d.lease)
         })
         .await
         .expect("a connection starts");
     let mut stream = client
-        .follow_thread(project, ThreadKey::run(ceo, lease.run), None)
+        .follow_thread(project, ThreadKey::run(lead, lease.run), None)
         .await
         .unwrap();
     loop {
@@ -637,15 +637,15 @@ async fn a_crashed_connection_is_reaped_before_its_runs_next_lease_takes_its_mes
     let client = env.client().await;
     let project = create_project(&client, &env, "fall").await;
     client.request(say(project, "FALL OVER")).await.unwrap();
-    let (first, ceo) = client
+    let (first, lead) = client
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];
-            let d = ceo_lease(p)?;
-            (d.state == LeaseState::Running).then(|| (d.lease, p.project().unwrap().ceo))
+            let d = lead_lease(p)?;
+            (d.state == LeaseState::Running).then(|| (d.lease, p.project().unwrap().lead))
         })
         .await
         .unwrap();
-    let worktree = x100_store::Git::new(env.project_dir("fall")).worktree_path(ceo);
+    let worktree = x100_store::Git::new(env.project_dir("fall")).worktree_path(lead);
     let heartbeat = worktree.join("heartbeat");
     let until = std::time::Instant::now() + WAIT;
     while lines(&heartbeat) < 2 {
@@ -673,13 +673,13 @@ async fn a_crashed_connection_is_reaped_before_its_runs_next_lease_takes_its_mes
         .wait_for(WAIT, |s| {
             s.projects[&project]
                 .messages()
-                .find(|m| m.message.route == Route::CeoToBuilder)
+                .find(|m| m.message.route == Route::LeadToBuilder)
                 .map(|m| m.message.body.clone())
         })
         .await
         .expect("the message went to the run's next lease");
     assert_eq!(reply, "taken over");
-    let second = client.with_state(|s| ceo_lease(&s.projects[&project]).unwrap().lease);
+    let second = client.with_state(|s| lead_lease(&s.projects[&project]).unwrap().lease);
     assert_eq!(
         second,
         x100_core::run::Lease {
@@ -802,7 +802,7 @@ async fn a_connection_killed_with_the_daemon_during_its_handshake_is_reaped_on_t
     let members = group_members(pid);
     assert!(members.contains(&pid) && members.len() >= 2, "{members:?}");
     assert!(
-        ceo_lease(&client.state().projects[&project])
+        lead_lease(&client.state().projects[&project])
             .is_some_and(|d| d.state != LeaseState::Warm && d.state != LeaseState::Running),
         "the connection has not finished starting"
     );

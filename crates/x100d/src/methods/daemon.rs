@@ -262,8 +262,8 @@ pub async fn set_setting(hub: &Hub, p: SetDaemonSetting) -> Result<Done, RpcErro
     let order = hub.log.with_state(|d| {
         let s = d.settings();
         match &p.setting {
-            DaemonSetting::NewWorkBelow(v) => *v > s.chief_and_team_leads_below,
-            DaemonSetting::ChiefAndTeamLeadsBelow(v) => *v < s.new_work_below,
+            DaemonSetting::NewWorkBelow(v) => *v > s.lead_and_team_leads_below,
+            DaemonSetting::LeadAndTeamLeadsBelow(v) => *v < s.new_work_below,
             _ => false,
         }
     });
@@ -366,7 +366,7 @@ fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
             Some("a duration must be above zero")
         }
         DaemonSetting::LimitFallback(d) if zero(d) => Some("a duration must be above zero"),
-        DaemonSetting::NewWorkBelow(p) | DaemonSetting::ChiefAndTeamLeadsBelow(p)
+        DaemonSetting::NewWorkBelow(p) | DaemonSetting::LeadAndTeamLeadsBelow(p)
             if p.value() < 50 =>
         {
             Some("a usage threshold below half a window would leave most of it unused")

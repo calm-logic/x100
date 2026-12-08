@@ -159,8 +159,8 @@ impl LogBuilder {
         item
     }
 
-    pub fn rename(&mut self, ceo: AgentId, name: &str, intent: &str) {
-        let by = Actor::Agent(ceo);
+    pub fn rename(&mut self, lead: AgentId, name: &str, intent: &str) {
+        let by = Actor::Agent(lead);
         self.push(
             by,
             ProjectEvent::Renamed(crate::project::Identity {

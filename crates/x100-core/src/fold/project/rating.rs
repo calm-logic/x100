@@ -7,7 +7,7 @@ use crate::fold::{Corrupt, Fail};
 use crate::id::{MessageId, TaskId};
 use crate::message::Route;
 use crate::party::{Actor, Party};
-use crate::rating::{ChiefRating, Rates};
+use crate::rating::{LeadRating, Rates};
 use crate::run::{Lease, RunEvent, RunPurpose};
 use crate::task::{Opening, TaskEvent, TaskState};
 
@@ -23,7 +23,7 @@ pub enum FirstMessage {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InForce {
-    pub rating: ChiefRating,
+    pub rating: LeadRating,
     pub first_lease: Option<Lease>,
 }
 
@@ -39,12 +39,12 @@ impl ProjectState {
         let task = self.task_due?;
         let held = matches!(
             &self.task(task)?.state,
-            TaskState::InProgress(a) if a.assignee == project.ceo && a.delegator == Party::Builder
+            TaskState::InProgress(a) if a.assignee == project.lead && a.delegator == Party::Builder
         );
         held.then_some(Rates::Task(task))
     }
 
-    pub fn chief_rating(&self) -> Option<&ChiefRating> {
+    pub fn lead_rating(&self) -> Option<&LeadRating> {
         self.rating.as_ref().map(|r| &r.rating)
     }
 
@@ -52,11 +52,11 @@ impl ProjectState {
         self.rating.as_ref().and_then(|r| r.first_lease)
     }
 
-    pub fn chief_range_set(&self) -> bool {
-        self.chief_range_set
+    pub fn lead_range_set(&self) -> bool {
+        self.lead_range_set
     }
 
-    pub(super) fn chief_rated(&mut self, r: &ChiefRating, ch: &mut Ch) -> Result<(), Fail> {
+    pub(super) fn lead_rated(&mut self, r: &LeadRating, ch: &mut Ch) -> Result<(), Fail> {
         match r.of {
             Rates::Message(m) if self.first_message == FirstMessage::Due(m) => {
                 self.first_message = FirstMessage::Rated;
@@ -73,12 +73,12 @@ impl ProjectState {
     }
 
     pub(super) fn first_message_after(&mut self, event: &ProjectEvent, by: Actor) {
-        let Some(ceo) = self.project.as_ref().map(|p| p.ceo) else {
+        let Some(lead) = self.project.as_ref().map(|p| p.lead) else {
             return;
         };
         match event {
             ProjectEvent::MessageSent(m)
-                if m.route == Route::BuilderToCeo
+                if m.route == Route::BuilderToLead
                     && self.first_message == FirstMessage::Awaited =>
             {
                 self.first_message = FirstMessage::Due(m.id);
@@ -87,7 +87,7 @@ impl ProjectState {
                 run,
                 event: RunEvent::LeaseGranted { generation, .. },
             } if self.runs.get(run).is_some_and(|r| {
-                r.run.agent == ceo && matches!(r.run.purpose, RunPurpose::Work | RunPurpose::Lead)
+                r.run.agent == lead && matches!(r.run.purpose, RunPurpose::Work | RunPurpose::Lead)
             }) =>
             {
                 if matches!(self.first_message, FirstMessage::Due(_)) {
@@ -103,11 +103,11 @@ impl ProjectState {
             ProjectEvent::TaskOpened {
                 task,
                 opening: Opening::Delegated(a),
-            } if a.delegator == Party::Builder && a.assignee == ceo => self.builder_task(task.id),
+            } if a.delegator == Party::Builder && a.assignee == lead => self.builder_task(task.id),
             ProjectEvent::Task {
                 task,
                 event: TaskEvent::Delegated(a),
-            } if a.delegator == Party::Builder && a.assignee == ceo => self.builder_task(*task),
+            } if a.delegator == Party::Builder && a.assignee == lead => self.builder_task(*task),
             ProjectEvent::ReflectionStarted(r) => {
                 self.builder_tasks.remove(&r.task);
                 if self.task_due == Some(r.task) {
@@ -117,7 +117,7 @@ impl ProjectState {
             ProjectEvent::Agent {
                 agent,
                 event: AgentEvent::EffortSet(_),
-            } if *agent == ceo && by != Actor::Daemon => self.chief_range_set = true,
+            } if *agent == lead && by != Actor::Daemon => self.lead_range_set = true,
             _ => {}
         }
     }

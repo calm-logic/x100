@@ -21,7 +21,7 @@ use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, Verdict};
 use x100_core::time::Timestamp;
 
-const CHIEF: AgentId = AgentId::from_u128(1);
+const LEAD: AgentId = AgentId::from_u128(1);
 const TECH: AgentId = AgentId::from_u128(2);
 const DESIGN: AgentId = AgentId::from_u128(3);
 const WORKER: AgentId = AgentId::from_u128(4);
@@ -151,7 +151,7 @@ fn project() -> Log {
         Actor::Daemon,
         ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo: CHIEF,
+            lead: LEAD,
             charter: "Run it.".into(),
             effort: EffortRange::FULL,
             settings: Settings {
@@ -208,14 +208,14 @@ fn project() -> Log {
             }),
         );
     }
-    log.open(EPIC, "Waitlist", CHIEF, None);
-    log.delegate(EPIC, Party::Builder, CHIEF);
-    log.open(STORY, "Waitlist form", CHIEF, Some(EPIC));
-    log.delegate(STORY, Party::Agent(CHIEF), TECH);
+    log.open(EPIC, "Waitlist", LEAD, None);
+    log.delegate(EPIC, Party::Builder, LEAD);
+    log.open(STORY, "Waitlist form", LEAD, Some(EPIC));
+    log.delegate(STORY, Party::Agent(LEAD), TECH);
     log.open(STEP, "Write the form", TECH, Some(STORY));
     log.delegate(STEP, Party::Agent(TECH), WORKER);
     log.open(IDEA, "Field list", TECH, Some(STORY));
-    log.open(LOOSE, "Design the page", CHIEF, Some(EPIC));
+    log.open(LOOSE, "Design the page", LEAD, Some(EPIC));
     log
 }
 
@@ -359,7 +359,7 @@ fn only_the_delegator_or_the_builder_may_change_a_size() {
         assert_eq!(s.size_authority(task, Actor::Builder), Ok(()), "{task}");
     }
     assert_eq!(s.size_authority(STEP, agent(TECH)), Ok(()));
-    assert_eq!(s.size_authority(STORY, agent(CHIEF)), Ok(()));
+    assert_eq!(s.size_authority(STORY, agent(LEAD)), Ok(()));
     let refusal = |task: TaskId| {
         format!(
             "you did not delegate task {task}: only its delegator or the builder changes its \
@@ -368,18 +368,18 @@ fn only_the_delegator_or_the_builder_may_change_a_size() {
     };
     assert_eq!(s.size_authority(STEP, agent(WORKER)), Err(refusal(STEP)));
     assert_eq!(s.size_authority(STEP, agent(DESIGN)), Err(refusal(STEP)));
-    assert_eq!(s.size_authority(STEP, agent(CHIEF)), Err(refusal(STEP)));
+    assert_eq!(s.size_authority(STEP, agent(LEAD)), Err(refusal(STEP)));
     assert_eq!(s.size_authority(STORY, agent(TECH)), Err(refusal(STORY)));
-    assert_eq!(s.size_authority(EPIC, agent(CHIEF)), Err(refusal(EPIC)));
+    assert_eq!(s.size_authority(EPIC, agent(LEAD)), Err(refusal(EPIC)));
     assert_eq!(s.size_authority(IDEA, agent(TECH)), Ok(()));
-    assert_eq!(s.size_authority(LOOSE, agent(CHIEF)), Ok(()));
+    assert_eq!(s.size_authority(LOOSE, agent(LEAD)), Ok(()));
     assert_eq!(s.size_authority(IDEA, agent(DESIGN)), Err(refusal(IDEA)));
     assert_eq!(s.size_authority(IDEA, agent(WORKER)), Err(refusal(IDEA)));
     assert_eq!(
         s.size_authority(IDEA, Actor::Daemon),
         Err("the daemon does not size tasks".into())
     );
-    assert_eq!(s.size_authority(IDEA, agent(CHIEF)), Ok(()));
+    assert_eq!(s.size_authority(IDEA, agent(LEAD)), Ok(()));
     assert_eq!(s.size_authority(LOOSE, agent(TECH)), Err(refusal(LOOSE)));
 }
 

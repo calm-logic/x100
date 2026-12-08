@@ -473,7 +473,7 @@ steps = [{ text = "Nothing for me here." }]
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn tasks_open_too_long_reach_the_chief_in_one_batched_nudge() {
+async fn tasks_open_too_long_reach_the_lead_in_one_batched_nudge() {
     let w = World::new(Setup::new(&format!("{HEAD}{OPEN}"))).await;
     w.send("Some ideas").await;
     w.until("two ideas are Open", |s| {
@@ -484,9 +484,9 @@ async fn tasks_open_too_long_reach_the_chief_in_one_batched_nudge() {
     })
     .await;
     w.settle().await;
-    let ceo = w.agent("Lead");
+    let lead = w.agent("Lead");
     let nudges = |w: &World| {
-        delivered(&w.log(), ceo)
+        delivered(&w.log(), lead)
             .into_iter()
             .filter_map(|(_, i)| match i {
                 InboxItem::Stuck { work, .. } => Some(work),
@@ -540,7 +540,7 @@ repeat = true
 steps = [{ text = "Nothing for me here." }]
 "#;
 
-async fn chiefs_failed_report() -> (World, TaskId) {
+async fn leads_failed_report() -> (World, TaskId) {
     let w = World::new(Setup::new(&format!("{HEAD}{GIVES_UP}"))).await;
     let task = w.send("Try the impossible").await;
     w.until("the chief reported it failed", |s| {
@@ -566,8 +566,8 @@ async fn chiefs_failed_report() -> (World, TaskId) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_builder_cancels_the_chiefs_failed_report() {
-    let (w, task) = chiefs_failed_report().await;
+async fn the_builder_cancels_the_leads_failed_report() {
+    let (w, task) = leads_failed_report().await;
     let refused = w
         .orch
         .review(
@@ -602,8 +602,8 @@ async fn the_builder_cancels_the_chiefs_failed_report() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_builder_approves_the_chiefs_failed_report_and_it_is_done() {
-    let (w, task) = chiefs_failed_report().await;
+async fn the_builder_approves_the_leads_failed_report_and_it_is_done() {
+    let (w, task) = leads_failed_report().await;
     w.orch
         .review(w.project, task, x100_orch::BuilderVerdict::Approve)
         .await

@@ -42,7 +42,7 @@ steps = [
     )
 }
 
-const CHIEF: &str = r#"
+const LEAD: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
 steps = [
@@ -125,7 +125,7 @@ steps = [{{ text = "Resting." }}]
 when = {{ start_pack_contains = "ROLE: Beta\n" }}
 repeat = true
 steps = [{{ text = "Resting." }}]
-{CHIEF}"#,
+{LEAD}"#,
         rebuild_alpha = rebuilds("Alpha", alpha_kib),
         rebuild_beta = rebuilds("Beta", beta_kib),
         alpha = builds("Alpha", alpha_kib, tracked),

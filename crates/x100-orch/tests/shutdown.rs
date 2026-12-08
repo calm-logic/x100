@@ -83,7 +83,7 @@ async fn shutdown_returns_only_once_every_connection_task_has_finished() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Get started.").await;
     w.settle().await;
-    let lease = w.state().acting_lease(w.ceo).expect("a warm connection");
+    let lease = w.state().acting_lease(w.lead).expect("a warm connection");
     let (reader, filled) = hold_the_next_write(&w.dir.path().join("connections.part"));
 
     let orch = w.orch.clone();
@@ -179,7 +179,7 @@ steps = [{ run = "echo $PPID > harness.pid" }, { text = "checking" }, { crash = 
             .any(|a| a.role == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_))))
     })
     .await;
-    let lease = w.state().acting_lease(w.ceo).expect("a warm connection");
+    let lease = w.state().acting_lease(w.lead).expect("a warm connection");
     let (reader, _) = hold_the_next_write(&w.dir.path().join("connections.part"));
 
     w.clock_to(START + HOUR / 2).await;
@@ -189,7 +189,7 @@ steps = [{ run = "echo $PPID > harness.pid" }, { text = "checking" }, { crash = 
     })
     .await;
     let pid = x100_store::Git::new(w.project_dir())
-        .worktree_path(w.ceo)
+        .worktree_path(w.lead)
         .join("harness.pid");
     let started = std::time::Instant::now();
     while !harness_exited(&pid) {
@@ -202,7 +202,7 @@ steps = [{ run = "echo $PPID > harness.pid" }, { text = "checking" }, { crash = 
     tokio::time::sleep(Duration::from_millis(500)).await;
     let running = w.orch.leases_running(w.project).await;
     assert_eq!(
-        w.state().agent(w.ceo).unwrap().leases,
+        w.state().agent(w.lead).unwrap().leases,
         [lease],
         "no successor starts while the crashed connection cleans up"
     );
@@ -215,7 +215,7 @@ steps = [{ run = "echo $PPID > harness.pid" }, { text = "checking" }, { crash = 
     .await;
     w.settle().await;
     let s = w.state();
-    let leases = &s.agent(w.ceo).unwrap().leases;
+    let leases = &s.agent(w.lead).unwrap().leases;
     assert_eq!(leases.len(), 2);
     assert_eq!(
         (leases[1].run, leases[1].generation),

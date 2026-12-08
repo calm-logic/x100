@@ -295,8 +295,8 @@ impl Models {
 
 #[derive(Default)]
 struct Seen {
-    ceo_working_on: Option<String>,
-    ceo_terminal_drawn: bool,
+    lead_working_on: Option<String>,
+    lead_terminal_drawn: bool,
 }
 
 #[test]
@@ -377,8 +377,10 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
         ("the CEO answers hi", Duration::from_secs(600)),
         |s| {
             s.projects.iter().find_map(|(id, p)| {
-                let answered = p.messages().any(|m| m.message.route == Route::CeoToBuilder);
-                let idle = p.agent(p.project()?.ceo)?.state == AgentState::Idle;
+                let answered = p
+                    .messages()
+                    .any(|m| m.message.route == Route::LeadToBuilder);
+                let idle = p.agent(p.project()?.lead)?.state == AgentState::Idle;
                 (answered && idle).then_some(*id)
             })
         },
@@ -389,7 +391,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
 
     models.take_up_brief();
     say(&mut vcx, BRIEF);
-    let (task, ceo, project_dir) = common::pump_for(
+    let (task, lead, project_dir) = common::pump_for(
         &mut vcx,
         &client,
         ("the brief becomes a task", Duration::from_secs(600)),
@@ -397,7 +399,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
             let p = s.projects.get(&project)?;
             let task = p.tasks().next()?.task.id;
             let pr = p.project()?;
-            Some((task, pr.ceo, pr.code_dir.clone()?))
+            Some((task, pr.lead, pr.code_dir.clone()?))
         },
     );
     models.script(task);
@@ -420,7 +422,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
 
     let replies: Vec<_> = p
         .messages()
-        .filter(|m| m.message.route == Route::CeoToBuilder)
+        .filter(|m| m.message.route == Route::LeadToBuilder)
         .collect();
     assert!(!replies.is_empty(), "the CEO never replied in the chat");
     let brd = p.spec(SpecKind::Brd).expect("a BRD is written");
@@ -440,7 +442,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     );
     let api = git(&project_dir, &["show", "main:server.js"]).expect("server.js is on main");
     assert!(api.contains("todos.json"), "server.js keeps no todos.json");
-    let handed = p.children(ceo);
+    let handed = p.children(lead);
     assert!(!handed.is_empty(), "the chief formed no lead");
     let team = &p.project().unwrap().team;
     for a in &handed {
@@ -460,14 +462,14 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
         );
     }
     let seen_on = seen
-        .ceo_working_on
+        .lead_working_on
         .expect("the Team tab never showed the CEO working on a connection");
     assert!(seen_on.contains("terminal"), "{seen_on}");
     assert!(
-        seen.ceo_terminal_drawn,
+        seen.lead_terminal_drawn,
         "the CEO's terminal was never drawn"
     );
-    for d in &p.agent(ceo).unwrap().leases {
+    for d in &p.agent(lead).unwrap().leases {
         assert!(
             !read_terminal(rt, &client, project, *d).is_empty(),
             "connection {d} recorded no terminal"
@@ -586,9 +588,9 @@ fn observe(
 ) {
     let header = vcx.read(|cx| team.read(cx).header());
     if let Some(label) = header.and_then(|h| vcx.read(|cx| h.read(cx).shown()?.lease.clone()))
-        && seen.ceo_working_on.is_none()
+        && seen.lead_working_on.is_none()
     {
-        seen.ceo_working_on = Some(label);
+        seen.lead_working_on = Some(label);
     }
     if let Some(pane) = pane {
         if !vcx.read(|cx| pane.read(cx).raw_on()) {
@@ -597,7 +599,7 @@ fn observe(
         let drawn = vcx
             .read(|cx| pane.read(cx).raw_shown(cx))
             .is_some_and(|s| s.screen.iter().any(|l| !l.trim().is_empty()));
-        seen.ceo_terminal_drawn |= drawn;
+        seen.lead_terminal_drawn |= drawn;
     }
 }
 

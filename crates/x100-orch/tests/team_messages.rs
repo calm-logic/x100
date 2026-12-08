@@ -41,7 +41,7 @@ async fn a_direct_message_appears_in_the_sending_and_receiving_threads() {
     .await;
     let team_lead = agent(&w.state(), "Tech");
     for (agent, sent, received) in [
-        (w.ceo, "Please confirm receipt.", "Receipt confirmed."),
+        (w.lead, "Please confirm receipt.", "Receipt confirmed."),
         (team_lead, "Receipt confirmed.", "Please confirm receipt."),
     ] {
         let rows = w.store.threads.read_agent(agent, None, 1000).unwrap();

@@ -388,7 +388,7 @@ async fn waiting_for_max() -> (World, AgentId) {
     assert!(leases(&s, dev).is_empty());
     let told = w.log().iter().any(|e| {
         matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::NoRoom { agent: a, .. }, .. } }
-            if *agent == s.project().unwrap().ceo && *a == dev)
+            if *agent == s.project().unwrap().lead && *a == dev)
     });
     assert!(told, "the CEO is told");
     let deadline = s.jobs().any(|j| {
@@ -441,12 +441,12 @@ async fn a_login_at_its_cap_evicts_a_warm_connection_and_resumes_it_within_the_c
     w.until("the task is done", |s| done(s, "first")).await;
     w.settle().await;
     let s = w.state();
-    let ceo = s.project().unwrap().ceo;
+    let lead = s.project().unwrap().lead;
     let dev = agent(&s, "Dev");
-    let ceo_ds = leases(&s, ceo);
+    let lead_ds = leases(&s, lead);
     let dev_ds = leases(&s, dev);
     assert_eq!(
-        ceo_ds[0].state,
+        lead_ds[0].state,
         LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
         "the CEO's warm connection yielded its slot to Dev"
     );
@@ -457,9 +457,9 @@ async fn a_login_at_its_cap_evicts_a_warm_connection_and_resumes_it_within_the_c
         "Dev's warm connection yielded its slot back to the CEO"
     );
     assert_eq!(
-        ceo_ds[1].grant.why,
+        lead_ds[1].grant.why,
         x100_core::run::LeaseStart::Resumed {
-            from: ceo_ds[0].lease
+            from: lead_ds[0].lease
         },
         "the CEO resumed its evicted session before the prompt cache expired"
     );
@@ -534,8 +534,8 @@ async fn a_team_lead_at_its_budget_starts_nothing_while_other_team_leads_carry_o
         .await;
     w.settle().await;
     let s = w.state();
-    let (ceo, tech, product) = (
-        s.project().unwrap().ceo,
+    let (lead, tech, product) = (
+        s.project().unwrap().lead,
         agent(&s, "Tech"),
         agent(&s, "Product"),
     );
@@ -546,7 +546,7 @@ async fn a_team_lead_at_its_budget_starts_nothing_while_other_team_leads_carry_o
     )));
     assert!(log.iter().any(|e| matches!(&e.event,
         ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::BudgetReached { team_lead }, .. } }
-            if *agent == ceo && *team_lead == tech)), "the CEO is told");
+            if *agent == lead && *team_lead == tech)), "the CEO is told");
 
     say(&w, "Both: one each").await;
     w.until("Product's task is done", |s| done(s, "spec-b"))
@@ -584,9 +584,9 @@ async fn a_project_at_its_total_starts_nothing() {
         s.budget().is_some_and(|b| b.project.stopped)
     })
     .await;
-    let ceo = w.ceo;
+    let lead = w.lead;
     w.until("the CEO waits for a connection", |s| {
-        waiting_for_room(s, ceo).is_some()
+        waiting_for_room(s, lead).is_some()
     })
     .await;
     w.settle().await;
@@ -596,7 +596,7 @@ async fn a_project_at_its_total_starts_nothing() {
     let s = w.state();
     assert_eq!(s.leases().count(), before, "nothing new starts");
     assert_eq!(
-        waiting_for_room(&s, ceo).unwrap(),
+        waiting_for_room(&s, lead).unwrap(),
         vec![Incompatible::Budget(BudgetReached::Project)]
     );
     let notices: Vec<_> = s
@@ -972,9 +972,9 @@ async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_i
             let d = &leases(&s, role_id(&s, role))[0].grant;
             (d.model.0.clone(), d.effort, d.chosen)
         };
-        let chief = leases(&s, s.project().unwrap().ceo)[0].grant.clone();
+        let project_lead = leases(&s, s.project().unwrap().lead)[0].grant.clone();
         assert_eq!(
-            (chief.model.0.as_str(), chief.chosen),
+            (project_lead.model.0.as_str(), project_lead.chosen),
             ("haiku", Chosen::Pick),
             "the chief runs on its pick either way"
         );
@@ -1036,7 +1036,7 @@ async fn a_turn_held_to_a_picked_model_no_allowed_harness_offers_waits_and_says_
         .unwrap();
     w.send("Try tier routing").await;
     w.until("the chief waits, naming the pick", |s| {
-        waiting_for_room(s, s.project().unwrap().ceo)
+        waiting_for_room(s, s.project().unwrap().lead)
             .is_some_and(|why| why == [Incompatible::PickNotOffered(ModelName("haiku".into()))])
     })
     .await;

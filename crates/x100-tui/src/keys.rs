@@ -299,7 +299,7 @@ impl App {
         if self.project_ui().is_some_and(|ui| ui.tab == Tab::Chat) {
             let client = self.client.clone();
             if let Some(ui) = self.project_ui_mut()
-                && let Some(thread) = &mut ui.chief_thread
+                && let Some(thread) = &mut ui.lead_thread
                 && let Some(p) = client.project(ui.id)
             {
                 thread.read_older(&p);
@@ -348,7 +348,7 @@ impl App {
             KeyCode::Char('a') if ctrl => self.ask("File to attach (a path)", Then::AttachPath),
             KeyCode::Char('y') if ctrl => self.copy_selected(),
             KeyCode::Esc
-                if ui.chief_thread.as_ref().is_some_and(|t| !t.path.is_empty())
+                if ui.lead_thread.as_ref().is_some_and(|t| !t.path.is_empty())
                     && ui.input.is_empty() =>
             {
                 self.thread_act(|t, p, d| {
@@ -742,7 +742,7 @@ impl App {
         };
         let id = ui.id;
         let thread = if ui.tab == Tab::Chat {
-            ui.chief_thread.as_mut()
+            ui.lead_thread.as_mut()
         } else {
             ui.agent.as_mut().map(|a| &mut a.thread)
         };
@@ -766,7 +766,7 @@ impl App {
         }
         let runs = client
             .project(project)
-            .is_some_and(|p| p.project().is_some_and(|project| project.ceo != id));
+            .is_some_and(|p| p.project().is_some_and(|project| project.lead != id));
         ui.agent = Some(AgentUi {
             id,
             chosen: false,

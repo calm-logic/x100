@@ -30,7 +30,7 @@ fn script(turns: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_waiting_chief_is_woken_by_a_builder_message_that_is_not_the_reply() {
+async fn a_waiting_lead_is_woken_by_a_builder_message_that_is_not_the_reply() {
     let script = script(
         r#"
 [[turn]]
@@ -52,9 +52,9 @@ steps = [
     w.send("Review checkout").await;
     w.settle().await;
     let s = w.state();
-    let ceo = s.agent(w.ceo).unwrap();
-    assert_eq!(ceo.state, AgentState::Waiting(Waiting::OnWaits));
-    let wait = ceo.waits.values().next().expect("the chief waits").clone();
+    let lead = s.agent(w.lead).unwrap();
+    assert_eq!(lead.state, AgentState::Waiting(Waiting::OnWaits));
+    let wait = lead.waits.values().next().expect("the chief waits").clone();
     assert_eq!(s.open_questions().count(), 1);
 
     w.say("Also fix the footer.").await;
@@ -65,7 +65,7 @@ steps = [
         ProjectEvent::Agent {
             agent,
             event: AgentEvent::WaitEnded { wait: id, end },
-        } if *agent == w.ceo && *id == wait.id => Some(*end),
+        } if *agent == w.lead && *id == wait.id => Some(*end),
         _ => None,
     });
     assert_eq!(ended, Some(WaitEnd::Arrived), "the message ended the wait");
@@ -77,7 +77,7 @@ steps = [
     assert!(
         w.store
             .threads
-            .read_agent(w.ceo, None, 1_000)
+            .read_agent(w.lead, None, 1_000)
             .unwrap()
             .iter()
             .any(
@@ -86,9 +86,9 @@ steps = [
         "the chief had a turn with the message"
     );
     assert_eq!(s.open_questions().count(), 1, "the question is still open");
-    let ceo = s.agent(w.ceo).unwrap();
-    assert_eq!(ceo.state, AgentState::Waiting(Waiting::OnWaits));
-    assert!(!ceo.waits.contains_key(&wait.id) && ceo.waits.len() == 1);
+    let lead = s.agent(w.lead).unwrap();
+    assert_eq!(lead.state, AgentState::Waiting(Waiting::OnWaits));
+    assert!(!lead.waits.contains_key(&wait.id) && lead.waits.len() == 1);
     assert!(!log.iter().any(|e| matches!(
         &e.event,
         ProjectEvent::Agent {
@@ -212,11 +212,11 @@ steps = [
     w.settle().await;
     let s = w.state();
     assert!(matches!(
-        s.agent(w.ceo).unwrap().state,
+        s.agent(w.lead).unwrap().state,
         AgentState::Waiting(_)
     ));
     let wait = s
-        .agent(w.ceo)
+        .agent(w.lead)
         .unwrap()
         .waits
         .values()
@@ -227,7 +227,7 @@ steps = [
     w.clock_to(START + HOUR - std::time::Duration::from_millis(1))
         .await;
     w.settle().await;
-    assert_eq!(w.state().agent(w.ceo).unwrap().waits.len(), 1);
+    assert_eq!(w.state().agent(w.lead).unwrap().waits.len(), 1);
     w.clock_to(START + HOUR).await;
     w.settle().await;
 
@@ -254,7 +254,7 @@ steps = [
         .id;
     assert_eq!(
         s.job(later).unwrap().cancelled_by,
-        Some(Actor::Agent(w.ceo))
+        Some(Actor::Agent(w.lead))
     );
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
     w.finish().await;
@@ -292,7 +292,7 @@ steps = [
     let w = World::new(Setup::new(&script)).await;
     let brief = w.send("Morning check").await;
     w.settle().await;
-    let first = w.state().agent(w.ceo).unwrap().leases[0];
+    let first = w.state().agent(w.lead).unwrap().leases[0];
     assert_eq!(w.state().lease(first).unwrap().state, LeaseState::Warm);
 
     w.clock_to(START + HOUR).await;
@@ -309,7 +309,7 @@ steps = [
     w.clock_to(START + 2 * HOUR).await;
     w.settle().await;
     let s = w.state();
-    let leases = &s.agent(w.ceo).unwrap().leases;
+    let leases = &s.agent(w.lead).unwrap().leases;
     assert_eq!(leases.len(), 2);
     assert_eq!(
         leases[1],
@@ -349,23 +349,23 @@ steps = [{ text = "Starting the long job." }, { sleep_ms = 500 }, { crash = 3 }]
     })
     .await;
     let s = w.state();
-    let first = s.agent(w.ceo).unwrap().leases[0];
+    let first = s.agent(w.lead).unwrap().leases[0];
     let item = s
-        .agent(w.ceo)
+        .agent(w.lead)
         .unwrap()
         .inbox
         .unhandled()
         .next()
         .expect("the brief's item");
     assert!(
-        s.agent(w.ceo).unwrap().inbox.waiting().next().is_none(),
+        s.agent(w.lead).unwrap().inbox.waiting().next().is_none(),
         "it is held by the turn"
     );
 
     w.settle().await;
 
     let s = w.state();
-    let leases = s.agent(w.ceo).unwrap().leases.clone();
+    let leases = s.agent(w.lead).unwrap().leases.clone();
     assert_eq!(leases.len(), 2);
     assert_eq!(leases[1].run, first.run, "the takeover continues the run");
     let log = w.log();
@@ -375,11 +375,11 @@ steps = [{ text = "Starting the long job." }, { sleep_ms = 500 }, { crash = 3 }]
     };
     assert!(given_to(leases[0]) && given_to(leases[1]));
     assert!(
-        s.agent(w.ceo).unwrap().inbox.is_empty(),
+        s.agent(w.lead).unwrap().inbox.is_empty(),
         "handled by the turn that completed"
     );
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
-    let entries = w.store.threads.read_agent(w.ceo, None, 1000).unwrap();
+    let entries = w.store.threads.read_agent(w.lead, None, 1000).unwrap();
     assert!(entries.iter().any(|(_, e)| e.lease == Some(first)
         && matches!(
             e.body,
@@ -423,16 +423,16 @@ steps = [
     let w = World::new(Setup::new(&script)).await;
     let brief = w.send("Watch both").await;
     w.settle().await;
-    let ceo = w.state().agent(w.ceo).unwrap().clone();
-    assert_eq!(ceo.state, AgentState::Waiting(Waiting::OnWaits));
-    assert_eq!(ceo.waits.len(), 1, "the second wait resumed the first");
+    let lead = w.state().agent(w.lead).unwrap().clone();
+    assert_eq!(lead.state, AgentState::Waiting(Waiting::OnWaits));
+    assert_eq!(lead.waits.len(), 1, "the second wait resumed the first");
 
     w.clock_to(START + HOUR).await;
     w.settle().await;
     let s = w.state();
-    let ceo = s.agent(w.ceo).unwrap();
-    assert_eq!(ceo.state, AgentState::Waiting(Waiting::OnWaits));
-    assert_eq!(ceo.waits.len(), 1, "woken, it waited again");
+    let lead = s.agent(w.lead).unwrap();
+    assert_eq!(lead.state, AgentState::Waiting(Waiting::OnWaits));
+    assert_eq!(lead.waits.len(), 1, "woken, it waited again");
     assert!(
         !w.log().iter().any(|e| matches!(
             &e.event,
@@ -451,7 +451,7 @@ steps = [
     w.settle().await;
     let s = w.state();
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
-    assert!(s.agent(w.ceo).unwrap().waits.is_empty());
+    assert!(s.agent(w.lead).unwrap().waits.is_empty());
     let opened = w
         .log()
         .iter()
@@ -493,19 +493,19 @@ steps = [
     );
     let w = World::new(Setup::new(&script)).await;
     let brief = w.send("Quick check").await;
-    let ceo = w.ceo;
+    let lead = w.lead;
     w.until("the chief waits", |s| {
-        !s.agent(ceo).unwrap().waits.is_empty()
+        !s.agent(lead).unwrap().waits.is_empty()
     })
     .await;
     w.clock_to(START + HOUR).await;
     w.until("its wait is over", |s| {
-        s.agent(ceo).unwrap().waits.is_empty()
+        s.agent(lead).unwrap().waits.is_empty()
     })
     .await;
     assert_eq!(
         w.state()
-            .lease(w.state().agent(ceo).unwrap().leases[0])
+            .lease(w.state().agent(lead).unwrap().leases[0])
             .unwrap()
             .state,
         LeaseState::Running,
@@ -558,7 +558,7 @@ steps = [
     );
     let w = World::new(Setup::new(&script)).await;
     let brief = w.send("Quick look").await;
-    let ceo = w.ceo;
+    let lead = w.lead;
     w.until("the job is scheduled", |s| {
         s.jobs()
             .any(|j| matches!(j.job.does, ProjectJob::Wake { .. }))
@@ -566,7 +566,7 @@ steps = [
     .await;
     w.clock_to(START + HOUR).await;
     w.until("the note waits in the inbox", |s| {
-        s.agent(ceo).unwrap().inbox.waiting().next().is_some()
+        s.agent(lead).unwrap().inbox.waiting().next().is_some()
     })
     .await;
     std::fs::write(&go, "").unwrap();
@@ -588,7 +588,7 @@ steps = [
     assert!(
         !log.iter().any(|e| matches!(
             &e.event,
-            ProjectEvent::Agent { agent, event: AgentEvent::WaitOpened(_) } if *agent == ceo
+            ProjectEvent::Agent { agent, event: AgentEvent::WaitOpened(_) } if *agent == lead
         )),
         "no wait was opened"
     );
@@ -633,7 +633,7 @@ steps = [
                 },
                 opening: Opening::Delegated(Assignment {
                     delegator: Party::Builder,
-                    assignee: w.ceo,
+                    assignee: w.lead,
                     effort: Effort::High,
                     models: vec![],
                     parent_tier: None,
@@ -648,7 +648,7 @@ steps = [
         (
             Actor::Daemon,
             ProjectEvent::Agent {
-                agent: w.ceo,
+                agent: w.lead,
                 event: AgentEvent::Delivered {
                     item,
                     what: InboxItem::Task { task },
@@ -720,7 +720,7 @@ steps = [{ text = "Noted." }]
     w.settle().await;
     let s = w.state();
     let wait = s
-        .agent(w.ceo)
+        .agent(w.lead)
         .unwrap()
         .waits
         .values()
@@ -739,7 +739,7 @@ steps = [{ text = "Noted." }]
     })
     .await;
     w.until("the wait is closed", |s| {
-        !s.agent(w.ceo).unwrap().waits.contains_key(&wait.id)
+        !s.agent(w.lead).unwrap().waits.contains_key(&wait.id)
     })
     .await;
     let log = w.log();

@@ -104,16 +104,16 @@ async fn a_warm_connection_past_the_share_evicted_on_slot_pressure_starts_fresh(
     w.settle().await;
 
     let s = w.state();
-    let ceo_ds = leases(&s, s.project().unwrap().ceo);
-    assert_eq!(ceo_ds.len(), 2, "chief evicted, then started again");
+    let lead_ds = leases(&s, s.project().unwrap().lead);
+    assert_eq!(lead_ds.len(), 2, "chief evicted, then started again");
     assert_eq!(
-        ceo_ds[0].state,
+        lead_ds[0].state,
         LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
     );
     assert!(
-        !matches!(ceo_ds[1].grant.why, LeaseStart::Resumed { .. }),
+        !matches!(lead_ds[1].grant.why, LeaseStart::Resumed { .. }),
         "{:?}",
-        ceo_ds[1].grant.why
+        lead_ds[1].grant.why
     );
     w.finish().await;
 }
@@ -137,22 +137,22 @@ async fn warm_connection_is_evicted_on_slot_pressure_and_resumes_before_cache_ex
     w.settle().await;
 
     let s = w.state();
-    let ceo = s.project().unwrap().ceo;
+    let lead = s.project().unwrap().lead;
     let dev = agent(&s, "Dev");
-    let ceo_ds = leases(&s, ceo);
+    let lead_ds = leases(&s, lead);
     let dev_ds = leases(&s, dev);
-    assert_eq!(ceo_ds.len(), 2, "chief evicted then resumed");
+    assert_eq!(lead_ds.len(), 2, "chief evicted then resumed");
     assert_eq!(
-        ceo_ds[0].state,
+        lead_ds[0].state,
         LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
     );
     assert_eq!(
-        ceo_ds[1].grant.why,
+        lead_ds[1].grant.why,
         LeaseStart::Resumed {
-            from: ceo_ds[0].lease,
+            from: lead_ds[0].lease,
         }
     );
-    assert_eq!(ceo_ds[1].spent.usage.cache_read, 1400);
+    assert_eq!(lead_ds[1].spent.usage.cache_read, 1400);
     assert_eq!(
         dev_ds[0].state,
         LeaseState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
@@ -186,11 +186,11 @@ async fn failed_session_resume_falls_back_to_fresh_cold_start() {
     w.settle().await;
 
     let s = w.state();
-    let ceo = s.project().unwrap().ceo;
-    let ceo_ds = leases(&s, ceo);
-    assert_eq!(ceo_ds.len(), 2);
-    assert_eq!(ceo_ds[1].spent.usage.cache_read, 0);
-    assert_eq!(ceo_ds[1].spent.usage.input, 1200);
+    let lead = s.project().unwrap().lead;
+    let lead_ds = leases(&s, lead);
+    assert_eq!(lead_ds.len(), 2);
+    assert_eq!(lead_ds[1].spent.usage.cache_read, 0);
+    assert_eq!(lead_ds[1].spent.usage.input, 1200);
     w.finish().await;
 }
 
@@ -250,23 +250,23 @@ steps = [
     w.until("first task is done", |s| done(s, "first")).await;
     w.settle().await;
     w.clock_to(START + Duration::from_secs(600)).await;
-    let ceo = w.state().project().unwrap().ceo;
+    let lead = w.state().project().unwrap().lead;
     w.until("chief's warm connection retires after cache expires", |s| {
-        leases(s, ceo).last().is_some_and(|d| {
+        leases(s, lead).last().is_some_and(|d| {
             d.state == LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
         })
     })
     .await;
     w.say("Ping").await;
     w.until("chief starts a fresh third connection", |s| {
-        leases(s, ceo).len() >= 3 && leases(s, ceo)[2].state == LeaseState::Warm
+        leases(s, lead).len() >= 3 && leases(s, lead)[2].state == LeaseState::Warm
     })
     .await;
     let s = w.state();
     assert!(
-        !matches!(leases(&s, ceo)[2].grant.why, LeaseStart::Resumed { .. }),
+        !matches!(leases(&s, lead)[2].grant.why, LeaseStart::Resumed { .. }),
         "expired cache starts fresh, not resumed: {:?}",
-        leases(&s, ceo)[2].grant.why
+        leases(&s, lead)[2].grant.why
     );
     w.finish().await;
 }
@@ -293,11 +293,11 @@ steps = [
 ]
 "#;
     let w = World::new(Setup::new(script)).await;
-    let ceo = w.state().project().unwrap().ceo;
+    let lead = w.state().project().unwrap().lead;
 
     w.say("First ping").await;
     w.until("chief finishes turn 1", |s| {
-        leases(s, ceo)
+        leases(s, lead)
             .first()
             .is_some_and(|d| d.state == LeaseState::Warm && d.turns == 1)
     })
@@ -306,28 +306,28 @@ steps = [
     w.clock_to(START + Duration::from_secs(15 * 60)).await;
     w.settle().await;
     assert_eq!(
-        leases(&w.state(), ceo)[0].state,
+        leases(&w.state(), lead)[0].state,
         LeaseState::Warm,
         "connection stays warm past 5m after reporting cache_write_long"
     );
 
     w.say("Second ping").await;
     w.until("chief reuses the same warm connection on turn 2", |s| {
-        let ds = leases(s, ceo);
+        let ds = leases(s, lead);
         ds.len() == 1 && ds[0].state == LeaseState::Warm && ds[0].turns == 2
     })
     .await;
 
     w.clock_to(START + Duration::from_secs(76 * 60)).await;
     w.until("connection retires once 1h cache expires", |s| {
-        leases(s, ceo)[0].state == LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
+        leases(s, lead)[0].state == LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
     })
     .await;
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn chief_keeps_builder_selected_model_and_effort_across_followup_turns() {
+async fn lead_keeps_builder_selected_model_and_effort_across_followup_turns() {
     use x100_core::effort::Effort;
     use x100_core::harness::ModelName;
 
@@ -407,18 +407,18 @@ price = {{ input = 5.0, output = 25.0 }}
         START.as_millis(),
         0x571c_cafe,
     ));
-    let ceo = w.state().project().unwrap().ceo;
+    let lead = w.state().project().unwrap().lead;
     w.store
         .log
         .append(
-            Actor::Agent(ceo),
+            Actor::Agent(lead),
             x100_core::event::ProjectEvent::TaskOpened {
                 task: x100_core::task::Task {
                     id: task,
                     title: "Start: sticky".into(),
                     ask: "Start: sticky".into(),
                     part: None,
-                    raised_by: x100_core::party::Party::Agent(ceo),
+                    raised_by: x100_core::party::Party::Agent(lead),
                     attachments: vec![],
                     parent: None,
                     serves: None,
@@ -428,7 +428,7 @@ price = {{ input = 5.0, output = 25.0 }}
                 },
                 opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
                     delegator: x100_core::party::Party::Builder,
-                    assignee: ceo,
+                    assignee: lead,
                     effort: Effort::High,
                     models: vec![],
                     parent_tier: None,
@@ -466,12 +466,12 @@ price = {{ input = 5.0, output = 25.0 }}
     w.settle().await;
 
     let s = w.state();
-    let ceo_ds = leases(&s, ceo);
+    let lead_ds = leases(&s, lead);
     assert!(
-        ceo_ds.len() >= 2,
-        "chief ran both initial message turn and followup report turn: {ceo_ds:?}"
+        lead_ds.len() >= 2,
+        "chief ran both initial message turn and followup report turn: {lead_ds:?}"
     );
-    for d in &ceo_ds {
+    for d in &lead_ds {
         assert_eq!(
             d.grant.model,
             ModelName("dear".into()),
@@ -501,7 +501,7 @@ price = {{ input = 5.0, output = 25.0 }}
     })
     .await;
     let s = w.state();
-    let last = leases(&s, ceo)
+    let last = leases(&s, lead)
         .last()
         .copied()
         .expect("latest chief connection");
@@ -514,7 +514,7 @@ price = {{ input = 5.0, output = 25.0 }}
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn chief_session_persists_while_tasks_are_active_and_closes_when_all_tasks_are_idle() {
+async fn lead_session_persists_while_tasks_are_active_and_closes_when_all_tasks_are_idle() {
     let wake_at = START.as_millis() + 600_000;
     let script = format!(
         r#"
@@ -560,7 +560,7 @@ steps = [
     );
 
     let w = World::new(Setup::new(&script)).await;
-    let ceo = w.state().project().unwrap().ceo;
+    let lead = w.state().project().unwrap().lead;
 
     w.send("Start: long-work").await;
     w.until("Dev is waiting on its scheduled job", |s| {
@@ -574,7 +574,7 @@ steps = [
     w.clock_to(START + Duration::from_secs(400)).await;
     w.settle().await;
     assert_eq!(
-        leases(&w.state(), ceo)[0].state,
+        leases(&w.state(), lead)[0].state,
         LeaseState::Warm,
         "chief session remains warm while project tasks are active"
     );
@@ -584,14 +584,14 @@ steps = [
         .await;
     w.settle().await;
     assert_eq!(
-        leases(&w.state(), ceo).len(),
+        leases(&w.state(), lead).len(),
         1,
         "chief handled the report on its same persistent session"
     );
 
     w.clock_to(START + Duration::from_secs(950)).await;
     w.until("chief session closes once all tasks are idle", |s| {
-        leases(s, ceo)[0].state == LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
+        leases(s, lead)[0].state == LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
     })
     .await;
     w.finish().await;
@@ -633,7 +633,7 @@ price = {price}
     let mut setup = Setup::new(&cheap);
     setup.providers = &providers;
     let w = World::new(setup).await;
-    let ceo = w.ceo;
+    let lead = w.lead;
     let pongs = |n: usize| {
         move |s: &ProjectState| s.messages().filter(|m| m.message.body == "Pong.").count() >= n
     };
@@ -655,7 +655,7 @@ price = {price}
     w.until("the chief answers on its pick", pongs(1)).await;
     w.settle().await;
     let s = w.state();
-    let first = leases(&s, ceo);
+    let first = leases(&s, lead);
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].grant.model, ModelName("dear".into()));
     assert_eq!(first[0].grant.effort, Effort::High);
@@ -681,7 +681,7 @@ price = {price}
         "the project is on Auto"
     );
     assert_eq!(
-        leases(&s, ceo).len(),
+        leases(&s, lead).len(),
         1,
         "the warm picked connection kept the turn"
     );
@@ -696,7 +696,7 @@ price = {price}
         .await;
     w.settle().await;
     let s = w.state();
-    let all = leases(&s, ceo);
+    let all = leases(&s, lead);
     assert_eq!(all.len(), 2, "{all:?}");
     assert_eq!(all[1].grant.model, ModelName("cheap".into()));
     assert_eq!(all[1].grant.chosen, Chosen::Router);

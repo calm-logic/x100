@@ -18,7 +18,7 @@ use crate::testing::{CLAUDE, CODEX, LogBuilder, gpt, opus, sonnet};
 use crate::tool::{JobRequest, Recipient, ToolCall};
 
 pub(super) struct Opening {
-    pub(super) ceo: AgentId,
+    pub(super) lead: AgentId,
     pub(super) tech: AgentId,
     pub(super) product: AgentId,
     pub(super) marketing: AgentId,
@@ -44,7 +44,7 @@ pub(super) struct Opening {
 }
 
 pub(super) fn opening(b: &mut LogBuilder) -> Opening {
-    let ceo = b.id(AgentId::new);
+    let lead = b.id(AgentId::new);
     let settings = Settings {
         ask_me_about: crate::action::AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(50),
@@ -61,7 +61,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         Actor::Builder,
         ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo,
+            lead,
             charter: "Own Fernleaf's launch, from brief to a live site.".into(),
             effort: EffortRange::FULL,
             settings,
@@ -95,7 +95,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         Actor::Builder,
         ProjectEvent::MessageSent(Message {
             id: brief_message,
-            route: Route::BuilderToCeo,
+            route: Route::BuilderToLead,
             body: brief_text.into(),
             attachments: vec![sketch],
             in_reply_to: None,
@@ -103,7 +103,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         }),
     );
     b.deliver(
-        ceo,
+        lead,
         InboxItem::Message {
             message: brief_message,
         },
@@ -141,7 +141,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             opening: TaskOpening::Delegated(Assignment {
                 delegator: Party::Builder,
                 parent_run: None,
-                assignee: ceo,
+                assignee: lead,
                 effort: Effort::High,
                 models: vec![],
                 parent_tier: None,
@@ -150,9 +150,9 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             }),
         },
     );
-    b.deliver(ceo, InboxItem::Task { task: brief });
+    b.deliver(lead, InboxItem::Task { task: brief });
     let dc = b.grant_lease(
-        ceo,
+        lead,
         opus(),
         Effort::High,
         LeaseStart::NewTask { task: brief },
@@ -192,10 +192,10 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                         effort: spec.effort,
                         budget: spec.budget,
                     },
-                    appearance: b.child_look(ceo, id),
+                    appearance: b.child_look(lead, id),
                     max_concurrency: 1,
                 };
-                b.push(Actor::Agent(ceo), ProjectEvent::AgentAdded(agent));
+                b.push(Actor::Agent(lead), ProjectEvent::AgentAdded(agent));
                 team_leads.push(id);
             }
         });
@@ -370,7 +370,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         let merge = b.accept(dc, prd);
         b.merge(merge, prd, None);
         b.push(
-            Actor::Agent(ceo),
+            Actor::Agent(lead),
             ProjectEvent::SkillCommitted {
                 scope: crate::skill::SkillScope::Project,
                 skill: deploy_skill(),
@@ -384,7 +384,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     b.lease_event(dp, LeaseEvent::Compacted);
 
     Opening {
-        ceo,
+        lead,
         tech,
         product,
         marketing,

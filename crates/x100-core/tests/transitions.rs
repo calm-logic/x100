@@ -574,8 +574,8 @@ fn task_transitions() {
 fn the_builders_work_starts_at_once_and_an_agents_is_pending() {
     use TaskEvent as E;
     use TaskState as S;
-    let chief = AgentId::from_u128(1);
-    let builders = Assignment::new(Party::Builder, chief, Effort::High);
+    let lead = AgentId::from_u128(1);
+    let builders = Assignment::new(Party::Builder, lead, Effort::High);
     assert_eq!(
         TaskState::initial(&x100_core::task::Opening::Delegated(builders.clone())),
         S::InProgress(builders.clone())
@@ -584,7 +584,7 @@ fn the_builders_work_starts_at_once_and_an_agents_is_pending() {
         task::next(&S::Open, &E::Delegated(builders.clone())),
         Ok(S::InProgress(builders))
     );
-    let team_leads = Assignment::new(Party::Agent(chief), AgentId::from_u128(2), Effort::Low);
+    let team_leads = Assignment::new(Party::Agent(lead), AgentId::from_u128(2), Effort::Low);
     assert_eq!(
         TaskState::initial(&x100_core::task::Opening::Delegated(team_leads.clone())),
         S::Pending(team_leads)
@@ -595,12 +595,12 @@ fn the_builders_work_starts_at_once_and_an_agents_is_pending() {
 fn a_task_handed_on_comes_back_to_whoever_handed_it() {
     use TaskEvent as E;
     use TaskState as S;
-    let (chief, team_lead, worker) = (
+    let (lead, team_lead, worker) = (
         AgentId::from_u128(1),
         AgentId::from_u128(2),
         AgentId::from_u128(3),
     );
-    let held = Assignment::new(Party::Agent(chief), team_lead, Effort::Medium);
+    let held = Assignment::new(Party::Agent(lead), team_lead, Effort::Medium);
     let given = Assignment {
         models: vec![x100_core::harness::ModelChoice {
             harness: None,
@@ -634,7 +634,7 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
         task::next(&S::Pending(held.clone()), &E::Delegated(given.clone())),
         Ok(S::Pending(handed.clone()))
     );
-    let by_other = Assignment::new(Party::Agent(chief), worker, Effort::Low);
+    let by_other = Assignment::new(Party::Agent(lead), worker, Effort::Low);
     assert!(task::next(&in_progress, &E::Delegated(by_other)).is_err());
     let started = task::next(&S::Pending(handed.clone()), &E::Started).unwrap();
     let reported = task::next(&started, &E::Reported(done.clone())).unwrap();

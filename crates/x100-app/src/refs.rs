@@ -52,8 +52,8 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
         Ref::Message(id) => {
             let m = p.message(id)?;
             Some(link(match m.message.route {
-                Route::BuilderToCeo | Route::BuilderToAgent { .. } => "your message".to_owned(),
-                Route::CeoToBuilder => "the project lead's message".to_owned(),
+                Route::BuilderToLead | Route::BuilderToAgent { .. } => "your message".to_owned(),
+                Route::LeadToBuilder => "the project lead's message".to_owned(),
                 Route::DaemonToBuilder => "x100's notice".to_owned(),
                 Route::Between { from, .. } => format!("message from {}", role(p, from)),
             }))

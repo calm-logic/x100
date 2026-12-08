@@ -21,7 +21,7 @@ const BRD: &str = "# A todo app\n\nAdd, tick off and remove todos in the browser
 
 struct Ran {
     project: ProjectId,
-    ceo: AgentId,
+    lead: AgentId,
     lease: Lease,
 }
 
@@ -50,32 +50,32 @@ async fn run_brief(
     }
     r.allow(project).await;
     r.say(project, "hi").await;
-    let ceo = r.ceo(project);
+    let lead = r.lead(project);
     r.until("the CEO says hello and goes idle", |p| {
         let replied = p
             .messages()
-            .any(|m| m.message.route == Route::CeoToBuilder && m.message.body == HELLO);
-        (replied && p.agent(ceo)?.state == AgentState::Idle).then_some(())
+            .any(|m| m.message.route == Route::LeadToBuilder && m.message.body == HELLO);
+        (replied && p.agent(lead)?.state == AgentState::Idle).then_some(())
     })
     .await;
     let s = r.client.project(project).unwrap();
     let said: Vec<_> = s
         .messages()
-        .filter(|m| m.message.route == Route::CeoToBuilder)
+        .filter(|m| m.message.route == Route::LeadToBuilder)
         .map(|m| m.message.body.clone())
         .collect();
     assert_eq!(said, [HELLO], "only the message reached the builder");
     let s = r.client.project(project).unwrap();
     assert_eq!(s.tasks().count(), 0, "a greeting opens no task");
     assert_eq!(s.project().unwrap().name(), NAME.0);
-    let first_lease = *s.agent(ceo).unwrap().leases.first().unwrap();
+    let first_lease = *s.agent(lead).unwrap().leases.first().unwrap();
     r.provider.reply(tool_reply(program, "write_spec", json!({"spec":"brd","status":"draft","body":"# BRD\n## Todo app\nManage tasks in the browser."})));
     r.provider.reply(tool_reply(program, "raise_task", json!({"title":"Todo app","ask":"Write the BRD for a todo app, then report.","attachments":[],"serves":{"spec":"brd","section":"Todo app"}})));
     r.provider.reply(Reply::Text("Ready to start.".into()));
     r.say(project, "Plan the todo app.").await;
     let task = r
         .until("the task is planned", |p| {
-            (p.agent(ceo)?.state == AgentState::Idle)
+            (p.agent(lead)?.state == AgentState::Idle)
                 .then(|| p.tasks().next().map(|t| t.task.id))
                 .flatten()
         })
@@ -94,7 +94,7 @@ async fn run_brief(
     r.say(project, "Start the planned task.").await;
     let (scratch, lease) = r
         .until("the CEO's connection in the worktree starts", |p| {
-            match p.agent(ceo)?.leases.as_slice() {
+            match p.agent(lead)?.leases.as_slice() {
                 [scratch, lease] => Some((*scratch, *lease)),
                 _ => None,
             }
@@ -117,7 +117,7 @@ async fn run_brief(
         matches!(p.task(task)?.state, TaskState::Done(..)).then_some(())
     })
     .await;
-    one_thread_across(r, project, ceo, scratch, lease).await;
+    one_thread_across(r, project, lead, scratch, lease).await;
     let warm_after = |turns: u32| {
         move |p: &x100_core::fold::ProjectState| {
             let d = p.lease(lease)?;
@@ -154,7 +154,7 @@ async fn run_brief(
         r.client
             .project(project)
             .unwrap()
-            .agent(ceo)
+            .agent(lead)
             .unwrap()
             .leases,
         vec![scratch, lease],
@@ -216,7 +216,7 @@ async fn run_brief(
     resize_from_a_viewer(r, project, lease).await;
     Ran {
         project,
-        ceo,
+        lead,
         lease,
     }
 }
@@ -277,11 +277,11 @@ async fn fenced_takeover(
 async fn one_thread_across(
     r: &Real,
     project: ProjectId,
-    ceo: AgentId,
+    lead: AgentId,
     first: Lease,
     second: Lease,
 ) {
-    let items = x100_client::thread_view::read_agent_items(&r.client, project, ceo)
+    let items = x100_client::thread_view::read_agent_items(&r.client, project, lead)
         .await
         .unwrap();
     let threads: std::collections::BTreeSet<_> = items
@@ -445,7 +445,7 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
         .iter()
         .any(|q| q.body["messages"].to_string().contains("inside x100"));
     assert!(told, "the command ran in the sandbox and the model saw it");
-    let transcript = x100_client::thread_view::read_agent_items(&r.client, ran.project, ran.ceo)
+    let transcript = x100_client::thread_view::read_agent_items(&r.client, ran.project, ran.lead)
         .await
         .unwrap();
     let printed = transcript.iter().any(|e| {
@@ -516,7 +516,7 @@ async fn a_brief_runs_on_codexs_terminal_and_is_followed_live() {
         return;
     };
     let ran = run_brief(&r, codex_greet(), Program::Codex, codex_replies).await;
-    let worktree = x100_store::Git::new(r.projects_root().join(NAME.1)).worktree_path(ran.ceo);
+    let worktree = x100_store::Git::new(r.projects_root().join(NAME.1)).worktree_path(ran.lead);
     assert!(
         !worktree.join("../escaped.md").exists(),
         "a write left the worktree"
@@ -648,9 +648,9 @@ async fn a_terminal_harness_whose_login_is_missing_is_passed_over_and_a_new_proj
         offered > 1,
         "Claude Code offers more than one model: {offered}"
     );
-    let ceo_range = state.team.effort(state.ceo).unwrap();
+    let lead_range = state.team.effort(state.lead).unwrap();
     assert_eq!(
-        (ceo_range.min(), ceo_range.max()),
+        (lead_range.min(), lead_range.max()),
         (Effort::Medium, Effort::High)
     );
     r.daemon.terminate();

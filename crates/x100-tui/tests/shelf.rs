@@ -29,7 +29,7 @@ steps = [
 struct Shelf {
     run: Run,
     project: ProjectId,
-    _ceo: AgentId,
+    _lead: AgentId,
     screen: Screen,
 }
 
@@ -56,15 +56,15 @@ fn shelf() -> Shelf {
         project
     });
     run.settle(project);
-    let ceo = client.project(project).unwrap().project().unwrap().ceo;
+    let lead = client.project(project).unwrap().project().unwrap().lead;
     let mut screen = run.tui(Remember::none());
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Team);
-    screen.tui.app.open_agent(ceo);
+    screen.tui.app.open_agent(lead);
     Shelf {
         run,
         project,
-        _ceo: ceo,
+        _lead: lead,
         screen,
     }
 }

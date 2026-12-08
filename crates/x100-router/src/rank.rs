@@ -10,7 +10,7 @@ use crate::choose::Need;
 pub enum Role {
     Worker,
     TeamLead,
-    Chief,
+    Lead,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -24,7 +24,7 @@ impl Rank {
     pub fn stops_at(&self, settings: &DaemonSettings) -> Percent {
         match (self.in_flight, self.role) {
             (true, _) => Percent::ALL,
-            (false, Role::Chief | Role::TeamLead) => settings.chief_and_team_leads_below,
+            (false, Role::Lead | Role::TeamLead) => settings.lead_and_team_leads_below,
             (false, Role::Worker) => settings.new_work_below,
         }
     }
@@ -35,7 +35,7 @@ pub fn rank(project: &ProjectState, need: &Need) -> Rank {
         .project()
         .and_then(|p| p.team.position(need.agent))
         .map_or(Role::Worker, |p| match p {
-            Position::Ceo { .. } => Role::Chief,
+            Position::Lead { .. } => Role::Lead,
             Position::TeamLead { .. } => Role::TeamLead,
             Position::Worker { .. } => Role::Worker,
         });

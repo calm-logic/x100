@@ -171,8 +171,8 @@ impl Scene {
 #[test]
 fn a_wait_while_waiting_resumes_the_wait_it_has() {
     let s = scene();
-    let ceo = s.f.ceo;
-    let open = s.state.agent(ceo).unwrap().waits.len();
+    let lead = s.f.lead;
+    let open = s.state.agent(lead).unwrap().waits.len();
     assert_eq!(open, 1, "fernleaf ends with the chief waiting");
     let call = ToolCall::Wait {
         deadline: None,
@@ -183,9 +183,9 @@ fn a_wait_while_waiting_resumes_the_wait_it_has() {
         },
         observe: None,
     };
-    let plan = s.call(ceo, &call).expect("resumed");
+    let plan = s.call(lead, &call).expect("resumed");
     assert!(plan.reply.unwrap().contains("\"resumed\":true"));
-    assert_eq!(s.settles(ceo, &call).agent(ceo).unwrap().waits.len(), 1);
+    assert_eq!(s.settles(lead, &call).agent(lead).unwrap().waits.len(), 1);
 }
 
 #[test]
@@ -309,7 +309,7 @@ fn progress() -> Progress {
 }
 
 #[test]
-fn only_the_ceo_forms_the_team_and_only_the_first_time() {
+fn only_the_lead_forms_the_team_and_only_the_first_time() {
     let s = scene();
     let call = ToolCall::FormTeam {
         team_leads: vec![TeamLeadSpec {
@@ -327,7 +327,7 @@ fn only_the_ceo_forms_the_team_and_only_the_first_time() {
         s.refused(s.f.backend, &call)
             .contains("only the project lead")
     );
-    assert!(s.refused(s.f.ceo, &call).contains("formed already"));
+    assert!(s.refused(s.f.lead, &call).contains("formed already"));
 }
 
 #[test]
@@ -355,11 +355,11 @@ fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
         budget: Money::from_dollars(1),
     })
     .to_vec();
-    let after = s.folds(s.f.ceo, &ToolCall::FormTeam { team_leads });
-    let ceo = after.agent(s.f.ceo).unwrap().appearance;
-    assert_eq!(ceo, Appearance::default());
+    let after = s.folds(s.f.lead, &ToolCall::FormTeam { team_leads });
+    let lead = after.agent(s.f.lead).unwrap().appearance;
+    assert_eq!(lead, Appearance::default());
     let looks: Vec<Appearance> = after
-        .children(s.f.ceo)
+        .children(s.f.lead)
         .into_iter()
         .map(|a| after.agent(a).unwrap().appearance)
         .collect();
@@ -373,7 +373,7 @@ fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
     assert!(
         looks
             .iter()
-            .all(|l| l.hue == ceo.hue && l.outline != ceo.outline)
+            .all(|l| l.hue == lead.hue && l.outline != lead.outline)
     );
 
     let s = scene();
@@ -399,7 +399,7 @@ fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
 }
 
 #[test]
-fn only_the_ceo_sets_effort_and_budgets_and_budgets_stay_inside_the_total() {
+fn only_the_lead_sets_effort_and_budgets_and_budgets_stay_inside_the_total() {
     let s = scene();
     let effort = ToolCall::SetEffort {
         agent: s.f.backend,
@@ -409,7 +409,7 @@ fn only_the_ceo_sets_effort_and_budgets_and_budgets_stay_inside_the_total() {
         s.refused(s.f.tech, &effort)
             .contains("only the project lead calls `set_effort`")
     );
-    assert!(s.call(s.f.ceo, &effort).is_ok());
+    assert!(s.call(s.f.lead, &effort).is_ok());
     let budget = |team_lead, dollars| ToolCall::SetBudget {
         team_lead,
         budget: Money::from_dollars(dollars),
@@ -419,18 +419,18 @@ fn only_the_ceo_sets_effort_and_budgets_and_budgets_stay_inside_the_total() {
             .contains("only the project lead calls `set_budget`")
     );
     assert!(
-        s.refused(s.f.ceo, &budget(s.f.tech, 500))
+        s.refused(s.f.lead, &budget(s.f.tech, 500))
             .contains("more than the project's total")
     );
     assert!(
-        s.refused(s.f.ceo, &budget(s.f.backend, 1))
+        s.refused(s.f.lead, &budget(s.f.backend, 1))
             .contains("not a lead")
     );
-    s.folds(s.f.ceo, &budget(s.f.tech, 10));
+    s.folds(s.f.lead, &budget(s.f.tech, 10));
 }
 
 #[test]
-fn agents_message_their_manager_and_descendants_and_the_chief_posts_to_lead() {
+fn agents_message_their_manager_and_descendants_and_the_lead_posts_to_lead() {
     let s = scene();
     let to_lead = ToolCall::Post {
         to: x100_core::comment::PostTarget::Lead,
@@ -448,14 +448,14 @@ fn agents_message_their_manager_and_descendants_and_the_chief_posts_to_lead() {
         s.refused(s.f.research, &to_lead)
             .contains("only the project lead")
     );
-    s.folds(s.f.ceo, &to_lead);
+    s.folds(s.f.lead, &to_lead);
     let message = |agent| ToolCall::Message {
         to: Recipient::Agent(agent),
         body: "Which framework?".into(),
         attachments: vec![],
         in_reply_to: None,
     };
-    s.folds(s.f.ceo, &message(s.f.backend));
+    s.folds(s.f.lead, &message(s.f.backend));
     s.folds(s.f.backend, &message(s.f.tech));
     assert!(
         s.refused(s.f.tech, &message(s.f.product))
@@ -477,7 +477,7 @@ fn a_message_is_refused_to_another_branch_a_grandparent_or_oneself_and_a_reply_n
         (s.f.product, s.f.backend),
         (s.f.backend, s.f.product),
         (s.f.research, s.f.backend),
-        (s.f.backend, s.f.ceo),
+        (s.f.backend, s.f.lead),
         (s.f.backend, s.f.frontend),
         (s.f.tech, s.f.product),
         (s.f.tech, s.f.tech),
@@ -488,14 +488,14 @@ fn a_message_is_refused_to_another_branch_a_grandparent_or_oneself_and_a_reply_n
             "{from:?} to {to:?}"
         );
     }
-    s.folds(s.f.ceo, &message(s.f.backend, None));
+    s.folds(s.f.lead, &message(s.f.backend, None));
     s.folds(s.f.backend, &message(s.f.tech, None));
     let reply = Some(s.f.lead_question);
     assert!(
         s.refused(s.f.backend, &message(s.f.tech, reply))
             .contains("cannot reply")
     );
-    s.folds(s.f.tech, &message(s.f.ceo, reply));
+    s.folds(s.f.tech, &message(s.f.lead, reply));
 }
 
 #[test]
@@ -555,7 +555,7 @@ fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
     );
     assert!(ranged.contains("leave `effort` out"), "{ranged}");
     let explicit = s.folds(
-        s.f.ceo,
+        s.f.lead,
         &delegate(worker(Some(EffortRange::FULL)), Effort::Low),
     );
     let qa = explicit.agents().find(|a| a.role == "QA").unwrap().id;
@@ -582,9 +582,9 @@ fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
 }
 
 #[test]
-fn the_chief_can_create_and_delegate_to_managers_and_non_managers() {
+fn the_lead_can_create_and_delegate_to_managers_and_non_managers() {
     let s = scene();
-    let after = s.folds(s.f.ceo, &delegate(Delegatee::Child(s.f.tech), Effort::Low));
+    let after = s.folds(s.f.lead, &delegate(Delegatee::Child(s.f.tech), Effort::Low));
     let opened = after
         .tasks()
         .find(|t| t.task.title == "A task")
@@ -592,7 +592,7 @@ fn the_chief_can_create_and_delegate_to_managers_and_non_managers() {
     assert_eq!(opened.state.assignment().unwrap().assignee, s.f.tech);
 
     let not_child = s.refused(
-        s.f.ceo,
+        s.f.lead,
         &delegate(Delegatee::Child(s.f.backend), Effort::Low),
     );
     assert!(not_child.contains("not one of your workers"), "{not_child}");
@@ -604,17 +604,17 @@ fn the_chief_can_create_and_delegate_to_managers_and_non_managers() {
         manager: false,
         max_concurrency: Some(3),
     };
-    let after = s.folds(s.f.ceo, &delegate(direct, Effort::Medium));
+    let after = s.folds(s.f.lead, &delegate(direct, Effort::Medium));
     let opt = after
         .agents()
         .find(|a| a.role == "Optimizer")
         .expect("created");
     assert_eq!(opt.max_concurrency, 3);
-    assert_eq!(after.project().unwrap().team.parent(opt.id), Some(s.f.ceo));
+    assert_eq!(after.project().unwrap().team.parent(opt.id), Some(s.f.lead));
     assert!(!after.project().unwrap().team.is_manager(opt.id));
 
     let after = s.folds(
-        s.f.ceo,
+        s.f.lead,
         &ToolCall::CreateWorker {
             role: "Platform".into(),
             charter: "Owns platform.".into(),
@@ -638,7 +638,7 @@ fn the_chief_can_create_and_delegate_to_managers_and_non_managers() {
         .position(|e| matches!(e.event, x100_core::event::ProjectEvent::AgentAdded(_)))
         .unwrap();
     s_pre.state = ProjectState::fold(&s_pre.f.log[..first_team_lead]).unwrap();
-    let empty = s_pre.refused(s_pre.f.ceo, &ToolCall::FormTeam { team_leads: vec![] });
+    let empty = s_pre.refused(s_pre.f.lead, &ToolCall::FormTeam { team_leads: vec![] });
     assert!(empty.contains("at least one lead"), "{empty}");
 }
 
@@ -694,14 +694,14 @@ fn an_agent_schedules_only_for_itself_and_its_own_agents() {
         },
     };
     assert!(
-        s.refused(s.f.ceo, &job_to(s.f.backend))
+        s.refused(s.f.lead, &job_to(s.f.backend))
             .contains("not one of your agents")
     );
     assert!(
         s.refused(s.f.tech, &job_to(s.f.tech))
             .contains("not one of your agents")
     );
-    s.folds(s.f.ceo, &job_to(s.f.tech));
+    s.folds(s.f.lead, &job_to(s.f.tech));
     let often = ToolCall::Schedule {
         when: Schedule::Every {
             first: s.clock.now(),
@@ -724,11 +724,11 @@ fn an_agent_cancels_only_jobs_it_scheduled_and_only_while_they_can_fire() {
             .contains("you did not schedule")
     );
     assert!(
-        s.refused(s.f.ceo, &cancel(s.f.smoke_job))
+        s.refused(s.f.lead, &cancel(s.f.smoke_job))
             .contains("not scheduled")
     );
     assert!(
-        s.refused(s.f.ceo, &cancel(JobId::from_u128(77)))
+        s.refused(s.f.lead, &cancel(JobId::from_u128(77)))
             .contains("no job")
     );
 }
@@ -836,7 +836,7 @@ fn specs_files_and_previews_follow_their_rules() {
         s.refused(s.f.backend, &spec(SpecKind::Prd))
             .contains("only the project lead updates the specs")
     );
-    let after = s.folds(s.f.ceo, &spec(SpecKind::Add));
+    let after = s.folds(s.f.lead, &spec(SpecKind::Add));
     let before = s.state.spec(SpecKind::Add).map_or(0, |r| r.spec.revision);
     assert_eq!(after.spec(SpecKind::Add).unwrap().spec.revision, before + 1);
     let file = ToolCall::AddFile {
@@ -951,7 +951,7 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
 mod coverage;
 mod evidence;
 mod forgiving;
-mod no_chief;
+mod no_lead;
 mod reflect;
 mod reshape;
 mod search;
@@ -1079,7 +1079,7 @@ fn all_in_below(s: &mut Scene, task: TaskId) {
 #[test]
 fn a_completed_report_waits_for_the_work_delegated_under_it() {
     let mut s = scene();
-    let (ceo, epic) = (s.f.ceo, s.f.brief);
+    let (lead, epic) = (s.f.lead, s.f.brief);
     let report = |outcome| ToolCall::Report {
         task: epic,
         outcome,
@@ -1088,7 +1088,7 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
         evidence: vec![],
         coverage: Vec::new(),
     };
-    let refused = s.refused(ceo, &report(AgentOutcome::Completed));
+    let refused = s.refused(lead, &report(AgentOutcome::Completed));
     let (site, copy) = (s.f.site, s.f.copy);
     let number = |t| s.state.task(t).unwrap().seq + 1;
     for words in [
@@ -1112,11 +1112,11 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
     let failed = AgentOutcome::Failed {
         reason: "The launch is off.".into(),
     };
-    s.call(ceo, &report(failed)).expect("a failed report goes");
+    s.call(lead, &report(failed)).expect("a failed report goes");
 
     all_in_below(&mut s, epic);
     s.state = s.folds(
-        ceo,
+        lead,
         &ToolCall::RaiseTask {
             title: "Dark mode".into(),
             ask: "Add it.".into(),
@@ -1135,12 +1135,12 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
             .tasks()
             .any(|t| t.task.title == "Dark mode" && matches!(t.state, TaskState::Open))
     );
-    s.call(ceo, &report(AgentOutcome::Completed))
+    s.call(lead, &report(AgentOutcome::Completed))
         .expect("with the work under it in, the report goes");
 }
 
 #[test]
-fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
+fn lead_can_resume_or_report_a_failed_builder_task_from_in_review() {
     use x100_core::event::ProjectEvent;
     use x100_core::evidence::Shown;
     use x100_core::party::Actor;
@@ -1149,7 +1149,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
 
     let mut s = scene();
     let epic = s.f.brief;
-    let ceo = s.f.ceo;
+    let lead = s.f.lead;
 
     let seq = s.state.seq().unwrap().0 + 1;
     s.state
@@ -1173,7 +1173,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         s.state.task(epic).unwrap().state,
         TaskState::InReview(_, _, _)
     ));
-    assert!(!s.state.agent(ceo).unwrap().open_tasks.contains(&epic));
+    assert!(!s.state.agent(lead).unwrap().open_tasks.contains(&epic));
 
     let sent_back_before = s
         .state
@@ -1183,7 +1183,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         .count();
 
     let refusal = s.refused(
-        ceo,
+        lead,
         &ToolCall::UpdateTask {
             task: epic,
             progress: Some(progress()),
@@ -1199,9 +1199,9 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         "{refusal}"
     );
 
-    let resumed = s.folds(ceo, &ToolCall::StartTask { task: epic });
-    assert_eq!(resumed.task(epic).unwrap().state.worked_by(), Some(ceo));
-    assert!(resumed.agent(ceo).unwrap().open_tasks.contains(&epic));
+    let resumed = s.folds(lead, &ToolCall::StartTask { task: epic });
+    assert_eq!(resumed.task(epic).unwrap().state.worked_by(), Some(lead));
+    assert!(resumed.agent(lead).unwrap().open_tasks.contains(&epic));
     let sent_back_after_resume = resumed
         .signals()
         .iter()
@@ -1217,16 +1217,16 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         evidence: vec![],
         coverage: Vec::new(),
     };
-    let refused = s.refused(ceo, &report);
+    let refused = s.refused(lead, &report);
     assert!(
         refused.contains("still has work delegated under it that is not in"),
         "{refused}"
     );
     let out = s.state.clone();
     all_in_below(&mut s, epic);
-    let plan = s.call(ceo, &report).expect("direct report allowed");
+    let plan = s.call(lead, &report).expect("direct report allowed");
     assert_eq!(plan.merge.as_ref().map(|m| m.builders), Some(true));
-    let after = s.folds(ceo, &report);
+    let after = s.folds(lead, &report);
     assert!(matches!(
         &after.task(epic).unwrap().state,
         TaskState::Done(_, r) if r.outcome == Outcome::Completed
@@ -1254,7 +1254,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
     let child_id = child_in_review.task.id;
     let child_assignee = child_in_review.state.assignment().unwrap().assignee;
     assert!(
-        s.refused(ceo, &ToolCall::StartTask { task: child_id })
+        s.refused(lead, &ToolCall::StartTask { task: child_id })
             .contains("failed builder task in review")
     );
     assert!(
@@ -1369,7 +1369,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
     let err = s.refused(s.f.backend, &write_doc);
     assert!(err.contains("only the project lead"), "{err}");
 
-    s.state = s.folds(s.f.ceo, &write_doc);
+    s.state = s.folds(s.f.lead, &write_doc);
     let doc_id = s
         .state
         .spec_docs()
@@ -1400,8 +1400,8 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         order: Some(1),
         status: SpecStatus::Draft,
     };
-    s.state = s.folds(s.f.ceo, &upsert_a);
-    s.state = s.folds(s.f.ceo, &upsert_b);
+    s.state = s.folds(s.f.lead, &upsert_a);
+    s.state = s.folds(s.f.lead, &upsert_b);
     let specs = s.state.specs_in_doc(doc_id);
     assert_eq!(specs.len(), 2);
     let (spec_a, spec_b) = (specs[0].spec.id, specs[1].spec.id);
@@ -1414,7 +1414,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         s.refused(s.f.tech, &reorder)
             .contains("only the project lead")
     );
-    s.state = s.folds(s.f.ceo, &reorder);
+    s.state = s.folds(s.f.lead, &reorder);
     let reordered: Vec<_> = s
         .state
         .specs_in_doc(doc_id)
@@ -1461,7 +1461,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         })
         .collect();
     assert!(
-        delivered.contains(&s.f.ceo),
+        delivered.contains(&s.f.lead),
         "Chief alerted on spec comment"
     );
     assert!(
@@ -1621,14 +1621,14 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         s.refused(s.f.tech, &del_spec)
             .contains("only the project lead")
     );
-    s.state = s.folds(s.f.ceo, &del_spec);
+    s.state = s.folds(s.f.lead, &del_spec);
     assert_eq!(s.state.specs_in_doc(doc_id).len(), 1);
     let del_doc = ToolCall::DeleteSpecDoc { doc: doc_id };
     assert!(
         s.refused(s.f.tech, &del_doc)
             .contains("only the project lead")
     );
-    s.state = s.folds(s.f.ceo, &del_doc);
+    s.state = s.folds(s.f.lead, &del_doc);
     assert!(s.state.spec_doc(doc_id).is_none());
 }
 
@@ -1684,10 +1684,10 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         };
         s.state.apply(&landed).unwrap();
     }
-    let (ceo, tech) = (s.f.ceo, s.f.tech);
+    let (lead, tech) = (s.f.lead, s.f.tech);
     let epic = s
         .state
-        .current_task(ceo)
+        .current_task(lead)
         .expect("the chief holds a task")
         .task
         .id;
@@ -1700,7 +1700,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         size: None,
         fresh: false,
     };
-    s.state = s.settles(ceo, &story);
+    s.state = s.settles(lead, &story);
     let story = s
         .state
         .tasks()
@@ -1775,14 +1775,14 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
 
     s.state = s.settles(tech, &hand_on(hire("Story platform", true)));
     let backend = named(&s.state, "Story platform");
-    s.state = s.settles(ceo, &wait(epic, "Waiting on Tech's story."));
+    s.state = s.settles(lead, &wait(epic, "Waiting on Tech's story."));
     s.state = s.settles(backend, &hand_on(hire("Story migrations", false)));
     let migrations = named(&s.state, "Story migrations");
     s.state = s.settles(tech, &wait(story, "Tech: waiting on Backend."));
     s.state = s.settles(backend, &wait(story, "Backend: waiting on Migrations."));
     assert_eq!(
         (
-            told(&s.state, ceo),
+            told(&s.state, lead),
             told(&s.state, tech),
             told(&s.state, backend)
         ),
@@ -1816,9 +1816,9 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
 
     s.state = s.settles(migrations, &report);
     assert_eq!(told(&s.state, backend), 1, "the report came to Backend");
-    assert_eq!((told(&s.state, tech), told(&s.state, ceo)), (0, 0));
+    assert_eq!((told(&s.state, tech), told(&s.state, lead)), (0, 0));
     s.state = s.settles(backend, &send_back());
-    assert_eq!((told(&s.state, tech), told(&s.state, ceo)), (0, 0));
+    assert_eq!((told(&s.state, tech), told(&s.state, lead)), (0, 0));
     s.state = s.settles(migrations, &report);
     s.state = s.settles(backend, &review(Verdict::Accept));
     assert!(matches!(
@@ -1826,7 +1826,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         TaskState::Done(..)
     ));
     assert_eq!(assignee(&s.state), migrations, "done as Migrations' work");
-    assert_eq!((told(&s.state, tech), told(&s.state, ceo)), (0, 0));
+    assert_eq!((told(&s.state, tech), told(&s.state, lead)), (0, 0));
 }
 
 #[test]
@@ -1906,11 +1906,11 @@ fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused
     use x100_core::task::TaskEvent;
 
     let mut s = scene();
-    let (ceo, tech) = (s.f.ceo, s.f.tech);
-    let epic = s.state.current_task(ceo).unwrap().task.id;
+    let (lead, tech) = (s.f.lead, s.f.tech);
+    let epic = s.state.current_task(lead).unwrap().task.id;
     let two = Size::new(2).unwrap();
     s.state = s.settles(
-        ceo,
+        lead,
         &ToolCall::Delegate {
             to: Delegatee::Child(tech),
             task: under(epic, "Sized story"),
@@ -2010,12 +2010,12 @@ fn post_covers_every_target_and_enforces_lead_and_question_rules() {
         question: Some(question.clone()),
     };
     let lead_plan = s
-        .call(s.f.ceo, &lead_card)
+        .call(s.f.lead, &lead_card)
         .expect("lead posts question card");
     assert!(lead_plan.events.iter().any(|(_, e)| matches!(
         e,
         ProjectEvent::MessageSent(m)
-            if m.route == x100_core::message::Route::CeoToBuilder
+            if m.route == x100_core::message::Route::LeadToBuilder
                 && m.question.as_ref() == Some(&question)
                 && m.attachments == vec![s.f.sketch]
     )));
@@ -2025,7 +2025,7 @@ fn post_covers_every_target_and_enforces_lead_and_question_rules() {
     );
     assert!(
         s.refused(
-            s.f.ceo,
+            s.f.lead,
             &ToolCall::Post {
                 to: PostTarget::Lead,
                 text: "Hi".into(),
@@ -2039,7 +2039,7 @@ fn post_covers_every_target_and_enforces_lead_and_question_rules() {
     );
     assert!(
         s.refused(
-            s.f.ceo,
+            s.f.lead,
             &ToolCall::Post {
                 to: PostTarget::Task(s.f.api),
                 text: "Pick".into(),
@@ -2128,7 +2128,7 @@ fn post_covers_every_target_and_enforces_lead_and_question_rules() {
     );
 
     s.state = s.folds(
-        s.f.ceo,
+        s.f.lead,
         &ToolCall::WriteSpec {
             spec: SpecKind::Brd,
             status: SpecStatus::Draft,
@@ -2158,7 +2158,7 @@ fn post_covers_every_target_and_enforces_lead_and_question_rules() {
     )));
 
     s.state = s.folds(
-        s.f.ceo,
+        s.f.lead,
         &ToolCall::WriteSpecDoc {
             id: None,
             title: "Design".into(),
@@ -2174,7 +2174,7 @@ fn post_covers_every_target_and_enforces_lead_and_question_rules() {
         .doc
         .id;
     s.state = s.folds(
-        s.f.ceo,
+        s.f.lead,
         &ToolCall::UpsertSpec {
             id: None,
             doc,

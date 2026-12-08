@@ -136,7 +136,7 @@ fn the_ceos_view_shows_its_terminal_connections_screen_as_recorded() {
     options.startup_timeout = PATIENCE;
     let client = rt.block_on(Client::connect(options)).unwrap();
 
-    let (project, ceo, lease) = rt.block_on(async {
+    let (project, lead, lease) = rt.block_on(async {
         client
             .request(SetDaemonSetting {
                 setting: DaemonSetting::TurnsWithoutProgress(1),
@@ -174,15 +174,15 @@ fn the_ceos_view_shows_its_terminal_connections_screen_as_recorded() {
             )
             .await
             .unwrap();
-        let ceo = client
+        let lead = client
             .wait_for(PATIENCE, |s| {
                 let p = s.projects.get(&project)?;
-                let ceo = p.project()?.ceo;
+                let lead = p.project()?.lead;
                 matches!(
-                    p.agent(ceo)?.state,
+                    p.agent(lead)?.state,
                     AgentState::Waiting(Waiting::ForRoom(_))
                 )
-                .then_some(ceo)
+                .then_some(lead)
             })
             .await
             .unwrap();
@@ -230,19 +230,19 @@ fn the_ceos_view_shows_its_terminal_connections_screen_as_recorded() {
             .wait_for(PATIENCE, |s| {
                 let p = s.projects.get(&project)?;
                 let done = matches!(p.task(task)?.state, TaskState::Done(..));
-                let lease = *p.agent(ceo)?.leases.last()?;
+                let lease = *p.agent(lead)?.leases.last()?;
                 (done && p.lease(lease)?.state == LeaseState::Warm).then_some(lease)
             })
             .await
             .unwrap();
-        (project, ceo, lease)
+        (project, lead, lease)
     });
 
     let session_client = client.clone();
     let (pane, vcx) = cx.add_window_view(move |_, cx| {
         let session =
             cx.new(|cx| Session::with_notifier(session_client, std::sync::Arc::new(|_, _| {}), cx));
-        ThreadPane::new(session, project, ceo, cx)
+        ThreadPane::new(session, project, lead, cx)
     });
     let mut vcx = vcx.clone();
     let until = Instant::now() + PATIENCE;

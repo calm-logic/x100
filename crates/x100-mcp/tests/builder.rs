@@ -1348,7 +1348,7 @@ steps = [{ text = "noted" }]
 "##;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_question_the_chief_asks_waits_until_the_builder_answers_it() {
+async fn every_question_the_lead_asks_waits_until_the_builder_answers_it() {
     let Session {
         daemon,
         mut server,
@@ -1532,7 +1532,7 @@ steps = [{ text = "noted" }]
 "##;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_sent_over_mcp_reaches_the_chief_with_its_id() {
+async fn a_file_sent_over_mcp_reaches_the_lead_with_its_id() {
     let Session {
         daemon,
         mut server,
@@ -1568,7 +1568,7 @@ async fn a_file_sent_over_mcp_reaches_the_chief_with_its_id() {
             let file = p.files().find(|f| f.file.name == "plan.txt")?.file.id;
             let echoed = p
                 .messages()
-                .filter(|m| m.message.route == x100_core::message::Route::CeoToBuilder)
+                .filter(|m| m.message.route == x100_core::message::Route::LeadToBuilder)
                 .find(|m| m.message.body.contains("A message from the builder"))?;
             Some((file, echoed.message.body.clone()))
         })
@@ -1578,25 +1578,26 @@ async fn a_file_sent_over_mcp_reaches_the_chief_with_its_id() {
         echoed.contains(&format!("Read the plan\nAttached: {file} (plan.txt)")),
         "the chief's message item names the file by its id: {echoed}"
     );
-    let chief = client
+    let project_lead = client
         .project(project)
-        .and_then(|p| p.project().map(|p| p.ceo))
+        .and_then(|p| p.project().map(|p| p.lead))
         .expect("the project has its chief");
-    let packs: Vec<String> = x100_client::thread_view::read_agent_items(&client, project, chief)
-        .await
-        .expect("the threads are read")
-        .into_iter()
-        .filter_map(|e| match e.body {
-            x100_core::thread::ItemBody::Input {
-                kind:
-                    x100_core::thread::InputKind::StartPack
-                    | x100_core::thread::InputKind::InitialContext,
-                text,
-                ..
-            } => Some(text),
-            _ => None,
-        })
-        .collect();
+    let packs: Vec<String> =
+        x100_client::thread_view::read_agent_items(&client, project, project_lead)
+            .await
+            .expect("the threads are read")
+            .into_iter()
+            .filter_map(|e| match e.body {
+                x100_core::thread::ItemBody::Input {
+                    kind:
+                        x100_core::thread::InputKind::StartPack
+                        | x100_core::thread::InputKind::InitialContext,
+                    text,
+                    ..
+                } => Some(text),
+                _ => None,
+            })
+            .collect();
     assert!(
         packs.iter().any(|s| s.contains(&format!(
             "- The builder: Read the plan [attached: plan.txt ({file})]"
@@ -1796,7 +1797,7 @@ async fn mcp_pages_keep_a_runs_reference_and_increase_its_count() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn three_decision_cards_keep_their_options_and_answers_reach_the_chief() {
+async fn three_decision_cards_keep_their_options_and_answers_reach_the_lead() {
     let script = include_str!("../../x100-orch/tests/scripts-single/questions.toml");
     let Session {
         daemon,
@@ -1843,7 +1844,7 @@ async fn three_decision_cards_keep_their_options_and_answers_reach_the_chief() {
                 let p = s.projects.get(&project)?;
                 let reply = p.messages().find(|m| {
                     m.message.in_reply_to == Some(original[i].id)
-                        && m.message.route == x100_core::message::Route::BuilderToCeo
+                        && m.message.route == x100_core::message::Route::BuilderToLead
                 })?;
                 assert_eq!(&reply.message.body, expected);
                 (x100_client::questions::cards(p).len() == 2 - i).then_some(())
@@ -1855,7 +1856,7 @@ async fn three_decision_cards_keep_their_options_and_answers_reach_the_chief() {
                 let p = s.projects.get(&project)?;
                 p.messages()
                     .any(|m| {
-                        m.message.route == x100_core::message::Route::CeoToBuilder
+                        m.message.route == x100_core::message::Route::LeadToBuilder
                             && m.message
                                 .body
                                 .starts_with("Received A message from the builder")
@@ -2290,9 +2291,9 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
     let child = link["child"].as_str().unwrap().to_owned();
-    let chief = link["reference"]["thread"].as_str().unwrap().to_owned();
+    let project_lead = link["reference"]["thread"].as_str().unwrap().to_owned();
     assert_eq!(link["quote"], "look around");
-    assert_eq!(child, format!("{chief}/run-1"));
+    assert_eq!(child, format!("{project_lead}/run-1"));
     let own = call(&mcp, "thread", json!({"project":project,"thread":child})).await;
     assert!(own.contains("The log is read in x100-store."), "{own}");
     assert!(own.contains("And served by x100d."), "{own}");
@@ -2304,7 +2305,7 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
         let page = call(
             &mcp,
             "thread",
-            json!({"project":project,"thread":chief,"after":after,"limit":3}),
+            json!({"project":project,"thread":project_lead,"after":after,"limit":3}),
         )
         .await;
         let parsed: serde_json::Value = serde_json::from_str(&page).unwrap();
@@ -2331,9 +2332,9 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
         "{task_text}"
     );
     assert!(task_text.contains(&child), "{task_text}");
-    assert!(task_text.contains(&chief), "{task_text}");
+    assert!(task_text.contains(&project_lead), "{task_text}");
     let by_task = call(&mcp, "thread", json!({ "project": project, "task": task })).await;
-    assert!(by_task.contains(&chief), "{by_task}");
+    assert!(by_task.contains(&project_lead), "{by_task}");
     let missing = call(
         &mcp,
         "thread",

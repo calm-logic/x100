@@ -121,7 +121,7 @@ struct Rig {
     _daemon: DaemonProc,
     client: Client,
     project: ProjectId,
-    ceo: AgentId,
+    lead: AgentId,
 }
 
 async fn rig(name: &str) -> Rig {
@@ -142,13 +142,13 @@ async fn rig_with_helper(name: &str, helper: Option<&str>) -> Rig {
     };
     let client = env.client().await;
     let project = create_project(&client, &env, name).await;
-    let ceo = client.project(project).unwrap().project().unwrap().ceo;
+    let lead = client.project(project).unwrap().project().unwrap().lead;
     Rig {
         env,
         _daemon: daemon,
         client,
         project,
-        ceo,
+        lead,
     }
 }
 
@@ -165,7 +165,9 @@ impl Rig {
             .unwrap();
         common::until(&self.client, self.project, "the CEO answers", |p| {
             p.messages()
-                .find(|m| m.message.route == Route::CeoToBuilder && !before.contains(&m.message.id))
+                .find(|m| {
+                    m.message.route == Route::LeadToBuilder && !before.contains(&m.message.id)
+                })
                 .map(|m| m.message.body.clone())
         })
         .await
@@ -175,7 +177,7 @@ impl Rig {
         let lease = self
             .client
             .wait_for(WAIT, |s| {
-                let a = s.projects.get(&self.project)?.agent(self.ceo)?;
+                let a = s.projects.get(&self.project)?.agent(self.lead)?;
                 (a.leases.len() > after).then(|| *a.leases.last().unwrap())
             })
             .await
@@ -194,13 +196,13 @@ impl Rig {
     }
 
     fn leases(&self) -> usize {
-        self.ceo_leases().len()
+        self.lead_leases().len()
     }
 
-    fn ceo_leases(&self) -> Vec<x100_core::run::Lease> {
+    fn lead_leases(&self) -> Vec<x100_core::run::Lease> {
         self.client
             .project(self.project)
-            .and_then(|p| p.agent(self.ceo).map(|a| a.leases.clone()))
+            .and_then(|p| p.agent(self.lead).map(|a| a.leases.clone()))
             .unwrap_or_default()
     }
 
@@ -314,7 +316,7 @@ async fn builtin_skills_assets_and_project_shadowing_round_trip() {
             origin: SkillOrigin::Project,
             version,
             revision: Some(rev),
-        } if *agent == r.ceo
+        } if *agent == r.lead
             && skill.0 == "design"
             && version.0 == 2
             && *rev == written.commit
@@ -481,10 +483,10 @@ async fn start_pack_lists_on_demand_skills_within_limit_and_has_no_memory_sectio
     let loaded = r.say("LOAD_DEPLOY").await;
     assert!(loaded.contains("Deploy steps."), "{loaded}");
     let before = r.leases();
-    let crashed = r.ceo_leases().last().copied();
+    let crashed = r.lead_leases().last().copied();
     assert_eq!(r.say("CRASH").await, "taken over");
     assert_eq!(
-        r.ceo_leases().last().copied(),
+        r.lead_leases().last().copied(),
         crashed.map(|l| l.next()),
         "the takeover is the same run's next lease generation"
     );

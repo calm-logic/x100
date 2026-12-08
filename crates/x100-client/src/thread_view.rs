@@ -822,9 +822,9 @@ pub fn items(view: &View) -> Vec<Shown> {
                 ..
             } => {
                 let by = match route {
-                    x100_core::message::Route::BuilderToCeo
+                    x100_core::message::Route::BuilderToLead
                     | x100_core::message::Route::BuilderToAgent { .. } => By::Builder,
-                    x100_core::message::Route::CeoToBuilder => By::Thread,
+                    x100_core::message::Route::LeadToBuilder => By::Thread,
                     _ => By::Named("x100".into()),
                 };
                 out.push(Shown {
@@ -1522,7 +1522,7 @@ mod post_order_tests {
         let project = ProjectState::fold(&x100_core::testing::fernleaf().log).unwrap();
         let m = project
             .messages()
-            .find(|m| m.message.route == x100_core::message::Route::BuilderToCeo)
+            .find(|m| m.message.route == x100_core::message::Route::BuilderToLead)
             .expect("the builder wrote to the project lead");
         let mut lead = View::default();
         lead.push(x100_core::thread::ThreadItem {

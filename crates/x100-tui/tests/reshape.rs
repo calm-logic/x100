@@ -35,7 +35,7 @@ fn dump(client: &x100_client::Client, project: x100_core::id::ProjectId) -> Stri
 }
 
 #[test]
-fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_reverted() {
+fn the_setting_is_turned_on_in_settings_and_the_leads_change_is_shown_and_reverted() {
     let run = Run::scripted(CLIMB, &[]);
     run.long_waits();
     let client = &run.client;
@@ -88,7 +88,7 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
             let p = s.projects.get(&project)?;
             p.team_history()
                 .iter()
-                .find(|c| c.by == ChangedBy::Chief)
+                .find(|c| c.by == ChangedBy::Lead)
                 .map(|c| (c.seq, c.change.signals[0]))
         }))
         .unwrap_or_else(|_| panic!("the chief adds a lead by itself: {}", dump(client, project)));

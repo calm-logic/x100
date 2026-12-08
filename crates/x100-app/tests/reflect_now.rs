@@ -90,14 +90,14 @@ impl Open {
                 .expect("the first message is sent");
             project
         });
-        let ceo = client.project(project).unwrap().project().unwrap().ceo;
+        let lead = client.project(project).unwrap().project().unwrap().lead;
         run.rt
             .block_on(client.wait_for(WAIT, |s| {
                 let p = s.projects.get(&project)?;
                 done(p).then_some(())
             }))
             .expect("the CEO has done what it was sent");
-        idle(&run, &client, project, ceo);
+        idle(&run, &client, project, lead);
         let (window, mut vcx) = run.open(client.clone());
         pump_until(&mut vcx, "the main panel opens", |vcx| {
             bounds(vcx, "tab-Settings").is_some()
@@ -148,12 +148,12 @@ impl Open {
     }
 }
 
-fn idle(run: &Run, client: &Client, project: ProjectId, ceo: AgentId) {
+fn idle(run: &Run, client: &Client, project: ProjectId, lead: AgentId) {
     run.rt
         .block_on(client.wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
             let busy = p.leases().any(|d| d.state == LeaseState::Running);
-            (p.agent(ceo)?.inbox.is_empty() && !busy).then_some(())
+            (p.agent(lead)?.inbox.is_empty() && !busy).then_some(())
         }))
         .expect("the project goes quiet");
 }

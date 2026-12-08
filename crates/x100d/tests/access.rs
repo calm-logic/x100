@@ -202,9 +202,11 @@ fn folder(outside: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
 }
 
 impl Run {
-    async fn ceo(&self, project: ProjectId) -> AgentId {
+    async fn lead(&self, project: ProjectId) -> AgentId {
         self.client
-            .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|p| p.ceo))
+            .wait_for(WAIT, |s| {
+                s.projects.get(&project)?.project().map(|p| p.lead)
+            })
             .await
             .unwrap()
     }
@@ -342,7 +344,7 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
     let photo = folder(&outside, "photos", &[("photo.png", "the photo\n")]).join("photo.png");
     let mut run = start(env, &script(&[("PHOTO", &photo), ("ALBUM", &album)])).await;
     let a = create_project(&run.client, &run.env, "a").await;
-    let chief = run.ceo(a).await;
+    let project_lead = run.lead(a).await;
 
     run.say(
         a,
@@ -353,7 +355,7 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
         ),
     )
     .await;
-    let said = run.until(a, chief, "MARK-at").await;
+    let said = run.until(a, project_lead, "MARK-at").await;
     assert!(
         said.contains("the photo"),
         "the chief read the file: {said}"
@@ -392,7 +394,7 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
     );
 
     let b = create_project(&run.client, &run.env, "b").await;
-    let other = run.ceo(b).await;
+    let other = run.lead(b).await;
     run.say(b, "OTHER-TEST").await;
     let said = run.until(b, other, "MARK-other").await;
     assert!(!said.contains("the photo"), "{said}");
@@ -405,7 +407,7 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
     let watching = |s: &x100_proto::Snapshot| {
         s.projects
             .get(&a)
-            .and_then(|p| p.agent(chief))
+            .and_then(|p| p.agent(project_lead))
             .is_some_and(|r| r.processes.keys().any(|n| n.0 == "watch"))
     };
     run.client
@@ -429,7 +431,7 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
         "nothing of the project writes the folder any more"
     );
     run.say(a, "AFTER\nAfter: revoke").await;
-    let said = run.until(a, chief, "MARK-revoke").await;
+    let said = run.until(a, project_lead, "MARK-revoke").await;
     let said = &said[said.rfind("MARK-at").unwrap_or(0)..];
     assert!(said.contains("No such file or directory"), "{said}");
     assert!(
@@ -476,7 +478,7 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
         vec![photo.clone()]
     );
     run.say(a, "AFTER\nAfter: restart").await;
-    let said = run.until(a, chief, "MARK-restart").await;
+    let said = run.until(a, project_lead, "MARK-restart").await;
     let said = &said[said.rfind("MARK-revoke").unwrap_or(0)..];
     assert!(said.contains("lead-wrote"), "{said}");
 }
@@ -497,11 +499,11 @@ async fn a_path_written_plainly_or_wanted_by_an_agent_is_seen_only_once_the_buil
     )
     .await;
     let a = create_project(&run.client, &run.env, "a").await;
-    let chief = run.ceo(a).await;
+    let project_lead = run.lead(a).await;
 
     run.say(a, &format!("PLAIN-TEST\nFolder: {}", plain.display()))
         .await;
-    let said = run.until(a, chief, "MARK-plain-before").await;
+    let said = run.until(a, project_lead, "MARK-plain-before").await;
     assert!(said.contains("No such file or directory"), "{said}");
     let held = run.held(a, &plain).await;
     let project = run.client.project(a).unwrap();
@@ -518,7 +520,7 @@ async fn a_path_written_plainly_or_wanted_by_an_agent_is_seen_only_once_the_buil
         "nothing is granted while it waits"
     );
     run.decide(a, held, Decision::Approved).await;
-    let said = run.until(a, chief, "MARK-plain-after").await;
+    let said = run.until(a, project_lead, "MARK-plain-after").await;
     assert!(said.contains("plain notes"), "{said}");
     assert_eq!(
         std::fs::read_to_string(plain.join("approved.txt")).unwrap(),
@@ -526,21 +528,21 @@ async fn a_path_written_plainly_or_wanted_by_an_agent_is_seen_only_once_the_buil
     );
 
     run.say(a, "OWN-TEST").await;
-    let said = run.until(a, chief, "MARK-own-before").await;
+    let said = run.until(a, project_lead, "MARK-own-before").await;
     assert!(said.contains("No such file or directory"), "{said}");
     let held = run.held(a, &own).await;
     run.decide(a, held, Decision::Approved).await;
-    let said = run.until(a, chief, "MARK-own-after").await;
+    let said = run.until(a, project_lead, "MARK-own-after").await;
     assert!(said.contains("a,b") && said.contains("read-only"), "{said}");
     assert!(!own.join("written.txt").exists());
 
     run.say(a, "DENY-TEST").await;
     let held = run.held(a, &denied).await;
     run.decide(a, held, Decision::Denied).await;
-    let said = run.until(a, chief, "MARK-denied").await;
+    let said = run.until(a, project_lead, "MARK-denied").await;
     let said = &said[said.rfind("MARK-own-after").unwrap_or(0)..];
     assert!(said.contains("No such file or directory"), "{said}");
-    let printed = run.printed(a, chief).await;
+    let printed = run.printed(a, project_lead).await;
     assert!(
         printed.contains("the builder denied a request for"),
         "{printed}"
@@ -566,7 +568,7 @@ async fn a_credential_location_or_a_folder_that_holds_one_is_never_granted() {
     }
     let run = start(Env::new(), SCRIPT).await;
     let a = create_project(&run.client, &run.env, "a").await;
-    let chief = run.ceo(a).await;
+    let project_lead = run.lead(a).await;
     let home = run.home.canonicalize().unwrap();
     let links = run.env.dir.path().join("links");
     std::fs::create_dir_all(&links).unwrap();
@@ -611,7 +613,7 @@ async fn a_credential_location_or_a_folder_that_holds_one_is_never_granted() {
     run.say(a, "CARGO-TEST").await;
     let bin = home.join(".cargo/bin");
     let held = run.held(a, &bin).await;
-    let printed = run.printed(a, chief).await;
+    let printed = run.printed(a, project_lead).await;
     assert!(
         printed.contains(&format!(
             "holds {}, where credentials are kept",
@@ -721,7 +723,7 @@ async fn x100s_own_data_and_the_projects_own_folder_are_never_granted() {
     let script = script(&[("DATA", &data), ("PROJECT", &project), ("LINKS", &links)]);
     let run = start(env, &script).await;
     let a = create_project(&run.client, &run.env, "a").await;
-    let chief = run.ceo(a).await;
+    let project_lead = run.lead(a).await;
     let (data, project) = (
         data.canonicalize().unwrap(),
         project.canonicalize().unwrap(),
@@ -760,7 +762,7 @@ async fn x100s_own_data_and_the_projects_own_folder_are_never_granted() {
         }
     }
     run.say(a, "PRIVATE-TEST").await;
-    let said = run.until(a, chief, "MARK-private").await;
+    let said = run.until(a, project_lead, "MARK-private").await;
     for (path, says) in &cases {
         if !said.contains(says) {
             through.push(format!(

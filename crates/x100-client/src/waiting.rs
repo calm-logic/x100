@@ -375,20 +375,20 @@ mod tests {
     use super::question_answered;
 
     #[test]
-    fn a_message_answers_the_question_it_replies_to_or_else_the_chiefs_oldest() {
+    fn a_message_answers_the_question_it_replies_to_or_else_the_leads_oldest() {
         let f = x100_core::testing::fernleaf();
         let mut b = LogBuilder::after(f.log.clone());
-        let chief = b
+        let project_lead = b
             .state()
             .live_leases()
-            .find(|d| d.run.agent == f.ceo)
+            .find(|d| d.run.agent == f.lead)
             .expect("the project lead has a live connection")
             .lease;
         b.advance(Duration::from_secs(60));
         let mut newer = None;
-        b.turn(chief, 1_000, |b| {
-            let q = b.post_lead(chief, "And the colour?", None);
-            b.wait(chief, f.brief, "Two questions open.", 60);
+        b.turn(project_lead, 1_000, |b| {
+            let q = b.post_lead(project_lead, "And the colour?", None);
+            b.wait(project_lead, f.brief, "Two questions open.", 60);
             newer = Some(q);
         });
         let (older, newer) = (f.budget_question, newer.unwrap());

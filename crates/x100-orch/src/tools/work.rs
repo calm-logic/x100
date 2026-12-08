@@ -67,7 +67,7 @@ pub(super) fn delegate(
             if role.trim().is_empty() {
                 return Err("a new worker needs a role".into());
             }
-            if own.is_some() && !at.is_ceo() {
+            if own.is_some() && !at.is_lead() {
                 return Err(
                     "leave `effort` out. The project lead sets a worker's range with `set_effort`"
                         .into(),
@@ -172,8 +172,8 @@ pub(super) fn delegate(
                 ));
             }
             match raised.task.parent {
-                None if at.is_ceo() && raised.builder_request_id.is_some() => {}
-                None if at.is_ceo() => {
+                None if at.is_lead() && raised.builder_request_id.is_some() => {}
+                None if at.is_lead() => {
                     return Err(format!(
                         "task {id} is at the top of the tree, which is the builder's work: take \
                          it up yourself with `start_task`, then delegate its parts to your leads"
@@ -887,7 +887,7 @@ fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> 
     match work.as_slice() {
         [one] => Ok(*one),
         [] if work.len() < at.me.open_tasks.len() => Err(REFLECTION_DELEGATES_NOTHING.into()),
-        [] if at.is_ceo() => Err(
+        [] if at.is_lead() => Err(
             "You hold no task, and delegated work is always part of the \
              task it serves. Open the work first: `raise_task` at the top of the tree with \
              `serves`, the part of a spec it is for, then take it up with `start_task`, then \
@@ -1109,7 +1109,7 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
                 who(at.state, Party::Agent(a.assignee))
             ));
         }
-        TaskState::Open if at.is_ceo() => {}
+        TaskState::Open if at.is_lead() => {}
         TaskState::Open => {
             return Err(format!(
                 "task {task} is Open: nobody is assigned, and only the project lead takes up the \
@@ -1253,7 +1253,7 @@ pub(super) fn update(
                 _ if relinks
                     && rec.is_some_and(|r| {
                         matches!(r.state, TaskState::Open)
-                            && (r.task.raised_by == Party::Agent(at.id()) || at.is_ceo())
+                            && (r.task.raised_by == Party::Agent(at.id()) || at.is_lead())
                     }) =>
                 {
                     (None, false)

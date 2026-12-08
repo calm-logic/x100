@@ -273,7 +273,7 @@ struct AgentBox {
 struct PreviewBox {
     name: String,
     id: u64,
-    ceo: AgentId,
+    lead: AgentId,
     kind: PreviewKind,
 }
 
@@ -874,7 +874,7 @@ impl Sandboxes {
         &self,
         settings: &DaemonSettings,
         project: ProjectId,
-        ceo: AgentId,
+        lead: AgentId,
         code_dir: &Path,
         command: &str,
         port: u16,
@@ -937,7 +937,7 @@ impl Sandboxes {
                 PreviewBox {
                     name,
                     id,
-                    ceo,
+                    lead,
                     kind: PreviewKind::Uncontained(Some(stop_tx)),
                 },
             );
@@ -1022,7 +1022,7 @@ impl Sandboxes {
             PreviewBox {
                 name,
                 id,
-                ceo,
+                lead,
                 kind: PreviewKind::Sandboxed(Box::new(sandbox)),
             },
         );
@@ -1036,9 +1036,9 @@ impl Sandboxes {
 
     pub(crate) async fn stop_project_preview(&self, project: ProjectId) -> Option<AgentId> {
         let preview = self.previews.lock().await.remove(&project)?;
-        let ceo = preview.ceo;
+        let lead = preview.lead;
         self.destroy_preview(preview).await;
-        Some(ceo)
+        Some(lead)
     }
 
     pub(crate) async fn preview_exited(&self, project: ProjectId, id: u64) -> bool {
@@ -1135,8 +1135,8 @@ impl Sandboxes {
         for (agent, b) in gone {
             ended.push((agent, self.destroy(b).await));
         }
-        if let Some(ceo) = self.stop_project_preview(project).await {
-            ended.push((ceo, vec![ProcessName(crate::PREVIEW_PROCESS.to_owned())]));
+        if let Some(lead) = self.stop_project_preview(project).await {
+            ended.push((lead, vec![ProcessName(crate::PREVIEW_PROCESS.to_owned())]));
         }
         ended
     }

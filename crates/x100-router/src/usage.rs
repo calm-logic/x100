@@ -40,7 +40,7 @@ pub fn heard(
     let settings = daemon.settings();
     let lowest = settings
         .new_work_below
-        .min(settings.chief_and_team_leads_below);
+        .min(settings.lead_and_team_leads_below);
     let mut out = Vec::new();
     for w in &windows {
         let at = w.resets_at.unwrap_or(now + settings.limit_fallback);
@@ -192,7 +192,7 @@ pub fn release(
     let settings = daemon.settings();
     let lowest = settings
         .new_work_below
-        .min(settings.chief_and_team_leads_below);
+        .min(settings.lead_and_team_leads_below);
     let known = daemon
         .windows(account)
         .iter()

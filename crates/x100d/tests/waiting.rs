@@ -255,7 +255,7 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         .send_chat(alpha, "Anything new?", vec![], None)
         .await
         .unwrap();
-    let ceo = rig.ceo;
+    let lead = rig.lead;
     let stuck = until_listed(&rig, "alpha's chief is stuck", |items| {
         find(items, alpha, |k| {
             matches!(
@@ -268,7 +268,7 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         })
     })
     .await;
-    assert_eq!(stuck.waiting.agent(), Some(ceo));
+    assert_eq!(stuck.waiting.agent(), Some(lead));
     for harness in allowed {
         set(
             &rig,
@@ -284,7 +284,7 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         &rig,
         "the chief finds a connection",
         alpha,
-        Key::NoRoom(ceo),
+        Key::NoRoom(lead),
     )
     .await;
 

@@ -66,7 +66,7 @@ fn shows(screen: &str, what: &str) {
 }
 
 #[test]
-fn the_chat_shows_the_conversation_and_sending_reaches_the_ceo() {
+fn the_chat_shows_the_conversation_and_sending_reaches_the_lead() {
     let mut o = script();
     o.tab(Tab::Chat);
     let text = o.wait("the lead thread is read", |s| {

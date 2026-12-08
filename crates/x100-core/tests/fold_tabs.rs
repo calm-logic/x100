@@ -32,27 +32,27 @@ fn dollars(micros: u64) -> Money {
 #[test]
 fn the_team_tab_shows_the_tree_with_each_agents_task_connection_and_range() {
     let (f, s) = scenario();
-    assert_eq!(s.children(f.ceo), vec![f.tech, f.product, f.marketing]);
+    assert_eq!(s.children(f.lead), vec![f.tech, f.product, f.marketing]);
     assert_eq!(s.children(f.tech), vec![f.backend, f.frontend]);
     assert_eq!(s.children(f.backend), vec![f.migrations]);
     assert_eq!(s.children(f.product), vec![f.research]);
     assert_eq!(s.children(f.marketing), vec![]);
 
-    let ceo = s.row(f.ceo).unwrap();
-    assert_eq!(ceo.agent.role, "Lead");
-    assert_eq!(ceo.agent.state, AgentState::Waiting(Waiting::OnWaits));
-    assert_eq!(ceo.task.unwrap().task.title, "Launch Fernleaf");
-    assert_eq!(ceo.progress, Some(Percent::new(60).unwrap()));
-    let lease = ceo.lease.unwrap();
+    let lead = s.row(f.lead).unwrap();
+    assert_eq!(lead.agent.role, "Lead");
+    assert_eq!(lead.agent.state, AgentState::Waiting(Waiting::OnWaits));
+    assert_eq!(lead.task.unwrap().task.title, "Launch Fernleaf");
+    assert_eq!(lead.progress, Some(Percent::new(60).unwrap()));
+    let lease = lead.lease.unwrap();
     assert_eq!(
         (lease.grant.harness, &lease.grant.model, lease.grant.effort),
         (opus().harness, &opus().model, Effort::High)
     );
-    assert_eq!(ceo.effort, EffortRange::FULL);
+    assert_eq!(lead.effort, EffortRange::FULL);
 
     let tech = s.row(f.tech).unwrap();
     assert_eq!(tech.agent.role, "Tech");
-    assert_eq!(tech.parent, Some(f.ceo));
+    assert_eq!(tech.parent, Some(f.lead));
     assert_eq!(tech.task.unwrap().task.title, "Build the site");
     assert_eq!(tech.progress, Some(Percent::new(75).unwrap()));
     assert_eq!(tech.lease.unwrap().grant.model, gpt().model);
@@ -73,7 +73,7 @@ fn the_team_tab_shows_the_tree_with_each_agents_task_connection_and_range() {
     assert!(s.row(f.research).unwrap().lease.is_none());
     assert_eq!(
         s.trail(f.migrations),
-        vec![f.ceo, f.tech, f.backend, f.migrations]
+        vec![f.lead, f.tech, f.backend, f.migrations]
     );
 }
 
@@ -123,8 +123,8 @@ fn an_agents_view_shows_its_connections_and_why_each_ended() {
 #[test]
 fn an_agents_view_shows_its_wait_its_inbox_jobs_and_processes() {
     let (f, s) = scenario();
-    let ceo = s.agent(f.ceo).unwrap();
-    assert_eq!(ceo.waits.len(), 1, "{:?}", ceo.waits);
+    let lead = s.agent(f.lead).unwrap();
+    assert_eq!(lead.waits.len(), 1, "{:?}", lead.waits);
     assert!(s.agents().all(|a| a.inbox.is_empty() && a.items.is_empty()));
 
     let recheck = s.job(f.recheck_job).unwrap();
@@ -132,7 +132,7 @@ fn an_agents_view_shows_its_wait_its_inbox_jobs_and_processes() {
     let smoke = s.job(f.smoke_job).unwrap();
     assert_eq!((smoke.state, smoke.fired), (JobState::Cancelled, 1));
     assert_eq!(smoke.cancelled_by, Some(Actor::Builder));
-    assert_eq!(s.jobs_of(f.ceo).count(), 0);
+    assert_eq!(s.jobs_of(f.lead).count(), 0);
 
     let frontend = s.agent(f.frontend).unwrap();
     let running: Vec<_> = frontend.processes.keys().collect();
@@ -158,7 +158,14 @@ fn an_agents_view_shows_its_skills_and_the_trials_about_them() {
 fn the_connections_list_shows_every_live_connection() {
     let (f, s) = scenario();
     let live: Vec<_> = s.live_leases().map(|d| d.run.agent).collect();
-    let mut expected = vec![f.ceo, f.tech, f.product, f.frontend, f.backend, f.marketing];
+    let mut expected = vec![
+        f.lead,
+        f.tech,
+        f.product,
+        f.frontend,
+        f.backend,
+        f.marketing,
+    ];
     let mut got = live.clone();
     got.sort();
     expected.sort();
@@ -265,7 +272,7 @@ fn the_budget_tab_shows_spend_against_each_budget() {
     assert_eq!(marketing.spent, dollars(5_000_090));
     assert!(marketing.stopped);
 
-    assert_eq!(b.agents[&f.ceo].cost, dollars(710_000));
+    assert_eq!(b.agents[&f.lead].cost, dollars(710_000));
     assert_eq!(b.agents[&f.marketing].cost, dollars(5_000_000));
     assert_eq!(b.agents[&f.backend].cost, dollars(440_000));
     assert!(b.usage.input > 0 && b.usage.cache_read > b.usage.input);
@@ -297,7 +304,7 @@ fn the_log_has_a_line_for_every_event_with_who_and_when() {
 }
 
 #[test]
-fn the_chat_holds_the_builder_and_ceo_messages_and_the_open_question() {
+fn the_chat_holds_the_builder_and_lead_messages_and_the_open_question() {
     let (f, s) = scenario();
     let messages: Vec<_> = s
         .chat()
@@ -349,7 +356,7 @@ fn specs_settings_preview_and_the_sidebar() {
     let brd = s.spec(SpecKind::Brd).unwrap();
     assert_eq!(
         (brd.spec.author, brd.spec.revision, brd.spec.status),
-        (f.ceo, 2, SpecStatus::Approved)
+        (f.lead, 2, SpecStatus::Approved)
     );
     let prd = s.spec(SpecKind::Prd).unwrap();
     assert_eq!(

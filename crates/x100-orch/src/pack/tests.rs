@@ -179,7 +179,7 @@ fn a_task_whose_section_a_revision_dropped_says_so_in_its_place() {
     let brd = |body: &str, revision| {
         ProjectEvent::SpecWritten(SpecRevision {
             kind: SpecKind::Brd,
-            author: f.ceo,
+            author: f.lead,
             revision,
             status: SpecStatus::Draft,
             body: body.into(),
@@ -188,7 +188,7 @@ fn a_task_whose_section_a_revision_dropped_says_so_in_its_place() {
     push(
         &mut s,
         &f,
-        Actor::Agent(f.ceo),
+        Actor::Agent(f.lead),
         brd("# BRD\n## Waitlist\n", 7),
     );
     let task = TaskId::from_u128(955);
@@ -221,7 +221,7 @@ fn a_task_whose_section_a_revision_dropped_says_so_in_its_place() {
     push(
         &mut s,
         &f,
-        Actor::Agent(f.ceo),
+        Actor::Agent(f.lead),
         brd("# BRD\n## Launch\n", 8),
     );
     assert_eq!(
@@ -266,7 +266,7 @@ fn a_reflection_is_given_the_builders_steering_comment() {
     for (by, event) in events {
         push(&mut s, &f, by, event);
     }
-    let pack = pack_of(&s, f.ceo);
+    let pack = pack_of(&s, f.lead);
     assert!(
         pack.contains(&format!("#{} a steering comment from the builder", said.0)),
         "{pack}"
@@ -303,10 +303,10 @@ fn a_rewritten_charter_is_the_one_the_next_start_pack_gives() {
     push(
         &mut s,
         &f,
-        Actor::Agent(f.ceo),
+        Actor::Agent(f.lead),
         ProjectEvent::ActionProposed(Action {
             id: action,
-            agent: f.ceo,
+            agent: f.lead,
             request: Request::Tool {
                 lease: x100_core::run::Lease::first(RunId::from_u128(0xd)),
                 call,
@@ -315,7 +315,7 @@ fn a_rewritten_charter_is_the_one_the_next_start_pack_gives() {
     );
     for event in [
         ActionEvent::Classified(Classification {
-            kind: ActionKind::TeamChangeByChief,
+            kind: ActionKind::TeamChangeByLead,
             risk: Risk::Low,
             by: ClassifiedBy::Rules,
             why: "test".into(),
@@ -332,7 +332,7 @@ fn a_rewritten_charter_is_the_one_the_next_start_pack_gives() {
     push(
         &mut s,
         &f,
-        Actor::Agent(f.ceo),
+        Actor::Agent(f.lead),
         ProjectEvent::TeamChanged(TeamChanged {
             action: Some(action),
             signals: vec![cited],
@@ -426,12 +426,12 @@ fn imported_folder_start_pack_describes_the_scope_of_project_specs() {
     use x100_core::money::Money;
     use x100_core::project::Settings;
 
-    let ceo = AgentId::from_u128(1);
+    let lead = AgentId::from_u128(1);
     let mut s = ProjectState::default();
     let events = [
         ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo,
+            lead,
             charter: "Own the project.".into(),
             effort: EffortRange::FULL,
             settings: Settings {
@@ -480,7 +480,7 @@ fn imported_folder_start_pack_describes_the_scope_of_project_specs() {
     };
     let (sys, _init) = head_split(
         &s,
-        ceo,
+        lead,
         &for_,
         None,
         None,
@@ -499,7 +499,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
     let brd = |body: &str, rev| {
         ProjectEvent::SpecWritten(SpecRevision {
             kind: SpecKind::Brd,
-            author: f.ceo,
+            author: f.lead,
             revision: rev,
             status: SpecStatus::Draft,
             body: body.into(),
@@ -508,7 +508,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
     push(
         &mut s,
         &f,
-        Actor::Agent(f.ceo),
+        Actor::Agent(f.lead),
         brd(
             "# BRD\n## Goals\n- BRD-1: Fast sync\n- BRD-2: Offline mode\n",
             9,
@@ -578,7 +578,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
     push(
         &mut s,
         &f,
-        Actor::Agent(f.ceo),
+        Actor::Agent(f.lead),
         brd("# BRD\n## Goals\n- BRD-1: Fast sync\n", 10),
     );
     let placed = place(&s, task);
@@ -594,7 +594,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
 }
 
 #[test]
-fn chief_and_team_lead_packs_enforce_internal_send_back_and_worker_reuse() {
+fn lead_and_team_lead_packs_enforce_internal_send_back_and_worker_reuse() {
     let (f, mut s) = scenario();
     let for_ = Pack {
         why: LeaseStart::Wake,
@@ -607,9 +607,9 @@ fn chief_and_team_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         task: None,
     };
 
-    let (ceo_sys, _) = head_split(
+    let (lead_sys, _) = head_split(
         &s,
-        f.ceo,
+        f.lead,
         &for_,
         None,
         None,
@@ -617,9 +617,9 @@ fn chief_and_team_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         &history::History::default(),
     );
     assert!(
-        ceo_sys.contains("as many internal rounds as needed")
-            && ceo_sys.contains("Never ask the builder to edit code"),
-        "{ceo_sys}"
+        lead_sys.contains("as many internal rounds as needed")
+            && lead_sys.contains("Never ask the builder to edit code"),
+        "{lead_sys}"
     );
 
     let (tech_sys, tech_init) = head_split(
@@ -655,8 +655,8 @@ fn chief_and_team_lead_packs_enforce_internal_send_back_and_worker_reuse() {
             && tech_turn.contains(&format!("Backend ({}", f.backend)),
         "{tech_turn}"
     );
-    let ceo_turn = turn_input(&s, f.ceo, None, &[], &[]);
-    assert!(!ceo_turn.contains("Your existing agents"), "{ceo_turn}");
+    let lead_turn = turn_input(&s, f.lead, None, &[], &[]);
+    assert!(!lead_turn.contains("Your existing agents"), "{lead_turn}");
 
     let failed = Report {
         outcome: Outcome::Failed(x100_core::task::TaskFailure::NoProgress { turns: 3 }),
@@ -682,7 +682,7 @@ fn chief_and_team_lead_packs_enforce_internal_send_back_and_worker_reuse() {
 }
 
 #[test]
-fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recovery() {
+fn lead_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recovery() {
     let (f, mut s) = scenario();
     let for_ = Pack {
         why: LeaseStart::Wake,
@@ -712,9 +712,9 @@ fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recover
         },
     );
 
-    let (ceo_sys, ceo_init) = head_split(
+    let (lead_sys, lead_init) = head_split(
         &s,
-        f.ceo,
+        f.lead,
         &for_,
         None,
         None,
@@ -722,16 +722,16 @@ fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recover
         &history::History::default(),
     );
     assert!(
-        ceo_sys.contains("Ending a turn with no open task and no `wait` leaves you idle")
-            && ceo_sys.contains("I'll check on that"),
-        "{ceo_sys}"
+        lead_sys.contains("Ending a turn with no open task and no `wait` leaves you idle")
+            && lead_sys.contains("I'll check on that"),
+        "{lead_sys}"
     );
     assert!(
-        ceo_init.contains(&format!(
+        lead_init.contains(&format!(
             "Recovery: call `start_task` on {} to resume it, or `report` to submit a new report directly.",
             f.brief
         )),
-        "{ceo_init}"
+        "{lead_init}"
     );
 }
 
@@ -859,7 +859,7 @@ fn managers_are_told_to_size_tasks_with_the_scale_and_workers_are_not() {
         "Sizing. When you `raise_task` or `delegate` a task, set its `size`. {}",
         x100_core::size::guidance()
     );
-    for manager in [f.ceo, f.tech] {
+    for manager in [f.lead, f.tech] {
         let pack = pack_of(&s, manager);
         assert!(pack.contains(&said), "{pack}");
     }
@@ -983,8 +983,8 @@ fn a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers() {
         manager.contains("; tasks: 0 of 1 in progress, 1 of 3 in review, 1 pending"),
         "{manager}"
     );
-    let chief = pack_of(&s, f.ceo);
-    assert!(!chief.contains("; tasks: "), "{chief}");
+    let project_lead = pack_of(&s, f.lead);
+    assert!(!project_lead.contains("; tasks: "), "{project_lead}");
 }
 
 #[test]
@@ -1029,7 +1029,7 @@ fn reviewers_read_the_work_and_task_writers_name_the_hard_inputs() {
         "for text, non-Latin scripts, emoji and right-to-left; for documents, embedded images, \
          tables, links and nested structure; empty, very large and corrupt inputs",
     ];
-    for agent in [f.ceo, f.tech] {
+    for agent in [f.lead, f.tech] {
         let text = sys(agent);
         for what in coverage.iter().chain(&review) {
             assert!(text.contains(what), "{agent} is not told {what:?}");
@@ -1080,10 +1080,10 @@ fn a_team_lead_paces_the_build_and_a_worker_bounds_its_tests() {
         "run the full suite once, before you report",
         "Bound every whole test command, setup and teardown included",
     ];
-    let (chief, team_lead, worker) = (sys(f.ceo), sys(f.tech), sys(f.backend));
+    let (project_lead, team_lead, worker) = (sys(f.lead), sys(f.tech), sys(f.backend));
     for what in pace {
         assert!(team_lead.contains(what), "the lead is not told {what:?}");
-        assert!(!chief.contains(what), "the chief is told {what:?}");
+        assert!(!project_lead.contains(what), "the chief is told {what:?}");
         assert!(!worker.contains(what), "the worker is told {what:?}");
     }
     for what in tests {
@@ -1093,9 +1093,9 @@ fn a_team_lead_paces_the_build_and_a_worker_bounds_its_tests() {
 }
 
 #[test]
-fn no_guide_says_chief() {
+fn no_guide_says_lead() {
     for position in [
-        guide::Position::Ceo,
+        guide::Position::Lead,
         guide::Position::TeamLead,
         guide::Position::Worker,
     ] {
@@ -1107,7 +1107,7 @@ fn no_guide_says_chief() {
 }
 
 #[test]
-fn no_start_pack_says_chief_for_a_team_team_lead_named_team_lead() {
+fn no_start_pack_says_lead_for_a_team_team_lead_named_team_lead() {
     let (f, mut s) = scenario();
     let tech = s.agent(f.tech).unwrap().clone();
     let position = s.project().unwrap().team.position(f.tech).unwrap().clone();
@@ -1115,7 +1115,7 @@ fn no_start_pack_says_chief_for_a_team_team_lead_named_team_lead() {
     push(
         &mut s,
         &f,
-        Actor::Agent(f.ceo),
+        Actor::Agent(f.lead),
         ProjectEvent::AgentAdded(x100_core::agent::Agent {
             id: team_lead,
             role: "Lead".into(),
@@ -1135,7 +1135,7 @@ fn no_start_pack_says_chief_for_a_team_team_lead_named_team_lead() {
         cap: None,
         task: None,
     };
-    for agent in [f.ceo, f.tech, team_lead, f.backend] {
+    for agent in [f.lead, f.tech, team_lead, f.backend] {
         let (system, initial) = head_split(
             &s,
             agent,
@@ -1157,14 +1157,14 @@ fn no_start_pack_says_chief_for_a_team_team_lead_named_team_lead() {
             );
         }
     }
-    assert!(pack_of(&s, f.ceo).contains(&format!("Team lead Lead: {team_lead}")));
-    assert!(!pack_of(&s, f.ceo).contains("Lead Lead"));
+    assert!(pack_of(&s, f.lead).contains(&format!("Team lead Lead: {team_lead}")));
+    assert!(!pack_of(&s, f.lead).contains("Lead Lead"));
 }
 
 #[test]
 fn start_pack_lists_on_demand_skills_within_limit_and_omits_memory_and_scratchpad() {
     let (f, s) = scenario();
-    for agent in [f.ceo, f.tech, f.backend] {
+    for agent in [f.lead, f.tech, f.backend] {
         let pack = pack_of(&s, agent);
         assert!(!pack.contains("YOUR MEMORY"), "{pack}");
         assert!(!pack.contains("YOUR SCRATCHPAD"), "{pack}");
@@ -1186,7 +1186,7 @@ fn start_pack_lists_on_demand_skills_within_limit_and_omits_memory_and_scratchpa
         let end = pack[start..].find("\n\n").unwrap_or(pack.len() - start);
         assert!(end <= x100_skills::SKILLS_LIMIT);
     }
-    assert!(pack_of(&s, f.ceo).contains("SKILL executive-summary"));
+    assert!(pack_of(&s, f.lead).contains("SKILL executive-summary"));
     assert!(!pack_of(&s, f.backend).contains("executive-summary"));
 }
 

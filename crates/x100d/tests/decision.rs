@@ -111,7 +111,7 @@ fn spawn_daemon(env: &Env, standin: &StandIn) -> DaemonProc {
 
 struct Project {
     id: ProjectId,
-    ceo: AgentId,
+    lead: AgentId,
     work: PathBuf,
 }
 
@@ -124,9 +124,9 @@ async fn project(r: &Rig, name: &str) -> Project {
         })
         .await
         .unwrap();
-    let ceo = r.client.project(id).unwrap().project().unwrap().ceo;
-    let work = x100_store::Git::new(PathBuf::from(r.env.project_dir(name))).worktree_path(ceo);
-    Project { id, ceo, work }
+    let lead = r.client.project(id).unwrap().project().unwrap().lead;
+    let work = x100_store::Git::new(PathBuf::from(r.env.project_dir(name))).worktree_path(lead);
+    Project { id, lead, work }
 }
 
 fn egress_to<'a>(s: &'a ProjectState, host: &'a str) -> impl Iterator<Item = &'a ActionRecord> {
@@ -364,7 +364,7 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
         assert_eq!(uses.len(), 8);
         assert_eq!(uses.iter().filter(|u| u.lease.is_none()).count(), 1);
         assert!(uses.iter().all(|u| u.credential == credential
-            && u.agent == p.ceo
+            && u.agent == p.lead
             && u.outcome == UseOutcome::Injected
             && u.via
                 == Via::Proxy {
@@ -456,8 +456,8 @@ async fn no_key_anywhere(r: &Rig) {
         );
         let state = r.client.project(id).unwrap();
         check("a project's state", &serde_json::to_vec(&state).unwrap());
-        let ceo = state.project().unwrap().ceo;
-        let transcript = x100_client::thread_view::read_agent_items(&r.client, id, ceo)
+        let lead = state.project().unwrap().lead;
+        let transcript = x100_client::thread_view::read_agent_items(&r.client, id, lead)
             .await
             .unwrap();
         check("a transcript", &serde_json::to_vec(&transcript).unwrap());

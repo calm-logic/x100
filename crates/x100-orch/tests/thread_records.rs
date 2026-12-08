@@ -87,21 +87,21 @@ fn world_with_secret() -> (Setup<'static>, CredentialRef) {
 }
 
 fn entries(w: &World) -> Vec<(Pos, ThreadItem)> {
-    w.store.threads.read_agent(w.ceo, None, 10_000).unwrap()
+    w.store.threads.read_agent(w.lead, None, 10_000).unwrap()
 }
 
-async fn follow_ceo(w: &World) -> tokio::sync::mpsc::UnboundedReceiver<ThreadItem> {
+async fn follow_lead(w: &World) -> tokio::sync::mpsc::UnboundedReceiver<ThreadItem> {
     w.until("the chief's connection starts", |s| {
-        s.leases().any(|d| d.run.agent == w.ceo)
+        s.leases().any(|d| d.run.agent == w.lead)
     })
     .await;
     let lease = w
         .state()
         .leases()
-        .find(|d| d.run.agent == w.ceo)
+        .find(|d| d.run.agent == w.lead)
         .map(|d| d.lease)
         .unwrap();
-    let thread = ThreadKey::run(w.ceo, lease.run).to_string();
+    let thread = ThreadKey::run(w.lead, lease.run).to_string();
     w.store.threads.follow_thread(&thread, None).unwrap()
 }
 
@@ -284,7 +284,7 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_turn_on_no_task_names_none_and_still_numbers_its_turn_and_records_its_input() {
+async fn a_lead_turn_on_no_task_names_none_and_still_numbers_its_turn_and_records_its_input() {
     let (setup, _) = world_with_secret();
     let w = World::new(setup).await;
     w.say("Just chatting").await;
@@ -311,7 +311,7 @@ async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once()
     let (setup, _) = world_with_secret();
     let w = World::new(setup).await;
     w.send("Start: charges").await;
-    let mut heard = follow_ceo(&w).await;
+    let mut heard = follow_lead(&w).await;
     w.settle().await;
     let all = entries(&w);
     let lease = all[0].1.lease.unwrap();
@@ -343,7 +343,7 @@ async fn a_call_and_its_result_told_twice_are_recorded_once_and_heard_once() {
     let (setup, _) = world_with_secret();
     let w = World::new(setup).await;
     w.send("Start: replays").await;
-    let mut heard = follow_ceo(&w).await;
+    let mut heard = follow_lead(&w).await;
     w.settle().await;
     let all = entries(&w);
     let of = |what: fn(&ItemBody) -> bool| all.iter().filter(|(_, e)| what(&e.body)).count();

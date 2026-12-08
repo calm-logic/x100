@@ -6,7 +6,7 @@ use x100_core::message::{Choice, Message, Question, Route};
 fn asking() -> Message {
     Message {
         id: MessageId::from_u128(1),
-        route: Route::CeoToBuilder,
+        route: Route::LeadToBuilder,
         body: "Which state first?".into(),
         attachments: vec![],
         in_reply_to: None,

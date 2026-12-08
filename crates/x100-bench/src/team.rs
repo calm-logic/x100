@@ -122,12 +122,15 @@ async fn objective(
     client
         .wait_for(left, |s| {
             let state = s.projects.get(&project)?;
-            let chief = state.project()?.ceo;
+            let project_lead = state.project()?.lead;
             state
                 .tasks()
                 .find(|task| {
                     task.task.parent.is_none()
-                        && task.state.assignment().is_some_and(|a| a.assignee == chief)
+                        && task
+                            .state
+                            .assignment()
+                            .is_some_and(|a| a.assignee == project_lead)
                 })
                 .map(|_| ())
         })
@@ -483,7 +486,7 @@ pub async fn result(
             by: match c.by {
                 ChangedBy::Formed => "the project lead, forming the first team",
                 ChangedBy::Approved => "the builder, approving the project lead's proposal",
-                ChangedBy::Chief => "the project lead, from a reflection",
+                ChangedBy::Lead => "the project lead, from a reflection",
                 ChangedBy::Reverted => "the builder, reverting",
             }
             .into(),
@@ -507,7 +510,7 @@ pub async fn result(
     let reflections = reflection_rows(&events, &p);
     let mut waiting = p.waiting();
     waiting.extend(client.with_state(|s| s.daemon.waiting([&p])));
-    let chief = p.chief_rating().map(|r| {
+    let project_lead = p.lead_rating().map(|r| {
         let rated = match r.difficulty() {
             Some(d) => format!("rated {d:?}"),
             None => "not rated (no decision model connected)".into(),
@@ -557,7 +560,7 @@ pub async fn result(
         reflections,
         operator: ran.operator,
         waiting_at_end: waiting.iter().map(|w| words(&p, w)).collect(),
-        chief,
+        lead: project_lead,
         windows,
         cache,
         seconds,

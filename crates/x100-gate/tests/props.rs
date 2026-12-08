@@ -15,7 +15,7 @@ fn any_kind() -> impl Strategy<Value = ActionKind> {
         ActionKind::ChangeCredentials,
         ActionKind::ForcePush,
         ActionKind::TeamChange,
-        ActionKind::TeamChangeByChief,
+        ActionKind::TeamChangeByLead,
         ActionKind::Merge,
         ActionKind::Other,
     ])

@@ -140,12 +140,12 @@ pub fn hand_off(world: &World, lease: Lease) -> Option<PlannedReason> {
 
 pub(crate) fn worn(world: &World, rec: &LeaseRecord, warm: &Warm) -> Option<RetireReason> {
     let settings = world.daemon.settings();
-    let chief_with_active_work = world
+    let lead_with_active_work = world
         .project
         .project()
-        .is_some_and(|p| p.ceo == rec.run.agent)
+        .is_some_and(|p| p.lead == rec.run.agent)
         && has_active_tasks(world.project);
-    if chief_with_active_work {
+    if lead_with_active_work {
         return None;
     }
     if warm.carried.len() as u64 >= u64::from(settings.retire_after_tasks) {

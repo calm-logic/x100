@@ -12,7 +12,7 @@ use x100_core::money::Money;
 use x100_core::objective::{Direction, Objective, RoundNo};
 use x100_core::signal::{ReflectEvery, ReflectionSettings, Trigger};
 use x100_core::tool::{Proposal, ToolCall};
-use x100_gate::CHIEF_TEAM_LEADS;
+use x100_gate::LEAD_TEAM_LEADS;
 
 const CLIMB: &str = r#"
 [harness]
@@ -160,25 +160,25 @@ async fn ten_stalled_rounds_grow_the_team_only_as_far_as_the_bounds() {
     let held = &proposals[3].1;
     assert!(
         held.contains(&format!(
-            "it would leave {} leads, and the project lead takes the team past {CHIEF_TEAM_LEADS}",
-            CHIEF_TEAM_LEADS + 1
+            "it would leave {} leads, and the project lead takes the team past {LEAD_TEAM_LEADS}",
+            LEAD_TEAM_LEADS + 1
         )),
         "{held}"
     );
-    let by_chief: Vec<Option<RoundNo>> = s
+    let by_lead: Vec<Option<RoundNo>> = s
         .team_history()
         .iter()
-        .filter(|c| c.by == ChangedBy::Chief)
+        .filter(|c| c.by == ChangedBy::Lead)
         .map(|c| c.round)
         .collect();
     assert_eq!(
-        by_chief,
+        by_lead,
         [Some(RoundNo(4)), Some(RoundNo(6)), Some(RoundNo(8))],
         "each made in the round after its stall"
     );
 
     let team_leads = live_team_leads(&s);
-    assert_eq!(team_leads.len(), CHIEF_TEAM_LEADS);
+    assert_eq!(team_leads.len(), LEAD_TEAM_LEADS);
     let committed = team_leads.iter().fold(Money::ZERO, |sum, (_, b)| sum + *b);
     assert_eq!(committed, Money::from_dollars(3 * 5 + 3 * 2));
     let research = team_leads
@@ -237,7 +237,7 @@ async fn ten_stalled_rounds_grow_the_team_only_as_far_as_the_bounds() {
         .find(|c| c.change.action == Some(fourth))
         .unwrap();
     assert_eq!(applied.by, ChangedBy::Approved);
-    assert_eq!(live_team_leads(&s).len(), CHIEF_TEAM_LEADS + 1);
+    assert_eq!(live_team_leads(&s).len(), LEAD_TEAM_LEADS + 1);
     w.finish().await;
 }
 
@@ -628,7 +628,7 @@ fn proposals(w: &World) -> Vec<(ActionState, String)> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reaches_the_chief() {
+async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reaches_the_lead() {
     use x100_core::control::StopTarget;
     use x100_core::task::TaskState;
     let w = World::new(Setup::new(SHAPED)).await;
@@ -727,7 +727,7 @@ async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reach
     w.orch.pause(w.project).await.expect("paused");
     let paused = w.state().seq().unwrap();
     reverted(&w, writer_added).await;
-    let ceo = w.ceo;
+    let lead = w.lead;
     let told = w
         .log()
         .into_iter()
@@ -740,7 +740,7 @@ async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reach
                         item,
                         what: x100_core::inbox::InboxItem::TeamReverted { change },
                     },
-            } if agent == ceo && change == writer_added => Some(item),
+            } if agent == lead && change == writer_added => Some(item),
             _ => None,
         })
         .expect("the chief is told");
@@ -766,7 +766,7 @@ async fn a_team_change_waits_for_what_a_stop_holds_and_a_revert_in_a_pause_reach
     assert_eq!(turns(paused), 0, "no turn starts in the pause");
     w.orch.resume(w.project).await.expect("resumed");
     w.until("the chief is given word of the revert", |s| {
-        s.agent(ceo)
+        s.agent(lead)
             .is_some_and(|a| a.inbox.unhandled().all(|i| i != told))
     })
     .await;

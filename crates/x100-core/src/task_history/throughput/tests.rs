@@ -100,7 +100,7 @@ fn script() -> Log {
             at("2026-12-01T08"),
             ProjectEvent::Created {
                 name: "Fernleaf".into(),
-                ceo: TEAM_LEAD,
+                lead: TEAM_LEAD,
                 charter: "Run it.".into(),
                 effort: EffortRange::FULL,
                 settings: Settings {

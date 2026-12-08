@@ -54,7 +54,7 @@ impl Rig {
         let client = Client::connect(options).await.unwrap();
         let project = create_project(&client, &env, "threads").await;
         let store = handle.project_store(project).expect("the project's stores");
-        let agent = client.with_state(|s| s.projects[&project].project().unwrap().ceo);
+        let agent = client.with_state(|s| s.projects[&project].project().unwrap().lead);
         Rig {
             stop,
             task: Some(task),
@@ -729,7 +729,7 @@ async fn a_subagent_known_only_by_its_start_and_its_gap_is_still_a_thread_that_r
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn steering_the_chief_is_a_message_in_the_projects_chat_and_a_bad_target_is_refused() {
+async fn steering_the_lead_is_a_message_in_the_projects_chat_and_a_bad_target_is_refused() {
     use x100_client::ClientError;
     use x100_core::message::Route;
     use x100_proto::ErrorCode;
@@ -767,7 +767,7 @@ async fn steering_the_chief_is_a_message_in_the_projects_chat_and_a_bad_target_i
     }
     rig.store.log.with_state(|s| {
         let message = s.messages().find(|m| m.message.body == body).unwrap();
-        assert_eq!(message.message.route, Route::BuilderToCeo);
+        assert_eq!(message.message.route, Route::BuilderToLead);
         assert_eq!(s.chat().len(), before + 1);
         let rows = x100_client::thread_view::merge_lead_view(Vec::new(), &lead_view, s, false);
         assert!(rows.iter().any(|row| matches!(

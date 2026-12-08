@@ -22,7 +22,7 @@ impl Orchestrator {
         if ctx
             .store
             .log
-            .with_state(|state| state.project().is_some_and(|p| p.ceo == agent))
+            .with_state(|state| state.project().is_some_and(|p| p.lead == agent))
         {
             self.send_chat(project, body, attachments, None).await?;
             return Ok(());

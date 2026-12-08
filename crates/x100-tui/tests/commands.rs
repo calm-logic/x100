@@ -48,7 +48,7 @@ fn code(o: &Output) -> i32 {
 }
 
 #[test]
-fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
+fn a_pipeline_makes_a_project_talks_to_its_lead_and_reads_the_log() {
     let run = Run::start();
     run.long_waits();
     let made = x100(&run, &["new", "--name", "Fernleaf"]);

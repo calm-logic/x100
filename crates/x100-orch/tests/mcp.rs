@@ -69,7 +69,7 @@ fn endpoint(w: &World, lease: Lease) -> ToolEndpoint {
     w.endpoints.lock().unwrap()[&lease].clone()
 }
 
-const CEO_ONLY: [&str; 15] = [
+const LEAD_ONLY: [&str; 15] = [
     "read_log",
     "propose_change",
     "form_team",
@@ -120,31 +120,34 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
         .expect("Tech's task")
         .task
         .id;
-    let (ceo_lease, tech_lease) = (acting(&s, w.ceo), acting(&s, tech));
-    let ceo = Client::new(&endpoint(&w, ceo_lease));
+    let (lead_lease, tech_lease) = (acting(&s, w.lead), acting(&s, tech));
+    let lead = Client::new(&endpoint(&w, lead_lease));
     let team_lead = Client::new(&endpoint(&w, tech_lease));
     let base = w.tools.as_ref().unwrap().url();
     assert!(base.starts_with("http://127.0.0.1:"), "{base}");
     assert_eq!(
-        endpoint(&w, ceo_lease).url,
-        format!("{base}/runs/{}/{}/mcp", ceo_lease.run, ceo_lease.generation)
+        endpoint(&w, lead_lease).url,
+        format!(
+            "{base}/runs/{}/{}/mcp",
+            lead_lease.run, lead_lease.generation
+        )
     );
-    assert_ne!(endpoint(&w, ceo_lease), endpoint(&w, tech_lease));
+    assert_ne!(endpoint(&w, lead_lease), endpoint(&w, tech_lease));
 
-    let ceo_side = async {
-        let info = ceo.initialize().await;
-        let tools = ceo.tools().await.expect("the CEO's tools");
-        let spec = ceo
+    let lead_side = async {
+        let info = lead.initialize().await;
+        let tools = lead.tools().await.expect("the CEO's tools");
+        let spec = lead
             .call(
                 "write_spec",
                 json!({ "spec": "brd", "status": "draft", "body": "# BRD\nFrom the CEO." }),
             )
             .await;
-        let wait = ceo
+        let wait = lead
             .call(
                 "wait",
                 json!({
-                    "task": s.current_task(w.ceo).unwrap().task.id,
+                    "task": s.current_task(w.lead).unwrap().task.id,
                     "progress": { "note": "Still waiting on Tech.", "done": 20 },
                 }),
             )
@@ -169,14 +172,14 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
         (info, names, update, form)
     };
     let ((info, tools, spec, wait), (team_lead_info, team_lead_names, update, form)) =
-        tokio::join!(ceo_side, team_lead_side);
+        tokio::join!(lead_side, team_lead_side);
 
     for i in [&info, &team_lead_info] {
         assert_eq!(i["protocolVersion"], PROTOCOL);
         assert_eq!(i["serverInfo"]["name"], "x100");
         assert!(i["capabilities"]["tools"].is_object(), "{i}");
     }
-    let ceo_names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    let lead_names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     for t in &tools {
         assert!(
             t["description"].as_str().is_some_and(|d| d.len() > 40),
@@ -184,25 +187,25 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
         );
         assert_eq!(t["inputSchema"]["type"], "object", "{t}");
     }
-    for name in CEO_ONLY {
-        assert!(ceo_names.contains(&name), "the CEO is offered {name}");
+    for name in LEAD_ONLY {
+        assert!(lead_names.contains(&name), "the CEO is offered {name}");
         assert!(
             !team_lead_names.iter().any(|n| n == name),
             "a lead is not offered {name}"
         );
     }
-    let mut expected: Vec<&str> = ceo_names
+    let mut expected: Vec<&str> = lead_names
         .iter()
         .copied()
-        .filter(|n| !CEO_ONLY.contains(n))
+        .filter(|n| !LEAD_ONLY.contains(n))
         .collect();
     let mut got: Vec<&str> = team_lead_names.iter().map(String::as_str).collect();
     expected.sort();
     got.sort();
     assert_eq!(got, expected, "a lead gets every other tool the CEO gets");
-    assert_eq!(ceo_names.len(), 56, "every tool is offered to the CEO");
+    assert_eq!(lead_names.len(), 56, "every tool is offered to the CEO");
     for name in ["thread", "load_skill", "search_log"] {
-        assert!(ceo_names.contains(&name), "the CEO is offered {name}");
+        assert!(lead_names.contains(&name), "the CEO is offered {name}");
         assert!(
             team_lead_names.iter().any(|n| n == name),
             "a lead is offered {name}"
@@ -218,14 +221,14 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
         "promote",
         "read_memories",
     ] {
-        assert!(!ceo_names.contains(&removed), "removed tool {removed}");
+        assert!(!lead_names.contains(&removed), "removed tool {removed}");
         assert!(
             !team_lead_names.iter().any(|n| n == removed),
             "removed tool {removed}"
         );
     }
     for name in ["search_tasks", "read_task", "cancel_task"] {
-        assert!(ceo_names.contains(&name), "the CEO is offered {name}");
+        assert!(lead_names.contains(&name), "the CEO is offered {name}");
     }
 
     assert_eq!(parsed(&spec)["revision"], 1);
@@ -248,14 +251,14 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
         s.task(tech_task).unwrap().progress.as_ref().unwrap().note,
         "Half built."
     );
-    let ceo_calls = calls_by(&s, w.ceo);
-    assert!(ceo_calls.contains(&(ceo_lease, "write_spec".into())));
+    let lead_calls = calls_by(&s, w.lead);
+    assert!(lead_calls.contains(&(lead_lease, "write_spec".into())));
     assert!(calls_by(&s, tech).contains(&(tech_lease, "update_task".into())));
 
     let seq = s.seq();
-    let unknown = ceo.call("launch", json!({})).await;
+    let unknown = lead.call("launch", json!({})).await;
     assert!(unknown.is_error && unknown.text.contains("no tool `launch`"));
-    let wrong = ceo
+    let wrong = lead
         .call("write_spec", json!({ "spec": "novel", "body": 3 }))
         .await;
     assert!(
@@ -269,14 +272,14 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_crashed_lease_is_fenced_off_and_its_runs_next_generation_acts() {
     let (w, _) = world("Get started.").await;
-    let first = acting(&w.state(), w.ceo);
+    let first = acting(&w.state(), w.lead);
     let old = endpoint(&w, first);
     w.orch
         .send_chat(w.project, "CRASH".into(), vec![], None)
         .await
         .expect("sent");
     w.settle().await;
-    let second = acting(&w.state(), w.ceo);
+    let second = acting(&w.state(), w.lead);
     assert_eq!(
         second,
         Lease {
@@ -347,16 +350,16 @@ async fn a_crashed_lease_is_fenced_off_and_its_runs_next_generation_acts() {
     assert_eq!(parsed(&accepted)["revision"], 1);
     let s = w.state();
     assert_eq!(s.spec(SpecKind::Brd).unwrap().spec.body, "# BRD");
-    assert!(calls_by(&s, w.ceo).contains(&(second, "write_spec".into())));
+    assert!(calls_by(&s, w.lead).contains(&(second, "write_spec".into())));
     assert!(
-        !calls_by(&s, w.ceo)
+        !calls_by(&s, w.lead)
             .iter()
             .any(|(d, t)| *d == first && t == "write_spec")
     );
     let written: std::collections::BTreeSet<_> = w
         .store
         .threads
-        .read_agent(w.ceo, None, 10_000)
+        .read_agent(w.lead, None, 10_000)
         .unwrap()
         .into_iter()
         .filter(|(_, i)| i.lease == Some(first) || i.lease == Some(second))
@@ -414,7 +417,7 @@ async fn read_file_gives_a_text_file_as_text_and_an_image_as_an_image() {
     );
     let png: &[u8] = b"\x89PNG\r\n\x1a\nnot really a png";
     let shot = stored(&w, 902, "shot.png", "image/png", png);
-    let tool = Client::new(&endpoint(&w, acting(&w.state(), w.ceo)));
+    let tool = Client::new(&endpoint(&w, acting(&w.state(), w.lead)));
     tool.initialize().await;
 
     let text = tool.call("read_file", json!({ "file": notes })).await;

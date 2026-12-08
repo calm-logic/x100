@@ -231,7 +231,7 @@ async fn a_start_whose_prompt_was_accepted_is_taken_over_after_a_crash() {
     w.send("Start: accepted").await;
     thread_shows(
         &w,
-        w.ceo,
+        w.lead,
         "the connection says it is working",
         |b| matches!(b, ItemBody::Text { text } if text == "Working."),
     )
@@ -372,7 +372,7 @@ async fn steered(start: &str, marker: &str, delegated: bool) -> Steered {
     let w = World::new(setup).await;
     let sent = w.send(start).await;
     let (agent, task) = match delegated {
-        false => (w.ceo, sent),
+        false => (w.lead, sent),
         true => {
             w.until("the chief delegates to Tech", |s| tech_task(s).is_some())
                 .await;

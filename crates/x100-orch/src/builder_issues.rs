@@ -82,10 +82,10 @@ fn create(
             return Err(Refused::NotFound(format!("no specification {id}")));
         }
     }
-    let chief = s
+    let project_lead = s
         .project()
         .ok_or_else(|| Refused::NotFound("no project".into()))?
-        .ceo;
+        .lead;
     let id = new_id(clock, TaskId::new);
     let task = Task {
         id,
@@ -140,7 +140,7 @@ fn create(
             },
         },
     ));
-    events.push(deliver(clock, chief, InboxItem::Raised { task: id }));
+    events.push(deliver(clock, project_lead, InboxItem::Raised { task: id }));
     Ok((events, id))
 }
 
@@ -155,10 +155,10 @@ fn notice(
     target: Target,
     body: String,
 ) -> Result<Events, Refused> {
-    let chief = s
+    let project_lead = s
         .project()
         .ok_or_else(|| Refused::NotFound("no project".into()))?
-        .ceo;
+        .lead;
     let worker = match target {
         Target::Task(id) => s.task(id).and_then(|r| r.state.worked_by()),
         _ => None,
@@ -181,10 +181,10 @@ fn notice(
     };
     let mut events = vec![
         (Actor::Daemon, ProjectEvent::Commented(comment)),
-        deliver(clock, chief, item.clone()),
+        deliver(clock, project_lead, item.clone()),
     ];
     if let Some(worker) = worker
-        && worker != chief
+        && worker != project_lead
     {
         events.push(deliver(clock, worker, item));
     }
@@ -526,8 +526,8 @@ impl Orchestrator {
                 status: SpecStatus::Draft,
                 revision: 1,
             };
-            let chief = w
-                .read(|s| s.project().map(|p| p.ceo))
+            let project_lead = w
+                .read(|s| s.project().map(|p| p.lead))
                 .ok_or_else(|| Refused::NotFound("no project".into()))?;
             let notice = InboxItem::BuilderDocument { document: doc.id };
             w.append(vec![
@@ -535,7 +535,7 @@ impl Orchestrator {
                     Actor::Builder,
                     ProjectEvent::SpecDocumentWritten(doc.clone()),
                 ),
-                deliver(w.clock(), chief, notice),
+                deliver(w.clock(), project_lead, notice),
             ])?;
             Ok(doc)
         })

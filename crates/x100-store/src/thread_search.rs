@@ -178,9 +178,9 @@ impl Scope {
             return Ok(Self { auth: None });
         };
         let in_review = is_review_lineage(state, reader);
-        let chief = state.project().map(|p| p.ceo);
+        let project_lead = state.project().map(|p| p.lead);
         let allow_lead = !in_review
-            && Some(agent) == chief
+            && Some(agent) == project_lead
             && task.is_none_or(|id| {
                 state.task(id).is_some_and(|t| {
                     t.task.raised_by == Party::Builder

@@ -7,10 +7,10 @@ use x100_core::message::{Message, Route};
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::Settings;
-use x100_core::rating::{ChiefRating, Rated, Rates};
+use x100_core::rating::{LeadRating, Rated, Rates};
 use x100_core::testing::{LogBuilder, START};
 
-const CEO: AgentId = AgentId::from_u128(1);
+const LEAD: AgentId = AgentId::from_u128(1);
 
 fn created() -> LogBuilder {
     let mut b = LogBuilder::new(START);
@@ -18,7 +18,7 @@ fn created() -> LogBuilder {
         Actor::Builder,
         ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo: CEO,
+            lead: LEAD,
             charter: "c".into(),
             effort: EffortRange::new(Effort::Low, Effort::Medium).unwrap(),
             settings: Settings {
@@ -44,7 +44,7 @@ fn message(b: &mut LogBuilder, n: u128) -> MessageId {
         Actor::Builder,
         ProjectEvent::MessageSent(Message {
             id,
-            route: Route::BuilderToCeo,
+            route: Route::BuilderToLead,
             body: "hello".into(),
             attachments: Vec::new(),
             in_reply_to: None,
@@ -55,7 +55,7 @@ fn message(b: &mut LogBuilder, n: u128) -> MessageId {
 }
 
 fn rated(message: MessageId) -> ProjectEvent {
-    ProjectEvent::ChiefRated(ChiefRating::new(message, Rated::NotConnected))
+    ProjectEvent::LeadRated(LeadRating::new(message, Rated::NotConnected))
 }
 
 fn refused(b: LogBuilder, event: ProjectEvent) -> Corrupt {
@@ -77,42 +77,42 @@ fn the_first_message_waits_for_its_rating_and_later_ones_do_not() {
     assert_eq!(b.state().rating_due(), Some(Rates::Message(first)));
     b.push(Actor::Daemon, rated(first));
     assert_eq!(b.state().rating_due(), None);
-    assert_eq!(b.state().chief_rating().unwrap().of, Rates::Message(first));
+    assert_eq!(b.state().lead_rating().unwrap().of, Rates::Message(first));
     assert!(matches!(refused(b, rated(first)), Corrupt::RatingNotDue));
 }
 
 #[test]
-fn a_chief_that_answered_with_no_rating_is_never_rated() {
+fn a_lead_that_answered_with_no_rating_is_never_rated() {
     let mut b = created();
     let first = message(&mut b, 1);
     let of = HarnessModel {
         harness: HarnessId::from_u128(1),
         model: ModelName("m".into()),
     };
-    b.grant_lease(CEO, of, Effort::Low, x100_core::run::LeaseStart::Wake);
+    b.grant_lease(LEAD, of, Effort::Low, x100_core::run::LeaseStart::Wake);
     assert_eq!(b.state().rating_due(), None);
-    assert_eq!(b.state().chief_rating(), None);
+    assert_eq!(b.state().lead_rating(), None);
     assert!(matches!(refused(b, rated(first)), Corrupt::RatingNotDue));
 }
 
 #[test]
-fn a_range_set_for_the_chief_is_remembered() {
+fn a_range_set_for_the_lead_is_remembered() {
     let mut b = created();
-    assert!(!b.state().chief_range_set());
+    assert!(!b.state().lead_range_set());
     b.push(
         Actor::Builder,
         ProjectEvent::Agent {
-            agent: CEO,
+            agent: LEAD,
             event: x100_core::agent::AgentEvent::EffortSet(EffortRange::FULL),
         },
     );
-    assert!(b.state().chief_range_set());
+    assert!(b.state().lead_range_set());
 }
 
 fn builder_task(b: &mut LogBuilder, n: u128) -> TaskId {
     let id = TaskId::from_u128(n);
     b.push(
-        Actor::Agent(CEO),
+        Actor::Agent(LEAD),
         ProjectEvent::TaskOpened {
             task: x100_core::task::Task {
                 id,
@@ -130,7 +130,7 @@ fn builder_task(b: &mut LogBuilder, n: u128) -> TaskId {
             opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
                 delegator: x100_core::party::Party::Builder,
                 parent_run: None,
-                assignee: CEO,
+                assignee: LEAD,
                 effort: Effort::Low,
                 models: vec![],
                 parent_tier: None,
@@ -146,7 +146,7 @@ fn effort_set(by: Actor, range: EffortRange) -> (Actor, ProjectEvent) {
     (
         by,
         ProjectEvent::Agent {
-            agent: CEO,
+            agent: LEAD,
             event: x100_core::agent::AgentEvent::EffortSet(range),
         },
     )
@@ -162,7 +162,7 @@ fn each_new_builder_task_after_the_first_waits_for_its_rating_while_the_picker_i
         EffortRange::new(Effort::Low, Effort::Low).unwrap(),
     );
     b.push(by, set);
-    assert!(!b.state().chief_range_set());
+    assert!(!b.state().lead_range_set());
     builder_task(&mut b, 10);
     assert_eq!(b.state().rating_due(), None);
     let second = builder_task(&mut b, 11);
@@ -181,14 +181,14 @@ fn each_new_builder_task_after_the_first_waits_for_its_rating_while_the_picker_i
     assert_eq!(b.state().rating_due(), Some(Rates::Task(second)));
     b.push(
         Actor::Daemon,
-        ProjectEvent::ChiefRated(ChiefRating::new(second, Rated::NotConnected)),
+        ProjectEvent::LeadRated(LeadRating::new(second, Rated::NotConnected)),
     );
     assert_eq!(b.state().rating_due(), None);
-    assert_eq!(b.state().chief_rating().unwrap().of, Rates::Task(second));
+    assert_eq!(b.state().lead_rating().unwrap().of, Rates::Task(second));
     assert!(matches!(
         refused(
             b,
-            ProjectEvent::ChiefRated(ChiefRating::new(second, Rated::NotConnected))
+            ProjectEvent::LeadRated(LeadRating::new(second, Rated::NotConnected))
         ),
         Corrupt::RatingNotDue
     ));

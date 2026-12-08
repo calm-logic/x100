@@ -73,12 +73,12 @@ async fn fernleaf_runs_as_an_organisation() {
     let log = w.log();
     print_summary(&s, &log);
 
-    let ceo = s.project().unwrap().ceo;
+    let lead = s.project().unwrap().lead;
     let role = |r: &str| agent(&s, r);
     let (tech, product, marketing) = (role("Tech"), role("Product"), role("Marketing"));
 
     let brd = s.spec(SpecKind::Brd).expect("a BRD");
-    assert_eq!((brd.spec.author, brd.spec.revision), (ceo, 2));
+    assert_eq!((brd.spec.author, brd.spec.revision), (lead, 2));
     assert_eq!(brd.spec.status, SpecStatus::Approved);
     assert!(s.spec(SpecKind::Prd).is_some() && s.spec(SpecKind::Add).is_some());
 
@@ -122,7 +122,7 @@ async fn fernleaf_runs_as_an_organisation() {
     }
     let answered = first_seq(
         &log,
-        |e| matches!(e, ProjectEvent::MessageSent(m) if m.route == Route::BuilderToCeo && m.in_reply_to.is_some()),
+        |e| matches!(e, ProjectEvent::MessageSent(m) if m.route == Route::BuilderToLead && m.in_reply_to.is_some()),
     );
     assert!(
         first_seq(
@@ -156,23 +156,23 @@ async fn fernleaf_runs_as_an_organisation() {
 
     let question = s
         .messages()
-        .find(|m| m.message.route == Route::CeoToBuilder && m.message.is_builder_question())
+        .find(|m| m.message.route == Route::LeadToBuilder && m.message.is_builder_question())
         .expect("a question to the builder");
     let answer = s.message(question.reply.expect("answered")).unwrap();
-    assert_eq!(answer.message.route, Route::BuilderToCeo);
+    assert_eq!(answer.message.route, Route::BuilderToLead);
 
     let first_pack = |a: AgentId| {
         let lease = s.agent(a).unwrap().leases[0];
         w.start_pack(lease).expect("a start pack")
     };
-    let ceo_pack = first_pack(ceo);
+    let lead_pack = first_pack(lead);
     assert!(
-        ceo_pack.contains(
+        lead_pack.contains(
             "\nSKILL executive-summary (follow it where it says it applies):\n---\nname: executive-summary\n"
         ),
-        "{ceo_pack}"
+        "{lead_pack}"
     );
-    assert!(ceo_pack.contains("It does not apply to your own work"));
+    assert!(lead_pack.contains("It does not apply to your own work"));
     let team_lead_pack = first_pack(tech);
     assert!(
         team_lead_pack.contains("SKILLS YOU CAN LOAD (`load_skill`, by name):\n"),
@@ -240,7 +240,7 @@ async fn fernleaf_runs_as_an_organisation() {
     ] {
         assert!(w.project_dir().join(file).exists(), "{file} is not on main");
     }
-    for a in [ceo, tech, product, marketing] {
+    for a in [lead, tech, product, marketing] {
         assert!(!s.children(a).is_empty(), "{a} started nobody");
         assert_eq!(
             written_by_itself(&w.project_dir(), &s, a),
@@ -320,7 +320,7 @@ async fn fernleaf_runs_as_an_organisation() {
     assert_eq!(smoke_tasks.len(), 2);
     for t in smoke_tasks {
         let asg = t.state.assignment().unwrap();
-        assert_eq!((asg.delegator, asg.assignee), (Party::Agent(ceo), tech));
+        assert_eq!((asg.delegator, asg.assignee), (Party::Agent(lead), tech));
     }
 
     let roots = s.roots();
@@ -600,5 +600,5 @@ fn print_summary(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
         }
     }
     eprintln!("Team:");
-    tree(s, s.project().unwrap().ceo, 0);
+    tree(s, s.project().unwrap().lead, 0);
 }

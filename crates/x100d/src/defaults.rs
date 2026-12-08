@@ -7,7 +7,7 @@ use x100_core::id::HarnessId;
 use x100_core::money::Money;
 use x100_core::project::Settings;
 
-pub fn ceo_effort() -> EffortRange {
+pub fn lead_effort() -> EffortRange {
     EffortRange::new(Effort::Medium, Effort::High).expect("medium is below high")
 }
 

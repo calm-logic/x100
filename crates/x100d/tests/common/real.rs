@@ -252,10 +252,10 @@ impl Real {
         self.dir.path().join("projects")
     }
 
-    pub fn ceo(&self, project: ProjectId) -> AgentId {
+    pub fn lead(&self, project: ProjectId) -> AgentId {
         self.client
             .project(project)
-            .and_then(|p| Some(p.project()?.ceo))
+            .and_then(|p| Some(p.project()?.lead))
             .expect("the project is set up with a CEO")
     }
 

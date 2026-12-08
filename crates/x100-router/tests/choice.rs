@@ -1017,7 +1017,7 @@ impl OneLogin {
 }
 
 #[test]
-fn workers_leave_a_slot_on_the_login_for_each_chief_and_team_lead_without_a_connection() {
+fn workers_leave_a_slot_on_the_login_for_each_lead_and_team_lead_without_a_connection() {
     let mut t = OneLogin::new(4, 4, 10);
     let mut refused = Vec::new();
     for w in t.workers.clone() {
@@ -1029,12 +1029,12 @@ fn workers_leave_a_slot_on_the_login_for_each_chief_and_team_lead_without_a_conn
     t.start(t.p.team_lead)
         .expect("the lead gets one of the kept slots");
     assert_eq!(t.start(t.workers[2]), Err(OneLogin::kept()));
-    t.start(t.p.ceo).expect("the chief gets the last slot");
+    t.start(t.p.lead).expect("the chief gets the last slot");
     assert_eq!(t.start(t.workers[2]), Err(OneLogin::full()));
 }
 
 #[test]
-fn a_chief_or_team_lead_is_never_refused_for_the_slots_kept_for_managers() {
+fn a_lead_or_team_lead_is_never_refused_for_the_slots_kept_for_managers() {
     for cap in 1..=5u32 {
         for live in 0..=cap {
             let mut t = OneLogin::new(cap, u128::from(live) + 1, 10);
@@ -1045,7 +1045,7 @@ fn a_chief_or_team_lead_is_never_refused_for_the_slots_kept_for_managers() {
             let waiting = t.workers[live as usize];
             let all = [t.p.state()];
             let full = Err(OneLogin::full());
-            for manager in [t.p.ceo, t.p.team_lead] {
+            for manager in [t.p.lead, t.p.team_lead] {
                 let got = t.ask(manager, &all);
                 if live < cap {
                     assert!(
@@ -1073,7 +1073,7 @@ fn a_chief_or_team_lead_is_never_refused_for_the_slots_kept_for_managers() {
 }
 
 #[test]
-fn an_idle_projects_chief_and_team_lead_keep_no_slots() {
+fn an_idle_projects_lead_and_team_lead_keep_no_slots() {
     let idle = Project::new(
         &[CHEAP],
         EffortRange::FULL,
@@ -1104,7 +1104,7 @@ fn an_idle_projects_chief_and_team_lead_keep_no_slots() {
 fn another_projects_workers_leave_the_slots_kept_for_managers() {
     let ours = OneLogin::new(6, 0, 10);
     let mut theirs = OneLogin::new(6, 3, 20);
-    theirs.start(theirs.p.ceo).unwrap();
+    theirs.start(theirs.p.lead).unwrap();
     theirs.start(theirs.p.team_lead).unwrap();
     for w in theirs.workers.clone() {
         let decision = theirs.ask(w, &[ours.p.state(), theirs.p.state()]);

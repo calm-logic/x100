@@ -46,9 +46,11 @@ async fn the_project_is_ready_before_chat_and_its_conversation_survives_restart(
         project,
         "the follower sees the CEO's answer, its turn over",
         |p| {
-            let ceo = p.project()?.ceo;
-            let answered = p.messages().any(|m| m.message.route == Route::CeoToBuilder);
-            (answered && !working(p) && p.agent(ceo)?.state == AgentState::Idle).then(|| p.clone())
+            let lead = p.project()?.lead;
+            let answered = p
+                .messages()
+                .any(|m| m.message.route == Route::LeadToBuilder);
+            (answered && !working(p) && p.agent(lead)?.state == AgentState::Idle).then(|| p.clone())
         },
     )
     .await;
@@ -57,7 +59,7 @@ async fn the_project_is_ready_before_chat_and_its_conversation_survives_restart(
     assert_eq!(s.tasks().count(), 0);
     let before = conversation(&s);
     assert_eq!(before.len(), 2);
-    assert_eq!(before[0], (Route::BuilderToCeo, "hello there".to_owned()));
+    assert_eq!(before[0], (Route::BuilderToLead, "hello there".to_owned()));
     let listed = client.request(ListProjects {}).await.unwrap().projects;
     assert_eq!(
         (
@@ -93,7 +95,7 @@ async fn the_project_is_ready_before_chat_and_its_conversation_survives_restart(
         .unwrap();
     until(&client, project, "the CEO answers after the restart", |p| {
         (p.messages()
-            .filter(|m| m.message.route == Route::CeoToBuilder)
+            .filter(|m| m.message.route == Route::LeadToBuilder)
             .count()
             == 2)
             .then_some(())

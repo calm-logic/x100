@@ -10,7 +10,7 @@ use x100_core::testing::fernleaf;
 fn write(revision: u32, body: &str) -> ProjectEvent {
     ProjectEvent::SpecWritten(SpecRevision {
         kind: SpecKind::Brd,
-        author: fernleaf().ceo,
+        author: fernleaf().lead,
         revision,
         status: SpecStatus::Draft,
         body: body.into(),
@@ -22,7 +22,7 @@ fn envelope(state: &ProjectState, event: ProjectEvent) -> Envelope<ProjectEvent>
     Envelope {
         seq: Seq(state.seq().unwrap().0 + 1),
         at: f.log.last().unwrap().at,
-        by: Actor::Agent(f.ceo),
+        by: Actor::Agent(f.lead),
         event,
     }
 }
@@ -56,7 +56,7 @@ fn a_line_item_is_titled_by_its_words_after_its_code_and_separator() {
 fn a_written_line_with_no_title_is_found_with_its_line_number() {
     let rev = SpecRevision {
         kind: SpecKind::Brd,
-        author: fernleaf().ceo,
+        author: fernleaf().lead,
         revision: 1,
         status: SpecStatus::Draft,
         body: "# BRD\n- BRD-1\n- BRD-2: The daemon owns state.\n- Stop every worker.\n".into(),
@@ -91,7 +91,7 @@ fn an_individually_written_spec_with_no_title_or_only_its_code_is_refused() {
         subcategory: None,
         order: 0,
         status: SpecStatus::Draft,
-        author: Some(f.ceo),
+        author: Some(f.lead),
         revision: 1,
     };
     for (title, code) in [
@@ -182,7 +182,7 @@ fn a_wrapped_code_is_read_as_the_parser_reads_it_and_its_closing_markers_are_no_
     );
     let rev = SpecRevision {
         kind: SpecKind::Brd,
-        author: fernleaf().ceo,
+        author: fernleaf().lead,
         revision: 1,
         status: SpecStatus::Draft,
         body: "- **BRD-1**\n- **BRD-2** The daemon owns state.\n".into(),

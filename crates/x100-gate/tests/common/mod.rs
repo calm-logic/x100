@@ -48,14 +48,14 @@ pub fn fern(level: AskMeAbout) -> (ProjectState, Fernleaf) {
 }
 
 pub fn bare(level: AskMeAbout) -> (ProjectState, AgentId) {
-    let ceo = AgentId::from_u128(1);
+    let lead = AgentId::from_u128(1);
     let mut state = ProjectState::default();
     push(
         &mut state,
         Actor::Builder,
         ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo,
+            lead,
             charter: "Test".into(),
             effort: EffortRange::FULL,
             settings: Settings {
@@ -72,7 +72,7 @@ pub fn bare(level: AskMeAbout) -> (ProjectState, AgentId) {
             },
         },
     );
-    (state, ceo)
+    (state, lead)
 }
 
 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1_000);

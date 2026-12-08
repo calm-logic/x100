@@ -26,7 +26,7 @@ use x100_core::appearance::Appearance;
 pub struct BudgetModel {
     pub view: BudgetView,
     pub agents: Vec<(AgentId, String, Appearance)>,
-    pub ceo: AgentId,
+    pub lead: AgentId,
     pub capacity: CapacityView,
     pub rounds: Option<Rounds>,
 }
@@ -41,10 +41,10 @@ impl BudgetModel {
     ) -> Option<BudgetModel> {
         let view = p.budget()?;
         let mut agents: Vec<_> = p.agents().collect();
-        let ceo = p.project()?.ceo;
-        agents.sort_by_key(|a| (a.id != ceo, a.joined, a.role.clone()));
+        let lead = p.project()?.lead;
+        agents.sort_by_key(|a| (a.id != lead, a.joined, a.role.clone()));
         Some(BudgetModel {
-            ceo,
+            lead,
             capacity: CapacityView::read(p, daemon, room),
             view,
             rounds: Rounds::read(p),

@@ -24,7 +24,7 @@ pub struct RunResult {
     pub reflections: Vec<ReflectionRow>,
     pub operator: Vec<OperatorAct>,
     pub waiting_at_end: Vec<String>,
-    pub chief: Option<String>,
+    pub lead: Option<String>,
     pub windows: Vec<String>,
     #[serde(default)]
     pub cache: Option<CacheRow>,

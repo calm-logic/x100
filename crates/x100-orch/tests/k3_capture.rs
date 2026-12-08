@@ -68,7 +68,7 @@ async fn tool_result_arrives(w: &World) {
     while !w
         .store
         .threads
-        .read_agent(w.ceo, None, 1_000)
+        .read_agent(w.lead, None, 1_000)
         .unwrap()
         .iter()
         .any(|(_, i)| matches!(i.body, ItemBody::ToolResult { .. }))
@@ -105,7 +105,7 @@ async fn steer_starts_unread_flips_read_on_confirmation_and_turn_one_logs_initia
     std::fs::write(&flag, "go").unwrap();
     w.settle().await;
 
-    let items = w.store.threads.read_agent(w.ceo, None, 1_000).unwrap();
+    let items = w.store.threads.read_agent(w.lead, None, 1_000).unwrap();
     assert!(
         items.iter().any(|(_, i)| matches!(
             &i.body,
@@ -181,7 +181,7 @@ async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
         reply.contains("STEER-CRASH-MARKER"),
         "desk reply must carry steer: {reply}"
     );
-    let before_crash = w.store.threads.read_agent(w.ceo, None, 1_000).unwrap();
+    let before_crash = w.store.threads.read_agent(w.lead, None, 1_000).unwrap();
     assert!(
         before_crash.iter().any(|(_, i)| {
             i.lease == Some(lease)
@@ -206,7 +206,7 @@ async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
     .await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
-    let items = w.store.threads.read_agent(w.ceo, None, 1_000).unwrap();
+    let items = w.store.threads.read_agent(w.lead, None, 1_000).unwrap();
     let steers: Vec<_> = items
         .iter()
         .filter(|(_, i)| {
@@ -255,25 +255,25 @@ async fn delegation_records_parent_run_on_assignment_and_lead_uses_lead_purpose(
     .await;
     w.settle().await;
     let s = w.state();
-    let ceo_lease = s
+    let lead_lease = s
         .leases()
-        .find(|d| d.run.agent == w.ceo)
+        .find(|d| d.run.agent == w.lead)
         .expect("ceo connection");
-    assert_eq!(ceo_lease.run.purpose, RunPurpose::Lead);
+    assert_eq!(lead_lease.run.purpose, RunPurpose::Lead);
     let task = s
         .tasks()
         .find(|t| t.task.title == "Child work")
         .expect("delegated task");
     let assignment = task.state.assignment().expect("assignment");
-    assert_eq!(assignment.parent_run, Some(ceo_lease.lease.run));
+    assert_eq!(assignment.parent_run, Some(lead_lease.lease.run));
     let worker = s.agents().find(|a| a.role == "Worker").unwrap().id;
     let worker_lease = s
         .leases()
         .find(|d| d.run.agent == worker)
         .expect("worker connection");
     assert_eq!(worker_lease.run.purpose, RunPurpose::Work);
-    assert_eq!(worker_lease.run.parent, Some(ceo_lease.lease.run));
-    assert_ne!(worker_lease.lease.run, ceo_lease.lease.run);
+    assert_eq!(worker_lease.run.parent, Some(lead_lease.lease.run));
+    assert_ne!(worker_lease.lease.run, lead_lease.lease.run);
     w.finish().await;
 }
 
@@ -343,8 +343,12 @@ async fn a_resumed_session_replayed_from_its_top_is_stored_and_charged_once() {
     w.settle().await;
 
     let s = w.state();
-    let chief = s.agent(w.ceo).unwrap();
-    let leases: Vec<_> = chief.leases.iter().filter_map(|d| s.lease(*d)).collect();
+    let project_lead = s.agent(w.lead).unwrap();
+    let leases: Vec<_> = project_lead
+        .leases
+        .iter()
+        .filter_map(|d| s.lease(*d))
+        .collect();
     assert_eq!(leases.len(), 2, "the chief was evicted and resumed");
     assert_eq!(
         leases[1].grant.why,
@@ -353,10 +357,10 @@ async fn a_resumed_session_replayed_from_its_top_is_stored_and_charged_once() {
         }
     );
     assert_eq!(
-        chief.spent.usage.input, 1100,
+        project_lead.spent.usage.input, 1100,
         "the replayed request is not charged again"
     );
-    let items = w.store.threads.read_agent(w.ceo, None, 1_000).unwrap();
+    let items = w.store.threads.read_agent(w.lead, None, 1_000).unwrap();
     let answers = items
         .iter()
         .filter(|(_, i)| matches!(&i.body, ItemBody::Text { text } if text == "FIRST-LEASE-ANSWER"))

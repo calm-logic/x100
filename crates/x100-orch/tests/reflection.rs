@@ -137,7 +137,7 @@ fn triggers(s: &ProjectState) -> Vec<Trigger> {
 fn given(w: &World) -> String {
     w.store
         .threads
-        .read_agent(w.ceo, None, 10_000)
+        .read_agent(w.lead, None, 10_000)
         .unwrap()
         .into_iter()
         .map(|e| format!("{:?}\n", e.1.body))
@@ -257,7 +257,7 @@ async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_
     assert!(given(&w).contains(&format!("#{accepted} accepted first time")));
     let replaced = w
         .state()
-        .acting_lease(w.ceo)
+        .acting_lease(w.lead)
         .expect("the chief's connection waits on its reflection");
 
     let footer = w.send("Now add a footer.").await;
@@ -278,12 +278,12 @@ async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_
         "the reflection is still open"
     );
     assert_eq!(
-        s.current_task(w.ceo).map(|t| t.task.id),
+        s.current_task(w.lead).map(|t| t.task.id),
         Some(footer),
         "the builder's task comes first"
     );
-    let ceo = s.agent(w.ceo).unwrap();
-    assert!(ceo.items.values().any(
+    let lead = s.agent(w.lead).unwrap();
+    assert!(lead.items.values().any(
         |i| matches!(i, x100_core::inbox::InboxItem::Message { message: m } if *m == message)
     ));
     w.until("the footer is done", |s| {
@@ -296,7 +296,7 @@ async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_
     );
     let lease = w
         .state()
-        .agent(w.ceo)
+        .agent(w.lead)
         .unwrap()
         .leases
         .last()
@@ -387,7 +387,7 @@ async fn a_question_answered_in_a_line_opens_no_task_and_starts_no_reflection() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_holding_only_a_reflection_is_reminded_of_a_message_it_left_unanswered() {
+async fn a_lead_holding_only_a_reflection_is_reminded_of_a_message_it_left_unanswered() {
     let w = World::new(setup(
         script(&[HARNESS, HOLD_IT, CHAT, WORK]),
         ReflectionSettings::NEW_PROJECT,
@@ -413,7 +413,7 @@ async fn a_chief_holding_only_a_reflection_is_reminded_of_a_message_it_left_unan
     let s = w.state();
     assert!(s.open_reflection().is_some(), "it holds the reflection");
     assert!(
-        s.agent(w.ceo)
+        s.agent(w.lead)
             .unwrap()
             .open_tasks
             .iter()
@@ -1182,10 +1182,10 @@ repeat = true
 steps = [{ sleep_ms = 600000 }]
 "#;
 
-fn reflecting(s: &ProjectState, ceo: x100_core::id::AgentId) -> Option<x100_core::id::TaskId> {
+fn reflecting(s: &ProjectState, lead: x100_core::id::AgentId) -> Option<x100_core::id::TaskId> {
     let open = s.open_reflection()?.reflection.task;
     let running = s
-        .agent(ceo)?
+        .agent(lead)?
         .leases
         .iter()
         .filter_map(|d| s.lease(*d))
@@ -1193,8 +1193,8 @@ fn reflecting(s: &ProjectState, ceo: x100_core::id::AgentId) -> Option<x100_core
     running.then_some(open)
 }
 
-fn chief_live(s: &ProjectState, ceo: x100_core::id::AgentId) -> bool {
-    s.agent(ceo).is_some_and(|a| {
+fn lead_live(s: &ProjectState, lead: x100_core::id::AgentId) -> bool {
+    s.agent(lead).is_some_and(|a| {
         a.leases
             .iter()
             .filter_map(|d| s.lease(*d))
@@ -1218,23 +1218,23 @@ async fn a_stopped_reflection_ends_its_connection_holds_the_next_and_carries_on_
         ReflectionSettings::default(),
     ))
     .await;
-    let ceo = w.ceo;
+    let lead = w.lead;
     let mut week = 0;
     for (what, by_agent) in [("the reflection", false), ("the chief", true)] {
         let task = w.orch.reflect(w.project).await.unwrap();
         w.until("the chief is mid-turn on its reflection", |s| {
-            reflecting(s, ceo) == Some(task)
+            reflecting(s, lead) == Some(task)
         })
         .await;
         let target = if by_agent {
-            StopTarget::Agent(ceo)
+            StopTarget::Agent(lead)
         } else {
             StopTarget::Task(task)
         };
         w.orch.stop(w.project, target).await.unwrap();
         let s = w.state();
         assert!(
-            !chief_live(&s, ceo),
+            !lead_live(&s, lead),
             "stopping {what} ends the chief's connection"
         );
         assert_eq!(
@@ -1261,20 +1261,20 @@ async fn a_stopped_reflection_ends_its_connection_holds_the_next_and_carries_on_
         assert_eq!(reported(&w.state(), task).as_deref(), Some("Carried on."));
         week += 1;
         w.clock_to(at(START, 24 * 8 * week)).await;
-        w.until("the chief's warm connection ended", |s| !chief_live(s, ceo))
+        w.until("the chief's warm connection ended", |s| !lead_live(s, lead))
             .await;
     }
 
     let task = w.orch.reflect(w.project).await.unwrap();
     w.until("the chief is mid-turn on its third reflection", |s| {
-        reflecting(s, ceo) == Some(task)
+        reflecting(s, lead) == Some(task)
     })
     .await;
     w.orch.stop_everything().await;
     let s = w.state();
     assert!(s.is_paused());
     assert!(
-        !chief_live(&s, ceo),
+        !lead_live(&s, lead),
         "stop everything ends the chief's connection"
     );
     assert_eq!(s.open_reflection().map(|r| r.reflection.task), Some(task));
@@ -1297,7 +1297,7 @@ steps = [{ crash = 3 }]
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_whose_connections_fail_on_a_reflection_keeps_it_and_is_listed_from_the_third_failure()
+async fn a_lead_whose_connections_fail_on_a_reflection_keeps_it_and_is_listed_from_the_third_failure()
  {
     use x100_core::fold::{Key, Stuck, WaitingKind};
     use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
@@ -1308,13 +1308,13 @@ async fn a_chief_whose_connections_fail_on_a_reflection_keeps_it_and_is_listed_f
     ))
     .await;
     let task = w.orch.reflect(w.project).await.unwrap();
-    let ceo = w.ceo;
+    let lead = w.lead;
     let retry = move |s: &ProjectState| {
         s.jobs().find_map(|j| match (&j.job.does, j.state) {
             (
                 ProjectJob::Routine(ProjectRoutine::RetryHeld { agent }),
                 JobState::Scheduled { due, .. },
-            ) if *agent == ceo => Some(due),
+            ) if *agent == lead => Some(due),
             _ => None,
         })
     };
@@ -1329,13 +1329,13 @@ async fn a_chief_whose_connections_fail_on_a_reflection_keeps_it_and_is_listed_f
     let listed: Vec<_> = s
         .waiting()
         .into_iter()
-        .filter(|i| i.key() == Key::ConnectionsFailed(ceo))
+        .filter(|i| i.key() == Key::ConnectionsFailed(lead))
         .map(|i| i.kind)
         .collect();
     assert_eq!(
         listed,
         vec![WaitingKind::Stuck {
-            agent: ceo,
+            agent: lead,
             why: Stuck::ConnectionsFailed {
                 failures: 3,
                 task: Some(task),
@@ -1353,7 +1353,7 @@ async fn a_chief_whose_connections_fail_on_a_reflection_keeps_it_and_is_listed_f
             lease,
             event: LeaseEvent::Failed(f),
         } = &e.event
-            && state.lease(*lease).is_some_and(|d| d.run.agent == ceo)
+            && state.lease(*lease).is_some_and(|d| d.run.agent == lead)
             && *f != Failure::DaemonRestarted
         {
             failures += 1;
@@ -1362,7 +1362,7 @@ async fn a_chief_whose_connections_fail_on_a_reflection_keeps_it_and_is_listed_f
             let listed = state
                 .waiting()
                 .iter()
-                .any(|i| i.key() == Key::ConnectionsFailed(ceo));
+                .any(|i| i.key() == Key::ConnectionsFailed(lead));
             assert!(listed, "not listed at {}: {:?}", e.seq.0, e.event);
         }
     }
@@ -1371,7 +1371,7 @@ async fn a_chief_whose_connections_fail_on_a_reflection_keeps_it_and_is_listed_f
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_waiting_in_its_only_reflection_is_listed_once_its_reminders_ran_out() {
+async fn a_lead_waiting_in_its_only_reflection_is_listed_once_its_reminders_ran_out() {
     use x100_core::fold::Key;
     let w = World::new(setup(
         script(&[HARNESS, HOLD_IT, CHAT, WORK]),
@@ -1384,14 +1384,14 @@ async fn a_chief_waiting_in_its_only_reflection_is_listed_once_its_reminders_ran
     })
     .await;
     let question = w.say("Is the shop open on Sundays?").await;
-    let ceo = w.ceo;
+    let lead = w.lead;
     w.until("the reminders ran out and the chief is listed", |s| {
-        s.waiting().iter().any(|i| i.key() == Key::Unanswered(ceo)) && quiet(s)
+        s.waiting().iter().any(|i| i.key() == Key::Unanswered(lead)) && quiet(s)
     })
     .await;
     let s = w.state();
     assert!(
-        s.agent(ceo)
+        s.agent(lead)
             .unwrap()
             .open_tasks
             .iter()
@@ -1402,7 +1402,7 @@ async fn a_chief_waiting_in_its_only_reflection_is_listed_once_its_reminders_ran
     let item = s
         .waiting()
         .into_iter()
-        .find(|i| i.key() == Key::Unanswered(ceo))
+        .find(|i| i.key() == Key::Unanswered(lead))
         .unwrap();
     assert!(
         matches!(&item.kind, x100_core::fold::WaitingKind::Stuck {
@@ -1419,7 +1419,7 @@ fn listed(w: &World) -> Vec<x100_core::fold::Key> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn stop_everything_on_the_chiefs_only_reflection_and_a_stop_then_a_pause_lose_nothing() {
+async fn stop_everything_on_the_leads_only_reflection_and_a_stop_then_a_pause_lose_nothing() {
     use x100_core::control::StopTarget;
     use x100_core::fold::Key;
     let w = World::new(setup(
@@ -1427,15 +1427,15 @@ async fn stop_everything_on_the_chiefs_only_reflection_and_a_stop_then_a_pause_l
         ReflectionSettings::default(),
     ))
     .await;
-    let ceo = w.ceo;
+    let lead = w.lead;
 
     let task = w.orch.reflect(w.project).await.unwrap();
     w.until("the chief is mid-turn on its reflection", |s| {
-        reflecting(s, ceo) == Some(task)
+        reflecting(s, lead) == Some(task)
     })
     .await;
     assert_eq!(
-        w.state().agent(ceo).unwrap().open_tasks,
+        w.state().agent(lead).unwrap().open_tasks,
         [task],
         "the reflection is the chief's only task"
     );
@@ -1443,7 +1443,7 @@ async fn stop_everything_on_the_chiefs_only_reflection_and_a_stop_then_a_pause_l
     let stopped = w.state().seq().unwrap().0;
     let s = w.state();
     assert!(s.is_paused());
-    assert!(!chief_live(&s, ceo), "its connection ended");
+    assert!(!lead_live(&s, lead), "its connection ended");
     assert_eq!(s.open_reflection().map(|r| r.reflection.task), Some(task));
     assert_eq!(
         listed(&w),
@@ -1465,17 +1465,17 @@ async fn stop_everything_on_the_chiefs_only_reflection_and_a_stop_then_a_pause_l
     assert!(listed(&w).is_empty(), "{:?}", listed(&w));
 
     w.clock_to(at(START, 24 * 8)).await;
-    w.until("the chief's warm connection ended", |s| !chief_live(s, ceo))
+    w.until("the chief's warm connection ended", |s| !lead_live(s, lead))
         .await;
 
     let task = w.orch.reflect(w.project).await.unwrap();
     w.until("the chief is mid-turn on its second reflection", |s| {
-        reflecting(s, ceo) == Some(task)
+        reflecting(s, lead) == Some(task)
     })
     .await;
     let target = StopTarget::Task(task);
     w.orch.stop(w.project, target).await.unwrap();
-    assert!(!chief_live(&w.state(), ceo));
+    assert!(!lead_live(&w.state(), lead));
     w.orch.pause(w.project).await.unwrap();
     let mut both = listed(&w);
     both.sort();

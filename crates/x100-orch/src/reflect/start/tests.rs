@@ -30,18 +30,18 @@ const ALL_ON: ReflectionSettings = ReflectionSettings {
 
 struct Scene {
     b: LogBuilder,
-    ceo: AgentId,
+    lead: AgentId,
     work: TaskId,
 }
 
 fn scene(reflection: ReflectionSettings) -> Scene {
     let mut b = LogBuilder::new(START);
-    let ceo = b.id(AgentId::new);
+    let lead = b.id(AgentId::new);
     b.push(
         Actor::Builder,
         ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo,
+            lead,
             charter: "Own it.".into(),
             effort: EffortRange::FULL,
             settings: Settings {
@@ -59,27 +59,27 @@ fn scene(reflection: ReflectionSettings) -> Scene {
         },
     );
     b.push(
-        Actor::Agent(ceo),
+        Actor::Agent(lead),
         ProjectEvent::CodeDirSet {
             dir: "/code/shop".into(),
         },
     );
     b.push(
-        Actor::Agent(ceo),
+        Actor::Agent(lead),
         ProjectEvent::Renamed(Identity {
             name: "Shop".into(),
             intent: "A shop.".into(),
         }),
     );
-    let work = b.open_delegated(Party::Builder, ceo, "Build it", "Build it.", Effort::High);
+    let work = b.open_delegated(Party::Builder, lead, "Build it", "Build it.", Effort::High);
     b.grant_lease(
-        ceo,
+        lead,
         opus(),
         Effort::High,
         LeaseStart::NewTask { task: work },
     );
     b.builder_says("Make it green.", None);
-    Scene { b, ceo, work }
+    Scene { b, lead, work }
 }
 
 impl Scene {
@@ -202,16 +202,16 @@ fn a_reflection_never_stands_in_for_the_builders_task_or_comes_before_it() {
     let mut s = scene(ALL_ON);
     let r = s.reflect(Trigger::Schedule);
     assert_eq!(
-        crate::builder::builder_task_open(s.state(), s.ceo),
+        crate::builder::builder_task_open(s.state(), s.lead),
         Some(s.work),
         "the builder's task is still the builder's task"
     );
     assert_eq!(
-        s.state().current_task(s.ceo).map(|t| t.task.id),
+        s.state().current_task(s.lead).map(|t| t.task.id),
         Some(s.work),
         "the chief carries on with the builder's work"
     );
-    assert_eq!(s.state().agent(s.ceo).unwrap().open_tasks, [r, s.work]);
+    assert_eq!(s.state().agent(s.lead).unwrap().open_tasks, [r, s.work]);
     let given = &s.state().task(r).unwrap().task.ask;
     let steer = s
         .state()

@@ -181,7 +181,7 @@ pub struct ProjectUi {
     pub spec: SpecKind,
     pub leases: bool,
     pub agent: Option<AgentUi>,
-    pub chief_thread: Option<ThreadUi>,
+    pub lead_thread: Option<ThreadUi>,
     pub back: Vec<AgentId>,
     pub log: LogFeed,
     pub wants_older: bool,
@@ -209,7 +209,7 @@ impl ProjectUi {
             spec: SpecKind::Brd,
             leases: false,
             agent: None,
-            chief_thread: None,
+            lead_thread: None,
             back: Vec::new(),
             log: LogFeed::default(),
             wants_older: false,
@@ -299,7 +299,7 @@ impl App {
         };
         app.refresh_needs();
         app.at = app.opening();
-        app.ensure_chief();
+        app.ensure_lead();
         if let Where::Project(ui) = &app.at {
             let tab = ui.tab;
             app.set_tab(tab);
@@ -330,21 +330,21 @@ impl App {
     pub fn open_project(&mut self, id: ProjectId) {
         let ui = ProjectUi::new(id, Tab::Chat);
         self.at = Where::Project(Box::new(ui));
-        self.ensure_chief();
+        self.ensure_lead();
         self.saved();
         self.sync_log_for(id);
     }
 
-    fn ensure_chief(&mut self) {
+    fn ensure_lead(&mut self) {
         let Some(ui) = self.project_ui() else { return };
-        if ui.chief_thread.is_some() {
+        if ui.lead_thread.is_some() {
             return;
         }
         let id = ui.id;
-        let Some(chief) = self
+        let Some(project_lead) = self
             .client
             .project(id)
-            .and_then(|p| p.project().map(|r| r.ceo))
+            .and_then(|p| p.project().map(|r| r.lead))
         else {
             return;
         };
@@ -352,13 +352,13 @@ impl App {
         let mut thread = ThreadUi::open(
             self.client.clone(),
             id,
-            chief,
+            project_lead,
             token,
             self.tx.clone(),
             self.handle.clone(),
         );
         thread.follow_lead();
-        self.project_ui_mut().unwrap().chief_thread = Some(thread);
+        self.project_ui_mut().unwrap().lead_thread = Some(thread);
     }
 
     pub fn project_ui(&self) -> Option<&ProjectUi> {
@@ -595,8 +595,8 @@ impl App {
     fn thread_mut(&mut self, token: u64) -> Option<(&mut ThreadUi, ProjectId)> {
         let ui = self.project_ui_mut()?;
         let id = ui.id;
-        if ui.chief_thread.as_ref().is_some_and(|t| t.token() == token) {
-            return ui.chief_thread.as_mut().map(|t| (t, id));
+        if ui.lead_thread.as_ref().is_some_and(|t| t.token() == token) {
+            return ui.lead_thread.as_mut().map(|t| (t, id));
         }
         ui.agent
             .as_mut()
@@ -607,7 +607,7 @@ impl App {
 
     pub fn on_change(&mut self, change: &Change) {
         self.refresh_needs();
-        self.ensure_chief();
+        self.ensure_lead();
         self.review_stale();
         let client = self.client.clone();
         match change {
@@ -617,7 +617,7 @@ impl App {
                     a.thread.relist();
                 }
                 if let Some(ui) = self.project_ui_mut() {
-                    if let Some(t) = &mut ui.chief_thread {
+                    if let Some(t) = &mut ui.lead_thread {
                         t.relist();
                     }
                     ui.log.reset();
@@ -639,7 +639,7 @@ impl App {
                 }
                 let id = ui.id;
                 if changes.parts.contains(&x100_core::fold::ProjectPart::Team)
-                    && let Some(t) = &mut ui.chief_thread
+                    && let Some(t) = &mut ui.lead_thread
                 {
                     t.relist();
                 }
@@ -651,7 +651,7 @@ impl App {
                         if let Some(p) = s.projects.get(&id)
                             && !a.chosen
                         {
-                            a.mode = if p.project().is_some_and(|project| project.ceo != a.id) {
+                            a.mode = if p.project().is_some_and(|project| project.lead != a.id) {
                                 AgentMode::Thread
                             } else {
                                 AgentMode::Children

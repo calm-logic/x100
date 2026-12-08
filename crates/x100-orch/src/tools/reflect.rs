@@ -221,7 +221,7 @@ fn team(
             }
             TeamChange::Charter { agent, charter } => {
                 let a = at.live_agent(*agent)?;
-                if *agent == at.project.team.ceo() {
+                if *agent == at.project.team.lead() {
                     return Err(
                         "the project lead's charter is the builder's, not a team change".into(),
                     );
@@ -289,7 +289,7 @@ fn push(team: &mut Team, steps: &mut Vec<TeamStep>, step: TeamStep) -> Result<()
 
 fn retirable(at: &At, agent: AgentId) -> Result<(), Refusal> {
     at.live_agent(agent)?;
-    if at.project.team.ceo() == agent {
+    if at.project.team.lead() == agent {
         return Err("the project lead is not retired".into());
     }
     not_stopped(at, agent)?;

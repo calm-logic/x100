@@ -7,7 +7,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::harness::OneOffPurpose;
 use x100_core::id::AgentId;
 use x100_core::party::Actor;
-use x100_core::rating::{ChiefRating, Rated, Rates};
+use x100_core::rating::{LeadRating, Rated, Rates};
 use x100_gate::rate;
 
 use crate::Shared;
@@ -26,8 +26,8 @@ pub(crate) async fn before_turn(
         let ctx = Arc::clone(ctx);
         blocking(move || {
             ctx.store.log.with_state(|s| {
-                let ceo = s.project()?.ceo;
-                let of = s.rating_due().filter(|_| agent == ceo)?;
+                let lead = s.project()?.lead;
+                let of = s.rating_due().filter(|_| agent == lead)?;
                 let request = match of {
                     Rates::Message(m) => s.message(m)?.message.body.clone(),
                     Rates::Task(t) => {
@@ -35,12 +35,12 @@ pub(crate) async fn before_turn(
                         format!("{}\n\n{}", t.title, t.ask)
                     }
                 };
-                Some((ceo, of, request))
+                Some((lead, of, request))
             })
         })
         .await
     };
-    let Some((ceo, of, body)) = due else {
+    let Some((lead, of, body)) = due else {
         return false;
     };
     let purpose = match of {
@@ -48,7 +48,7 @@ pub(crate) async fn before_turn(
         Rates::Task(task) => OneOffPurpose::RateTask { task },
     };
     let one = OneOff {
-        agent: ceo,
+        agent: lead,
         lease: None,
         purpose,
         asking: rate::asking(&body),
@@ -68,7 +68,7 @@ pub(crate) async fn before_turn(
             }
         }
     };
-    let rating = ChiefRating::new(of, rated);
+    let rating = LeadRating::new(of, rated);
     let ctx = Arc::clone(ctx);
     let recorded = blocking(move || {
         ctx.commit(|s, _| {
@@ -77,14 +77,14 @@ pub(crate) async fn before_turn(
             }
             let range = rating
                 .effort
-                .filter(|_| !s.chief_range_set())
+                .filter(|_| !s.lead_range_set())
                 .map(|e| EffortRange::new(e, e).expect("one effort is a range"));
-            events.push((Actor::Daemon, ProjectEvent::ChiefRated(rating)));
+            events.push((Actor::Daemon, ProjectEvent::LeadRated(rating)));
             if let Some(range) = range {
                 events.push((
                     Actor::Daemon,
                     ProjectEvent::Agent {
-                        agent: ceo,
+                        agent: lead,
                         event: AgentEvent::EffortSet(range),
                     },
                 ));

@@ -186,11 +186,11 @@ impl Desk {
             ctx.store.log.with_state(|s| {
                 let agent = fence(s, lease)?;
                 let pos = s.project().and_then(|p| p.team.position(agent));
-                let ceo = matches!(pos, Some(x100_core::agent::Position::Ceo { .. }));
+                let lead = matches!(pos, Some(x100_core::agent::Position::Lead { .. }));
                 let manager = pos.is_some_and(x100_core::agent::Position::is_manager);
                 Ok(Tool::ALL
                     .into_iter()
-                    .filter(|t| (ceo || !t.ceo_only()) && (manager || !t.manager_only()))
+                    .filter(|t| (lead || !t.lead_only()) && (manager || !t.manager_only()))
                     .collect())
             })
         })
@@ -256,15 +256,15 @@ impl Desk {
             }
         ) {
             let ctx = Arc::clone(&ticket.ctx);
-            let is_ceo = blocking(move || {
+            let is_lead = blocking(move || {
                 ctx.store.log.with_state(|s| {
                     let agent = fence(s, lease).ok()?;
-                    Some(s.project()?.team.ceo() == agent)
+                    Some(s.project()?.team.lead() == agent)
                 })
             })
             .await
             .unwrap_or(false);
-            if is_ceo {
+            if is_lead {
                 crate::integrate::maybe_auto_pull(
                     &ticket.ctx,
                     using.integrations.as_deref(),

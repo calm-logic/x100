@@ -231,13 +231,13 @@ impl MainPanel {
     pub fn open_run(&mut self, key: x100_core::thread::ThreadKey, cx: &mut Context<Self>) {
         self.open(Tab::Team, cx);
         let agent = Some(key.agent);
-        let chief = self
+        let project_lead = self
             .session
             .read(cx)
-            .project(self.project, |p, _| p.project().map(|pr| pr.ceo))
+            .project(self.project, |p, _| p.project().map(|pr| pr.lead))
             .flatten();
         self.team.update(cx, |t, cx| {
-            if chief == agent {
+            if project_lead == agent {
                 t.open_thread(key.agent, cx);
             } else {
                 t.open(agent, cx);

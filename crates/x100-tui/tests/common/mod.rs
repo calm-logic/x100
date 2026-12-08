@@ -401,14 +401,14 @@ impl Run {
         project: ProjectId,
         lines: usize,
     ) -> x100_core::id::ActionId {
-        let (ceo, lease) = {
+        let (lead, lease) = {
             let p = self.client.project(project).expect("the project");
-            let ceo = p.project().expect("created").ceo;
+            let lead = p.project().expect("created").lead;
             let lease = p.leases().next().expect("a connection was granted").lease;
-            (ceo, lease)
+            (lead, lease)
         };
         let id = x100_core::id::ActionId::from_u128(0x5eed);
-        let events = held_command::command(ceo, lease, id, held_command::numbered_lines(lines));
+        let events = held_command::command(lead, lease, id, held_command::numbered_lines(lines));
         self.daemon.stop_now();
         let data = self.daemon.dir.path().join("data");
         held_command::append(&data, project, START, events);

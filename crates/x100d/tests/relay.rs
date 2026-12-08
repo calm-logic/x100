@@ -40,7 +40,7 @@ async fn answered(client: &Client, project: ProjectId, body: &str) {
             s.projects[&project]
                 .messages()
                 .find(|m| {
-                    m.message.route == Route::CeoToBuilder
+                    m.message.route == Route::LeadToBuilder
                         && m.message.in_reply_to == Some(sent.message)
                 })
                 .cloned()

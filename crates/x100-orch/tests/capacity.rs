@@ -245,7 +245,7 @@ async fn the_floors_hold_a_connection_back_while_free_space_looks_low_and_start_
     *w.room.lock().unwrap() = Some(room(1, 500));
     w.send("Start: floors").await;
     let low_memory = |s: &ProjectState| {
-        s.agent(s.project().unwrap().ceo).is_some_and(|a| {
+        s.agent(s.project().unwrap().lead).is_some_and(|a| {
             matches!(&a.state, AgentState::Waiting(Waiting::ForRoom(why))
                 if why.contains(&Incompatible::MemoryLow { free: ByteCount::gib(1), floor: ByteCount::gib(3) }))
         })
@@ -254,7 +254,7 @@ async fn the_floors_hold_a_connection_back_while_free_space_looks_low_and_start_
     assert!(w.state().leases().next().is_none(), "no connection started");
     *w.room.lock().unwrap() = Some(room(8, 5));
     w.until("the chief waits for disk", |s| {
-        s.agent(s.project().unwrap().ceo).is_some_and(|a| {
+        s.agent(s.project().unwrap().lead).is_some_and(|a| {
             matches!(&a.state, AgentState::Waiting(Waiting::ForRoom(why))
                 if why.contains(&Incompatible::DiskLow { free: ByteCount::gib(5), floor: ByteCount::gib(20) }))
         })
@@ -285,7 +285,7 @@ async fn a_turn_queued_on_the_disk_floor_starts_on_the_next_recheck_once_the_dis
     *w.room.lock().unwrap() = Some(room(13));
     w.send("Start: floors").await;
     w.until("the chief waits for disk", |s| {
-        s.agent(s.project().unwrap().ceo).is_some_and(|a| {
+        s.agent(s.project().unwrap().lead).is_some_and(|a| {
             matches!(&a.state, AgentState::Waiting(Waiting::ForRoom(why))
                 if why.contains(&Incompatible::DiskLow { free: ByteCount::gib(13), floor: ByteCount::gib(50) }))
         })
@@ -313,7 +313,7 @@ async fn a_turn_queued_on_the_disk_floor_starts_on_the_next_recheck_once_the_dis
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_with_no_task_whose_connections_fail_stops_after_three() {
+async fn a_lead_with_no_task_whose_connections_fail_stops_after_three() {
     let script = r#"
 [harness]
 name = "fake-broken"
@@ -335,9 +335,9 @@ steps = [{ fail = "run", detail = "broken" }]
 "#;
     let w = World::new(Setup::new(script)).await;
     w.say("hello").await;
-    let ceo = w.ceo;
+    let lead = w.lead;
     let failed = move |s: &ProjectState| {
-        let leases = &s.agent(ceo).unwrap().leases;
+        let leases = &s.agent(lead).unwrap().leases;
         leases.len() == 3
             && leases
                 .iter()
@@ -346,7 +346,7 @@ steps = [{ fail = "run", detail = "broken" }]
     w.until("the third connection failed", failed).await;
     w.leases_done().await;
     assert_eq!(
-        w.state().agent(ceo).unwrap().leases.len(),
+        w.state().agent(lead).unwrap().leases.len(),
         3,
         "no fourth connection"
     );
@@ -392,7 +392,7 @@ steps = [{ fail = "run", detail = "broken" }]
         "no fourth connection before something new: {started_between:?}"
     );
     let s = w.state();
-    let leases = &s.agent(ceo).unwrap().leases;
+    let leases = &s.agent(lead).unwrap().leases;
     assert_eq!(leases.len(), 4, "the new message brought one connection");
     assert!(s.lease(leases[3]).unwrap().turns > 0);
     w.finish().await;
@@ -652,10 +652,10 @@ steps = [{{ fail = "usage_limit", detail = "{shape}" }}]
         shape = shape.trim()
     );
     let w = World::new(Setup::new(&script)).await;
-    let ceo = w.ceo;
+    let lead = w.lead;
     let account = Account::Harness(w.harnesses[0]);
-    let chiefs = move |s: &ProjectState| -> Vec<LeaseRecord> {
-        let a = s.agent(ceo).unwrap();
+    let leads = move |s: &ProjectState| -> Vec<LeaseRecord> {
+        let a = s.agent(lead).unwrap();
         a.leases
             .iter()
             .map(|d| s.lease(*d).unwrap().clone())
@@ -664,16 +664,16 @@ steps = [{{ fail = "usage_limit", detail = "{shape}" }}]
     w.say("first").await;
     w.until(
         "the chief's first connection stopped on the limit",
-        move |s| chiefs(s).first().is_some_and(|d| !d.state.is_live()),
+        move |s| leads(s).first().is_some_and(|d| !d.state.is_live()),
     )
     .await;
     w.settle().await;
     let s = w.state();
-    let (until, first) = held(&chiefs(&s)[0]);
+    let (until, first) = held(&leads(&s)[0]);
     assert_eq!((first.count, first.lasts.as_secs()), (1, 120));
     w.clock_to(until + Duration::from_secs(1)).await;
     w.until("the next connection answered", move |s| {
-        chiefs(s).get(1).is_some_and(|d| d.turns > 0)
+        leads(s).get(1).is_some_and(|d| d.turns > 0)
     })
     .await;
     w.settle().await;
@@ -682,19 +682,19 @@ steps = [{{ fail = "usage_limit", detail = "{shape}" }}]
         None,
         "the completed turn ended the backoff\n{}\n{:#?}",
         w.summary(),
-        chiefs(&w.state())
+        leads(&w.state())
             .iter()
             .map(|d| (&d.state, d.turns))
             .collect::<Vec<_>>()
     );
     w.say("second").await;
     w.until("the second message met the limit", move |s| {
-        chiefs(s).iter().filter(|d| !d.state.is_live()).count() == 2
+        leads(s).iter().filter(|d| !d.state.is_live()).count() == 2
     })
     .await;
     w.settle().await;
     let s = w.state();
-    let stopped: Vec<_> = chiefs(&s)
+    let stopped: Vec<_> = leads(&s)
         .into_iter()
         .filter(|d| matches!(d.state, LeaseState::Failed(_)))
         .collect();
@@ -709,7 +709,7 @@ steps = [{{ fail = "usage_limit", detail = "{shape}" }}]
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_with_no_task_moves_off_a_harness_and_model_that_failed() {
+async fn a_lead_with_no_task_moves_off_a_harness_and_model_that_failed() {
     let broken = r#"
 [harness]
 name = "fake-broken"
@@ -744,9 +744,9 @@ steps = [{ text = "Hello." }]
     let w = World::new(setup).await;
     let (broken_on, healthy_on) = (w.harnesses[0], w.harnesses[1]);
     w.say("hello").await;
-    let ceo = w.ceo;
+    let lead = w.lead;
     w.until("a connection on the healthy harness ran", move |s| {
-        s.agent(ceo).unwrap().leases.iter().any(|d| {
+        s.agent(lead).unwrap().leases.iter().any(|d| {
             let r = s.lease(*d).unwrap();
             r.grant.harness == healthy_on && r.turns > 0
         })
@@ -755,7 +755,7 @@ steps = [{ text = "Hello." }]
     w.settle().await;
     let s = w.state();
     let leases: Vec<_> = s
-        .agent(ceo)
+        .agent(lead)
         .unwrap()
         .leases
         .iter()

@@ -145,7 +145,7 @@ fn a_task_that_merges_into_main_names_no_branch() {
         &store,
         None,
         Some(&Git::new(repo.path())),
-        f.ceo,
+        f.lead,
         &million(&f, Some(f.brief)),
     );
     assert!(split.initial.contains(&format!("Task: {}", f.brief)));

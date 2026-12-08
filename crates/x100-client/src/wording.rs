@@ -288,7 +288,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::SettingChanged(change) => setting(n, change),
         P::PreviewSet { url } => format!("Set the preview address to {url}"),
         P::AgentAdded(a) => match &a.position {
-            Position::Ceo { .. } => "Started the project lead".into(),
+            Position::Lead { .. } => "Started the project lead".into(),
             Position::TeamLead { effort, budget } => format!(
                 "Brought in a {} lead, effort {} to {}, budget {}",
                 a.role,
@@ -389,7 +389,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             ),
         },
         P::OneOffCalled(c) => one_off(n, c),
-        P::ChiefRated(r) => rating(n, r),
+        P::LeadRated(r) => rating(n, r),
         P::Charged(c) => format!(
             "Charged {} to {} for {}",
             words::money(c.cost),
@@ -481,10 +481,10 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         ),
         P::Task { task, event } => task_event(n, *task, event),
         P::MessageSent(m) => match m.route {
-            x100_core::message::Route::BuilderToCeo => {
+            x100_core::message::Route::BuilderToLead => {
                 format!("Wrote to the project lead: {}", snippet(&m.body))
             }
-            x100_core::message::Route::CeoToBuilder => {
+            x100_core::message::Route::LeadToBuilder => {
                 format!("Wrote to the builder: {}", snippet(&m.body))
             }
             x100_core::message::Route::DaemonToBuilder => {

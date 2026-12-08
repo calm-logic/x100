@@ -8,7 +8,7 @@ use x100_core::message::Route;
 use x100_core::task::TaskState;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_chief_discards_a_planned_branch_and_keeps_its_history() {
+async fn the_lead_discards_a_planned_branch_and_keeps_its_history() {
     let env = Env::new();
     std::fs::write(
         env.scripts.join("fake.toml"),
@@ -25,7 +25,7 @@ async fn the_chief_discards_a_planned_branch_and_keeps_its_history() {
 
     let (question, before) = until(&client, project, "the chief lists the planned tasks", |p| {
         p.messages()
-            .filter(|m| m.message.route == Route::CeoToBuilder)
+            .filter(|m| m.message.route == Route::LeadToBuilder)
             .find_map(|m| {
                 m.message
                     .body
@@ -55,7 +55,7 @@ async fn the_chief_discards_a_planned_branch_and_keeps_its_history() {
     let (state, after, history) = until(&client, project, "the chief records the discard", |p| {
         let note = |prefix| {
             p.messages()
-                .filter(|m| m.message.route == Route::CeoToBuilder)
+                .filter(|m| m.message.route == Route::LeadToBuilder)
                 .find_map(|m| m.message.body.strip_prefix(prefix).map(str::to_owned))
         };
         Some((

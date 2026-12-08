@@ -78,7 +78,7 @@ fn indent(o: &mut Open, selector: String, base: gpui::Pixels) -> f32 {
 }
 
 #[test]
-fn the_chiefs_page_is_a_headerless_table_by_hierarchy_with_one_grey_idle_row() {
+fn the_leads_page_is_a_headerless_table_by_hierarchy_with_one_grey_idle_row() {
     let mut o = settled();
     let p = o.state();
     let (rows, more) = x100_client::team_view::hierarchy(&p, false);
@@ -323,11 +323,15 @@ fn a_message_aimed_at_a_task_the_agent_left_is_steering_not_lost() {
 }
 
 #[test]
-fn a_link_to_a_run_of_the_chief_opens_the_chiefs_thread_and_a_way_back_to_the_table() {
+fn a_link_to_a_run_of_the_lead_opens_the_leads_thread_and_a_way_back_to_the_table() {
     let mut o = settled();
     let p = o.state();
-    let chief = p.project().unwrap().ceo;
-    let task = p.current_task(chief).expect("the chief's task").task.id;
+    let project_lead = p.project().unwrap().lead;
+    let task = p
+        .current_task(project_lead)
+        .expect("the chief's task")
+        .task
+        .id;
     let main = o.main();
     main.update(&mut o.vcx, |m, cx| m.open_task(task, cx));
     let tasks = o
@@ -339,10 +343,12 @@ fn a_link_to_a_run_of_the_chief_opens_the_chiefs_thread_and_a_way_back_to_the_ta
         .expect("the Tasks tab");
     pump_until(&mut o.vcx, "the task's runs are listed", |vcx| {
         vcx.read(|cx| {
-            tasks
-                .read(cx)
-                .thread()
-                .is_some_and(|t| t.read(cx).runs().iter().any(|(k, _)| k.agent == chief))
+            tasks.read(cx).thread().is_some_and(|t| {
+                t.read(cx)
+                    .runs()
+                    .iter()
+                    .any(|(k, _)| k.agent == project_lead)
+            })
         })
     });
     let key = o
@@ -350,7 +356,7 @@ fn a_link_to_a_run_of_the_chief_opens_the_chiefs_thread_and_a_way_back_to_the_ta
         .read(|cx| tasks.read(cx).thread().unwrap().read(cx).runs())
         .into_iter()
         .map(|(k, _)| k)
-        .find(|k| k.agent == chief)
+        .find(|k| k.agent == project_lead)
         .unwrap();
     main.update(&mut o.vcx, |m, cx| m.open_run(key, cx));
     pump_until(&mut o.vcx, "the chief's thread is shown", |vcx| {

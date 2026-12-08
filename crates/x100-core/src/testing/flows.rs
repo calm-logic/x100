@@ -92,7 +92,7 @@ impl LogBuilder {
         self.tool(lease, call, |b| {
             let m = Message {
                 id,
-                route: Route::CeoToBuilder,
+                route: Route::LeadToBuilder,
                 body: body.into(),
                 attachments: vec![],
                 in_reply_to,
@@ -107,15 +107,15 @@ impl LogBuilder {
         let id = self.id(MessageId::new);
         let m = Message {
             id,
-            route: Route::BuilderToCeo,
+            route: Route::BuilderToLead,
             body: body.into(),
             attachments: vec![],
             in_reply_to,
             question: None,
         };
         self.push(Actor::Builder, ProjectEvent::MessageSent(m));
-        let ceo = self.state.project().expect("created").ceo;
-        self.deliver(ceo, InboxItem::Message { message: id });
+        let lead = self.state.project().expect("created").lead;
+        self.deliver(lead, InboxItem::Message { message: id });
         id
     }
 

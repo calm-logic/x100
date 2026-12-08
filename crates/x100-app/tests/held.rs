@@ -223,7 +223,7 @@ fn deciding_the_first_of_three_shows_the_next_and_the_last_decision_empties_the_
     let (client, project) = (o.client.clone(), o.project());
     pump_for(&mut o.vcx, &client, ("the number is stored", WAIT), |s| {
         let reply = s.projects.get(&project)?.messages().find(|m| {
-            m.message.route == Route::BuilderToCeo && m.message.in_reply_to == Some(question)
+            m.message.route == Route::BuilderToLead && m.message.in_reply_to == Some(question)
         })?;
         assert_eq!(reply.message.body, "Later");
         Some(())
@@ -378,7 +378,7 @@ fn a_plain_message_with_an_approval_on_screen_goes_to_the_lead_and_the_approval_
     let (client, project) = (o.client.clone(), o.project());
     pump_for(&mut o.vcx, &client, ("the message is stored", WAIT), |s| {
         let sent = s.projects.get(&project)?.messages().find(|m| {
-            m.message.route == Route::BuilderToCeo && m.message.body == "Use the green one"
+            m.message.route == Route::BuilderToLead && m.message.body == "Use the green one"
         })?;
         assert_eq!(sent.message.in_reply_to, None, "an ordinary message");
         Some(())
@@ -543,7 +543,7 @@ fn a_digit_answers_the_question_on_screen_not_the_oldest_and_types_when_the_comp
             .project(project)
             .unwrap()
             .messages()
-            .any(|m| m.message.route == Route::BuilderToCeo && m.message.in_reply_to.is_some()),
+            .any(|m| m.message.route == Route::BuilderToLead && m.message.in_reply_to.is_some()),
         "with text in the composer a digit only types"
     );
     composer.update(&mut vcx, |c, cx| c.set_text("", cx));
@@ -555,7 +555,7 @@ fn a_digit_answers_the_question_on_screen_not_the_oldest_and_types_when_the_comp
         ("the second card is answered", WAIT),
         |s| {
             let reply = s.projects.get(&project)?.messages().find(|m| {
-                m.message.route == Route::BuilderToCeo && m.message.in_reply_to == Some(second)
+                m.message.route == Route::BuilderToLead && m.message.in_reply_to == Some(second)
             })?;
             assert_eq!(reply.message.body, "Later");
             Some(())
@@ -613,7 +613,7 @@ fn the_answer_button_on_a_questions_post_selects_it_in_the_dock_and_a_digit_answ
         ("the third card is answered", WAIT),
         |s| {
             let reply = s.projects.get(&project)?.messages().find(|m| {
-                m.message.route == Route::BuilderToCeo && m.message.in_reply_to == Some(third)
+                m.message.route == Route::BuilderToLead && m.message.in_reply_to == Some(third)
             })?;
             assert_eq!(reply.message.body, "Ready");
             Some(())

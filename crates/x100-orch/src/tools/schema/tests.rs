@@ -1089,7 +1089,7 @@ fn a_size_outside_one_to_five_is_refused_with_the_scale_and_the_schema_gives_the
 }
 
 #[test]
-fn the_chief_has_no_project_creation_or_initialization_tool() {
+fn the_lead_has_no_project_creation_or_initialization_tool() {
     for name in ["set_up_project", "initialize_project"] {
         assert!(Tool::named(name).is_none(), "{name} is in the catalogue");
     }

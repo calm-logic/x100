@@ -23,7 +23,7 @@ use x100_core::time::Timestamp;
 const HOUR: u64 = 3_600_000;
 const T0: u64 = 100 * HOUR;
 
-const CHIEF: AgentId = AgentId::from_u128(1);
+const LEAD: AgentId = AgentId::from_u128(1);
 const WORKER: AgentId = AgentId::from_u128(2);
 
 const IDEA: TaskId = TaskId::from_u128(10);
@@ -59,7 +59,7 @@ impl Log {
                 title: title.into(),
                 ask: format!("{title}, please."),
                 part: None,
-                raised_by: Party::Agent(CHIEF),
+                raised_by: Party::Agent(LEAD),
                 attachments: vec![],
                 parent: None,
                 serves: None,
@@ -136,7 +136,7 @@ fn project() -> Log {
     let mut log = Log::default();
     log.at(0.0).push(ProjectEvent::Created {
         name: "Fernleaf".into(),
-        ceo: CHIEF,
+        lead: LEAD,
         charter: "Run it.".into(),
         effort: EffortRange::FULL,
         settings: Settings {
@@ -157,7 +157,7 @@ fn project() -> Log {
         role: "UI".into(),
         charter: "Work.".into(),
         position: Position::Worker {
-            parent: CHIEF,
+            parent: LEAD,
             effort: None,
             manager: false,
             budget: None,

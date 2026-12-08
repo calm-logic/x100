@@ -309,7 +309,7 @@ fn setback() -> ProjectState {
     let mut events = vec![
         ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo: AgentId::from_u128(1),
+            lead: AgentId::from_u128(1),
             charter: "Own the outcome.".into(),
             effort: EffortRange::FULL,
             settings: Settings {

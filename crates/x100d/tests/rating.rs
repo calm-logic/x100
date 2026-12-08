@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::{DaemonProc, Env, WAIT, ceo_lease, create_project, until};
+use common::{DaemonProc, Env, WAIT, create_project, lead_lease, until};
 use standin::{INPUT_TOKENS, Says, StandIn};
 use x100_client::Client;
 use x100_client::waiting::{Across, Item};
@@ -187,7 +187,7 @@ async fn first_message(r: &Rig, id: ProjectId, body: &str) -> (String, Effort) {
     let d = r
         .client
         .wait_for(WAIT, move |s| {
-            ceo_lease(s.projects.get(&id)?).map(|d| d.grant.clone())
+            lead_lease(s.projects.get(&id)?).map(|d| d.grant.clone())
         })
         .await
         .expect("the chief's first connection starts");
@@ -232,12 +232,12 @@ async fn choice_line(r: &Rig, id: ProjectId) -> String {
 }
 
 fn rated(state: &ProjectState) -> Rated {
-    state.chief_rating().expect("rated").rated.clone()
+    state.lead_rating().expect("rated").rated.clone()
 }
 
-fn chief_range(state: &ProjectState) -> EffortRange {
+fn lead_range(state: &ProjectState) -> EffortRange {
     let p = state.project().unwrap();
-    p.team.effort(p.ceo).unwrap()
+    p.team.effort(p.lead).unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -285,7 +285,7 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
             };
             assert_eq!((got, confidence.value()), (difficulty, 86));
             assert_eq!(
-                chief_range(&state),
+                lead_range(&state),
                 EffortRange::new(effort, effort).unwrap()
             );
 
@@ -294,7 +294,7 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
                 .into_iter()
                 .map(|e| e.event)
                 .collect();
-            let Rates::Message(message) = state.chief_rating().unwrap().of else {
+            let Rates::Message(message) = state.lead_rating().unwrap().of else {
                 panic!("the first message's rating")
             };
             assert!(events.iter().any(|e| matches!(e,
@@ -314,9 +314,9 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
                 (Payer::Project, INPUT_TOKENS, Money::from_micros(200))
             );
             assert_eq!(state.budget().unwrap().project.spent, charge.cost);
-            let ceo = state.project().unwrap().ceo;
+            let lead = state.project().unwrap().lead;
             assert!(events.iter().any(|e| matches!(e,
-                ProjectEvent::CredentialUsed(u) if u.agent == ceo && u.lease.is_none())));
+                ProjectEvent::CredentialUsed(u) if u.agent == lead && u.lease.is_none())));
 
             let words = choice_line(&r, id).await;
             let rated_as = option.replace('_', " ");
@@ -351,17 +351,17 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
         .client
         .wait_for(WAIT, move |s| {
             let p = s.projects.get(&id)?;
-            ceo_lease(p)
+            lead_lease(p)
                 .filter(|d| !before.contains(&d.lease))
                 .map(|d| d.grant.clone())
         })
         .await
         .unwrap_or_else(|e| {
             let p = r.client.project(id).unwrap();
-            let ceo = p.project().unwrap().ceo;
+            let lead = p.project().unwrap().lead;
             panic!(
                 "the chief did not start again ({e:?}): {:?} {:?}",
-                p.agent(ceo).map(|a| (&a.state, a.inbox.waiting().count())),
+                p.agent(lead).map(|a| (&a.state, a.inbox.waiting().count())),
                 p.leases()
                     .map(|d| (&d.grant.model, &d.state))
                     .collect::<Vec<_>>()
@@ -407,7 +407,7 @@ async fn each_provider_rates_the_first_message() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn without_an_answer_the_chief_gets_the_mid_tier_at_its_range_and_starts() {
+async fn without_an_answer_the_lead_gets_the_mid_tier_at_its_range_and_starts() {
     if common::available::skip_without_sandbox() {
         return;
     }
@@ -421,7 +421,7 @@ async fn without_an_answer_the_chief_gets_the_mid_tier_at_its_range_and_starts()
     );
     let state = r.client.project(id).unwrap();
     assert_eq!(rated(&state), Rated::NotConnected);
-    assert_eq!(chief_range(&state), new_range);
+    assert_eq!(lead_range(&state), new_range);
     assert!(r.standin.received().is_empty());
     let words = choice_line(&r, id).await;
     assert_eq!(
@@ -463,7 +463,7 @@ async fn without_an_answer_the_chief_gets_the_mid_tier_at_its_range_and_starts()
             }
             other => panic!("{name}: {other:?}"),
         }
-        assert_eq!(chief_range(&state), new_range, "{name}");
+        assert_eq!(lead_range(&state), new_range, "{name}");
         assert_eq!(state.budget().unwrap().project.spent, Money::ZERO, "{name}");
     }
     r.daemon.terminate();
@@ -481,17 +481,17 @@ async fn a_range_the_builder_set_before_the_first_message_stays() {
         confidence: 0.9,
     });
     let id = project_on(&r, "chosen", ANTHROPIC.0).await;
-    let ceo = r.client.project(id).unwrap().project().unwrap().ceo;
+    let lead = r.client.project(id).unwrap().project().unwrap().lead;
     let chosen = EffortRange::new(Low, High).unwrap();
-    r.client.set_effort_range(id, ceo, chosen).await.unwrap();
+    r.client.set_effort_range(id, lead, chosen).await.unwrap();
     assert_eq!(
         first_message(&r, id, "Build an operating system").await,
         ("fake-opus".to_owned(), Low)
     );
     let state = r.client.project(id).unwrap();
-    assert_eq!(chief_range(&state), chosen);
+    assert_eq!(lead_range(&state), chosen);
     assert_eq!(
-        state.chief_rating().unwrap().difficulty(),
+        state.lead_rating().unwrap().difficulty(),
         Some(Difficulty::VeryHard)
     );
     r.daemon.terminate();
@@ -540,9 +540,9 @@ steps = [
 
 async fn held(r: &Rig, id: ProjectId, title: &'static str) -> TaskId {
     until(&r.client, id, "the chief takes up the task", move |s| {
-        let ceo = s.project()?.ceo;
+        let lead = s.project()?.lead;
         s.tasks().find_map(|t| match &t.state {
-            TaskState::InProgress(a) if a.assignee == ceo && t.task.title == title => {
+            TaskState::InProgress(a) if a.assignee == lead && t.task.title == title => {
                 Some(t.task.id)
             }
             _ => None,
@@ -556,7 +556,7 @@ async fn answer_and_finish(r: &Rig, id: ProjectId, task: TaskId) {
         s.chat().iter().rev().find_map(|c| match c.item {
             ChatItem::Message(m) => s
                 .message(m)
-                .filter(|m| m.message.route == Route::CeoToBuilder)
+                .filter(|m| m.message.route == Route::LeadToBuilder)
                 .filter(|m| m.message.body.ends_with("where do I start?"))
                 .filter(|m| m.reply.is_none())
                 .map(|m| m.message.id),
@@ -622,16 +622,16 @@ async fn each_new_builder_task_is_rated_while_the_picker_is_on_automatic() {
         .await
         .unwrap();
     let os = held(&r, id, "Operating system").await;
-    let before: Vec<Lease> = chief_leases(&r, id).iter().map(|d| d.0).collect();
+    let before: Vec<Lease> = lead_leases(&r, id).iter().map(|d| d.0).collect();
     answer_and_finish(&r, id, os).await;
     assert_eq!(ratings_asked(&r), 2, "the new task was rated");
     assert_eq!(ratings_recorded(&r, id).await, 2);
     let state = r.client.project(id).unwrap();
-    let rating = state.chief_rating().unwrap();
+    let rating = state.lead_rating().unwrap();
     assert_eq!(rating.of, Rates::Task(os));
     assert_eq!(rating.difficulty(), Some(Difficulty::VeryHard));
-    assert_eq!(chief_range(&state), EffortRange::new(Max, Max).unwrap());
-    let (_, model, effort) = next_chief_lease(&r, id, &before).await;
+    assert_eq!(lead_range(&state), EffortRange::new(Max, Max).unwrap());
+    let (_, model, effort) = next_lead_lease(&r, id, &before).await;
     assert_eq!((model.as_str(), effort), ("fake-opus", Max));
     assert!(
         choice_line(&r, id)
@@ -684,31 +684,31 @@ async fn ratings_recorded(r: &Rig, id: ProjectId) -> usize {
     log(&r.client, id)
         .await
         .iter()
-        .filter(|e| matches!(e.event, ProjectEvent::ChiefRated(_)))
+        .filter(|e| matches!(e.event, ProjectEvent::LeadRated(_)))
         .count()
 }
 
-fn chief_of(r: &Rig, id: ProjectId) -> AgentId {
-    r.client.project(id).unwrap().project().unwrap().ceo
+fn lead_of(r: &Rig, id: ProjectId) -> AgentId {
+    r.client.project(id).unwrap().project().unwrap().lead
 }
 
-fn chief_leases(r: &Rig, id: ProjectId) -> Vec<(Lease, String, Effort)> {
+fn lead_leases(r: &Rig, id: ProjectId) -> Vec<(Lease, String, Effort)> {
     let p = r.client.project(id).unwrap();
-    let ceo = p.project().unwrap().ceo;
+    let lead = p.project().unwrap().lead;
     p.leases()
-        .filter(|d| d.run.agent == ceo)
+        .filter(|d| d.run.agent == lead)
         .map(|d| (d.lease, d.grant.model.0.clone(), d.grant.effort))
         .collect()
 }
 
-async fn next_chief_lease(r: &Rig, id: ProjectId, before: &[Lease]) -> (Lease, String, Effort) {
+async fn next_lead_lease(r: &Rig, id: ProjectId, before: &[Lease]) -> (Lease, String, Effort) {
     let before = before.to_vec();
     r.client
         .wait_for(WAIT, move |s| {
             let p = s.projects.get(&id)?;
-            let ceo = p.project()?.ceo;
+            let lead = p.project()?.lead;
             p.leases()
-                .find(|d| d.run.agent == ceo && !before.contains(&d.lease))
+                .find(|d| d.run.agent == lead && !before.contains(&d.lease))
                 .map(|d| (d.lease, d.grant.model.0.clone(), d.grant.effort))
         })
         .await
@@ -718,7 +718,7 @@ async fn next_chief_lease(r: &Rig, id: ProjectId, before: &[Lease]) -> (Lease, S
 async fn until_rated(r: &Rig, id: ProjectId) {
     r.client
         .wait_for(WAIT, move |s| {
-            s.projects.get(&id)?.chief_rating().map(|_| ())
+            s.projects.get(&id)?.lead_rating().map(|_| ())
         })
         .await
         .expect("the rating is recorded");
@@ -731,8 +731,7 @@ fn refusing(name: &str, small: &str, mid: &str, top: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_until_a_try_works()
-{
+async fn a_lead_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_until_a_try_works() {
     if common::available::skip_without_sandbox() {
         return;
     }
@@ -755,7 +754,7 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
     let file = r.env.scripts.join(format!("{anthropic}.toml"));
     std::fs::write(&file, refusing(anthropic, a_small, a_mid, a_top)).unwrap();
     let id = create_project(&r.client, &r.env, "blocked-top").await;
-    let ceo = chief_of(&r, id);
+    let lead = lead_of(&r, id);
     let blocked = harness_of(&r, anthropic);
     r.client
         .send_chat(id, "Build a compiler", vec![], None)
@@ -766,7 +765,7 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
         .client
         .wait_for(WAIT, |s| {
             let p = s.projects.get(&id)?;
-            match &p.agent(ceo)?.state {
+            match &p.agent(lead)?.state {
                 AgentState::Waiting(Waiting::ForRoom(why))
                     if why.contains(&Incompatible::HarnessBlocked(blocked)) =>
                 {
@@ -779,12 +778,13 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
         .expect("the chief waits on the blocked harness");
     assert_eq!(RoomWait::of(&why), RoomWait::Harness, "{why:?}");
     assert!(
-        !items.iter().any(
-            |i| i.waiting.key() == Key::Harness(blocked) || i.waiting.key() == Key::NoRoom(ceo)
-        ),
+        !items
+            .iter()
+            .any(|i| i.waiting.key() == Key::Harness(blocked)
+                || i.waiting.key() == Key::NoRoom(lead)),
         "a refused key needs no one while the daemon tries it: {items:#?}"
     );
-    let tried: Vec<String> = chief_leases(&r, id).into_iter().map(|d| d.1).collect();
+    let tried: Vec<String> = lead_leases(&r, id).into_iter().map(|d| d.1).collect();
     assert_eq!(tried, [a_top], "the top tier only, never the mid tier");
 
     let state = r.client.project(id).unwrap();
@@ -801,7 +801,7 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
         .rev()
         .find(|e| {
             matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::NoRoom(_) }
-                if *agent == ceo)
+                if *agent == lead)
         })
         .map(|e| line(e, &names).text)
         .expect("the wait is in the Log");
@@ -850,8 +850,8 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
         })
         .await
         .unwrap();
-    let before: Vec<Lease> = chief_leases(&r, id).into_iter().map(|d| d.0).collect();
-    let (_, model, effort) = next_chief_lease(&r, id, &before).await;
+    let before: Vec<Lease> = lead_leases(&r, id).into_iter().map(|d| d.0).collect();
+    let (_, model, effort) = next_lead_lease(&r, id, &before).await;
     assert_eq!((model.as_str(), effort), (a_top, Effort::High));
     r.client
         .wait_for(WAIT, |s| {
@@ -868,7 +868,7 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_rated_effort_no_model_of_the_tier_offers_lists_the_chief_until_its_range_is_widened() {
+async fn a_rated_effort_no_model_of_the_tier_offers_lists_the_lead_until_its_range_is_widened() {
     if common::available::skip_without_sandbox() {
         return;
     }
@@ -893,7 +893,7 @@ async fn a_rated_effort_no_model_of_the_tier_offers_lists_the_chief_until_its_ra
         confidence: 0.9,
     });
     let id = project_on(&r, "no-max", OPENAI.0).await;
-    let ceo = chief_of(&r, id);
+    let lead = lead_of(&r, id);
     r.client
         .send_chat(id, "Build an operating system", vec![], None)
         .await
@@ -903,7 +903,7 @@ async fn a_rated_effort_no_model_of_the_tier_offers_lists_the_chief_until_its_ra
         .wait_for(WAIT, |s| {
             list(s)
                 .into_iter()
-                .find(|i| i.waiting.key() == Key::NoRoom(ceo))
+                .find(|i| i.waiting.key() == Key::NoRoom(lead))
         })
         .await
         .expect("the chief is listed as stuck");
@@ -919,17 +919,17 @@ async fn a_rated_effort_no_model_of_the_tier_offers_lists_the_chief_until_its_ra
         [Incompatible::NoEffortInRange, Incompatible::NothingAllowed]
     );
     assert_eq!(RoomWait::of(&why), RoomWait::Setting);
-    assert!(chief_leases(&r, id).is_empty(), "no connection started");
+    assert!(lead_leases(&r, id).is_empty(), "no connection started");
 
     r.client
-        .set_effort_range(id, ceo, EffortRange::new(High, Max).unwrap())
+        .set_effort_range(id, lead, EffortRange::new(High, Max).unwrap())
         .await
         .unwrap();
-    let (_, model, effort) = next_chief_lease(&r, id, &[]).await;
+    let (_, model, effort) = next_lead_lease(&r, id, &[]).await;
     assert_eq!((model.as_str(), effort), (OPENAI.1[2], High));
     r.client
         .wait_for(WAIT, |s| {
-            (!list(s).iter().any(|i| i.waiting.key() == Key::NoRoom(ceo))).then_some(())
+            (!list(s).iter().any(|i| i.waiting.key() == Key::NoRoom(lead))).then_some(())
         })
         .await
         .expect("the item leaves");
@@ -952,7 +952,7 @@ async fn a_first_message_in_a_pause_is_rated_on_the_resume_and_a_pause_in_the_wa
         confidence: 0.9,
     });
     let id = project_on(&r, "paused-first", OPENAI.0).await;
-    let ceo = chief_of(&r, id);
+    let lead = lead_of(&r, id);
     r.client
         .request(PauseProject { project: id })
         .await
@@ -963,19 +963,19 @@ async fn a_first_message_in_a_pause_is_rated_on_the_resume_and_a_pause_in_the_wa
         .unwrap();
     r.client
         .wait_for(WAIT, move |s| {
-            let a = s.projects.get(&id)?.agent(ceo)?;
+            let a = s.projects.get(&id)?.agent(lead)?;
             a.inbox.waiting().next().map(|_| ())
         })
         .await
         .expect("the message reaches the chief");
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(ratings_asked(&r), 0, "no rating in a pause");
-    assert!(chief_leases(&r, id).is_empty(), "no turn in a pause");
+    assert!(lead_leases(&r, id).is_empty(), "no turn in a pause");
     r.client
         .request(ResumeProject { project: id })
         .await
         .unwrap();
-    let (_, model, effort) = next_chief_lease(&r, id, &[]).await;
+    let (_, model, effort) = next_lead_lease(&r, id, &[]).await;
     assert_eq!((model.as_str(), effort), (top, High));
     assert_eq!(ratings_asked(&r), 1);
     assert_eq!(ratings_recorded(&r, id).await, 1);
@@ -998,7 +998,7 @@ async fn a_first_message_in_a_pause_is_rated_on_the_resume_and_a_pause_in_the_wa
     until_rated(&r, id).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(r.client.project(id).unwrap().is_paused());
-    assert!(chief_leases(&r, id).is_empty(), "no turn in a pause");
+    assert!(lead_leases(&r, id).is_empty(), "no turn in a pause");
     assert!(matches!(
         rated(&r.client.project(id).unwrap()),
         Rated::Answered {
@@ -1010,7 +1010,7 @@ async fn a_first_message_in_a_pause_is_rated_on_the_resume_and_a_pause_in_the_wa
         .request(ResumeProject { project: id })
         .await
         .unwrap();
-    let (_, model, effort) = next_chief_lease(&r, id, &[]).await;
+    let (_, model, effort) = next_lead_lease(&r, id, &[]).await;
     assert_eq!((model.as_str(), effort), (top, Max));
     assert_eq!(ratings_asked(&r), 2, "asked once for each project");
     assert_eq!(ratings_recorded(&r, id).await, 1);
@@ -1033,34 +1033,34 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
 
     r.standin.rate(slow());
     let id = project_on(&r, "stopped-in-wait", OPENAI.0).await;
-    let ceo = chief_of(&r, id);
+    let lead = lead_of(&r, id);
     r.client
         .send_chat(id, "Build a compiler", vec![], None)
         .await
         .unwrap();
     until_asked(&r, 1).await;
-    let chief = StopTarget::Agent(ceo);
+    let project_lead = StopTarget::Agent(lead);
     r.client
         .request(StopWork {
             project: id,
-            target: chief,
+            target: project_lead,
         })
         .await
         .unwrap();
     until_rated(&r, id).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(
-        chief_leases(&r, id).is_empty(),
+        lead_leases(&r, id).is_empty(),
         "no connection while stopped"
     );
     r.client
         .request(StartWorkAgain {
             project: id,
-            target: chief,
+            target: project_lead,
         })
         .await
         .unwrap();
-    let (_, model, effort) = next_chief_lease(&r, id, &[]).await;
+    let (_, model, effort) = next_lead_lease(&r, id, &[]).await;
     assert_eq!((model.as_str(), effort), (top, High));
 
     r.standin.rate(slow());
@@ -1075,14 +1075,14 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(r.client.project(other).unwrap().is_paused());
     assert!(
-        chief_leases(&r, other).is_empty(),
+        lead_leases(&r, other).is_empty(),
         "no connection while stopped"
     );
     r.client
         .request(ResumeProject { project: other })
         .await
         .unwrap();
-    let (_, model, effort) = next_chief_lease(&r, other, &[]).await;
+    let (_, model, effort) = next_lead_lease(&r, other, &[]).await;
     assert_eq!((model.as_str(), effort), (top, High));
 
     r.standin.rate(Says::Rating {
@@ -1096,21 +1096,21 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
             "stopped-after"
         };
         let id = project_on(&r, name, OPENAI.0).await;
-        let ceo = chief_of(&r, id);
+        let lead = lead_of(&r, id);
         r.client
             .send_chat(id, "Build a compiler", vec![], None)
             .await
             .unwrap();
-        let (first, model, effort) = next_chief_lease(&r, id, &[]).await;
+        let (first, model, effort) = next_lead_lease(&r, id, &[]).await;
         assert_eq!((model.as_str(), effort), (top, High), "{name}");
-        let chief = StopTarget::Agent(ceo);
+        let project_lead = StopTarget::Agent(lead);
         if everything {
             r.client.request(StopEverything {}).await.unwrap();
         } else {
             r.client
                 .request(StopWork {
                     project: id,
-                    target: chief,
+                    target: project_lead,
                 })
                 .await
                 .unwrap();
@@ -1128,7 +1128,7 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
             .unwrap();
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(
-            chief_leases(&r, id).len(),
+            lead_leases(&r, id).len(),
             1,
             "{name}: no connection while stopped"
         );
@@ -1141,12 +1141,12 @@ async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once
             r.client
                 .request(StartWorkAgain {
                     project: id,
-                    target: chief,
+                    target: project_lead,
                 })
                 .await
                 .unwrap();
         }
-        let (_, model, effort) = next_chief_lease(&r, id, &[first]).await;
+        let (_, model, effort) = next_lead_lease(&r, id, &[first]).await;
         assert_eq!((model.as_str(), effort), (top, High), "{name}");
         assert_eq!(ratings_recorded(&r, id).await, 1, "{name}");
     }

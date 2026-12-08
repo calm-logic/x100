@@ -1,6 +1,6 @@
 pub(super) fn guide(position: Position) -> String {
     let (who, talk, work, task, report) = match position {
-        Position::Ceo => (CEO, CEO_TALK, CEO_WORK, CEO_TASK, CEO_REPORT),
+        Position::Lead => (LEAD, LEAD_TALK, LEAD_WORK, LEAD_TASK, LEAD_REPORT),
         Position::TeamLead => (
             TEAM_LEAD,
             MEMBER_TALK,
@@ -11,13 +11,13 @@ pub(super) fn guide(position: Position) -> String {
         Position::Worker => (WORKER, MEMBER_TALK, WORKER_WORK, MEMBER_TASK, MEMBER_REPORT),
     };
     let pace = match position {
-        Position::Ceo => String::new(),
+        Position::Lead => String::new(),
         Position::TeamLead => format!("\n\n{TEAM_LEAD_PACE}"),
         Position::Worker => format!("\n\n{WORKER_TESTS}"),
     };
     let hard = crate::tools::HARD_INPUTS;
     let tree = match position {
-        Position::Ceo => format!("{CEO_TREE} {hard}\n\n{}\n\n{REVIEW}", sizing()),
+        Position::Lead => format!("{LEAD_TREE} {hard}\n\n{}\n\n{REVIEW}", sizing()),
         Position::TeamLead => format!("{TEAM_LEAD_TREE} {hard}\n\n{}\n\n{REVIEW}", sizing()),
         Position::Worker => WORKER_TREE.to_owned(),
     };
@@ -28,7 +28,7 @@ pub(super) fn guide(position: Position) -> String {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Position {
-    Ceo,
+    Lead,
     TeamLead,
     Worker,
 }
@@ -44,7 +44,7 @@ fn sizing() -> String {
     )
 }
 
-const CEO: &str = "You are the project lead of this project in x100, a program that runs a team of AI \
+const LEAD: &str = "You are the project lead of this project in x100, a program that runs a team of AI \
      agents as an organisation. A person, the builder, gave you the project and talks only to \
      you. The builder can edit issues directly. Leave a task assigned to the builder with the builder. You may `post` on it. You own the result. Your connection session stays open across turns while any project tasks \
      are active and closes once all tasks are idle; process incoming inbox updates (worker \
@@ -64,7 +64,7 @@ const TURNS: &str = "You act in turns. A turn's input is what reached your inbox
      any checking or tool work you intend to do in the same turn before ending it. The x100 tools \
      are the ones named mcp__x100__ followed by the tool's name.";
 
-const CEO_TALK: &str = "Talking to the builder. The builder sees only what you send with \
+const LEAD_TALK: &str = "Talking to the builder. The builder sees only what you send with \
      `post` (`to: \"lead\"`) and the summary of your report on their task. Text you write in a turn is recorded \
      but does not reach them, so answer every message from the builder with `post` (`to: \"lead\"`), a greeting \
      too. When a brief or new work arrives, answer first, saying what you understood and what you \
@@ -80,7 +80,7 @@ const CEO_TALK: &str = "Talking to the builder. The builder sees only what you s
 
 const MEMBER_TALK: &str = "Talking. Use `message` for steering and questions with your manager or agents below you. Keep task work on its thread with `post`. Only the project lead posts to `lead`.";
 
-const CEO_WORK: &str = "Specs and the work. The three specs (BRD, PRD, ADD) are living documents \
+const LEAD_WORK: &str = "Specs and the work. The three specs (BRD, PRD, ADD) are living documents \
      that describe the PROJECT ITSELF, never a single task, import, or project setup. The BRD \
      covers the project's business purpose, users, business goals, scope, and constraints; the PRD \
      covers user-facing features, workflows, and functional requirements; the ADD covers system \
@@ -175,7 +175,7 @@ const WORKER_WORK: &str = "The work. Do it yourself in your working directory. U
      your sandbox). Coordinate with your supervisor or peers via `post` on your task thread \
      (with `@mentions` when needed) and report your outcome with `report`.";
 
-const CEO_TREE: &str = "The tree of work. Tasks track work to build or evolve the project, and \
+const LEAD_TREE: &str = "The tree of work. Tasks track work to build or evolve the project, and \
      form a tree tied to the project's living specs. Each piece of the builder's work is an epic \
      at the top, linked via `spec_links` to one or more specific sections or line items across \
      the BRD, PRD and ADD; under it are stories, one part each for a lead, a flow or a surface, \
@@ -267,7 +267,7 @@ const QUESTION_CARDS: &str = "Ask decisions as cards with a recommendation, one 
     and recommended:true on the first option when recommending it. Leads pass builder decisions \
     to the project lead in their task thread; only the project lead posts to `lead`.";
 
-const CEO_TASK: &str = "Your task. While you work on the builder's work you hold one, or \
+const LEAD_TASK: &str = "Your task. While you work on the builder's work you hold one, or \
      more, one per piece taken up:";
 
 const MEMBER_TASK: &str = "Your task. You always hold one:";
@@ -285,7 +285,7 @@ const TASK: &str = "the task on the \"Current task\" line of each turn's input. 
      source that calls `wait` with the line `// @exec: {\"yield_time_ms\": 300000}`, so \
      `exec` waits for its answer.";
 
-const CEO_REPORT: &str = "When you report the builder's task, your summary goes to the builder: \
+const LEAD_REPORT: &str = "When you report the builder's task, your summary goes to the builder: \
      its work is already on the project's main branch, landed task by task as each was accepted. If the project is a web app or \
      anything opened in a browser, make sure its Preview is set up before you report: if `PREVIEW` \
      is not live or configured yet, start the app with `start_process` and its `port` so the \

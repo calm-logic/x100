@@ -50,7 +50,7 @@ fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_answe
         Actor::Builder,
         ProjectEvent::MessageSent(Message {
             id: x100_core::id::MessageId::from_u128(77),
-            route: Route::BuilderToCeo,
+            route: Route::BuilderToLead,
             body: "Spend what it needs.".into(),
             attachments: vec![],
             in_reply_to: Some(f.budget_question),
@@ -78,7 +78,7 @@ fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_answe
 }
 
 #[test]
-fn every_question_of_the_chiefs_waits_until_the_builder_answers_it() {
+fn every_question_of_the_leads_waits_until_the_builder_answers_it() {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log);
     let questions = |s: &ProjectState| -> Vec<x100_core::id::MessageId> {
@@ -100,8 +100,8 @@ fn every_question_of_the_chiefs_waits_until_the_builder_answers_it() {
                reply: Option<x100_core::id::MessageId>| {
         let id = x100_core::id::MessageId::from_u128(id);
         let by = match route {
-            Route::BuilderToCeo => Actor::Builder,
-            _ => Actor::Agent(f.ceo),
+            Route::BuilderToLead => Actor::Builder,
+            _ => Actor::Agent(f.lead),
         };
         b.push(
             by,
@@ -120,41 +120,41 @@ fn every_question_of_the_chiefs_waits_until_the_builder_answers_it() {
     let revoke = say(
         &mut b,
         81,
-        Route::CeoToBuilder,
+        Route::LeadToBuilder,
         "Which revoke case comes first?",
         None,
     );
-    say(&mut b, 82, Route::CeoToBuilder, "The header is in.", None);
+    say(&mut b, 82, Route::LeadToBuilder, "The header is in.", None);
     say(
         &mut b,
         83,
-        Route::CeoToBuilder,
+        Route::LeadToBuilder,
         "Shall I go on with the footer? No reply needed: I will unless you say.",
         None,
     );
     say(
         &mut b,
         84,
-        Route::CeoToBuilder,
+        Route::LeadToBuilder,
         "The layout is at https://x100.dev/page?id=3 now.",
         None,
     );
     let disk = say(
         &mut b,
         85,
-        Route::CeoToBuilder,
+        Route::LeadToBuilder,
         "Is the disk alert still on?",
         None,
     );
     assert_eq!(questions(b.state()), [waited, revoke, disk]);
     assert_eq!(open(b.state()), [waited, revoke, disk], "one rule for both");
 
-    say(&mut b, 89, Route::BuilderToCeo, "A separate task.", None);
+    say(&mut b, 89, Route::BuilderToLead, "A separate task.", None);
     assert_eq!(questions(b.state()), [waited, revoke, disk]);
     say(
         &mut b,
         90,
-        Route::BuilderToCeo,
+        Route::BuilderToLead,
         "It is off now.",
         Some(disk),
     );
@@ -162,7 +162,7 @@ fn every_question_of_the_chiefs_waits_until_the_builder_answers_it() {
     say(
         &mut b,
         91,
-        Route::BuilderToCeo,
+        Route::BuilderToLead,
         "Spend what it needs.",
         Some(waited),
     );
@@ -170,7 +170,7 @@ fn every_question_of_the_chiefs_waits_until_the_builder_answers_it() {
     say(
         &mut b,
         92,
-        Route::BuilderToCeo,
+        Route::BuilderToLead,
         "The admin's first.",
         Some(revoke),
     );
@@ -395,13 +395,13 @@ fn a_pause_holds_the_jobs_that_start_turns_and_moves_the_deadlines_it_lived_thro
     );
     let wake = x100_core::id::JobId::from_u128(91);
     b.push(
-        Actor::Agent(f.ceo),
+        Actor::Agent(f.lead),
         ProjectEvent::JobScheduled(x100_core::job::Job {
             id: wake,
             when: Schedule::Once { at: soon },
             does: ProjectJob::Wake {
-                scheduled_by: f.ceo,
-                agent: f.ceo,
+                scheduled_by: f.lead,
+                agent: f.lead,
                 note: "Check the launch".into(),
             },
         }),
@@ -608,13 +608,13 @@ fn an_agent_waiting_for_a_connection_is_stuck_only_when_every_reason_needs_a_set
     assert!(wrong.is_empty(), "listed wrongly: {wrong:#?}");
 }
 
-fn chief_without_leases(f: &x100_core::testing::Fernleaf) -> LogBuilder {
+fn lead_without_leases(f: &x100_core::testing::Fernleaf) -> LogBuilder {
     use x100_core::run::{Failure, LeaseEvent};
     let mut b = LogBuilder::after(f.log.clone());
     let live: Vec<Lease> = b
         .state()
         .leases()
-        .filter(|d| d.run.agent == f.ceo && d.state.is_live())
+        .filter(|d| d.run.agent == f.lead && d.state.is_live())
         .map(|d| d.lease)
         .collect();
     for lease in live {
@@ -659,10 +659,10 @@ fn an_agent_that_waited_for_a_connection_past_its_deadline_is_listed_until_a_con
     use x100_core::inbox::InboxItem;
     use x100_core::run::LeaseStart;
     let f = fernleaf();
-    let mut b = chief_without_leases(&f);
-    let late = Key::WaitedTooLong(f.ceo);
+    let mut b = lead_without_leases(&f);
+    let late = Key::WaitedTooLong(f.lead);
     b.deliver(
-        f.ceo,
+        f.lead,
         InboxItem::Message {
             message: f.budget_question,
         },
@@ -671,14 +671,14 @@ fn an_agent_that_waited_for_a_connection_past_its_deadline_is_listed_until_a_con
     b.push(
         Actor::Daemon,
         ProjectEvent::Agent {
-            agent: f.ceo,
+            agent: f.lead,
             event: AgentEvent::NoRoom(why.clone()),
         },
     );
     let began = b.now();
-    let open_before = b.state().agent(f.ceo).unwrap().open_tasks.clone();
+    let open_before = b.state().agent(f.lead).unwrap().open_tasks.clone();
     assert!(!has(b.state(), late), "the wait is not yet too long");
-    room_wait_deadline_passes(&mut b, f.ceo);
+    room_wait_deadline_passes(&mut b, f.lead);
     let s = b.state();
     let item = s
         .waiting()
@@ -689,28 +689,36 @@ fn an_agent_that_waited_for_a_connection_past_its_deadline_is_listed_until_a_con
         item,
         x100_core::fold::Waiting {
             kind: WaitingKind::Stuck {
-                agent: f.ceo,
+                agent: f.lead,
                 why: Stuck::WaitedTooLong { why: why.clone() }
             },
             since: began,
         }
     );
-    let chief = s.agent(f.ceo).unwrap();
+    let project_lead = s.agent(f.lead).unwrap();
     assert_eq!(
-        chief.state,
+        project_lead.state,
         x100_core::agent::AgentState::Waiting(x100_core::agent::Waiting::ForRoom(why)),
         "it goes on waiting"
     );
-    assert_eq!(chief.open_tasks, open_before, "its tasks stay with it");
+    assert_eq!(
+        project_lead.open_tasks, open_before,
+        "its tasks stay with it"
+    );
     b.push(
         Actor::Daemon,
         ProjectEvent::Agent {
-            agent: f.ceo,
+            agent: f.lead,
             event: AgentEvent::RoomFound,
         },
     );
     let on = on_of(b.state());
-    b.grant_lease(f.ceo, on, x100_core::effort::Effort::High, LeaseStart::Wake);
+    b.grant_lease(
+        f.lead,
+        on,
+        x100_core::effort::Effort::High,
+        LeaseStart::Wake,
+    );
     assert!(!has(b.state(), late), "{:?}", keys(b.state()));
 }
 
@@ -719,7 +727,7 @@ fn an_agent_whose_connections_failed_three_times_waits_until_a_turn_of_its_ends(
     use x100_core::inbox::InboxItem;
     use x100_core::run::{Failure, LeaseEvent, LeaseStart};
     let f = fernleaf();
-    let mut b = chief_without_leases(&f);
+    let mut b = lead_without_leases(&f);
     let on = on_of(b.state());
     let fail = |b: &mut LogBuilder, agent, failure: Failure| {
         let d = b.grant_lease(
@@ -738,23 +746,23 @@ fn an_agent_whose_connections_failed_three_times_waits_until_a_turn_of_its_ends(
     };
     let brief = b
         .state()
-        .current_task(f.ceo)
+        .current_task(f.lead)
         .expect("the chief's brief")
         .task
         .id;
     b.deliver(
-        f.ceo,
+        f.lead,
         InboxItem::Message {
             message: f.budget_question,
         },
     );
-    fail(&mut b, f.ceo, Failure::StreamBroke);
-    fail(&mut b, f.ceo, Failure::StreamBroke);
+    fail(&mut b, f.lead, Failure::StreamBroke);
+    fail(&mut b, f.lead, Failure::StreamBroke);
     let last = Failure::Error {
         detail: "could not create the worktree: No space left on device".into(),
         provider: None,
     };
-    fail(&mut b, f.ceo, last.clone());
+    fail(&mut b, f.lead, last.clone());
     let stuck = |b: &LogBuilder, agent| {
         b.state()
             .waiting()
@@ -763,7 +771,7 @@ fn an_agent_whose_connections_failed_three_times_waits_until_a_turn_of_its_ends(
             .map(|w| w.kind)
     };
     let held = WaitingKind::Stuck {
-        agent: f.ceo,
+        agent: f.lead,
         why: Stuck::ConnectionsFailed {
             failures: 3,
             task: Some(brief),
@@ -772,7 +780,7 @@ fn an_agent_whose_connections_failed_three_times_waits_until_a_turn_of_its_ends(
         },
     };
     assert_eq!(
-        stuck(&b, f.ceo),
+        stuck(&b, f.lead),
         Some(held.clone()),
         "{:?}",
         keys(b.state())
@@ -785,14 +793,14 @@ fn an_agent_whose_connections_failed_three_times_waits_until_a_turn_of_its_ends(
         "the brief stays with the chief"
     );
     b.deliver(
-        f.ceo,
+        f.lead,
         InboxItem::TurnFailed {
             task: Some(brief),
             failure: last.clone(),
             redoing: vec![],
         },
     );
-    assert_eq!(stuck(&b, f.ceo), Some(held));
+    assert_eq!(stuck(&b, f.lead), Some(held));
     let retry_at = x100_core::time::Timestamp::from_millis(9_000_000_000_000);
     b.push(
         Actor::Daemon,
@@ -800,14 +808,14 @@ fn an_agent_whose_connections_failed_three_times_waits_until_a_turn_of_its_ends(
             id: x100_core::id::JobId::from_u128(0x7e7),
             when: x100_core::job::Schedule::Once { at: retry_at },
             does: x100_core::job::ProjectJob::Routine(x100_core::job::ProjectRoutine::RetryHeld {
-                agent: f.ceo,
+                agent: f.lead,
             }),
         }),
     );
     assert_eq!(
-        stuck(&b, f.ceo),
+        stuck(&b, f.lead),
         Some(WaitingKind::Stuck {
-            agent: f.ceo,
+            agent: f.lead,
             why: Stuck::ConnectionsFailed {
                 failures: 3,
                 task: Some(brief),
@@ -821,7 +829,7 @@ fn an_agent_whose_connections_failed_three_times_waits_until_a_turn_of_its_ends(
         .state()
         .agents()
         .find(|a| {
-            a.id != f.ceo
+            a.id != f.lead
                 && a.state != x100_core::agent::AgentState::Retired
                 && b.state().current_task(a.id).is_none()
                 && a.leases
@@ -938,7 +946,7 @@ fn a_blocked_harness_is_the_daemons_item_while_a_project_allows_it() {
 }
 
 #[test]
-fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_chief() {
+fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_lead() {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log);
     let report = Report {
@@ -958,10 +966,10 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_chief() 
     let gave_up = Key::GaveUp(f.brief);
     assert!(has(b.state(), gave_up), "{:?}", keys(b.state()));
     b.push(
-        Actor::Agent(f.ceo),
+        Actor::Agent(f.lead),
         ProjectEvent::MessageSent(Message {
             id: x100_core::id::MessageId::from_u128(90),
-            route: Route::CeoToBuilder,
+            route: Route::LeadToBuilder,
             body: "The brief stalled.".into(),
             attachments: vec![],
             in_reply_to: None,
@@ -973,7 +981,7 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_chief() 
         Actor::Builder,
         ProjectEvent::MessageSent(Message {
             id: x100_core::id::MessageId::from_u128(91),
-            route: Route::BuilderToCeo,
+            route: Route::BuilderToLead,
             body: "Start it over, smaller.".into(),
             attachments: vec![],
             in_reply_to: None,
@@ -988,13 +996,13 @@ fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_bef
     use x100_core::inbox::InboxItem;
     use x100_core::run::{Failure, LeaseEvent, LeaseStart};
     let f = fernleaf();
-    let mut b = chief_without_leases(&f);
+    let mut b = lead_without_leases(&f);
     let on = on_of(b.state());
     let agent = b
         .state()
         .agents()
         .find(|a| {
-            a.id != f.ceo
+            a.id != f.lead
                 && a.state == x100_core::agent::AgentState::Idle
                 && a.open_tasks.is_empty()
                 && a.leases
@@ -1052,7 +1060,7 @@ fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_bef
         },
     );
     b.push(
-        Actor::Agent(f.ceo),
+        Actor::Agent(f.lead),
         ProjectEvent::Agent {
             agent,
             event: AgentEvent::Retired,
@@ -1118,7 +1126,7 @@ fn a_failed_report_waits_until_its_delegator_reviews_it() {
         Actor::Builder,
         ProjectEvent::MessageSent(Message {
             id: x100_core::id::MessageId::from_u128(92),
-            route: Route::BuilderToCeo,
+            route: Route::BuilderToLead,
             body: "How is the API going?".into(),
             attachments: vec![],
             in_reply_to: None,

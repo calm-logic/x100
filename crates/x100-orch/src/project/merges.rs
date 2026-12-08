@@ -103,15 +103,15 @@ impl Loop {
                     .find(|(_, l)| l.lease == lease && l.state == LiveState::Warm)
                     .map(|(s, _)| *s);
                 if let Some(slot) = slot {
-                    let keep_chief_open = self.ctx.store.log.with_state(|s| {
-                        s.project().is_some_and(|p| p.ceo == slot.0)
+                    let keep_lead_open = self.ctx.store.log.with_state(|s| {
+                        s.project().is_some_and(|p| p.lead == slot.0)
                             && !matches!(
                                 s.agent(slot.0).map(|a| &a.state),
                                 Some(AgentState::Waiting(Waiting::ForRoom(_)))
                             )
                             && x100_router::has_active_tasks(s)
                     });
-                    if !keep_chief_open {
+                    if !keep_lead_open {
                         self.end(slot, RetireReason::WarmTooLong, None).await;
                     }
                 }

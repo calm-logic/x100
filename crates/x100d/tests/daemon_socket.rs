@@ -391,8 +391,10 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
     the_probe_sees_the_socket_where_it_is(&env, &socket);
 
     let project = create_project(&client, &env, "fernleaf").await;
-    let ceo: AgentId = client
-        .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|p| p.ceo))
+    let lead: AgentId = client
+        .wait_for(WAIT, |s| {
+            s.projects.get(&project)?.project().map(|p| p.lead)
+        })
         .await
         .unwrap();
 
@@ -452,7 +454,7 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
 
     ask(&client, project, "PROBE\n", "probed").await;
     let worktree =
-        x100_store::Git::new(PathBuf::from(env.project_dir("fernleaf"))).worktree_path(ceo);
+        x100_store::Git::new(PathBuf::from(env.project_dir("fernleaf"))).worktree_path(lead);
     let out = std::fs::read_to_string(worktree.join("probe.txt")).expect("the agent's probe");
     contained("the agent's sandbox", &out, &socket, &cert);
     shares_the_toolchain("the agent's sandbox", &out, &home);

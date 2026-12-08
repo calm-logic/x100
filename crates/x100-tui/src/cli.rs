@@ -635,7 +635,7 @@ async fn chat(client: &Client, id: ProjectId, follow: Follow) -> Result<(), Stop
                             ChatItem::Message(m) => {
                                 let m = p.message(*m)?;
                                 let who = match m.message.route {
-                                    Route::BuilderToCeo => "you",
+                                    Route::BuilderToLead => "you",
                                     Route::DaemonToBuilder => "x100",
                                     _ => "lead",
                                 };

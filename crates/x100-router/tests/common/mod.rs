@@ -187,20 +187,20 @@ pub fn occupied(n: u32, login: Option<&str>) -> Occupancy {
 
 pub struct Project {
     pub b: LogBuilder,
-    pub ceo: AgentId,
+    pub lead: AgentId,
     pub team_lead: AgentId,
 }
 
 impl Project {
     pub fn new(allowed: &[HarnessId], range: EffortRange, budget: Money, total: Money) -> Self {
         let mut b = LogBuilder::new(START);
-        let ceo = AgentId::from_u128(1);
+        let lead = AgentId::from_u128(1);
         let team_lead = AgentId::from_u128(2);
         b.push(
             Actor::Builder,
             ProjectEvent::Created {
                 name: "Fernleaf".into(),
-                ceo,
+                lead,
                 charter: "c".into(),
                 effort: EffortRange::FULL,
                 settings: Settings {
@@ -217,9 +217,9 @@ impl Project {
                 },
             },
         );
-        b.rename(ceo, "Shop", "A shop.");
+        b.rename(lead, "Shop", "A shop.");
         b.push(
-            Actor::Agent(ceo),
+            Actor::Agent(lead),
             ProjectEvent::AgentAdded(Agent {
                 id: team_lead,
                 role: "Tech".into(),
@@ -232,12 +232,12 @@ impl Project {
                 max_concurrency: 1,
             }),
         );
-        Project { b, ceo, team_lead }
+        Project { b, lead, team_lead }
     }
 
     pub fn task(&mut self, effort: Effort) -> TaskId {
         self.b
-            .open_delegated(Party::Agent(self.ceo), self.team_lead, "t", "a", effort)
+            .open_delegated(Party::Agent(self.lead), self.team_lead, "t", "a", effort)
     }
 
     pub fn task_on(
@@ -246,7 +246,7 @@ impl Project {
         models: Vec<x100_core::harness::ModelChoice>,
     ) -> TaskId {
         self.b
-            .open_delegated_on(Party::Agent(self.ceo), self.team_lead, effort, models)
+            .open_delegated_on(Party::Agent(self.lead), self.team_lead, effort, models)
     }
 
     pub fn spend(&mut self, payer: Payer, micros: u64) {

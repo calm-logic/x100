@@ -152,15 +152,15 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
             seq: t.seq,
         });
     }
-    let ceo = state.project().map(|p| p.ceo);
+    let lead = state.project().map(|p| p.lead);
     let open: Vec<_> = state
         .tasks()
         .filter(|t| matches!(t.state, TaskState::Open))
         .filter(|t| state.reflection_of(t.task.id).is_none())
         .collect();
-    if let (Some(ceo), Some(oldest)) = (ceo, open.iter().min_by_key(|t| (t.opened, t.seq))) {
+    if let (Some(lead), Some(oldest)) = (lead, open.iter().min_by_key(|t| (t.opened, t.seq))) {
         out.push(Candidate {
-            manager: ceo,
+            manager: lead,
             work: StuckWork::Open {
                 tasks: open.iter().map(|t| t.task.id).collect(),
                 since: oldest.opened,

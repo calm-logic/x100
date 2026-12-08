@@ -128,7 +128,7 @@ fn whole_team(p: &ProjectState) -> BTreeMap<String, usize> {
     let mut out = BTreeMap::new();
     for a in p.agents().filter(|a| !team.is_retired(a.id)) {
         let place = match team.position(a.id).unwrap() {
-            Position::Ceo { effort } => format!("chief {effort:?}"),
+            Position::Lead { effort } => format!("chief {effort:?}"),
             Position::TeamLead { effort, budget } => format!("lead {effort:?} {}", budget.micros()),
             Position::Worker { effort, .. } => format!("worker {effort:?}"),
         };
@@ -226,7 +226,7 @@ async fn with_the_setting_on_the_stalls_reflection_adds_a_team_lead_that_round_f
         p.waiting()
     );
     let change = p.team_history().last().unwrap().clone();
-    assert_eq!(change.by, ChangedBy::Chief);
+    assert_eq!(change.by, ChangedBy::Lead);
     assert_eq!(
         change.round,
         Some(RoundNo(4)),
@@ -279,7 +279,7 @@ async fn with_the_setting_on_the_stalls_reflection_adds_a_team_lead_that_round_f
     let changes = p
         .team_history()
         .iter()
-        .filter(|c| c.by == ChangedBy::Chief)
+        .filter(|c| c.by == ChangedBy::Lead)
         .count();
     assert_eq!(changes, 1);
     assert_eq!(team_when_found(&client, project).await, expected_team());
@@ -364,16 +364,16 @@ async fn with_the_setting_off_the_same_change_waits_for_approve_and_gives_the_sa
     let held = client
         .wait_for(Duration::from_secs(180), |s| {
             let p = s.projects.get(&project)?;
-            let ceo = p.project()?.ceo;
-            let lease = p.lease(p.acting_lease(ceo)?)?;
+            let lead = p.project()?.lead;
+            let lease = p.lease(p.acting_lease(lead)?)?;
             if lease.state != LeaseState::Warm {
                 return None;
             }
-            if p.agent(ceo)?.waits.is_empty() {
+            if p.agent(lead)?.waits.is_empty() {
                 return None;
             }
             p.held_actions()
-                .find(|h| h.action.agent == ceo)
+                .find(|h| h.action.agent == lead)
                 .map(|h| h.action.id)
         })
         .await
@@ -463,7 +463,7 @@ steps = [
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_cited_event_its_reflection_was_not_given_holds_the_chiefs_change() {
+async fn a_cited_event_its_reflection_was_not_given_holds_the_leads_change() {
     let (head, rest) = ON
         .split_once("# Round 4, with the stall's reflection.\n")
         .unwrap();
@@ -481,8 +481,8 @@ async fn a_cited_event_its_reflection_was_not_given_holds_the_chiefs_change() {
         .wait_for(Duration::from_secs(120), |s| {
             let p = s.projects.get(&project)?;
             let open = p.open_reflection()?;
-            let ceo = p.project()?.ceo;
-            let waiting = !p.agent(ceo)?.waits.is_empty();
+            let lead = p.project()?.lead;
+            let waiting = !p.agent(lead)?.waits.is_empty();
             (open.reflection.trigger == Trigger::Stalled { round: RoundNo(3) } && waiting)
                 .then(|| p.clone())
         })
@@ -552,7 +552,7 @@ async fn a_cited_event_its_reflection_was_not_given_holds_the_chiefs_change() {
             let p = s.projects.get(&project)?;
             p.team_history()
                 .iter()
-                .any(|c| c.by == ChangedBy::Chief)
+                .any(|c| c.by == ChangedBy::Lead)
                 .then(|| p.clone())
         })
         .await
@@ -688,12 +688,12 @@ async fn with_the_setting_on_a_change_played_again_after_a_restart_is_applied_on
         [ActionState::CarriedOut, ActionState::Failed]
     );
     assert_eq!(p.held_actions().count(), 0, "nothing waits for the builder");
-    let by_chief = p
+    let by_lead = p
         .team_history()
         .iter()
-        .filter(|c| c.by == ChangedBy::Chief)
+        .filter(|c| c.by == ChangedBy::Lead)
         .count();
-    assert_eq!(by_chief, 1);
+    assert_eq!(by_lead, 1);
     assert_eq!(
         p.agents().filter(|a| a.role == "Research").count(),
         1,
@@ -742,8 +742,8 @@ async fn a_change_proposed_in_a_turn_running_when_the_pause_lands_is_held_until_
     let _daemon = env.spawn();
     let client = env.client().await;
     let project = climb(&client, &env, true).await;
-    let ceo = client.project(project).unwrap().project().unwrap().ceo;
-    let worktree = x100_store::Git::new(env.project_dir("climb")).worktree_path(ceo);
+    let lead = client.project(project).unwrap().project().unwrap().lead;
+    let worktree = x100_store::Git::new(env.project_dir("climb")).worktree_path(lead);
     let until = std::time::Instant::now() + Duration::from_secs(180);
     while !worktree.join("started.txt").exists() {
         assert!(

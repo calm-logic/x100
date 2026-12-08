@@ -105,7 +105,7 @@ impl CapacityView {
         };
         let place = |a: &x100_core::fold::AgentRecord| {
             let role = match project.project().and_then(|p| p.team.position(a.id)) {
-                Some(Position::Ceo { .. }) => 0,
+                Some(Position::Lead { .. }) => 0,
                 Some(Position::TeamLead { .. }) => 1,
                 _ => 2,
             };

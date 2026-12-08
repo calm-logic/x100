@@ -272,7 +272,7 @@ fn worked_example() -> String {
     let log = fernleaf().log;
     let prj = id(x100_core::id::ProjectId::new, 1);
     let agt = log.iter().find_map(|e| match &e.event {
-        x100_core::event::ProjectEvent::Created { ceo, .. } => Some(*ceo),
+        x100_core::event::ProjectEvent::Created { lead, .. } => Some(*lead),
         _ => None,
     });
     let n = |k: u64| Id::Number(k);

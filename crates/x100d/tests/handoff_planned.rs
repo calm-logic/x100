@@ -54,15 +54,15 @@ async fn planned(
 ) -> (Rig, TaskId, x100_core::fold::LeaseRecord) {
     let rig = Rig::start(&word.to_lowercase(), &turns(word, work)).await;
     rig.client
-        .set_effort_range(rig.project, rig.ceo, EffortRange::FULL)
+        .set_effort_range(rig.project, rig.lead, EffortRange::FULL)
         .await
         .unwrap();
     let task = rig.brief(word).await;
-    let ceo = rig.ceo;
+    let lead = rig.lead;
     if let Some(change) = change {
-        let held = rig.begins(ceo, "run").await;
+        let held = rig.begins(lead, "run").await;
         change(&rig).await;
-        std::fs::write(rig.worktree(ceo).join("release"), "").unwrap();
+        std::fs::write(rig.worktree(lead).join("release"), "").unwrap();
         assert_eq!(rig.state().lease(held).unwrap().state, LeaseState::Running);
     }
     rig.until("the task is reported", |p| {
@@ -76,7 +76,7 @@ async fn planned(
         .position(|e| matches!(&e.event, ProjectEvent::Lease { event: LeaseEvent::HandoffStarted(r), .. } if *r == reason))
         .unwrap_or_else(|| {
             let leases: Vec<_> = rig
-                .leases_of(ceo)
+                .leases_of(lead)
                 .into_iter()
                 .map(|d| (d.grant.effort, d.grant.why, d.state))
                 .collect();
@@ -102,7 +102,7 @@ async fn planned(
         })
         .expect("the last turn ends");
     let new = rig
-        .leases_since(ceo, old)
+        .leases_since(lead, old)
         .get(1)
         .cloned()
         .expect("a new connection");
@@ -194,7 +194,7 @@ async fn a_connection_below_its_agents_narrowed_range_hands_off() {
         Box::pin(async move {
             let range = EffortRange::new(Effort::Max, Effort::Max).unwrap();
             rig.client
-                .set_effort_range(rig.project, rig.ceo, range)
+                .set_effort_range(rig.project, rig.lead, range)
                 .await
                 .unwrap();
         })

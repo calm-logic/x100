@@ -24,7 +24,7 @@ pub(super) fn post_to_lead(
     mentions: &[x100_core::id::AgentId],
     question: &Option<x100_core::message::Question>,
 ) -> Result<Plan, Refusal> {
-    if !at.is_ceo() {
+    if !at.is_lead() {
         return Err(
             "only the project lead posts to `lead`: post to your task thread or include it \
              in your report"
@@ -67,7 +67,7 @@ pub(super) fn post_to_lead(
             Actor::Agent(me),
             ProjectEvent::MessageSent(Message {
                 id,
-                route: Route::CeoToBuilder,
+                route: Route::LeadToBuilder,
                 body: text.to_owned(),
                 attachments: attachments.to_vec(),
                 in_reply_to: reply_to,
@@ -129,7 +129,7 @@ impl At<'_> {
     pub(super) fn party_to(&self, route: &Route) -> bool {
         let me = self.id();
         match *route {
-            Route::BuilderToCeo | Route::CeoToBuilder | Route::DaemonToBuilder => self.is_ceo(),
+            Route::BuilderToLead | Route::LeadToBuilder | Route::DaemonToBuilder => self.is_lead(),
             Route::BuilderToAgent { to } => me == to,
             Route::Between { from, to } => me == from || me == to,
         }

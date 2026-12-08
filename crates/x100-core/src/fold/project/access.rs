@@ -78,7 +78,7 @@ impl ProjectState {
             Given::Mention { message, written } => {
                 s.by == Actor::Builder
                     && self.messages.get(message).is_some_and(|m| {
-                        m.message.route == Route::BuilderToCeo
+                        m.message.route == Route::BuilderToLead
                             && written.as_ref().is_none_or(|w| {
                                 mentions(&m.message.body).iter().any(|n| n.written == *w)
                             })
@@ -139,7 +139,7 @@ impl ProjectState {
     }
 
     pub(super) fn access_named(&mut self, m: &Message) {
-        if m.route != Route::BuilderToCeo || self.access.denied.is_empty() {
+        if m.route != Route::BuilderToLead || self.access.denied.is_empty() {
             return;
         }
         let named: Vec<String> = mentions(&m.body)

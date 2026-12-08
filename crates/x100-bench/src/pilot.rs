@@ -221,7 +221,7 @@ mod tests {
             reflections: Vec::new(),
             operator: Vec::new(),
             waiting_at_end: Vec::new(),
-            chief: None,
+            lead: None,
             windows: Vec::new(),
             cache: None,
             seconds: 1.0,

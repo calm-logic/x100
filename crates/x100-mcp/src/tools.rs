@@ -1262,7 +1262,7 @@ mod tests {
     }
 
     #[test]
-    fn no_tool_says_chief() {
+    fn no_tool_says_lead() {
         for spec in TOOLS {
             let text = format!(
                 "{} {} {}",

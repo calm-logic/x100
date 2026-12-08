@@ -65,9 +65,9 @@ impl ProjectState {
     ) -> Result<(), Fail> {
         let record = Record::Task(r.task);
         let task = self.tasks.get(&r.task).ok_or(unknown(record))?;
-        let ceo = self.project.as_ref().map(|p| p.ceo);
-        let for_ceo = task.state.assignment().map(|a| Some(a.assignee)) == Some(ceo);
-        if !for_ceo || self.reflection_of(r.task).is_some() || self.open_reflection().is_some() {
+        let lead = self.project.as_ref().map(|p| p.lead);
+        let for_lead = task.state.assignment().map(|a| Some(a.assignee)) == Some(lead);
+        if !for_lead || self.reflection_of(r.task).is_some() || self.open_reflection().is_some() {
             return Err((Some(record), Corrupt::Duplicate));
         }
         let after = self.reflections.last().map(|r| r.seq);
@@ -80,7 +80,7 @@ impl ProjectState {
             signals,
             proposals: Vec::new(),
         });
-        if let Some(open) = ceo
+        if let Some(open) = lead
             .and_then(|c| self.agents.get_mut(&c))
             .map(|a| &mut a.open_tasks)
         {
@@ -90,8 +90,8 @@ impl ProjectState {
         ch.part(ProjectPart::Team)
             .part(ProjectPart::Tasks)
             .record(record);
-        if let Some(ceo) = ceo {
-            ch.record(Record::Agent(ceo));
+        if let Some(lead) = lead {
+            ch.record(Record::Agent(lead));
         }
         Ok(())
     }
@@ -116,7 +116,7 @@ impl ProjectState {
                 action,
                 event: ActionEvent::Denied,
             } => self.denied(s, *action).into_iter().collect(),
-            ProjectEvent::MessageSent(m) if m.route == Route::BuilderToCeo => {
+            ProjectEvent::MessageSent(m) if m.route == Route::BuilderToLead => {
                 self.builder_said(s, m).into_iter().collect()
             }
             ProjectEvent::Commented(c) => self.builder_commented(s, c).into_iter().collect(),
@@ -281,13 +281,13 @@ impl ProjectState {
     }
 
     fn builder_said(&self, s: Stamp, m: &crate::message::Message) -> Option<Signal> {
-        let ceo = self.project.as_ref()?.ceo;
+        let lead = self.project.as_ref()?.lead;
         if m.in_reply_to.is_some() || self.open_questions().next().is_some() {
             return None;
         }
         let working = self.tasks.values().find(|t| {
             matches!(&t.state, TaskState::InProgress(a)
-                if a.delegator == Party::Builder && a.assignee == ceo)
+                if a.delegator == Party::Builder && a.assignee == lead)
                 && self.reflection_of(t.task.id).is_none()
         });
         if let Some(t) = working {
@@ -295,7 +295,7 @@ impl ProjectState {
                 s,
                 SignalKind::Steered,
                 Strength::Weak,
-                Some(ceo),
+                Some(lead),
                 Some(t.task.id),
                 &m.body,
             ));
@@ -312,7 +312,7 @@ impl ProjectState {
                 ChatItem::Message(id) => self
                     .messages
                     .get(id)
-                    .filter(|r| r.message.route == Route::BuilderToCeo)
+                    .filter(|r| r.message.route == Route::BuilderToLead)
                     .map(|_| None),
                 ChatItem::Report { .. } => None,
             })??;
@@ -320,7 +320,7 @@ impl ProjectState {
             s,
             SignalKind::Corrected,
             Strength::Medium,
-            Some(ceo),
+            Some(lead),
             Some(reported),
             &m.body,
         ))
@@ -350,7 +350,7 @@ impl ProjectState {
                     }
                 }
             }
-            Target::SpecItem { .. } | Target::Spec(_) => (None, self.project.as_ref()?.ceo),
+            Target::SpecItem { .. } | Target::Spec(_) => (None, self.project.as_ref()?.lead),
         };
         let finished = task
             .and_then(|t| self.task_state(t))
@@ -430,7 +430,7 @@ impl ProjectState {
             .count();
         let flat = u32::try_from(flat).unwrap_or(u32::MAX);
         let direction = self.objective().map(|o| o.objective.direction);
-        let ceo = self.project.as_ref().map(|p| p.ceo);
+        let lead = self.project.as_ref().map(|p| p.lead);
         let here = |n: Option<crate::objective::Score>| {
             n.map_or_else(|| "no score".to_owned(), |sc| sc.to_string())
         };
@@ -447,7 +447,7 @@ impl ProjectState {
         );
         let mut out = Vec::new();
         let mut add = |kind, strength, stall| {
-            let mut signal = self.about(s, kind, strength, ceo, None, &words);
+            let mut signal = self.about(s, kind, strength, lead, None, &words);
             signal.round = Some(round);
             signal.stall = stall;
             out.push(signal);
@@ -519,14 +519,14 @@ impl ProjectState {
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Place {
-    Chief,
+    Lead,
     TeamLead,
     Worker,
 }
 
 fn kind(p: &Position) -> Place {
     match p {
-        Position::Ceo { .. } => Place::Chief,
+        Position::Lead { .. } => Place::Lead,
         Position::TeamLead { .. } => Place::TeamLead,
         Position::Worker { .. } => Place::Worker,
     }

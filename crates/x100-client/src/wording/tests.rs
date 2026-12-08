@@ -119,7 +119,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
     let at = log.last().unwrap().at;
     let task = TaskId::from_u128(900);
     let action = ActionId::from_u128(900);
-    let lease = state.agent(f.ceo).unwrap().leases.last().copied().unwrap();
+    let lease = state.agent(f.lead).unwrap().leases.last().copied().unwrap();
     let report = Report {
         outcome: Outcome::Completed,
         summary: "Corrected Tech's note.".into(),
@@ -146,7 +146,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
                 },
                 opening: O::Delegated(Assignment {
                     delegator: Party::Builder,
-                    assignee: f.ceo,
+                    assignee: f.lead,
                     effort: x100_core::effort::Effort::Medium,
                     models: vec![],
                     parent_tier: None,
@@ -166,10 +166,10 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
             }),
         ),
         (
-            Actor::Agent(f.ceo),
+            Actor::Agent(f.lead),
             ProjectEvent::ActionProposed(x100_core::action::Action {
                 id: action,
-                agent: f.ceo,
+                agent: f.lead,
                 request: x100_core::action::Request::Tool {
                     lease,
                     call: ToolCall::ProposeChange(Proposal::Skill {
@@ -183,7 +183,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
             }),
         ),
         (
-            Actor::Agent(f.ceo),
+            Actor::Agent(f.lead),
             ProjectEvent::Task {
                 task,
                 event: TaskEvent::Reported(report),
@@ -248,19 +248,19 @@ fn the_project_leads_first_connection_after_its_rating_says_its_tier_and_why() {
     use x100_core::message::{Message, Route};
     use x100_core::money::{Money, Percent};
     use x100_core::project::Settings;
-    use x100_core::rating::{ChiefRating, Difficulty, Rated};
+    use x100_core::rating::{Difficulty, LeadRating, Rated};
     use x100_core::testing::{LogBuilder, START, opus, sonnet};
 
     let daemon = DaemonState::fold(&daemon_log(START)).expect("folds");
     let files = HashMap::new();
-    let ceo = AgentId::from_u128(1);
+    let lead = AgentId::from_u128(1);
     let lines = |rated: Rated, on: x100_core::harness::HarnessModel| -> Vec<String> {
         let mut b = LogBuilder::new(START);
         b.push(
             Actor::Builder,
             ProjectEvent::Created {
                 name: "Fernleaf".into(),
-                ceo,
+                lead,
                 charter: "c".into(),
                 effort: EffortRange::FULL,
                 settings: Settings {
@@ -282,7 +282,7 @@ fn the_project_leads_first_connection_after_its_rating_says_its_tier_and_why() {
             Actor::Builder,
             ProjectEvent::MessageSent(Message {
                 id: message,
-                route: Route::BuilderToCeo,
+                route: Route::BuilderToLead,
                 body: "build it".into(),
                 attachments: Vec::new(),
                 in_reply_to: None,
@@ -291,9 +291,9 @@ fn the_project_leads_first_connection_after_its_rating_says_its_tier_and_why() {
         );
         b.push(
             Actor::Daemon,
-            ProjectEvent::ChiefRated(ChiefRating::new(message, rated)),
+            ProjectEvent::LeadRated(LeadRating::new(message, rated)),
         );
-        let first = b.grant_lease(ceo, on.clone(), Effort::High, LeaseStart::Wake);
+        let first = b.grant_lease(lead, on.clone(), Effort::High, LeaseStart::Wake);
         b.push(
             Actor::Daemon,
             ProjectEvent::Lease {
@@ -301,7 +301,7 @@ fn the_project_leads_first_connection_after_its_rating_says_its_tier_and_why() {
                 event: x100_core::run::LeaseEvent::Failed(x100_core::run::Failure::StreamBroke),
             },
         );
-        b.grant_lease(ceo, on, Effort::High, LeaseStart::Wake);
+        b.grant_lease(lead, on, Effort::High, LeaseStart::Wake);
         let state = b.state().clone();
         let names = Names {
             project: &state,
@@ -314,7 +314,7 @@ fn the_project_leads_first_connection_after_its_rating_says_its_tier_and_why() {
             .filter(|e| {
                 matches!(
                     e.event,
-                    ProjectEvent::ChiefRated(_)
+                    ProjectEvent::LeadRated(_)
                         | ProjectEvent::Run {
                             event: x100_core::run::RunEvent::LeaseGranted { .. },
                             ..
@@ -424,7 +424,7 @@ fn a_connection_stopped_on_a_spent_account_names_the_account_why_and_until_when(
 
     let daemon = DaemonState::fold(&daemon_log(START)).expect("folds");
     let files = HashMap::new();
-    let ceo = AgentId::from_u128(1);
+    let lead = AgentId::from_u128(1);
     let said = "You have exhausted your quota on this model.";
     let text = |resets_at, backoff| -> String {
         let mut b = LogBuilder::new(START);
@@ -432,7 +432,7 @@ fn a_connection_stopped_on_a_spent_account_names_the_account_why_and_until_when(
             Actor::Builder,
             ProjectEvent::Created {
                 name: "Fernleaf".into(),
-                ceo,
+                lead,
                 charter: "c".into(),
                 effort: EffortRange::FULL,
                 settings: Settings {
@@ -449,7 +449,7 @@ fn a_connection_stopped_on_a_spent_account_names_the_account_why_and_until_when(
                 },
             },
         );
-        let lease = b.grant_lease(ceo, opus(), Effort::High, LeaseStart::Wake);
+        let lease = b.grant_lease(lead, opus(), Effort::High, LeaseStart::Wake);
         b.push(
             Actor::Daemon,
             ProjectEvent::Lease {
@@ -515,13 +515,13 @@ fn the_log_says_what_chose_each_connections_model_and_when_the_pick_changes() {
 
     let daemon = DaemonState::fold(&daemon_log(START)).expect("folds");
     let files = HashMap::new();
-    let ceo = AgentId::from_u128(1);
+    let lead = AgentId::from_u128(1);
     let mut b = LogBuilder::new(START);
     b.push(
         Actor::Builder,
         ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo,
+            lead,
             charter: "c".into(),
             effort: EffortRange::FULL,
             settings: Settings {
@@ -559,7 +559,7 @@ fn the_log_says_what_chose_each_connections_model_and_when_the_pick_changes() {
         },
         Chosen::Fixed,
     ] {
-        let d = b.grant_lease(ceo, opus(), Effort::High, LeaseStart::Wake);
+        let d = b.grant_lease(lead, opus(), Effort::High, LeaseStart::Wake);
         leases.push((d, chosen));
         b.push(
             Actor::Daemon,

@@ -68,7 +68,7 @@ fn search_tasks_by_a_title_word_finds_the_task_and_an_unknown_parent_is_refused(
             ..Default::default()
         },
     };
-    let found = reply(&s.call(s.f.ceo, &call).unwrap());
+    let found = reply(&s.call(s.f.lead, &call).unwrap());
     let listed: Vec<&str> = found["matches"]
         .as_array()
         .unwrap()
@@ -84,7 +84,7 @@ fn search_tasks_by_a_title_word_finds_the_task_and_an_unknown_parent_is_refused(
         },
     };
     let refused = s
-        .call(s.f.ceo, &bad)
+        .call(s.f.lead, &bad)
         .expect_err("an unknown parent is refused");
     assert!(refused.contains("T-999"), "{refused}");
 }
@@ -126,7 +126,7 @@ fn read_task_refuses_an_unknown_task_and_a_name_that_is_neither_an_id_nor_a_numb
     let s = scene();
     let missing = s
         .call(
-            s.f.ceo,
+            s.f.lead,
             &ToolCall::ReadTask {
                 task: "T-999".into(),
             },
@@ -135,7 +135,7 @@ fn read_task_refuses_an_unknown_task_and_a_name_that_is_neither_an_id_nor_a_numb
     assert!(missing.contains("T-999"), "{missing}");
     let neither = s
         .call(
-            s.f.ceo,
+            s.f.lead,
             &ToolCall::ReadTask {
                 task: "the site".into(),
             },
@@ -156,7 +156,7 @@ fn a_planned_task_is_found_under_new_idea_with_the_id_a_discard_needs() {
         .expect("the scene has a planned task to find");
     let found = reply(
         &s.call(
-            s.f.ceo,
+            s.f.lead,
             &ToolCall::SearchTasks {
                 filter: TaskFilter {
                     status: vec![TaskStatus::Open],
@@ -268,7 +268,7 @@ fn search_tasks_takes_the_view_s_fields_and_free_text_as_the_model_writes_them()
         panic!("a search: {call:?}")
     };
     assert_eq!(filter.priority, vec![x100_core::capacity::Priority::Normal]);
-    let found = reply(&s.call(s.f.ceo, &call).unwrap());
+    let found = reply(&s.call(s.f.lead, &call).unwrap());
     let listed: Vec<String> = found["matches"]
         .as_array()
         .unwrap()
@@ -303,7 +303,7 @@ fn search_tasks_takes_the_view_s_fields_and_free_text_as_the_model_writes_them()
         "search_tasks": { "query": word.to_uppercase(), "under": site }
     }))
     .unwrap();
-    let found = reply(&s.call(s.f.ceo, &call).unwrap());
+    let found = reply(&s.call(s.f.lead, &call).unwrap());
     assert!(
         found["matches"]
             .as_array()

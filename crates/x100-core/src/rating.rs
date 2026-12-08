@@ -69,7 +69,7 @@ impl From<TaskId> for Rates {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct ChiefRating {
+pub struct LeadRating {
     #[serde(flatten)]
     pub of: Rates,
     pub rated: Rated,
@@ -77,7 +77,7 @@ pub struct ChiefRating {
     pub effort: Option<Effort>,
 }
 
-impl ChiefRating {
+impl LeadRating {
     pub fn new(of: impl Into<Rates>, rated: Rated) -> Self {
         let (tier, effort) = match &rated {
             Rated::Answered { difficulty, .. } => {
@@ -119,9 +119,9 @@ mod tests {
             ]
         );
         let message = MessageId::from_u128(1);
-        let unrated = ChiefRating::new(message, Rated::NotConnected);
+        let unrated = LeadRating::new(message, Rated::NotConnected);
         assert_eq!((unrated.tier, unrated.effort), (Tier::Mid, None));
-        let failed = ChiefRating::new(
+        let failed = LeadRating::new(
             message,
             Rated::NoAnswer {
                 call: None,
@@ -133,14 +133,14 @@ mod tests {
 
     #[test]
     fn a_rating_names_what_it_rates_flattened() {
-        let of_message = ChiefRating::new(MessageId::from_u128(1), Rated::NotConnected);
+        let of_message = LeadRating::new(MessageId::from_u128(1), Rated::NotConnected);
         let json = serde_json::to_value(&of_message).unwrap();
         assert_eq!(json["message"], serde_json::json!(MessageId::from_u128(1)));
         assert!(json.get("task").is_none());
-        let of_task = ChiefRating::new(TaskId::from_u128(2), Rated::NotConnected);
+        let of_task = LeadRating::new(TaskId::from_u128(2), Rated::NotConnected);
         let json = serde_json::to_value(&of_task).unwrap();
         assert_eq!(json["task"], serde_json::json!(TaskId::from_u128(2)));
-        let back: ChiefRating = serde_json::from_value(json).unwrap();
+        let back: LeadRating = serde_json::from_value(json).unwrap();
         assert_eq!(back, of_task);
     }
 }

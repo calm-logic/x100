@@ -79,7 +79,7 @@ async fn upload(client: &x100_client::Client, project: ProjectId, name: &str) ->
 
 fn to_builder(p: &ProjectState, words: &str) -> Option<String> {
     p.messages()
-        .filter(|m| m.message.route == Route::CeoToBuilder)
+        .filter(|m| m.message.route == Route::LeadToBuilder)
         .map(|m| m.message.body.clone())
         .find(|b| b.contains(words))
 }
@@ -173,8 +173,8 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
         "Tech read the file's bytes with `read_file`: {reported:?}"
     );
 
-    let chief = p.project().unwrap().ceo;
-    let packs = start_packs(&client, project, chief).await;
+    let project_lead = p.project().unwrap().lead;
+    let packs = start_packs(&client, project, project_lead).await;
     assert!(
         packs.iter().any(|s| s.contains(&format!(
             "- The builder: SHIP [attached: plan.txt ({plan})]"
@@ -245,7 +245,7 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
         "the thread in the item names the first comment's screenshot by its id: {earlier}"
     );
 
-    let packs = start_packs(&client, project, chief).await;
+    let packs = start_packs(&client, project, project_lead).await;
     assert!(
         packs.iter().any(|s| s.contains("CURRENT TASK:")
             && s.contains(&format!("Read the plan.\nAttached: {plan} (plan.txt)"))),

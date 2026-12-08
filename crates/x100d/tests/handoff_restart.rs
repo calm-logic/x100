@@ -57,7 +57,7 @@ async fn three_failures_in_a_row_hold_the_agent_with_its_task_and_list_it() {
     let turns = format!("{}{THREE}", set_up("THREE"));
     let rig = Rig::start("three", &turns).await;
     rig.brief("THREE").await;
-    let ceo = rig.ceo;
+    let lead = rig.lead;
     let (crasher, task) = rig
         .until("the crasher has its task", |p| worker(p, "Crasher"))
         .await;
@@ -95,12 +95,12 @@ async fn three_failures_in_a_row_hold_the_agent_with_its_task_and_list_it() {
     );
     assert!(
         matches!(&s.task(task).unwrap().state, TaskState::Pending(a) | TaskState::InProgress(a)
-        if a.assignee == crasher && a.delegator == Party::Agent(ceo))
+        if a.assignee == crasher && a.delegator == Party::Agent(lead))
     );
     let log = rig.log().await;
     assert!(!log.iter().any(|e| matches!(&e.event,
         ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::Report { .. } | InboxItem::CouldNotStart { .. }, .. } }
-            if *agent == ceo)));
+            if *agent == lead)));
     let listed: Vec<_> = s
         .waiting()
         .into_iter()

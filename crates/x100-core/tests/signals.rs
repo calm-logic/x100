@@ -30,7 +30,7 @@ use x100_core::wait::WaitEnd;
 
 struct P {
     b: LogBuilder,
-    ceo: AgentId,
+    lead: AgentId,
     team_lead: AgentId,
     dc: Lease,
     dl: Lease,
@@ -38,12 +38,12 @@ struct P {
 
 fn project() -> P {
     let mut b = LogBuilder::new(START);
-    let ceo = b.id(AgentId::new);
+    let lead = b.id(AgentId::new);
     b.push(
         Actor::Builder,
         ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo,
+            lead,
             charter: "Own the outcome.".into(),
             effort: EffortRange::FULL,
             settings: Settings {
@@ -61,15 +61,15 @@ fn project() -> P {
         },
     );
     b.push(
-        Actor::Agent(ceo),
+        Actor::Agent(lead),
         ProjectEvent::CodeDirSet {
             dir: "/code/shop".into(),
         },
     );
-    b.rename(ceo, "Shop", "A shop.");
+    b.rename(lead, "Shop", "A shop.");
     let team_lead = b.id(AgentId::new);
     b.push(
-        Actor::Agent(ceo),
+        Actor::Agent(lead),
         ProjectEvent::AgentAdded(Agent {
             id: team_lead,
             role: "Tech".into(),
@@ -82,11 +82,11 @@ fn project() -> P {
             max_concurrency: 1,
         }),
     );
-    let dc = b.grant_lease(ceo, opus(), Effort::High, LeaseStart::Wake);
+    let dc = b.grant_lease(lead, opus(), Effort::High, LeaseStart::Wake);
     let dl = b.grant_lease(team_lead, sonnet(), Effort::High, LeaseStart::Wake);
     P {
         b,
-        ceo,
+        lead,
         team_lead,
         dc,
         dl,
@@ -142,12 +142,12 @@ impl P {
     }
 
     fn builder_task(&mut self, title: &str) -> TaskId {
-        let ceo = self.ceo;
+        let lead = self.lead;
         self.b
-            .open_delegated(Party::Builder, ceo, title, "Do it.", Effort::High)
+            .open_delegated(Party::Builder, lead, title, "Do it.", Effort::High)
     }
 
-    fn chief_reports(&mut self, task: TaskId) {
+    fn lead_reports(&mut self, task: TaskId) {
         let dc = self.dc;
         self.b.turn(dc, 1_000, |b| b.report(dc, task, "Done."));
         self.b.push(
@@ -317,11 +317,11 @@ fn an_action_the_builder_denies_is_a_signal_and_one_approved_is_not() {
 fn the_builders_first_message_after_a_report_is_a_correction_and_the_next_is_not() {
     let mut p = project();
     let task = p.builder_task("Build the shop");
-    p.chief_reports(task);
+    p.lead_reports(task);
     p.b.builder_says("The basket is missing.", None);
     let c = p.of(SignalKind::Corrected);
     assert_eq!(c.len(), 1);
-    assert_eq!((c[0].task, c[0].agent), (Some(task), Some(p.ceo)));
+    assert_eq!((c[0].task, c[0].agent), (Some(task), Some(p.lead)));
     assert_eq!(c[0].words, "The basket is missing.");
     p.b.builder_says("And the footer.", None);
     assert_eq!(
@@ -332,7 +332,7 @@ fn the_builders_first_message_after_a_report_is_a_correction_and_the_next_is_not
 }
 
 #[test]
-fn the_builders_message_mid_task_steers_it_unless_it_answers_the_chief() {
+fn the_builders_message_mid_task_steers_it_unless_it_answers_the_lead() {
     let mut p = project();
     let task = p.builder_task("Build the shop");
     p.b.builder_says("Use green, not blue.", None);
@@ -360,7 +360,7 @@ fn the_builders_message_mid_task_steers_it_unless_it_answers_the_chief() {
 fn a_wait_after_a_status_makes_no_question_and_leaves_the_steer_alone() {
     let mut p = project();
     let task = p.builder_task("Build the shop");
-    let (lease, chief) = (p.dc, p.ceo);
+    let (lease, project_lead) = (p.dc, p.lead);
     let body = "The old checkout task is discarded.";
     let mut status = None;
     p.b.turn(lease, 1_000, |b| {
@@ -371,7 +371,7 @@ fn a_wait_after_a_status_makes_no_question_and_leaves_the_steer_alone() {
     let status = status.unwrap();
     let wait = p
         .state()
-        .agent(chief)
+        .agent(project_lead)
         .unwrap()
         .waits
         .values()
@@ -393,7 +393,7 @@ fn a_wait_after_a_status_makes_no_question_and_leaves_the_steer_alone() {
     p.b.push(
         Actor::Daemon,
         ProjectEvent::Agent {
-            agent: chief,
+            agent: project_lead,
             event: AgentEvent::WaitEnded {
                 wait: wait.id,
                 end: WaitEnd::Expired,
@@ -403,7 +403,13 @@ fn a_wait_after_a_status_makes_no_question_and_leaves_the_steer_alone() {
     p.b.builder_says("Keep the checkout changes in this release.", None);
     let replay = ProjectState::fold(&p.b.finish()).expect("the log folds");
     assert!(replay.open_questions().next().is_none());
-    assert!(!replay.agent(chief).unwrap().waits.contains_key(&wait.id));
+    assert!(
+        !replay
+            .agent(project_lead)
+            .unwrap()
+            .waits
+            .contains_key(&wait.id)
+    );
     let record = replay.message(status).expect("the original status is kept");
     assert_eq!(record.message.body, body);
     let steer = replay
@@ -681,7 +687,7 @@ fn a_score_rises_falls_and_stalls_over_rounds_and_a_failed_eval_improves_nothing
     let stall = p.of(SignalKind::ScoreStalled)[0];
     assert_eq!(
         (stall.agent, stall.strength),
-        (Some(p.ceo), Strength::Strong)
+        (Some(p.lead), Strength::Strong)
     );
 }
 
@@ -862,7 +868,7 @@ fn the_builders_comment_steers_the_work_it_is_on_and_stays_there() {
         "a file's comment lands on the task that made it"
     );
 
-    p.chief_reports(epic);
+    p.lead_reports(epic);
     comment(
         &mut p,
         3,
@@ -874,7 +880,7 @@ fn the_builders_comment_steers_the_work_it_is_on_and_stays_there() {
     let c = p.of(SignalKind::SteeringComment);
     assert_eq!(
         (c[2].task, c[2].agent, c[2].strength),
-        (Some(epic), Some(p.ceo), Strength::Medium)
+        (Some(epic), Some(p.lead), Strength::Medium)
     );
 }
 
@@ -955,7 +961,7 @@ fn the_builders_comment_on_an_upload_a_task_holds_steers_that_task() {
     let mut p = project();
     let sketch = file(&mut p, 61, Party::Builder, None);
     let task = TaskId::from_u128(62);
-    let ceo = p.ceo;
+    let lead = p.lead;
     p.b.push(
         Actor::Builder,
         ProjectEvent::TaskOpened {
@@ -975,7 +981,7 @@ fn the_builders_comment_on_an_upload_a_task_holds_steers_that_task() {
             opening: Opening::Delegated(Assignment {
                 delegator: Party::Builder,
                 parent_run: None,
-                assignee: ceo,
+                assignee: lead,
                 effort: Effort::High,
                 models: vec![],
                 parent_tier: None,
@@ -994,7 +1000,7 @@ fn the_builders_comment_on_an_upload_a_task_holds_steers_that_task() {
     );
     let c = p.of(SignalKind::SteeringComment);
     assert_eq!(c.len(), 1);
-    assert_eq!((c[0].task, c[0].agent), (Some(task), Some(ceo)));
+    assert_eq!((c[0].task, c[0].agent), (Some(task), Some(lead)));
 }
 
 #[test]

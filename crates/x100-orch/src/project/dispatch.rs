@@ -469,8 +469,13 @@ mod tests {
         let mut b = LogBuilder::after(f.log);
         let mut handed = Vec::new();
         for (n, title) in ["Hero", "Footer"].into_iter().enumerate() {
-            let task =
-                b.open_delegated(Party::Agent(f.ceo), worker, title, "Build it.", Effort::Low);
+            let task = b.open_delegated(
+                Party::Agent(f.lead),
+                worker,
+                title,
+                "Build it.",
+                Effort::Low,
+            );
             b.push(
                 Actor::Agent(worker),
                 ProjectEvent::Task {

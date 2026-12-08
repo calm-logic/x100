@@ -412,7 +412,7 @@ pub(crate) fn waits_on(p: &ProjectState, w: &Waiting) -> Option<TaskId> {
         | WaitingKind::Stopped {
             target: StopTarget::Agent(agent),
         } => on(*agent),
-        WaitingKind::Question { .. } => on(p.project()?.ceo),
+        WaitingKind::Question { .. } => on(p.project()?.lead),
         WaitingKind::Budget { .. }
         | WaitingKind::Paused
         | WaitingKind::Harness { .. }

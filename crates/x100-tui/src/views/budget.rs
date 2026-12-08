@@ -191,8 +191,8 @@ pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
     }
     page.blank().heading("Spend per agent");
     let mut agents: Vec<_> = c.p.agents().collect();
-    let ceo = c.p.project().map(|p| p.ceo);
-    agents.sort_by_key(|a| (Some(a.id) != ceo, a.joined, a.role.clone()));
+    let lead = c.p.project().map(|p| p.lead);
+    agents.sort_by_key(|a| (Some(a.id) != lead, a.joined, a.role.clone()));
     for a in agents {
         let spent = v.agents.get(&a.id).map(|s| s.cost).unwrap_or_default();
         page.text(format!("  {}{}", cell(&a.role, 14), words::money(spent)));
@@ -356,7 +356,7 @@ mod tests {
         let mut events = vec![
             ProjectEvent::Created {
                 name: "Fernleaf".into(),
-                ceo: AgentId::from_u128(1),
+                lead: AgentId::from_u128(1),
                 charter: "Own the outcome.".into(),
                 effort: EffortRange::FULL,
                 settings: Settings {

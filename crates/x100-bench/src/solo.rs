@@ -265,7 +265,7 @@ pub async fn run(
         reflections: Vec::new(),
         operator: way.gate.acts(),
         waiting_at_end: Vec::new(),
-        chief: None,
+        lead: None,
         windows: Vec::new(),
         cache,
         seconds: started.elapsed().as_secs_f64(),

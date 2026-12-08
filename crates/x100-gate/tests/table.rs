@@ -591,14 +591,17 @@ fn the_team_after_the_first_is_held_at_every_level() {
         let again = ToolCall::FormTeam {
             team_leads: vec![team_lead(Money::from_dollars(1))],
         };
-        assert!(ruling(&state, &tool(f.ceo, again)).is_held(), "{level:?}");
+        assert!(ruling(&state, &tool(f.lead, again)).is_held(), "{level:?}");
         let propose = ToolCall::ProposeChange(Proposal::Team {
             changes: vec![TeamChange::Retire { agent: f.research }],
             telemetry: "t".into(),
             team_toml: String::new(),
             signals: Vec::new(),
         });
-        assert!(ruling(&state, &tool(f.ceo, propose)).is_held(), "{level:?}");
+        assert!(
+            ruling(&state, &tool(f.lead, propose)).is_held(),
+            "{level:?}"
+        );
     }
 }
 
@@ -621,11 +624,11 @@ fn a_request_for_a_path_is_held_at_every_level() {
 #[test]
 fn the_first_team_is_not_held_until_every_decision() {
     for level in LEVELS {
-        let (state, ceo) = bare(level);
+        let (state, lead) = bare(level);
         let first = ToolCall::FormTeam {
             team_leads: vec![team_lead(Money::from_dollars(5))],
         };
-        let r = ruling(&state, &tool(ceo, first));
+        let r = ruling(&state, &tool(lead, first));
         assert_eq!(rule_of(&r).as_deref(), Some("tool.form_team.first"));
         assert_eq!(r.is_held(), level == AskMeAbout::EveryDecision, "{level:?}");
     }
@@ -636,7 +639,7 @@ fn schedules_budgets_and_efforts_read_the_state() {
     let (state, f) = fern(AskMeAbout::MediumAndUp);
     let at = |s| {
         tool(
-            f.ceo,
+            f.lead,
             ToolCall::Schedule {
                 when: s,
                 does: JobRequest::Wake {
@@ -665,7 +668,7 @@ fn schedules_budgets_and_efforts_read_the_state() {
 
     let budget = |b| {
         tool(
-            f.ceo,
+            f.lead,
             ToolCall::SetBudget {
                 team_lead: f.tech,
                 budget: b,
@@ -695,7 +698,7 @@ fn schedules_budgets_and_efforts_read_the_state() {
     let narrow = EffortRange::new(Effort::Low, Effort::Medium).expect("a range");
     let effort = |r| {
         tool(
-            f.ceo,
+            f.lead,
             ToolCall::SetEffort {
                 agent: f.tech,
                 range: r,
@@ -719,7 +722,7 @@ fn delegating_at_max_effort_is_spend() {
     let (state, f) = fern(AskMeAbout::MediumAndUp);
     let delegate = |effort| {
         tool(
-            f.ceo,
+            f.lead,
             ToolCall::Delegate {
                 to: Delegatee::Child(f.backend),
                 task: Delegated::New {
@@ -742,7 +745,7 @@ fn delegating_at_max_effort_is_spend() {
     assert!(ruling(&state, &delegate(Effort::Max)).is_held());
     assert!(!ruling(&state, &delegate(Effort::High)).is_held());
     let worker = tool(
-        f.ceo,
+        f.lead,
         ToolCall::Delegate {
             to: Delegatee::NewWorker {
                 role: "r".into(),
@@ -820,7 +823,7 @@ fn a_port_opened_on_the_builders_machine_is_low_risk_and_waits_only_for_every_de
 fn a_landing_and_the_builders_close_are_rated_apart_and_held_alike() {
     for level in LEVELS {
         let (state, f) = fern(level);
-        let main = ruling(&state, &merge(f.ceo, f.brief));
+        let main = ruling(&state, &merge(f.lead, f.brief));
         let branch = ruling(&state, &merge(f.tech, f.landing));
         assert_eq!(rule_of(&main).as_deref(), Some("merge.main"));
         assert_eq!(rule_of(&branch).as_deref(), Some("merge.branch"));
@@ -834,7 +837,7 @@ fn a_landing_and_the_builders_close_are_rated_apart_and_held_alike() {
     let (state, f) = fern(AskMeAbout::MediumAndUp);
     let unknown = ruling(
         &state,
-        &merge(f.ceo, x100_core::id::TaskId::from_u128(999_999)),
+        &merge(f.lead, x100_core::id::TaskId::from_u128(999_999)),
     );
     assert_eq!(rule_of(&unknown).as_deref(), Some("merge.main"));
 }
@@ -868,13 +871,13 @@ fn the_review_setting_says_which_merges_wait() {
             Party::Agent(f.tech),
             "a worker's task"
         );
-        assert_eq!(delegator(f.site), Party::Agent(f.ceo), "a lead's task");
+        assert_eq!(delegator(f.site), Party::Agent(f.lead), "a lead's task");
         assert_eq!(delegator(f.brief), Party::Builder, "the builder's task");
         let held = |agent, task| ruling(&state, &merge(agent, task)).is_held();
         for (agent, task, whose) in [
             (f.tech, f.landing, "worker"),
-            (f.ceo, f.site, "lead"),
-            (f.ceo, f.brief, "chief"),
+            (f.lead, f.site, "lead"),
+            (f.lead, f.brief, "chief"),
         ] {
             assert_eq!(
                 held(agent, task),
@@ -1085,7 +1088,7 @@ fn a_team_change_shows_its_changes_and_its_telemetry() {
         team_toml: String::new(),
         signals: Vec::new(),
     });
-    let action = tool(f.ceo, call);
+    let action = tool(f.lead, call);
     let r = ruling(&state, &action);
     assert!(r.is_held(), "held even at Nothing");
     let held = x100_core::fold::ActionRecord {

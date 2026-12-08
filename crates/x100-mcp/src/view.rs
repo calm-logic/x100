@@ -104,14 +104,14 @@ pub fn projects(s: &Snapshot) -> String {
     out
 }
 
-pub fn chief(p: &ProjectState) -> String {
-    let Some(ceo) = p.project().map(|x| x.ceo) else {
+pub fn lead(p: &ProjectState) -> String {
+    let Some(lead) = p.project().map(|x| x.lead) else {
         return "The project lead is not there yet.".into();
     };
-    let Some(a) = p.agent(ceo) else {
+    let Some(a) = p.agent(lead) else {
         return "The project lead is not there yet.".into();
     };
-    let doing = match p.current_task(ceo) {
+    let doing = match p.current_task(lead) {
         Some(t) => format!(", on {}", task_named(p, t.task.id)),
         None => String::new(),
     };
@@ -121,7 +121,7 @@ pub fn chief(p: &ProjectState) -> String {
         ""
     };
     format!(
-        "Project lead ({ceo}): {}{doing}.{paused} Its live steps: `thread`.",
+        "Project lead ({lead}): {}{doing}.{paused} Its live steps: `thread`.",
         words::agent_state(&a.state)
     )
 }
@@ -136,7 +136,7 @@ pub(crate) fn chat_lines(p: &ProjectState, after: Option<Seq>) -> Vec<String> {
                 ChatItem::Message(id) => {
                     let m = p.message(*id)?;
                     let who = match m.message.route {
-                        Route::BuilderToCeo => "you",
+                        Route::BuilderToLead => "you",
                         Route::DaemonToBuilder => "x100",
                         _ => "lead",
                     };
@@ -186,7 +186,7 @@ pub fn chat(p: &ProjectState, after: Option<Seq>) -> String {
     } else {
         lines.join("\n") + "\n"
     };
-    out.push_str(&chief(p));
+    out.push_str(&lead(p));
     out
 }
 
@@ -831,11 +831,11 @@ pub fn inbox(s: &Snapshot) -> String {
 }
 
 pub fn team(p: &ProjectState, d: &DaemonState) -> String {
-    let Some(ceo) = p.project().map(|x| x.ceo) else {
+    let Some(lead) = p.project().map(|x| x.lead) else {
         return "No team yet.".into();
     };
     let mut out = String::new();
-    let mut stack = vec![(ceo, 0usize)];
+    let mut stack = vec![(lead, 0usize)];
     while let Some((a, depth)) = stack.pop() {
         let Some(row) = p.row(a) else { continue };
         let task = row
@@ -1224,12 +1224,12 @@ mod lead_tests {
     const DEFERRED_WIRE_KEYS: [&str; 1] = ["chief_and_leads_below"];
 
     #[test]
-    fn no_view_of_the_project_says_chief() {
+    fn no_view_of_the_project_says_lead() {
         let f = fernleaf();
         let p = ProjectState::fold(&f.log).expect("the scenario folds");
         let d = DaemonState::default();
         let views = [
-            ("chief", chief(&p)),
+            ("chief", lead(&p)),
             ("chat", chat(&p, None)),
             ("specs", specs(&p)),
             ("team", team(&p, &d)),

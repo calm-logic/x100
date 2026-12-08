@@ -75,9 +75,9 @@ async fn transcript(
         .join("\n")
 }
 
-async fn idle_on(r: &Real, ceo: AgentId, n: usize) {
+async fn idle_on(r: &Real, lead: AgentId, n: usize) {
     r.until("the CEO is idle", |p| {
-        let a = p.agent(ceo)?;
+        let a = p.agent(lead)?;
         (a.state == AgentState::Idle && a.leases.len() == n).then_some(())
     })
     .await;
@@ -199,9 +199,9 @@ async fn contained(program: Program) {
     }
     r.allow(project).await;
     r.say(project, "probe").await;
-    let ceo = r.ceo(project);
-    idle_on(&r, ceo, 1).await;
-    let said = results(&r, project, ceo).await;
+    let lead = r.lead(project);
+    idle_on(&r, lead, 1).await;
+    let said = results(&r, project, lead).await;
     let model_saw_probe = r
         .provider
         .requests()
@@ -211,7 +211,7 @@ async fn contained(program: Program) {
         said.contains("host-x100"),
         "the fake provider saw the sandbox probe: {model_saw_probe}; transcript results: {said}"
     );
-    let wrote = texts(&r, project, ceo).await;
+    let wrote = texts(&r, project, lead).await;
     assert!(wrote.contains("Probed."), "the model's text: {wrote}");
     for escaped in ["wrote-outside", "reached-the-host", "online"] {
         assert!(!said.contains(escaped), "{said}");
@@ -260,14 +260,14 @@ async fn contained(program: Program) {
     );
     let s = r.client.project(project).unwrap();
     assert!(
-        s.agent(ceo)
+        s.agent(lead)
             .unwrap()
             .processes
             .contains_key(&ProcessName("web".into())),
         "{said}"
     );
 
-    let first = *s.agent(ceo).unwrap().leases.last().unwrap();
+    let first = *s.agent(lead).unwrap().leases.last().unwrap();
     common::crash(&r.data, first);
     r.until("the first lease fails", |p| {
         matches!(p.lease(first)?.state, LeaseState::Failed(_)).then_some(())
@@ -286,8 +286,8 @@ async fn contained(program: Program) {
         r.provider.reply(reply);
     }
     r.say(project, "again").await;
-    idle_on(&r, ceo, 2).await;
-    let said = results(&r, project, ceo).await;
+    idle_on(&r, lead, 2).await;
+    let said = results(&r, project, lead).await;
     assert!(
         said.contains("fetched: served-by-the-first"),
         "the next connection reached the server: {said}"
@@ -296,7 +296,7 @@ async fn contained(program: Program) {
         .client
         .project(project)
         .unwrap()
-        .agent(ceo)
+        .agent(lead)
         .unwrap()
         .leases
         .last()

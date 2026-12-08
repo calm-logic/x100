@@ -42,7 +42,7 @@ fn typed(composer: &Entity<Composer>, vcx: &VisualTestContext) -> String {
 }
 
 #[test]
-fn a_folder_picked_with_at_is_the_chiefs_in_its_first_turn_and_taken_back_from_settings() {
+fn a_folder_picked_with_at_is_the_leads_in_its_first_turn_and_taken_back_from_settings() {
     let outside = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let album = outside.path().join("album");
     std::fs::create_dir_all(album.join("inner")).unwrap();

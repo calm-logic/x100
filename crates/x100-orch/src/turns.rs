@@ -383,7 +383,7 @@ fn unanswered(
         .open_tasks
         .iter()
         .any(|t| state.reflection_of(*t).is_none());
-    if project.ceo != agent || holds_work {
+    if project.lead != agent || holds_work {
         return None;
     }
     let mut before = 0;

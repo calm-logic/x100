@@ -24,7 +24,7 @@ pub fn started(p: &ProjectState) -> bool {
     p.chat().iter().any(|c| match c.item {
         ChatItem::Message(id) => p
             .message(id)
-            .is_some_and(|m| m.message.route == Route::BuilderToCeo),
+            .is_some_and(|m| m.message.route == Route::BuilderToLead),
         ChatItem::Report { .. } => false,
     })
 }
@@ -81,19 +81,20 @@ impl ChatView {
 impl Render for ChatView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dock = self.dock.clone();
-        let chief = self
+        let project_lead = self
             .session
             .read(cx)
             .project(self.project, |p, _| {
-                started(p).then(|| p.project().map(|p| p.ceo)).flatten()
+                started(p).then(|| p.project().map(|p| p.lead)).flatten()
             })
             .flatten();
-        let Some(chief) = chief else {
+        let Some(project_lead) = project_lead else {
             return first_run(self.composer.clone().into_any_element(), None, None);
         };
         let thread = self.thread.get_or_insert_with(|| {
             cx.new(|cx| {
-                let mut pane = ThreadPane::new(self.session.clone(), self.project, chief, cx);
+                let mut pane =
+                    ThreadPane::new(self.session.clone(), self.project, project_lead, cx);
                 pane.for_chat(self.composer.clone(), self.main.clone(), cx);
                 pane
             })

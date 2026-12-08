@@ -26,7 +26,7 @@ pub fn fixture() -> (Vec<Envelope<ProjectEvent>>, ProjectState, usize) {
     for (i, agent, call, risk, ending) in [
         (
             1,
-            f.ceo,
+            f.lead,
             ToolCall::ReadLog {
                 from: Seq(1),
                 to: None,
@@ -36,7 +36,7 @@ pub fn fixture() -> (Vec<Envelope<ProjectEvent>>, ProjectState, usize) {
         ),
         (
             2,
-            f.ceo,
+            f.lead,
             ToolCall::ReadLog {
                 from: Seq(1),
                 to: None,
@@ -54,10 +54,10 @@ pub fn fixture() -> (Vec<Envelope<ProjectEvent>>, ProjectState, usize) {
             Risk::Low,
             0,
         ),
-        (4, f.ceo, ToolCall::ListSecrets {}, Risk::Low, 0),
+        (4, f.lead, ToolCall::ListSecrets {}, Risk::Low, 0),
         (
             5,
-            f.ceo,
+            f.lead,
             ToolCall::ReadLog {
                 from: Seq(1),
                 to: None,
@@ -67,7 +67,7 @@ pub fn fixture() -> (Vec<Envelope<ProjectEvent>>, ProjectState, usize) {
         ),
         (
             6,
-            f.ceo,
+            f.lead,
             ToolCall::ReadLog {
                 from: Seq(1),
                 to: None,
@@ -77,7 +77,7 @@ pub fn fixture() -> (Vec<Envelope<ProjectEvent>>, ProjectState, usize) {
         ),
         (
             7,
-            f.ceo,
+            f.lead,
             ToolCall::ReadLog {
                 from: Seq(1),
                 to: None,
@@ -87,7 +87,7 @@ pub fn fixture() -> (Vec<Envelope<ProjectEvent>>, ProjectState, usize) {
         ),
         (
             8,
-            f.ceo,
+            f.lead,
             ToolCall::ReadLog {
                 from: Seq(1),
                 to: None,

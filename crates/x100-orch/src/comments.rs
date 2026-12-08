@@ -84,8 +84,8 @@ fn live_or_ancestor(state: &ProjectState, mut id: AgentId) -> Option<AgentId> {
             .agent(a)
             .is_some_and(|r| r.state != AgentState::Retired)
     };
-    while id != project.ceo && !live(id) {
-        id = project.team.parent(id).unwrap_or(project.ceo);
+    while id != project.lead && !live(id) {
+        id = project.team.parent(id).unwrap_or(project.lead);
     }
     live(id).then_some(id)
 }

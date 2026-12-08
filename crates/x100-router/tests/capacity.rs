@@ -224,11 +224,11 @@ fn a_worker_queued_for_a_window_when_the_round_ends_waits_for_the_window_then_fo
 }
 
 #[test]
-fn the_reserve_above_it_is_for_the_chief_the_team_leads_and_work_in_flight() {
+fn the_reserve_above_it_is_for_the_lead_the_team_leads_and_work_in_flight() {
     let t = team(false);
     let at = |used| daemon_reporting(vec![window("5-hour", used, Some(HOUR))]);
     started(decide(&at(96), &t, &need(t.p.team_lead), None, START));
-    started(decide(&at(96), &t, &need(t.p.ceo), None, START));
+    started(decide(&at(96), &t, &need(t.p.lead), None, START));
     assert!(matches!(
         decide(&at(97), &t, &need(t.p.team_lead), None, START).unwrap_err()[..],
         [Incompatible::Allowance { stops_at, .. }] if stops_at.value() == 97
@@ -317,8 +317,8 @@ fn a_project_with_a_build_room_keeps_that_much_disk_for_each_live_connection_and
     let floor = d.settings().disk_floor;
     assert_eq!(floor, ByteCount::gib(50));
     started(decide(&d, &t, &need(WORKER), Some(disk(90)), START));
-    let (ceo, team_lead) = (t.p.ceo, t.p.team_lead);
-    for agent in [ceo, team_lead] {
+    let (lead, team_lead) = (t.p.lead, t.p.team_lead);
+    for agent in [lead, team_lead] {
         t.p.b.grant_lease(
             agent,
             small(),
@@ -342,8 +342,8 @@ fn the_queue_goes_in_flight_first_then_by_place_then_by_mark() {
     let mut t = team(false);
     let worker = |t: &Team| rank(t.p.state(), &need(WORKER));
     let team_lead = rank(t.p.state(), &need(t.p.team_lead));
-    let chief = rank(t.p.state(), &need(t.p.ceo));
-    assert!(chief > team_lead && team_lead > worker(&t));
+    let project_lead = rank(t.p.state(), &need(t.p.lead));
+    assert!(project_lead > team_lead && team_lead > worker(&t));
     let normal = worker(&t);
     t.p.b.push(
         Actor::Agent(t.p.team_lead),
@@ -353,7 +353,7 @@ fn the_queue_goes_in_flight_first_then_by_place_then_by_mark() {
         },
     );
     assert!(worker(&t) > normal, "urgent before normal");
-    assert!(chief > worker(&t), "a mark orders within a place");
+    assert!(project_lead > worker(&t), "a mark orders within a place");
     let resuming = rank(
         t.p.state(),
         &Need {
@@ -369,7 +369,10 @@ fn the_queue_goes_in_flight_first_then_by_place_then_by_mark() {
             priority: Priority::Urgent,
         }
     );
-    assert!(resuming > chief, "work in flight before anything new");
+    assert!(
+        resuming > project_lead,
+        "work in flight before anything new"
+    );
 }
 
 fn apply(d: &mut DaemonState, at: Timestamp, events: Vec<(Actor, DaemonEvent)>) {
@@ -591,15 +594,20 @@ fn a_full_window_with_no_reset_time_clears_the_fallback_after_it_was_heard() {
 }
 
 #[test]
-fn a_reflection_held_alone_queues_as_the_chiefs_work_and_waits_out_a_rounds_end() {
+fn a_reflection_held_alone_queues_as_the_leads_work_and_waits_out_a_rounds_end() {
     let mut p = Project::new(
         &[CHEAP],
         EffortRange::FULL,
         Money::from_dollars(10),
         Money::from_dollars(50),
     );
-    let task =
-        p.b.open_delegated(Party::Builder, p.ceo, "Reflect", "Reflect.", Effort::Medium);
+    let task = p.b.open_delegated(
+        Party::Builder,
+        p.lead,
+        "Reflect",
+        "Reflect.",
+        Effort::Medium,
+    );
     p.b.push(
         Actor::Daemon,
         ProjectEvent::ReflectionStarted(x100_core::signal::Reflection {
@@ -607,12 +615,12 @@ fn a_reflection_held_alone_queues_as_the_chiefs_work_and_waits_out_a_rounds_end(
             trigger: x100_core::signal::Trigger::Schedule,
         }),
     );
-    let chief = need(p.ceo);
+    let project_lead = need(p.lead);
     assert_eq!(
-        rank(p.state(), &chief),
+        rank(p.state(), &project_lead),
         Rank {
             in_flight: false,
-            role: Role::Chief,
+            role: Role::Lead,
             priority: Priority::Normal,
         }
     );
@@ -620,7 +628,11 @@ fn a_reflection_held_alone_queues_as_the_chiefs_work_and_waits_out_a_rounds_end(
     let occupancy = occupied(0, None);
     let decide = |p: &Project, used| {
         let d = daemon_reporting(vec![window("5-hour", used, Some(HOUR))]);
-        choose(&world(&d, p.state(), &installed, &occupancy, START), &chief).map_err(|why| {
+        choose(
+            &world(&d, p.state(), &installed, &occupancy, START),
+            &project_lead,
+        )
+        .map_err(|why| {
             why.into_iter()
                 .filter(|i| *i != Incompatible::NothingAllowed)
                 .collect::<Vec<_>>()

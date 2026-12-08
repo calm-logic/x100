@@ -165,7 +165,7 @@ async fn without_a_local_homebox_the_builder_gives_a_host_and_a_key() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_project_is_linked_from_settings_and_by_the_ceo_by_name_and_the_link_survives_a_restart()
+async fn a_project_is_linked_from_settings_and_by_the_lead_by_name_and_the_link_survives_a_restart()
 {
     let mut r = Rig::start(Has {
         local: true,
@@ -207,7 +207,7 @@ async fn a_project_is_linked_from_settings_and_by_the_ceo_by_name_and_the_link_s
         .unwrap();
 
     say(&r, &p, "LINK\nHomebox: foobaz").await;
-    let choices = ceo_saw(&r, &p, "Choose one of").await;
+    let choices = lead_saw(&r, &p, "Choose one of").await;
     assert!(choices.contains("foobar (builder/foobar)"), "{choices}");
     say(&r, &p, "LINK\nHomebox: FooBar").await;
     let link = r
@@ -242,7 +242,7 @@ async fn without_github_a_deploy_is_refused_with_the_reason() {
     r.client.link_homebox(p.id, "foobar", None).await.unwrap();
 
     say(&r, &p, "DEPLOY").await;
-    let refused = ceo_saw(&r, &p, "GitHub is not connected").await;
+    let refused = lead_saw(&r, &p, "GitHub is not connected").await;
     assert!(refused.contains("Settings"), "{refused}");
     assert!(
         state(&r, &p)
@@ -263,7 +263,7 @@ async fn without_github_a_deploy_is_refused_with_the_reason() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_deploy_from_the_chat_waits_for_approve_and_the_ceo_is_told_the_address_or_why_not() {
+async fn a_deploy_from_the_chat_waits_for_approve_and_the_lead_is_told_the_address_or_why_not() {
     let mut r = Rig::start(Has {
         local: true,
         gh: true,
@@ -298,7 +298,7 @@ async fn a_deploy_from_the_chat_waits_for_approve_and_the_ceo_is_told_the_addres
     r.client.link_homebox(p.id, "foobar", None).await.unwrap();
 
     say(&r, &p, "DEPLOY").await;
-    let refused = ceo_saw(&r, &p, "remote repository is off").await;
+    let refused = lead_saw(&r, &p, "remote repository is off").await;
     assert!(refused.contains("update_project_settings"), "{refused}");
     let (why, msg) = code(r.client.deploy(p.id, None).await.unwrap_err());
     assert_eq!(why, ErrorCode::WrongState);
@@ -332,7 +332,7 @@ async fn a_deploy_from_the_chat_waits_for_approve_and_the_ceo_is_told_the_addres
     approve(&r, &p, held.action.id).await;
     deploy_action(&r, &p, ActionState::CarriedOut, &[]).await;
     let mut before = vec![held.action.id];
-    let told = ceo_saw(&r, &p, "live at https://foobar.box.x100.test").await;
+    let told = lead_saw(&r, &p, "live at https://foobar.box.x100.test").await;
     assert!(told.contains("Approved"), "{told}");
     assert_eq!(head(&r.remotes, "builder/foobar"), Some(page.clone()));
     assert_eq!(
@@ -352,7 +352,7 @@ async fn a_deploy_from_the_chat_waits_for_approve_and_the_ceo_is_told_the_addres
         approve(&r, &p, held.action.id).await;
         deploy_action(&r, &p, ActionState::Failed, &before).await;
         before.push(held.action.id);
-        let told = ceo_saw(&r, &p, why).await;
+        let told = lead_saw(&r, &p, why).await;
         assert!(told.contains("The deploy failed"), "{told}");
     }
 
@@ -370,7 +370,7 @@ async fn a_deploy_from_the_chat_waits_for_approve_and_the_ceo_is_told_the_addres
     say(&r, &p, "DEPLOY").await;
     let done = deploy_action(&r, &p, ActionState::CarriedOut, &before).await;
     assert!(done.decided.is_none(), "never held");
-    let told = ceo_saw(&r, &p, "carried out in the background is done").await;
+    let told = lead_saw(&r, &p, "carried out in the background is done").await;
     assert!(
         told.contains("live at https://foobar.box.x100.test"),
         "{told}"
@@ -396,7 +396,7 @@ async fn a_project_with_no_repository_is_published_added_linked_and_deployed() {
     let page = commit(&p, "<h1>fresh</h1>");
 
     say(&r, &p, "ENABLE REMOTE").await;
-    let enabled = ceo_saw(&r, &p, "\"remote_repo\":true").await;
+    let enabled = lead_saw(&r, &p, "\"remote_repo\":true").await;
     assert!(enabled.contains("builder/fresh"), "{enabled}");
     assert!(
         r.ran("gh")
@@ -407,7 +407,7 @@ async fn a_project_with_no_repository_is_published_added_linked_and_deployed() {
     assert_eq!(head(&r.remotes, "builder/fresh"), Some(page.clone()));
 
     say(&r, &p, "UPSERT HOMEBOX").await;
-    let upserted = ceo_saw(&r, &p, "\"homebox_project\":\"fresh\"").await;
+    let upserted = lead_saw(&r, &p, "\"homebox_project\":\"fresh\"").await;
     assert!(upserted.contains("\"environments\""), "{upserted}");
     assert!(r.hb.managed("fresh"));
 
@@ -424,7 +424,7 @@ async fn a_project_with_no_repository_is_published_added_linked_and_deployed() {
     );
     approve(&r, &p, held.action.id).await;
     deploy_action(&r, &p, ActionState::CarriedOut, &[]).await;
-    ceo_saw(&r, &p, "live at https://fresh.box.x100.test").await;
+    lead_saw(&r, &p, "live at https://fresh.box.x100.test").await;
     assert_eq!(head(&r.remotes, "builder/fresh"), Some(page.clone()));
     assert!(r.hb.managed("fresh"));
     assert_eq!(r.hb.deployments_of("fresh", &page).len(), 1);
@@ -471,10 +471,10 @@ async fn remote_repo_toggle_creates_private_repo_once_and_auto_pulls_and_pushes(
     let initial = commit(&p, "<h1>initial</h1>");
 
     say(&r, &p, "UPSERT HOMEBOX").await;
-    ceo_saw(&r, &p, "remote repository is off").await;
+    lead_saw(&r, &p, "remote repository is off").await;
 
     say(&r, &p, "ENABLE REMOTE").await;
-    ceo_saw(&r, &p, "\"remote_repo\":true").await;
+    lead_saw(&r, &p, "\"remote_repo\":true").await;
     let creates = || {
         r.ran("gh")
             .into_iter()
@@ -620,12 +620,12 @@ async fn a_change_asked_with_its_deploy_is_deployed_once_it_is_on_main() {
         .unwrap();
 
     say(&r, &p, "CHANGE AND DEPLOY").await;
-    let told = ceo_saw(&r, &p, "If the builder asked for a deploy").await;
+    let told = lead_saw(&r, &p, "If the builder asked for a deploy").await;
     assert!(told.contains("call `deploy` now"), "{told}");
     let held = deploy_action(&r, &p, ActionState::Held, &[]).await;
     approve(&r, &p, held.action.id).await;
     deploy_action(&r, &p, ActionState::CarriedOut, &[]).await;
-    let live = ceo_saw(&r, &p, "Address: https://changed.box.x100.test").await;
+    let live = lead_saw(&r, &p, "Address: https://changed.box.x100.test").await;
     assert!(
         live.contains("live at https://changed.box.x100.test"),
         "{live}"
@@ -740,7 +740,7 @@ async fn a_deploy_cut_off_by_the_daemon_stopping_fails_when_it_starts_again() {
     let ended = deploy_action(&r, &p, ActionState::Failed, &[]).await;
     assert_eq!(ended.action.id, going.action.id);
     assert!(ended.error.unwrap().contains("the daemon stopped"));
-    ceo_saw(&r, &p, "the daemon stopped before").await;
+    lead_saw(&r, &p, "the daemon stopped before").await;
     r.daemon.terminate();
 }
 

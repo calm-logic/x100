@@ -429,7 +429,7 @@ fn section_run(h: &mut String, arm: Arm, r: &RunResult) {
         },
         by_budget(r)
     );
-    if let Some(c) = &r.chief {
+    if let Some(c) = &r.lead {
         let _ = writeln!(
             h,
             "<p class=\"muted\">The project lead's model: {}.</p>",
@@ -594,7 +594,7 @@ mod tests {
             reflections: Vec::new(),
             operator: Vec::new(),
             waiting_at_end: Vec::new(),
-            chief: None,
+            lead: None,
             windows: Vec::new(),
             cache: None,
             seconds: 1.0,

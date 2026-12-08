@@ -147,7 +147,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         me,
         ctx,
     };
-    if tool.ceo_only() && !at.is_ceo() {
+    if tool.lead_only() && !at.is_lead() {
         if tool == Tool::WriteSpec {
             return Err(
                 "only the project lead updates the specs with `write_spec`: propose new specs or spec \
@@ -468,8 +468,8 @@ impl At<'_> {
         self.ctx.daemon?.model_tier(grant.harness, &grant.model)
     }
 
-    pub(crate) fn is_ceo(&self) -> bool {
-        self.project.team.ceo() == self.me.id
+    pub(crate) fn is_lead(&self) -> bool {
+        self.project.team.lead() == self.me.id
     }
 
     pub(crate) fn lease_task(&self) -> Option<TaskId> {

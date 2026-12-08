@@ -161,8 +161,8 @@ fn notices(s: &ProjectState) -> Vec<String> {
         .collect()
 }
 
-fn chief_turns(s: &ProjectState, chief: AgentId) -> u32 {
-    s.agent(chief)
+fn lead_turns(s: &ProjectState, project_lead: AgentId) -> u32 {
+    s.agent(project_lead)
         .unwrap()
         .leases
         .iter()
@@ -176,14 +176,14 @@ async fn world() -> World {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_that_never_answers_is_reminded_up_to_the_limit_then_the_builder_is_told() {
+async fn a_lead_that_never_answers_is_reminded_up_to_the_limit_then_the_builder_is_told() {
     let w = world().await;
     let asked = w.say("Add a search box, please.").await;
     w.settle().await;
     let s = w.state();
     assert_eq!(
         reminders(&w.log()),
-        [(w.ceo, vec![asked], 1), (w.ceo, vec![asked], 2)],
+        [(w.lead, vec![asked], 1), (w.lead, vec![asked], 2)],
         "two reminders, as many as a task's nudges before its limit of three turns"
     );
     assert_eq!(
@@ -193,7 +193,7 @@ async fn a_chief_that_never_answers_is_reminded_up_to_the_limit_then_the_builder
           or see the Log for what it did."
         ]
     );
-    assert_eq!(chief_turns(&s, w.ceo), 3);
+    assert_eq!(lead_turns(&s, w.lead), 3);
 
     let length = w.log().len();
     w.settle().await;
@@ -210,13 +210,13 @@ async fn a_message_that_needs_no_reply_is_never_unanswered() {
     let s = w.state();
     assert!(reminders(&w.log()).is_empty(), "no reminder");
     assert!(notices(&s).is_empty(), "and no notice");
-    assert_eq!(chief_turns(&s, w.ceo), 1, "the one turn that read it");
+    assert_eq!(lead_turns(&s, w.lead), 1, "the one turn that read it");
     assert_eq!(s.message(told).unwrap().answer, Answer::Handled);
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_reminded_chief_is_never_idle_while_its_reminder_waits() {
+async fn a_reminded_lead_is_never_idle_while_its_reminder_waits() {
     let w = world().await;
     w.say("Add a search box, please.").await;
     w.settle().await;
@@ -232,7 +232,7 @@ async fn a_reminded_chief_is_never_idle_while_its_reminder_waits() {
                         what: InboxItem::Unanswered { .. },
                         ..
                     },
-            } if *agent == w.ceo => {
+            } if *agent == w.lead => {
                 waiting = true;
                 reminded += 1;
             }
@@ -243,7 +243,7 @@ async fn a_reminded_chief_is_never_idle_while_its_reminder_waits() {
             ProjectEvent::Agent {
                 agent,
                 event: AgentEvent::WentIdle,
-            } if *agent == w.ceo => {
+            } if *agent == w.lead => {
                 assert!(
                     !waiting,
                     "the chief went idle at #{} with a reminder waiting",
@@ -262,7 +262,7 @@ async fn a_second_message_before_the_first_is_handled_does_not_double_the_remind
     let w = world().await;
     let footer = w.say("Add a footer.").await;
     w.until("the chief reads the first message", |s| {
-        chief_turns(s, s.project().unwrap().ceo) == 1
+        lead_turns(s, s.project().unwrap().lead) == 1
     })
     .await;
     let header = w.say("Add a header.").await;
@@ -270,7 +270,7 @@ async fn a_second_message_before_the_first_is_handled_does_not_double_the_remind
     let s = w.state();
     assert_eq!(
         reminders(&w.log()),
-        [(w.ceo, vec![footer], 1), (w.ceo, vec![footer, header], 2)],
+        [(w.lead, vec![footer], 1), (w.lead, vec![footer, header], 2)],
         "one reminder a turn, naming both once the second is read"
     );
     assert_eq!(
@@ -280,7 +280,7 @@ async fn a_second_message_before_the_first_is_handled_does_not_double_the_remind
           Ask again, or see the Log for what it did."
         ]
     );
-    assert_eq!(chief_turns(&s, w.ceo), 3);
+    assert_eq!(lead_turns(&s, w.lead), 3);
     w.finish().await;
 }
 
@@ -289,7 +289,7 @@ async fn a_message_that_arrives_during_a_turn_is_judged_by_the_turn_that_reads_i
     let w = world().await;
     w.say("What colour is the button?").await;
     w.until("the chief reads the question", |s| {
-        chief_turns(s, s.project().unwrap().ceo) == 1
+        lead_turns(s, s.project().unwrap().lead) == 1
     })
     .await;
     let banner = w.say("Add a banner.").await;
@@ -297,7 +297,7 @@ async fn a_message_that_arrives_during_a_turn_is_judged_by_the_turn_that_reads_i
     let s = w.state();
     assert_eq!(
         reminders(&w.log()),
-        [(w.ceo, vec![banner], 1)],
+        [(w.lead, vec![banner], 1)],
         "the turn that answered the question had not read the banner; the one that read it \
          left it, and was reminded once"
     );
@@ -311,7 +311,7 @@ async fn a_message_that_arrives_during_a_turn_is_judged_by_the_turn_that_reads_i
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_that_joins_work_the_chief_holds_brings_no_reminder() {
+async fn a_message_that_joins_work_the_lead_holds_brings_no_reminder() {
     let w = world().await;
     w.send("Build the waitlist").await;
     w.until("the worker is at work", |s| {
@@ -354,7 +354,7 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
                 Actor::Builder,
                 ProjectEvent::MessageSent(Message {
                     id: message,
-                    route: Route::BuilderToCeo,
+                    route: Route::BuilderToLead,
                     body: "Thanks, that is all.".into(),
                     attachments: vec![],
                     in_reply_to: None,
@@ -364,7 +364,7 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
             (
                 Actor::Daemon,
                 ProjectEvent::Agent {
-                    agent: w.ceo,
+                    agent: w.lead,
                     event: AgentEvent::Delivered {
                         item,
                         what: InboxItem::Message { message },
@@ -375,7 +375,7 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
                 Actor::Daemon,
                 ProjectEvent::RunOpened(Run {
                     id: lease.run,
-                    agent: w.ceo,
+                    agent: w.lead,
                     purpose: RunPurpose::Work,
                     task: None,
                     parent: None,
@@ -411,7 +411,7 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
             (
                 Actor::Daemon,
                 ProjectEvent::Agent {
-                    agent: w.ceo,
+                    agent: w.lead,
                     event: AgentEvent::WentIdle,
                 },
             ),
@@ -428,18 +428,18 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
         .log
         .append_all(vec![
             (
-                Actor::Agent(w.ceo),
+                Actor::Agent(w.lead),
                 ProjectEvent::SpecDocumentWritten(x100_core::spec::SpecDocument {
                     id: doc,
                     title: "Waitlist".into(),
                     description: "Waitlist spec".into(),
-                    author: Some(w.ceo),
+                    author: Some(w.lead),
                     revision: 1,
                     status: x100_core::spec::SpecStatus::Draft,
                 }),
             ),
             (
-                Actor::Agent(w.ceo),
+                Actor::Agent(w.lead),
                 ProjectEvent::SpecificationWritten(x100_core::spec::Specification {
                     id: spec,
                     doc,
@@ -449,7 +449,7 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
                     category: "Product".into(),
                     subcategory: None,
                     order: 0,
-                    author: Some(w.ceo),
+                    author: Some(w.lead),
                     revision: 1,
                     status: x100_core::spec::SpecStatus::Draft,
                 }),
@@ -468,7 +468,7 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
         .unwrap();
     w.settle().await;
     assert_eq!(
-        chief_turns(&w.state(), w.ceo),
+        lead_turns(&w.state(), w.lead),
         2,
         "the earlier build's turn, and the one that answered the comment"
     );
@@ -584,7 +584,7 @@ async fn a_reminder_at_a_rounds_end_waits_for_the_score_and_comes_with_the_next_
         ended < reminder.0 && reminder.0 < scored,
         "the reminder comes as the round ends, before it is scored"
     );
-    let chief_turns: Vec<(usize, Vec<InboxItemId>)> = log
+    let lead_turns: Vec<(usize, Vec<InboxItemId>)> = log
         .iter()
         .enumerate()
         .filter_map(|(i, e)| match &e.event {
@@ -594,7 +594,7 @@ async fn a_reminder_at_a_rounds_end_waits_for_the_score_and_comes_with_the_next_
             } if w
                 .state()
                 .lease(*lease)
-                .is_some_and(|d| d.run.agent == w.ceo) =>
+                .is_some_and(|d| d.run.agent == w.lead) =>
             {
                 Some((i, given.clone()))
             }
@@ -602,10 +602,10 @@ async fn a_reminder_at_a_rounds_end_waits_for_the_score_and_comes_with_the_next_
         })
         .collect();
     assert!(
-        chief_turns.iter().all(|(i, _)| *i < ended || *i > scored),
+        lead_turns.iter().all(|(i, _)| *i < ended || *i > scored),
         "no turn of the chief's starts while the round is scored"
     );
-    let (_, given) = chief_turns
+    let (_, given) = lead_turns
         .iter()
         .find(|(i, _)| *i > scored)
         .expect("the chief has a turn once the round is scored");

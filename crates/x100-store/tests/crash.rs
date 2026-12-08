@@ -36,7 +36,7 @@ fn every_event_and_entry_a_killed_writer_reported_is_there_after_reopening() {
     println!("seed {seed}");
     let mut rng = Rng(seed);
     let dir = tempfile::tempdir().unwrap();
-    let ceo = x100_core::id::AgentId::from_u128(1);
+    let lead = x100_core::id::AgentId::from_u128(1);
     let (mut last_event, mut last_entry) = (0u64, 0u64);
     let mut kills_with_progress = 0;
     let mut kills_with_items = 0;
@@ -111,7 +111,7 @@ fn every_event_and_entry_a_killed_writer_reported_is_there_after_reopening() {
         assert_eq!(ProjectState::fold(&stored).unwrap(), store.log.state());
         let entries = store
             .threads
-            .read_agent(ceo, None, usize::MAX >> 1)
+            .read_agent(lead, None, usize::MAX >> 1)
             .unwrap();
         assert!(
             entries.len() as u64 >= entry,

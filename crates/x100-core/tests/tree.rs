@@ -22,7 +22,7 @@ use x100_core::task::{
 use x100_core::testing::fernleaf;
 use x100_core::time::Timestamp;
 
-const CHIEF: AgentId = AgentId::from_u128(1);
+const LEAD: AgentId = AgentId::from_u128(1);
 const TECH: AgentId = AgentId::from_u128(2);
 const WORKER: AgentId = AgentId::from_u128(3);
 const EPIC: TaskId = TaskId::from_u128(10);
@@ -43,7 +43,7 @@ impl Log {
         };
         log.push(ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo: CHIEF,
+            lead: LEAD,
             charter: "Run it.".into(),
             effort: EffortRange::FULL,
             settings: Settings {
@@ -151,7 +151,7 @@ fn task(id: TaskId, parent: Option<TaskId>, serves: Option<SpecPart>) -> Task {
         title: format!("Task {id}"),
         ask: "Do it.".into(),
         part: None,
-        raised_by: Party::Agent(CHIEF),
+        raised_by: Party::Agent(LEAD),
         attachments: vec![],
         parent,
         serves,
@@ -200,8 +200,8 @@ fn comment(id: u128, on: Target, by: Party, reply: Option<u128>) -> ProjectEvent
 
 fn branch() -> Log {
     let mut log = Log::new();
-    log.open(EPIC, None, given(Party::Builder, CHIEF));
-    log.open(STORY, Some(EPIC), given(Party::Agent(CHIEF), TECH));
+    log.open(EPIC, None, given(Party::Builder, LEAD));
+    log.open(STORY, Some(EPIC), given(Party::Agent(LEAD), TECH));
     log.open(STEP, Some(STORY), given(Party::Agent(TECH), WORKER));
     log
 }
@@ -268,13 +268,10 @@ fn status_rolls_up_from_the_most_live_task_in_a_branch() {
     log.open(STORY, Some(EPIC), Opening::Raised);
     assert_eq!(log.phase(EPIC), Phase::Planned, "all of it is planned");
 
-    log.task(
-        EPIC,
-        TaskEvent::Delegated(assignment(Party::Builder, CHIEF)),
-    );
+    log.task(EPIC, TaskEvent::Delegated(assignment(Party::Builder, LEAD)));
     log.task(
         STORY,
-        TaskEvent::Delegated(assignment(Party::Agent(CHIEF), TECH)),
+        TaskEvent::Delegated(assignment(Party::Agent(LEAD), TECH)),
     );
     assert_eq!(
         log.phase(STORY),
@@ -300,10 +297,7 @@ fn status_rolls_up_from_the_most_live_task_in_a_branch() {
         Phase::Planned,
         "a planned idea under finished work keeps its branch out of done"
     );
-    log.task(
-        IDEA,
-        TaskEvent::Delegated(assignment(Party::Builder, CHIEF)),
-    );
+    log.task(IDEA, TaskEvent::Delegated(assignment(Party::Builder, LEAD)));
     assert_eq!(
         log.phase(EPIC),
         Phase::Active,
@@ -581,7 +575,7 @@ fn a_removed_recording_leaves_its_tasks_thread_and_every_count_above_it() {
 fn a_comment_goes_to_the_owner_of_what_it_is_on() {
     let mut log = branch();
     log.open(IDEA, Some(STORY), Opening::Raised);
-    assert_eq!(log.state.comment_route(Target::Task(EPIC)), Some(CHIEF));
+    assert_eq!(log.state.comment_route(Target::Task(EPIC)), Some(LEAD));
     assert_eq!(log.state.comment_route(Target::Task(STEP)), Some(WORKER));
     assert_eq!(
         log.state.comment_route(Target::Task(IDEA)),
@@ -597,7 +591,7 @@ fn a_comment_goes_to_the_owner_of_what_it_is_on() {
     log.finish(STORY);
     assert_eq!(
         log.state.task_owner(IDEA),
-        Some(CHIEF),
+        Some(LEAD),
         "an idea under finished work is for whoever holds live work above it"
     );
     log.push(ProjectEvent::Agent {
@@ -631,7 +625,7 @@ fn a_task_under_a_task_not_in_the_log_and_a_reply_to_nothing_are_corrupt() {
 }
 
 #[test]
-fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_for_it() {
+fn a_builders_message_is_handled_by_work_the_lead_opens_not_by_a_task_opened_for_it() {
     use x100_core::fold::Answer;
     use x100_core::harness::ModelName;
     use x100_core::id::{HarnessId, InboxItemId, MachineId, MessageId};
@@ -645,14 +639,14 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
     let lease = Lease::first(RunId::from_u128(62));
     log.push(ProjectEvent::MessageSent(Message {
         id: message,
-        route: Route::BuilderToCeo,
+        route: Route::BuilderToLead,
         body: "Add a chart.".into(),
         attachments: vec![],
         in_reply_to: None,
         question: None,
     }));
     log.push(ProjectEvent::Agent {
-        agent: CHIEF,
+        agent: LEAD,
         event: AgentEvent::Delivered {
             item,
             what: InboxItem::Message { message },
@@ -662,7 +656,7 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
     assert_eq!(answer(&log), Answer::Unread);
     log.push(ProjectEvent::RunOpened(x100_core::run::Run {
         id: lease.run,
-        agent: CHIEF,
+        agent: LEAD,
         purpose: RunPurpose::Lead,
         task: None,
         parent: None,
@@ -692,11 +686,11 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
     round.raised_by = Party::Builder;
     log.push(ProjectEvent::TaskOpened {
         task: round,
-        opening: given(Party::Builder, CHIEF),
+        opening: given(Party::Builder, LEAD),
     });
     assert_eq!(answer(&log), Answer::Read);
 
-    log.open(STORY, Some(EPIC), given(Party::Agent(CHIEF), TECH));
+    log.open(STORY, Some(EPIC), given(Party::Agent(LEAD), TECH));
     assert_eq!(answer(&log), Answer::Handled, "the chief opened work");
 }
 
@@ -716,14 +710,14 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
     let lease = Lease::first(RunId::from_u128(62));
     log.push(ProjectEvent::MessageSent(Message {
         id: message,
-        route: Route::BuilderToCeo,
+        route: Route::BuilderToLead,
         body: "Add a chart.".into(),
         attachments: vec![],
         in_reply_to: None,
         question: None,
     }));
     log.push(ProjectEvent::Agent {
-        agent: CHIEF,
+        agent: LEAD,
         event: AgentEvent::Delivered {
             item,
             what: InboxItem::Message { message },
@@ -731,7 +725,7 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
     });
     log.push(ProjectEvent::RunOpened(x100_core::run::Run {
         id: lease.run,
-        agent: CHIEF,
+        agent: LEAD,
         purpose: RunPurpose::Lead,
         task: None,
         parent: None,
@@ -762,7 +756,7 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
     reflection.raised_by = Party::Builder;
     log.push(ProjectEvent::TaskOpened {
         task: reflection,
-        opening: given(Party::Builder, CHIEF),
+        opening: given(Party::Builder, LEAD),
     });
     log.push(ProjectEvent::ReflectionStarted(Reflection {
         task: EPIC,
@@ -775,7 +769,7 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
     work.raised_by = Party::Builder;
     log.push(ProjectEvent::TaskOpened {
         task: work,
-        opening: given(Party::Builder, CHIEF),
+        opening: given(Party::Builder, LEAD),
     });
     log.task(STORY, TaskEvent::Reported(report("The chart is in.")));
     assert_eq!(

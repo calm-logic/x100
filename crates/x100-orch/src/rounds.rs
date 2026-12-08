@@ -135,14 +135,14 @@ fn open(
             }),
         ));
     }
-    if let Some(ceo) = s.project().map(|p| p.ceo)
-        && builder_task_open(s, ceo).is_none()
+    if let Some(lead) = s.project().map(|p| p.lead)
+        && builder_task_open(s, lead).is_none()
     {
         let title = format!("Round {number} of the objective");
         let (task, (_, opened)) =
-            builder_task(s, clock, ceo, title, &ask(objective), Vec::new(), None);
+            builder_task(s, clock, lead, title, &ask(objective), Vec::new(), None);
         events.push((by, opened));
-        events.push(deliver(clock, ceo, InboxItem::Task { task }));
+        events.push(deliver(clock, lead, InboxItem::Task { task }));
     }
     events
 }
@@ -262,8 +262,8 @@ pub(crate) fn scored(s: &ProjectState, clock: &dyn Clock, round: RoundNo, eval: 
     };
     let mut events = vec![round_event(round, RoundEvent::Scored(record))];
     events.extend(open(s, clock, &objective, Actor::Daemon, round.next()));
-    if let Some(ceo) = s.project().map(|p| p.ceo) {
-        events.push(deliver(clock, ceo, InboxItem::Scored { round }));
+    if let Some(lead) = s.project().map(|p| p.lead) {
+        events.push(deliver(clock, lead, InboxItem::Scored { round }));
     }
     let reflection = crate::reflect::started(s, clock, &events, |after| {
         crate::reflect::at_score(after, round)

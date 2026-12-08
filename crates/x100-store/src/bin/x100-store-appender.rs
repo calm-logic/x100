@@ -32,11 +32,11 @@ impl Clock for SystemClock {
 fn main() {
     let dir = PathBuf::from(std::env::args().nth(1).expect("a project directory"));
     let store = ProjectStore::open(&dir, Arc::new(SystemClock)).expect("opens");
-    let ceo = AgentId::from_u128(1);
+    let lead = AgentId::from_u128(1);
     if store.log.last().is_none() {
         let created = ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo,
+            lead,
             charter: "survive".into(),
             effort: EffortRange::FULL,
             settings: Settings {
@@ -74,7 +74,7 @@ fn main() {
             writeln!(out, "event {}", e.seq.0).expect("stdout");
         }
         out.flush().expect("flush");
-        let key = ThreadKey::run(ceo, lease.run);
+        let key = ThreadKey::run(lead, lease.run);
         let entry = NewThreadItem::for_run(
             &key,
             lease,

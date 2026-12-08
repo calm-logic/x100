@@ -14,12 +14,12 @@ fn integrations_deploy_at_high_and_list_and_link_at_low() {
             environment: None,
         },
     ] {
-        let r = ruling(&state, &tool(f.ceo, call));
+        let r = ruling(&state, &tool(f.lead, call));
         assert_eq!(r.classification().risk, Risk::Low);
         assert!(!r.is_held());
     }
     let deploy = ToolCall::Deploy { environment: None };
-    let first = ruling(&state, &tool(f.ceo, deploy.clone()));
+    let first = ruling(&state, &tool(f.lead, deploy.clone()));
     assert_eq!(
         rule_of(&first).as_deref(),
         Some("tool.deploy.publish_first")
@@ -44,7 +44,7 @@ fn integrations_deploy_at_high_and_list_and_link_at_low() {
             Some(link),
         )),
     );
-    let linked = ruling(&state, &tool(f.ceo, deploy.clone()));
+    let linked = ruling(&state, &tool(f.lead, deploy.clone()));
     assert_eq!(rule_of(&linked).as_deref(), Some("tool.deploy"));
     let c = linked.classification();
     assert_eq!(
@@ -54,7 +54,7 @@ fn integrations_deploy_at_high_and_list_and_link_at_low() {
     assert!(linked.is_held());
     for level in [AskMeAbout::Nothing, AskMeAbout::MediumAndUp] {
         set_level(&mut state, level);
-        let r = ruling(&state, &tool(f.ceo, deploy.clone()));
+        let r = ruling(&state, &tool(f.lead, deploy.clone()));
         assert_eq!(r.is_held(), level != AskMeAbout::Nothing, "{level:?}");
     }
 }

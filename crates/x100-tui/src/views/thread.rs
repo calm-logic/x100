@@ -62,7 +62,7 @@ pub fn page(c: &Ctx, t: &ThreadUi) -> Page {
     timeline(c, t, false)
 }
 
-pub(super) fn timeline(c: &Ctx, t: &ThreadUi, chief_chat: bool) -> Page {
+pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
     let mut page = Page::new();
     page.anchor = t
         .shown_key(c.p)
@@ -72,12 +72,12 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, chief_chat: bool) -> Page {
         return page;
     }
     let (Some(key), Some(view)) = (t.shown_key(c.p), t.view()) else {
-        if chief_chat {
+        if lead_chat {
             for row in tv::merge_lead_view(vec![], t.lead_view(), c.p, false) {
                 item(&mut page, c, t, &row, false);
             }
         }
-        if page.items.is_empty() && !chief_chat {
+        if page.items.is_empty() && !lead_chat {
             page.styled("No connection has worked for this agent yet.", DIM);
         }
         return page;
@@ -105,7 +105,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, chief_chat: bool) -> Page {
                 rows.extend(tv::run_items(c.p, run, run_view));
             }
         }
-        let shown_rows = if chief_chat {
+        let shown_rows = if lead_chat {
             tv::merge_lead_view(rows, t.lead_view(), c.p, older_unread)
         } else {
             rows

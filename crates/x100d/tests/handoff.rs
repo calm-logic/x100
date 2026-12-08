@@ -78,8 +78,8 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
     );
     let rig = Rig::start("kill", &turns).await;
     let task = rig.brief("KILL").await;
-    let ceo = rig.ceo;
-    let first = rig.begins(ceo, "run").await;
+    let lead = rig.lead;
+    let first = rig.begins(lead, "run").await;
     rig.kill(first);
 
     let report = rig
@@ -93,7 +93,7 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
     assert_eq!(report.outcome, Outcome::Completed);
     assert_eq!(report.summary, "KILL finished after the takeover.");
 
-    let leases = rig.leases_since(ceo, first);
+    let leases = rig.leases_since(lead, first);
     assert_eq!(leases.len(), 2, "one takeover: {leases:#?}");
     let (old, new) = (&leases[0], &leases[1]);
     assert_eq!(old.lease, first);
@@ -105,7 +105,7 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
     assert_eq!(rig.provider(old.lease), CHEAP);
     assert_eq!(rig.provider(new.lease), DEAR, "the other provider");
     let s = rig.state();
-    let range = s.project().unwrap().team.effort(ceo).unwrap();
+    let range = s.project().unwrap().team.effort(lead).unwrap();
     let needs = s.task(task).unwrap().state.assignment().unwrap().effort;
     assert!(
         range.admits(new.grant.effort, needs),
@@ -150,7 +150,7 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
         .expect("the worktree is checkpointed between the failure and the new connection");
     let kept = std::process::Command::new("git")
         .arg("-C")
-        .arg(rig.worktree(ceo))
+        .arg(rig.worktree(lead))
         .args(["show", &format!("{checkpoint}:first.txt")])
         .output()
         .unwrap();
@@ -195,7 +195,7 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
         1
     );
 
-    let transcript = rig.transcript(ceo).await;
+    let transcript = rig.transcript(lead).await;
     let mut seen = vec![];
     for e in &transcript {
         if let Some(lease) = e.lease
@@ -249,18 +249,18 @@ async fn a_daemon_call_in_flight_when_its_connection_dies_takes_effect_once() {
     );
     let rig = Rig::start("inflight", &turns).await;
     let task = rig.brief("INFLIGHT").await;
-    let ceo = rig.ceo;
+    let lead = rig.lead;
     rig.until("the task is reported", |p| {
         (!matches!(p.task(task)?.state, TaskState::InProgress(_))).then_some(())
     })
     .await;
 
     let crashed = rig
-        .leases_of(ceo)
+        .leases_of(lead)
         .into_iter()
         .find(|d| matches!(d.state, LeaseState::Failed(_)))
         .expect("the connection that made the call is gone");
-    let leases = rig.leases_since(ceo, crashed.lease);
+    let leases = rig.leases_since(lead, crashed.lease);
     assert_eq!(leases.len(), 2, "{leases:#?}");
     assert_eq!(
         leases[0].state,
@@ -321,9 +321,9 @@ async fn a_call_from_a_crashed_lease_is_refused_naming_the_runs_live_generation(
     );
     let rig = Rig::start("replaced", &turns).await;
     let task = rig.brief("REPLACED").await;
-    let ceo = rig.ceo;
-    let first = rig.begins(ceo, "run").await;
-    let endpoint = std::fs::read_to_string(rig.worktree(ceo).join(".x100/endpoint")).unwrap();
+    let lead = rig.lead;
+    let first = rig.begins(lead, "run").await;
+    let endpoint = std::fs::read_to_string(rig.worktree(lead).join(".x100/endpoint")).unwrap();
     let (url, token) = endpoint.split_once(' ').expect("an address and a token");
 
     rig.kill(first);
@@ -353,7 +353,7 @@ async fn a_call_from_a_crashed_lease_is_refused_naming_the_runs_live_generation(
         "a refused call changes nothing"
     );
 
-    let leases = rig.leases_since(ceo, first);
+    let leases = rig.leases_since(lead, first);
     assert!(
         matches!(
             leases[0].state,
@@ -402,11 +402,11 @@ async fn a_stalled_connection_is_replaced_once_the_stall_timeout_passes() {
     );
     let rig = Rig::start("stall", &turns).await;
     let task = rig.brief("STALL").await;
-    let ceo = rig.ceo;
+    let lead = rig.lead;
     let quiet = Item::Text {
         text: "going quiet".into(),
     };
-    let first = rig.wrote(ceo, &quiet).await;
+    let first = rig.wrote(lead, &quiet).await;
     let timeout = rig.client.with_state(|s| s.daemon.settings().stall_timeout);
 
     rig.clock_to(START + timeout - Duration::from_secs(1)).await;
@@ -422,7 +422,7 @@ async fn a_stalled_connection_is_replaced_once_the_stall_timeout_passes() {
         (!matches!(p.task(task)?.state, TaskState::InProgress(_))).then_some(())
     })
     .await;
-    let leases = rig.leases_since(ceo, first);
+    let leases = rig.leases_since(lead, first);
     assert!(
         matches!(leases[0].state, LeaseState::Failed(Failure::Stalled { .. })),
         "{:?}",

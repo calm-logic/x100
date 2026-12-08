@@ -151,7 +151,7 @@ fn refusals(w: &World, agent: AgentId, tool: &str) -> Vec<Option<String>> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chiefs_own_files_and_commits_never_reach_main() {
+async fn a_leads_own_files_and_commits_never_reach_main() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let task = w.send("Make the page").await;
     w.until("the builder's task is done", |s| {
@@ -159,10 +159,12 @@ async fn a_chiefs_own_files_and_commits_never_reach_main() {
     })
     .await;
     let s = w.state();
-    let chief = s.project().unwrap().ceo;
+    let project_lead = s.project().unwrap().lead;
     let page = agent(&s, "Page");
     assert!(
-        refusals(&w, chief, "report").iter().all(Option::is_none),
+        refusals(&w, project_lead, "report")
+            .iter()
+            .all(Option::is_none),
         "nothing the chief did itself stops its report: it lands nothing"
     );
 
@@ -186,21 +188,21 @@ async fn a_chiefs_own_files_and_commits_never_reach_main() {
         Some("<h1>Page</h1>")
     );
     assert!(read(&w.project_dir().join("own.txt")).is_none());
-    let by_chief = std::process::Command::new("git")
+    let by_lead = std::process::Command::new("git")
         .arg("-C")
         .arg(w.project_dir())
         .args(["log", "--format=%s", "--author=chief", "HEAD"])
         .output()
         .unwrap();
     assert!(
-        by_chief.stdout.is_empty(),
+        by_lead.stdout.is_empty(),
         "the chief's commit is not on main"
     );
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_team_lead_can_edit_files_itself_while_chief_stays_delegate_only() {
+async fn a_team_lead_can_edit_files_itself_while_lead_stays_delegate_only() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let task = w.send("Build the API").await;
     w.settle().await;
@@ -219,17 +221,17 @@ async fn a_team_lead_can_edit_files_itself_while_chief_stays_delegate_only() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_can_start_workers_directly_and_non_managers_cannot_delegate() {
+async fn a_lead_can_start_workers_directly_and_non_managers_cannot_delegate() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let task = w.send("Make the list").await;
     w.settle().await;
     let s = w.state();
-    let chief = s.project().unwrap().ceo;
+    let project_lead = s.project().unwrap().lead;
     let list = agent(&s, "List");
 
-    let chief_delegates = refusals(&w, chief, "delegate");
+    let lead_delegates = refusals(&w, project_lead, "delegate");
     assert_eq!(
-        chief_delegates,
+        lead_delegates,
         vec![None],
         "the chief can create a worker directly"
     );
@@ -244,7 +246,7 @@ async fn a_chief_can_start_workers_directly_and_non_managers_cannot_delegate() {
         "the non-manager worker started no sub-worker"
     );
 
-    assert_eq!(s.children(chief), vec![list]);
+    assert_eq!(s.children(project_lead), vec![list]);
     assert!(matches!(s.task(task).unwrap().state, TaskState::Done(..)));
     assert_eq!(
         read(&w.project_dir().join("list.js")).as_deref(),

@@ -13,7 +13,7 @@ pub fn hierarchy(project: &ProjectState, expanded: bool) -> (Vec<TeamRow>, bool)
     let Some(root) = project.project() else {
         return (Vec::new(), false);
     };
-    let mut pending = vec![(root.ceo, 0)];
+    let mut pending = vec![(root.lead, 0)];
     let mut working = Vec::new();
     let mut idle = Vec::new();
     while let Some((id, depth)) = pending.pop() {
@@ -57,7 +57,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_chief_table_indents_the_team_and_expands_the_idle_agents() {
+    fn the_lead_table_indents_the_team_and_expands_the_idle_agents() {
         let fixture = x100_core::testing::fernleaf();
         for end in (1..=fixture.log.len()).rev() {
             let project = ProjectState::fold(&fixture.log[..end]).unwrap();

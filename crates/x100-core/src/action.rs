@@ -290,7 +290,7 @@ pub enum ActionKind {
     ChangeCredentials,
     ForcePush,
     TeamChange,
-    TeamChangeByChief,
+    TeamChangeByLead,
     Merge,
     PathAccess,
     Other,

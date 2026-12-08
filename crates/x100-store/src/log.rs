@@ -213,12 +213,12 @@ fn lead_report(
     if automatic || !from_builder {
         return None;
     }
-    let chief = state.project().map(|p| p.ceo);
+    let project_lead = state.project().map(|p| p.lead);
     Some(NewThreadItem::for_lead(
         format!("lead_report:{task}:seq:{}", envelope.seq.0),
-        chief,
+        project_lead,
         Some(task),
-        chief.map_or_else(|| "lead".into(), |c| c.to_string()),
+        project_lead.map_or_else(|| "lead".into(), |c| c.to_string()),
         envelope.at,
         ItemBody::LeadReport {
             task,
@@ -346,12 +346,12 @@ impl Folded for ProjectState {
                 }
             }
             ProjectEvent::MessageSent(m) => {
-                let chief = self.project().map(|p| p.ceo);
+                let project_lead = self.project().map(|p| p.lead);
                 let (agent_id, author) = match m.route {
-                    Route::BuilderToCeo => (None, "builder".into()),
-                    Route::CeoToBuilder => (
-                        chief,
-                        chief.map_or_else(|| "lead".into(), |c| c.to_string()),
+                    Route::BuilderToLead => (None, "builder".into()),
+                    Route::LeadToBuilder => (
+                        project_lead,
+                        project_lead.map_or_else(|| "lead".into(), |c| c.to_string()),
                     ),
                     Route::DaemonToBuilder => (None, "daemon".into()),
                     Route::BuilderToAgent { .. } | Route::Between { .. } => return,

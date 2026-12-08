@@ -82,13 +82,13 @@ fn a_worker_has_its_parents_range_unless_it_has_its_own() {
 #[test]
 fn shape_changes_that_would_break_the_tree_are_refused() {
     let t = team();
-    let ceo = TeamOp::Join {
+    let lead = TeamOp::Join {
         agent: id(7),
-        position: Position::Ceo {
+        position: Position::Lead {
             effort: EffortRange::FULL,
         },
     };
-    assert_eq!(t.apply(&ceo), Err(TeamError::SecondCeo));
+    assert_eq!(t.apply(&lead), Err(TeamError::SecondLead));
     assert_eq!(t.apply(&worker(7, 9)), Err(TeamError::Unknown(id(9))));
     assert_eq!(t.apply(&team_lead(1)), Err(TeamError::AlreadyOnTeam(id(1))));
     assert_eq!(
@@ -124,7 +124,7 @@ fn shape_changes_that_would_break_the_tree_are_refused() {
     );
     assert_eq!(
         t.apply(&TeamOp::Retire { agent: id(0) }),
-        Err(TeamError::CeoRetires)
+        Err(TeamError::LeadRetires)
     );
     assert_eq!(
         t.apply(&TeamOp::SetBudget {
@@ -151,7 +151,7 @@ fn folding_a_team_lead_into_another_moves_its_workers_then_retires_it() {
 }
 
 #[test]
-fn a_promoted_worker_reports_to_the_ceo_and_pays_for_its_branch() {
+fn a_promoted_worker_reports_to_the_lead_and_pays_for_its_branch() {
     let t = team()
         .apply(&TeamOp::Promote {
             agent: id(2),

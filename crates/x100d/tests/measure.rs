@@ -30,8 +30,10 @@ async fn a_brief_to_the_first_output_with_and_without_the_sandbox() {
             .await
             .unwrap();
         let project = create_project(&client, &env, &format!("p{round}")).await;
-        let ceo = client
-            .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|p| p.ceo))
+        let lead = client
+            .wait_for(WAIT, |s| {
+                s.projects.get(&project)?.project().map(|p| p.lead)
+            })
             .await
             .unwrap();
         let sent = Instant::now();
@@ -40,7 +42,7 @@ async fn a_brief_to_the_first_output_with_and_without_the_sandbox() {
             .await
             .unwrap();
         loop {
-            let page = x100_client::thread_view::read_agent_items(&client, project, ceo)
+            let page = x100_client::thread_view::read_agent_items(&client, project, lead)
                 .await
                 .unwrap();
             if page.iter().any(|e| matches!(e.body, Item::Text { .. })) {

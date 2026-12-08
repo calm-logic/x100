@@ -137,7 +137,7 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         |s| {
             s.projects.iter().find_map(|(id, p)| {
                 p.messages()
-                    .find(|m| m.message.route == Route::BuilderToCeo)
+                    .find(|m| m.message.route == Route::BuilderToLead)
                     .map(|m| (*id, m.message.clone()))
             })
         },
@@ -179,11 +179,11 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
          waitlist. [attached: {}]",
         named.join(", ")
     );
-    let ceo = state(&client, project).project().unwrap().ceo;
+    let lead = state(&client, project).project().unwrap().lead;
     let packs: Vec<String> = run
         .rt
         .block_on(x100_client::thread_view::read_agent_items(
-            &client, project, ceo,
+            &client, project, lead,
         ))
         .expect("the CEO's threads")
         .into_iter()
@@ -561,7 +561,7 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
     let project = pump_for(&mut vcx, &client, ("the CEO answers", WAIT), |s| {
         s.projects.iter().find_map(|(id, p)| {
             p.messages()
-                .any(|m| m.message.route == Route::CeoToBuilder)
+                .any(|m| m.message.route == Route::LeadToBuilder)
                 .then_some(*id)
         })
     });

@@ -225,12 +225,18 @@ impl Rig {
 
     async fn brief_with(&self, brief: &str, pick: Option<ChatPick>) -> (ProjectId, AgentId) {
         let project = create_project(&self.client, &self.env, "keep").await;
-        let ceo = self.client.project(project).unwrap().project().unwrap().ceo;
+        let lead = self
+            .client
+            .project(project)
+            .unwrap()
+            .project()
+            .unwrap()
+            .lead;
         self.client
             .send_chat_with(project, format!("Scenario: {brief}"), vec![], None, pick)
             .await
             .unwrap();
-        (project, ceo)
+        (project, lead)
     }
 
     async fn until<T>(
@@ -366,13 +372,13 @@ fn reported(s: &ProjectState, task: TaskId) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_report_reaching_a_waiting_chief_is_handled_in_the_same_turn() {
+async fn a_report_reaching_a_waiting_lead_is_handled_in_the_same_turn() {
     let r = Rig::start().await;
-    let (project, ceo) = r.brief("KEEP").await;
+    let (project, lead) = r.brief("KEEP").await;
     r.until(project, "the chief handles Tech's report", |p| {
         p.messages()
             .any(|m| {
-                m.message.route == Route::CeoToBuilder
+                m.message.route == Route::LeadToBuilder
                     && m.message.body == "HANDLED IN THE SAME TURN"
             })
             .then_some(())
@@ -380,16 +386,19 @@ async fn a_report_reaching_a_waiting_chief_is_handled_in_the_same_turn() {
     .await;
 
     let log = events(&r.client, project).await;
-    let chief = *leases_of(&log, ceo)
+    let project_lead = *leases_of(&log, lead)
         .last()
         .expect("the chief has a connection");
     assert_eq!(
-        count(&log, chief, |e| matches!(e, LeaseEvent::TurnStarted { .. })),
+        count(&log, project_lead, |e| matches!(
+            e,
+            LeaseEvent::TurnStarted { .. }
+        )),
         1,
         "the chief's task ran in one turn"
     );
     assert_eq!(
-        count(&log, chief, |e| matches!(
+        count(&log, project_lead, |e| matches!(
             e,
             LeaseEvent::ItemsGiven {
                 via: x100_core::run::Via::Wait,
@@ -400,7 +409,7 @@ async fn a_report_reaching_a_waiting_chief_is_handled_in_the_same_turn() {
         "the report was given to the turn that waited, as the answer to its wait"
     );
     assert_eq!(
-        given_kinds(&log, chief),
+        given_kinds(&log, project_lead),
         ["report"],
         "the log says what was given, as for a turn's first items"
     );
@@ -561,13 +570,13 @@ async fn a_wait_past_the_bound_says_nothing_yet_and_the_next_wait_resumes_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_waits_in_a_task_it_handed_on_for_its_report() {
+async fn a_lead_waits_in_a_task_it_handed_on_for_its_report() {
     let r = Rig::start().await;
-    let (project, ceo) = r.brief("HELD").await;
+    let (project, lead) = r.brief("HELD").await;
     r.until(project, "the chief handles the report", |p| {
         p.messages()
             .any(|m| {
-                m.message.route == Route::CeoToBuilder
+                m.message.route == Route::LeadToBuilder
                     && m.message.body == "HANDLED IN THE SAME TURN"
             })
             .then_some(())
@@ -575,7 +584,7 @@ async fn a_chief_waits_in_a_task_it_handed_on_for_its_report() {
     .await;
     let state = r.client.project(project).unwrap();
     let waited = state.actions().find(|a| {
-        a.action.agent == ceo
+        a.action.agent == lead
             && matches!(
                 &a.action.request,
                 Request::Tool {
@@ -610,14 +619,14 @@ async fn a_turn_that_neither_reports_nor_waits_still_fails_its_task() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_before_the_next() {
+async fn a_lead_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_before_the_next() {
     let r = Rig::start().await;
     let high = ChatPick {
         model: None,
         effort: Some(Effort::High),
         fix_subagents: false,
     };
-    let (project, ceo) = r.brief_with("FULL", Some(high)).await;
+    let (project, lead) = r.brief_with("FULL", Some(high)).await;
     let task = r
         .until(project, "the task exists", |p| task_titled(p, "Fill me"))
         .await;
@@ -625,22 +634,25 @@ async fn a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_
         project,
         "the chief takes Tech's report in a turn of its own",
         |p| {
-            let chief = p.agent(ceo)?.leases.last().and_then(|d| p.lease(*d))?;
-            (reported(p, task) && chief.turns >= 2).then_some(())
+            let project_lead = p.agent(lead)?.leases.last().and_then(|d| p.lease(*d))?;
+            (reported(p, task) && project_lead.turns >= 2).then_some(())
         },
     )
     .await;
 
     let log = events(&r.client, project).await;
-    let chiefs = leases_of(&log, ceo);
-    assert_eq!(chiefs.len(), 1, "the chief keeps its connection, compacted");
-    let chief = chiefs[0];
+    let leads = leases_of(&log, lead);
+    assert_eq!(leads.len(), 1, "the chief keeps its connection, compacted");
+    let project_lead = leads[0];
     assert_eq!(
-        count(&log, chief, |e| matches!(e, LeaseEvent::ItemsGiven { .. })),
+        count(&log, project_lead, |e| matches!(
+            e,
+            LeaseEvent::ItemsGiven { .. }
+        )),
         0,
         "the report was not given to the held wait past the share"
     );
-    let results = tool_results(&r.client, project, ceo).await;
+    let results = tool_results(&r.client, project, lead).await;
     assert!(
         results
             .iter()
@@ -650,7 +662,7 @@ async fn a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_
     let mine: Vec<&LeaseEvent> = log
         .iter()
         .filter_map(|e| match e {
-            ProjectEvent::Lease { lease, event } if *lease == chief => Some(event),
+            ProjectEvent::Lease { lease, event } if *lease == project_lead => Some(event),
             _ => None,
         })
         .collect();

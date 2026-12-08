@@ -244,7 +244,7 @@ async fn fernleaf_runs_through_the_daemon() {
     );
 
     let s = run.state();
-    let ceo = s.project().unwrap().ceo;
+    let lead = s.project().unwrap().lead;
     let role = |r: &str| agent(&s, r);
     let (tech, product, marketing) = (role("Tech"), role("Product"), role("Marketing"));
 
@@ -275,16 +275,16 @@ async fn fernleaf_runs_through_the_daemon() {
     assert_eq!(under(marketing), ["Copywriter"].map(String::from).into());
 
     let brd = s.spec(SpecKind::Brd).expect("a BRD");
-    assert_eq!((brd.spec.author, brd.spec.revision), (ceo, 2));
+    assert_eq!((brd.spec.author, brd.spec.revision), (lead, 2));
     assert_eq!(brd.spec.status, SpecStatus::Approved);
     assert!(s.spec(SpecKind::Prd).is_some() && s.spec(SpecKind::Add).is_some());
 
     let asked = s
         .messages()
-        .find(|m| m.message.route == Route::CeoToBuilder && m.message.is_builder_question())
+        .find(|m| m.message.route == Route::LeadToBuilder && m.message.is_builder_question())
         .expect("a question to the builder");
     let answer = s.message(asked.reply.expect("answered")).unwrap();
-    assert_eq!(answer.message.route, Route::BuilderToCeo);
+    assert_eq!(answer.message.route, Route::BuilderToLead);
 
     let brief = task(&s, "Launch Fernleaf");
     let TaskState::Done(asg, report) = &s.task(brief).unwrap().state else {

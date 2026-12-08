@@ -175,7 +175,7 @@ impl ProjectState {
     }
 
     pub fn hands_out(&self, parent: Option<TaskId>) -> Option<AgentId> {
-        let chief = self.project.as_ref()?.ceo;
+        let project_lead = self.project.as_ref()?.lead;
         let holder = parent
             .into_iter()
             .flat_map(|p| self.ancestry(p))
@@ -184,7 +184,7 @@ impl ProjectState {
                 (state.phase() == Phase::Active || matches!(state, TaskState::Pending(_)))
                     .then(|| state.assignment().map(|a| a.assignee))?
             });
-        Some(holder.unwrap_or(chief))
+        Some(holder.unwrap_or(project_lead))
     }
 
     pub fn comment_route(&self, on: Target) -> Option<AgentId> {
@@ -213,11 +213,11 @@ impl ProjectState {
             }
             Target::SpecItem { spec, .. } => {
                 self.specs.get(&spec)?;
-                Some(project.ceo)
+                Some(project.lead)
             }
             Target::Spec(spec) => {
                 self.spec_items.get(&spec)?;
-                Some(project.ceo)
+                Some(project.lead)
             }
         };
         let live = |a: AgentId| {
@@ -225,9 +225,9 @@ impl ProjectState {
                 .get(&a)
                 .is_some_and(|r| r.state != AgentState::Retired)
         };
-        let mut at = owner.unwrap_or(project.ceo);
-        while at != project.ceo && !live(at) {
-            at = project.team.parent(at).unwrap_or(project.ceo);
+        let mut at = owner.unwrap_or(project.lead);
+        while at != project.lead && !live(at) {
+            at = project.team.parent(at).unwrap_or(project.lead);
         }
         Some(at)
     }

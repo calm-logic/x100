@@ -203,12 +203,12 @@ async fn saw_in_transcript(
 async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
     let mut r = Rig::start().await;
     let project = create_project(&r.client, &r.env, "jev-route").await;
-    let ceo = r.client.project(project).unwrap().project().unwrap().ceo;
+    let lead = r.client.project(project).unwrap().project().unwrap().lead;
 
     r.client
         .request(SetEffortRange {
             project,
-            agent: ceo,
+            agent: lead,
             range: EffortRange::new(Effort::Low, Effort::High).unwrap(),
         })
         .await
@@ -257,7 +257,7 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         .project(project)
         .unwrap()
         .leases()
-        .filter(|d| d.run.agent == ceo)
+        .filter(|d| d.run.agent == lead)
         .count();
     r.standin.set_triage(Says::TurnRoute {
         effort: "high",
@@ -274,9 +274,9 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         .await
         .unwrap();
     until(&r.client, project, "a High connection for the chief", |p| {
-        let ceo_leases: Vec<_> = p.leases().filter(|d| d.run.agent == ceo).collect();
-        (ceo_leases.len() > before_leases
-            && ceo_leases.iter().any(|d| d.grant.effort == Effort::High))
+        let lead_leases: Vec<_> = p.leases().filter(|d| d.run.agent == lead).collect();
+        (lead_leases.len() > before_leases
+            && lead_leases.iter().any(|d| d.grant.effort == Effort::High))
         .then_some(())
     })
     .await;
@@ -284,7 +284,7 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
     assert!(
         events.iter().any(|e| matches!(
             e,
-            ProjectEvent::OneOffCalled(c) if c.purpose == OneOffPurpose::RouteTurn { agent: ceo }
+            ProjectEvent::OneOffCalled(c) if c.purpose == OneOffPurpose::RouteTurn { agent: lead }
         )),
         "expected OneOffPurpose::RouteTurn in project log"
     );
@@ -297,7 +297,7 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         .send_chat(project, "BATCH", vec![], None)
         .await
         .unwrap();
-    let out = saw_in_transcript(&r.client, project, ceo, "\"choice\":\"auth\"").await;
+    let out = saw_in_transcript(&r.client, project, lead, "\"choice\":\"auth\"").await;
     assert!(
         out.contains("\"index\":0") && out.contains("\"index\":2"),
         "{out}"
@@ -308,7 +308,7 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         .filter(|e| {
             matches!(
                 e,
-                ProjectEvent::OneOffCalled(c) if c.purpose == OneOffPurpose::ClassifyBatch { agent: ceo }
+                ProjectEvent::OneOffCalled(c) if c.purpose == OneOffPurpose::ClassifyBatch { agent: lead }
             )
         })
         .count();

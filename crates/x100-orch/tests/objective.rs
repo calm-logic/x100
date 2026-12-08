@@ -189,7 +189,7 @@ async fn three_rounds_are_scored_with_their_spend_and_the_best_score_rises() {
         .log()
         .iter()
         .filter(|e| {
-            matches!(&e.event, ProjectEvent::Agent { event: x100_core::agent::AgentEvent::Delivered { what: x100_core::inbox::InboxItem::Scored { .. }, .. }, agent } if *agent == w.ceo)
+            matches!(&e.event, ProjectEvent::Agent { event: x100_core::agent::AgentEvent::Delivered { what: x100_core::inbox::InboxItem::Scored { .. }, .. }, agent } if *agent == w.lead)
         })
         .count();
     assert_eq!(told, 3);
@@ -197,7 +197,7 @@ async fn three_rounds_are_scored_with_their_spend_and_the_best_score_rises() {
     let said: String = w
         .store
         .threads
-        .read_agent(w.ceo, None, 10_000)
+        .read_agent(w.lead, None, 10_000)
         .unwrap()
         .into_iter()
         .map(|e| format!("{:?}\n", e.1.body))
@@ -206,7 +206,7 @@ async fn three_rounds_are_scored_with_their_spend_and_the_best_score_rises() {
     assert!(said.contains("the builder set the objective"), "{said}");
     assert!(said.contains("round 3: 30; best 30"), "{said}");
     assert!(!said.contains("xyzzy"), "an agent read the command: {said}");
-    let lease = s.agent(w.ceo).unwrap().leases.last().copied().unwrap();
+    let lease = s.agent(w.lead).unwrap().leases.last().copied().unwrap();
     let pack = w.start_pack(lease).unwrap();
     assert!(pack.contains("OBJECTIVE:"), "{pack}");
     assert!(!pack.contains("xyzzy"));
@@ -352,7 +352,7 @@ async fn a_change_to_the_working_tree_during_the_eval_does_not_change_the_score(
         .map(|e| e.path())
         .collect();
     assert!(
-        worktrees.contains(&x100_store::Git::new(&dir).worktree_path(w.ceo)),
+        worktrees.contains(&x100_store::Git::new(&dir).worktree_path(w.lead)),
         "the chief's worktree is there"
     );
     for d in std::iter::once(dir.clone()).chain(worktrees) {
@@ -502,7 +502,7 @@ async fn the_objective_is_not_changed_or_cleared_while_a_round_is_scored() {
 fn round_4_input(w: &World) -> String {
     w.store
         .threads
-        .read_agent(w.ceo, None, 10_000)
+        .read_agent(w.lead, None, 10_000)
         .unwrap()
         .into_iter()
         .find_map(|e| match e.1.body {

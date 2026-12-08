@@ -139,7 +139,7 @@ async fn built() -> World {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_the_chief() {
+async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_the_lead() {
     let w = built().await;
     let (tech, ui) = (w.agent("Tech"), w.agent("UI"));
     let form = w
@@ -154,7 +154,7 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
     w.store
         .log
         .append(
-            Actor::Agent(w.ceo),
+            Actor::Agent(w.lead),
             ProjectEvent::Agent {
                 agent: ui,
                 event: AgentEvent::Retired,
@@ -229,18 +229,18 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
         .log
         .append_all(vec![
             (
-                Actor::Agent(w.ceo),
+                Actor::Agent(w.lead),
                 ProjectEvent::SpecDocumentWritten(x100_core::spec::SpecDocument {
                     id: doc,
                     title: "Branding".into(),
                     description: "Visual branding requirements.".into(),
-                    author: Some(w.ceo),
+                    author: Some(w.lead),
                     revision: 1,
                     status: x100_core::spec::SpecStatus::Draft,
                 }),
             ),
             (
-                Actor::Agent(w.ceo),
+                Actor::Agent(w.lead),
                 ProjectEvent::SpecificationWritten(x100_core::spec::Specification {
                     id: spec,
                     doc,
@@ -250,7 +250,7 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
                     category: "Branding".into(),
                     subcategory: None,
                     order: 0,
-                    author: Some(w.ceo),
+                    author: Some(w.lead),
                     revision: 1,
                     status: x100_core::spec::SpecStatus::Draft,
                 }),
@@ -270,7 +270,7 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
         .unwrap();
     w.settle().await;
     let s = w.state();
-    assert_eq!(comment_reached(&w.log(), on_spec), [w.ceo]);
+    assert_eq!(comment_reached(&w.log(), on_spec), [w.lead]);
     let thread = s.thread(Target::Spec(spec)).unwrap();
     assert!(answered(thread, on_spec), "the chief answered on the spec");
     assert_eq!(s.tasks().count(), 3, "no comment opened a task");
@@ -284,7 +284,7 @@ fn chat(s: &ProjectState) -> Vec<String> {
             ChatItem::Message(m) => {
                 let m = &s.message(*m).unwrap().message;
                 let who = match m.route {
-                    Route::BuilderToCeo => "builder",
+                    Route::BuilderToLead => "builder",
                     _ => "lead",
                 };
                 format!("{who}: {}", m.body)
@@ -295,7 +295,7 @@ fn chat(s: &ProjectState) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_that_ends_its_turn_without_taking_up_a_request_is_woken_and_takes_it_up() {
+async fn a_lead_that_ends_its_turn_without_taking_up_a_request_is_woken_and_takes_it_up() {
     let w = built().await;
     let tasks_before = w.state().tasks().count();
 
@@ -306,7 +306,7 @@ async fn a_chief_that_ends_its_turn_without_taking_up_a_request_is_woken_and_tak
     let refusals: Vec<String> = w
         .store
         .threads
-        .read_agent(w.ceo, None, 1_000)
+        .read_agent(w.lead, None, 1_000)
         .unwrap()
         .into_iter()
         .filter_map(|(_, e)| match e.body {
@@ -341,12 +341,12 @@ async fn a_chief_that_ends_its_turn_without_taking_up_a_request_is_woken_and_tak
         .collect();
     assert_eq!(
         reminders,
-        [(w.ceo, vec![asked], 1)],
+        [(w.lead, vec![asked], 1)],
         "the chief was woken once because the message had no answer"
     );
     let told = x100_orch::pack::describe(
         &s,
-        w.ceo,
+        w.lead,
         &InboxItem::Unanswered {
             messages: vec![asked],
             turns: 1,
@@ -366,7 +366,7 @@ async fn a_chief_that_ends_its_turn_without_taking_up_a_request_is_woken_and_tak
         .find(|t| t.task.title == "Dark mode")
         .expect("the request was opened as work");
     let a = dark.state.assignment().expect("and taken up");
-    assert_eq!((a.delegator, a.assignee), (Party::Builder, w.ceo));
+    assert_eq!((a.delegator, a.assignee), (Party::Builder, w.lead));
     assert!(
         matches!(dark.state, TaskState::Done(..)),
         "{:?}",

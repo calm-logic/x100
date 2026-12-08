@@ -145,7 +145,7 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
         Some(ReviewState::ChangesRequested(ChangesBy::Check)),
         "it stays In review"
     );
-    let (ceo, tech, coder) = (agent(&s, "Lead"), agent(&s, "Tech"), agent(&s, "Coder"));
+    let (lead, tech, coder) = (agent(&s, "Lead"), agent(&s, "Tech"), agent(&s, "Coder"));
     let techs = read(&s, tech, marker).join("\n");
     assert!(
         techs.contains(&format!("It is back with {coder} (Coder) to resolve")),
@@ -184,7 +184,7 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
         matches!(&e.event, ProjectEvent::Agent {
             agent,
             event: AgentEvent::Delivered { what: InboxItem::Report { task }, .. },
-        } if *agent == ceo && *task == marker)
+        } if *agent == lead && *task == marker)
     });
     assert!(!asked_above, "the chief is asked to review nothing");
     let landed = merged[0].seq.0;
@@ -201,11 +201,11 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
         .collect();
     let parent = s.task(marker).unwrap().task.parent.unwrap();
     assert!(
-        woken.contains(&(ceo, InboxItem::Task { task: parent })),
+        woken.contains(&(lead, InboxItem::Task { task: parent })),
         "{woken:?}"
     );
     assert!(
-        woken.iter().all(|(a, i)| *a == ceo
+        woken.iter().all(|(a, i)| *a == lead
             || matches!(i, InboxItem::WaitEnded { .. } | InboxItem::Finished { .. })),
         "nobody else is woken but by its own wait or accept: {woken:?}"
     );

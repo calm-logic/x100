@@ -419,9 +419,9 @@ fn messages_in_an_agents_own_thread_carry_no_author_and_a_report_keeps_its_tag()
             other => panic!("{other:?}"),
         }
     };
-    let from_lead = posted(x100_core::message::Route::CeoToBuilder);
+    let from_lead = posted(x100_core::message::Route::LeadToBuilder);
     assert_eq!((from_lead.label(), from_lead.builder()), (None, false));
-    let from_builder = posted(x100_core::message::Route::BuilderToCeo);
+    let from_builder = posted(x100_core::message::Route::BuilderToLead);
     assert_eq!((from_builder.label(), from_builder.builder()), (None, true));
 
     let mut report = View::default();

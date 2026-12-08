@@ -160,7 +160,7 @@ pub(crate) async fn should_retry_check_failure(
             s.task(task)
                 .and_then(|t| t.state.assignment())
                 .map(|a| a.assignee)
-                .or_else(|| s.project().map(|p| p.ceo))
+                .or_else(|| s.project().map(|p| p.lead))
         })
     })
     .await;

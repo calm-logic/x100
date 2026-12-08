@@ -74,7 +74,7 @@ impl ProjectState {
             }
         );
         if proposal
-            && self.project.as_ref().is_some_and(|p| p.ceo == a.agent)
+            && self.project.as_ref().is_some_and(|p| p.lead == a.agent)
             && let Some(open) = self.open_reflection_mut()
         {
             open.proposals.push(a.id);
@@ -213,7 +213,7 @@ impl ProjectState {
         if self.tasks.contains_key(&task.id) {
             return Err((Some(record), Corrupt::Duplicate));
         }
-        if Some(task.raised_by) == self.project.as_ref().map(|p| Party::Agent(p.ceo)) {
+        if Some(task.raised_by) == self.project.as_ref().map(|p| Party::Agent(p.lead)) {
             self.builder_answered(ch);
         }
         if let Some(parent) = task.parent {
@@ -557,7 +557,7 @@ impl ProjectState {
                 answer: Answer::Unread,
             },
         );
-        if m.route == Route::CeoToBuilder {
+        if m.route == Route::LeadToBuilder {
             self.builder_answered(ch);
         }
         if !matches!(
@@ -637,7 +637,7 @@ impl ProjectState {
     pub(super) fn builder_read(&mut self, messages: &[MessageId], ch: &mut Ch) {
         for id in messages {
             if let Some(m) = self.messages.get_mut(id)
-                && m.message.route == Route::BuilderToCeo
+                && m.message.route == Route::BuilderToLead
                 && m.answer == Answer::Unread
             {
                 m.answer = if crate::message::asks_nothing(&m.message.body) {

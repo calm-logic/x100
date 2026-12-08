@@ -77,7 +77,7 @@ pub enum ProjectPart {
 pub struct Project {
     pub identity: Identity,
     pub code_dir: Option<PathBuf>,
-    pub ceo: AgentId,
+    pub lead: AgentId,
     pub created: Timestamp,
     pub settings: Settings,
     pub preview: Option<String>,
@@ -135,7 +135,7 @@ pub struct ProjectState {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(super) builder_tasks: BTreeSet<TaskId>,
     #[serde(default)]
-    pub(super) chief_range_set: bool,
+    pub(super) lead_range_set: bool,
     #[serde(default, with = "pairs")]
     pub(super) stops: BTreeMap<crate::control::StopTarget, StopRecord>,
     #[serde(default, with = "pairs")]
@@ -318,13 +318,13 @@ impl ProjectState {
                     && let Some(range) = project.team.effort(agent)
                 {
                     let picked = project.chat_pick.as_ref().is_some_and(|c| {
-                        let chief = project.ceo == agent;
+                        let project_lead = project.lead == agent;
                         let held = match grant.chosen {
-                            crate::run::Chosen::Pick => chief,
+                            crate::run::Chosen::Pick => project_lead,
                             crate::run::Chosen::Fixed => c.fix_subagents,
                             _ => false,
                         };
-                        (chief && c.effort == Some(grant.effort))
+                        (project_lead && c.effort == Some(grant.effort))
                             || (held && c.model.as_ref() == Some(&grant.model))
                     });
                     if !range.contains(grant.effort) && !picked {
@@ -394,11 +394,11 @@ impl ProjectState {
         match event {
             P::Created {
                 name,
-                ceo,
+                lead,
                 charter,
                 effort,
                 settings,
-            } => self.create(s.at, name, *ceo, charter, *effort, settings, ch),
+            } => self.create(s.at, name, *lead, charter, *effort, settings, ch),
             P::CodeDirSet { dir } => self.code_dir_set(dir, ch),
             P::Opened(_) => Ok(()),
             P::Renamed(identity) => self.identify(identity, ch),
@@ -451,7 +451,7 @@ impl ProjectState {
             }
             P::BuildOutputKept { agent, .. } => self.agent_mut(*agent).map(|_| ()),
             P::OneOffCalled(_) | P::CredentialUsed(_) => Ok(()),
-            P::ChiefRated(r) => self.chief_rated(r, ch),
+            P::LeadRated(r) => self.lead_rated(r, ch),
             P::Charged(c) => self.charged(c, ch),
             P::BudgetReached(_) => {
                 ch.part(ProjectPart::Budget);
@@ -675,7 +675,7 @@ impl ProjectState {
         &mut self,
         at: Timestamp,
         name: &str,
-        ceo: AgentId,
+        lead: AgentId,
         charter: &str,
         effort: EffortRange,
         settings: &Settings,
@@ -690,12 +690,12 @@ impl ProjectState {
                 intent: String::new(),
             },
             code_dir: None,
-            ceo,
+            lead,
             created: at,
             settings: settings.clone(),
             preview: None,
             preview_command: None,
-            team: Team::new(ceo, effort),
+            team: Team::new(lead, effort),
             homebox: None,
             repository: None,
             objective: None,
@@ -704,8 +704,8 @@ impl ProjectState {
             after_merge: AfterMergeRecord::default(),
         });
         self.agents.insert(
-            ceo,
-            AgentRecord::new(ceo, "Lead", charter, at, Appearance::default()),
+            lead,
+            AgentRecord::new(lead, "Lead", charter, at, Appearance::default()),
         );
         self.ensure_local_environment();
         for part in [
@@ -717,7 +717,7 @@ impl ProjectState {
         ] {
             ch.part(part);
         }
-        ch.record(Record::Agent(ceo));
+        ch.record(Record::Agent(lead));
         Ok(())
     }
 

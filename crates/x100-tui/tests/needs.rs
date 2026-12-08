@@ -159,7 +159,7 @@ fn p_pauses_and_resumes_and_s_stops_the_selected_task_and_starts_it_again() {
         .block_on(run.client.wait_for(WAIT, |s| {
             let p = s.projects.get(&id)?;
             let t = p.tasks().find(|t| t.task.title == "KEYS")?;
-            let waits = p.agent(p.project()?.ceo)?.waits.len();
+            let waits = p.agent(p.project()?.lead)?.waits.len();
             (matches!(t.state, TaskState::InProgress(_)) && waits > 0).then_some(t.task.id)
         }))
         .unwrap_or_else(|_| {

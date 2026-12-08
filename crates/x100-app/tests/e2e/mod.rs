@@ -63,10 +63,10 @@ impl Account {
                 )
             })
             .collect();
-        let ceo = p.project().map(|pr| pr.ceo);
+        let lead = p.project().map(|pr| pr.lead);
         let agents = p
             .agents()
-            .filter(|a| Some(a.id) != ceo)
+            .filter(|a| Some(a.id) != lead)
             .map(|a| a.role.clone())
             .collect();
         let budget = p.budget();
@@ -83,7 +83,7 @@ impl Account {
         let cost = budget.map_or(0., |b| b.project.spent.micros() as f64 / 1e6);
         let replies = p
             .messages()
-            .filter(|m| m.message.route == Route::CeoToBuilder)
+            .filter(|m| m.message.route == Route::LeadToBuilder)
             .map(|m| m.message.body.clone())
             .collect();
         Account {

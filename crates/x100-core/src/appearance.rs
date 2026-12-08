@@ -100,26 +100,26 @@ mod tests {
 
     #[test]
     fn siblings_get_outlines_none_of_them_has_while_any_is_left() {
-        let ceo = Appearance::default();
+        let lead = Appearance::default();
         let mut taken = Vec::new();
         for roll in [3, 3, 3, 3, 3, 3, 3] {
-            let child = Appearance::child(ceo, &taken, roll);
+            let child = Appearance::child(lead, &taken, roll);
             assert!(!taken.contains(&child.outline), "{taken:?} {child:?}");
             assert_eq!(child.hue, None);
             taken.push(child.outline);
         }
-        let eighth = Appearance::child(ceo, &taken, 3);
+        let eighth = Appearance::child(lead, &taken, 3);
         assert_ne!(eighth.outline, Outline::Circle);
     }
 
     #[test]
     fn the_same_roll_gives_the_same_look() {
-        let ceo = Appearance::default();
+        let lead = Appearance::default();
         let siblings = [Outline::Square, Outline::Diamond];
         for roll in 0..32 {
             assert_eq!(
-                Appearance::child(ceo, &siblings, roll),
-                Appearance::child(ceo, &siblings, roll)
+                Appearance::child(lead, &siblings, roll),
+                Appearance::child(lead, &siblings, roll)
             );
         }
     }

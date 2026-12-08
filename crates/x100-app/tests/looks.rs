@@ -113,33 +113,33 @@ impl Open {
         bounds(&mut self.vcx, Box::leak(selector.into_boxed_str())).is_some()
     }
 
-    fn ceo_look(&self) -> Appearance {
+    fn lead_look(&self) -> Appearance {
         let s = self.state();
-        s.agent(s.project().unwrap().ceo).unwrap().appearance
+        s.agent(s.project().unwrap().lead).unwrap().appearance
     }
 
-    fn until_ceo_is(&mut self, look: Appearance) {
+    fn until_lead_is(&mut self, look: Appearance) {
         let (client, project) = (self.client.clone(), self.project);
         pump_until(
             &mut self.vcx,
             "the CEO's new look is in the state",
             move |_| {
                 let s = client.project(project).unwrap();
-                s.agent(s.project().unwrap().ceo).unwrap().appearance == look
+                s.agent(s.project().unwrap().lead).unwrap().appearance == look
             },
         );
     }
 }
 
 #[test]
-fn the_ceo_is_drawn_like_its_team_leads_and_its_look_changes_from_its_page() {
+fn the_lead_is_drawn_like_its_team_leads_and_its_look_changes_from_its_page() {
     let mut o = fernleaf();
     let s = o.state();
-    let ceo = s.project().unwrap().ceo;
+    let lead = s.project().unwrap().lead;
 
-    assert_eq!(o.ceo_look(), Appearance::default());
+    assert_eq!(o.lead_look(), Appearance::default());
     let team_leads: Vec<Appearance> = s
-        .children(ceo)
+        .children(lead)
         .into_iter()
         .map(|a| s.agent(a).unwrap().appearance)
         .collect();
@@ -158,7 +158,7 @@ fn the_ceo_is_drawn_like_its_team_leads_and_its_look_changes_from_its_page() {
     pump_until(&mut o.vcx, "the CEO's head is drawn", |vcx| {
         bounds(vcx, "head").is_some()
     });
-    assert!(o.has(x100_app::face::selector(o.ceo_look())));
+    assert!(o.has(x100_app::face::selector(o.lead_look())));
     if o.has("idle-agents".into()) {
         click(&mut o.vcx, "idle-agents");
     }
@@ -175,7 +175,7 @@ fn the_ceo_is_drawn_like_its_team_leads_and_its_look_changes_from_its_page() {
     assert_eq!(o.vcx.read(|cx| picker.read(cx).tab()), LookTab::Outline);
     assert!(o.has("look-outline-hexagon".into()));
     click(&mut o.vcx, "look-outline-hexagon");
-    o.until_ceo_is(Appearance {
+    o.until_lead_is(Appearance {
         outline: Outline::Hexagon,
         hue: None,
     });
@@ -186,7 +186,7 @@ fn the_ceo_is_drawn_like_its_team_leads_and_its_look_changes_from_its_page() {
         hue: Some(Hue::Teal),
     };
     click(&mut o.vcx, "look-color-teal");
-    o.until_ceo_is(teal_hexagon);
+    o.until_lead_is(teal_hexagon);
     pump_until(&mut o.vcx, "the face follows", |vcx| {
         bounds(vcx, "face-hexagon-teal").is_some()
     });
@@ -237,7 +237,7 @@ fn the_ceo_is_drawn_like_its_team_leads_and_its_look_changes_from_its_page() {
         .expect("the project");
     assert_eq!(
         state
-            .agent(state.project().unwrap().ceo)
+            .agent(state.project().unwrap().lead)
             .unwrap()
             .appearance,
         teal_hexagon

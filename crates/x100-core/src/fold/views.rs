@@ -79,17 +79,17 @@ pub struct BudgetLine {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RoleGroup {
-    Chief,
+    Lead,
     TeamLeads,
     Workers,
 }
 
 impl RoleGroup {
-    pub const ALL: [RoleGroup; 3] = [RoleGroup::Chief, RoleGroup::TeamLeads, RoleGroup::Workers];
+    pub const ALL: [RoleGroup; 3] = [RoleGroup::Lead, RoleGroup::TeamLeads, RoleGroup::Workers];
 
     pub fn label(self) -> &'static str {
         match self {
-            RoleGroup::Chief => "Project lead",
+            RoleGroup::Lead => "Project lead",
             RoleGroup::TeamLeads => "Team leads",
             RoleGroup::Workers => "Workers",
         }
@@ -187,7 +187,7 @@ impl ProjectState {
     }
 
     pub fn run_task(&self, agent: AgentId, task: Option<TaskId>) -> Option<TaskId> {
-        let team_lead = self.project().is_some_and(|p| p.team.ceo() == agent);
+        let team_lead = self.project().is_some_and(|p| p.team.lead() == agent);
         task.filter(|_| !team_lead)
     }
 
@@ -563,8 +563,8 @@ impl ProjectState {
                 continue;
             };
             match m.message.route {
-                Route::CeoToBuilder if m.message.is_builder_question() => open.push(id),
-                Route::BuilderToCeo => {
+                Route::LeadToBuilder if m.message.is_builder_question() => open.push(id),
+                Route::BuilderToLead => {
                     if let Some(q) = m.message.in_reply_to {
                         open.retain(|o| *o != q);
                     }
@@ -637,7 +637,7 @@ impl ProjectState {
 
         for rec in self.leases.values() {
             let idx = match team.position(rec.run.agent) {
-                Some(Position::Ceo { .. }) => 0,
+                Some(Position::Lead { .. }) => 0,
                 Some(Position::TeamLead { .. }) => 1,
                 _ => 2,
             };
@@ -676,11 +676,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn no_role_group_says_chief() {
+    fn no_role_group_says_lead() {
         for group in RoleGroup::ALL {
             assert!(!group.label().to_lowercase().contains("chief"));
         }
-        assert_eq!(RoleGroup::Chief.label(), "Project lead");
+        assert_eq!(RoleGroup::Lead.label(), "Project lead");
         assert_eq!(RoleGroup::TeamLeads.label(), "Team leads");
     }
     use crate::effort::Effort;
@@ -710,8 +710,8 @@ mod tests {
                 generation: run.generations + 1,
             }
         };
-        let d_ceo_1 = next_of(f.ceo);
-        let d_ceo_2 = d_ceo_1.next();
+        let d_lead_1 = next_of(f.lead);
+        let d_lead_2 = d_lead_1.next();
         let d_team_lead = next_of(f.tech);
         let mut push = |event: ProjectEvent| {
             seq += 1;
@@ -745,28 +745,28 @@ mod tests {
                 },
             },
         };
-        push(mk(d_ceo_1, LeaseStart::Wake));
+        push(mk(d_lead_1, LeaseStart::Wake));
         push(ProjectEvent::Lease {
-            lease: d_ceo_1,
+            lease: d_lead_1,
             event: LeaseEvent::TurnStarted { given: vec![] },
         });
         push(ProjectEvent::Lease {
-            lease: d_ceo_1,
+            lease: d_lead_1,
             event: LeaseEvent::TurnEnded,
         });
         push(ProjectEvent::Lease {
-            lease: d_ceo_1,
+            lease: d_lead_1,
             event: LeaseEvent::TurnStarted { given: vec![] },
         });
         push(ProjectEvent::Lease {
-            lease: d_ceo_1,
+            lease: d_lead_1,
             event: LeaseEvent::TurnEnded,
         });
         push(ProjectEvent::Charged(Charge {
             payer: Payer::Project,
             source: ChargeSource::Turn {
-                lease: d_ceo_1,
-                agent: f.ceo,
+                lease: d_lead_1,
+                agent: f.lead,
             },
             usage: Usage {
                 input: 100,
@@ -779,16 +779,16 @@ mod tests {
             basis: CostBasis::Reported,
         }));
         push(ProjectEvent::Lease {
-            lease: d_ceo_1,
+            lease: d_lead_1,
             event: LeaseEvent::Retired(RetireReason::SlotNeeded),
         });
-        push(mk(d_ceo_2, LeaseStart::Resumed { from: d_ceo_1 }));
+        push(mk(d_lead_2, LeaseStart::Resumed { from: d_lead_1 }));
         push(ProjectEvent::Lease {
-            lease: d_ceo_2,
+            lease: d_lead_2,
             event: LeaseEvent::TurnStarted { given: vec![] },
         });
         push(ProjectEvent::Lease {
-            lease: d_ceo_2,
+            lease: d_lead_2,
             event: LeaseEvent::TurnEnded,
         });
         push(mk(d_team_lead, LeaseStart::Wake));
@@ -820,11 +820,11 @@ mod tests {
         let cache = s.budget().unwrap().cache;
         assert_eq!(cache.resumed_starts, 1);
         assert!(cache.cold_starts >= 2);
-        let chief = &cache.by_role[0];
-        assert_eq!(chief.role, RoleGroup::Chief);
-        assert_eq!(chief.resumed, 1);
-        assert!(chief.warm_turns >= 1);
-        assert!(chief.hit_rate.is_some());
+        let project_lead = &cache.by_role[0];
+        assert_eq!(project_lead.role, RoleGroup::Lead);
+        assert_eq!(project_lead.resumed, 1);
+        assert!(project_lead.warm_turns >= 1);
+        assert!(project_lead.hit_rate.is_some());
         let team_leads = &cache.by_role[1];
         assert_eq!(team_leads.role, RoleGroup::TeamLeads);
         assert!(team_leads.leases >= 1);

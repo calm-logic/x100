@@ -89,11 +89,11 @@ fn reports(w: &World, agent: AgentId) -> Vec<Option<String>> {
 
 async fn first_report_ruled(w: &World) {
     w.until("the chief's first report is ruled on", |s| {
-        let Some(chief) = s.project().map(|p| p.ceo) else {
+        let Some(project_lead) = s.project().map(|p| p.lead) else {
             return false;
         };
         s.actions().any(|a| {
-            a.action.agent == chief
+            a.action.agent == project_lead
                 && matches!(
                     a.action.request,
                     Request::Tool {
@@ -113,7 +113,7 @@ async fn a_completed_report_waits_for_the_work_delegated_under_it() {
     let brief = w.send("Make the page").await;
     first_report_ruled(&w).await;
     let s = w.state();
-    let chief = s.project().unwrap().ceo;
+    let project_lead = s.project().unwrap().lead;
     let tech = agent(&s, "Tech");
     let page = s
         .tasks()
@@ -122,7 +122,7 @@ async fn a_completed_report_waits_for_the_work_delegated_under_it() {
         .task
         .id;
     let number = s.task(page).unwrap().seq + 1;
-    let refused = reports(&w, chief)[0]
+    let refused = reports(&w, project_lead)[0]
         .clone()
         .expect("the report with the lead's task out is refused");
     for words in [
@@ -137,7 +137,7 @@ async fn a_completed_report_waits_for_the_work_delegated_under_it() {
     w.settle().await;
     let s = w.state();
     assert_eq!(
-        reports(&w, chief),
+        reports(&w, project_lead),
         [Some(refused), None],
         "after the lead reports and the chief accepts, the same report goes through"
     );
@@ -157,7 +157,7 @@ async fn a_failed_report_goes_through_with_work_still_out() {
     let brief = w.send("Make the list").await;
     first_report_ruled(&w).await;
     let s = w.state();
-    let chief = s.project().unwrap().ceo;
+    let project_lead = s.project().unwrap().lead;
     let list = s
         .tasks()
         .find(|t| t.task.title == "Build the list")
@@ -165,7 +165,7 @@ async fn a_failed_report_goes_through_with_work_still_out() {
         .task
         .id;
     assert_eq!(
-        reports(&w, chief),
+        reports(&w, project_lead),
         [None],
         "the failed report is carried out"
     );

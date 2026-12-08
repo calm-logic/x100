@@ -30,7 +30,7 @@ pub(crate) fn raised(
         }
     }
     let Some(parent) = parent else {
-        return match (is_chief(state, by), links.is_empty() && spec_ids.is_empty()) {
+        return match (is_lead(state, by), links.is_empty() && spec_ids.is_empty()) {
             (false, _) => Err(not_at_the_top(state, by)),
             (true, true) if !unresolved => Err(TOP_NEEDS_A_SPEC.into()),
             (true, _) => Ok((None, links)),
@@ -364,8 +364,8 @@ fn not_at_the_top(state: &ProjectState, agent: x100_core::id::AgentId) -> String
     }
 }
 
-fn is_chief(state: &ProjectState, agent: x100_core::id::AgentId) -> bool {
-    state.project().is_some_and(|p| p.ceo == agent)
+fn is_lead(state: &ProjectState, agent: x100_core::id::AgentId) -> bool {
+    state.project().is_some_and(|p| p.lead == agent)
 }
 
 fn is_worker(state: &ProjectState, agent: x100_core::id::AgentId) -> bool {

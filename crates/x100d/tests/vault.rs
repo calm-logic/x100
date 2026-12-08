@@ -264,8 +264,8 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
     };
     assert_eq!(to(ALLOWED), [format!("Bearer {VALUE}")], "{got:?}");
     assert_eq!(to(OTHER), [format!("Bearer {reference}")], "{got:?}");
-    let ceo = client.project(project).unwrap().project().unwrap().ceo;
-    let work = x100_store::Git::new(PathBuf::from(env.project_dir("calls"))).worktree_path(ceo);
+    let lead = client.project(project).unwrap().project().unwrap().lead;
+    let work = x100_store::Git::new(PathBuf::from(env.project_dir("calls"))).worktree_path(lead);
     let allowed = std::fs::read_to_string(work.join("allowed.txt")).unwrap();
     assert_eq!(allowed, format!("welcome, holder of {reference} 200"));
     let other = std::fs::read_to_string(work.join("other.txt")).unwrap();
@@ -298,7 +298,7 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
         assert_eq!(common::recorded(&log, read), ["routine, carried out"]);
     }
 
-    let items: Vec<Item> = x100_client::thread_view::read_agent_items(&client, project, ceo)
+    let items: Vec<Item> = x100_client::thread_view::read_agent_items(&client, project, lead)
         .await
         .unwrap()
         .into_iter()

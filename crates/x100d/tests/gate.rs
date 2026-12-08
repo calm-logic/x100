@@ -160,7 +160,7 @@ fn spawn(env: &Env) -> DaemonProc {
 
 struct Project {
     id: ProjectId,
-    ceo: AgentId,
+    lead: AgentId,
     work: PathBuf,
 }
 
@@ -180,9 +180,9 @@ async fn project(client: &Client, env: &Env, name: &str, level: AskMeAbout) -> P
         })
         .await
         .unwrap();
-    let ceo = client.project(id).unwrap().project().unwrap().ceo;
-    let work = x100_store::Git::new(PathBuf::from(env.project_dir(name))).worktree_path(ceo);
-    Project { id, ceo, work }
+    let lead = client.project(id).unwrap().project().unwrap().lead;
+    let work = x100_store::Git::new(PathBuf::from(env.project_dir(name))).worktree_path(lead);
+    Project { id, lead, work }
 }
 
 async fn say(client: &Client, p: &Project, body: &str) {
@@ -193,7 +193,7 @@ async fn settled(client: &Client, p: &Project) {
     client
         .wait_for(WAIT, |s| {
             let st = s.projects.get(&p.id)?;
-            let a = st.agent(p.ceo)?;
+            let a = st.agent(p.lead)?;
             let running = a.leases.iter().any(|d| {
                 st.lease(*d)
                     .is_some_and(|r| r.state == x100_core::run::LeaseState::Running)
@@ -261,7 +261,7 @@ async fn decide(client: &Client, p: &Project, action: ActionId, decision: Decisi
 async fn said(client: &Client, p: &Project, needle: &str) -> (Lease, String) {
     let until = Instant::now() + WAIT;
     loop {
-        let entries = x100_client::thread_view::read_agent_items(client, p.id, p.ceo)
+        let entries = x100_client::thread_view::read_agent_items(client, p.id, p.lead)
             .await
             .unwrap();
         let hit = entries.into_iter().find_map(|e| match e.body {

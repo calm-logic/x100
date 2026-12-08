@@ -17,7 +17,7 @@ pub struct Message {
 
 impl Message {
     pub fn is_builder_question(&self) -> bool {
-        self.route == Route::CeoToBuilder
+        self.route == Route::LeadToBuilder
             && (self.question.is_some() || (asks_in_words(&self.body) && !asks_nothing(&self.body)))
     }
 }
@@ -82,9 +82,9 @@ pub(crate) fn asks_nothing(body: &str) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Route {
-    BuilderToCeo,
+    BuilderToLead,
     BuilderToAgent { to: AgentId },
-    CeoToBuilder,
+    LeadToBuilder,
     DaemonToBuilder,
     Between { from: AgentId, to: AgentId },
 }

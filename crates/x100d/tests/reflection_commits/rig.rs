@@ -103,7 +103,7 @@ pub struct Rig {
     pub _daemon: DaemonProc,
     pub client: Client,
     pub project: ProjectId,
-    pub ceo: AgentId,
+    pub lead: AgentId,
 }
 
 impl Rig {
@@ -113,7 +113,7 @@ impl Rig {
         let daemon = DaemonProc::spawn_adding(args(&env), extra);
         let client = env.client().await;
         let project = create_project(&client, &env, name).await;
-        let ceo = client.project(project).unwrap().project().unwrap().ceo;
+        let lead = client.project(project).unwrap().project().unwrap().lead;
         client
             .send_chat(project, "BRIEF", vec![], None)
             .await
@@ -132,7 +132,7 @@ impl Rig {
             _daemon: daemon,
             client,
             project,
-            ceo,
+            lead,
         };
         rig.idle().await;
         rig
@@ -142,13 +142,13 @@ impl Rig {
         self.client
             .wait_for(LONG, |s| {
                 let p = s.projects.get(&self.project)?;
-                let ceo = p.agent(self.ceo)?;
+                let lead = p.agent(self.lead)?;
                 let busy = p.leases().any(|d| {
                     d.state.is_live()
                         && (d.state == x100_core::run::LeaseState::Running
                             || d.run.purpose == x100_core::run::RunPurpose::Review)
                 });
-                (ceo.inbox.is_empty() && !busy).then_some(())
+                (lead.inbox.is_empty() && !busy).then_some(())
             })
             .await
             .expect("the project goes quiet");

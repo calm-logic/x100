@@ -106,7 +106,7 @@ impl Run {
         let f = fernleaf();
         let state = ProjectState::fold(&f.log).expect("fernleaf folds");
         let agents = vec![
-            f.ceo,
+            f.lead,
             f.tech,
             f.product,
             f.marketing,

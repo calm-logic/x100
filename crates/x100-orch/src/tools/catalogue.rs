@@ -261,7 +261,7 @@ impl Tool {
         }
     }
 
-    pub(crate) fn ceo_only(self) -> bool {
+    pub(crate) fn lead_only(self) -> bool {
         matches!(
             self,
             Tool::FormTeam

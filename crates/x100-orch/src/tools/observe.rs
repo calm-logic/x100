@@ -24,7 +24,7 @@ pub(super) fn of(at: &At, subject: Subject) -> Result<Observed, Refusal> {
 
 impl At<'_> {
     pub(super) fn observes_task(&self, task: TaskId) -> bool {
-        if self.is_ceo() {
+        if self.is_lead() {
             return true;
         }
         let me = self.id();
@@ -129,7 +129,7 @@ fn message_state(at: &At, message: MessageId) -> Result<Observed, Refusal> {
             format!("message {message} is not one you sent or received: you wait on your own")
         })?;
     let sent = matches!(rec.message.route, Route::Between { from, .. } if from == me)
-        || (at.is_ceo() && matches!(rec.message.route, Route::CeoToBuilder));
+        || (at.is_lead() && matches!(rec.message.route, Route::LeadToBuilder));
     let reply = at
         .state
         .messages()

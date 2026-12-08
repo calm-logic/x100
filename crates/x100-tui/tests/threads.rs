@@ -105,13 +105,13 @@ fn started() -> Open {
             break a.id;
         }
         if std::time::Instant::now() >= until {
-            let ceo = p.project().unwrap().ceo;
+            let lead = p.project().unwrap().lead;
             let rows = run
                 .rt
                 .block_on(x100_client::thread_view::read_agent_items(
                     &run.client,
                     project,
-                    ceo,
+                    lead,
                 ))
                 .unwrap();
             let results: Vec<String> = rows
@@ -325,8 +325,8 @@ fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
                     && text.contains("Prioritize the index scan"))),
         "{delivered:#?}"
     );
-    let chief = project.project().unwrap().ceo;
-    o.screen.tui.app.open_agent(chief);
+    let project_lead = project.project().unwrap().lead;
+    o.screen.tui.app.open_agent(project_lead);
     let table = o
         .screen
         .wait_for("chief table", |s| s.contains("Optimizer"));

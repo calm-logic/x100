@@ -89,7 +89,7 @@ pub fn page(c: &Ctx) -> Page {
         DIM,
     );
     page.blank();
-    tree(c, &mut page, project.ceo, 0);
+    tree(c, &mut page, project.lead, 0);
     history(c, &mut page);
     page
 }
@@ -166,7 +166,7 @@ pub fn leases(c: &Ctx) -> Page {
 }
 
 pub fn children(c: &Ctx, agent: AgentId, expanded: bool) -> Page {
-    if c.p.project().is_some_and(|p| p.ceo == agent) {
+    if c.p.project().is_some_and(|p| p.lead == agent) {
         let mut page = Page::new();
         let (rows, more) = x100_client::team_view::hierarchy(c.p, expanded);
         for row in rows {

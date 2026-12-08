@@ -129,18 +129,18 @@ mod tests {
 
     use super::*;
 
-    fn waiting_chief() -> (ProjectState, AgentId, Wait) {
+    fn waiting_lead() -> (ProjectState, AgentId, Wait) {
         let f = fernleaf();
         let state = ProjectState::fold(&f.log).unwrap();
         let wait = state
-            .agent(f.ceo)
+            .agent(f.lead)
             .unwrap()
             .waits
             .values()
             .next()
             .expect("the project lead waits")
             .clone();
-        (state, f.ceo, wait)
+        (state, f.lead, wait)
     }
 
     fn kinds(events: &Events) -> Vec<String> {
@@ -156,12 +156,12 @@ mod tests {
 
     #[test]
     fn anything_delivered_ends_the_wait_and_cancels_its_deadline() {
-        let (state, ceo, _) = waiting_chief();
+        let (state, lead, _) = waiting_lead();
         let clock = FakeClock::new(Timestamp::from_millis(1));
         let message = InboxItem::Message {
             message: x100_core::id::MessageId::from_u128(900),
         };
-        let ended = settle(&state, &vec![deliver(&clock, ceo, message)], &clock);
+        let ended = settle(&state, &vec![deliver(&clock, lead, message)], &clock);
         assert_eq!(kinds(&ended), ["Agent.WaitEnded", "Job.Cancelled"]);
         assert!(matches!(
             &ended[0].1,
@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn a_deadline_that_fires_ends_its_wait_and_says_so() {
-        let (state, ceo, wait) = waiting_chief();
+        let (state, lead, wait) = waiting_lead();
         let fired = ProjectEvent::Job {
             job: wait.deadline_job,
             event: JobEvent::Fired { at: wait.deadline },
@@ -188,13 +188,13 @@ mod tests {
         assert!(matches!(
             &ended[1].1,
             ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::WaitEnded { end: WaitEnd::Expired, .. }, .. } }
-                if *agent == ceo
+                if *agent == lead
         ));
     }
 
     #[test]
     fn what_reaches_another_agent_ends_no_wait() {
-        let (state, ceo, _) = waiting_chief();
+        let (state, lead, _) = waiting_lead();
         let clock = FakeClock::new(Timestamp::from_millis(1));
         let unrelated = ProjectEvent::PreviewSet {
             url: "http://x".into(),
@@ -203,7 +203,7 @@ mod tests {
         let other = state
             .agents()
             .map(|a| a.id)
-            .find(|a| *a != ceo && state.agent(*a).unwrap().waits.is_empty())
+            .find(|a| *a != lead && state.agent(*a).unwrap().waits.is_empty())
             .expect("an agent with no wait");
         let message = InboxItem::Message {
             message: x100_core::id::MessageId::from_u128(900),
@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn a_settled_log_has_nothing_to_reconcile() {
-        let (state, _, _) = waiting_chief();
+        let (state, _, _) = waiting_lead();
         let clock = FakeClock::new(Timestamp::from_millis(1));
         assert!(reconcile(&state, &clock).is_empty());
     }

@@ -18,7 +18,7 @@ use x100_core::task::{Assignment, Level, Opening, Task, TaskEvent};
 use x100_core::task_search::{self, TaskFilter, TaskStatus};
 use x100_core::time::Timestamp;
 
-const CHIEF: AgentId = AgentId::from_u128(1);
+const LEAD: AgentId = AgentId::from_u128(1);
 const TECH: AgentId = AgentId::from_u128(2);
 const WORKER: AgentId = AgentId::from_u128(3);
 
@@ -41,7 +41,7 @@ impl Log {
         };
         log.push(ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo: CHIEF,
+            lead: LEAD,
             charter: "Run it.".into(),
             effort: EffortRange::FULL,
             settings: Settings {
@@ -116,7 +116,7 @@ impl Log {
                 title: title.into(),
                 ask: ask.into(),
                 part: None,
-                raised_by: Party::Agent(CHIEF),
+                raised_by: Party::Agent(LEAD),
                 attachments: vec![],
                 parent,
                 serves: parent.is_none().then(|| SpecPart {

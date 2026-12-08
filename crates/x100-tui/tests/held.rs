@@ -62,7 +62,7 @@ fn a_mixed_stack_is_decided_in_order_from_the_dock_above_the_input() {
             let p = c.projects.get(&s.project)?;
             p.messages()
                 .find(|m| {
-                    m.message.route == Route::BuilderToCeo
+                    m.message.route == Route::BuilderToLead
                         && m.message.in_reply_to == Some(s.question)
                 })
                 .map(|m| assert_eq!(m.message.body, "Later"))
@@ -206,7 +206,7 @@ fn a_plain_line_with_an_approval_on_screen_goes_to_the_lead_and_the_approval_sta
         .block_on(run.client.wait_for(WAIT, |c| {
             let p = c.projects.get(&s.project)?;
             p.messages()
-                .find(|m| m.message.route == Route::BuilderToCeo && m.message.body == "2")
+                .find(|m| m.message.route == Route::BuilderToLead && m.message.body == "2")
                 .map(|m| assert_eq!(m.message.in_reply_to, None))
         }))
         .expect("the line went to the lead as an ordinary message");

@@ -11,12 +11,12 @@ use x100_core::party::Actor;
 use x100_core::project::{Identity, Settings};
 use x100_core::time::Timestamp;
 
-const CEO: AgentId = AgentId::from_u128(1);
+const LEAD: AgentId = AgentId::from_u128(1);
 
 fn created() -> ProjectEvent {
     ProjectEvent::Created {
         name: "Fernleaf".into(),
-        ceo: CEO,
+        lead: LEAD,
         charter: "Own the outcome.".into(),
         effort: EffortRange::FULL,
         settings: Settings {
@@ -62,13 +62,13 @@ fn fold(events: Vec<ProjectEvent>) -> Result<(ProjectState, Vec<ProjectPart>), C
 }
 
 #[test]
-fn creation_records_the_name_and_chief_before_the_first_message() {
+fn creation_records_the_name_and_lead_before_the_first_message() {
     let message = MessageId::from_u128(2);
     let (state, _) = fold(vec![
         created(),
         ProjectEvent::MessageSent(Message {
             id: message,
-            route: Route::BuilderToCeo,
+            route: Route::BuilderToLead,
             body: "hi".into(),
             attachments: vec![],
             in_reply_to: None,
@@ -79,8 +79,8 @@ fn creation_records_the_name_and_chief_before_the_first_message() {
     let project = state.project().unwrap();
     assert_eq!(project.name(), "Fernleaf");
     assert!(project.identity.intent.is_empty());
-    assert_eq!(project.ceo, CEO);
-    assert_eq!(state.agent(CEO).unwrap().role, "Lead");
+    assert_eq!(project.lead, LEAD);
+    assert_eq!(state.agent(LEAD).unwrap().role, "Lead");
     assert_eq!(state.tasks().count(), 0);
     assert_eq!(state.chat().len(), 1);
 }

@@ -198,7 +198,7 @@ async fn stopping_a_task_ends_its_connections_keeps_its_work_and_tells_its_deleg
         assert!(p.stop_holding(agent).is_some());
     }
     common::gone(&a_pids).await;
-    assert!(p.stop_holding(rig.ceo).is_none());
+    assert!(p.stop_holding(rig.lead).is_none());
 
     for (task, agent) in [(s.site, s.team_lead), (s.a_task, s.a), (s.b_task, s.b)] {
         assert!(p.stop_covering(task).is_some());
@@ -223,15 +223,15 @@ async fn stopping_a_task_ends_its_connections_keeps_its_work_and_tells_its_deleg
     let log = rig.log().await;
     assert!(log.iter().any(|e| matches!(&e.event,
         ProjectEvent::Agent { agent, event: x100_core::agent::AgentEvent::Delivered { what: InboxItem::Stopped { task }, .. } }
-            if *agent == rig.ceo && *task == s.site)));
-    let ceo = rig.ceo;
+            if *agent == rig.lead && *task == s.site)));
+    let lead = rig.lead;
     rig.until("the chief handles the stop", |p| {
         let told = p
-            .agent(ceo)?
+            .agent(lead)?
             .items
             .values()
             .any(|i| matches!(i, InboxItem::Stopped { .. }));
-        (!told && p.agent(ceo)?.inbox.is_empty()).then_some(())
+        (!told && p.agent(lead)?.inbox.is_empty()).then_some(())
     })
     .await;
 
@@ -492,11 +492,11 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
     let (team_lead, timed) = rig
         .until("Timers has its task", |p| holder(p, "Timed work"))
         .await;
-    let ceo = rig.ceo;
+    let lead = rig.lead;
     rig.until("the chief and the lead wait", |p| {
         let waiting = |a: AgentId| p.agent(a).is_some_and(|r| !r.waits.is_empty());
         let running = p.leases().any(|d| d.state == LeaseState::Running);
-        (waiting(ceo) && waiting(team_lead) && !running).then_some(())
+        (waiting(lead) && waiting(team_lead) && !running).then_some(())
     })
     .await;
     let p = rig.state();

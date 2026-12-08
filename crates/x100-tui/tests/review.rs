@@ -53,8 +53,8 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
         client
             .wait_for(WAIT, |s| {
                 let p = s.projects.get(&project)?;
-                let chief = p.agent(p.project()?.ceo)?;
-                (!chief.waits.is_empty()).then_some(())
+                let project_lead = p.agent(p.project()?.lead)?;
+                (!project_lead.waits.is_empty()).then_some(())
             })
             .await
             .expect("the chief asks to be told to go");

@@ -130,8 +130,8 @@ impl TeamView {
     }
 
     pub fn open(&mut self, agent: Option<AgentId>, cx: &mut Context<Self>) {
-        let ceo = self.state(cx, |s| s.project().map(|p| p.ceo)).flatten();
-        let normalized = agent.filter(|a| Some(*a) != ceo);
+        let lead = self.state(cx, |s| s.project().map(|p| p.lead)).flatten();
+        let normalized = agent.filter(|a| Some(*a) != lead);
         self.focus_on(normalized, cx);
     }
 
@@ -161,7 +161,7 @@ impl TeamView {
     fn relist(&mut self, cx: &mut Context<Self>) {
         let focus = self.focus;
         let Some(agent) =
-            focus.or_else(|| self.state(cx, |p| p.project().map(|pr| pr.ceo)).flatten())
+            focus.or_else(|| self.state(cx, |p| p.project().map(|pr| pr.lead)).flatten())
         else {
             return;
         };
@@ -234,8 +234,9 @@ impl TeamView {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        let chief = self.state(cx, |p| p.project().map(|pr| pr.ceo)).flatten() == Some(focus);
-        if above.is_empty() && !chief {
+        let project_lead =
+            self.state(cx, |p| p.project().map(|pr| pr.lead)).flatten() == Some(focus);
+        if above.is_empty() && !project_lead {
             return None;
         }
         let current_name = self
@@ -255,7 +256,7 @@ impl TeamView {
             .text_size(px(theme::SMALL))
             .text_color(theme::dim());
 
-        if chief {
+        if project_lead {
             bar = bar.child(
                 widgets::clickable(("crumb", 0usize))
                     .debug_selector(|| "crumb-0".into())
@@ -423,10 +424,10 @@ impl TeamView {
                     .when(self.drilled(), |d| d.children(self.header.clone()))
                     .when(!self.drilled(), |d| {
                         d.children(self.header.as_ref().and_then(|h| h.read(cx).shown()).map(
-                            |chief| {
+                            |project_lead| {
                                 widgets::clickable("lead-look")
                                     .debug_selector(|| "head".into())
-                                    .child(face::face(24., chief.look))
+                                    .child(face::face(24., project_lead.look))
                                     .on_click(
                                         cx.listener(|this, _, window, cx| {
                                             this.pick_look(window, cx)

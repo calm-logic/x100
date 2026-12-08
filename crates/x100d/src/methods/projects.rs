@@ -89,9 +89,9 @@ pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcEr
             store.log.append_all(vec![
                 (Actor::Builder, ProjectEvent::Created {
                     name,
-                    ceo: new_id(&*clock, AgentId::new),
+                    lead: new_id(&*clock, AgentId::new),
                     charter: "Own this project, from what the builder asks for to a result the builder accepts.".into(),
-                    effort: defaults::ceo_effort(),
+                    effort: defaults::lead_effort(),
                     settings,
                 }),
                 (Actor::Builder, ProjectEvent::CodeDirSet { dir: code_dir.clone() }),

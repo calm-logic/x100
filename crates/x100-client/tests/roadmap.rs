@@ -34,7 +34,7 @@ use x100_core::task_search::{self, TaskFilter};
 use x100_core::testing::{MACHINE, opus};
 use x100_core::time::Timestamp;
 
-const CHIEF: AgentId = AgentId::from_u128(1);
+const LEAD: AgentId = AgentId::from_u128(1);
 const TECH: AgentId = AgentId::from_u128(2);
 const UI: AgentId = AgentId::from_u128(3);
 
@@ -65,7 +65,7 @@ impl Log {
         };
         log.push(ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo: CHIEF,
+            lead: LEAD,
             charter: "Run it.".into(),
             effort: EffortRange::FULL,
             settings: Settings {
@@ -135,7 +135,7 @@ impl Log {
                 title: title.into(),
                 ask: format!("{title}, please."),
                 part: None,
-                raised_by: Party::Agent(CHIEF),
+                raised_by: Party::Agent(LEAD),
                 attachments: vec![],
                 parent,
                 serves: parent.is_none().then(|| SpecPart {
@@ -280,14 +280,14 @@ fn failed() -> Outcome {
 
 fn every_status() -> Log {
     let mut log = Log::new();
-    log.open(SHIPPED, "Shipped epic", None, Some(CHIEF));
+    log.open(SHIPPED, "Shipped epic", None, Some(LEAD));
     log.open(SHIPPED_STORY, "Shipped story", Some(SHIPPED), Some(TECH));
     log.open(SHIPPED_STEP, "Shipped step", Some(SHIPPED_STORY), Some(UI));
     for t in [SHIPPED_STEP, SHIPPED_STORY, SHIPPED] {
         log.finish(t);
     }
 
-    log.open(SITE, "Site epic", None, Some(CHIEF));
+    log.open(SITE, "Site epic", None, Some(LEAD));
     log.open(FAILING, "Failing story", Some(SITE), Some(TECH));
     log.report(FAILING, failed());
     log.open(FORM, "Form story", Some(SITE), Some(TECH));
@@ -338,9 +338,9 @@ fn every_status() -> Log {
     log.open(FOLLOW_UP, "Email only", Some(FORM), None);
 
     log.open(LATER, "Later epic", None, None);
-    let item = log.deliver(CHIEF, SITE);
-    let chief = log.grant_lease(CHIEF, None);
-    log.lease(chief, LeaseEvent::TurnStarted { given: vec![item] });
+    let item = log.deliver(LEAD, SITE);
+    let project_lead = log.grant_lease(LEAD, None);
+    log.lease(project_lead, LeaseEvent::TurnStarted { given: vec![item] });
     log
 }
 
@@ -510,7 +510,7 @@ fn a_finished_branch_folds_once_everything_under_it_is_done_and_comes_back_with_
         FOLLOW_UP,
         TaskEvent::Delegated(Assignment {
             delegator: Party::Builder,
-            assignee: CHIEF,
+            assignee: LEAD,
             effort: Effort::Medium,
             models: vec![],
             parent_tier: None,
@@ -598,7 +598,7 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
             },
             opening: Opening::Delegated(Assignment {
                 delegator: Party::Builder,
-                assignee: CHIEF,
+                assignee: LEAD,
                 effort: Effort::Medium,
                 models: vec![],
                 parent_tier: None,
@@ -677,7 +677,7 @@ const STEP: TaskId = TaskId::from_u128(70);
 #[test]
 fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
     let mut log = Log::new();
-    log.open(SITE, "Site epic", None, Some(CHIEF));
+    log.open(SITE, "Site epic", None, Some(LEAD));
     log.open(FORM, "Form story", Some(SITE), Some(TECH));
     log.open(STEP, "Form step", Some(FORM), Some(UI));
     let status = |log: &Log, task| {
@@ -751,7 +751,7 @@ fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
 #[test]
 fn a_team_lead_holding_several_tasks_is_on_only_the_one_it_works() {
     let mut log = Log::new();
-    log.open(SITE, "Site epic", None, Some(CHIEF));
+    log.open(SITE, "Site epic", None, Some(LEAD));
     let stories = [FORM, MERGING, HALTED];
     for (t, title) in stories.into_iter().zip(["Form", "Merging", "Halted"]) {
         log.open(t, title, Some(SITE), Some(TECH));
@@ -787,7 +787,7 @@ fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
     let mut log = Log::new();
     log.push(ProjectEvent::SpecWritten(SpecRevision {
         kind: SpecKind::Brd,
-        author: CHIEF,
+        author: LEAD,
         revision: 1,
         status: SpecStatus::Approved,
         body: "# BRD\n## Goals\n- BRD-1: Local-first\n".into(),
@@ -806,7 +806,7 @@ fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
             title: "Local storage".into(),
             ask: "Implement it.".into(),
             part: None,
-            raised_by: Party::Agent(CHIEF),
+            raised_by: Party::Agent(LEAD),
             attachments: vec![],
             parent: None,
             serves: Some(SpecPart {
@@ -824,7 +824,7 @@ fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
         },
         opening: Opening::Delegated(Assignment {
             delegator: Party::Builder,
-            assignee: CHIEF,
+            assignee: LEAD,
             effort: Effort::High,
             models: vec![],
             parent_tier: None,
@@ -871,7 +871,7 @@ fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
 
     log.push(ProjectEvent::SpecWritten(SpecRevision {
         kind: SpecKind::Brd,
-        author: CHIEF,
+        author: LEAD,
         revision: 2,
         status: SpecStatus::Approved,
         body: "# BRD\n## Goals\n- BRD-2: Something else\n".into(),
@@ -889,7 +889,7 @@ fn spec_items_list_numbered_lettered_and_bulleted_points_with_threads() {
     let mut log = Log::new();
     log.push(ProjectEvent::SpecWritten(SpecRevision {
         kind: SpecKind::Prd,
-        author: CHIEF,
+        author: LEAD,
         revision: 1,
         status: SpecStatus::Draft,
         body: "# PRD\n## Auth\n1. PRD-1: Passwordless login\na) Magic links expire in 15m\n- Audit login attempts\n"
@@ -912,7 +912,7 @@ fn spec_items_list_numbered_lettered_and_bulleted_points_with_threads() {
     log.comment(
         51,
         prd1.clone(),
-        Party::Agent(CHIEF),
+        Party::Agent(LEAD),
         Some(50),
         "Added passkeys to PRD-1.",
     );
@@ -933,7 +933,7 @@ fn spec_items_list_numbered_lettered_and_bulleted_points_with_threads() {
 
     log.push(ProjectEvent::SpecWritten(SpecRevision {
         kind: SpecKind::Prd,
-        author: CHIEF,
+        author: LEAD,
         revision: 2,
         status: SpecStatus::Approved,
         body: "# PRD\n## Auth\n1. PRD-2: SSO only\n".into(),
@@ -962,7 +962,7 @@ fn a_task_linked_to_a_first_class_spec_by_id_shows_the_spec_in_its_row() {
         title: "Architecture".into(),
         description: "Core architecture specs".into(),
         status: SpecStatus::Draft,
-        author: Some(CHIEF),
+        author: Some(LEAD),
         revision: 1,
     }));
     let spec = SpecId::from_u128(4002);
@@ -976,7 +976,7 @@ fn a_task_linked_to_a_first_class_spec_by_id_shows_the_spec_in_its_row() {
         subcategory: None,
         order: 0,
         status: SpecStatus::Approved,
-        author: Some(CHIEF),
+        author: Some(LEAD),
         revision: 1,
     }));
     let id = TaskId::from_u128(4003);
@@ -986,7 +986,7 @@ fn a_task_linked_to_a_first_class_spec_by_id_shows_the_spec_in_its_row() {
             title: "Log the events".into(),
             ask: "Keep the log.".into(),
             part: None,
-            raised_by: Party::Agent(CHIEF),
+            raised_by: Party::Agent(LEAD),
             attachments: vec![],
             parent: None,
             serves: None,
@@ -1013,7 +1013,7 @@ fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits()
     let mut log = Log::new();
     log.push(ProjectEvent::SpecWritten(SpecRevision {
         kind: SpecKind::Brd,
-        author: CHIEF,
+        author: LEAD,
         revision: 1,
         status: SpecStatus::Draft,
         body: "# BRD\n## Control\n- BRD-1: The builder controls the team.\n- BRD-2 The daemon owns state.\n- **BRD-4** Wrapped code, clean title.\n"
@@ -1030,7 +1030,7 @@ fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits()
         subcategory: None,
         order: 9,
         status: SpecStatus::Approved,
-        author: Some(CHIEF),
+        author: Some(LEAD),
         revision: 1,
     }));
     log.comment(
@@ -1091,9 +1091,9 @@ fn the_timeline_has_a_lane_per_worker_grouped_by_the_tree() {
     let log = every_status();
     let now = later_now(&log);
     let tl = timeline::lay_out(&log.state, &TaskFilter::default(), &[], now, &[]);
-    let chief = log.state.agent(CHIEF).unwrap().role.clone();
+    let project_lead = log.state.agent(LEAD).unwrap().role.clone();
     let names: Vec<&str> = tl.lanes.iter().map(|l| l.name.as_str()).collect();
-    let mut sorted = vec![chief.as_str(), "Tech", "UI"];
+    let mut sorted = vec![project_lead.as_str(), "Tech", "UI"];
     sorted.sort();
     sorted.push("Not assigned");
     assert_eq!(names, sorted, "named lanes in order, the unassigned last");
@@ -1150,7 +1150,7 @@ fn queued(log: &mut Log) {
                 title: title.into(),
                 ask: format!("{title}, please."),
                 part: None,
-                raised_by: Party::Agent(CHIEF),
+                raised_by: Party::Agent(LEAD),
                 attachments: vec![],
                 parent: Some(SITE),
                 serves: None,
@@ -1159,7 +1159,7 @@ fn queued(log: &mut Log) {
                 codebases: vec![],
             },
             opening: Opening::Delegated(Assignment {
-                delegator: Party::Agent(CHIEF),
+                delegator: Party::Agent(LEAD),
                 assignee: UI,
                 effort: Effort::Medium,
                 models: vec![],

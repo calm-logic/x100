@@ -83,7 +83,7 @@ impl App {
                 colours: self.colours,
             };
             match ui.tab {
-                Tab::Chat => views::chat::page(&c, ui.chief_thread.as_ref()),
+                Tab::Chat => views::chat::page(&c, ui.lead_thread.as_ref()),
                 Tab::Team => match &ui.agent {
                     None if ui.leases => views::team::leases(&c),
                     None => views::team::page(&c),

@@ -2,7 +2,7 @@ use x100_core::capacity::Account;
 use x100_core::harness::{OneOffCall, OneOffPurpose, ProviderFailure};
 use x100_core::ledger::BudgetReached;
 use x100_core::money::Percent;
-use x100_core::rating::{ChiefRating, Rated, Rates};
+use x100_core::rating::{LeadRating, Rated, Rates};
 use x100_core::run::{
     BringUnder, Failure, Handoff, HandoffCause, InFlight, Incompatible, Lease, LeaseEvent,
     LeaseGrant, NextTask, OverShare, PlannedReason, RetireReason, StopReason, TakeoverCause, Unfit,
@@ -312,7 +312,7 @@ pub(super) fn one_off(n: &Names, c: &OneOffCall) -> String {
     }
 }
 
-pub(super) fn rating(n: &Names, r: &ChiefRating) -> String {
+pub(super) fn rating(n: &Names, r: &LeadRating) -> String {
     let what = match r.of {
         Rates::Message(_) => "the builder's first message".to_owned(),
         Rates::Task(t) => format!("the builder's task {}", n.task(t)),
@@ -348,7 +348,7 @@ pub(super) fn rating(n: &Names, r: &ChiefRating) -> String {
 }
 
 pub(super) fn rated_choice(n: &Names, lease: Lease, grant: &LeaseGrant) -> Option<String> {
-    let r = n.project.chief_rating()?;
+    let r = n.project.lead_rating()?;
     if n.project.first_rated_lease() != Some(lease) {
         return None;
     }
@@ -372,7 +372,7 @@ pub(super) fn rated_choice(n: &Names, lease: Lease, grant: &LeaseGrant) -> Optio
     Some(format!("{}{rated}{short}", words::tier(tier)))
 }
 
-fn rated_what(r: &ChiefRating) -> &'static str {
+fn rated_what(r: &LeadRating) -> &'static str {
     match r.of {
         Rates::Message(_) => "a first message",
         Rates::Task(_) => "a new task",

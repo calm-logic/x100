@@ -829,7 +829,7 @@ impl Orchestrator {
             Refused::Store(s) => PreviewError::Store(s),
         })?;
         let name = x100_core::process::ProcessName(PREVIEW_PROCESS.to_owned());
-        let (ceo, code_dir, cmd, had_preview) = ctx.store.log.with_state(|s| {
+        let (lead, code_dir, cmd, had_preview) = ctx.store.log.with_state(|s| {
             let Some(p) = s.project() else {
                 return Err(PreviewError::WrongState("project is not created".into()));
             };
@@ -844,9 +844,9 @@ impl Orchestrator {
                 ));
             };
             let had_preview = s
-                .agent(p.ceo)
+                .agent(p.lead)
                 .is_some_and(|a| a.processes.contains_key(&name));
-            Ok((p.ceo, code_dir, cmd, had_preview))
+            Ok((p.lead, code_dir, cmd, had_preview))
         })?;
 
         let _ = self.shared.sandboxes.stop_project_preview(project).await;
@@ -856,14 +856,14 @@ impl Orchestrator {
             let _ = blocking(move || {
                 c.commit(|state, _| {
                     if state
-                        .agent(ceo)
+                        .agent(lead)
                         .is_some_and(|a| a.processes.contains_key(&n))
                     {
                         (
                             vec![(
                                 Actor::Builder,
                                 x100_core::event::ProjectEvent::ProcessStopped {
-                                    agent: ceo,
+                                    agent: lead,
                                     name: n.clone(),
                                     end: x100_core::process::ProcessEnd::Stopped,
                                 },
@@ -887,7 +887,7 @@ impl Orchestrator {
             .start_project_preview(
                 &settings,
                 project,
-                ceo,
+                lead,
                 &code_dir,
                 &cmd.command,
                 cmd.port,
@@ -951,7 +951,7 @@ impl Orchestrator {
                 (
                     Actor::Builder,
                     x100_core::event::ProjectEvent::ProcessStarted(x100_core::process::Process {
-                        agent: ceo,
+                        agent: lead,
                         name: n.clone(),
                         command,
                     }),
@@ -959,7 +959,7 @@ impl Orchestrator {
                 (
                     Actor::Builder,
                     x100_core::event::ProjectEvent::PortExposed {
-                        agent: ceo,
+                        agent: lead,
                         name: n,
                         exposed,
                     },
@@ -984,14 +984,14 @@ impl Orchestrator {
             let _ = blocking(move || {
                 c.commit(|state, _| {
                     if state
-                        .agent(ceo)
+                        .agent(lead)
                         .is_some_and(|a| a.processes.contains_key(&name))
                     {
                         (
                             vec![(
                                 Actor::Daemon,
                                 x100_core::event::ProjectEvent::ProcessStopped {
-                                    agent: ceo,
+                                    agent: lead,
                                     name: name.clone(),
                                     end: x100_core::process::ProcessEnd::Exited { code },
                                 },
@@ -1017,24 +1017,24 @@ impl Orchestrator {
             Refused::Store(s) => PreviewError::Store(s),
         })?;
         let _ = self.shared.sandboxes.stop_project_preview(project).await;
-        let ceo = ctx
+        let lead = ctx
             .store
             .log
-            .with_state(|s| s.project().map(|p| p.ceo))
+            .with_state(|s| s.project().map(|p| p.lead))
             .ok_or_else(|| PreviewError::WrongState("project is not created".into()))?;
         let name = x100_core::process::ProcessName(PREVIEW_PROCESS.to_owned());
         let c = Arc::clone(&ctx);
         blocking(move || {
             c.commit(|state, _| {
                 if state
-                    .agent(ceo)
+                    .agent(lead)
                     .is_some_and(|a| a.processes.contains_key(&name))
                 {
                     (
                         vec![(
                             Actor::Builder,
                             x100_core::event::ProjectEvent::ProcessStopped {
-                                agent: ceo,
+                                agent: lead,
                                 name: name.clone(),
                                 end: x100_core::process::ProcessEnd::Stopped,
                             },

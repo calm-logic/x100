@@ -273,7 +273,7 @@ pub enum TeamError {
     #[error("{0} is already on the team")]
     AlreadyOnTeam(AgentId),
     #[error("a project has one project lead")]
-    SecondCeo,
+    SecondLead,
     #[error("{0} is retired")]
     Retired(AgentId),
     #[error("{0} is not a worker")]
@@ -285,7 +285,7 @@ pub enum TeamError {
     #[error("{0} still has agents under it")]
     HasChildren(AgentId),
     #[error("the project lead cannot retire")]
-    CeoRetires,
+    LeadRetires,
     #[error("{0} is not retired")]
     NotRetired(AgentId),
 }
@@ -298,24 +298,24 @@ pub(crate) struct Member {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Team {
-    pub(crate) ceo: AgentId,
+    pub(crate) lead: AgentId,
     pub(crate) members: BTreeMap<AgentId, Member>,
 }
 
 impl Team {
-    pub fn new(ceo: AgentId, effort: EffortRange) -> Team {
-        let ceo_member = Member {
-            position: Position::Ceo { effort },
+    pub fn new(lead: AgentId, effort: EffortRange) -> Team {
+        let lead_member = Member {
+            position: Position::Lead { effort },
             retired: false,
         };
         Team {
-            ceo,
-            members: BTreeMap::from([(ceo, ceo_member)]),
+            lead,
+            members: BTreeMap::from([(lead, lead_member)]),
         }
     }
 
-    pub fn ceo(&self) -> AgentId {
-        self.ceo
+    pub fn lead(&self) -> AgentId {
+        self.lead
     }
 
     pub fn members(&self) -> impl Iterator<Item = (AgentId, &Position)> + '_ {
@@ -338,8 +338,8 @@ impl Team {
 
     pub fn parent(&self, agent: AgentId) -> Option<AgentId> {
         match self.position(agent)? {
-            Position::Ceo { .. } => None,
-            Position::TeamLead { .. } => Some(self.ceo),
+            Position::Lead { .. } => None,
+            Position::TeamLead { .. } => Some(self.lead),
             Position::Worker { parent, .. } => Some(*parent),
         }
     }
@@ -372,7 +372,7 @@ impl Team {
         let mut at = agent;
         for _ in 0..self.members.len() {
             match self.position(at)? {
-                Position::Ceo { effort } | Position::TeamLead { effort, .. } => {
+                Position::Lead { effort } | Position::TeamLead { effort, .. } => {
                     return Some(*effort);
                 }
                 Position::Worker {
@@ -393,14 +393,14 @@ impl Team {
         let mut at = agent;
         for _ in 0..self.members.len() {
             match self.position(at)? {
-                Position::Ceo { .. } => return Some(Payer::Project),
+                Position::Lead { .. } => return Some(Payer::Project),
                 Position::TeamLead { .. }
                 | Position::Worker {
                     manager: true,
                     budget: Some(_),
                     ..
                 } => return Some(Payer::TeamLead(at)),
-                Position::Worker { parent, .. } if *parent == self.ceo => {
+                Position::Worker { parent, .. } if *parent == self.lead => {
                     return Some(Payer::Project);
                 }
                 Position::Worker { parent, .. } => at = *parent,
@@ -438,7 +438,7 @@ impl Team {
                     return Err(TeamError::AlreadyOnTeam(*agent));
                 }
                 match position {
-                    Position::Ceo { .. } => return Err(TeamError::SecondCeo),
+                    Position::Lead { .. } => return Err(TeamError::SecondLead),
                     Position::TeamLead { .. } => {}
                     Position::Worker { parent, .. } => {
                         self.live(*parent)?;
@@ -496,8 +496,8 @@ impl Team {
                 );
             }
             TeamOp::Retire { agent } => {
-                if *agent == self.ceo {
-                    return Err(TeamError::CeoRetires);
+                if *agent == self.lead {
+                    return Err(TeamError::LeadRetires);
                 }
                 self.live(*agent)?;
                 if self.children(*agent).any(|c| !self.is_retired(c)) {
@@ -546,7 +546,7 @@ impl Team {
             }
             TeamOp::SetEffort { agent, range } => {
                 let position = match self.live(*agent)?.position.clone() {
-                    Position::Ceo { .. } => Position::Ceo { effort: *range },
+                    Position::Lead { .. } => Position::Lead { effort: *range },
                     Position::TeamLead { budget, .. } => Position::TeamLead {
                         effort: *range,
                         budget,

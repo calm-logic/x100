@@ -61,7 +61,7 @@ fn clip(text: &str) -> String {
 
 #[cfg(test)]
 #[test]
-fn the_chiefs_log_summarizes_environment_http_configuration() {
+fn the_leads_log_summarizes_environment_http_configuration() {
     use std::sync::Arc;
     use x100_core::environment::http::{AuthHeaderTemplate, HttpCapability};
     use x100_core::id::{CredentialRef, EnvironmentId};

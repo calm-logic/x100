@@ -348,7 +348,11 @@ fn a_change_that_puts_the_team_leads_over_the_total_is_an_error() {
         appearance: x100_core::appearance::Appearance::default(),
         max_concurrency: 1,
     };
-    let (mut state, e) = appended(&f, Actor::Agent(f.ceo), ProjectEvent::AgentAdded(team_lead));
+    let (mut state, e) = appended(
+        &f,
+        Actor::Agent(f.lead),
+        ProjectEvent::AgentAdded(team_lead),
+    );
     assert!(matches!(
         *state.apply(&e).unwrap_err().cause,
         Corrupt::Budgets(_)
@@ -436,8 +440,8 @@ fn every_agent_has_a_look_by_the_rule_and_the_builder_can_change_one() {
     let f = fernleaf();
     let state = ProjectState::fold(&f.log).unwrap();
     let look = |a: AgentId| state.agent(a).unwrap().appearance;
-    assert_eq!(look(f.ceo), Appearance::default());
-    assert_eq!(look(f.ceo).outline, Outline::Circle);
+    assert_eq!(look(f.lead), Appearance::default());
+    assert_eq!(look(f.lead).outline, Outline::Circle);
     let team_leads = [f.tech, f.product, f.marketing].map(look);
     assert!(
         team_leads

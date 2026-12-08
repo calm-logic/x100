@@ -30,7 +30,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 "#;
 
-const CHIEF: &str = r#"
+const LEAD: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Change " }
 repeat = true
@@ -251,19 +251,19 @@ fn file(w: &World, name: &str) -> PathBuf {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_builder_sets_the_command_and_only_the_daemon_records_a_run() {
-    let w = world(CHIEF).await;
-    let ceo = w.ceo;
+    let w = world(LEAD).await;
+    let lead = w.lead;
     let setting = ProjectEvent::SettingChanged(SettingChange::AfterMerge(Some(on_host(
         "make install".into(),
     ))));
-    for by in [Actor::Agent(ceo), Actor::Daemon] {
+    for by in [Actor::Agent(lead), Actor::Daemon] {
         assert!(
             w.store.log.append(by, setting.clone()).is_err(),
             "the log refuses the command from {by:?}"
         );
     }
     let cleared = ProjectEvent::SettingChanged(SettingChange::AfterMerge(None));
-    assert!(w.store.log.append(Actor::Agent(ceo), cleared).is_err());
+    assert!(w.store.log.append(Actor::Agent(lead), cleared).is_err());
     let start = ProjectEvent::AfterMergeStarted(AfterMergeStart {
         commit: CommitId("4b825dc642cb6eb9a060e54bf8d69288fbee4904".into()),
         command: "make install".into(),
@@ -271,7 +271,7 @@ async fn only_the_builder_sets_the_command_and_only_the_daemon_records_a_run() {
         timeout: Duration::from_secs(60),
         by_hand: true,
     });
-    for by in [Actor::Agent(ceo), Actor::Builder] {
+    for by in [Actor::Agent(lead), Actor::Builder] {
         assert!(
             w.store.log.append(by, start.clone()).is_err(),
             "the log refuses a run started by {by:?}"
@@ -288,7 +288,7 @@ async fn only_the_builder_sets_the_command_and_only_the_daemon_records_a_run() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_merge_into_main_runs_the_command_once_on_the_new_main() {
-    let w = world(CHIEF).await;
+    let w = world(LEAD).await;
     let ran = file(&w, "ran");
     set(&w, Some(on_host(recording(&ran, None))));
     let commit = merge(&w, 1).await;
@@ -329,7 +329,7 @@ async fn a_merge_into_main_runs_the_command_once_on_the_new_main() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn merges_close_together_are_run_once_on_the_newest() {
-    let w = world(CHIEF).await;
+    let w = world(LEAD).await;
     let ran = file(&w, "ran");
     set(&w, Some(on_host(recording(&ran, None))));
     let t = w.clock.now();
@@ -353,7 +353,7 @@ async fn merges_close_together_are_run_once_on_the_newest() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn merges_during_a_run_are_run_once_after_it_on_the_newest() {
-    let w = world(CHIEF).await;
+    let w = world(LEAD).await;
     let (ran, go) = (file(&w, "ran"), file(&w, "go"));
     set(&w, Some(on_host(recording(&ran, Some(&go)))));
     let first = merge(&w, 1).await;
@@ -415,7 +415,7 @@ async fn a_workers_task_its_team_lead_accepts_lands_on_main_and_runs_the_command
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_that_fails_waits_for_the_builder_until_one_passes() {
-    let w = world(CHIEF).await;
+    let w = world(LEAD).await;
     set(&w, Some(on_host("echo broken; exit 3".into())));
     let commit = merge(&w, 1).await;
     w.clock_to(w.clock.now() + QUIET).await;
@@ -458,7 +458,7 @@ async fn a_run_that_fails_waits_for_the_builder_until_one_passes() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_past_its_limit_is_stopped_with_what_it_started() {
-    let w = world(CHIEF).await;
+    let w = world(LEAD).await;
     let child = file(&w, "child");
     let limit = Duration::from_secs(10 * 60);
     set(
@@ -503,7 +503,7 @@ async fn what_a_run_prints_is_cut_of_credential_values() {
     let secret = x100_vault::SecretValue::from("tok_live_0123456789abcdef");
     let reference = CredentialRef::from_u128(7);
     let redactor = x100_vault::Redactor::for_values(&[(reference, &secret)]);
-    let w = world_with(CHIEF, redactor).await;
+    let w = world_with(LEAD, redactor).await;
     set(
         &w,
         Some(on_host(

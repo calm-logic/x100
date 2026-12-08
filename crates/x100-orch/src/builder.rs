@@ -50,17 +50,17 @@ pub(crate) fn check_attachments(state: &ProjectState, files: &[FileId]) -> Resul
     }
 }
 
-fn ceo(state: &ProjectState) -> Result<AgentId, Refused> {
+fn lead(state: &ProjectState) -> Result<AgentId, Refused> {
     state
         .project()
-        .map(|p| p.ceo)
+        .map(|p| p.lead)
         .ok_or_else(|| Refused::NotFound("the project has no project lead".into()))
 }
 
 pub(crate) fn builder_task(
     state: &ProjectState,
     clock: &dyn Clock,
-    ceo: AgentId,
+    lead: AgentId,
     title: String,
     ask: &str,
     attachments: Vec<FileId>,
@@ -82,8 +82,8 @@ pub(crate) fn builder_task(
     };
     let opening = Opening::Delegated(Assignment {
         delegator: Party::Builder,
-        assignee: ceo,
-        effort: builder_effort(state, ceo),
+        assignee: lead,
+        effort: builder_effort(state, lead),
         models: vec![],
         parent_tier: None,
         parent_run: None,
@@ -96,19 +96,19 @@ pub(crate) fn builder_task(
     )
 }
 
-pub(crate) fn builder_effort(state: &ProjectState, ceo: AgentId) -> Effort {
+pub(crate) fn builder_effort(state: &ProjectState, lead: AgentId) -> Effort {
     state
         .project()
-        .and_then(|p| p.team.effort(ceo))
+        .and_then(|p| p.team.effort(lead))
         .unwrap_or(EffortRange::FULL)
         .clamp(Effort::High)
 }
 
-pub(crate) fn builder_task_open(state: &ProjectState, ceo: AgentId) -> Option<TaskId> {
+pub(crate) fn builder_task_open(state: &ProjectState, lead: AgentId) -> Option<TaskId> {
     state.tasks().find_map(|t| match &t.state {
         TaskState::InProgress(a)
             if a.delegator == Party::Builder
-                && a.assignee == ceo
+                && a.assignee == lead
                 && state.reflection_of(t.task.id).is_none() =>
         {
             Some(t.task.id)
@@ -150,7 +150,7 @@ pub(crate) fn send_chat(
         }
     }
     ctx.commit(|s, clock| -> Decided<Sent> {
-        let ceo = match ceo(s) {
+        let lead = match lead(s) {
             Ok(c) => c,
             Err(e) => return refused(e),
         };
@@ -179,7 +179,7 @@ pub(crate) fn send_chat(
         let id = new_id(clock, MessageId::new);
         let message = Message {
             id,
-            route: Route::BuilderToCeo,
+            route: Route::BuilderToLead,
             body: body.clone(),
             attachments: attachments.clone(),
             in_reply_to,
@@ -220,7 +220,7 @@ pub(crate) fn send_chat(
             );
             events.push(crate::route::notice(clock, body));
         }
-        events.push(deliver(clock, ceo, InboxItem::Message { message: id }));
+        events.push(deliver(clock, lead, InboxItem::Message { message: id }));
         let granted = named.into_iter().map(|(_, f)| f.path).collect();
         (
             events,
@@ -457,12 +457,12 @@ pub(crate) fn revert_team_change(ctx: &ProjectCtx, change: Seq) -> Result<(), Re
             Ok(undo) => undo,
             Err(why) => return refused(Refused::WrongState(why.0)),
         };
-        let Some(ceo) = s.project().map(|p| p.team.ceo()) else {
+        let Some(lead) = s.project().map(|p| p.team.lead()) else {
             return refused(Refused::NotFound("no project".into()));
         };
         let events = vec![
             (Actor::Builder, ProjectEvent::TeamChanged(undo)),
-            deliver(clock, ceo, InboxItem::TeamReverted { change }),
+            deliver(clock, lead, InboxItem::TeamReverted { change }),
         ];
         (events, Ok(()))
     })?

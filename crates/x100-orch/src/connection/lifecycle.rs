@@ -109,8 +109,8 @@ impl Actor_ {
                         task.map_or(LeaseStart::Wake, |task| LeaseStart::NewTask { task })
                     }
                 };
-                let is_ceo = s.project().is_some_and(|p| p.team.ceo() == agent);
-                let purpose = if is_ceo && self_task.is_none() {
+                let is_lead = s.project().is_some_and(|p| p.team.lead() == agent);
+                let purpose = if is_lead && self_task.is_none() {
                     RunPurpose::Lead
                 } else {
                     RunPurpose::Work
@@ -124,7 +124,7 @@ impl Actor_ {
                 let long_cache = matches!(
                     s.project().and_then(|p| p.team.position(agent)),
                     Some(
-                        x100_core::agent::Position::Ceo { .. }
+                        x100_core::agent::Position::Lead { .. }
                             | x100_core::agent::Position::TeamLead { .. }
                     )
                 );

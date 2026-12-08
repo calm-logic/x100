@@ -28,7 +28,7 @@ use crate::objective::{Objective, Round, RoundEvent, RoundNo};
 use crate::party::Party;
 use crate::process::{Exposed, Process, ProcessEnd, ProcessName};
 use crate::project::{Identity, Opened, SettingChange, Settings};
-use crate::rating::ChiefRating;
+use crate::rating::LeadRating;
 use crate::review::{Approval, CheckRun, Remade};
 use crate::run::{Lease, LeaseEvent, LeaseGrant, Run, RunEvent};
 use crate::sandbox::BuildOutput;
@@ -43,7 +43,7 @@ use crate::team::TeamChanged;
 pub enum ProjectEvent {
     Created {
         name: String,
-        ceo: AgentId,
+        lead: AgentId,
         charter: String,
         effort: EffortRange,
         settings: Settings,
@@ -104,7 +104,7 @@ pub enum ProjectEvent {
         commit: CommitId,
     },
     OneOffCalled(OneOffCall),
-    ChiefRated(ChiefRating),
+    LeadRated(LeadRating),
     Charged(Charge),
     BudgetReached(BudgetReached),
 

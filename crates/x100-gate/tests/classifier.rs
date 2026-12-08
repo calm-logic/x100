@@ -251,7 +251,7 @@ fn a_classifier_is_never_asked_what_the_rules_know() {
             command(f.backend, "git push --force"),
             command(f.backend, "ls"),
             egress(f.backend, "github.com", "GET"),
-            merge(f.ceo, f.brief),
+            merge(f.lead, f.brief),
         ] {
             judge(&state, &a, None, &Silent, threshold());
         }

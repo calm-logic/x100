@@ -15,8 +15,8 @@ use x100_core::team::{TeamLeadSpec, TeamOp};
 use super::{At, Plan, Refusal};
 use crate::ids::new_id;
 
-fn ceo_only(at: &At, what: &str) -> Result<(), Refusal> {
-    if at.is_ceo() {
+fn lead_only(at: &At, what: &str) -> Result<(), Refusal> {
+    if at.is_lead() {
         Ok(())
     } else {
         Err(format!("only the project lead {what}"))
@@ -265,7 +265,7 @@ pub(super) fn write_spec(
     status: SpecStatus,
     body: &str,
 ) -> Result<Plan, Refusal> {
-    ceo_only(
+    lead_only(
         at,
         "updates the specs: propose new specs or spec updates to the project lead with `message` or in \
          your `report`",
@@ -406,7 +406,7 @@ pub(super) fn create_worker(
     if role.is_empty() {
         return Err("a new worker needs a role".into());
     }
-    if effort.is_some() && !at.is_ceo() {
+    if effort.is_some() && !at.is_lead() {
         return Err(
             "leave `effort` out. The project lead sets a worker's range with `set_effort`".into(),
         );
@@ -414,7 +414,7 @@ pub(super) fn create_worker(
     if budget.is_some() && !manager {
         return Err("only a manager worker (`manager: true`) can have its own budget".into());
     }
-    if budget.is_some() && !at.is_ceo() {
+    if budget.is_some() && !at.is_lead() {
         return Err("only the project lead assigns a separate spending budget".into());
     }
     let max_concurrency = max_concurrency.unwrap_or(1);

@@ -88,11 +88,11 @@ async fn listed_while(
     what: &str,
     f: impl Fn(&[Incompatible]) -> bool,
 ) -> (Vec<Incompatible>, Vec<Item>) {
-    let (project, ceo) = (rig.project, rig.ceo);
+    let (project, lead) = (rig.project, rig.lead);
     rig.client
         .wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
-            match &p.agent(ceo)?.state {
+            match &p.agent(lead)?.state {
                 AgentState::Waiting(Waiting::ForRoom(why)) if f(why) => {
                     Some((why.clone(), list(s)))
                 }
@@ -100,7 +100,7 @@ async fn listed_while(
             }
         })
         .await
-        .unwrap_or_else(|_| panic!("timed out until {what}: {:?}", rig.state().agent(ceo)))
+        .unwrap_or_else(|_| panic!("timed out until {what}: {:?}", rig.state().agent(lead)))
 }
 
 async fn until_listed<T>(rig: &Rig, what: &str, f: impl Fn(&[Item]) -> Option<T>) -> T {
@@ -155,7 +155,7 @@ steps = [
     );
     rig.clock_to(START + Duration::from_secs(11 * 60)).await;
     rig.until("the chief's turn ends", |p| {
-        (p.agent(rig.ceo)?.state == AgentState::Idle && chat_says_any(p, "Heard.")).then_some(())
+        (p.agent(rig.lead)?.state == AgentState::Idle && chat_says_any(p, "Heard.")).then_some(())
     })
     .await;
     rig.client
@@ -305,14 +305,14 @@ fn blocked_since(rig: &Rig, harness: HarnessId) -> Timestamp {
 
 async fn tried(rig: &Rig, n: usize) {
     rig.until(&format!("the chief had {n} connections"), |p| {
-        let leases: Vec<_> = p.leases().filter(|d| d.run.agent == rig.ceo).collect();
+        let leases: Vec<_> = p.leases().filter(|d| d.run.agent == rig.lead).collect();
         (leases.len() == n && leases.iter().all(|d| !d.state.is_live())).then_some(())
     })
     .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_chief_starts() {
+async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_lead_starts() {
     let refused = fail("key_refused");
     let rig = Rig::start_on("refused-once", &refused, &refused, args).await;
     let (cheap, dear) = (harness_of(&rig, CHEAP), harness_of(&rig, DEAR));
@@ -335,12 +335,12 @@ async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_chief
         "a refused key needs no one yet: {items:#?}"
     );
     assert!(watch.added(&items).is_empty(), "nothing to notify");
-    assert_eq!(rig.leases_of(rig.ceo).len(), 2, "each refused once");
+    assert_eq!(rig.leases_of(rig.lead).len(), 2, "each refused once");
 
     write_turns(&rig.env, CHEAP, ANSWER);
     let since = blocked_since(&rig, cheap);
     rig.clock_to(since + Duration::from_secs(9)).await;
-    assert_eq!(rig.leases_of(rig.ceo).len(), 2, "no try before it is due");
+    assert_eq!(rig.leases_of(rig.lead).len(), 2, "no try before it is due");
     rig.clock_to(since + Duration::from_secs(10)).await;
     rig.until("the chief reads the message and answers", |p| {
         chat_says_any(p, "Heard.").then_some(())
@@ -438,7 +438,7 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_whose_connections_failed_three_times_is_listed_until_a_turn_of_its_ends() {
+async fn a_lead_whose_connections_failed_three_times_is_listed_until_a_turn_of_its_ends() {
     let crash = r#"
 [[turn]]
 when = { input_contains = "A message from the builder." }
@@ -461,7 +461,7 @@ steps = [{ crash = 3 }]
                     matches!(&i.waiting.kind, WaitingKind::Stuck {
                     agent,
                     why: Stuck::ConnectionsFailed { retry_at: Some(_), .. },
-                } if *agent == rig.ceo)
+                } if *agent == rig.lead)
                 })
                 .cloned()
         },
@@ -473,16 +473,16 @@ steps = [{ crash = 3 }]
                 (
                     ProjectJob::Routine(ProjectRoutine::RetryHeld { agent }),
                     JobState::Scheduled { due, .. },
-                ) if *agent == rig.ceo => Some(due),
+                ) if *agent == rig.lead => Some(due),
                 _ => None,
             })?;
-            Some((p.current_task(rig.ceo).map(|t| t.task.id), due))
+            Some((p.current_task(rig.lead).map(|t| t.task.id), due))
         })
         .await;
     assert_eq!(
         item.waiting.kind,
         WaitingKind::Stuck {
-            agent: rig.ceo,
+            agent: rig.lead,
             why: Stuck::ConnectionsFailed {
                 failures: 3,
                 task,
@@ -491,7 +491,7 @@ steps = [{ crash = 3 }]
             }
         }
     );
-    assert_eq!(rig.leases_of(rig.ceo).len(), 3, "the daemon holds it");
+    assert_eq!(rig.leases_of(rig.lead).len(), 3, "the daemon holds it");
 
     write_turns(&rig.env, CHEAP, ANSWER);
     rig.client
@@ -501,7 +501,7 @@ steps = [{ crash = 3 }]
     gone(
         &rig,
         "a turn of the chief's ended",
-        Key::ConnectionsFailed(rig.ceo),
+        Key::ConnectionsFailed(rig.lead),
     )
     .await;
     rig.until("the chief answers", |p| {

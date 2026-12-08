@@ -581,9 +581,9 @@ pub fn leases(s: &Snapshot, project: ProjectId) -> Vec<LeaseRecord> {
         .unwrap_or_default()
 }
 
-pub fn ceo_lease(p: &ProjectState) -> Option<&LeaseRecord> {
-    let ceo = p.project()?.ceo;
-    p.agent(ceo)?.leases.last().and_then(|d| p.lease(*d))
+pub fn lead_lease(p: &ProjectState) -> Option<&LeaseRecord> {
+    let lead = p.project()?.lead;
+    p.agent(lead)?.leases.last().and_then(|d| p.lease(*d))
 }
 
 pub fn only_lease(s: &Snapshot, project: ProjectId) -> Option<Lease> {

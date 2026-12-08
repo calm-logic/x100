@@ -30,7 +30,7 @@ use crate::tool::ToolCall;
 
 pub struct Fernleaf {
     pub log: Vec<Envelope<ProjectEvent>>,
-    pub ceo: AgentId,
+    pub lead: AgentId,
     pub tech: AgentId,
     pub product: AgentId,
     pub marketing: AgentId,
@@ -79,7 +79,7 @@ pub fn deploy_skill() -> SkillName {
 pub fn fernleaf() -> Fernleaf {
     let mut b = LogBuilder::new(START);
     let Opening {
-        ceo,
+        lead,
         tech,
         product,
         marketing,
@@ -365,7 +365,7 @@ pub fn fernleaf() -> Fernleaf {
         ProjectEvent::BudgetReached(BudgetReached::TeamLead(marketing)),
     );
     b.deliver(
-        ceo,
+        lead,
         InboxItem::BudgetReached {
             team_lead: marketing,
         },
@@ -402,7 +402,7 @@ pub fn fernleaf() -> Fernleaf {
 
     Fernleaf {
         log: b.finish(),
-        ceo,
+        lead,
         tech,
         product,
         marketing,

@@ -213,7 +213,7 @@ mod tests {
             x100_core::time::Timestamp::from_millis(0),
         )));
         let (ours, theirs) = (ProjectId::from_u128(1), ProjectId::from_u128(2));
-        let (chief, team_lead, worker) = (
+        let (lead, team_lead, worker) = (
             AgentId::from_u128(1),
             AgentId::from_u128(2),
             AgentId::from_u128(3),
@@ -221,7 +221,7 @@ mod tests {
         fleet.managers(
             ours,
             Managers {
-                agents: BTreeSet::from([chief, team_lead]),
+                agents: BTreeSet::from([lead, team_lead]),
                 logins: BTreeSet::from([login()]),
             },
         );

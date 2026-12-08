@@ -455,14 +455,14 @@ impl Run {
         project: ProjectId,
         lines: usize,
     ) -> x100_core::id::ActionId {
-        let (ceo, lease) = {
+        let (lead, lease) = {
             let p = client.project(project).expect("the project");
-            let ceo = p.project().expect("created").ceo;
+            let lead = p.project().expect("created").lead;
             let lease = p.leases().next().expect("a connection was granted").lease;
-            (ceo, lease)
+            (lead, lease)
         };
         let id = x100_core::id::ActionId::from_u128(0x5eed);
-        let events = held_command::command(ceo, lease, id, held_command::numbered_lines(lines));
+        let events = held_command::command(lead, lease, id, held_command::numbered_lines(lines));
         self.seed_events(project, START, events);
         id
     }
@@ -496,7 +496,7 @@ pub fn held_merge() -> (Run, Client, ProjectId, x100_core::id::TaskId) {
         let question = client
             .wait_for(WAIT, |s| {
                 let p = s.projects.get(&project)?;
-                p.agent(p.project()?.ceo)?.waits.values().next()?;
+                p.agent(p.project()?.lead)?.waits.values().next()?;
                 p.chat().iter().rev().find_map(|e| match e.item {
                     x100_core::fold::ChatItem::Message(m) => Some(m),
                     _ => None,

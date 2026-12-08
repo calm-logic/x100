@@ -83,7 +83,7 @@ fn playwright(cache: &Path, browsers: &Path) -> PathBuf {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_chiefs_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_its_pack_says_so() {
+async fn the_leads_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_its_pack_says_so() {
     if skip_without_sandbox() {
         return;
     }
@@ -105,8 +105,10 @@ async fn the_chiefs_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_
     );
     let client = env.client().await;
     let project = create_project(&client, &env, "fernleaf").await;
-    let ceo: AgentId = client
-        .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|p| p.ceo))
+    let lead: AgentId = client
+        .wait_for(WAIT, |s| {
+            s.projects.get(&project)?.project().map(|p| p.lead)
+        })
         .await
         .unwrap();
     client
@@ -125,7 +127,7 @@ async fn the_chiefs_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_
         .expect("the chief probes its sandbox");
 
     let worktree =
-        x100_store::Git::new(PathBuf::from(env.project_dir("fernleaf"))).worktree_path(ceo);
+        x100_store::Git::new(PathBuf::from(env.project_dir("fernleaf"))).worktree_path(lead);
     let out = std::fs::read_to_string(worktree.join("probe.txt")).expect("the chief's probe");
     let has = |line: &str| out.lines().any(|l| l == line);
     assert!(has("PROBED"), "{out}");
@@ -159,7 +161,7 @@ async fn the_chiefs_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_
         "the package is shown: {out}"
     );
 
-    let pack = x100_client::thread_view::read_agent_items(&client, project, ceo)
+    let pack = x100_client::thread_view::read_agent_items(&client, project, lead)
         .await
         .unwrap()
         .into_iter()

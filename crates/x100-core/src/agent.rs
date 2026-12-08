@@ -35,7 +35,7 @@ pub struct Agent {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Position {
-    Ceo {
+    Lead {
         effort: EffortRange,
     },
     TeamLead {
@@ -56,7 +56,7 @@ impl Position {
     pub fn is_manager(&self) -> bool {
         matches!(
             self,
-            Position::Ceo { .. }
+            Position::Lead { .. }
                 | Position::TeamLead { .. }
                 | Position::Worker { manager: true, .. }
         )

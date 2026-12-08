@@ -66,7 +66,7 @@ fn three_cards_fold_and_answer_by_number_click_and_free_form_in_order() {
             |s| {
                 let p = s.projects.get(&project)?;
                 let reply = p.messages().find(|m| {
-                    m.message.route == Route::BuilderToCeo
+                    m.message.route == Route::BuilderToLead
                         && m.message.in_reply_to == Some(original[i].id)
                 })?;
                 assert_eq!(&reply.message.body, expected);

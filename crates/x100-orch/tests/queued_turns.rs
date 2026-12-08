@@ -51,7 +51,7 @@ async fn brief_on_a_low_pick(w: &World, body: &str) -> x100_core::id::TaskId {
         .append(
             Actor::Builder,
             ProjectEvent::Agent {
-                agent: w.ceo,
+                agent: w.lead,
                 event: AgentEvent::EffortSet(range),
             },
         )
@@ -82,8 +82,8 @@ fn said(s: &ProjectState, body: &str) -> bool {
     s.messages().any(|m| m.message.body == body)
 }
 
-fn chiefs_efforts(s: &ProjectState, ceo: AgentId) -> Vec<Effort> {
-    s.agent(ceo)
+fn leads_efforts(s: &ProjectState, lead: AgentId) -> Vec<Effort> {
+    s.agent(lead)
         .unwrap()
         .leases
         .iter()
@@ -128,7 +128,7 @@ steps = [
     format!("{HEADER}{turns}")
 }
 
-async fn chief_queued_behind_dev(script: &str, go: &std::path::Path) -> (World, AgentId) {
+async fn lead_queued_behind_dev(script: &str, go: &std::path::Path) -> (World, AgentId) {
     let w = World::new(one_slot(script, false)).await;
     brief_on_a_low_pick(&w, "Start: build").await;
     w.until("Dev's work is scheduled", |s| {
@@ -140,9 +140,9 @@ async fn chief_queued_behind_dev(script: &str, go: &std::path::Path) -> (World, 
     .await;
     w.settle().await;
     w.clock_to(START + MINUTE).await;
-    let ceo = w.ceo;
+    let lead = w.lead;
     w.until("the chief's turn is queued on the full login", |s| {
-        queued(s, ceo)
+        queued(s, lead)
     })
     .await;
     let dev = agent(&w.state(), "Dev");
@@ -163,7 +163,7 @@ async fn a_turn_queued_on_a_full_login_starts_once_the_connection_holding_it_end
     let gate = tempfile::tempdir().unwrap();
     let go = gate.path().join("go");
     let script = queued_script(&go);
-    let (w, _dev) = chief_queued_behind_dev(&script, &go).await;
+    let (w, _dev) = lead_queued_behind_dev(&script, &go).await;
     w.clock_to(START + MINUTE + 2 * HOUR).await;
     w.until("the chief's queued turn has run", |s| {
         said(s, "Looked at what Dev asked.")
@@ -171,7 +171,7 @@ async fn a_turn_queued_on_a_full_login_starts_once_the_connection_holding_it_end
     .await;
     let s = w.state();
     assert_eq!(
-        chiefs_efforts(&s, w.ceo).last(),
+        leads_efforts(&s, w.lead).last(),
         Some(&Effort::Low),
         "on the builder's pick"
     );
@@ -183,7 +183,7 @@ async fn a_turn_queued_on_a_full_login_starts_once_the_connection_holding_it_goe
     let gate = tempfile::tempdir().unwrap();
     let go = gate.path().join("go");
     let script = queued_script(&go);
-    let (w, dev) = chief_queued_behind_dev(&script, &go).await;
+    let (w, dev) = lead_queued_behind_dev(&script, &go).await;
     w.until("the chief's queued turn has run", |s| {
         said(s, "Looked at what Dev asked.")
     })
@@ -238,14 +238,14 @@ steps = [
     let w = World::new(one_slot(&script, true)).await;
     let brief = brief_on_a_low_pick(&w, "Start: wait").await;
     w.settle().await;
-    let ceo = w.ceo;
+    let lead = w.lead;
     let s = w.state();
     assert!(
-        !s.agent(ceo).unwrap().waits.is_empty(),
+        !s.agent(lead).unwrap().waits.is_empty(),
         "the chief waits on Dev"
     );
     assert!(
-        s.agent(ceo)
+        s.agent(lead)
             .unwrap()
             .leases
             .iter()
@@ -260,7 +260,7 @@ steps = [
     let s = w.state();
     assert!(said(&s, "Dev is slow; I stopped waiting."));
     assert_eq!(
-        chiefs_efforts(&s, ceo).last(),
+        leads_efforts(&s, lead).last(),
         Some(&Effort::Low),
         "on the builder's pick"
     );

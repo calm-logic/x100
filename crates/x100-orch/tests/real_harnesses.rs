@@ -39,7 +39,7 @@ struct Run {
     dir: tempfile::TempDir,
     store: ProjectStore,
     project: ProjectId,
-    ceo: AgentId,
+    lead: AgentId,
     orch: Orchestrator,
     desk: Arc<Desk>,
     _tools: ToolServer,
@@ -86,10 +86,10 @@ impl Run {
         let store = ProjectStore::open(&dir.path().join("store"), Arc::clone(&shared)).unwrap();
         let code = dir.path().join("fernleaf");
         x100_store::Git::new(code.clone()).prepare().unwrap();
-        let ceo = x100_orch::new_id(&*shared, AgentId::new);
+        let lead = x100_orch::new_id(&*shared, AgentId::new);
         let created = ProjectEvent::Created {
             name: "Fernleaf".into(),
-            ceo,
+            lead,
             charter: "Own Fernleaf's launch.".into(),
             effort: EffortRange::FULL,
             settings: ProjectSettings {
@@ -114,7 +114,7 @@ impl Run {
             .append_all(vec![
                 (Actor::Builder, created),
                 (Actor::Builder, ProjectEvent::CodeDirSet { dir: code }),
-                (Actor::Agent(ceo), ProjectEvent::Renamed(identity)),
+                (Actor::Agent(lead), ProjectEvent::Renamed(identity)),
             ])
             .unwrap();
 
@@ -174,7 +174,7 @@ impl Run {
             dir,
             store,
             project,
-            ceo,
+            lead,
             orch,
             desk,
             _tools: tools,
@@ -202,10 +202,10 @@ impl Run {
     }
 
     async fn brief(&self, replies: impl FnOnce(TaskId) -> Vec<Reply>) -> TaskId {
-        let ceo = self
+        let lead = self
             .store
             .log
-            .with_state(|s| s.project().map(|p| p.ceo))
+            .with_state(|s| s.project().map(|p| p.lead))
             .expect("a chief");
         let task = TaskId::from_u128(0x5eed);
         let opened = ProjectEvent::TaskOpened {
@@ -214,7 +214,7 @@ impl Run {
                 title: "Write the BRD".into(),
                 ask: "Write the BRD, then report.".into(),
                 part: None,
-                raised_by: x100_core::party::Party::Agent(ceo),
+                raised_by: x100_core::party::Party::Agent(lead),
                 attachments: vec![],
                 parent: None,
                 serves: Some(x100_core::spec::SpecPart {
@@ -228,7 +228,7 @@ impl Run {
             },
             opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
                 delegator: x100_core::party::Party::Builder,
-                assignee: ceo,
+                assignee: lead,
                 effort: x100_core::effort::Effort::High,
                 models: vec![],
                 parent_tier: None,
@@ -237,7 +237,7 @@ impl Run {
                 fresh: false,
             }),
         };
-        self.store.log.append(Actor::Agent(ceo), opened).unwrap();
+        self.store.log.append(Actor::Agent(lead), opened).unwrap();
         self.orch
             .send_chat(
                 self.project,
@@ -269,14 +269,14 @@ impl Run {
         })
         .await;
         let s = self.store.log.state();
-        let leases: Vec<Lease> = s.agent(self.ceo).unwrap().leases.clone();
+        let leases: Vec<Lease> = s.agent(self.lead).unwrap().leases.clone();
         assert_eq!(leases.len(), 1, "one connection did it all");
         let lease = leases[0];
         assert_eq!(s.lease(lease).unwrap().grant.harness, HARNESS);
 
         let brd = s.spec(SpecKind::Brd).expect("the BRD is written");
         assert_eq!(brd.spec.body, BRD);
-        assert_eq!(brd.spec.author, self.ceo);
+        assert_eq!(brd.spec.author, self.lead);
         let Some(TaskState::Done(_, report)) = s.task(task).map(|t| &t.state) else {
             unreachable!()
         };

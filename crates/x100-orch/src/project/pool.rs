@@ -183,20 +183,20 @@ impl Loop {
     }
 
     pub(super) fn lru_warm_victim(&self, exclude: &[Slot], login_blocked: bool) -> Option<Slot> {
-        let (ceo, managers) = self.ctx.store.log.with_state(|s| {
+        let (lead, managers) = self.ctx.store.log.with_state(|s| {
             let managers: HashSet<AgentId> = s
                 .project()
                 .map(|p| {
                     p.team
                         .members()
                         .filter(|(_, at)| {
-                            matches!(at, Position::Ceo { .. } | Position::TeamLead { .. })
+                            matches!(at, Position::Lead { .. } | Position::TeamLead { .. })
                         })
                         .map(|(id, _)| id)
                         .collect()
                 })
                 .unwrap_or_default();
-            (s.project().map(|p| p.ceo), managers)
+            (s.project().map(|p| p.lead), managers)
         });
         let spare_managers = login_blocked && exclude.iter().all(|s| !managers.contains(&s.0));
         self.pool
@@ -205,9 +205,9 @@ impl Loop {
             .filter(|(s, l)| !exclude.contains(s) && l.state == LiveState::Warm)
             .filter(|(s, _)| !(spare_managers && managers.contains(&s.0)))
             .min_by_key(|(s, l)| {
-                let is_ceo = ceo == Some(s.0);
+                let is_lead = lead == Some(s.0);
                 (
-                    is_ceo,
+                    is_lead,
                     l.warm_since.unwrap_or(Timestamp::from_millis(0)),
                     **s,
                 )

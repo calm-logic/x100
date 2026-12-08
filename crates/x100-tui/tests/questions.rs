@@ -49,7 +49,7 @@ fn cards_show_numbered_options_and_accept_number_then_text() {
         run.rt
             .block_on(until::until(&run.client, project, "the card answer", |p| {
                 let m = p.messages().find(|m| {
-                    m.message.route == Route::BuilderToCeo
+                    m.message.route == Route::BuilderToLead
                         && m.message.in_reply_to == Some(original[i].id)
                 })?;
                 assert_eq!(&m.message.body, expected);

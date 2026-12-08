@@ -35,7 +35,7 @@ use x100_core::objective::{
 use x100_core::party::{Actor, Party};
 use x100_core::process::{Exposed, Process, ProcessEnd, ProcessName};
 use x100_core::project::{Identity, SettingChange, Settings};
-use x100_core::rating::{ChiefRating, Difficulty, Rated};
+use x100_core::rating::{Difficulty, LeadRating, Rated};
 use x100_core::run::{
     Failure, Handoff, HandoffCause, InFlight, Incompatible, Lease, LeaseEvent, LeaseGrant,
     LeaseStart, RetireReason, Run, RunEvent, RunPurpose, TakeoverCause, Unfit, View,
@@ -103,7 +103,7 @@ fn project_events() -> Vec<ProjectEvent> {
     vec![
         P::Created {
             name: "Fernleaf".into(),
-            ceo: agent(0),
+            lead: agent(0),
             charter: "Own the outcome.".into(),
             effort: EffortRange::FULL,
             settings,
@@ -374,8 +374,8 @@ fn project_events() -> Vec<ProjectEvent> {
             provider: DecisionProvider::Gemini,
             model: ModelName("gemini-decision-1".into()),
         }),
-        P::ChiefRated(ChiefRating::new(TaskId::from_u128(1), Rated::NotConnected)),
-        P::ChiefRated(ChiefRating::new(
+        P::LeadRated(LeadRating::new(TaskId::from_u128(1), Rated::NotConnected)),
+        P::LeadRated(LeadRating::new(
             MessageId::from_u128(1),
             Rated::Answered {
                 call: OneOffCallId::from_u128(2),
@@ -502,7 +502,7 @@ fn project_events() -> Vec<ProjectEvent> {
         },
         P::MessageSent(Message {
             id: MessageId::from_u128(1),
-            route: Route::CeoToBuilder,
+            route: Route::LeadToBuilder,
             body: "Which colour?".into(),
             attachments: vec![],
             in_reply_to: None,
@@ -1355,7 +1355,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::BuildOutputKept { .. } => "BuildOutputKept",
         P::BranchRefreshed { .. } => "BranchRefreshed",
         P::OneOffCalled(_) => "OneOffCalled",
-        P::ChiefRated(_) => "ChiefRated",
+        P::LeadRated(_) => "ChiefRated",
         P::Charged(_) => "Charged",
         P::BudgetReached(_) => "BudgetReached",
         P::BuilderNotice { .. } => "BuilderNotice",
@@ -1499,7 +1499,7 @@ fn only_the_builder_may_add_an_environment_with_http() {
     let event = Envelope {
         seq: Seq(state.seq().unwrap().0 + 1),
         at: f.log.last().unwrap().at,
-        by: Actor::Agent(f.ceo),
+        by: Actor::Agent(f.lead),
         event: ProjectEvent::EnvironmentAdded(env.clone()),
     };
     assert!(state.apply(&event).is_err());

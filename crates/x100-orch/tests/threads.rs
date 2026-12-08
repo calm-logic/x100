@@ -226,7 +226,7 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
     let rec = s.task(change).unwrap();
     assert_eq!(rec.task.parent, Some(story));
     let a = rec.state.assignment().expect("taken up");
-    assert_eq!((a.delegator, a.assignee), (Party::Builder, w.ceo));
+    assert_eq!((a.delegator, a.assignee), (Party::Builder, w.lead));
     assert!(matches!(rec.state, TaskState::Done(..)), "{:?}", rec.state);
     assert_eq!(
         read(&w.project_dir().join("index.html")).as_deref(),
@@ -274,18 +274,18 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
         .log
         .append_all(vec![
             (
-                Actor::Agent(w.ceo),
+                Actor::Agent(w.lead),
                 ProjectEvent::SpecDocumentWritten(x100_core::spec::SpecDocument {
                     id: doc,
                     title: "Copy".into(),
                     description: "Launch copy.".into(),
-                    author: Some(w.ceo),
+                    author: Some(w.lead),
                     revision: 1,
                     status: x100_core::spec::SpecStatus::Draft,
                 }),
             ),
             (
-                Actor::Agent(w.ceo),
+                Actor::Agent(w.lead),
                 ProjectEvent::SpecificationWritten(x100_core::spec::Specification {
                     id: spec,
                     doc,
@@ -295,7 +295,7 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
                     category: "Copy".into(),
                     subcategory: None,
                     order: 0,
-                    author: Some(w.ceo),
+                    author: Some(w.lead),
                     revision: 1,
                     status: x100_core::spec::SpecStatus::Draft,
                 }),
@@ -315,13 +315,13 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
         .unwrap();
     w.settle().await;
     let s = w.state();
-    assert_eq!(comment_reached(&w.log(), on_spec), [w.ceo]);
+    assert_eq!(comment_reached(&w.log(), on_spec), [w.lead]);
     assert_eq!(
         comments(&s, Target::Spec(spec)),
         [
             (Party::Builder, None, "Is this the final copy?".to_owned()),
             (
-                Party::Agent(w.ceo),
+                Party::Agent(w.lead),
                 Some(on_spec),
                 "Yes, that is the final copy.".to_owned()
             ),

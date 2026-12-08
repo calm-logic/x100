@@ -50,7 +50,7 @@ steps = [{text = "Noted."}]
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_reads_mid_turn_creations_and_delegates_only_the_unassigned_issue() {
+async fn a_lead_reads_mid_turn_creations_and_delegates_only_the_unassigned_issue() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.say("Prepare for incoming issues").await;
     w.until("chief forms the team", |s| {
@@ -75,14 +75,14 @@ async fn a_chief_reads_mid_turn_creations_and_delegates_only_the_unassigned_issu
         .unwrap()
         .task;
     let state = w.state();
-    let chief = state.agent(w.ceo).unwrap();
+    let project_lead = state.agent(w.lead).unwrap();
     for id in [person, open] {
-        assert!(chief.inbox.waiting().any(
-            |item| matches!(chief.items.get(&item),Some(InboxItem::Raised{task}) if *task==id)
+        assert!(project_lead.inbox.waiting().any(
+            |item| matches!(project_lead.items.get(&item),Some(InboxItem::Raised{task}) if *task==id)
         ));
     }
     w.until("chief goes idle with unread edit notices", |s| {
-        s.agent(w.ceo).unwrap().state == x100_core::agent::AgentState::Idle
+        s.agent(w.lead).unwrap().state == x100_core::agent::AgentState::Idle
     })
     .await;
     w.say(&format!(
@@ -98,7 +98,7 @@ async fn a_chief_reads_mid_turn_creations_and_delegates_only_the_unassigned_issu
         w.state().task(person).unwrap().state,
         TaskState::Open
     ));
-    let refused=w.store.threads.read_agent(w.ceo,None,1000).unwrap().into_iter().any(|(_,e)|matches!(e.body,ItemBody::ToolResult{is_error:true,output,..} if output.contains("assigned to the builder")));
+    let refused=w.store.threads.read_agent(w.lead,None,1000).unwrap().into_iter().any(|(_,e)|matches!(e.body,ItemBody::ToolResult{is_error:true,output,..} if output.contains("assigned to the builder")));
     assert!(refused);
     let patch =
         serde_json::from_value(json!({"task":open,"ask":"Review the updated requirement."}))
@@ -148,7 +148,7 @@ async fn a_chief_reads_mid_turn_creations_and_delegates_only_the_unassigned_issu
     let error = w
         .store
         .log
-        .append(Actor::Agent(w.ceo), forged)
+        .append(Actor::Agent(w.lead), forged)
         .expect_err("the store must refuse an agent-authored builder edit");
     assert!(error.to_string().contains("only the builder"), "{error}");
     w.finish().await;

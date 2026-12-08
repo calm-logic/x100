@@ -66,12 +66,12 @@ impl Run {
             Money::from_dollars(10),
             Money::from_dollars(30),
         );
-        let (ceo, team_lead) = (p.ceo, p.team_lead);
+        let (lead, team_lead) = (p.lead, p.team_lead);
         let other = AgentId::from_u128(3);
         let worker = AgentId::from_u128(4);
         let add = |p: &mut Project, id, role: &str, position| {
             p.b.push(
-                Actor::Agent(ceo),
+                Actor::Agent(lead),
                 ProjectEvent::AgentAdded(Agent {
                     id,
                     role: role.into(),
@@ -104,7 +104,7 @@ impl Run {
         );
         Run {
             p,
-            agents: [ceo, team_lead, other, worker],
+            agents: [lead, team_lead, other, worker],
             cooling: Vec::new(),
         }
     }

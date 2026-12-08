@@ -22,7 +22,7 @@ pub(super) fn edit() -> ToolCall {
 }
 
 #[test]
-fn only_the_ceo_reflects_and_reads_within_the_log() {
+fn only_the_lead_reflects_and_reads_within_the_log() {
     let s = scene();
     let last = s.state.seq().unwrap().0;
     let read = |from: u64, to: Option<u64>| ToolCall::ReadLog {
@@ -37,7 +37,7 @@ fn only_the_ceo_reflects_and_reads_within_the_log() {
         s.refused(s.f.tech, &edit())
             .contains("only the project lead")
     );
-    let plan = s.call(s.f.ceo, &read(5, Some(last + 50))).unwrap();
+    let plan = s.call(s.f.lead, &read(5, Some(last + 50))).unwrap();
     assert_eq!(
         plan.recall,
         Some(RecallPlan::ReadLog {
@@ -46,20 +46,20 @@ fn only_the_ceo_reflects_and_reads_within_the_log() {
         })
     );
     assert!(
-        s.refused(s.f.ceo, &read(0, None))
+        s.refused(s.f.lead, &read(0, None))
             .contains("runs from event 1")
     );
     assert!(
-        s.refused(s.f.ceo, &read(last + 1, None))
+        s.refused(s.f.lead, &read(last + 1, None))
             .contains("runs from event 1")
     );
-    assert!(s.refused(s.f.ceo, &read(9, Some(4))).contains("before"));
+    assert!(s.refused(s.f.lead, &read(9, Some(4))).contains("before"));
 }
 
 #[test]
 fn reflection_commits_valid_edits_directly() {
     let s = scene();
-    let off = s.call(s.f.ceo, &edit()).unwrap();
+    let off = s.call(s.f.lead, &edit()).unwrap();
     assert!(matches!(off.recall, Some(RecallPlan::CommitSkill { .. })));
     let empty = ToolCall::ProposeChange(Proposal::Skill {
         change: SkillChange::EditSkill {
@@ -68,7 +68,7 @@ fn reflection_commits_valid_edits_directly() {
         },
         signals: Vec::new(),
     });
-    assert!(s.refused(s.f.ceo, &empty).contains("empty"));
+    assert!(s.refused(s.f.lead, &empty).contains("empty"));
 }
 
 #[test]
@@ -89,42 +89,42 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
         budget: Money::from_dollars(1),
     });
     let telemetry = "Deploys failed 4 of 6 times in the log (#120, #188); nobody owns them.";
-    let after = s.folds(s.f.ceo, &team(vec![team_lead.clone()], telemetry));
+    let after = s.folds(s.f.lead, &team(vec![team_lead.clone()], telemetry));
     assert!(
         after.agents().any(|a| a.role == "Ops"),
         "the new lead joins once the events are appended"
     );
     assert!(
-        s.refused(s.f.ceo, &team(vec![team_lead], "  "))
+        s.refused(s.f.lead, &team(vec![team_lead], "  "))
             .contains("telemetry")
     );
     assert!(
-        s.refused(s.f.ceo, &team(vec![], telemetry))
+        s.refused(s.f.lead, &team(vec![], telemetry))
             .contains("at least one")
     );
     let busy = s
         .state
         .agents()
-        .find(|a| a.id != s.f.ceo && !a.open_tasks.is_empty())
+        .find(|a| a.id != s.f.lead && !a.open_tasks.is_empty())
         .unwrap()
         .id;
     let retire = team(vec![TeamChange::Retire { agent: busy }], telemetry);
-    assert!(s.refused(s.f.ceo, &retire).contains("at work"));
-    let ceo = team(vec![TeamChange::Retire { agent: s.f.ceo }], telemetry);
-    assert!(!s.refused(s.f.ceo, &ceo).is_empty());
+    assert!(s.refused(s.f.lead, &retire).contains("at work"));
+    let lead = team(vec![TeamChange::Retire { agent: s.f.lead }], telemetry);
+    assert!(!s.refused(s.f.lead, &lead).is_empty());
     let idle = s
         .state
         .agents()
         .find(|a| {
             a.state == AgentState::Idle
                 && a.open_tasks.is_empty()
-                && a.id != s.f.ceo
+                && a.id != s.f.lead
                 && s.state.children(a.id).is_empty()
         })
         .expect("Fernleaf has an idle agent with nobody under it");
     let plan = s
         .call(
-            s.f.ceo,
+            s.f.lead,
             &team(vec![TeamChange::Retire { agent: idle.id }], telemetry),
         )
         .unwrap();
@@ -145,14 +145,14 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
         })
         .expect("Fernleaf has an idle lead")
         .id;
-    let into_chief = team(
+    let into_lead = team(
         vec![TeamChange::Fold {
             team_lead: idle_team_lead,
-            into: s.f.ceo,
+            into: s.f.lead,
         }],
         telemetry,
     );
-    let refused = s.refused(s.f.ceo, &into_chief);
+    let refused = s.refused(s.f.lead, &into_lead);
     assert!(refused.contains("is not a lead"), "{refused}");
     let into_tech = team(
         vec![TeamChange::Fold {
@@ -161,7 +161,7 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
         }],
         telemetry,
     );
-    s.folds(s.f.ceo, &into_tech);
+    s.folds(s.f.lead, &into_tech);
 }
 
 fn cited(signals: Vec<Seq>) -> ToolCall {
@@ -182,10 +182,10 @@ fn a_proposal_cites_signals_and_one_made_in_a_reflection_given_signals_must() {
         .expect("Fernleaf sends work back")
         .seq;
     assert!(
-        s.refused(s.f.ceo, &cited(vec![Seq(1)]))
+        s.refused(s.f.lead, &cited(vec![Seq(1)]))
             .contains("made no signal")
     );
-    assert!(s.call(s.f.ceo, &edit()).is_ok(), "outside a reflection");
+    assert!(s.call(s.f.lead, &edit()).is_ok(), "outside a reflection");
     let task = x100_core::id::TaskId::from_u128(77);
     let at = s.f.log.last().unwrap().at;
     let opened = ProjectEvent::TaskOpened {
@@ -204,7 +204,7 @@ fn a_proposal_cites_signals_and_one_made_in_a_reflection_given_signals_must() {
         },
         opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
             delegator: x100_core::party::Party::Builder,
-            assignee: s.f.ceo,
+            assignee: s.f.lead,
             effort: x100_core::effort::Effort::Medium,
             models: vec![],
             parent_tier: None,
@@ -228,8 +228,8 @@ fn a_proposal_cites_signals_and_one_made_in_a_reflection_given_signals_must() {
         s.state.apply(&e).unwrap();
     }
     assert!(s.state.open_reflection().unwrap().signals > 0);
-    assert!(s.refused(s.f.ceo, &edit()).contains("name in `signals`"));
-    assert!(s.call(s.f.ceo, &cited(vec![sent_back])).is_ok());
+    assert!(s.refused(s.f.lead, &edit()).contains("name in `signals`"));
+    assert!(s.call(s.f.lead, &cited(vec![sent_back])).is_ok());
 }
 
 #[test]
@@ -253,7 +253,7 @@ fn no_work_is_delegated_under_a_reflection() {
         },
         opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
             delegator: x100_core::party::Party::Builder,
-            assignee: s.f.ceo,
+            assignee: s.f.lead,
             effort: x100_core::effort::Effort::Medium,
             models: vec![],
             parent_tier: None,
@@ -278,7 +278,7 @@ fn no_work_is_delegated_under_a_reflection() {
     };
     apply(&mut s, opened);
     apply(&mut s, started);
-    let work = s.state.agent(s.f.ceo).unwrap().open_tasks.clone();
+    let work = s.state.agent(s.f.lead).unwrap().open_tasks.clone();
     assert_eq!(
         work.len(),
         2,
@@ -304,12 +304,12 @@ fn no_work_is_delegated_under_a_reflection() {
         fresh: false,
     };
     let refused = |s: &Scene, parent| {
-        let said = s.refused(s.f.ceo, &give(parent));
+        let said = s.refused(s.f.lead, &give(parent));
         assert!(said.contains("merges nothing"), "{parent:?}: {said}");
         assert!(said.contains("`start_task`"), "{parent:?}: {said}");
     };
     refused(&s, Some(task));
-    let after = s.folds(s.f.ceo, &give(None));
+    let after = s.folds(s.f.lead, &give(None));
     let footer = after
         .tasks()
         .find(|t| t.task.title == "Add a footer")
@@ -334,6 +334,6 @@ fn no_work_is_delegated_under_a_reflection() {
             event: x100_core::task::TaskEvent::Reported(done),
         },
     );
-    assert_eq!(s.state.agent(s.f.ceo).unwrap().open_tasks, [task]);
+    assert_eq!(s.state.agent(s.f.lead).unwrap().open_tasks, [task]);
     refused(&s, None);
 }

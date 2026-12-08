@@ -77,9 +77,9 @@ impl Model for Teams {
                 t.members()
                     .filter(|(a, _)| t.parent(*a).is_none())
                     .map(|(a, _)| a)
-                    .eq([t.ceo()])
+                    .eq([t.lead()])
                     && t.members()
-                        .filter(|(_, p)| matches!(p, Position::Ceo { .. }))
+                        .filter(|(_, p)| matches!(p, Position::Lead { .. }))
                         .count()
                         == 1
             }),
@@ -87,12 +87,12 @@ impl Model for Teams {
                 "every other agent has exactly one parent on the team",
                 |_, t: &Team| {
                     t.members().all(|(a, _)| {
-                        a == t.ceo() || t.parent(a).is_some_and(|p| t.position(p).is_some())
+                        a == t.lead() || t.parent(a).is_some_and(|p| t.position(p).is_some())
                     })
                 },
             ),
             Property::always("every agent reaches the root", |_, t: &Team| {
-                t.members().all(|(a, _)| t.is_within(a, t.ceo()))
+                t.members().all(|(a, _)| t.is_within(a, t.lead()))
             }),
             Property::always(
                 "no working agent sits under a retired one",

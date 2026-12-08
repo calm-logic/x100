@@ -11,7 +11,7 @@ const BODY: &str = "- BRD-1 The builder controls the team.\n- BRD-2 The daemon o
 fn write(revision: u32, body: &str) -> ProjectEvent {
     ProjectEvent::SpecWritten(SpecRevision {
         kind: SpecKind::Brd,
-        author: fernleaf().ceo,
+        author: fernleaf().lead,
         revision,
         status: SpecStatus::Draft,
         body: body.into(),
@@ -31,7 +31,7 @@ fn a_document_rewrite_keeps_an_individually_curated_body_and_its_thread() {
         ProjectEvent::Commented(Comment {
             id: CommentId::from_u128(9876),
             on: Target::Spec(id),
-            by: Party::Agent(fernleaf().ceo),
+            by: Party::Agent(fernleaf().lead),
             body: "Keep these acceptance criteria.".into(),
             in_reply_to: None,
             at: None,
@@ -92,7 +92,7 @@ fn push(state: &mut ProjectState, event: ProjectEvent) {
         .apply(&Envelope {
             seq: Seq(state.seq().unwrap().0 + 1),
             at: f.log.last().unwrap().at,
-            by: Actor::Agent(f.ceo),
+            by: Actor::Agent(f.lead),
             event,
         })
         .unwrap();
@@ -162,7 +162,7 @@ fn replay_derives_body_ownership_from_individual_spec_writes() {
         log.push(Envelope {
             seq: Seq(log.last().unwrap().seq.0 + 1),
             at,
-            by: Actor::Agent(f.ceo),
+            by: Actor::Agent(f.lead),
             event,
         });
     }
@@ -269,7 +269,7 @@ fn a_rewrite_that_omits_a_curated_discussed_or_linked_item_keeps_it() {
         ProjectEvent::Commented(Comment {
             id: CommentId::from_u128(9877),
             on: Target::Spec(discussed),
-            by: Party::Agent(fernleaf().ceo),
+            by: Party::Agent(fernleaf().lead),
             body: "Keep this in the document.".into(),
             in_reply_to: None,
             at: None,
@@ -301,7 +301,7 @@ fn a_generated_item_a_task_links_by_id_is_kept_by_a_rewrite_that_omits_it() {
                 title: "Link a generated item".into(),
                 ask: "Keep the link.".into(),
                 part: None,
-                raised_by: Party::Agent(fernleaf().ceo),
+                raised_by: Party::Agent(fernleaf().lead),
                 attachments: Vec::new(),
                 parent: None,
                 serves: None,
@@ -348,7 +348,7 @@ fn comment(id: u128, on: Target) -> ProjectEvent {
     ProjectEvent::Commented(Comment {
         id: CommentId::from_u128(id),
         on,
-        by: Party::Agent(fernleaf().ceo),
+        by: Party::Agent(fernleaf().lead),
         body: format!("Comment {id}."),
         in_reply_to: None,
         at: None,
@@ -372,7 +372,7 @@ fn a_rewrite_follows_a_relink_and_drops_the_item_a_task_replaced() {
                 title: "Replace a link".into(),
                 ask: "Relink it.".into(),
                 part: None,
-                raised_by: Party::Agent(fernleaf().ceo),
+                raised_by: Party::Agent(fernleaf().lead),
                 attachments: Vec::new(),
                 parent: None,
                 serves: None,
@@ -510,7 +510,7 @@ fn a_task_line_link_keeps_its_record_and_whole_or_section_links_keep_nothing() {
                     title: format!("Serve {id}"),
                     ask: "Keep the link.".into(),
                     part: None,
-                    raised_by: Party::Agent(fernleaf().ceo),
+                    raised_by: Party::Agent(fernleaf().lead),
                     attachments: Vec::new(),
                     parent: None,
                     serves,

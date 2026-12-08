@@ -272,7 +272,7 @@ impl ProjectState {
             ChatItem::Message(id) => self
                 .messages
                 .get(&id)
-                .filter(|m| m.message.route == Route::BuilderToCeo)
+                .filter(|m| m.message.route == Route::BuilderToLead)
                 .map(|_| e.seq),
             ChatItem::Report { .. } => None,
         })
@@ -309,7 +309,7 @@ impl ProjectState {
 
     fn stuck(&self, out: &mut Vec<Waiting>) {
         let last = self.builder_last_wrote();
-        let ceo = self.project.as_ref().map(|p| p.ceo);
+        let lead = self.project.as_ref().map(|p| p.lead);
         for a in self.agents.values() {
             let (AgentState::Waiting(AgentWaiting::ForRoom(why)), Some(since)) =
                 (&a.state, self.room_wait_since.get(&a.id))
@@ -388,19 +388,19 @@ impl ProjectState {
                 });
             }
         }
-        if let Some(ceo) = ceo.and_then(|c| self.agents.get(&c))
-            && !on_task(ceo)
+        if let Some(lead) = lead.and_then(|c| self.agents.get(&c))
+            && !on_task(lead)
             && matches!(
-                ceo.state,
+                lead.state,
                 AgentState::Idle | AgentState::Waiting(AgentWaiting::OnWaits)
             )
-            && !ceo.inbox.has_waking_item()
+            && !lead.inbox.has_waking_item()
         {
             let unread: Vec<_> = self
                 .messages
                 .values()
                 .filter(|m| {
-                    m.message.route == Route::BuilderToCeo
+                    m.message.route == Route::BuilderToLead
                         && m.answer == Answer::Read
                         && self.reminded.contains(&m.message.id)
                 })
@@ -408,7 +408,7 @@ impl ProjectState {
             if let Some(first) = unread.iter().map(|m| m.at).min() {
                 out.push(Waiting {
                     kind: WaitingKind::Stuck {
-                        agent: ceo.id,
+                        agent: lead.id,
                         why: Stuck::Unanswered {
                             messages: unread.iter().map(|m| m.message.id).collect(),
                         },

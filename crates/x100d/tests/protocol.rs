@@ -234,7 +234,7 @@ async fn a_line_over_the_limit_is_refused_and_ends_the_connection() {
 fn big(body: usize) -> ChatMessage {
     ChatMessage {
         id: x100_core::id::MessageId::from_u128(rand_id()),
-        route: Route::BuilderToCeo,
+        route: Route::BuilderToLead,
         body: "x".repeat(body),
         attachments: vec![],
         in_reply_to: None,
@@ -587,7 +587,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];
             p.messages()
-                .any(|m| m.message.route == Route::CeoToBuilder)
+                .any(|m| m.message.route == Route::LeadToBuilder)
                 .then(|| p.clone())
         })
         .await
@@ -595,7 +595,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     assert_eq!(s.tasks().count(), 0);
     let reply = s
         .messages()
-        .find(|m| m.message.route == Route::CeoToBuilder)
+        .find(|m| m.message.route == Route::LeadToBuilder)
         .unwrap();
     assert!(
         reply
@@ -705,17 +705,17 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     };
     assert!(events.len() >= 3, "harness, machine, project and settings");
 
-    let ceo = s.project().unwrap().ceo;
+    let lead = s.project().unwrap().lead;
     let inbox = c
         .request(ReadInbox {
             project,
-            agent: ceo,
+            agent: lead,
         })
         .await
         .unwrap();
     assert!(inbox.items.len() <= 2, "{:?}", inbox.items);
 
-    let lease = s.agent(ceo).unwrap().leases[0];
+    let lease = s.agent(lead).unwrap().leases[0];
     let pack = common::start_pack(&c, project, lease)
         .await
         .expect("the lead's run thread holds its start pack");
@@ -727,7 +727,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     let waits = c
         .request(ReadWaits {
             project,
-            agent: ceo,
+            agent: lead,
         })
         .await
         .unwrap();
@@ -735,7 +735,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     let unknown = c
         .request(x100_proto::ReadThread {
             project,
-            thread: x100_core::thread::ThreadKey::run(ceo, RunId::from_u128(9)).into(),
+            thread: x100_core::thread::ThreadKey::run(lead, RunId::from_u128(9)).into(),
             after: None,
             limit: 10,
         })
@@ -755,13 +755,13 @@ async fn a_job_that_wakes_an_agent_fires_and_a_cancelled_one_does_not() {
     let d = Local::start(|_| {}).await;
     let c = d.client().await;
     let project = create_project(&c, &d.env, "jobs").await;
-    let ceo = c.with_state(|s| s.projects[&project].project().unwrap().ceo);
+    let lead = c.with_state(|s| s.projects[&project].project().unwrap().lead);
     let log = d.handle.project_log(project).unwrap();
     let scheduler = d.handle.scheduler(project).unwrap();
     let _ = &log;
     let job = |note: &str| ProjectJob::Wake {
-        scheduled_by: ceo,
-        agent: ceo,
+        scheduled_by: lead,
+        agent: lead,
         note: note.into(),
     };
     let min = x100_core::job::Interval::new(Duration::from_secs(1)).unwrap();
@@ -769,7 +769,7 @@ async fn a_job_that_wakes_an_agent_fires_and_a_cancelled_one_does_not() {
     let later = {
         let (s, j) = (scheduler.clone(), job("never"));
         tokio::task::spawn_blocking(move || {
-            s.schedule_after(Actor::Agent(ceo), Duration::from_secs(3600), j, min)
+            s.schedule_after(Actor::Agent(lead), Duration::from_secs(3600), j, min)
                 .unwrap()
         })
         .await
@@ -803,7 +803,7 @@ async fn a_job_that_wakes_an_agent_fires_and_a_cancelled_one_does_not() {
         let (s, j) = (scheduler.clone(), job("time to check the site"));
         tokio::task::spawn_blocking(move || {
             use x100_core::time::Clock;
-            s.schedule(Actor::Agent(ceo), Schedule::Once { at: now.now() }, j, min)
+            s.schedule(Actor::Agent(lead), Schedule::Once { at: now.now() }, j, min)
                 .unwrap()
         })
         .await
@@ -813,7 +813,7 @@ async fn a_job_that_wakes_an_agent_fires_and_a_cancelled_one_does_not() {
         .wait_for(WAIT, |s| {
             s.projects[&project]
                 .messages()
-                .find(|m| m.message.route == Route::CeoToBuilder)
+                .find(|m| m.message.route == Route::LeadToBuilder)
                 .cloned()
         })
         .await
@@ -870,7 +870,7 @@ async fn the_builders_controls_for_connections_work_through_the_protocol() {
     );
     assert_eq!(
         code(
-            c.request(set(DaemonSetting::ChiefAndTeamLeadsBelow(pct(40))))
+            c.request(set(DaemonSetting::LeadAndTeamLeadsBelow(pct(40))))
                 .await
         ),
         ErrorCode::Rejected
@@ -883,7 +883,7 @@ async fn the_builders_controls_for_connections_work_through_the_protocol() {
     let found = c.request(RescanHarnesses {}).await.unwrap();
     assert_eq!(found.harnesses, known);
 
-    let ceo = c.with_state(|s| s.projects[&project].project().unwrap().ceo);
+    let lead = c.with_state(|s| s.projects[&project].project().unwrap().lead);
     let range = x100_core::effort::EffortRange::new(
         x100_core::effort::Effort::Low,
         x100_core::effort::Effort::High,
@@ -891,14 +891,14 @@ async fn the_builders_controls_for_connections_work_through_the_protocol() {
     .unwrap();
     c.request(SetEffortRange {
         project,
-        agent: ceo,
+        agent: lead,
         range,
     })
     .await
     .unwrap();
     c.wait_for(WAIT, |s| {
         let team = &s.projects.get(&project)?.project()?.team;
-        (team.effort(ceo) == Some(range)).then_some(())
+        (team.effort(lead) == Some(range)).then_some(())
     })
     .await
     .expect("the range reaches the client");
@@ -907,7 +907,7 @@ async fn the_builders_controls_for_connections_work_through_the_protocol() {
         code(
             c.request(SetTeamLeadBudget {
                 project,
-                team_lead: ceo,
+                team_lead: lead,
                 budget
             })
             .await
@@ -942,9 +942,9 @@ async fn start_preview_runs_the_recorded_command_on_main_and_stop_preview_clears
         .expect_err("no preview command yet");
     assert_eq!(rpc_code(err), ErrorCode::WrongState);
 
-    let (ceo, code_dir) = c.with_state(|s| {
+    let (lead, code_dir) = c.with_state(|s| {
         let p = s.projects[&project].project().unwrap();
-        (p.ceo, p.code_dir.clone().unwrap())
+        (p.lead, p.code_dir.clone().unwrap())
     });
     std::fs::write(code_dir.join("index.html"), "hello preview").unwrap();
     let (mut hold, port) = common::server_port();
@@ -962,29 +962,29 @@ async fn start_preview_runs_the_recorded_command_on_main_and_stop_preview_clears
     tokio::task::spawn_blocking(move || {
         log.append_all(vec![
             (
-                Actor::Agent(ceo),
+                Actor::Agent(lead),
                 ProjectEvent::ProcessStarted(x100_core::process::Process {
-                    agent: ceo,
+                    agent: lead,
                     name: name_for_log.clone(),
                     command: cmd_for_log,
                 }),
             ),
             (
-                Actor::Agent(ceo),
+                Actor::Agent(lead),
                 ProjectEvent::PortExposed {
-                    agent: ceo,
+                    agent: lead,
                     name: name_for_log.clone(),
                     exposed,
                 },
             ),
             (
-                Actor::Agent(ceo),
+                Actor::Agent(lead),
                 ProjectEvent::PreviewSet { url: exposed.url() },
             ),
             (
                 Actor::Daemon,
                 ProjectEvent::ProcessStopped {
-                    agent: ceo,
+                    agent: lead,
                     name: name_for_log,
                     end: x100_core::process::ProcessEnd::SandboxDestroyed,
                 },
@@ -1048,11 +1048,11 @@ async fn start_preview_runs_the_recorded_command_on_main_and_stop_preview_clears
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn send_chat_with_effort_override_starts_chief_outside_standing_range() {
+async fn send_chat_with_effort_override_starts_lead_outside_standing_range() {
     let d = Local::start(|_| {}).await;
     let c = d.client().await;
     let project = create_project(&c, &d.env, "override").await;
-    let ceo = c.with_state(|s| s.projects[&project].project().unwrap().ceo);
+    let lead = c.with_state(|s| s.projects[&project].project().unwrap().lead);
     c.send_chat_with(
         project,
         "Run this turn at low effort.",
@@ -1070,12 +1070,12 @@ async fn send_chat_with_effort_override_starts_chief_outside_standing_range() {
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];
             p.messages()
-                .any(|m| m.message.route == Route::CeoToBuilder)
+                .any(|m| m.message.route == Route::LeadToBuilder)
                 .then(|| p.clone())
         })
         .await
         .expect("chief replies on the effort override turn");
-    let lease = s.agent(ceo).unwrap().leases[0];
+    let lease = s.agent(lead).unwrap().leases[0];
     assert_eq!(
         s.lease(lease).unwrap().grant.effort,
         x100_core::effort::Effort::Low
@@ -1159,15 +1159,20 @@ async fn paused_builder_edits_record_revisions_and_notices_without_starting_a_tu
     assert_eq!(changed.revision, 2);
     let state = c.request(GetProject { project }).await.unwrap();
     assert_eq!(state.leases().count(), 0);
-    let chief = state.agent(state.project().unwrap().ceo).unwrap();
+    let project_lead = state.agent(state.project().unwrap().lead).unwrap();
     assert!(
         !state
             .signals()
             .iter()
             .any(|s| s.kind == x100_core::signal::SignalKind::SteeringComment)
     );
-    assert_eq!(chief.inbox.waiting().count(), 7);
-    assert!(chief.inbox.waiting().all(|id| !chief.inbox.wakes(id)));
+    assert_eq!(project_lead.inbox.waiting().count(), 7);
+    assert!(
+        project_lead
+            .inbox
+            .waiting()
+            .all(|id| !project_lead.inbox.wakes(id))
+    );
     let issue = state.task(first.task).unwrap();
     assert!(
         issue

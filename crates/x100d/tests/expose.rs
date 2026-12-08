@@ -85,12 +85,12 @@ async fn project(
         })
         .await
         .expect("the level is set");
-    let ceo = common::until(client, id, "the level is set", |s| {
+    let lead = common::until(client, id, "the level is set", |s| {
         let p = s.project()?;
-        (p.settings.ask_me_about == level).then_some(p.ceo)
+        (p.settings.ask_me_about == level).then_some(p.lead)
     })
     .await;
-    (id, ceo)
+    (id, lead)
 }
 
 async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) -> String {
@@ -132,7 +132,7 @@ async fn until(client: &Client, project: ProjectId, what: &str, f: impl Fn(&Proj
 
 fn serving(s: &ProjectState) -> bool {
     s.project()
-        .and_then(|p| s.agent(p.ceo))
+        .and_then(|p| s.agent(p.lead))
         .is_some_and(|a| !a.processes.is_empty())
 }
 
@@ -288,7 +288,7 @@ async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_pr
     let env = env();
     let mut daemon = spawn(&env);
     let client = env.client().await;
-    let (a, ceo_a) = project(&client, &env, "a", AskMeAbout::MediumAndUp).await;
+    let (a, lead_a) = project(&client, &env, "a", AskMeAbout::MediumAndUp).await;
     let (b, _) = project(&client, &env, "b", AskMeAbout::MediumAndUp).await;
 
     let at_a = serve(&client, a, "SERVE\nWho: a").await;
@@ -299,7 +299,7 @@ async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_pr
     assert_eq!(fetch(&client, a, at_a, "/page.txt").await, "served for a");
     let s = state(&client, a);
     assert_eq!(preview(&s), Some(format!("http://{at_a}")));
-    let exposed = s.agent(ceo_a).unwrap().processes[&web()].exposed.unwrap();
+    let exposed = s.agent(lead_a).unwrap().processes[&web()].exposed.unwrap();
     assert_eq!((exposed.port, exposed.address), (8000, at_a));
 
     ask(&client, a, "STOP", "stopped").await;
@@ -373,7 +373,7 @@ async fn at_every_decision_nothing_listens_until_the_builder_approves() {
     let env = env();
     let daemon = spawn(&env);
     let client = env.client().await;
-    let (p, ceo) = project(&client, &env, "held", AskMeAbout::EveryDecision).await;
+    let (p, lead) = project(&client, &env, "held", AskMeAbout::EveryDecision).await;
     client
         .send_chat(p, "SERVE\nWho: builder", vec![], None)
         .await
@@ -396,7 +396,7 @@ async fn at_every_decision_nothing_listens_until_the_builder_approves() {
     .await;
     let while_held = listening(Some(daemon.pid()));
     let s = state(&client, p);
-    assert!(s.agent(ceo).unwrap().processes.is_empty());
+    assert!(s.agent(lead).unwrap().processes.is_empty());
     assert!(preview(&s).is_none());
 
     client
@@ -408,12 +408,12 @@ async fn at_every_decision_nothing_listens_until_the_builder_approves() {
         .await
         .expect("the decision is taken");
     until(&client, p, "the approved start is carried out", |s| {
-        s.agent(ceo)
+        s.agent(lead)
             .is_some_and(|a| a.processes.get(&web()).is_some_and(|w| w.exposed.is_some()))
     })
     .await;
     let s = state(&client, p);
-    let at = s.agent(ceo).unwrap().processes[&web()]
+    let at = s.agent(lead).unwrap().processes[&web()]
         .exposed
         .unwrap()
         .address;

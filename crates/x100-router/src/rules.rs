@@ -86,7 +86,7 @@ pub fn pick_for(project: &ProjectState, agent: AgentId, purpose: RunPurpose) -> 
     let Some(pick) = &p.chat_pick else {
         return Pick::default();
     };
-    if agent == p.ceo && matches!(purpose, RunPurpose::Work | RunPurpose::Lead) {
+    if agent == p.lead && matches!(purpose, RunPurpose::Work | RunPurpose::Lead) {
         return Pick {
             model: pick.model.clone(),
             effort: pick.effort,

@@ -62,8 +62,8 @@ pub fn rule(
         T::ProposeChange(Proposal::Team {
             changes, signals, ..
         }) => {
-            return match chief_reshapes(state, changes, signals) {
-                Ok(()) => Matched::of(&rule::TEAM_CHANGE_CHIEF),
+            return match lead_reshapes(state, changes, signals) {
+                Ok(()) => Matched::of(&rule::TEAM_CHANGE_LEAD),
                 Err(why) => Matched::because(&rule::TEAM_CHANGE, why),
             };
         }
@@ -154,15 +154,15 @@ fn has_team_lead(state: &ProjectState) -> bool {
     })
 }
 
-pub const CHIEF_CHANGES: usize = 3;
+pub const LEAD_CHANGES: usize = 3;
 
-pub const CHIEF_TEAM_LEADS: usize = 6;
+pub const LEAD_TEAM_LEADS: usize = 6;
 
-pub const CHIEF_SIGNALS: usize = 10;
+pub const LEAD_SIGNALS: usize = 10;
 
-pub const CHIEF_LEAST_BUDGET: Money = Money::from_dollars(1);
+pub const LEAD_LEAST_BUDGET: Money = Money::from_dollars(1);
 
-fn chief_reshapes(
+fn lead_reshapes(
     state: &ProjectState,
     changes: &[TeamChange],
     signals: &[Seq],
@@ -198,22 +198,22 @@ fn chief_reshapes(
         ));
     }
     let cited = signals.iter().collect::<BTreeSet<_>>().len();
-    if cited > CHIEF_SIGNALS {
+    if cited > LEAD_SIGNALS {
         return Err(format!(
             "it cites {cited} signals, and a change the project lead makes itself cites at most \
-             {CHIEF_SIGNALS}"
+             {LEAD_SIGNALS}"
         ));
     }
     if state
         .team_history()
         .iter()
-        .any(|c| c.by == ChangedBy::Chief && c.seq > open.seq)
+        .any(|c| c.by == ChangedBy::Lead && c.seq > open.seq)
     {
         return Err("this reflection has changed the team already".into());
     }
-    if changes.len() > CHIEF_CHANGES {
+    if changes.len() > LEAD_CHANGES {
         return Err(format!(
-            "it makes {} changes, and the project lead makes at most {CHIEF_CHANGES} at once itself",
+            "it makes {} changes, and the project lead makes at most {LEAD_CHANGES} at once itself",
             changes.len()
         ));
     }
@@ -238,12 +238,12 @@ fn chief_reshapes(
             }
             TeamChange::Charter { .. } => continue,
         };
-        if budget < CHIEF_LEAST_BUDGET {
+        if budget < LEAD_LEAST_BUDGET {
             return Err(format!(
                 "a lead it adds would have {} millionths of a dollar, under the {} a lead the \
                  project lead adds itself is given at least",
                 budget.micros(),
-                CHIEF_LEAST_BUDGET.micros()
+                LEAD_LEAST_BUDGET.micros()
             ));
         }
         added = added.saturating_add(budget.micros());
@@ -257,9 +257,9 @@ fn chief_reshapes(
         })
         .count();
     let after = team_leads + joining - leaving;
-    if after > CHIEF_TEAM_LEADS && after > team_leads {
+    if after > LEAD_TEAM_LEADS && after > team_leads {
         return Err(format!(
-            "it would leave {after} leads, and the project lead takes the team past {CHIEF_TEAM_LEADS} leads \
+            "it would leave {after} leads, and the project lead takes the team past {LEAD_TEAM_LEADS} leads \
              only with the builder"
         ));
     }
