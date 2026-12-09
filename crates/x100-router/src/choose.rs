@@ -32,6 +32,19 @@ pub struct Warm {
     pub compacted: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resumes {
+    pub harness: HarnessId,
+    pub model: ModelName,
+    pub machine: MachineId,
+}
+
+impl Resumes {
+    pub(crate) fn by(&self, c: &Candidate) -> bool {
+        self.harness == c.harness && &self.model == c.model && self.machine == c.machine
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Need {
     pub agent: AgentId,
@@ -43,6 +56,7 @@ pub struct Need {
     pub pick: crate::Pick,
     pub advisory_effort: Option<Effort>,
     pub wider_than: Option<u64>,
+    pub resumes: Option<Resumes>,
 }
 
 impl Need {
@@ -98,6 +112,7 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     ask.model.clone_from(&need.pick.model);
     ask.effort = need.pick.effort;
     ask.wider_than = need.wider_than;
+    ask.resumes.clone_from(&need.resumes);
     ask.delegates = matches!(need.purpose, RunPurpose::Work | RunPurpose::Lead)
         && rank.role >= crate::rank::Role::Delegator;
     let picked = need.pick.any();
@@ -368,8 +383,10 @@ fn options<'a>(
                 .map(|window| rules::context_window(ask, c).is_none_or(|w| w <= window))
         };
         let tier = |c: &Candidate| target.map(|t| crate::tier::preference(t, c.tier));
+        let resumes = |c: &Candidate| ask.resumes.as_ref().is_some_and(|r| r.by(c));
         narrow(&a.candidate)
             .cmp(&narrow(&b.candidate))
+            .then_with(|| resumes(&b.candidate).cmp(&resumes(&a.candidate)))
             .then_with(|| tier(&a.candidate).cmp(&tier(&b.candidate)))
             .then_with(|| b.candidate.holds_slot.cmp(&a.candidate.holds_slot))
             .then_with(|| a.candidate.cost_key().cmp(&b.candidate.cost_key()))

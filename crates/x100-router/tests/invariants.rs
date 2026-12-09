@@ -159,6 +159,7 @@ impl Run {
             pick: Default::default(),
             advisory_effort: None,
             wider_than: None,
+            resumes: None,
         };
         let decision = choose(
             &world(&daemon, self.state(), &installed, &occupancy, START),

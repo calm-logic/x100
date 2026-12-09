@@ -71,6 +71,7 @@ fn worker_gets(models: Vec<ModelOffer>) -> String {
         pick: Default::default(),
         advisory_effort: None,
         wider_than: None,
+        resumes: None,
     };
     match choose(&w, &need) {
         Ok(Decision::Start { choice, .. }) => choice.model.0,

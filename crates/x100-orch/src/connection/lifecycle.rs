@@ -84,6 +84,7 @@ impl Actor_ {
             first,
             handoff,
             resume,
+            not_resumed,
             run_task,
             ..
         } = start;
@@ -109,7 +110,10 @@ impl Actor_ {
                 let why = match (handoff, resumed_from, continued) {
                     (Some(h), _, _) => LeaseStart::Handoff(h),
                     (None, Some(from), _) => LeaseStart::Resumed { from },
-                    (None, None, Some(from)) => LeaseStart::Continued { from },
+                    (None, None, Some(from)) => LeaseStart::Continued {
+                        from,
+                        why: not_resumed,
+                    },
                     (None, None, None) => {
                         task.map_or(LeaseStart::Wake, |task| LeaseStart::NewTask { task })
                     }

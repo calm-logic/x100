@@ -33,13 +33,15 @@ pub(super) fn reason(
         LeaseStart::Resumed { from } => {
             return format!("Resuming the conversation of connection {from}.");
         }
-        LeaseStart::Continued { from } => {
+        LeaseStart::Continued { from, why } => {
             return continued(
                 state,
                 *from,
                 &format!(
-                    "This connection starts without that conversation: read it with `thread` \
-                     (thread \"{from}\") for what you did and learned there before you start."
+                    "This connection starts without that conversation, since {}: read it with \
+                     `thread` (thread \"{from}\") for what you did and learned there before \
+                     you start.",
+                    why.words()
                 ),
             );
         }

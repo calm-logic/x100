@@ -7,6 +7,7 @@ use crate::Rejected;
 use crate::agent::{self, AgentEvent, AgentState, Waiting};
 use crate::effort::Effort;
 use crate::event::Seq;
+use crate::fold::NotReusable;
 use crate::id::{AgentId, InboxItemId, RunId, TaskId};
 use crate::inbox::{Inbox, InboxError, InboxItem};
 use crate::job::{self, JobEvent, JobState, Schedule};
@@ -23,6 +24,7 @@ type Give = fn(&mut Inbox, &[InboxItemId], Lease) -> Result<(), InboxError>;
 type Over = fn(AgentId, Option<&TaskState>) -> bool;
 type NextLease = fn(Option<(RunId, u32)>, RunId) -> Lease;
 type Grant = fn(&Holding<'_>, u32) -> Result<(), Ungranted>;
+type Busy = fn(Option<RunId>, Option<TaskId>, bool) -> Option<NotReusable>;
 
 #[derive(Clone, Copy)]
 struct Machines {
@@ -33,6 +35,7 @@ struct Machines {
     over: Over,
     next_lease: NextLease,
     grant: Grant,
+    busy: Busy,
 }
 
 const REAL: Machines = Machines {
@@ -43,6 +46,7 @@ const REAL: Machines = Machines {
     over: run::assignment_over,
     next_lease: run::next_lease,
     grant: run::grantable,
+    busy: NotReusable::agent_busy,
 };
 
 const MAX_FAILURES: u8 = 3;
@@ -89,6 +93,8 @@ struct State {
     sent_back: bool,
     discarded: bool,
     reused: Option<usize>,
+    kept: bool,
+    resumed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -174,15 +180,6 @@ impl State {
 
     fn reused_open(&self) -> Option<usize> {
         self.reused.filter(|i| self.runs[*i].open)
-    }
-
-    fn carried(&self) -> bool {
-        self.task_runs().any(|r| {
-            r.leases.last()
-                == Some(&LeaseState::Ended(run::EndReason::Retired(
-                    RetireReason::NextTask(NextTask::Carried),
-                )))
-        })
     }
 
     fn open_run(&self, task: Option<TaskId>) -> Option<usize> {
@@ -299,6 +296,9 @@ impl Takeover {
             on_task,
         };
         (self.m.grant)(&holding, lease.generation).ok()?;
+        if s.reused == Some(index) && s.runs[index].leases.is_empty() {
+            s.resumed = std::mem::take(&mut s.kept);
+        }
         s.runs[index].leases.push(LeaseState::INITIAL);
         s.current = Some(lease);
         Some(())
@@ -379,6 +379,8 @@ impl Model for Takeover {
             sent_back: false,
             discarded: false,
             reused: None,
+            kept: false,
+            resumed: false,
         };
         s.deliver(InboxItem::Task { task: TASK })
             .expect("a planned agent accepts its first task");
@@ -604,13 +606,23 @@ impl Model for Takeover {
                 )?;
                 s.discarded = true;
             }
-            Step::Reuse
-                if s.reused.is_none()
-                    && matches!(s.task, TaskState::Done(..))
-                    && s.runs.iter().all(|r| !r.open)
-                    && s.live_current()
-                        .is_none_or(|l| *s.lease_state(l) == LeaseState::Warm) =>
-            {
+            Step::Reuse if s.reused.is_none() && s.reported => {
+                let open = s.runs.iter().position(|r| r.open).map(run_id);
+                let working = s
+                    .live_current()
+                    .is_some_and(|l| *s.lease_state(l) != LeaseState::Warm);
+                if (self.m.busy)(open, None, working).is_some() {
+                    return None;
+                }
+                if let Some(warm) = s.live_current() {
+                    self.apply(
+                        &mut s,
+                        warm,
+                        &LeaseEvent::Retired(RetireReason::AssignmentEnded),
+                    )?;
+                    s.current = None;
+                    s.kept = true;
+                }
                 s.runs.push(RunModel {
                     task: Some(REUSED),
                     leases: Vec::new(),
@@ -664,9 +676,10 @@ impl Model for Takeover {
                 },
             ),
             Property::sometimes(
-                "a reused run finishes its work on the warm lease carried from the run it continues",
+                "a reused run resumes the session its continued run's warm lease ended with, and \
+                 finishes its work",
                 |_, s: &State| {
-                    s.carried()
+                    s.resumed
                         && s.reused
                             .is_some_and(|i| !s.runs[i].open && !s.runs[i].leases.is_empty())
                 },
@@ -812,6 +825,14 @@ fn over_in_review(agent: AgentId, task: Option<&TaskState>) -> bool {
         || run::assignment_over(agent, task)
 }
 
+fn busy_ignoring_open_runs(
+    _: Option<RunId>,
+    task: Option<TaskId>,
+    working: bool,
+) -> Option<NotReusable> {
+    NotReusable::agent_busy(None, task, working)
+}
+
 fn seeded(name: &str, m: Machines, property: &'static str) {
     refute(
         &format!("takeover with bug {name}"),
@@ -938,5 +959,17 @@ fn a_run_that_closes_in_review_is_caught() {
             ..REAL
         },
         "a task has at most one run",
+    );
+}
+
+#[test]
+fn a_reuse_beside_an_open_run_is_caught() {
+    seeded(
+        "busy_ignoring_open_runs",
+        Machines {
+            busy: busy_ignoring_open_runs,
+            ..REAL
+        },
+        "while a reused run is open its agent holds no other open run",
     );
 }

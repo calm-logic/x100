@@ -103,6 +103,7 @@ fn chosen(daemon: &DaemonState, project: &ProjectState, agent: AgentId) -> (Stri
         pick: Default::default(),
         advisory_effort: None,
         wider_than: None,
+        resumes: None,
     };
     match choose(&w, &need) {
         Ok(Decision::Start { choice, .. }) => (choice.model.0, choice.effort),
@@ -160,6 +161,7 @@ fn chosen_for(daemon: &DaemonState, project: &ProjectState, task: TaskId) -> (St
         pick: Default::default(),
         advisory_effort: None,
         wider_than: None,
+        resumes: None,
     };
     match choose(&w, &need) {
         Ok(Decision::Start { choice, .. }) => (choice.model.0, choice.effort),

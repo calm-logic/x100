@@ -1264,8 +1264,8 @@ fn job_request() -> Value {
                             id(
                                 RunId::PREFIX,
                                 "A finished child run of yours whose agent takes the task when \
-                                 the job fires, as `delegate`'s `reuse`. If its agent is busy \
-                                 then, a fresh agent takes it.",
+                                 the job fires, as `delegate`'s `reuse`. If it cannot be reused \
+                                 then, nothing is delegated and your inbox says why.",
                             ),
                         ),
                     ],

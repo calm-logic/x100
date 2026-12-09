@@ -341,7 +341,8 @@ async fn a_full_connection_ends_with_its_task_and_its_reuse_starts_fresh_naming_
     assert_eq!(
         ds[1].grant.why,
         LeaseStart::Continued {
-            from: ds[0].lease.run
+            from: ds[0].lease.run,
+            why: x100_core::run::NotResumed::NoSession,
         }
     );
     assert_ne!(

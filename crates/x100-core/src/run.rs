@@ -172,7 +172,35 @@ pub enum LeaseStart {
     Wake,
     Handoff(Handoff),
     Resumed { from: Lease },
-    Continued { from: RunId },
+    Continued { from: RunId, why: NotResumed },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotResumed {
+    NoSession,
+    CannotResume,
+    OtherChoice {
+        session: ModelName,
+        chosen: ModelName,
+    },
+}
+
+impl NotResumed {
+    pub fn words(&self) -> String {
+        match self {
+            NotResumed::NoSession => {
+                "x100 no longer holds its session: the session's window passed or it was not kept"
+                    .into()
+            }
+            NotResumed::CannotResume => "this connection's harness cannot resume a session".into(),
+            NotResumed::OtherChoice { session, chosen } => format!(
+                "its session ran on {}, and this connection runs on {}, since the session's \
+                 model, login or machine could not be granted",
+                session.0, chosen.0
+            ),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

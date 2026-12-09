@@ -308,7 +308,10 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
                             .into(),
                     );
                 }
-                let lasting = at.state.reuse_refused(me, run).filter(|w| !w.passes());
+                let lasting = at
+                    .state
+                    .reuse_refused(me, run)
+                    .filter(|w| !w.is_transient());
                 if let Some(why) = lasting {
                     return Err(super::work::reuse_refusal(run, why));
                 }
@@ -325,6 +328,7 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
             if title.trim().is_empty() {
                 return Err("a task needs a title".into());
             }
+            super::work::admitted(at)?;
             let parent = at
                 .lease_task()
                 .or_else(|| at.state.current_task(me).map(|t| t.task.id))

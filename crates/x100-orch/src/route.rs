@@ -45,6 +45,7 @@ pub(crate) fn decide(
     too_long: Option<(Option<TaskId>, crate::connection::TooLong)>,
     in_flight: bool,
     advisory_effort: Option<x100_core::effort::Effort>,
+    resumes: Option<x100_router::Resumes>,
     now: x100_core::time::Timestamp,
 ) -> (Result<Planned, Vec<Incompatible>>, Option<TaskId>) {
     let installed = shared.installed();
@@ -81,6 +82,7 @@ pub(crate) fn decide(
                     pick,
                     advisory_effort,
                     wider_than,
+                    resumes,
                 };
                 x100_router::choose(&world, &need).map(|decision| {
                     let slot = match &decision {

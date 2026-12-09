@@ -3,8 +3,10 @@ use serde::{Deserialize, Serialize};
 use super::project::ProjectState;
 use super::records::RunRecord;
 use crate::agent::AgentState;
-use crate::id::{AgentId, RunId};
-use crate::run::{LeaseState, RunPurpose};
+use crate::id::{AgentId, RunId, TaskId};
+use crate::job::{ProjectJob, ProjectRoutine, Schedule};
+use crate::run::{Lease, LeaseState, RunPurpose};
+use crate::time::Timestamp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -15,17 +17,36 @@ pub enum NotReusable {
     NotYourChild,
     Retired,
     Failed,
+    ContinuedBy { run: RunId },
     Open { run: RunId },
+    OpenTask { task: TaskId },
     Working,
     OpenChild { run: RunId },
 }
 
 impl NotReusable {
-    pub fn passes(&self) -> bool {
+    pub fn is_transient(&self) -> bool {
         matches!(
             self,
-            NotReusable::Open { .. } | NotReusable::Working | NotReusable::OpenChild { .. }
+            NotReusable::Open { .. }
+                | NotReusable::OpenTask { .. }
+                | NotReusable::Working
+                | NotReusable::OpenChild { .. }
         )
+    }
+
+    pub fn agent_busy(
+        open_run: Option<RunId>,
+        open_task: Option<TaskId>,
+        working: bool,
+    ) -> Option<NotReusable> {
+        if let Some(run) = open_run {
+            return Some(NotReusable::Open { run });
+        }
+        if let Some(task) = open_task {
+            return Some(NotReusable::OpenTask { task });
+        }
+        working.then_some(NotReusable::Working)
     }
 
     pub fn words(&self) -> String {
@@ -41,6 +62,13 @@ impl NotReusable {
             }
             NotReusable::Retired => "its agent has retired".into(),
             NotReusable::Failed => "it failed".into(),
+            NotReusable::ContinuedBy { run } => {
+                format!("it was continued by run {run}; reuse run {run}")
+            }
+            NotReusable::OpenTask { task } => format!(
+                "its agent still holds task {task}, which waits for it with no run yet, and an \
+                 agent works one assignment at a time"
+            ),
             NotReusable::Open { run } => {
                 format!(
                     "its agent still has run {run} open, and an agent works one assignment at a time"
@@ -48,6 +76,28 @@ impl NotReusable {
             }
             NotReusable::Working => "its agent's connection is still working".into(),
             NotReusable::OpenChild { run } => format!("its child run {run} is still open"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverBound {
+    Depth { limit: u32, depth: u32 },
+    OpenChildren { limit: u32, open: usize },
+}
+
+impl OverBound {
+    pub fn words(&self) -> String {
+        match self {
+            OverBound::Depth { limit, depth } => format!(
+                "refused by `max_delegation_depth`, which is {limit}: a child of yours would be \
+                 {depth} delegations below the project lead. Do this part yourself, or ask the \
+                 builder to raise the setting"
+            ),
+            OverBound::OpenChildren { limit, open } => format!(
+                "refused by `max_open_children`, which is {limit}: your run has {open} children \
+                 open. `wait` for one to finish, then reuse it or delegate again"
+            ),
         }
     }
 }
@@ -92,11 +142,20 @@ impl ProjectState {
         if self.run_failed(target) {
             return Some(NotReusable::Failed);
         }
-        if let Some(open) = self.open_runs_of(agent).next() {
-            return Some(NotReusable::Open { run: open.run.id });
+        if let Some(run) = self.continued_by(target.run.id) {
+            return Some(NotReusable::ContinuedBy { run });
         }
-        if self.agent_leases_working(agent) {
-            return Some(NotReusable::Working);
+        let open_task = self
+            .agents
+            .get(&agent)
+            .and_then(|a| a.open_tasks.first().or(a.queued.first()).copied());
+        let busy = NotReusable::agent_busy(
+            self.open_runs_of(agent).next().map(|r| r.run.id),
+            open_task,
+            self.agent_leases_working(agent),
+        );
+        if busy.is_some() {
+            return busy;
         }
         self.open_work_children(target.run.id)
             .next()
@@ -162,6 +221,52 @@ impl ProjectState {
             .collect();
         children.sort_by_key(|r| std::cmp::Reverse(r.opened_at));
         children
+    }
+
+    pub fn continued_by(&self, run: RunId) -> Option<RunId> {
+        let agent = self.runs.get(&run)?.run.agent;
+        let mut newest = None;
+        let mut at = run;
+        while let Some(next) = self
+            .lineage
+            .runs_of(agent)
+            .iter()
+            .filter_map(|id| self.runs.get(id))
+            .find(|r| r.run.continues == Some(at) && r.run.id != run)
+            .map(|r| r.run.id)
+            .filter(|next| Some(*next) != newest)
+        {
+            newest = Some(next);
+            at = next;
+        }
+        newest
+    }
+
+    pub fn warm_until(&self, lease: Lease) -> Option<Timestamp> {
+        self.jobs
+            .values()
+            .filter(|j| j.job.does == ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { lease }))
+            .filter_map(|j| match j.job.when {
+                Schedule::Once { at } => Some(at),
+                _ => None,
+            })
+            .max()
+    }
+
+    pub fn over_bounds(&self, parent: Option<RunId>) -> Option<OverBound> {
+        let settings = &self.project.as_ref()?.settings;
+        let depth = self.delegation_depth(parent) + 1;
+        if depth > settings.max_delegation_depth {
+            return Some(OverBound::Depth {
+                limit: settings.max_delegation_depth,
+                depth,
+            });
+        }
+        let open = parent.map_or(0, |run| self.open_work_children(run).count());
+        (open >= settings.max_open_children as usize).then_some(OverBound::OpenChildren {
+            limit: settings.max_open_children,
+            open,
+        })
     }
 
     pub fn continued_runs(&self, run: RunId) -> Vec<RunId> {

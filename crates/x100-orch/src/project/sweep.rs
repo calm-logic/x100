@@ -69,18 +69,19 @@ impl Loop {
             })
         })
         .await;
+        let now = self.ctx.clock.now();
+        self.pool.resumable.retain(|_, kept| !kept.expired(now));
         for (agent, task) in done {
             let slot: Slot = (agent, Some(task));
             if self.pool.live.contains_key(&slot) || self.pool.running.values().any(|s| *s == slot)
             {
                 continue;
             }
-            let now = self.ctx.clock.now();
-            let kept = self.pool.resumable.get(&slot);
-            let files = kept.and_then(|r| r.files_on_disk());
-            if kept.is_some_and(|r| r.expired(now)) {
-                self.pool.resumable.remove(&slot);
-            }
+            let files = self
+                .pool
+                .resumable
+                .get(&slot)
+                .and_then(|r| r.files_on_disk());
             self.shared
                 .sandboxes
                 .destroy_slot(self.ctx.id, agent, Some(task))

@@ -157,6 +157,7 @@ fn run(s: &Setup) -> Expect {
         },
         advisory_effort: None,
         wider_than: s.wider_than,
+        resumes: None,
     };
     let w = world(&daemon, p.state(), &installed, &occupancy, START);
     let model = |c: &x100_router::Choice| HarnessModel {
@@ -835,6 +836,7 @@ fn a_warm_connection_that_has_ended_is_neither_reused_nor_its_room_freed_again()
         pick: Default::default(),
         advisory_effort: None,
         wider_than: None,
+        resumes: None,
     };
     let installed = installed();
     let task = p.state().current_task(p.tech).unwrap().task.id;
@@ -932,6 +934,7 @@ impl OneLogin {
                 pick: Default::default(),
                 advisory_effort: None,
                 wider_than: None,
+                resumes: None,
             },
         )
     }

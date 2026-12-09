@@ -769,7 +769,7 @@ fn lease_granted(n: &Names, lease: Lease, grant: &LeaseGrant) -> String {
                 None => format!(", resuming {}'s session", n.lease(*from)),
             }
         }
-        LeaseStart::Continued { from } => format!(
+        LeaseStart::Continued { from, .. } => format!(
             ", continuing {}'s run {from} in a fresh session",
             n.run_agent(*from)
         ),

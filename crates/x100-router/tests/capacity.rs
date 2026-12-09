@@ -93,6 +93,7 @@ fn need(agent: AgentId) -> Need {
         pick: Default::default(),
         advisory_effort: None,
         wider_than: None,
+        resumes: None,
     }
 }
 

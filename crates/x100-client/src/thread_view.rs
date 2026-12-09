@@ -627,8 +627,9 @@ pub async fn read_agent_items(
             task: None,
         })
         .await?;
-    let mut rows = Vec::new();
+    let mut threads = Vec::new();
     for info in listed.threads {
+        let mut rows = Vec::new();
         let mut after = None;
         loop {
             let page = client
@@ -645,9 +646,27 @@ pub async fn read_agent_items(
             }
             after = page.slice.cursor;
         }
+        threads.push(rows);
     }
-    rows.sort_by_key(|r| r.at);
-    Ok(rows)
+    Ok(in_thread_order(threads))
+}
+
+fn in_thread_order(
+    threads: Vec<Vec<x100_core::thread::ThreadItem>>,
+) -> Vec<x100_core::thread::ThreadItem> {
+    let mut threads: Vec<_> = threads
+        .into_iter()
+        .map(std::collections::VecDeque::from)
+        .collect();
+    let mut rows = Vec::new();
+    while let Some(next) = threads
+        .iter_mut()
+        .filter(|t| !t.is_empty())
+        .min_by_key(|t| t[0].at)
+    {
+        rows.extend(next.pop_front());
+    }
+    rows
 }
 
 pub async fn read_run(
@@ -1253,6 +1272,47 @@ mod tests {
             });
         }
         v
+    }
+
+    fn row(thread: &str, position: u64, at: u64) -> ThreadItem {
+        ThreadItem {
+            thread: thread.into(),
+            position: Pos(position),
+            thread_kind: ThreadKind::Run,
+            run_id: None,
+            task_id: None,
+            agent_id: None,
+            lease: None,
+            parent_call: None,
+            turn: Some(1),
+            author: "agent".into(),
+            at: Timestamp::from_millis(at),
+            visibility: Visibility::RunPrivate,
+            item_id: format!("{thread}-{position}"),
+            streaming: false,
+            read_state: None,
+            body: ItemBody::Text {
+                text: format!("{thread} {position}"),
+            },
+        }
+    }
+
+    #[test]
+    fn an_agents_rows_keep_each_threads_order_when_the_clock_steps_back() {
+        let a = vec![
+            row("a", 1, 10_000),
+            row("a", 2, 20_000),
+            row("a", 3, 19_000),
+        ];
+        let b = vec![row("b", 1, 15_000), row("b", 2, 14_500)];
+        let order: Vec<_> = in_thread_order(vec![a, b])
+            .into_iter()
+            .map(|r| (r.thread, r.position.0))
+            .collect();
+        assert_eq!(
+            order,
+            [("a", 1), ("b", 1), ("b", 2), ("a", 2), ("a", 3)].map(|(t, p)| (t.to_string(), p))
+        );
     }
 
     fn call(id: &str, name: &str, input: Value) -> ItemBody {

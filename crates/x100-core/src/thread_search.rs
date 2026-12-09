@@ -138,9 +138,13 @@ pub enum SessionState {
 }
 
 impl SessionState {
-    pub fn of(latest: Option<&crate::fold::LeaseRecord>) -> SessionState {
+    pub fn of(
+        state: &crate::fold::ProjectState,
+        run: &crate::fold::RunRecord,
+        now: crate::time::Timestamp,
+    ) -> SessionState {
         use crate::run::{EndReason, LeaseState, NextTask, RetireReason};
-        let Some(lease) = latest else {
+        let Some(lease) = run.latest().and_then(|l| state.lease(l)) else {
             return SessionState::Gone;
         };
         if lease.state.is_live() {
@@ -155,7 +159,11 @@ impl SessionState {
                     | RetireReason::NextTask(NextTask::Kept)
             ))
         );
-        match kept && lease.session.is_some() {
+        let in_window = state
+            .warm_until(lease.lease)
+            .is_some_and(|until| now < until);
+        let held = state.continued_by(run.run.id).is_none();
+        match kept && lease.session.is_some() && in_window && held {
             true => SessionState::Resumable,
             false => SessionState::Gone,
         }

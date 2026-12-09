@@ -569,6 +569,10 @@ impl<S: Folded> EventLog<S> {
         self.shared().state.last()
     }
 
+    pub fn now(&self) -> x100_core::time::Timestamp {
+        self.inner.clock.now()
+    }
+
     pub fn state(&self) -> S {
         self.shared().state.clone()
     }

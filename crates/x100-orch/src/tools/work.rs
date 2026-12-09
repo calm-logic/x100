@@ -211,27 +211,11 @@ pub(super) fn delegate(
     })
 }
 
-fn admitted(at: &At) -> Result<(), Refusal> {
-    let settings = &at.project.settings;
-    let parent = at.lease_run();
-    let depth = at.state.delegation_depth(parent) + 1;
-    if depth > settings.max_delegation_depth {
-        return Err(format!(
-            "refused by `max_delegation_depth`, which is {}: a child of yours would be {depth} \
-             delegations below the project lead. Do this part yourself, or ask the builder to \
-             raise the setting",
-            settings.max_delegation_depth
-        ));
+pub(super) fn admitted(at: &At) -> Result<(), Refusal> {
+    match at.state.over_bounds(at.lease_run()) {
+        Some(over) => Err(over.words()),
+        None => Ok(()),
     }
-    let open = parent.map_or(0, |run| at.state.open_work_children(run).count());
-    if open >= settings.max_open_children as usize {
-        return Err(format!(
-            "refused by `max_open_children`, which is {}: your run has {open} children open. \
-             `wait` for one to finish, then reuse it or delegate again",
-            settings.max_open_children
-        ));
-    }
-    Ok(())
 }
 
 pub(crate) fn reuse_refusal(run: RunId, why: x100_core::fold::NotReusable) -> Refusal {

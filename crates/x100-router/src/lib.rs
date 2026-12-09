@@ -8,7 +8,7 @@ mod upkeep;
 mod usage;
 mod world;
 
-pub use choose::{Choice, Compact, Decision, Ending, Need, Warm, choose};
+pub use choose::{Choice, Compact, Decision, Ending, Need, Resumes, Warm, choose};
 pub use cool::{cool_off, cool_off_over};
 pub use ledger::{Billed, bill};
 pub use rank::{Rank, Role, rank};

@@ -62,6 +62,7 @@ pub(crate) struct Start {
     pub carried: BTreeSet<TaskId>,
     pub handoff: Option<Handoff>,
     pub resume: Option<Resume>,
+    pub not_resumed: x100_core::run::NotResumed,
     pub too_long: Option<TooLong>,
 }
 

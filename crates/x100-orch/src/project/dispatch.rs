@@ -172,6 +172,7 @@ impl Loop {
                                 pick: Default::default(),
                                 advisory_effort: None,
                                 wider_than: None,
+                                resumes: None,
                             };
                             x100_router::rank(s, &need)
                         });
@@ -253,9 +254,11 @@ impl Loop {
         let failed_on = self.failed_on.get(&agent).cloned();
         let too_long = self.too_long.get(&agent).copied();
         let in_flight = self.handoffs.contains_key(&slot);
+        let resumes = self.resumes(slot, now);
         let (planned, task) = loop {
             let (shared, ctx) = (Arc::clone(&self.shared), Arc::clone(&self.ctx));
             let (warm_try, failed_try) = (warm.clone(), failed_on.clone());
+            let resumes = resumes.clone();
             let (planned, task) = blocking(move || {
                 route::decide(
                     &shared,
@@ -267,6 +270,7 @@ impl Loop {
                     too_long,
                     in_flight,
                     advisory_effort,
+                    resumes,
                     now,
                 )
             })

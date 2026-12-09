@@ -57,17 +57,25 @@ pub(crate) fn fired(
             parent_tier,
         } => {
             if live(*scheduled_by) {
-                let reused = reuse.filter(|run| state.reuse_refused(*scheduled_by, *run).is_none());
-                out.extend(delegated(
-                    state,
-                    clock,
-                    *scheduled_by,
-                    (name, reused),
-                    (title, ask),
-                    project.settings.effort.clamp(*effort),
-                    parent.filter(|p| state.task(*p).is_some()),
-                    *parent_tier,
-                ));
+                let parent_run = fired_parent(state, *scheduled_by);
+                match refused(state, *scheduled_by, *reuse, parent_run) {
+                    Some(why) => {
+                        let note =
+                            format!("Your scheduled delegation of \"{title}\" did not run: {why}");
+                        let what = InboxItem::Job { job: job.id, note };
+                        out.push(deliver(clock, *scheduled_by, what));
+                    }
+                    None => out.extend(delegated(
+                        state,
+                        clock,
+                        *scheduled_by,
+                        (name, *reuse),
+                        (title, ask),
+                        project.settings.effort.clamp(*effort),
+                        (parent.filter(|p| state.task(*p).is_some()), parent_run),
+                        *parent_tier,
+                    )),
+                }
             }
         }
         ProjectJob::Routine(ProjectRoutine::RoomWaitDeadline { agent }) => {
@@ -94,6 +102,29 @@ pub(crate) fn fired(
     out
 }
 
+fn fired_parent(state: &ProjectState, by: AgentId) -> Option<RunId> {
+    let lead_run = || state.project().and_then(|p| state.latest_run(p.lead));
+    state
+        .latest_run(by)
+        .filter(|r| r.is_open())
+        .or_else(lead_run)
+        .map(|r| r.run.id)
+}
+
+fn refused(
+    state: &ProjectState,
+    by: AgentId,
+    reuse: Option<RunId>,
+    parent_run: Option<RunId>,
+) -> Option<String> {
+    let busy = reuse.and_then(|run| {
+        state
+            .reuse_refused(by, run)
+            .map(|why| crate::tools::reuse_refusal(run, why))
+    });
+    busy.or_else(|| state.over_bounds(parent_run).map(|over| over.words()))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn delegated(
     state: &ProjectState,
@@ -102,18 +133,12 @@ fn delegated(
     (name, reuse): (&str, Option<RunId>),
     (title, ask): (&str, &str),
     effort: Effort,
-    parent: Option<TaskId>,
+    (parent, parent_run): (Option<TaskId>, Option<RunId>),
     parent_tier: Option<Tier>,
 ) -> Events {
     let continued = reuse.and_then(|run| state.run(run)).map(|r| r.run.agent);
     let agent = continued.unwrap_or_else(|| new_id(clock, AgentId::new));
     let id = new_id(clock, TaskId::new);
-    let lead_run = || state.project().and_then(|p| state.latest_run(p.lead));
-    let parent_run = state
-        .latest_run(by)
-        .filter(|r| r.is_open())
-        .or_else(lead_run)
-        .map(|r| r.run.id);
     let task = Task {
         id,
         title: title.to_owned(),

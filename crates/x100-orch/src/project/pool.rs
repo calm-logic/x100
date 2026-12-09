@@ -4,7 +4,7 @@ use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
 use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::{AgentId, InboxItemId, TaskId};
-use x100_core::run::{Lease, LeaseStart, NextTask, OverShare, RetireReason};
+use x100_core::run::{Lease, LeaseStart, NextTask, NotResumed, OverShare, RetireReason};
 use x100_core::time::Timestamp;
 use x100_router::{Upkeep, Warm};
 
@@ -325,22 +325,42 @@ impl Loop {
         true
     }
 
-    fn take_continued_session(&mut self, slot: Slot, lease: Lease) {
+    fn continued_slot(&self, slot: Slot, run: x100_core::id::RunId) -> Option<Slot> {
         if self.pool.resumable.contains_key(&slot) {
-            return;
+            return None;
         }
-        let from = self.ctx.store.log.with_state(|s| {
-            let first = s.leases_of_run(lease.run).all(|l| !l.receipts.accepted);
-            let continued = s.run(lease.run)?.run.continues.filter(|_| first)?;
+        self.ctx.store.log.with_state(|s| {
+            let first = s.leases_of_run(run).all(|l| !l.receipts.accepted);
+            let continued = s.run(run)?.run.continues.filter(|_| first)?;
             let earlier = s.run(continued)?;
             Some((
                 earlier.run.agent,
                 s.run_task(earlier.run.agent, earlier.run.task),
             ))
-        });
+        })
+    }
+
+    fn take_continued_session(&mut self, slot: Slot, lease: Lease) {
+        let from = self.continued_slot(slot, lease.run);
         if let Some(session) = from.and_then(|from| self.pool.resumable.remove(&from)) {
             self.pool.resumable.insert(slot, session);
         }
+    }
+
+    pub(super) fn resumes(&self, slot: Slot, now: Timestamp) -> Option<x100_router::Resumes> {
+        let (agent, slot_task) = slot;
+        let run = self
+            .ctx
+            .store
+            .log
+            .with_state(|s| s.open_run(agent, slot_task).map(|r| r.run.id))?;
+        let from = self.continued_slot(slot, run)?;
+        let kept = self.pool.resumable.get(&from).filter(|r| !r.expired(now))?;
+        Some(x100_router::Resumes {
+            harness: kept.choice.harness,
+            model: kept.choice.model.clone(),
+            machine: kept.choice.machine,
+        })
     }
 
     pub(super) fn start(
@@ -365,16 +385,28 @@ impl Loop {
             d.harness(choice.harness)
                 .is_some_and(|h| h.support.session_resume)
         });
-        let resumed = if handoff.is_none() && can_resume {
-            self.pool.resumable.remove(&slot).filter(|r| {
-                r.choice.harness == choice.harness
+        let kept = self
+            .pool
+            .resumable
+            .remove(&slot)
+            .filter(|r| handoff.is_none() && !r.expired(now));
+        let (resumed, not_resumed) = match kept {
+            None => (None, NotResumed::NoSession),
+            Some(_) if !can_resume => (None, NotResumed::CannotResume),
+            Some(r)
+                if r.choice.harness == choice.harness
                     && r.choice.model == choice.model
-                    && r.choice.machine == choice.machine
-                    && now < r.expires_at
-            })
-        } else {
-            self.pool.resumable.remove(&slot);
-            None
+                    && r.choice.machine == choice.machine =>
+            {
+                (Some(r), NotResumed::NoSession)
+            }
+            Some(r) => (
+                None,
+                NotResumed::OtherChoice {
+                    session: r.choice.model,
+                    chosen: choice.model.clone(),
+                },
+            ),
         };
         let (resume, mut carried, accepted) = match resumed {
             Some(r) => (
@@ -417,6 +449,7 @@ impl Loop {
             carried,
             handoff,
             resume,
+            not_resumed,
             too_long,
         };
         self.leases.spawn(connection::run(

@@ -35,6 +35,6 @@ pub fn started_for(p: &ProjectState, why: &LeaseStart) -> String {
         LeaseStart::Wake => "woken by its inbox".into(),
         LeaseStart::Handoff(_) => "to carry on the work".into(),
         LeaseStart::Resumed { .. } => "resuming its prior session".into(),
-        LeaseStart::Continued { from } => format!("continuing run {from} in a fresh session"),
+        LeaseStart::Continued { from, .. } => format!("continuing run {from} in a fresh session"),
     }
 }

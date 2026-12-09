@@ -7,7 +7,9 @@ use x100_core::agent::AgentEvent;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::{AgentId, RunId, TaskId};
+use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
+use x100_core::project::SettingChange;
 use x100_core::run::LeaseStart;
 use x100_core::task::TaskState;
 use x100_core::thread::{ItemBody, ThreadKey};
@@ -77,6 +79,53 @@ steps = [
 ]
 
 [[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Dear: " }
+repeat = true
+steps = [
+  { call = { delegate = { name = "{{input:Name}}", task = { new = { title = "{{input:Dear}}", ask = "As named.", attachments = [] } }, effort = "low", models = [{ model = "dear", effort = "low" }] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed on." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Later-reuse: " }
+repeat = true
+steps = [
+  { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { delegate = { reuse = "{{input:Run}}", title = "{{input:Later-reuse}}", ask = "As named.", effort = "low" } } } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Scheduled." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Later-delegate: " }
+repeat = true
+steps = [
+  { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { delegate = { name = "{{input:Name}}", title = "{{input:Later-delegate}}", ask = "As named.", effort = "low" } } } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Scheduled." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Window: " }
+steps = [
+  { call = { delegate = { name = "Spare", task = { new = { title = "queued-work", ask = "Queued.", attachments = [] } }, effort = "low" } }, save = "queued" },
+  { call = { reassign_task = { task = "{{queued.task}}", to = "{{input:Agent}}" } } },
+  { call = { review = { task = "{{input:Accept}}", verdict = "accept" } } },
+  { call = { delegate = { reuse = "{{input:Run}}", task = { new = { title = "window-reuse", ask = "As named.", attachments = [] } }, effort = "low" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Tried the window." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Busy: " }
+steps = [
+  { call = { delegate = { name = "Spare", task = { new = { title = "{{input:Busy}}", ask = "Hold.", attachments = [] } }, effort = "low" } }, save = "held" },
+  { call = { reassign_task = { task = "{{held.task}}", to = "{{input:Agent}}" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Kept them busy." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A report on window-work" }
+repeat = true
+steps = [{ text = "Holding the report." }]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
 repeat = true
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
@@ -139,6 +188,13 @@ steps = [
 ]
 
 [[turn]]
+when = { input_contains = "A task for you: sched-deep" }
+steps = [
+  { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { delegate = { name = "Deeper", title = "too-deep", ask = "As named.", effort = "low" } } } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Tried to schedule." } } },
+]
+
+[[turn]]
 when = { input_contains = "A task for you: hold-" }
 repeat = true
 steps = [{ call = { wait = { task = "{{input:Task}}", progress = { note = "Holding." } } } }]
@@ -162,6 +218,18 @@ steps = [
   { text = "Marker: the cache key is blue." },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done." } } },
 ]
+"#;
+
+const DEAR: &str = r#"
+[harness]
+name = "fake-dear"
+
+[[model]]
+model = "dear"
+context_window = 200000
+cache_lifetime_secs = 300
+efforts = ["low", "medium", "high"]
+price = { input = 5.0, output = 25.0 }
 "#;
 
 struct Call {
@@ -236,6 +304,64 @@ fn lead_run(s: &ProjectState, lead: AgentId) -> RunId {
         .expect("the project lead's run")
         .run
         .id
+}
+
+fn set(w: &World, change: SettingChange) {
+    w.store
+        .log
+        .append(Actor::Builder, ProjectEvent::SettingChanged(change))
+        .unwrap();
+}
+
+async fn told(w: &World, agent: AgentId) -> Vec<String> {
+    let seen = std::sync::Mutex::new(Vec::new());
+    w.until("the scheduler is told", |s| {
+        let notes = job_notes(s, agent);
+        let told = !notes.is_empty();
+        if told {
+            *seen.lock().unwrap() = notes;
+        }
+        told
+    })
+    .await;
+    seen.into_inner().unwrap()
+}
+
+fn job_notes(s: &ProjectState, agent: AgentId) -> Vec<String> {
+    s.agent(agent)
+        .map(|a| {
+            a.items
+                .values()
+                .filter_map(|i| match i {
+                    InboxItem::Job { note, .. } => Some(note.clone()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn listed_session(w: &World, run: RunId) -> String {
+    let listed = last_call(w, w.lead, "thread");
+    assert!(!listed.refused, "{}", listed.output);
+    let rows: serde_json::Value = serde_json::from_str(&listed.output).unwrap();
+    rows["passages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["child_run"]["run"] == run.to_string())
+        .and_then(|p| p["child_run"]["session"].as_str())
+        .unwrap_or_else(|| panic!("no row for {run}: {rows:#}"))
+        .to_owned()
+}
+
+async fn two_models() -> World {
+    let turns = &SCRIPT[SCRIPT.find("[[turn]]").expect("the script's turns")..];
+    let dear = format!("{DEAR}\n{turns}");
+    let providers = [dear.as_str()];
+    let mut setup = Setup::new(SCRIPT);
+    setup.providers = &providers;
+    World::new(setup).await
 }
 
 async fn handled(w: &World, body: &str) {
@@ -457,7 +583,7 @@ async fn a_reused_delegator_lists_and_reads_the_children_of_its_earlier_run() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_lead_lists_its_child_runs_with_their_state_and_another_agent_is_refused_the_list() {
+async fn the_lead_lists_its_child_runs_with_their_state_and_another_agent_lists_none_of_them() {
     let w = World::new(Setup::new(SCRIPT)).await;
     finished(&w, "Start: parent-work\nName: Dev", "parent-work").await;
     handled(&w, "Start: hold-b\nName: Holder").await;
@@ -522,13 +648,16 @@ async fn the_lead_lists_its_child_runs_with_their_state_and_another_agent_is_ref
     )
     .await;
     let nosy = named(&w.state(), "Nosy")[0];
-    let refused = last_call(&w, nosy, "thread");
-    assert!(refused.refused, "{}", refused.output);
-    assert!(
-        refused.output.contains("is not one of yours"),
-        "{}",
-        refused.output
-    );
+    let listed = last_call(&w, nosy, "thread");
+    assert!(!listed.refused, "the query runs: {}", listed.output);
+    let rows: serde_json::Value = serde_json::from_str(&listed.output).unwrap();
+    let theirs: Vec<&serde_json::Value> = rows["passages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p.get("child_run").is_some())
+        .collect();
+    assert!(theirs.is_empty(), "no child runs of the lead's: {rows:#}");
     w.finish().await;
 }
 
@@ -612,5 +741,248 @@ async fn runs_list_says_a_run_is_reusable_exactly_when_delegate_reuses_it() {
     assert!(!last_call(&w, w.lead, "delegate").refused);
     handled(&w, &format!("Reuse: third\nRun: {held}")).await;
     assert!(last_call(&w, w.lead, "delegate").refused);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scheduled_reuse_continues_the_run_when_it_fires() {
+    let w = World::new(Setup::new(SCRIPT)).await;
+    finished(&w, "Start: first\nName: Dev", "first").await;
+    let a = run_of(&w.state(), "first");
+    handled(&w, &format!("Later-reuse: later\nRun: {a}")).await;
+    assert!(!last_call(&w, w.lead, "schedule").refused);
+    w.clock_to(START + HOUR).await;
+    w.until("the scheduled reuse is done", |s| done(s, "later"))
+        .await;
+    w.settle().await;
+    let s = w.state();
+    let devs = named(&s, "Dev");
+    assert_eq!(devs.len(), 1, "a scheduled reuse mints no agent");
+    let later = s.run(run_of(&s, "later")).unwrap();
+    assert_eq!(later.run.agent, devs[0]);
+    assert_eq!(later.run.continues, Some(a));
+    assert!(
+        job_notes(&s, w.lead).is_empty(),
+        "{:?}",
+        job_notes(&s, w.lead)
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scheduled_reuse_whose_agent_is_busy_when_it_fires_is_refused_and_the_scheduler_told() {
+    let w = World::new(Setup::new(SCRIPT)).await;
+    finished(&w, "Start: first\nName: Dev", "first").await;
+    let a = run_of(&w.state(), "first");
+    handled(&w, &format!("Later-reuse: later\nRun: {a}")).await;
+    assert!(!last_call(&w, w.lead, "schedule").refused);
+    let dev = named(&w.state(), "Dev")[0];
+    handled(&w, &format!("Busy: hold-x\nAgent: {dev}")).await;
+    assert!(!last_call(&w, w.lead, "reassign_task").refused);
+    w.until("Dev holds hold-x", |s| {
+        s.open_run(dev, task_titled(s, "hold-x")).is_some()
+    })
+    .await;
+    w.clock_to(START + HOUR).await;
+    let notes = told(&w, w.lead).await;
+    w.settle().await;
+    let s = w.state();
+    assert!(task_titled(&s, "later").is_none(), "nothing delegated");
+    assert_eq!(s.agents().count(), 3, "no fresh agent took it");
+    assert!(
+        notes[0].contains("later")
+            && notes[0].contains("busy: ")
+            && notes[0].contains("still has run"),
+        "{notes:?}"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_at_the_depth_limit_cannot_schedule_a_deeper_delegation() {
+    let w = World::new(Setup::new(SCRIPT)).await;
+    set(&w, SettingChange::MaxDelegationDepth(1));
+    finished(&w, "Start: sched-deep\nName: Dev", "sched-deep").await;
+    let s = w.state();
+    let dev = named(&s, "Dev")[0];
+    let refused = last_call(&w, dev, "schedule");
+    assert!(refused.refused, "{}", refused.output);
+    assert!(
+        refused
+            .output
+            .contains("refused by `max_delegation_depth`, which is 1"),
+        "{}",
+        refused.output
+    );
+    assert_eq!(
+        s.jobs()
+            .filter(|j| matches!(j.job.does, x100_core::job::ProjectJob::Delegate { .. }))
+            .count(),
+        0
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fired_delegation_past_max_open_children_is_refused_and_the_scheduler_told() {
+    let w = World::new(Setup::new(SCRIPT)).await;
+    set(&w, SettingChange::MaxOpenChildren(1));
+    handled(&w, "Later-delegate: later\nName: Late").await;
+    assert!(
+        !last_call(&w, w.lead, "schedule").refused,
+        "nothing is open yet"
+    );
+    handled(&w, "Start: hold-y\nName: Holder").await;
+    w.clock_to(START + HOUR).await;
+    let notes = told(&w, w.lead).await;
+    w.settle().await;
+    let s = w.state();
+    assert!(task_titled(&s, "later").is_none(), "nothing delegated");
+    assert!(named(&s, "Late").is_empty());
+    assert!(
+        notes[0].contains("later")
+            && notes[0].contains("refused by `max_open_children`, which is 1"),
+        "{notes:?}"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reuse_in_the_turn_that_accepts_its_run_is_refused_while_a_reassigned_task_waits() {
+    let w = World::new(Setup::new(SCRIPT)).await;
+    handled(&w, "Start: window-work\nName: X").await;
+    w.until("X's work waits for review", |s| {
+        task_titled(s, "window-work")
+            .and_then(|t| s.task(t))
+            .is_some_and(|t| matches!(t.state, TaskState::InReview(..)))
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    let (r1, t1, x) = (
+        run_of(&s, "window-work"),
+        task_titled(&s, "window-work").unwrap(),
+        named(&s, "X")[0],
+    );
+    handled(
+        &w,
+        &format!("Window: now\nRun: {r1}\nAccept: {t1}\nAgent: {x}"),
+    )
+    .await;
+    let reuse = last_call(&w, w.lead, "delegate");
+    assert!(reuse.refused, "{}", reuse.output);
+    let queued = task_titled(&w.state(), "queued-work").expect("the queued task");
+    assert!(reuse.output.starts_with("busy: "), "{}", reuse.output);
+    assert!(
+        reuse.output.contains(&queued.to_string()),
+        "the refusal names the queued task: {}",
+        reuse.output
+    );
+    w.until("X does the queued task", |s| done(s, "queued-work"))
+        .await;
+    w.settle().await;
+    let s = w.state();
+    assert!(task_titled(&s, "window-reuse").is_none());
+    let runs: Vec<_> = s.runs().filter(|r| r.run.agent == x).collect();
+    assert_eq!(
+        runs.len(),
+        2,
+        "X ran the reviewed work and the queued task, one at a time"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reusing_a_run_that_was_already_continued_is_refused_naming_the_newer_run() {
+    let w = World::new(Setup::new(SCRIPT)).await;
+    finished(&w, "Start: first\nName: Dev", "first").await;
+    let a = run_of(&w.state(), "first");
+    finished(&w, &format!("Reuse: second\nRun: {a}"), "second").await;
+    let b = run_of(&w.state(), "second");
+    handled(&w, &format!("Reuse: third\nRun: {a}")).await;
+    let refused = last_call(&w, w.lead, "delegate");
+    assert!(refused.refused, "{}", refused.output);
+    assert!(
+        refused.output.contains(&format!(
+            "run {a} cannot be reused, since it was continued by run {b}; reuse run {b}"
+        )),
+        "{}",
+        refused.output
+    );
+    assert!(task_titled(&w.state(), "third").is_none());
+    finished(&w, &format!("Reuse: fourth\nRun: {b}"), "fourth").await;
+    let s = w.state();
+    assert_eq!(s.run(run_of(&s, "fourth")).unwrap().run.continues, Some(b));
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_run_whose_session_window_passed_is_listed_as_gone() {
+    let w = World::new(Setup::new(SCRIPT)).await;
+    finished(&w, "Start: first\nName: Dev", "first").await;
+    let s = w.state();
+    let (lead, dev) = (lead_run(&s, w.lead), run_of(&s, "first"));
+    handled(&w, &format!("List: {lead}")).await;
+    assert_eq!(listed_session(&w, dev), "resumable", "inside its window");
+    w.clock_to(START + 2 * HOUR).await;
+    w.settle().await;
+    handled(&w, &format!("List: {lead}")).await;
+    assert_eq!(listed_session(&w, dev), "gone", "after its window passed");
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reuse_resumes_on_its_sessions_model_where_a_fresh_delegate_takes_the_cheaper_one() {
+    let w = two_models().await;
+    finished(&w, "Dear: first\nName: Dev", "first").await;
+    let a = run_of(&w.state(), "first");
+    finished(&w, &format!("Reuse: second\nRun: {a}"), "second").await;
+    finished(&w, "Start: third\nName: Eve", "third").await;
+    let s = w.state();
+    let (was, now, fresh) = (
+        leases_of_run(&s, a),
+        leases_of_run(&s, run_of(&s, "second")),
+        leases_of_run(&s, run_of(&s, "third")),
+    );
+    assert_eq!(was[0].grant.model.0, "dear");
+    assert_eq!(
+        fresh[0].grant.model.0, "fake-one",
+        "the router's own choice is the cheaper model"
+    );
+    assert_eq!(
+        now[0].grant.model.0, "dear",
+        "the reuse keeps its session's model"
+    );
+    assert_eq!(now[0].grant.why, LeaseStart::Resumed { from: was[0].lease });
+    assert_eq!(now[0].session, was[0].session);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reuse_whose_model_is_no_longer_allowed_starts_fresh_and_says_why() {
+    let w = two_models().await;
+    finished(&w, "Dear: first\nName: Dev", "first").await;
+    let a = run_of(&w.state(), "first");
+    set(
+        &w,
+        SettingChange::Allow {
+            harness: w.harnesses[1],
+            allowed: false,
+        },
+    );
+    finished(&w, &format!("Reuse: second\nRun: {a}"), "second").await;
+    let s = w.state();
+    let now = leases_of_run(&s, run_of(&s, "second"));
+    assert_eq!(now[0].grant.model.0, "fake-one");
+    assert!(
+        matches!(now[0].grant.why, LeaseStart::Continued { from, .. } if from == a),
+        "{:?}",
+        now[0].grant.why
+    );
+    let pack = w.start_pack(now[0].lease).expect("the start pack");
+    assert!(
+        pack.contains("its session ran on dear, and this connection runs on fake-one"),
+        "{pack}"
+    );
     w.finish().await;
 }

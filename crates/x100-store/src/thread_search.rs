@@ -489,27 +489,23 @@ fn child_runs(
     state: &ProjectState,
     reader: Reader,
     resolved: &ResolvedTarget,
-) -> Result<Vec<Passage>> {
+    now: Timestamp,
+) -> Vec<Passage> {
     let Some(listed) = listed_run(resolved) else {
-        return Ok(Vec::new());
+        return Vec::new();
     };
-    let owner = state.run(listed).map(|r| r.run.agent);
-    if let Reader::Run { agent, .. } = reader
-        && owner != Some(agent)
-    {
-        return Err(Error::BadQuery(format!(
-            "you list the child runs of your own runs only, and {listed} is not one of yours"
-        )));
+    let Some(owner) = state.run(listed).map(|r| r.run.agent) else {
+        return Vec::new();
+    };
+    if matches!(reader, Reader::Run { agent, .. } if agent != owner) {
+        return Vec::new();
     }
-    let Some(owner) = owner else {
-        return Ok(Vec::new());
-    };
     let thread = ThreadKey::run(owner, listed).to_string();
-    Ok(state
+    state
         .child_runs_of_agent(owner)
         .into_iter()
-        .map(|child| child_run_row(state, owner, listed, &thread, child))
-        .collect())
+        .map(|child| child_run_row(state, owner, listed, &thread, child, now))
+        .collect()
 }
 
 fn child_run_row(
@@ -518,6 +514,7 @@ fn child_run_row(
     listed: RunId,
     thread: &str,
     child: &x100_core::fold::RunRecord,
+    now: Timestamp,
 ) -> Passage {
     let id = child.run.id;
     let latest = child.latest().and_then(|l| state.lease(l));
@@ -563,7 +560,7 @@ fn child_run_row(
         agent: child.run.agent,
         name,
         continues: child.run.continues,
-        session: SessionState::of(latest),
+        session: SessionState::of(state, child, now),
         reuse_refused: state.reuse_refused(owner, id).map(|why| why.words()),
     });
     row
@@ -1234,7 +1231,7 @@ impl ProjectStore {
             rows.extend(
                 delegated_subagents(&state, reader, &scope)
                     .into_iter()
-                    .chain(child_runs(&state, reader, &resolved)?)
+                    .chain(child_runs(&state, reader, &resolved, self.log.now()))
                     .filter(|p| query_text.is_none_or(|qt| matches_words(&p.quote, qt)))
                     .filter_map(&keep),
             );

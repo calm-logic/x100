@@ -1207,7 +1207,10 @@ fn run_rows() -> Vec<x100_core::fold::RunRow> {
                 effort: Effort::Low,
                 machine: id(MachineId::new, 12),
                 view: View::Headless,
-                why: LeaseStart::Continued { from: docs_run },
+                why: LeaseStart::Continued {
+                    from: docs_run,
+                    why: x100_core::run::NotResumed::NoSession,
+                },
                 chosen: Default::default(),
             }),
             opened: at(70),

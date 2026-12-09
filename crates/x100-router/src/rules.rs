@@ -156,6 +156,7 @@ pub(crate) struct Ask<'a> {
     pub model: Option<ModelName>,
     pub effort: Option<Effort>,
     pub wider_than: Option<u64>,
+    pub resumes: Option<crate::choose::Resumes>,
     pub delegates: bool,
 }
 
@@ -178,6 +179,7 @@ impl<'a> Ask<'a> {
             model: None,
             effort: None,
             wider_than: None,
+            resumes: None,
             delegates: false,
         }
     }

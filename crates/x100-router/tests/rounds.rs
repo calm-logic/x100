@@ -80,6 +80,7 @@ fn decide(p: &Project, warm: Option<x100_router::Warm>) -> Result<Decision, Vec<
             pick: Default::default(),
             advisory_effort: None,
             wider_than: None,
+            resumes: None,
         },
     )
 }
