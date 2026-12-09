@@ -4,7 +4,7 @@
     "credentials": {},
     "events": 4,
     "harnesses": {
-      "hns_01M74XBRM03HVEW92479564MQQ": {
+      "hns_01M74XBRM0G1K06HTGCFH35T8C": {
         "kind": {
           "custom": {
             "name": "fake-anthropic"
@@ -20,14 +20,14 @@
     },
     "jobs": {},
     "machines": {
-      "mch_01M74XBRM0055TG0VVBRQGRQ01": {
+      "mch_01M74XBRM07QMT2BQE8ZRDG8RJ": {
         "cap": 16,
         "harnesses": 1,
         "name": "local"
       }
     },
     "projects": [
-      "prj_01M74XBRM0QPXM3DV63VN39522"
+      "prj_01M74XBRM0Y66FNP5940JJXR5D"
     ],
     "settings": {
       "accounts": [],
@@ -105,10 +105,10 @@
     }
   },
   "projects": {
-    "prj_01M74XBRM0QPXM3DV63VN39522": {
+    "prj_01M74XBRM0Y66FNP5940JJXR5D": {
       "actions": {},
       "agents": {
-        "agt_01M74XBRM0094CBD20J5JFEB3E": {
+        "agt_01M74XBRM06QH5NNP7WEXY32HB": {
           "connections": 1,
           "cost": 0,
           "name": "Lead",
@@ -125,7 +125,7 @@
       "connections": {
         "run_0000000000000000000000000B/1": {
           "accepted": false,
-          "agent": "agt_01M74XBRM0094CBD20J5JFEB3E",
+          "agent": "agt_01M74XBRM06QH5NNP7WEXY32HB",
           "cost": 0,
           "ended": false,
           "harness": "hns_00000000000000000000000009",
@@ -144,7 +144,7 @@
       "homebox": false,
       "intent": "",
       "jobs": {},
-      "lead": "agt_01M74XBRM0094CBD20J5JFEB3E",
+      "lead": "agt_01M74XBRM06QH5NNP7WEXY32HB",
       "messages": {},
       "name": "threads",
       "preview": null,
@@ -152,12 +152,12 @@
       "repository": null,
       "settings": {
         "allowed": [
-          "hns_01M74XBRM03HVEW92479564MQQ"
+          "hns_01M74XBRM0G1K06HTGCFH35T8C"
         ],
         "ask_me_about": "high_risk_only",
         "budget": 100000000,
         "effort": {
-          "max": "max",
+          "max": "high",
           "min": "low"
         },
         "max_delegation_depth": 4,
@@ -188,7 +188,7 @@
         "run_0000000000000000000000000B/1": 1
       },
       "thread_items": {
-        "agt_01M74XBRM0094CBD20J5JFEB3E": {
+        "agt_01M74XBRM06QH5NNP7WEXY32HB": {
           "text": 1
         }
       }
