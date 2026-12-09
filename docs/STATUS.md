@@ -5,6 +5,63 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **K5b2 repair batch (2026-12-09).** On `t3/8b9570fa` after ebaebfc4, from the independent review's "accept after
+  fixes" and the orchestrator's full run (1917 of 1918), with two owner decisions of 2026-12-09.
+  - Scheduled delegations. `ProjectState::over_bounds` is the one check of `max_delegation_depth` and
+    `max_open_children`, used by `delegate`, by `schedule` when the job is made, and by `jobs::fired` when it
+    fires. A fired `delegate` that is refused, by the bounds or by `reuse_refused`, delegates nothing and puts a
+    note in the scheduler's inbox with the reason; a busy scheduled reuse no longer goes to a fresh agent, as the
+    plan of record's "takes `reuse` like `delegate`" asks.
+  - Eligibility. A reuse is refused while its agent holds a task open or queued for it (`NotReusable::OpenTask`),
+    so accepting a run and reusing it in the same turn while `reassign_task` queued a task cannot give the agent
+    two runs, and for a run already continued, naming the newest run (`NotReusable::ContinuedBy`).
+    `NotReusable::passes` is `is_transient`.
+  - Resume. The router prefers a reuse's continued session's harness, model and machine (`Need.resumes`). A lease
+    that does not resume starts `LeaseStart::Continued { from, why }`, and its start pack says why
+    (`NotResumed`). Discovery's resumable means inside the warm window now and not continued; a sweep prunes
+    expired sessions; a listing on another agent's run thread lists no child runs and does not fail the query.
+  - The flaky x100d `process` test. `read_agent_items` sorted every row by wall-clock time, and this host steps its
+    clock back about a second every 28 s, so the lead's last failed turn end could sort before older rows. It now
+    keeps each thread in position order and merges threads by their next row. 40 of 40 runs passed after.
+  - The takeover model. Its Reuse step goes through `NotReusable::agent_busy`, ends a warm lease with
+    `AssignmentEnded` and resumes its session in the reused run's first lease, as the code does; the sometimes
+    property says so. A seeded busy check that ignores open runs is refuted in 8 steps. The model proves every
+    property over 11,993,018 states.
+  - Owner, 2026-12-09: a new project's effort range is Low to High (`EffortRange::NEW_PROJECT`), and the Tasks
+    tab's Workers column is Agents (`Column::Agents`).
+  - Documents: ARCHITECTURE's scheduled-reuse paragraph cites the plan of record; the K5b2 block keeps what the
+    plan and the owner's answers decide, and a **proposed** list holds the rest (a `name` with `reuse`, Failed as
+    a failed latest lease, the continued-by refusal, builder-only bounds of 1 or more, the empty listing on
+    another agent's run, and resuming a real session from a new worktree). The permissions say which grant reads
+    what. PRODUCT rules 6, 7 and 10 and the Tasks tab paragraphs.
+  - Not checked. Resuming a real Claude Code or Codex session from a new worktree, after the sweep destroyed the
+    slot's files, is untested; the sweep drops such a session, so the reuse starts `Continued`. This stays
+    proposed.
+  - Not found. x100-app `objective` `the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab`
+    timed out once in the orchestrator's full run, waiting for the first or second objective change to be
+    answered. It passed 10 of 10 alone on df3232c3, 10 of 10 on ebaebfc4, 5 of 5 pinned to one CPU, in the full
+    x100-app package, and 9 of 10 on this head. The one failure on this head came at a different wait ("three
+    rounds are scored", 152 s) while other work held the machine's load average near 100 on 32 cores; the ten
+    runs took 46 to 152 s against about 30 s on a quiet machine, so a wait passing its 60 s under load fits both
+    failures, but that is not shown. Ruled out by reading and by printing: the autosave timer (gpui's test clock
+    never fires it here), a bottom overlay over the moved field, a rebuilt objective part, focus moved by the
+    chat, and a dropped connection. Nothing was changed for it.
+  - Screenshots: `tasks.png` and `settings.png` by `capture.sh`, and `reflection-tasks.png` by
+    `capture-reflection.sh`, each looked at. The `tasks-view-*` and `roadmap*` screens still say Workers:
+    `capture-tasks-view.sh` and `capture-roadmap.sh` wait for log words dropped on 2026-12-02 and drive the
+    window by coordinates from before the current layout, so they need rewriting before they can be retaken.
+  - Checks. `cargo build --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt
+    --check` pass. Nextest: x100-core, x100-store, x100-orch, x100-router, x100-client and x100-proto 1,048 of
+    1,048, the Stateright models among them; x100-app and x100-tui 240 of 240; x100d's review, handoff,
+    handoff_planned, handoff_restart, process, capacity and protocol tests and the changed terminal test 44 of
+    44. None was skipped through `X100_SKIP`; the `#[ignore]` tests (`real_e2e`, `print_reference`, the lock
+    helper) were not run, except `print_reference`, which wrote PROTOCOL.md. The stored-log fixtures were
+    written again as `11e0b113` (f235edb3 deleted) and the round trip passes. The nine new orchestrator tests
+    fail on ebaebfc4, each for a behaviour reason (a resumable gone session, an admitted reuse twice, no reason in
+    the pack, the reuse on the cheaper model, an admitted schedule, an error for the non-owner, no note to the
+    scheduler twice), and the new client and x100d tests fail on the old sort and the old default.
+  - Checked on Linux under WSL2, not verified on macOS.
+
 - **K5b2, reuse of a finished child run, child-run discovery and the delegation bounds (2026-12-09).** Built on
   `t3/8b9570fa` from df3232c3 (main after K5b1). The brief is K5b2 of the owner's plan of record (2026-12-05):
   items 4 to 6 and 35, sections 15 and 15.1, with the Sonnet check's changes 6 and 7 and the owner's answers of
