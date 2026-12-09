@@ -1755,11 +1755,10 @@ async fn checks_of_merges_into_the_same_branch_run_one_after_another_on_what_lan
     let script = one_delegator_two_workers_script();
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(false)));
-    let times = w.dir.path().join("times");
-    std::fs::create_dir_all(&times).unwrap();
+    let order = w.dir.path().join("order");
     let command = format!(
-        "f={}/$(ls *.txt | tr -d '\\n'); date +%s%N > $f.start; sleep 1; date +%s%N > $f.end",
-        times.display()
+        "t=$(ls *.txt | tr -d '\\n'); echo \"start $t\" >> {o}; sleep 1; echo \"end $t\" >> {o}",
+        o = order.display()
     );
     set(&w, check(&command, Duration::from_secs(60)));
     w.send("Ship it").await;
@@ -1779,25 +1778,20 @@ async fn checks_of_merges_into_the_same_branch_run_one_after_another_on_what_lan
             "{t} is checked once, never on a merge the other made stale: {r:?}"
         );
     }
-    let read = |n: &str| -> u128 {
-        std::fs::read_to_string(times.join(n))
-            .unwrap_or_else(|e| panic!("{n}: {e}"))
-            .trim()
-            .parse()
-            .unwrap()
-    };
-    let mut ran: Vec<(String, u128, u128)> = std::fs::read_dir(&times)
-        .unwrap()
-        .filter_map(|e| {
-            let name = e.unwrap().file_name().into_string().unwrap();
-            let stem = name.strip_suffix(".start")?.to_owned();
-            Some((stem.clone(), read(&name), read(&format!("{stem}.end"))))
-        })
-        .collect();
-    ran.sort_by_key(|r| r.1);
-    assert_eq!(ran.len(), 2, "{ran:?}");
-    assert!(ran[0].2 <= ran[1].1, "one after another: {ran:?}");
-    assert_eq!(ran[1].0, "copy.txtsite.txt", "{ran:?}");
+    let ran = std::fs::read_to_string(&order).unwrap();
+    let first = ran.lines().next().and_then(|l| l.strip_prefix("start "));
+    assert!(
+        matches!(first, Some("site.txt" | "copy.txt")),
+        "the first is checked on its own work: {ran:?}"
+    );
+    assert_eq!(
+        ran,
+        format!(
+            "start {f}\nend {f}\nstart copy.txtsite.txt\nend copy.txtsite.txt\n",
+            f = first.unwrap()
+        ),
+        "one after another, the second on what the first landed"
+    );
     w.finish().await;
 }
 

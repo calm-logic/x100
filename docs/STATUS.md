@@ -84,6 +84,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `output` tests: 807c519a 10 of 10, ce18a745 7 of 10, ef27f8b3 9 of 10. The rows and the `…` now act when
     pressed; a new test presses Research's row, zooms the window so the row moves, releases, and finds Research
     open (it failed before the change). After it, the `output` tests passed 20 runs of 20 and x100-app 151 of 151.
+  - A flaky merge check test, older than K5b1 (x100-orch `merge_review`
+    `checks_of_merges_into_the_same_branch_run_one_after_another_on_what_landed`). The checks ran one after
+    another; the test ordered them by `date` stamps, and this WSL2 host steps its clock back about a second every
+    28 s. Each of the six failures seen fell within 3 s of a step. Fifty runs: 807c519a 47, 3404e83e 49. The test
+    now has each check write its start and end to one log, in order, with no clock. Under a `date` that steps back
+    the old test fails and the new one passes, and with the check lane taken out the new one sees the overlap.
+    After it, 50 runs of 50 passed while the clock stepped about 26 times.
   - Left for K5b2: `delegate { reuse }` of a finished run and its wording in the guide and skills, discovery of
     child runs through `thread { kind: subagent }`, the admission bounds `max_delegation_depth` and
     `max_open_children`, `runs.list`'s "whether a parent could reuse it", and keying dispatch by run, since a
