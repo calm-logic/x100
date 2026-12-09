@@ -50,8 +50,7 @@ steps = [
   { call = { start_process = { name = "watch", command = "while true; do date +%s%N > %ALBUM%/alive; sleep 0.1; done" } } },
   { call = { raise_task = { title = "Inspect the pictures", ask = "Look at them.", attachments = [], specs = ["specs/request.md#request"] } }, save = "setup" },
   { call = { start_task = { task = "{{setup.task}}" } } },
-  { call = { form_team = { team_leads = [{ role = "Ops", charter = "Looks at pictures.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Look at them", ask = "LOOK", attachments = [] } }, effort = "low" } }, save = "look" },
+  { call = { delegate = { name = "Ops", task = { new = { title = "Look at them", ask = "LOOK", attachments = [] } }, effort = "low" } }, save = "look" },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "Ops looks.", done = 20 } } } },
 ]
 
@@ -892,15 +891,14 @@ steps = [
   { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "set up", attachments = [] } } },
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the site" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Site", charter = "Writes the site." } }, task = { new = { title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { call = { delegate = { name = "Site", task = { new = { title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Delegated.", done = 10 } } } },
 ]
 

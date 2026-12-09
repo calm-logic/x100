@@ -21,8 +21,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Fix the defects" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Fix the defects", ask = "Fix them all.", attachments = [] } }, effort = "medium" } } },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Fix the defects", ask = "Fix them all.", attachments = [] } }, effort = "medium" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech fixes them.", done = 10 } } } },
 ]
 
@@ -45,8 +44,7 @@ const AFTER_A_TASK: &str = r#"
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Fix the defects" }
 steps = [
-  { call = { create_worker = { role = "Implementer", charter = "Fixes defects." } }, save = "i" },
-  { call = { delegate = { to = { child = "{{i.agent}}" }, task = { new = { title = "Fix D1-D4", ask = "Fix defects D1 to D4.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Implementer", task = { new = { title = "Fix D1-D4", ask = "Fix defects D1 to D4.", attachments = [] } }, effort = "low" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Implementer has D1-D4.", done = 20 } } } },
 ]
 
@@ -62,7 +60,7 @@ when = { start_pack_contains = "NAME: Tech\n", input_contains = "Fixed D1-D4." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { message = { to = { agent = "{{input:From}}" }, body = "Start D5 with the parser.", attachments = [] } } },
-  { call = { delegate = { to = { child = "{{input:From}}" }, task = { new = { title = "Fix D5-D9", ask = "Fix defects D5 to D9.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Implementer", task = { new = { title = "Fix D5-D9", ask = "Fix defects D5 to D9.", attachments = [] } }, effort = "low" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Implementer has D5-D9.", done = 60 } } } },
 ]
 
@@ -78,7 +76,6 @@ const AFTER_NO_TASK: &str = r#"
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Fix the defects" }
 steps = [
-  { call = { create_worker = { role = "Implementer", charter = "Fixes defects." } }, save = "i" },
   { call = { message = { to = { agent = "{{i.agent}}" }, body = "Read the code first.", attachments = [] } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Implementer reads the code.", done = 20 } } } },
 ]
@@ -92,7 +89,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "I have read the code." }
 steps = [
-  { call = { delegate = { to = { child = "{{input:From}}" }, task = { new = { title = "Fix D5-D9", ask = "Fix defects D5 to D9.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Implementer", task = { new = { title = "Fix D5-D9", ask = "Fix defects D5 to D9.", attachments = [] } }, effort = "low" } } },
   { call = { message = { to = { agent = "{{input:From}}" }, body = "Start D5 with the parser.", attachments = [] } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Implementer has D5-D9.", done = 60 } } } },
 ]

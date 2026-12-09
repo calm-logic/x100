@@ -46,8 +46,7 @@ const KILL: &str = r#"
 when = { input_contains = "A task for you: SCENARIO KILL" }
 steps = [
   { write = "first.txt", content = "written by the first connection" },
-  { call = { form_team = { team_leads = [{ role = "Helper", charter = "Helps.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Helper}}" }, task = { new = { title = "Help", ask = "Help out.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Helper", task = { new = { title = "Help", ask = "Help out.", attachments = [] } }, effort = "low" } } },
   { call = { post = { to = "lead", text = "KILL-MESSAGE", attachments = [] } } },
   { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "KILL-JOB" } } } } },
   { call = { update_task = { task = "{{input:Task}}", progress = { note = "KILL-NOTE: wrote first.txt, delegated, told the builder, scheduled a job.", done = 50 } } } },

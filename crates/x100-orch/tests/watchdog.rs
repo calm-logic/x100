@@ -32,8 +32,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Queue up" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Queue up three features", ask = "Ship A, B and C.", attachments = [] } }, effort = "medium" } }, save = "epic" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Queue up three features", ask = "Ship A, B and C.", attachments = [] } }, effort = "medium" } }, save = "epic" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech has it.", done = 10 } } } },
 ]
 
@@ -51,10 +50,9 @@ const DELEGATE: &str = r#"
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Queue up" }
 steps = [
-  { call = { create_worker = { role = "Coder", charter = "Writes features, one at a time." } }, save = "c" },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature A", ask = "Build A.", attachments = [] } }, effort = "low", priority = "{A}" } }, save = "a" },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature B", ask = "Build B.", attachments = [] } }, effort = "low", priority = "{B}" } }, save = "b" },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature C", ask = "Build C.", attachments = [] } }, effort = "low", priority = "{C}" } }, save = "c3" },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Feature A", ask = "Build A.", attachments = [] } }, effort = "low", priority = "{A}" } }, save = "a" },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Feature B", ask = "Build B.", attachments = [] } }, effort = "low", priority = "{B}" } }, save = "b" },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Feature C", ask = "Build C.", attachments = [] } }, effort = "low", priority = "{C}" } }, save = "c3" },
   { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Hire a tester." } } } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has the features.", done = 30 } } } },
@@ -64,9 +62,8 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Hire a tester." }
 steps = [
-  { call = { create_worker = { role = "Tester", charter = "Tests features, one at a time." } }, save = "t" },
-  { call = { delegate = { to = { child = "{{t.agent}}" }, task = { new = { title = "Feature D", ask = "Test D.", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { to = { child = "{{t.agent}}" }, task = { new = { title = "Feature E", ask = "Test E.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Tester", task = { new = { title = "Feature D", ask = "Test D.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Tester", task = { new = { title = "Feature E", ask = "Test E.", attachments = [] } }, effort = "low" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tester has D and E.", done = 40 } } } },
 ]

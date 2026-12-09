@@ -30,15 +30,9 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "Launch the Fern
 steps = [
   { call = { raise_task = { title = "Launch the Fernleaf shop", ask = "Launch the Fernleaf shop: a landing page, a waitlist, checkout and reviews.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { form_team = { team_leads = [
-      { role = "Site", charter = "Builds the landing page.", effort = { min = "low", max = "high" }, budget = 5000000 },
-      { role = "Forms", charter = "Builds the forms.", effort = { min = "low", max = "high" }, budget = 5000000 },
-      { role = "Copy", charter = "Writes the words.", effort = { min = "low", max = "high" }, budget = 5000000 },
-      { role = "Ops", charter = "Runs the site.", effort = { min = "low", max = "high" }, budget = 5000000 },
-    ] } }, save = "team" },
   { call = { raise_task = { title = "Checkout", ask = "Card payments for plants.", attachments = [], specs = ["specs/request.md#request"] } } },
   { call = { raise_task = { title = "Reviews", ask = "Buyers rate the plants they bought.", attachments = [], specs = ["specs/request.md#request"] } } },
-  { call = { delegate = { to = { child = "{{team.Site}}" }, task = { new = { title = "Landing page", ask = "The shop's front page, with the plants of the month.", attachments = [] } }, effort = "low" } }, save = "landing" },
+  { call = { delegate = { name = "Site", task = { new = { title = "Landing page", ask = "The shop's front page, with the plants of the month.", attachments = [] } }, effort = "low" } }, save = "landing" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Landing page with Site.", done = 10 } } } },
 ]
 
@@ -47,8 +41,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "Record the todo
 steps = [
   { call = { raise_task = { title = "Record the todo page", ask = "Record the todo page working.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { form_team = { team_leads = [{ role = "Web", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Web}}" }, task = { new = { title = "The todo feature", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { delegate = { name = "Web", task = { new = { title = "The todo feature", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Web.", done = 10 } } } },
 ]
 
@@ -59,7 +52,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "The landing pag
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { raise_task = { title = "Add a newsletter link", ask = "Under the hero.", attachments = [], parent = "{{input:Report on}}" } } },
-  { call = { delegate = { to = { child = "{{pack:Team lead Forms}}" }, task = { new = { title = "Waitlist form", ask = "Collect emails before launch.", attachments = [] } }, effort = "low" } }, save = "form" },
+  { call = { delegate = { name = "Forms", task = { new = { title = "Waitlist form", ask = "Collect emails before launch.", attachments = [] } }, effort = "low" } }, save = "form" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waitlist form with Forms.", done = 30 } } } },
 ]
 
@@ -67,7 +60,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Cannot collect emails yet." }
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Team lead Copy}}" }, task = { new = { title = "Launch copy", ask = "The words on the landing page.", attachments = [] } }, effort = "low" } }, save = "copy" },
+  { call = { delegate = { name = "Copy", task = { new = { title = "Launch copy", ask = "The words on the landing page.", attachments = [] } }, effort = "low" } }, save = "copy" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Copy with Copy.", done = 40 } } } },
 ]
 
@@ -76,7 +69,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "No copy yet." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { delegate = { to = { child = "{{pack:Team lead Ops}}" }, task = { new = { title = "Deploy", ask = "Put the shop online.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Ops", task = { new = { title = "Deploy", ask = "Put the shop online.", attachments = [] } }, effort = "low" } } },
   { call = { post = { to = "lead", text = "Forest greens or ocean blues for the shop?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Deploy with Ops; waiting on the palette.", done = 50 } } } },
 ]
@@ -84,7 +77,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Site\n", input_contains = "A task for you: Landing page" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Builds pages." } }, task = { new = { title = "Build the landing page", ask = "index.html with the plants of the month.", attachments = [] } }, effort = "low" } }, save = "page" },
+  { call = { delegate = { name = "Page", task = { new = { title = "Build the landing page", ask = "index.html with the plants of the month.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Page.", done = 10 } } } },
 ]
 
@@ -132,7 +125,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Web\n", input_contains = "A task for you: The todo feature" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Pages", charter = "Builds pages." } }, task = { new = { title = "Build the todo page", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { delegate = { name = "Pages", task = { new = { title = "Build the todo page", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Pages.", done = 10 } } } },
 ]
 

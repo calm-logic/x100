@@ -58,8 +58,7 @@ const WORK: &str = r#"
 when = { input_contains = "Build the shop." }
 steps = [
   { usage = { input = 100000, output = 10000 } },
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 20000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the shop", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "build" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Build the shop", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "build" },
   { call = { wait = { task = "{{input:Task for the builder}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 

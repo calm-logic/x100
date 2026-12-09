@@ -35,8 +35,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nScenario: KEEP" }
 steps = [
   # Open the scenario task.
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build it", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Build it", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
@@ -58,8 +57,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nScenario: STEER" }
 steps = [
   # Open the scenario task.
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Steer me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Steer me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
@@ -84,8 +82,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nScenario: DIRECT" }
 steps = [
   # Open the scenario task.
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Message me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Message me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
@@ -110,8 +107,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nScenario: BOUND" }
 steps = [
   # Open the scenario task.
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Bound me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Bound me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
@@ -134,8 +130,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nScenario: HELD" }
 steps = [
   # Open the scenario task.
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { held = "{{requested.task}}" }, effort = "low" } } },
+  { call = { delegate = { name = "Tech", task = { held = "{{requested.task}}" }, effort = "low" } } },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Handed on to Tech.", done = 10 } } } },
 ]
 
@@ -150,8 +145,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nScenario: IDLE" }
 steps = [
   # Open the scenario task.
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Idle about", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Idle about", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
@@ -165,8 +159,7 @@ steps = [{ text = "Thinking about it." }]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nScenario: FULL" }
 steps = [
   # Open the scenario task.
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Fill me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Fill me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
   { context = 120000 },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]

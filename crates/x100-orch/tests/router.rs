@@ -55,8 +55,7 @@ const TURNS: &str = r#"
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "max" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
+  { call = { delegate = { name = "Dev", task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
 ]
 
@@ -64,26 +63,22 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Next: " }
 repeat = true
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Team lead Dev}}" }, task = { new = { title = "{{input:Next}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
+  { call = { delegate = { name = "Dev", task = { new = { title = "{{input:Next}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Team: " }
 steps = [
-  { call = { form_team = { team_leads = [
-      { role = "Tech", charter = "Tech.", effort = { min = "low", max = "max" }, budget = 1000000 },
-      { role = "Product", charter = "Product.", effort = { min = "low", max = "max" }, budget = 5000000 },
-    ] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "costly-a", ask = "a", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Tech", task = { new = { title = "costly-a", ask = "a", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Team formed." } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Both: " }
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "costly-b", ask = "b", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { to = { child = "{{pack:Team lead Product}}" }, task = { new = { title = "spec-b", ask = "b", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Tech", task = { new = { title = "costly-b", ask = "b", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Product", task = { new = { title = "spec-b", ask = "b", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed on." } } },
 ]
 
@@ -732,15 +727,14 @@ steps = [{ text = "Ready." }]
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Try tier routing" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Manager", charter = "Manages.", effort = { min = "high", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Manager}}" }, task = { new = { title = "Manages", ask = "Start the leaf.", attachments = [] } }, effort = "high" } }, save = "lead" },
+  { call = { delegate = { name = "Manager", task = { new = { title = "Manages", ask = "Start the leaf.", attachments = [] } }, effort = "high" } }, save = "lead" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Manager." } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Manager\n", input_contains = "Start the leaf." }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Leaf", charter = "Works." } }, task = { new = { title = "Leaf work", ask = "Do the work.", attachments = [] } }, effort = "low" } }, save = "leaf" },
+  { call = { delegate = { name = "Leaf", task = { new = { title = "Leaf work", ask = "Do the work.", attachments = [] } }, effort = "low" } }, save = "leaf" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Leaf." } } } },
 ]
 
@@ -938,7 +932,7 @@ async fn a_leafs_next_task_runs_on_its_own_preferred_tier() {
 when = {{ start_pack_contains = "NAME: Manager\n", input_contains = "A report on Leaf work" }}
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{input:From}}}}" }}, task = {{ new = {{ title = "Leaf follow-up", ask = "Do the work.", attachments = [] }} }}, effort = "low" }} }}, save = "leaf" }},
+  {{ call = {{ delegate = {{ task = {{ new = {{ title = "Leaf follow-up", ask = "Do the work.", attachments = [] }} }}, effort = "low" }} }}, save = "leaf" }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "Waiting on the follow-up." }} }} }} }},
 ]
 "#

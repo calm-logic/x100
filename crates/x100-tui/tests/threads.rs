@@ -22,17 +22,15 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "Try two strateg
 steps = [
   { call = { raise_task = { title = "Compare A and B", ask = "Compare A and B.", attachments = [], specs = ["specs/request.md#request"] } }, save = "setup" },
   { call = { start_task = { task = "{{setup.task}}" } } },
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the strategies.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Try two strategies", ask = "Try A and B.", attachments = [] } }, effort = "medium" } }, save = "opt" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Try two strategies", ask = "Try A and B.", attachments = [] } }, effort = "medium" } }, save = "opt" },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "Tech is on it.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Try two strategies" }
 steps = [
-  { call = { create_worker = { role = "Optimizer", charter = "Tries one strategy.", manager = false, max_concurrency = 2 } }, save = "w" },
-  { call = { delegate = { to = { child = "{{w.agent}}" }, task = { new = { title = "Strategy A", ask = "Try A.", attachments = [] } }, effort = "low" } }, save = "a" },
-  { call = { delegate = { to = { child = "{{w.agent}}" }, task = { new = { title = "Strategy B", ask = "Try B.", attachments = [] } }, effort = "low" } }, save = "b" },
+  { call = { delegate = { name = "Optimizer", task = { new = { title = "Strategy A", ask = "Try A.", attachments = [] } }, effort = "low" } }, save = "a" },
+  { call = { delegate = { name = "Optimizer", task = { new = { title = "Strategy B", ask = "Try B.", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Two strategies running.", done = 20 } } } },
 ]
 

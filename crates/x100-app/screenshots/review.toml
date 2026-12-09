@@ -84,15 +84,14 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Go ahead" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page and its styles.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Build the site", ask = "One page and its styles.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{input:Task for the builder}}", progress = { note = "The site is with Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the site" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Site", charter = "Writes the page." } }, task = { new = { title = "Write the page", ask = "One page and its styles.", attachments = [] } }, effort = "low" } }, save = "page" },
+  { call = { delegate = { name = "Site", task = { new = { title = "Write the page", ask = "One page and its styles.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is with Site.", done = 10 } } } },
 ]
 

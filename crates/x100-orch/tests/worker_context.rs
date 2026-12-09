@@ -31,23 +31,21 @@ price = { input = 10.0, output = 50.0, cache_read = 1.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Fix the defects" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Fix the defects", ask = "Fix them all.", attachments = [] } }, effort = "medium" } } },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Fix the defects", ask = "Fix them all.", attachments = [] } }, effort = "medium" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech fixes them.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Fix the defects" }
 steps = [
-  { call = { create_worker = { role = "Implementer", charter = "Fixes defects." } }, save = "i" },
-  { call = { delegate = { to = { child = "{{i.agent}}" }, task = { new = { title = "Fix D1-D4", ask = "Fix defects D1 to D4.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Implementer", task = { new = { title = "Fix D1-D4", ask = "Fix defects D1 to D4.", attachments = [] } }, effort = "low" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Implementer has D1-D4.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Fixed D1-D4." }
 steps = [
-  { call = { delegate = { to = { child = "{{input:From}}" }, task = { new = { title = "Fix D5-D9", ask = "Fix defects D5 to D9.", attachments = [] } }, effort = "low"{NEXT} } } },
+  { call = { delegate = { name = "Implementer", task = { new = { title = "Fix D5-D9", ask = "Fix defects D5 to D9.", attachments = [] } }, effort = "low"{NEXT} } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Implementer has D5-D9.", done = 60 } } } },
 ]

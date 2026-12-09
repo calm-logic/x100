@@ -34,16 +34,14 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship it" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship the marker", ask = "Ship the marker.", attachments = [] } }, effort = "medium" } }, save = "marker" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Ship the marker", ask = "Ship the marker.", attachments = [] } }, effort = "medium" } }, save = "marker" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships it.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship the marker" }
 steps = [
-  { call = { create_worker = { role = "Coder", charter = "Writes the marker.", manager = false } }, save = "c" },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { held = "{{input:Task}}" }, effort = "low" } } },
+  { call = { delegate = { name = "Coder", task = { held = "{{input:Task}}" }, effort = "low" } } },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Coder has it.", done = 20 } } } },
 ]
 

@@ -55,15 +55,14 @@ steps = [
   { call = { raise_task = { title = "Ship it", ask = "One change.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "set up", attachments = [] } } },
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the workspace.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build it", ask = "One change.", attachments = [] } }, effort = "low" } }, save = "it" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Build it", ask = "One change.", attachments = [] } }, effort = "low" } }, save = "it" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The change is with Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build it" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Rust", charter = "Changes the workspace." } }, task = { new = { title = "Change and check", ask = "One change.", attachments = [] } }, effort = "low" } }, save = "it" },
+  { call = { delegate = { name = "Rust", task = { new = { title = "Change and check", ask = "One change.", attachments = [] } }, effort = "low" } }, save = "it" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "The change is delegated.", done = 10 } } } },
 ]
 

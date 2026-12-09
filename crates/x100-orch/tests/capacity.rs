@@ -63,8 +63,7 @@ const TURNS: &str = r#"
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "low" } }, save = "dev" },
+  { call = { delegate = { name = "Dev", task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "low" } }, save = "dev" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Handed to Dev.", done = 10 } } } },
 ]
 
@@ -825,8 +824,7 @@ async fn a_queued_agent_whose_wait_passes_its_deadline_keeps_its_task_and_starts
 [[turn]]
 when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }}
 steps = [
-  {{ call = {{ form_team = {{ team_leads = [{{ role = "Dev", charter = "Does the work.", effort = {{ min = "low", max = "max" }}, budget = 1000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "As named.", attachments = [] }} }}, effort = "low" }} }} }},
+  {{ call = {{ delegate = {{ name = "Dev", task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "As named.", attachments = [] }} }}, effort = "low" }} }} }},
   {{ stall = true }},
 ]
 {TURNS}"#

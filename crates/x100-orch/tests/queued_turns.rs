@@ -99,8 +99,7 @@ fn queued_script(gate: &std::path::Path) -> String {
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: build" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { schedule = { when = { once = { at = @AT@ } }, does = { delegate = { to = "{{team.Dev}}", title = "build", ask = "Build it.", effort = "low" } } } } },
+  { call = { schedule = { when = { once = { at = @AT@ } }, does = { delegate = { name = "Dev", title = "build", ask = "Build it.", effort = "low" } } } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dev builds it." } } },
 ]
 
@@ -208,8 +207,7 @@ async fn a_wait_that_runs_out_starts_the_agents_turn() {
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: wait" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "build" },
+  { call = { delegate = { name = "Dev", task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "build" },
   { call = { wait = { deadline = @DEADLINE@, task = "{{input:Current task}}", progress = { note = "Dev builds it.", done = 10 } } } },
 ]
 

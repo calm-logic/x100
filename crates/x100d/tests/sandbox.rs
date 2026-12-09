@@ -39,7 +39,7 @@ steps = [
 when = { start_pack_contains = "NAME: Ops\n", input_contains = "A task for you: Ship the file" }
 repeat = true
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Shipper", charter = "Writes the file." } }, task = { new = { title = "Write the file", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "file" },
+  { call = { delegate = { name = "Shipper", task = { new = { title = "Write the file", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "file" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The file is with a worker.", done = 20 } } } },
 ]
 
@@ -115,8 +115,7 @@ repeat = true
 steps = [
   { call = { raise_task = { title = "Ship the page", ask = "Ship the page.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { form_team = { team_leads = [{ role = "Ops", charter = "Ships the shop.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Ship the file", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "file" },
+  { call = { delegate = { name = "Ops", task = { new = { title = "Ship the file", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "file" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The file is with Ops.", done = 20 } } } },
 ]
 

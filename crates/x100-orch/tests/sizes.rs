@@ -22,8 +22,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the waitlist" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low", size = 3 } }, save = "story" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low", size = 3 } }, save = "story" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -35,7 +34,7 @@ steps = [
   { call = { set_task_size = { task = "{{input:Task}}", size = 5, why = "It is bigger than it looks." } } },
   { call = { raise_task = { title = "Field list", ask = "Which fields the form has.", attachments = [], parent = "{{input:Task}}", size = 5 } }, save = "fields" },
   { call = { set_task_size = { task = "{{fields.task}}", size = 2, why = "It is a short list." } } },
-  { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes pages." } }, task = { new = { title = "Write the form", ask = "Name and email.", attachments = [] } }, effort = "low", size = 1 } }, save = "form" },
+  { call = { delegate = { name = "UI", task = { new = { title = "Write the form", ask = "Name and email.", attachments = [] } }, effort = "low", size = 1 } }, save = "form" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With UI.", done = 10 } } } },
 ]
 

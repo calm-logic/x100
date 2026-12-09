@@ -25,15 +25,14 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the waitlist" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Waitlist form" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes pages." } }, task = { new = { title = "Write the form", ask = "Name and email.", attachments = [] } }, effort = "low" } }, save = "form" },
+  { call = { delegate = { name = "UI", task = { new = { title = "Write the form", ask = "Name and email.", attachments = [] } }, effort = "low" } }, save = "form" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With UI.", done = 10 } } } },
 ]
 
@@ -72,7 +71,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A task was raised for you to hand out: Email only" }
 steps = [
   { call = { start_task = { task = "{{input:Task}}" } } },
-  { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Make the form email-only", ask = "Drop the name field.", attachments = [], parent = "{{input:Task}}" } }, effort = "low" } }, save = "fix" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Make the form email-only", ask = "Drop the name field.", attachments = [], parent = "{{input:Task}}" } }, effort = "low" } }, save = "fix" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -86,7 +85,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Make the form email-only" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Forms", charter = "Changes forms." } }, task = { new = { title = "Drop the name field", ask = "Email only.", attachments = [] } }, effort = "low" } }, save = "drop" },
+  { call = { delegate = { name = "Forms", task = { new = { title = "Drop the name field", ask = "Email only.", attachments = [] } }, effort = "low" } }, save = "drop" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "With Forms.", done = 10 } } } },
 ]
 

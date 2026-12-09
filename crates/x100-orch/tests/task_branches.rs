@@ -22,8 +22,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship two features" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship two features", ask = "Ship features A and B.", attachments = [] } }, effort = "medium" } }, save = "epic" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Ship two features", ask = "Ship features A and B.", attachments = [] } }, effort = "medium" } }, save = "epic" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships both features.", done = 10 } } } },
 ]
 
@@ -31,8 +30,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship two features" }
 steps = [
-  { call = { create_worker = { role = "Platform", charter = "Runs features, two at once.", manager = true, max_concurrency = 2 } }, save = "p" },
-  { call = { delegate = { to = { child = "{{p.agent}}" }, task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
+  { call = { delegate = { name = "Platform", task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Platform has A.", done = 20 } } } },
 ]
 
@@ -53,9 +51,8 @@ steps = [
 when = { start_pack_contains = "NAME: Platform\n", input_contains = "A task for you: Feature A" }
 steps = [
   { write = "a_platform.txt", content = "A, begun by Platform\n" },
-  { call = { create_worker = { role = "Coder", charter = "Writes features, two at once.", manager = false, max_concurrency = 2 } }, save = "c" },
   { call = { post = { to = "{{input:Task}}", text = "Coder is ready.\nCoder: {{c.agent}}" } } },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { held = "{{input:Task}}" }, effort = "low" } } },
+  { call = { delegate = { name = "Coder", task = { held = "{{input:Task}}" }, effort = "low" } } },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Coder has A.", done = 30 } } } },
 ]
 
@@ -63,7 +60,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder is ready." }
 steps = [
-  { call = { delegate = { to = { child = "{{p.agent}}" }, task = { new = { title = "Feature B", ask = "Build feature B.\nCoder: {{input:Coder}}", attachments = [] } }, effort = "low" } }, save = "b" },
+  { call = { delegate = { name = "Platform", task = { new = { title = "Feature B", ask = "Build feature B.\nCoder: {{input:Coder}}", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Platform has A and B.", done = 30 } } } },
 ]
 
@@ -71,7 +68,7 @@ steps = [
 when = { start_pack_contains = "NAME: Platform\n", input_contains = "A task for you: Feature B" }
 steps = [
   { write = "b_platform.txt", content = "B, begun by Platform\n" },
-  { call = { delegate = { to = { child = "{{input:Coder}}" }, task = { held = "{{input:Task}}" }, effort = "low" } } },
+  { call = { delegate = { name = "Coder", task = { held = "{{input:Task}}" }, effort = "low" } } },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Coder has B.", done = 30 } } } },
 ]
 

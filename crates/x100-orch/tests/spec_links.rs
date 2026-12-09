@@ -23,8 +23,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the signup" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the signup.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the signup", ask = "Spec it, then build it.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Build the signup", ask = "Spec it, then build it.", attachments = [] } }, effort = "low" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 "#;
@@ -35,8 +34,8 @@ when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you:
 steps = [
   { write = "specs/product.md", content = "# Product\n\n## Signup\nA form that takes an email.\n\n## Sign in\nLater.\n\n## Billing\nLater.\n" },
   { run = "git add specs && git -c user.name=Tech -c user.email=tech@example.invalid commit -qm 'The product spec'" },
-  { call = { delegate = { to = { new_worker = { role = "Coder", charter = "Writes the form." } }, task = { new = { title = "Signup form", ask = "The form.", attachments = [], specs = ["specs/product.md#sign-up"] } }, effort = "low" } } },
-  { call = { delegate = { to = { new_worker = { role = "Coder", charter = "Writes the form." } }, task = { new = { title = "Signup form", ask = "The form.", attachments = [], specs = ["specs/product.md#signup"] } }, effort = "low" } } },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Signup form", ask = "The form.", attachments = [], specs = ["specs/product.md#sign-up"] } }, effort = "low" } } },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Signup form", ask = "The form.", attachments = [], specs = ["specs/product.md#signup"] } }, effort = "low" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The form is delegated.", done = 20 } } } },
 ]
 
@@ -60,8 +59,8 @@ steps = [
   { write = "docs/product.md", content = "# Product\n\n## Signup\nA form.\n" },
   { write = "specs/product.md", content = "# Product\n\n## Signup\nA form.\n" },
   { run = "git add docs specs && git -c user.name=Tech -c user.email=tech@example.invalid commit -qm 'Two copies'" },
-  { call = { delegate = { to = { new_worker = { role = "Coder", charter = "Writes the form." } }, task = { new = { title = "Signup form", ask = "The form.", attachments = [], specs = ["specs/product.md#signup"] } }, effort = "low" } } },
-  { call = { delegate = { to = { new_worker = { role = "Coder", charter = "Writes the form." } }, task = { new = { title = "Signup form", ask = "The form.", attachments = [], specs = ["docs/product.md#signup"] } }, effort = "low" } } },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Signup form", ask = "The form.", attachments = [], specs = ["specs/product.md#signup"] } }, effort = "low" } } },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Signup form", ask = "The form.", attachments = [], specs = ["docs/product.md#signup"] } }, effort = "low" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The form is delegated.", done = 20 } } } },
 ]
 

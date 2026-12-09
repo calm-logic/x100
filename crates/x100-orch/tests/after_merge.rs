@@ -35,7 +35,7 @@ const LEAD: &str = r#"
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Change " }
 repeat = true
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Coder {{input:Current task}}", charter = "Writes one change." } }, task = { new = { title = "Write it", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { delegate = { name = "Coder {{input:Current task}}", task = { new = { title = "Write it", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With a coder.", done = 10 } } } },
 ]
 
@@ -64,15 +64,14 @@ const TEAM_LEAD: &str = r#"
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship it" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the site" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Site", charter = "Writes the site." } }, task = { new = { title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { call = { delegate = { name = "Site", task = { new = { title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site is delegated.", done = 10 } } } },
 ]
 

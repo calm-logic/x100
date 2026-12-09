@@ -51,15 +51,14 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "COMMENT TEST" }
 steps = [{ call = { raise_task = { title = "COMMENT TEST", ask = "COMMENT TEST", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Leads tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build feature", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Build feature", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build feature" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Worker", charter = "Does work." } }, task = { new = { title = "Subtask", ask = "Post an FYI comment.", attachments = [] } }, effort = "low" } }, save = "sub" },
+  { call = { delegate = { name = "Worker", task = { new = { title = "Subtask", ask = "Post an FYI comment.", attachments = [] } }, effort = "low" } }, save = "sub" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Worker.", done = 20 } } } },
 ]
 
@@ -74,8 +73,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "FLAKE TEST" }
 steps = [{ call = { raise_task = { title = "FLAKE TEST", ask = "FLAKE TEST", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Flaky task", ask = "Edit file.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Flaky task", ask = "Edit file.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 

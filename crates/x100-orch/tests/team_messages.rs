@@ -17,7 +17,6 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Check direct messages" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { message = { to = { agent = "{{team.Tech}}" }, body = "Please confirm receipt.", attachments = [] } } },
 ]
 

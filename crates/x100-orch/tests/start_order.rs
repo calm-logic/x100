@@ -25,8 +25,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "plan", ask = "Hand out the work.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Dev", task = { new = { title = "plan", ask = "Hand out the work.", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
 ]
 
@@ -43,10 +42,10 @@ steps = [{ text = "Noted." }]
 [[turn]]
 when = { start_pack_contains = "NAME: Dev\n", input_contains = "Hand out the work." }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Long", charter = "Builds." } }, task = { new = { title = "long-one", ask = "Build it.", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { to = { new_worker = { role = "Later", charter = "Builds." } }, task = { new = { title = "w-later", ask = "Build it.", attachments = [] } }, effort = "low", priority = "later" } } },
-  { call = { delegate = { to = { new_worker = { role = "Urgent", charter = "Builds." } }, task = { new = { title = "w-urgent", ask = "Build it.", attachments = [] } }, effort = "low", priority = "urgent" } } },
-  { call = { delegate = { to = { new_worker = { role = "Normal", charter = "Builds." } }, task = { new = { title = "w-normal", ask = "Build it.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Long", task = { new = { title = "long-one", ask = "Build it.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Later", task = { new = { title = "w-later", ask = "Build it.", attachments = [] } }, effort = "low", priority = "later" } } },
+  { call = { delegate = { name = "Urgent", task = { new = { title = "w-urgent", ask = "Build it.", attachments = [] } }, effort = "low", priority = "urgent" } } },
+  { call = { delegate = { name = "Normal", task = { new = { title = "w-normal", ask = "Build it.", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Handed out." } } },
 ]
 

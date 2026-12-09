@@ -28,8 +28,7 @@ repeat = true
 steps = [
   {{ call = {{ raise_task = {{ title = "BRIEF", ask = "Write the greeting.", attachments = [], specs = ["specs/request.md#request"] }} }}, save = "requested" }},
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
-  {{ call = {{ form_team = {{ team_leads = [{{ role = "Greetings", charter = "Greets.", effort = {{ min = "low", max = "high" }}, budget = 200000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Greetings}}}}" }}, task = {{ new = {{ title = "Greet the builder", ask = "A greeting in greeting.txt.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
+  {{ call = {{ delegate = {{ name = "Greetings", task = {{ new = {{ title = "Greet the builder", ask = "A greeting in greeting.txt.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
   {{ usage = {{ input = 100, output = 20, cost_micros = 1234 }} }},
   {{ call = {{ wait = {{ task = "{{{{requested.task}}}}", progress = {{ note = "The greeting is with Greetings.", done = 20 }} }} }} }},
 ]
@@ -48,7 +47,7 @@ steps = [
 when = {{ start_pack_contains = "NAME: Greetings\n", input_contains = "A task for you: Greet the builder" }}
 repeat = true
 steps = [
-  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Greeter", charter = "Writes greetings." }} }}, task = {{ new = {{ title = "Write the greeting", ask = "greeting.txt, saying hello.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
+  {{ call = {{ delegate = {{ name = "Greeter", task = {{ new = {{ title = "Write the greeting", ask = "greeting.txt, saying hello.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
   {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with a worker.", done = 20 }} }} }} }},
 ]
 

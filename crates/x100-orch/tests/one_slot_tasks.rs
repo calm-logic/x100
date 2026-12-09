@@ -24,8 +24,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship two features" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship two features", ask = "Ship features A and B.", attachments = [] } }, effort = "medium" } }, save = "epic" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Ship two features", ask = "Ship features A and B.", attachments = [] } }, effort = "medium" } }, save = "epic" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships both features.", done = 10 } } } },
 ]
 
@@ -51,9 +50,8 @@ const DELEGATE: &str = r#"
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship two features" }
 steps = [
-  { call = { create_worker = { role = "Coder", charter = "Writes features, one at a time." } }, save = "c" },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature B", ask = "Build feature B.", attachments = [] } }, effort = "low", priority = "{B}" } }, save = "b" },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Feature B", ask = "Build feature B.", attachments = [] } }, effort = "low", priority = "{B}" } }, save = "b" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has A and B.", done = 30 } } } },
 ]
 "#;
@@ -400,8 +398,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship two features" }
 steps = [
-  { call = { create_worker = { role = "Coder", charter = "Writes features, one at a time." } }, save = "c" },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
   { run = "sleep 600" },
 ]
 

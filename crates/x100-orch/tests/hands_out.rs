@@ -25,15 +25,14 @@ when = { input_contains = "Make the page" }
 steps = [
   { write = "own.txt", content = "the project lead's own" },
   { run = "git add -A && git -c user.name=project-lead -c user.email=project-lead@x100 commit -qm 'my own'" },
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Build the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is with Tech.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the page" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Writes the page." } }, task = { new = { title = "Write the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
+  { call = { delegate = { name = "Page", task = { new = { title = "Write the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is delegated.", done = 20 } } } },
 ]
 
@@ -64,14 +63,14 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Make the list" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "List", charter = "Writes the list." } }, task = { new = { title = "Write the list", ask = "One list.", attachments = [] } }, effort = "low" } }, save = "list" },
+  { call = { delegate = { name = "List", task = { new = { title = "Write the list", ask = "One list.", attachments = [] } }, effort = "low" } }, save = "list" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The list is with List.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: List\n", input_contains = "A task for you: Write the list" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Helper", charter = "Helps." } }, task = { new = { title = "Help write the list", ask = "Help.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Helper", task = { new = { title = "Help write the list", ask = "Help.", attachments = [] } }, effort = "low" } } },
   { write = "list.js", content = "export const items = [];" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The list is written." } } },
 ]
@@ -88,7 +87,7 @@ steps = [
 when = { input_contains = "A task for you: Build the API part" }
 steps = [
   { write = "lead.txt", content = "the lead's own" },
-  { call = { delegate = { to = { new_worker = { role = "Backend", charter = "Writes the routes." } }, task = { new = { title = "Write the routes", ask = "Two routes.", attachments = [] } }, effort = "low" } }, save = "routes" },
+  { call = { delegate = { name = "Backend", task = { new = { title = "Write the routes", ask = "Two routes.", attachments = [] } }, effort = "low" } }, save = "routes" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Routes delegated.", done = 20 } } } },
 ]
 
@@ -96,8 +95,7 @@ steps = [
 [[turn]]
 when = { input_contains = "Build the API" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the API part", ask = "The routes.", attachments = [] } }, effort = "low" } }, save = "api" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Build the API part", ask = "The routes.", attachments = [] } }, effort = "low" } }, save = "api" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The API is with Tech.", done = 20 } } } },
 ]
 

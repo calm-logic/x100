@@ -41,16 +41,15 @@ const STOP: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO STOP" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Site", charter = "Runs the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Site}}" }, task = { new = { title = "Site work", ask = "Both parts.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { call = { delegate = { name = "Site", task = { new = { title = "Site work", ask = "Both parts.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on Site.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { input_contains = "A task for you: Site work" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Part B", charter = "Builds part B." } }, task = { new = { title = "Part B", ask = "Build part B.", attachments = [] } }, effort = "low" } }, save = "b" },
-  { call = { delegate = { to = { new_worker = { role = "Part A", charter = "Builds part A." } }, task = { new = { title = "Part A", ask = "Build part A.", attachments = [] } }, effort = "low" } }, save = "a" },
+  { call = { delegate = { name = "Part B", task = { new = { title = "Part B", ask = "Build part B.", attachments = [] } }, effort = "low" } }, save = "b" },
+  { call = { delegate = { name = "Part A", task = { new = { title = "Part A", ask = "Build part A.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on part A.", done = 20 } } } },
 ]
 
@@ -407,9 +406,8 @@ const PAUSE: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO PAUSE" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Timers", charter = "Keeps time.", effort = { min = "low", max = "high" }, budget = 2000000 }, { role = "Checker", charter = "Checks.", effort = { min = "low", max = "high" }, budget = 2000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Timers}}" }, task = { new = { title = "Timed work", ask = "Wake in an hour.", attachments = [] } }, effort = "low" } }, save = "timed" },
-  { call = { schedule = { when = { every = { first = 1794007200000, every = { secs = 7200, nanos = 0 } } }, does = { delegate = { to = "{{team.Checker}}", title = "Check", ask = "Check.", effort = "low" } } } } },
+  { call = { delegate = { name = "Timers", task = { new = { title = "Timed work", ask = "Wake in an hour.", attachments = [] } }, effort = "low" } }, save = "timed" },
+  { call = { schedule = { when = { every = { first = 1794007200000, every = { secs = 7200, nanos = 0 } } }, does = { delegate = { name = "Checker", title = "Check", ask = "Check.", effort = "low" } } } } },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on Timers.", done = 10 } } } },
 ]
 

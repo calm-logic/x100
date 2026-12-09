@@ -22,8 +22,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build feature R" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Feature R", ask = "Build R in three parts.", attachments = [] } }, effort = "medium" } }, save = "r" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Feature R", ask = "Build R in three parts.", attachments = [] } }, effort = "medium" } }, save = "r" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech builds R.", done = 10 } } } },
 ]
 
@@ -45,18 +44,17 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "X needs a follow-up part." }
 steps = [
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Part X follow-up", ask = "Finish X.", attachments = [] } }, effort = "low" } }, save = "x2" },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Part X follow-up", ask = "Finish X.", attachments = [] } }, effort = "low" } }, save = "x2" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder follows X up.", done = 80 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Feature R" }
 steps = [
-  { call = { create_worker = { role = "Coder", charter = "Writes parts.", manager = false, max_concurrency = 3 } }, save = "c" },
   { call = { post = { to = "{{input:Task}}", text = "Coder is on it.\nCoder: {{c.agent}}" } } },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Part X", ask = "Build X.", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Part Y", ask = "Build Y.", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Part Z", ask = "Build Z.", attachments = [] } }, effort = "low" } }, save = "z" },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Part X", ask = "Build X.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Part Y", ask = "Build Y.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Part Z", ask = "Build Z.", attachments = [] } }, effort = "low" } }, save = "z" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder builds the parts.", done = 20 } } } },
 ]
 
@@ -307,17 +305,15 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship it" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship it", ask = "Ship it.", attachments = [] } }, effort = "medium" } }, save = "r" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Ship it", ask = "Ship it.", attachments = [] } }, effort = "medium" } }, save = "r" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships it.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship it" }
 steps = [
-  { call = { create_worker = { role = "Coder", charter = "Writes code.", manager = false, max_concurrency = 1 } }, save = "c" },
   { call = { post = { to = "{{input:Task}}", text = "Coder: {{c.agent}}" } } },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Add the list", ask = "Add list.txt.", attachments = [] } }, effort = "low" } }, save = "a" },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Add the list", ask = "Add list.txt.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder adds the list.", done = 20 } } } },
 ]
 
@@ -326,7 +322,7 @@ steps = [
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "The list is added." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Change the list", ask = "@ASK@", attachments = [] } }, effort = "low" } }, save = "b" },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Change the list", ask = "@ASK@", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder changes the list.", done = 40 } } } },
 ]
 
@@ -449,17 +445,15 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship both" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship both", ask = "Ship both.", attachments = [] } }, effort = "medium" } }, save = "r" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Ship both", ask = "Ship both.", attachments = [] } }, effort = "medium" } }, save = "r" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships both.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship both" }
 steps = [
-  { call = { create_worker = { role = "Coder", charter = "Writes code.", manager = false, max_concurrency = 2 } }, save = "c" },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "First colour", ask = "Red.", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Second colour", ask = "Blue.", attachments = [] } }, effort = "low" } }, save = "b" },
+  { call = { delegate = { name = "Coder", task = { new = { title = "First colour", ask = "Red.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Second colour", ask = "Blue.", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder picks colours.", done = 20 } } } },
 ]
 

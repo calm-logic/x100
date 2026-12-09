@@ -23,8 +23,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Retry it" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Report twice", ask = "Report.", attachments = [] } }, effort = "medium" } } },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Report twice", ask = "Report.", attachments = [] } }, effort = "medium" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech reports.", done = 10 } } } },
 ]
 

@@ -333,7 +333,7 @@ fn twenty() -> String {
     let mut lead = String::new();
     for n in 1..=18 {
         lead.push_str(&format!(
-            "  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = \"W{n}\", charter = \"Builds.\" }} }}, task = {{ new = {{ title = \"part-{n}\", ask = \"Build part {n}.\", attachments = [] }} }}, effort = \"low\" }} }} }},\n"
+            "  {{ call = {{ delegate = {{ name = \"W{n}\", task = {{ new = {{ title = \"part-{n}\", ask = \"Build part {n}.\", attachments = [] }} }}, effort = \"low\" }} }} }},\n"
         ));
     }
     format!(
@@ -352,8 +352,7 @@ price = {{ input = 1.0, output = 5.0 }}
 when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }}
 steps = [{{ call = {{ raise_task = {{ title = "Start: build it all", ask = "Start: build it all.", attachments = [], specs = ["specs/request.md#request"] }} }}, save = "requested" }},
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
-  {{ call = {{ form_team = {{ team_leads = [{{ role = "Dev", charter = "Does the work.", effort = {{ min = "low", max = "high" }}, budget = 20000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "plan", ask = "Hand out the work.", attachments = [] }} }}, effort = "low" }} }} }},
+  {{ call = {{ delegate = {{ name = "Dev", task = {{ new = {{ title = "plan", ask = "Hand out the work.", attachments = [] }} }}, effort = "low" }} }} }},
   {{ call = {{ report = {{ task = "{{{{requested.task}}}}", outcome = "completed", summary = "Handed to Dev.", coverage = [{{ requirement = "Hand the work out", spec = "specs/request.md#request", met = true, how = "Delegated the work to Dev." }}] }} }} }},
 ]
 
@@ -655,8 +654,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }
 steps = [{ call = { raise_task = { title = "Start: build it", ask = "Start: build it.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { form_team = { team_leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Dev", task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Handed to Dev.", coverage = [{ requirement = "Hand out the work", spec = "specs/request.md#request", met = true, how = "Delegated the build to Dev." }] } } },
 ]
 

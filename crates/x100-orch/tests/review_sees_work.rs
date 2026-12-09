@@ -18,15 +18,14 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Convert files" }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the converter.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the converter", ask = "Markdown to text.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Build the converter", ask = "Markdown to text.", attachments = [] } }, effort = "low" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the converter" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Converter", charter = "Writes the converter." } }, task = { new = { title = "Write the converter", ask = "Markdown to text, keeping non-Latin text and tables.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Converter", task = { new = { title = "Write the converter", ask = "Markdown to text, keeping non-Latin text and tables.", attachments = [] } }, effort = "low" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
 ]
 

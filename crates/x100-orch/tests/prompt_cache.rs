@@ -49,8 +49,7 @@ price = {{ input = 1.0, output = 5.0, cache_read = 0.1 }}
 when = {{ system_pack_contains = "NAME: Lead\n", initial_context_contains = "WHY THIS LEASE IS STARTING:", input_contains = "Start: ", resumed = false }}
 steps = [
   {{ usage = {{ input = 1000, output = 100, cache_write_short = 500 }} }},
-  {{ call = {{ form_team = {{ team_leads = [{{ role = "Dev", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }}, save = "dev" }},
+  {{ call = {{ delegate = {{ name = "Dev", task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }}, save = "dev" }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "With Dev.", done = 10 }} }} }} }},
 ]
 
@@ -210,8 +209,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { system_pack_contains = "NAME: Lead\n", input_contains = "Start: ", resumed = false }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
+  { call = { delegate = { name = "Dev", task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Dev.", done = 10 } } } },
 ]
 
@@ -341,8 +339,7 @@ async fn lead_keeps_builder_selected_model_and_effort_across_followup_turns() {
 [[turn]]
 when = { system_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
+  { call = { delegate = { name = "Dev", task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Dev.", done = 10 } } } },
 ]
 
@@ -535,8 +532,7 @@ price = {{ input = 1.0, output = 5.0 }}
 [[turn]]
 when = {{ system_pack_contains = "NAME: Lead\n", input_contains = "Start: " }}
 steps = [
-  {{ call = {{ form_team = {{ team_leads = [{{ role = "Dev", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }}, save = "dev" }},
+  {{ call = {{ delegate = {{ name = "Dev", task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }}, save = "dev" }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "With Dev.", done = 10 }} }} }} }},
 ]
 

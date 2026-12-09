@@ -30,8 +30,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Trouble: " }
 steps = [
-  { call = { form_team = { team_leads = [{ role = "Ops", charter = "Runs what it is given.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "{{input:Trouble}}", ask = "As the brief says.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { delegate = { name = "Ops", task = { new = { title = "{{input:Trouble}}", ask = "As the brief says.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated; waiting on Ops.", done = 10 } } } },
 ]
 
@@ -47,7 +46,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Ops\n", input_contains = "A task for you: no-start" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Worker", charter = "Does what it is given." } }, task = { new = { title = "no-start", ask = "As the brief says.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { delegate = { name = "Worker", task = { new = { title = "no-start", ask = "As the brief says.", attachments = [] } }, effort = "low" } }, save = "job" },
   { run = "touch ../$(printf %s {{job.agent}} | tail -c 10 | tr A-Z a-z)-$(printf %s {{job.task}} | tail -c 10 | tr A-Z a-z)" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated; waiting on the worker.", done = 10 } } } },
 ]
@@ -62,7 +61,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Ops\n", input_contains = "A task for you" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Worker", charter = "Does what it is given." } }, task = { new = { title = "{{input:A task for you}}", ask = "As the brief says.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { delegate = { name = "Worker", task = { new = { title = "{{input:A task for you}}", ask = "As the brief says.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated; waiting on the worker.", done = 10 } } } },
 ]
 

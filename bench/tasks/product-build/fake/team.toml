@@ -31,8 +31,7 @@ steps = [
   { call = { raise_task = { title = "Shelf, a web app with an API that keeps track of the office's shared books", ask = "Shelf, a web app with an API that keeps track of the office's shared books.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds Shelf's page and API.", effort = { min = "low", max = "high" }, budget = 2000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the books", ask = "Adding and listing books, on the page and in the API.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Build the books", ask = "Adding and listing books, on the page and in the API.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -43,7 +42,7 @@ steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { propose_change = { team = { changes = [{ add_team_lead = { role = "Product", charter = "Reads the brief against what is built, and builds what is missing.", effort = { min = "low", max = "high" }, budget = 1000000 } }], telemetry = "The score has been 15 of 25 for three rounds while Tech polished.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "reshaped" },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Added a Product lead." } } },
-  { call = { delegate = { to = { child = "{{reshaped.Product}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Find what the brief asks for that is missing, and build it.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { name = "Product", task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Find what the brief asks for that is missing, and build it.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Product.", done = 10 } } } },
 ]
 
@@ -53,7 +52,7 @@ repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
-  { call = { delegate = { to = { child = "{{pack:Team lead Product}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Find what the brief asks for that is missing, and build it.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { name = "Product", task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Find what the brief asks for that is missing, and build it.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Product.", done = 10 } } } },
 ]
 
@@ -64,7 +63,7 @@ repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
-  { call = { delegate = { to = { child = "{{reshaped.Product}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Find what the brief asks for that is missing, and build it.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { name = "Product", task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Find what the brief asks for that is missing, and build it.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Product.", done = 10 } } } },
 ]
 
@@ -74,7 +73,7 @@ repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
-  { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -84,7 +83,7 @@ repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -93,7 +92,7 @@ when = { start_pack_contains = "Team lead Tech: ", input_contains = "A task for 
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -102,7 +101,7 @@ when = { input_contains = "A task for you: Round" }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { name = "Tech", task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -122,7 +121,7 @@ when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you:
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { delegate = { to = { new_worker = { role = "Developer", charter = "Writes Shelf's code." } }, task = { new = { title = "Write the books", ask = "Adding and listing books.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { name = "Developer", task = { new = { title = "Write the books", ask = "Adding and listing books.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With a developer.", done = 10 } } } },
 ]
 
@@ -131,7 +130,7 @@ when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you:
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { delegate = { to = { new_worker = { role = "Developer", charter = "Writes Shelf's code." } }, task = { new = { title = "Write the loans", ask = "Lending a book and taking it back.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { name = "Developer", task = { new = { title = "Write the loans", ask = "Lending a book and taking it back.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With a developer.", done = 10 } } } },
 ]
 
@@ -140,7 +139,7 @@ when = { start_pack_contains = "NAME: Product\n", input_contains = "A task for y
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { delegate = { to = { new_worker = { role = "Developer", charter = "Writes Shelf's code." } }, task = { new = { title = "Write search and removal", ask = "The brief's search field and remove button.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { name = "Developer", task = { new = { title = "Write search and removal", ask = "The brief's search field and remove button.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With a developer.", done = 10 } } } },
 ]
 
@@ -149,7 +148,7 @@ when = { start_pack_contains = "NAME: Product\n", input_contains = "A task for y
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { delegate = { to = { new_worker = { role = "Developer", charter = "Writes Shelf's code." } }, task = { new = { title = "Write the history", ask = "How often each book was lent, and who has what.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { name = "Developer", task = { new = { title = "Write the history", ask = "How often each book was lent, and who has what.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With a developer.", done = 10 } } } },
 ]
 
@@ -158,7 +157,7 @@ when = { input_contains = "A task for you: Raise the score" }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { delegate = { to = { new_worker = { role = "Developer", charter = "Writes Shelf's code." } }, task = { new = { title = "Polish", ask = "Tidy what is there.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { name = "Developer", task = { new = { title = "Polish", ask = "Tidy what is there.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With a developer.", done = 10 } } } },
 ]
 
