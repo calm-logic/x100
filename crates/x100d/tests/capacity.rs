@@ -349,7 +349,7 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 1.0, output = 5.0 }}
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }}
+when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }}
 steps = [{{ call = {{ raise_task = {{ title = "Start: build it all", ask = "Start: build it all.", attachments = [], specs = ["specs/request.md#request"] }} }}, save = "requested" }},
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
   {{ call = {{ form_team = {{ team_leads = [{{ role = "Dev", charter = "Does the work.", effort = {{ min = "low", max = "high" }}, budget = 20000000 }}] }} }}, save = "team" }},
@@ -358,28 +358,28 @@ steps = [{{ call = {{ raise_task = {{ title = "Start: build it all", ask = "Star
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }}
+when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }}
 repeat = true
 steps = [{{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }}]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Lead\n" }}
+when = {{ start_pack_contains = "NAME: Lead\n" }}
 repeat = true
 steps = [{{ text = "Noted." }}]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Dev\n", input_contains = "Hand out the work." }}
+when = {{ start_pack_contains = "NAME: Dev\n", input_contains = "Hand out the work." }}
 steps = [
 {lead}  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Handed out." }} }} }},
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Dev\n", input_contains = "Report on: " }}
+when = {{ start_pack_contains = "NAME: Dev\n", input_contains = "Report on: " }}
 repeat = true
 steps = [{{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }}]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Dev\n" }}
+when = {{ start_pack_contains = "NAME: Dev\n" }}
 repeat = true
 steps = [{{ text = "Noted." }}]
 
@@ -652,7 +652,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }
 steps = [{ call = { raise_task = { title = "Start: build it", ask = "Start: build it.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { team_leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
@@ -661,12 +661,12 @@ steps = [{ call = { raise_task = { title = "Start: build it", ask = "Start: buil
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n" }
+when = { start_pack_contains = "NAME: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n" }
+when = { start_pack_contains = "NAME: Dev\n" }
 repeat = true
 steps = [{ text = "Building." }, { fail = "usage_limit", detail = "You've hit your 5-hour limit · resets 1:20pm (America/Chicago)" }]
 "#;

@@ -712,7 +712,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .await
         .expect("the lead's run thread holds its start pack");
     assert!(
-        pack.starts_with("PROJECT:") && pack.contains("ROLE: Lead\n"),
+        pack.starts_with("PROJECT:") && pack.contains("NAME: Lead\n"),
         "{pack}"
     );
     assert!(pack.contains("A site for plants."), "{pack}");

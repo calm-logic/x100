@@ -18,7 +18,7 @@ fn items() -> Vec<ItemBody> {
     vec![
         ItemBody::Input {
             kind: InputKind::StartPack,
-            text: "ROLE: Lead\nYour id: agt_1\n".into(),
+            text: "NAME: Lead\nYour id: agt_1\n".into(),
             inbox: vec![],
         },
         ItemBody::Input {

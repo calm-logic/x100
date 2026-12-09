@@ -26,13 +26,13 @@ price = { input = 1.0, output = 5.0 }
 
 # Every task under the builder's is done: the project lead reports it, and is asked to review nothing.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Every task under it is done" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Every task under it is done" }
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Shipped the marker." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship it" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship it" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship the marker", ask = "Ship the marker.", attachments = [] } }, effort = "medium" } }, save = "marker" },
@@ -40,7 +40,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Ship the marker" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship the marker" }
 steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes the marker.", manager = false } }, save = "c" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { held = "{{input:Task}}" }, effort = "low" } } },
@@ -48,34 +48,34 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder's first try." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder's first try." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Report on}}", progress = { note = "Merging Coder's work.", done = 40 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "did not merge into your branch" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "did not merge into your branch" }
 steps = [
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Back with Coder to resolve.", done = 40 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder fixed it." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder fixed it." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Report on}}", progress = { note = "Merging Coder's fix.", done = 70 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "check failed: your turn" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "check failed: your turn" }
 steps = [
   { write = "fixed.txt", content = "fixed\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Coder fixed it." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Ship the marker" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Ship the marker" }
 steps = [
   { write = "work.txt", content = "the marker\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Coder's first try." } } },

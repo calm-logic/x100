@@ -378,7 +378,7 @@ fn head_split(
             let _ = write!(sys, "\n{skills}");
         }
 
-        let _ = writeln!(sys, "\nROLE: {}", a.role);
+        let _ = writeln!(sys, "\nNAME: {}", a.role);
         let _ = writeln!(sys, "Your id: {agent}");
         let _ = write!(sys, "\nYOU:\n{place}\n");
         if let Some(range) = team.effort(agent) {
@@ -418,7 +418,7 @@ fn head_split(
             }
         }
     } else {
-        let _ = writeln!(sys, "ROLE: {}", a.role);
+        let _ = writeln!(sys, "NAME: {}", a.role);
         let _ = writeln!(sys, "Your id: {agent}");
     }
 

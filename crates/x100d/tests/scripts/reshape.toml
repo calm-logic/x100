@@ -38,7 +38,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Reflection: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Reflection: " }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
@@ -63,7 +63,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A task for you: Round" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A task for you: Round" }
 repeat = true
 steps = [
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
@@ -71,7 +71,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Raise the score" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Raise the score" }
 repeat = true
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Writer", charter = "Adds a line." } }, task = { new = { title = "Add a line", ask = "Add a line to notes.txt.", attachments = [] } }, effort = "low" } }, save = "add" },
@@ -79,7 +79,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Research\n", input_contains = "A task for you: Find out why" }
+when = { start_pack_contains = "NAME: Research\n", input_contains = "A task for you: Find out why" }
 repeat = true
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Writer", charter = "Adds a line." } }, task = { new = { title = "Add a line", ask = "Add a line to notes.txt.", attachments = [] } }, effort = "low" } }, save = "add" },
@@ -87,7 +87,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Writer\n" }
+when = { start_pack_contains = "NAME: Writer\n" }
 repeat = true
 steps = [
   { run = "echo line >> notes.txt" },
@@ -103,7 +103,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Raised." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Raised." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },

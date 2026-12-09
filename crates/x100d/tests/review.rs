@@ -70,7 +70,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Reopened: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Reopened: " }
 repeat = true
 steps = [
   { call = { wait = { task = "{{input:Task}}", progress = { note = "The change is with the team.", done = 80 } } } },
@@ -88,7 +88,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the site" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Site", charter = "Writes the site." } }, task = { new = { title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "The site is delegated.", done = 10 } } } },
@@ -96,24 +96,24 @@ steps = [
 
 # The lead accepts the site, which lands it on main, and reports its own task once it has.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The merge was not done" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The merge was not done" }
 repeat = true
 steps = [{ text = "The site is back with its worker." }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A comment from" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A comment from" }
 repeat = true
 steps = [{ text = "Noted." }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on" }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -121,7 +121,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The site is built." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "The site is built." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -485,7 +485,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -493,14 +493,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "did not land on main" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "did not land on main" }
 repeat = true
 steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site went back to Site.", done = 50 } } } },
@@ -518,14 +518,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the site" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Site", charter = "Writes the site." } }, task = { new = { title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "The site is delegated.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The site is built." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "The site is built." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },

@@ -26,7 +26,7 @@ efforts = ["low", "medium", "high", "max"]
 price = {{ input = 1.0, output = 5.0 }}
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Start: confirmed" }}
+when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "Start: confirmed" }}
 steps = [
   {{ call = {{ read_log = {{ from = 1, limit = 5 }} }} }},
   {{ run = "while [ ! -f '{flag}' ]; do sleep 0.05; done" }},
@@ -35,7 +35,7 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Start: crash-steer" }}
+when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "Start: crash-steer" }}
 steps = [
   {{ call = {{ read_log = {{ from = 1, limit = 5 }} }} }},
   {{ run = "while [ ! -f '{flag}' ]; do sleep 0.05; done" }},
@@ -43,7 +43,7 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Start: delegate-run" }}
+when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "Start: delegate-run" }}
 steps = [
   {{ call = {{ form_team = {{ team_leads = [{{ role = "Worker", charter = "Do work.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Worker}}}}" }}, task = {{ new = {{ title = "Child work", ask = "Finish it.", attachments = [] }} }}, effort = "low" }} }} }},
@@ -51,7 +51,7 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Worker\n" }}
+when = {{ start_pack_contains = "NAME: Worker\n" }}
 steps = [
   {{ text = "Worker finished." }},
 ]
@@ -289,7 +289,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 
 [[turn]]
-when = { system_pack_contains = "ROLE: Lead\n", input_contains = "Start: ", resumed = false }
+when = { system_pack_contains = "NAME: Lead\n", input_contains = "Start: ", resumed = false }
 steps = [
   { text = "FIRST-LEASE-ANSWER", source = "claude:s:text:u-1" },
   { usage = { input = 1000, output = 100 }, source = "claude:s:usage:msg_1" },
@@ -299,7 +299,7 @@ steps = [
 ]
 
 [[turn]]
-when = { system_pack_contains = "ROLE: Lead\n", input_contains = "Report on: ", resumed = true }
+when = { system_pack_contains = "NAME: Lead\n", input_contains = "Report on: ", resumed = true }
 repeat = true
 steps = [
   { text = "FIRST-LEASE-ANSWER", source = "claude:s:text:u-1" },
@@ -310,7 +310,7 @@ steps = [
 ]
 
 [[turn]]
-when = { system_pack_contains = "ROLE: Dev\n" }
+when = { system_pack_contains = "NAME: Dev\n" }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built." } } },

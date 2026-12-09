@@ -53,7 +53,7 @@ repeat = true
 steps = [{ call = { upsert_homebox = {} } }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "From: builder\nONLY CHANGE" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "From: builder\nONLY CHANGE" }
 steps = [{ call = { raise_task = { title = "ONLY CHANGE", ask = "ONLY CHANGE", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the page.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
@@ -63,7 +63,7 @@ steps = [{ call = { raise_task = { title = "ONLY CHANGE", ask = "ONLY CHANGE", a
 
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build synced change" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build synced change" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Page", charter = "Changes the page." } }, task = { new = { title = "Make synced change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The change is with a worker.", done = 20 } } } },
@@ -77,7 +77,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The synced page is changed." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The synced page is changed." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The synced change is built." } } },
@@ -94,7 +94,7 @@ steps = [
 # worker make the change and accepts it; the deploy is tried before the report, as a model might,
 # and again after it.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "From: builder\nCHANGE AND DEPLOY" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "From: builder\nCHANGE AND DEPLOY" }
 steps = [{ call = { raise_task = { title = "CHANGE AND DEPLOY", ask = "CHANGE AND DEPLOY", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the page.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
@@ -110,14 +110,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the change" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the change" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Page", charter = "Changes the page." } }, task = { new = { title = "Make the change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The change is with a worker.", done = 20 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The page is changed." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The page is changed." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The change is built." } } },

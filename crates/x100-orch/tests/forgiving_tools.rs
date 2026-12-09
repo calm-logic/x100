@@ -21,7 +21,7 @@ price = { input = 1.0, output = 5.0 }
 
 # The project lead gives Tech a task and waits.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Retry it" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Retry it" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Report twice", ask = "Report.", attachments = [] } }, effort = "medium" } } },
@@ -30,7 +30,7 @@ steps = [
 
 # Tech reports with evidence, and then says it again as a retry and three different ways.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Report twice" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Report twice" }
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built.", evidence = [{ kind = { command_log = { command = "cargo test", exit_code = 0 } }, summary = "Tests pass." }] } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built.", evidence = [{ kind = { command_log = { command = "cargo test", exit_code = 0 } }, summary = "Tests pass." }] } } },
@@ -39,7 +39,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Observe now" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Observe now" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Far." } } } }, save = "j" },
   { call = { cancel_job = { job = "{{j.job}}" } } },

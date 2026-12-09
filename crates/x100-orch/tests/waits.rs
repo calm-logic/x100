@@ -34,14 +34,14 @@ async fn a_waiting_lead_is_woken_by_a_builder_message_that_is_not_the_reply() {
     let script = script(
         r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Review checkout" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Review checkout" }
 steps = [
   { call = { post = { to = "lead", text = "Which checkout screen should we use?", attachments = [] } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked about checkout." } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Also fix the footer." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Also fix the footer." }
 steps = [
   { text = "Noted the footer." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Still asking about checkout." } } } },
@@ -112,7 +112,7 @@ async fn a_waiting_team_lead_is_woken_by_a_report_on_a_task_it_delegated_before_
     let script = script(
         r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship two parts" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship two parts" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Both parts", ask = "Ship both parts.", attachments = [] } }, effort = "medium" } } },
@@ -120,7 +120,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Both parts" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Both parts" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Early", charter = "Writes the first part." } }, task = { new = { title = "First part", ask = "Write it.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { new_worker = { role = "Late", charter = "Writes the second part." } }, task = { new = { title = "Second part", ask = "Write it.", attachments = [] } }, effort = "low" } } },
@@ -128,20 +128,20 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Early\n", input_contains = "A task for you: First part" }
+when = { start_pack_contains = "NAME: Early\n", input_contains = "A task for you: First part" }
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The first part is written.", no_evidence = "Nothing to show." } } },
 ]
 
 # Late never reports: its turn ends with the task still open, and nothing more reaches it.
 [[turn]]
-when = { start_pack_contains = "ROLE: Late\n", input_contains = "A task for you: Second part" }
+when = { start_pack_contains = "NAME: Late\n", input_contains = "A task for you: Second part" }
 steps = [
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Writing slowly.", done = 5 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The first part is written." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The first part is written." }
 steps = [
   { text = "The first part is in." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The second part is out.", done = 50 } } } },
@@ -198,7 +198,7 @@ async fn a_wait_past_its_deadline_wakes_the_agent_and_says_so() {
     let script = script(
         r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Check the site" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Check the site" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794423600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look at the site again." } } } }, save = "later" },
   { call = { wait = { deadline = 1794391200000, task = "{{input:Current task}}", progress = { note = "Waiting for the site to come back.", done = 10 } } } },
@@ -286,7 +286,7 @@ when = { input_contains = "Ping." }
 steps = [{ text = "pinged" }, { crash = 3 }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Morning check" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Morning check" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Time for the morning check." } } } }, save = "morning" },
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Ping." } } } }, save = "ping" },
@@ -404,7 +404,7 @@ async fn a_second_wait_resumes_the_first_and_the_first_arrival_ends_it() {
     let script = script(
         r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Watch both" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Watch both" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The first check is due." } } } } },
   { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The second check is due." } } } } },
@@ -481,7 +481,7 @@ async fn a_turn_whose_wait_ends_before_the_turn_does_has_still_waited() {
     let script = script(
         &r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Quick check" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Quick check" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The check is due." } } } }, save = "check" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on the check.", done = 10 } } } },
@@ -546,7 +546,7 @@ async fn a_wait_with_something_in_the_inbox_is_over_at_once_and_the_turn_has_wai
     let script = script(
         &r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Quick look" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Quick look" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look again now." } } } } },
   { run = "until [ -e 'GATE' ]; do sleep 0.02; done" },
@@ -609,7 +609,7 @@ async fn items_delivered_together_reach_the_turn_in_the_order_they_arrived() {
     let script = script(
         r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A task for you" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A task for you" }
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Took up the first." } } },
 ]
@@ -707,13 +707,13 @@ async fn a_wait_whose_deadline_fired_in_a_daemon_that_stopped_before_closing_it_
     let script = script(
         r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Wait for it" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Wait for it" }
 steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting." } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n" }
+when = { start_pack_contains = "NAME: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 "#,

@@ -18,7 +18,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }
 steps = [
   { call = { raise_task = { title = "Make a todo page", ask = "Build the todo page.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
@@ -28,21 +28,21 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Page", charter = "Builds pages." } }, task = { new = { title = "Build the todo page", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Evidence: " }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Evidence: " }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo feature is built." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Page\n", input_contains = "Build the todo page" }
+when = { start_pack_contains = "NAME: Page\n", input_contains = "Build the todo page" }
 steps = [
   { write = "index.html", content = "<!doctype html><title>Todo</title><form id=add onsubmit=\"event.preventDefault(); const li = document.createElement('li'); li.textContent = text.value; list.appendChild(li); text.value = ''\"><input id=text><button>Add</button></form><ul id=list></ul>\n" },
   { call = { record_evidence = { task = "{{input:Task}}", target = { page = "index.html" }, steps = [{ type = { into = "#text", text = "Buy milk" } }, { click = "#add button" }] } } },
@@ -50,7 +50,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Evidence: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Evidence: " }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo page is built.", coverage = [{ requirement = "Fulfil the request", spec = "specs/request.md#request", met = true, how = "The recording shows a todo added to the list." }] } } },

@@ -21,7 +21,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the signup" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the signup" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the signup.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the signup", ask = "Spec it, then build it.", attachments = [] } }, effort = "low" } } },
@@ -31,7 +31,7 @@ steps = [
 
 const ON_THE_BRANCH: &str = r##"
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the signup" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the signup" }
 steps = [
   { write = "specs/product.md", content = "# Product\n\n## Signup\nA form that takes an email.\n\n## Sign in\nLater.\n\n## Billing\nLater.\n" },
   { run = "git add specs && git -c user.name=Tech -c user.email=tech@example.invalid commit -qm 'The product spec'" },
@@ -41,7 +41,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Signup form" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Signup form" }
 steps = [
   { write = "signup.html", content = "<form></form>\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Form written.", no_evidence = "This test has no browser.", coverage = [{ requirement = "The form", met = true, how = "Read it." }] } } },
@@ -55,7 +55,7 @@ steps = [{ text = "noted" }]
 
 const IN_DOCS: &str = r##"
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the signup" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the signup" }
 steps = [
   { write = "docs/product.md", content = "# Product\n\n## Signup\nA form.\n" },
   { write = "specs/product.md", content = "# Product\n\n## Signup\nA form.\n" },
@@ -72,7 +72,7 @@ steps = [{ text = "noted" }]
 
 const RAISES: &str = r##"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Plan the signup" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Plan the signup" }
 steps = [
   { call = { raise_task = { title = "Signup", ask = "People sign up.", attachments = [] } } },
   { text = "Raised." },

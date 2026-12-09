@@ -16,7 +16,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Convert files" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Convert files" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the converter.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the converter", ask = "Markdown to text.", attachments = [] } }, effort = "low" } } },
@@ -24,7 +24,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the converter" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the converter" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Converter", charter = "Writes the converter." } }, task = { new = { title = "Write the converter", ask = "Markdown to text, keeping non-Latin text and tables.", attachments = [] } }, effort = "low" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
@@ -42,7 +42,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Converter written." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Converter written." }
 steps = [
   { call = { read_merge_request = { task = "{{input:Report on}}" } } },
   { call = { read_merge_request = { task = "{{input:Report on}}", file = "convert.py" } } },

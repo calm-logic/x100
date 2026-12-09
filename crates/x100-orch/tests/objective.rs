@@ -45,7 +45,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A task for you: Round" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A task for you: Round" }
 repeat = true
 steps = [
   { usage = { input = 100000, output = 10000 } },
@@ -54,7 +54,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Raise the score" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Raise the score" }
 repeat = true
 steps = [
   { usage = { input = 100000, output = 10000 } },
@@ -63,7 +63,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Scorer\n" }
+when = { start_pack_contains = "NAME: Scorer\n" }
 repeat = true
 steps = [
   { usage = { input = 100000, output = 10000 } },
@@ -72,7 +72,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Added ten." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Added ten." }
 repeat = true
 steps = [
   { usage = { input = 100000, output = 10000 } },
@@ -81,7 +81,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Raised by ten." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Raised by ten." }
 repeat = true
 steps = [
   { usage = { input = 100000, output = 10000 } },

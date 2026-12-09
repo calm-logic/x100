@@ -27,10 +27,10 @@ steps=[
  {call={wait={task="{{input:Current task}}",on={report="{{check.task}}"},progress={note="Waiting for the checkout check."}}}}
 ]
 [[turn]]
-when={start_pack_contains="ROLE: Tech",input_contains="refs/heads/saved-topic"}
+when={start_pack_contains="NAME: Tech",input_contains="refs/heads/saved-topic"}
 steps=[{text="Received the checkout repair note."}]
 [[turn]]
-when={start_pack_contains="ROLE: Tech",input_contains="A task for you: Check"}
+when={start_pack_contains="NAME: Tech",input_contains="A task for you: Check"}
 steps=[{run="sleep 600"}]
 "#;
 

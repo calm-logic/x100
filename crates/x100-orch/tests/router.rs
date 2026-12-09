@@ -35,7 +35,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n", input_contains = "flaky-" }
+when = { start_pack_contains = "NAME: Dev\n", input_contains = "flaky-" }
 steps = [{ text = "Calling the model." }, { fail = "rate_limited", detail = "slow down" }]
 "#;
 
@@ -53,7 +53,7 @@ price = { input = 5.0, output = 25.0 }
 
 const TURNS: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "max" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
@@ -61,7 +61,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Next: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Next: " }
 repeat = true
 steps = [
   { call = { delegate = { to = { child = "{{pack:Team lead Dev}}" }, task = { new = { title = "{{input:Next}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
@@ -69,7 +69,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Team: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Team: " }
 steps = [
   { call = { form_team = { team_leads = [
       { role = "Tech", charter = "Tech.", effort = { min = "low", max = "max" }, budget = 1000000 },
@@ -80,7 +80,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Both: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Both: " }
 steps = [
   { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "costly-b", ask = "b", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { child = "{{pack:Team lead Product}}" }, task = { new = { title = "spec-b", ask = "b", attachments = [] } }, effort = "low" } } },
@@ -88,13 +88,13 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
 repeat = true
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
 
 # Anything else the project lead is told, such as an agent waiting for a connection, it notes.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n" }
+when = { start_pack_contains = "NAME: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 
@@ -726,11 +726,11 @@ price = { input = 1.0, output = 1.0 }
 
 const DELEGATED_TURNS: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Pick the top model" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Pick the top model" }
 steps = [{ text = "Ready." }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Try tier routing" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Try tier routing" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Manager", charter = "Manages.", effort = { min = "high", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Manager}}" }, task = { new = { title = "Manages", ask = "Start the leaf.", attachments = [] } }, effort = "high" } }, save = "lead" },
@@ -738,14 +738,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Manager\n", input_contains = "Start the leaf." }
+when = { start_pack_contains = "NAME: Manager\n", input_contains = "Start the leaf." }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Leaf", charter = "Works." } }, task = { new = { title = "Leaf work", ask = "Do the work.", attachments = [] } }, effort = "low" } }, save = "leaf" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Leaf." } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Leaf\n", input_contains = "Do the work." }
+when = { start_pack_contains = "NAME: Leaf\n", input_contains = "Do the work." }
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done." } } },
 ]
@@ -935,7 +935,7 @@ async fn a_leafs_next_task_runs_on_its_own_preferred_tier() {
     let script = format!(
         r#"{DELEGATED_TIERS}{turns}
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Manager\n", input_contains = "A report on Leaf work" }}
+when = {{ start_pack_contains = "NAME: Manager\n", input_contains = "A report on Leaf work" }}
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{input:From}}}}" }}, task = {{ new = {{ title = "Leaf follow-up", ask = "Do the work.", attachments = [] }} }}, effort = "low" }} }}, save = "leaf" }},
@@ -943,8 +943,8 @@ steps = [
 ]
 "#
     ).replace(
-        r#"when = { start_pack_contains = "ROLE: Leaf\n", input_contains = "Do the work." }"#,
-        "when = { start_pack_contains = \"ROLE: Leaf\\n\", input_contains = \"Do the work.\" }\nrepeat = true",
+        r#"when = { start_pack_contains = "NAME: Leaf\n", input_contains = "Do the work." }"#,
+        "when = { start_pack_contains = \"NAME: Leaf\\n\", input_contains = \"Do the work.\" }\nrepeat = true",
     );
     let w = delegated_world(&script, &[]).await;
     w.until("leaf follow-up is reported", |s| {

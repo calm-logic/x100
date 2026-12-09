@@ -36,7 +36,7 @@ repeat = true
 steps = [{{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Done after the reset." }} }} }}]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Dev\n" }}
+when = {{ start_pack_contains = "NAME: Dev\n" }}
 repeat = true
 steps = [{{ text = "Working." }}, {{ fail = "usage_limit", detail = "{limit}" }}]
 {TURNS}"#
@@ -54,14 +54,14 @@ efforts = ["low", "medium", "high"]
 price = { input = 5.0, output = 25.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n" }
+when = { start_pack_contains = "NAME: Dev\n" }
 repeat = true
 steps = [{ call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done on a key." } } }]
 "#;
 
 const TURNS: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "low" } }, save = "dev" },
@@ -69,7 +69,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -77,7 +77,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n" }
+when = { start_pack_contains = "NAME: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 "#;
@@ -423,7 +423,7 @@ repeat = true
 steps = [{{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Done after the limit." }} }} }}]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Dev\n" }}
+when = {{ start_pack_contains = "NAME: Dev\n" }}
 repeat = true
 steps = [{{ fail = "usage_limit", detail = "{limit}" }}]
 {TURNS}"#
@@ -549,7 +549,7 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 2.0, output = 10.0 }}
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Dev\n" }}
+when = {{ start_pack_contains = "NAME: Dev\n" }}
 repeat = true
 steps = [{{ fail = "usage_limit", detail = "{}" }}]
 {TURNS}"#,
@@ -784,7 +784,7 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 1.0, output = 5.0 }}
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Dev\n" }}
+when = {{ start_pack_contains = "NAME: Dev\n" }}
 repeat = true
 steps = [{{ fail = "usage_limit", detail = "You've hit your usage limit · try again in 1 hour" }}]
 {TURNS}"#
@@ -823,7 +823,7 @@ async fn a_queued_agent_whose_wait_passes_its_deadline_keeps_its_task_and_starts
     let script = format!(
         r#"{KEY}
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }}
+when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }}
 steps = [
   {{ call = {{ form_team = {{ team_leads = [{{ role = "Dev", charter = "Does the work.", effort = {{ min = "low", max = "max" }}, budget = 1000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "As named.", attachments = [] }} }}, effort = "low" }} }} }},

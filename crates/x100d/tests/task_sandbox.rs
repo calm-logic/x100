@@ -28,7 +28,7 @@ steps = [
 
 # Tech gives Coder, which runs one task at a time, both features, and waits for B.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Two features" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Two features" }
 steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes features, one at a time." } }, save = "c" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature A", ask = "Build A.", attachments = [] } }, effort = "low" } }, save = "a" },
@@ -37,14 +37,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n" }
+when = { start_pack_contains = "NAME: Tech\n" }
 repeat = true
 steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for B.", done = 40 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Feature A" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature A" }
 steps = [
   { write = "a.txt", content = "A, by Coder" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Coder finished A." } } },
@@ -52,7 +52,7 @@ steps = [
 
 # B looks beside its worktree, where A's is on the machine.
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Feature B" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature B" }
 steps = [
   { run = "ls -a .. > peeked.txt 2>&1; cat ../*/a.txt >> peeked.txt 2>&1; true" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Coder finished B." } } },

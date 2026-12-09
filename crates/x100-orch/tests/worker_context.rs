@@ -29,7 +29,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 10.0, output = 50.0, cache_read = 1.0 }
 {HEAD}
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Fix the defects" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Fix the defects" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Fix the defects", ask = "Fix them all.", attachments = [] } }, effort = "medium" } } },
@@ -37,7 +37,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Fix the defects" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Fix the defects" }
 steps = [
   { call = { create_worker = { role = "Implementer", charter = "Fixes defects." } }, save = "i" },
   { call = { delegate = { to = { child = "{{i.agent}}" }, task = { new = { title = "Fix D1-D4", ask = "Fix defects D1 to D4.", attachments = [] } }, effort = "low" } } },
@@ -45,7 +45,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Fixed D1-D4." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Fixed D1-D4." }
 steps = [
   { call = { delegate = { to = { child = "{{input:From}}" }, task = { new = { title = "Fix D5-D9", ask = "Fix defects D5 to D9.", attachments = [] } }, effort = "low"{NEXT} } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -53,14 +53,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on Fix D5-D9" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on Fix D5-D9" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Both rounds are in.", done = 90 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Implementer\n", input_contains = "A task for you: Fix D1-D4" }
+when = { start_pack_contains = "NAME: Implementer\n", input_contains = "A task for you: Fix D1-D4" }
 steps = [
   { usage = { input = 1000, output = 100, cache_write_short = 900 } },
   {FIRST}
@@ -70,7 +70,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Implementer\n", initial_context_contains = "YOU MOVED ON", input_contains = "A task for you: Fix D5-D9", resumed = true }
+when = { start_pack_contains = "NAME: Implementer\n", initial_context_contains = "YOU MOVED ON", input_contains = "A task for you: Fix D5-D9", resumed = true }
 steps = [
   { usage = { input = 100, output = 100, cache_read = 1000 } },
   { text = "session {{session}}" },
@@ -79,7 +79,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Implementer\n", input_contains = "A task for you: Fix D5-D9", resumed = false }
+when = { start_pack_contains = "NAME: Implementer\n", input_contains = "A task for you: Fix D5-D9", resumed = false }
 steps = [
   { usage = { input = 1100, output = 100, cache_write_short = 1000 } },
   { text = "session {{session}}" },

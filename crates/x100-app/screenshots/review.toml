@@ -24,7 +24,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nShip the Fernleaf site" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nShip the Fernleaf site" }
 steps = [
   { call = { raise_task = { title = "Ship the Fernleaf site", ask = "Ship the Fernleaf site: one page and its styles.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
@@ -75,14 +75,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Reopened: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Reopened: " }
 repeat = true
 steps = [
   { call = { wait = { task = "{{input:Task}}", progress = { note = "The change is with the team.", done = 80 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Go ahead" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Go ahead" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page and its styles.", attachments = [] } }, effort = "low" } }, save = "site" },
@@ -90,7 +90,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the site" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Site", charter = "Writes the page." } }, task = { new = { title = "Write the page", ask = "One page and its styles.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is with Site.", done = 10 } } } },
@@ -99,7 +99,7 @@ steps = [
 # Tech accepts a report, which lands it on main once the check and the builder let it, waits on
 # the landing, and reports once the work is on main.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on" }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -107,21 +107,21 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "did not land on main" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "did not land on main" }
 repeat = true
 steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page went back to Site.", done = 50 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The site is built." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "The site is built." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },

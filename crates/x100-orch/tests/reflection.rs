@@ -64,7 +64,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n" }
+when = { start_pack_contains = "NAME: Tech\n" }
 repeat = true
 steps = [
   { usage = { input = 100000, output = 10000 } },
@@ -845,7 +845,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the shop" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the shop" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794409200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Time to finish." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Building.", done = 10 } } } },
@@ -864,7 +864,7 @@ steps = [{ text = "Green it is." }]
 
 const HOLD_LEFT: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Current task: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Current task: " }
 steps = [
   { call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "left" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Reading the signals.", done = 10 } } } },
@@ -1052,7 +1052,7 @@ async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_af
     assert!(!work.contains("summary = \"The shop is built.\""));
     let landed = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "It landed on main." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "It landed on main." }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The shop is built." } } },
 ]

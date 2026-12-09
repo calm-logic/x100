@@ -22,7 +22,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship two features" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship two features" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship two features", ask = "Ship features A and B.", attachments = [] } }, effort = "medium" } }, save = "epic" },
@@ -33,7 +33,7 @@ steps = [
 
 const REVIEW: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder finished {F}." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder finished {F}." }
 steps = [
   { call = { review = { task = "{{{f}.task}}", verdict = "accept" } } },
   { call = { review = { task = "{{{s}.task}}", verdict = "accept" } } },
@@ -41,7 +41,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder finished {S}." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder finished {S}." }
 steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "{S} waits for {F}.", done = 40 } } } },
 ]
@@ -49,7 +49,7 @@ steps = [
 
 const DELEGATE: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Ship two features" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship two features" }
 steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes features, one at a time." } }, save = "c" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
@@ -60,7 +60,7 @@ steps = [
 
 const CODER: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Feature A" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature A" }
 repeat = true
 steps = [
   { write = "a.txt", content = "A, by Coder\n" },
@@ -68,7 +68,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Feature B" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature B" }
 repeat = true
 steps = [
   { write = "b.txt", content = "B, by Coder\n" },
@@ -320,14 +320,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Feature A" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature A" }
 steps = [
   { write = "a.txt", content = "A, before the restart\n" },
   { run = "sleep 600" },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Feature B" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature B" }
 repeat = true
 steps = [
   { write = "b.txt", content = "B, by Coder\n" },
@@ -398,7 +398,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Ship two features" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship two features" }
 steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes features, one at a time." } }, save = "c" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
@@ -406,7 +406,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Feature A" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature A" }
 repeat = true
 steps = [
   { write = "a.txt", content = "A, by Coder\n" },

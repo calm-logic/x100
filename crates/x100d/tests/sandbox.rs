@@ -36,7 +36,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Ops\n", input_contains = "A task for you: Ship the file" }
+when = { start_pack_contains = "NAME: Ops\n", input_contains = "A task for you: Ship the file" }
 repeat = true
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Shipper", charter = "Writes the file." } }, task = { new = { title = "Write the file", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "file" },
@@ -44,7 +44,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Ops\n", input_contains = "File written." }
+when = { start_pack_contains = "NAME: Ops\n", input_contains = "File written." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },

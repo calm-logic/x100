@@ -46,7 +46,7 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 1.0, output = 5.0, cache_read = 0.1 }}
 
 [[turn]]
-when = {{ system_pack_contains = "ROLE: Lead\n", initial_context_contains = "WHY THIS LEASE IS STARTING:", input_contains = "Start: ", resumed = false }}
+when = {{ system_pack_contains = "NAME: Lead\n", initial_context_contains = "WHY THIS LEASE IS STARTING:", input_contains = "Start: ", resumed = false }}
 steps = [
   {{ usage = {{ input = 1000, output = 100, cache_write_short = 500 }} }},
   {{ call = {{ form_team = {{ team_leads = [{{ role = "Dev", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},
@@ -55,7 +55,7 @@ steps = [
 ]
 
 [[turn]]
-when = {{ system_pack_contains = "ROLE: Lead\n", input_contains = "Report on: ", resumed = true }}
+when = {{ system_pack_contains = "NAME: Lead\n", input_contains = "Report on: ", resumed = true }}
 repeat = true
 steps = [
   {{ usage = {{ input = 100, output = 50, cache_read = 1400 }} }},
@@ -64,7 +64,7 @@ steps = [
 ]
 
 [[turn]]
-when = {{ system_pack_contains = "ROLE: Lead\n", input_contains = "Report on: ", resumed = false }}
+when = {{ system_pack_contains = "NAME: Lead\n", input_contains = "Report on: ", resumed = false }}
 repeat = true
 steps = [
   {{ usage = {{ input = 1200, output = 50, cache_read = 0 }} }},
@@ -73,7 +73,7 @@ steps = [
 ]
 
 [[turn]]
-when = {{ system_pack_contains = "ROLE: Dev\n" }}
+when = {{ system_pack_contains = "NAME: Dev\n" }}
 repeat = true
 steps = [
   {{ usage = {{ input = 800, output = 100, cache_read = 200 }} }},
@@ -208,7 +208,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { system_pack_contains = "ROLE: Lead\n", input_contains = "Start: ", resumed = false }
+when = { system_pack_contains = "NAME: Lead\n", input_contains = "Start: ", resumed = false }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
@@ -216,19 +216,19 @@ steps = [
 ]
 
 [[turn]]
-when = { system_pack_contains = "ROLE: Lead\n", input_contains = "Ping", resumed = false }
+when = { system_pack_contains = "NAME: Lead\n", input_contains = "Ping", resumed = false }
 repeat = true
 steps = [{ text = "Fresh start." }]
 
 [[turn]]
-when = { system_pack_contains = "ROLE: Dev\n" }
+when = { system_pack_contains = "NAME: Dev\n" }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done." } } },
 ]
 
 [[turn]]
-when = { system_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
+when = { system_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -288,7 +288,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0, cache_read = 0.1, cache_write_long = 2.0 }
 
 [[turn]]
-when = { system_pack_contains = "ROLE: Lead\n" }
+when = { system_pack_contains = "NAME: Lead\n" }
 repeat = true
 steps = [
   { usage = { input = 500, output = 50, cache_write_long = 1000 } },
@@ -339,7 +339,7 @@ async fn lead_keeps_builder_selected_model_and_effort_across_followup_turns() {
 
     let turns = r#"
 [[turn]]
-when = { system_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
+when = { system_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
@@ -347,7 +347,7 @@ steps = [
 ]
 
 [[turn]]
-when = { system_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
+when = { system_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -355,14 +355,14 @@ steps = [
 ]
 
 [[turn]]
-when = { system_pack_contains = "ROLE: Lead\n", input_contains = "Auto ping" }
+when = { system_pack_contains = "NAME: Lead\n", input_contains = "Auto ping" }
 repeat = true
 steps = [
   { call = { post = { to = "lead", text = "Back on auto.", attachments = [] } } },
 ]
 
 [[turn]]
-when = { system_pack_contains = "ROLE: Dev\n" }
+when = { system_pack_contains = "NAME: Dev\n" }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built." } } },
@@ -533,7 +533,7 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 1.0, output = 5.0 }}
 
 [[turn]]
-when = {{ system_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }}
+when = {{ system_pack_contains = "NAME: Lead\n", input_contains = "Start: " }}
 steps = [
   {{ call = {{ form_team = {{ team_leads = [{{ role = "Dev", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }}, save = "dev" }},
@@ -541,20 +541,20 @@ steps = [
 ]
 
 [[turn]]
-when = {{ system_pack_contains = "ROLE: Dev\n", input_contains = "A task for you:" }}
+when = {{ system_pack_contains = "NAME: Dev\n", input_contains = "A task for you:" }}
 steps = [
   {{ call = {{ schedule = {{ when = {{ once = {{ at = {wake_at} }} }}, does = {{ wake = {{ agent = "{{{{pack:Your id}}}}", note = "Finish now." }} }} }} }}, save = "j" }},
   {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "Waiting.", done = 20 }} }} }} }},
 ]
 
 [[turn]]
-when = {{ system_pack_contains = "ROLE: Dev\n", input_contains = "Finish now." }}
+when = {{ system_pack_contains = "NAME: Dev\n", input_contains = "Finish now." }}
 steps = [
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Finished after wait." }} }} }},
 ]
 
 [[turn]]
-when = {{ system_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }}
+when = {{ system_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
@@ -610,7 +610,7 @@ async fn auto_keeps_the_picked_model_until_its_connections_warm_period_ends() {
 
     let turns = r#"
 [[turn]]
-when = { system_pack_contains = "ROLE: Lead\n", input_contains = "ping" }
+when = { system_pack_contains = "NAME: Lead\n", input_contains = "ping" }
 repeat = true
 steps = [
   { call = { post = { to = "lead", text = "Pong.", attachments = [] } } },

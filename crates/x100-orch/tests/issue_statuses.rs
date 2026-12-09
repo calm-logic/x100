@@ -24,7 +24,7 @@ price = { input = 1.0, output = 5.0 }
 
 const FORWARD: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build feature R" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build feature R" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Feature R", ask = "Build R.", attachments = [] } }, effort = "medium" } }, save = "r" },
@@ -32,7 +32,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Feature R is done." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Feature R is done." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
@@ -41,7 +41,7 @@ steps = [
 
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Feature R" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Feature R" }
 steps = [
   { call = { start_task = { task = "{{input:Task}}" } } },
   { call = { create_worker = { role = "Coder", charter = "Writes parts.", manager = false } }, save = "c" },
@@ -50,14 +50,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "X, first try." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "X, first try." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "Polish X." } } } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder polishes X.", done = 40 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "X, second try." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "X, second try." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   # Landed in the accept, X was R's last open work: Tech reports R.
@@ -65,7 +65,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "Polish X." }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "Polish X." }
 steps = [
   { call = { post = { to = "{{input:Task}}", text = "Second note: polishing now." } } },
   { write = "x.txt", content = "X, polished\n" },
@@ -73,7 +73,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Part X" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Part X" }
 steps = [
   { call = { start_task = { task = "{{input:Task}}" } } },
   { write = "x.txt", content = "X\n" },
@@ -263,7 +263,7 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
 
 const TEAM: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Two parts" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Two parts" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Two parts", ask = "Build P and Q.", attachments = [] } }, effort = "medium" } }, save = "k" },
@@ -271,7 +271,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Now act." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Now act." }
 steps = [
   {THEN}
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
@@ -279,7 +279,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Two parts" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Two parts" }
 steps = [
   { call = { start_task = { task = "{{input:Task}}" } } },
   { call = { create_worker = { role = "Coder", charter = "Writes parts.", manager = false } }, save = "c" },
@@ -291,14 +291,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Helper\n", input_contains = "A task for you: Part P" }
+when = { start_pack_contains = "NAME: Helper\n", input_contains = "A task for you: Part P" }
 steps = [
   { call = { start_task = { task = "{{input:Task}}" } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Helper finished P." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Part P" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Part P" }
 steps = [
   { call = { start_task = { task = "{{input:Task}}" } } },
   { write = "p.txt", content = "P, begun by Coder\n" },
@@ -459,7 +459,7 @@ fn delivered_in(s: &ProjectState, agent: AgentId) -> impl Iterator<Item = &Inbox
 
 const OPEN: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Some ideas" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Some ideas" }
 steps = [
   { call = { raise_task = { title = "Idea one", ask = "Maybe.", attachments = [], parent = "{{input:Current task}}" } } },
   { call = { raise_task = { title = "Idea two", ask = "Maybe.", attachments = [], parent = "{{input:Current task}}" } } },
@@ -530,7 +530,7 @@ fn x100s_reasons_for_changes_read_as_the_board_shows_them() {
 
 const GIVES_UP: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Try the impossible" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Try the impossible" }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = { failed = { reason = "It cannot be done here." } }, summary = "No way to do it." } } },
 ]

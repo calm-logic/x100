@@ -42,7 +42,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the todo page" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the todo page" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Todo feature", ask = "A page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
@@ -50,14 +50,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Todo feature" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Todo feature" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Frontend", charter = "Builds pages." } }, task = { new = { title = "Todo page", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Frontend\n", input_contains = "Todo page" }
+when = { start_pack_contains = "NAME: Frontend\n", input_contains = "Todo page" }
 steps = [
   { write = "index.html", content = "<form id=add><input id=text><button>Add</button></form><ul id=list></ul>\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built it." } } },
@@ -67,14 +67,14 @@ steps = [
 
 # Tech and the project lead accept only a report that names its evidence.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Evidence: todo-page.gif" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Evidence: todo-page.gif" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo feature is built." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Evidence: todo-page.gif" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Evidence: todo-page.gif" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo page is built." } } },
@@ -209,7 +209,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Record it" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Record it" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "The feature", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "job" },
@@ -217,14 +217,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: The feature" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: The feature" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Frontend", charter = "Builds pages." } }, task = { new = { title = "The page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Frontend\n", input_contains = "The page" }
+when = { start_pack_contains = "NAME: Frontend\n", input_contains = "The page" }
 steps = [
   { write = "index.html", content = "<p>hi</p>\n" },
   { call = { record_evidence = { task = "{{input:Task}}", target = { page = "index.html" }, steps = [] } } },
@@ -234,14 +234,14 @@ steps = [
 # The page lands on main with the worker's reason; Tech's and the project lead's tasks change no page
 # against main, so their reports need none.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "No evidence" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "No evidence" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done, unrecorded." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Done, unrecorded." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Done, unrecorded." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done, unrecorded." } } },
@@ -324,7 +324,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Run atomic check" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Run atomic check" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Atomic feature", ask = "Run tests and post evidence.", attachments = [] } }, effort = "low" } }, save = "job" },
@@ -332,28 +332,28 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Atomic feature" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Atomic feature" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Runner", charter = "Runs checks." } }, task = { new = { title = "Run suite", ask = "Run cargo test.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Runner\n", input_contains = "Run suite" }
+when = { start_pack_contains = "NAME: Runner\n", input_contains = "Run suite" }
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Verified unit tests pass.", evidence = [{ kind = { command_log = { command = "cargo test", exit_code = 0 } }, summary = "All 42 unit tests passed." }] } } },
 ]
 
 # Tech accepts only when the single report notification already carries both the comment body and the evidence summary.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Verified unit tests pass." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Verified unit tests pass." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Atomic feature verified." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Atomic feature verified." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Atomic feature verified." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done." } } },

@@ -35,7 +35,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -43,7 +43,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The change is in." } } },
@@ -61,14 +61,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build it" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build it" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Rust", charter = "Changes the workspace." } }, task = { new = { title = "Change and check", ask = "One change.", attachments = [] } }, effort = "low" } }, save = "it" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "The change is delegated.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The change is in." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "The change is in." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -79,7 +79,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "It landed on main." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "specs/request.md#request", requirement = "Build and land the workspace change", met = true, how = "The Rust worker ran the checks and Tech accepted its landing." }] } } },

@@ -407,8 +407,8 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
         &history::History::default(),
     );
 
-    let role_pos_b = backend_sys.find("\nROLE: ").expect("ROLE in system");
-    let role_pos_f = frontend_sys.find("\nROLE: ").expect("ROLE in system");
+    let role_pos_b = backend_sys.find("\nNAME: ").expect("NAME in system");
+    let role_pos_f = frontend_sys.find("\nNAME: ").expect("NAME in system");
     assert_eq!(
         &backend_sys[..role_pos_b],
         &frontend_sys[..role_pos_f],

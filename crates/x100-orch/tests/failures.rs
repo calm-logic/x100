@@ -28,7 +28,7 @@ price = { input = 1.0, output = 5.0 }
 # The project lead hands each kind of trouble to an Ops lead, which hands it to a new worker; each
 # waits on the report from below.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Trouble: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Trouble: " }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Ops", charter = "Runs what it is given.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "{{input:Trouble}}", ask = "As the brief says.", attachments = [] } }, effort = "low" } }, save = "job" },
@@ -36,7 +36,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Ops's report is in." } } },
@@ -45,7 +45,7 @@ steps = [
 # A worker whose worktree is a file cannot start: Ops plants one where the worker's worktree
 # goes (named by the last ten characters of each id, lowercase), before the worker's first connection starts, as the loop runs one turn at a time.
 [[turn]]
-when = { start_pack_contains = "ROLE: Ops\n", input_contains = "A task for you: no-start" }
+when = { start_pack_contains = "NAME: Ops\n", input_contains = "A task for you: no-start" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Worker", charter = "Does what it is given." } }, task = { new = { title = "no-start", ask = "As the brief says.", attachments = [] } }, effort = "low" } }, save = "job" },
   { run = "touch ../$(printf %s {{job.agent}} | tail -c 10 | tr A-Z a-z)-$(printf %s {{job.task}} | tail -c 10 | tr A-Z a-z)" },
@@ -54,20 +54,20 @@ steps = [
 
 # Told its worker could not start, Ops waits on.
 [[turn]]
-when = { start_pack_contains = "ROLE: Ops\n", input_contains = "could not start" }
+when = { start_pack_contains = "NAME: Ops\n", input_contains = "could not start" }
 steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Its worker could not start; waiting.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Ops\n", input_contains = "A task for you" }
+when = { start_pack_contains = "NAME: Ops\n", input_contains = "A task for you" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Worker", charter = "Does what it is given." } }, task = { new = { title = "{{input:A task for you}}", ask = "As the brief says.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated; waiting on the worker.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Ops\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Ops\n", input_contains = "Report on: " }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The worker's report is in." } } },
@@ -82,7 +82,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Worker\n", input_contains = "no-start" }
+when = { start_pack_contains = "NAME: Worker\n", input_contains = "no-start" }
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Started once mended." } } },
 ]

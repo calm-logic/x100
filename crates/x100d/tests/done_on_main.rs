@@ -17,7 +17,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }
 steps = [{ call = { raise_task = { title = "SHIP", ask = "{{input}}", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
@@ -26,14 +26,14 @@ steps = [{ call = { raise_task = { title = "SHIP", ask = "{{input}}", attachment
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A report on Ship the page" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A report on Ship the page" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "shipped.txt is in.", coverage = [{ spec = "specs/request.md#request", requirement = "Ship a page", met = true, how = "The page worker wrote shipped.txt and the change landed on main." }] } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Ship the page" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship the page" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Page", charter = "Writes the page." } }, task = { new = { title = "Write the page", ask = "Write shipped.txt.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Page writes it.", done = 10 } } } },
@@ -41,19 +41,19 @@ steps = [
 
 # Tech reads the report that answered its wait and ends its turn there.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on Write the page" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on Write the page" }
 steps = [{ text = "Waiting on the page." }]
 
 # The nudge: Tech accepts the report it read, whose merge lands in the accept, and reports.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "neither reported nor waited on" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "neither reported nor waited on" }
 steps = [
   { call = { review = { task = "{{page.task}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is in." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Page\n", input_contains = "A task for you: Write the page" }
+when = { start_pack_contains = "NAME: Page\n", input_contains = "A task for you: Write the page" }
 steps = [
   { write = "shipped.txt", content = "Shipped by Page.\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "shipped.txt is written." } } },

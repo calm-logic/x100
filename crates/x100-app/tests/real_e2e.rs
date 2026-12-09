@@ -115,7 +115,7 @@ impl Models {
     fn greet(&self) {
         if let Models::Fake { provider, .. } = self {
             provider.reply_for(
-                "ROLE: Lead\n",
+                "NAME: Lead\n",
                 Reply::Tool {
                     name: "mcp__x100__post".into(),
                     input: json!({
@@ -125,7 +125,7 @@ impl Models {
                     }),
                 },
             );
-            provider.reply_for("ROLE: Lead\n", Reply::Text("Said hello.".into()));
+            provider.reply_for("NAME: Lead\n", Reply::Text("Said hello.".into()));
         }
     }
 
@@ -141,7 +141,7 @@ impl Models {
             ("start_task", json!({"task":"{{last:\"task\":\"}}"})),
         ] {
             provider.reply_for(
-                "ROLE: Lead\n",
+                "NAME: Lead\n",
                 Reply::Tool {
                     name: format!("mcp__x100__{name}"),
                     input,
@@ -221,7 +221,7 @@ impl Models {
             ),
             Reply::Text("Reflected.".into()),
         ] {
-            provider.reply_for("ROLE: Lead\n", reply);
+            provider.reply_for("NAME: Lead\n", reply);
         }
         for reply in [
             delegate(
@@ -243,7 +243,7 @@ impl Models {
             report("The UI and the API are in."),
             Reply::Text("Reported to the project lead.".into()),
         ] {
-            provider.reply_for("ROLE: Tech\n", reply);
+            provider.reply_for("NAME: Tech\n", reply);
         }
         let work = |role: &str,
                     files: &[(&str, &str)],
@@ -253,7 +253,7 @@ impl Models {
                 .iter()
                 .map(|(name, body)| format!("cat > {name} <<'X100_EOF'\n{body}X100_EOF\n"))
                 .collect();
-            let marker = format!("ROLE: {role}\n");
+            let marker = format!("NAME: {role}\n");
             let mut report =
                 json!({ "task": "{{last:Task: }}", "outcome": "completed", "summary": summary });
             if let Some(why) = no_evidence {

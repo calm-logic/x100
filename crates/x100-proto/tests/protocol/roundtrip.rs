@@ -195,7 +195,7 @@ fn every_notification_round_trips() {
         },
         ItemBody::Input {
             kind: InputKind::StartPack,
-            text: "ROLE: Tech\nYour id: agt_2\n".into(),
+            text: "NAME: Tech\nYour id: agt_2\n".into(),
             inbox: vec![],
         },
     ];

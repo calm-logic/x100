@@ -720,7 +720,7 @@ impl World {
                         ..
                     } => Some(format!(
                         "pack(role line: {:?})",
-                        text.lines().find(|l| l.starts_with("ROLE"))
+                        text.lines().find(|l| l.starts_with("NAME"))
                     )),
                     x100_core::thread::ItemBody::Text { text } => Some(format!(
                         "said {}",

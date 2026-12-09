@@ -32,7 +32,7 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 1.0, output = 5.0 }}
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Dev\n" }}
+when = {{ start_pack_contains = "NAME: Dev\n" }}
 repeat = true
 steps = [{{ fail = "prompt_too_long", detail = "{REFUSED}" }}]
 {TURNS}"#
@@ -58,19 +58,19 @@ efforts = ["low", "medium", "high"]
 price = { input = 6.0, output = 20.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n", input_contains = "A task for you" }
+when = { start_pack_contains = "NAME: Dev\n", input_contains = "A task for you" }
 repeat = true
 steps = [{ call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done." } } }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n", input_contains = "Read this too." }
+when = { start_pack_contains = "NAME: Dev\n", input_contains = "Read this too." }
 repeat = true
 steps = [{ text = "The comment came on my next turn." }]
 "#;
 
 const TURNS: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "low" } }, save = "dev" },
@@ -78,7 +78,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n" }
+when = { start_pack_contains = "NAME: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 "#;
@@ -248,7 +248,7 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 1.0, output = 5.0 }}
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Dev\n" }}
+when = {{ start_pack_contains = "NAME: Dev\n" }}
 repeat = true
 steps = [{{ fail = "usage_limit", detail = "You've hit your 5-hour limit \u00b7 resets in 5 hours" }}]
 {TURNS}"#
@@ -333,7 +333,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n", input_contains = "did not fit in this turn" }
+when = { start_pack_contains = "NAME: Dev\n", input_contains = "did not fit in this turn" }
 repeat = true
 steps = [
   { text = "One waits for my next turn." },
@@ -341,17 +341,17 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n", input_contains = "A task for you" }
+when = { start_pack_contains = "NAME: Dev\n", input_contains = "A task for you" }
 repeat = true
 steps = [{ call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done." } } }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n", input_contains = "Read this too." }
+when = { start_pack_contains = "NAME: Dev\n", input_contains = "Read this too." }
 repeat = true
 steps = [{ text = "The comment came on my next turn." }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { run = "until [ -e '@GATE@' ]; do sleep 0.02; done" },
@@ -361,7 +361,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n" }
+when = { start_pack_contains = "NAME: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 "#;

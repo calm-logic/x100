@@ -25,7 +25,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the waitlist" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the waitlist" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low" } }, save = "story" },
@@ -33,14 +33,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Waitlist form" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Waitlist form" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes pages." } }, task = { new = { title = "Write the form", ask = "Name and email.", attachments = [] } }, effort = "low" } }, save = "form" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With UI.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: UI\n", input_contains = "A task for you: Write the form" }
+when = { start_pack_contains = "NAME: UI\n", input_contains = "A task for you: Write the form" }
 steps = [
   { write = "index.html", content = "<form><input name=email></form>\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The form asks for an email.", no_evidence = "This test has no browser." } } },
@@ -48,20 +48,20 @@ steps = [
 
 # UI has retired, so a comment on its task reaches Tech, the agent above it.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Why only an email?" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Why only an email?" }
 steps = [
   { call = { post = { to = "{{input:On}}", text = "UI has left the team, so I answer: the BRD asks for an email only.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The form asks for an email." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The form asks for an email." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist form is in." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The waitlist form is in." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "The waitlist form is in." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist is live." } } },
@@ -70,7 +70,7 @@ steps = [
 # Woken because the builder's request has had no answer, the project lead opens it as work and takes it
 # up. Listed first: the reminder quotes the request, which the next entry also matches.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "- Add a dark mode" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "- Add a dark mode" }
 steps = [
   { call = { raise_task = { title = "Dark mode", ask = "A dark theme for the page.", attachments = [], specs = ["specs/waitlist.md#dark-mode"] } }, save = "dark" },
   { call = { start_task = { task = "{{dark.task}}" } } },
@@ -79,13 +79,13 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Theme the page" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Theme the page" }
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The page is dark." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The page is dark." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "The page is dark." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dark mode is live.", coverage = [{ requirement = "A dark theme", spec = "specs/waitlist.md#dark-mode", met = true, how = "opened the page", ran = { command = "open index.html", result = "dark" } }] } } },
@@ -94,7 +94,7 @@ steps = [
 # A project lead that hands new work straight to a lead, never taking it up with `start_task`, and ends
 # its turn believing it did.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Add a dark mode" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Add a dark mode" }
 steps = [
   { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Dark mode", ask = "A dark theme for the page.", attachments = [] } }, effort = "low" } } },
   { text = "Handed dark mode to Tech." },

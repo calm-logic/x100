@@ -17,7 +17,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the sign-up" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the sign-up" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Sign-up page", ask = "A page to sign up.", attachments = [] } }, effort = "low" } }, save = "story" },
@@ -25,7 +25,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Sign-up page" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Sign-up page" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes pages." } }, task = { new = { title = "Build the sign-up form", ask = "Email and a button.", attachments = [] } }, effort = "low" } }, save = "form" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With UI.", done = 10 } } } },
@@ -33,7 +33,7 @@ steps = [
 
 # The worker plans its own work as tasks, one per step.
 [[turn]]
-when = { start_pack_contains = "ROLE: UI\n", input_contains = "A task for you: Build the sign-up form" }
+when = { start_pack_contains = "NAME: UI\n", input_contains = "A task for you: Build the sign-up form" }
 steps = [
   { call = { raise_task = { title = "Write the HTML", ask = "The form's markup.", attachments = [], parent = "{{input:Task}}" } } },
   { call = { raise_task = { title = "Add the CSS", ask = "Style it.", attachments = [], parent = "{{input:Task}}" } } },
@@ -44,14 +44,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The sign-up form is built." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The sign-up form is built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The sign-up page is in." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The sign-up page is in." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "The sign-up page is in." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Sign-up is live." } } },

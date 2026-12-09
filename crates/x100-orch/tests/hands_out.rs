@@ -31,7 +31,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the page" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the page" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Page", charter = "Writes the page." } }, task = { new = { title = "Write the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is delegated.", done = 20 } } } },
@@ -46,7 +46,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Page written." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Page written." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is built." } } },
@@ -62,14 +62,14 @@ steps = [
 # The project lead can create and delegate directly to a non-manager worker; that non-manager worker is
 # refused if it tries to delegate further.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Make the list" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Make the list" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "List", charter = "Writes the list." } }, task = { new = { title = "Write the list", ask = "One list.", attachments = [] } }, effort = "low" } }, save = "list" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The list is with List.", done = 20 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: List\n", input_contains = "A task for you: Write the list" }
+when = { start_pack_contains = "NAME: List\n", input_contains = "A task for you: Write the list" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Helper", charter = "Helps." } }, task = { new = { title = "Help write the list", ask = "Help.", attachments = [] } }, effort = "low" } } },
   { write = "list.js", content = "export const items = [];" },
@@ -77,7 +77,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The list is written." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "The list is written." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The list is in." } } },

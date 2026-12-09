@@ -21,7 +21,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nCreate a todo app" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nCreate a todo app" }
 steps = [
   { call = { post = { to = "lead", text = "A todo app with an API. Setting it up now.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { call = { raise_task = { title = "Create a todo app as a proof of concept, with a small backend API that stores the todos and a UI that uses it. The API is server.js, run with node server.js on Node's built-in modules only: it listens on the port in PORT (3000 if unset), serves index.html, and keeps the todos in todos.json, which .gitignore leaves out. The UI is index.html with inline CSS and JavaScript and no build step. I can add a todo, tick it done, and delete it, and the list survives a reload", ask = "Create a todo app as a proof of concept, with a small backend API that stores the todos and a UI that uses it. The API is server.js, run with node server.js on Node's built-in modules only: it listens on the port in PORT (3000 if unset), serves index.html, and keeps the todos in todos.json, which .gitignore leaves out. The UI is index.html with inline CSS and JavaScript and no build step. I can add a todo, tick it done, and delete it, and the list survives a reload.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
@@ -34,7 +34,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nhi" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nhi" }
 repeat = true
 steps = [
   { call = { post = { to = "lead", text = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } },
@@ -43,7 +43,7 @@ steps = [
 
 # Tech splits it: the API first, then the UI against it.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the todo app" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the todo app" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "API", charter = "Writes the todo app's API." } }, task = { new = { title = "Write the API", ask = "server.js on Node's built-in modules: GET and POST /api/todos, PUT and DELETE /api/todos/<id>, todos kept in todos.json (left out by .gitignore), and index.html served at /.", attachments = [] } }, effort = "low" } }, save = "api" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The API is with its worker; the UI follows.", done = 10 } } } },
@@ -51,7 +51,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: API\n", input_contains = "Write the API" }
+when = { start_pack_contains = "NAME: API\n", input_contains = "Write the API" }
 steps = [
   { write = ".gitignore", content = "todos.json\n" },
   { write = "server.js", content = '''
@@ -96,7 +96,7 @@ http.createServer((req, res) => {
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The API is written" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The API is written" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes the todo app's UI." } }, task = { new = { title = "Write the UI", ask = "index.html, inline CSS and JavaScript, keeping the todos through /api/todos as server.js serves it.", attachments = [] } }, effort = "low" } }, save = "ui" },
@@ -105,7 +105,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: UI\n", input_contains = "Write the UI" }
+when = { start_pack_contains = "NAME: UI\n", input_contains = "Write the UI" }
 steps = [
   { write = "index.html", content = '''
 <!doctype html>
@@ -157,7 +157,7 @@ draw();
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The UI is written" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The UI is written" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo app is built: server.js keeps the todos and serves index.html, which uses it." } } },
@@ -165,7 +165,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The todo app is built" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "The todo app is built" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { update_task = { task = "{{input:Current task}}", progress = { note = "The API and the UI are in.", done = 95 } } } },
@@ -178,7 +178,7 @@ steps = [
 # it is on main. The message opens no task, so the project lead's warm connection plays this turn: Tech's id
 # is the one it saved when it formed the team, and the epic is in the pack it started from.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "then deploy it with Homebox" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "then deploy it with Homebox" }
 steps = [
   { call = { post = { to = "lead", text = "Adding a Clear completed button, then deploying it with Homebox.", attachments = [] } } },
   { call = { raise_task = { title = "Clear completed, then a deploy", ask = "A Clear completed button that deletes the done todos, deployed with Homebox.", attachments = [], parent = "{{requested.task}}" } }, save = "followup" },
@@ -189,7 +189,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Add a Clear completed button" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Add a Clear completed button" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Button", charter = "Adds to the todo app's UI." } }, task = { new = { title = "Add the button", ask = "A Clear completed button in index.html that deletes the done todos through the API.", attachments = [] } }, effort = "low" } }, save = "button" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The button is with its worker.", done = 20 } } } },
@@ -197,7 +197,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Button\n", input_contains = "Add the button" }
+when = { start_pack_contains = "NAME: Button\n", input_contains = "Add the button" }
 steps = [
   { write = "index.html", content = '''
 <!doctype html>
@@ -254,7 +254,7 @@ draw();
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Clear completed is in" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Clear completed is in" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The Clear completed button is in." } } },
@@ -262,7 +262,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The Clear completed button is in" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "The Clear completed button is in" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { update_task = { task = "{{input:Current task}}", progress = { note = "Clear completed accepted.", done = 90 } } } },
@@ -287,7 +287,7 @@ steps = [{ call = { post = { to = "lead", text = "{{input}}", attachments = [] }
 # The project lead reflects by itself once the builder's task is accepted. Last, so a builder's message in
 # the same turn is answered first; a reflection left over is reported when the daemon nudges it.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Reflection: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Reflection: " }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals; nothing to change." } } },
@@ -295,7 +295,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "neither reported nor waited on" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "neither reported nor waited on" }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Read the signals; nothing to change." } } },

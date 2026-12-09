@@ -276,14 +276,14 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }}
+when = {{ start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the site" }}
 steps = [
   {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Site", charter = "Writes the site." }} }}, task = {{ new = {{ title = "Write the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
   {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "The site is delegated.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "A report on" }}
+when = {{ start_pack_contains = "NAME: Tech\n", input_contains = "A report on" }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
@@ -291,14 +291,14 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }}
+when = {{ start_pack_contains = "NAME: Tech\n", input_contains = "It landed on main." }}
 repeat = true
 steps = [
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "The site is built." }}
+when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "The site is built." }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},

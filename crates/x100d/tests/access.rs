@@ -36,7 +36,7 @@ steps = [{ run = "ls %ALBUM% 2>&1; cat %PHOTO% 2>&1; echo MARK-{{input:After}}" 
 
 # An assignment reaches the project lead in a turn of its own.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A task for you: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A task for you: " }
 repeat = true
 steps = [{ text = "waiting" }]
 
@@ -56,7 +56,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Ops\n", input_contains = "LOOK" }
+when = { start_pack_contains = "NAME: Ops\n", input_contains = "LOOK" }
 repeat = true
 steps = [
   { run = "cat %PHOTO%; echo lead-wrote >> %PHOTO%; ls %ALBUM%; echo MARK-lead" },
@@ -65,12 +65,12 @@ steps = [
 
 # A comment on its task wakes the lead to look again.
 [[turn]]
-when = { start_pack_contains = "ROLE: Ops\n", input_contains = "AGAIN" }
+when = { start_pack_contains = "NAME: Ops\n", input_contains = "AGAIN" }
 repeat = true
 steps = [{ run = "ls %ALBUM% 2>&1; cat %PHOTO% 2>&1; echo MARK-lead-again" }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
 repeat = true
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
 
@@ -872,7 +872,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -880,7 +880,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "did not merge into your branch" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "did not merge into your branch" }
 repeat = true
 steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Back with Site.", done = 50 } } } },
@@ -898,7 +898,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the site" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Site", charter = "Writes the site." } }, task = { new = { title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Delegated.", done = 10 } } } },

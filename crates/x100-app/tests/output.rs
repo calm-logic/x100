@@ -428,7 +428,7 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 1.0, output = 5.0 }}
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Lead\n" }}
+when = {{ start_pack_contains = "NAME: Lead\n" }}
 repeat = true
 steps = [
 {says}  {{ call = {{ post = {{ to = "lead", text = "ok", attachments = [] }} }} }},

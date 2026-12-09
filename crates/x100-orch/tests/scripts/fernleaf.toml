@@ -31,7 +31,7 @@ price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 # The builder asks for work. The builder's brief is the spec file `specs/brief.md`, committed before
 # the project starts; the project lead links its Launch heading and takes up the task.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nLaunch Fernleaf" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nLaunch Fernleaf" }
 steps = [
   { call = { post = { to = "lead", text = "Fernleaf it is: a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { call = { raise_task = { title = "Launch Fernleaf", ask = "Build a waitlist page for Fernleaf.", attachments = [], specs = ["specs/brief.md#launch"] } }, save = "launch" },
@@ -52,7 +52,7 @@ steps = [
 # Tech starts two workers (Backend as a manager so it can run Migrations) and waits on the landing
 # page (and will propose the ADD to the project lead).
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Build the site" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Build the site" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Backend", charter = "Backend for the site.", manager = true } }, task = { new = { title = "Build the API", ask = "The waitlist API.", attachments = [] } }, effort = "medium" } }, save = "api" },
   { call = { delegate = { to = { new_worker = { role = "Frontend", charter = "Frontend for the site." } }, task = { new = { title = "Build the landing page", ask = "From the sketch.", attachments = [] } }, effort = "high" } }, save = "landing" },
@@ -63,7 +63,7 @@ steps = [
 # Product starts Research and asks Tech via a task comment (@Tech). Delegating to another lead is
 # refused first.
 [[turn]]
-when = { start_pack_contains = "ROLE: Product\n", input_contains = "Write the PRD" }
+when = { start_pack_contains = "NAME: Product\n", input_contains = "Write the PRD" }
 steps = [
   { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Pick the stack", ask = "For the PRD.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { new_worker = { role = "Research", charter = "Research for the PRD." } }, task = { new = { title = "Research competitors", ask = "Three plant shops.", attachments = [] } }, effort = "low" } }, save = "competitors" },
@@ -74,7 +74,7 @@ steps = [
 
 # Supervisor alert when Product comments on its task: the project lead notes it without ping-ponging.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Which framework is the site on?" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Which framework is the site on?" }
 steps = [
   { text = "Noted Product's question to Tech." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Product and Tech are talking.", done = 20 } } } },
@@ -83,7 +83,7 @@ steps = [
 
 # Backend writes routes and starts a worker of its own.
 [[turn]]
-when = { start_pack_contains = "ROLE: Backend\n", input_contains = "Build the API" }
+when = { start_pack_contains = "NAME: Backend\n", input_contains = "Build the API" }
 steps = [
   { write = "api/waitlist.ts", content = "export const waitlist: string[] = [];\n" },
   { call = { delegate = { to = { new_worker = { role = "Migrations", charter = "Schema migrations." } }, task = { new = { title = "Write the schema migrations", ask = "The waitlist table.", attachments = [] } }, effort = "medium" } }, save = "schema" },
@@ -93,7 +93,7 @@ steps = [
 
 # Frontend builds the page and reports a mobile layout bug to Tech.
 [[turn]]
-when = { start_pack_contains = "ROLE: Frontend\n", input_contains = "Build the landing page" }
+when = { start_pack_contains = "NAME: Frontend\n", input_contains = "Build the landing page" }
 steps = [
   { write = "site/index.html", content = "<h1>Fernleaf</h1>\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Landing page built. Found a mobile layout bug under 400px.", no_evidence = "The scenario has no browser." } } },
@@ -102,7 +102,7 @@ steps = [
 
 # Research schedules a look at the pricing pages in an hour, and waits for it.
 [[turn]]
-when = { start_pack_contains = "ROLE: Research\n", input_contains = "Research competitors" }
+when = { start_pack_contains = "NAME: Research\n", input_contains = "Research competitors" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Pricing pages update at noon; look again." } } } }, save = "recheck" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Three found; pricing to recheck.", done = 70 } } } },
@@ -112,7 +112,7 @@ steps = [
 # Tech answers Product in the task thread, accepts the landing page, raises the mobile layout bug
 # under its story and delegates it to Frontend, then waits on the API.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Which framework is the site on?" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Which framework is the site on?" }
 steps = [
   { call = { post = { to = "{{input:On}}", text = "Astro with Tailwind.", in_reply_to = "{{input:Comment}}" } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -124,14 +124,14 @@ steps = [
 
 # Product has its answer and waits on Research before proposing the final PRD to the project lead.
 [[turn]]
-when = { start_pack_contains = "ROLE: Product\n", input_contains = "Astro with Tailwind." }
+when = { start_pack_contains = "NAME: Product\n", input_contains = "Astro with Tailwind." }
 steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "PRD outline drafted; waiting on research.", done = 50 } } } },
   { usage = { input = 1100, output = 300, cost_micros = 9000 } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Migrations\n", input_contains = "Write the schema migrations" }
+when = { start_pack_contains = "NAME: Migrations\n", input_contains = "Write the schema migrations" }
 steps = [
   { write = "migrations/0001.sql", content = "create table waitlist (email text primary key);\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "One table, one key." } } },
@@ -139,7 +139,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Frontend\n", input_contains = "Check the mobile layout" }
+when = { start_pack_contains = "NAME: Frontend\n", input_contains = "Check the mobile layout" }
 steps = [
   { write = "site/mobile.css", content = "@media (max-width: 400px) { .grid { display: block; } }\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Mobile layout fixed.", no_evidence = "The scenario has no browser." } } },
@@ -147,7 +147,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Backend\n", input_contains = "One table, one key." }
+when = { start_pack_contains = "NAME: Backend\n", input_contains = "One table, one key." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The API is built." } } },
@@ -156,7 +156,7 @@ steps = [
 
 # Tech accepts both of its workers' reports and reports the site.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The API is built." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The API is built." }
 steps = [
   { call = { review = { task = "{{mobile.task}}", verdict = "accept" } } },
   { call = { review = { task = "{{api.task}}", verdict = "accept" } } },
@@ -166,7 +166,7 @@ steps = [
 
 # The project lead accepts the site while its question to the builder is still open.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The site is built." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "The site is built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site is in; the PRD is next.", done = 35 } } } },
@@ -175,7 +175,7 @@ steps = [
 
 # The builder's answer: Marketing gets its first work, smoke tests go daily.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Forest greens." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Forest greens." }
 steps = [
   { call = { delegate = { to = { child = "{{pack:Team lead Marketing}}" }, task = { new = { title = "Write the launch copy", ask = "Short and warm.", attachments = [] } }, effort = "low" } }, save = "copy" },
   { call = { schedule = { when = { every = { first = 1794394800000, every = { secs = 86400, nanos = 0 } } }, does = { delegate = { to = "{{pack:Team lead Tech}}", title = "Run the smoke tests", ask = "Every morning.", effort = "low" } } } }, save = "smoke" },
@@ -185,7 +185,7 @@ steps = [
 
 # Marketing, a lead, writes nothing itself: a copywriter drafts the copy, and Marketing accepts it.
 [[turn]]
-when = { start_pack_contains = "ROLE: Marketing\n", input_contains = "Write the launch copy" }
+when = { start_pack_contains = "NAME: Marketing\n", input_contains = "Write the launch copy" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Copywriter", charter = "Writes the launch copy." } }, task = { new = { title = "Draft the launch copy", ask = "Two warm lines.", attachments = [] } }, effort = "low" } }, save = "draft" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The copy is with the copywriter.", done = 20 } } } },
@@ -193,7 +193,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Copywriter\n", input_contains = "Draft the launch copy" }
+when = { start_pack_contains = "NAME: Copywriter\n", input_contains = "Draft the launch copy" }
 steps = [
   { write = "copy/launch.md", content = "Grow something.\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Two lines drafted." } } },
@@ -201,7 +201,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Marketing\n", input_contains = "Two lines drafted." }
+when = { start_pack_contains = "NAME: Marketing\n", input_contains = "Two lines drafted." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Launch copy written." } } },
@@ -209,7 +209,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Launch copy written." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Launch copy written." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Copy in; waiting on the PRD.", done = 60 } } } },
@@ -226,7 +226,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Product\n", input_contains = "Two of three price per seat." }
+when = { start_pack_contains = "NAME: Product\n", input_contains = "Two of three price per seat." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "PRD proposed for approval: waitlist and plant grid." } } },
@@ -236,7 +236,7 @@ steps = [
 # The final report, which covers the brief's Launch heading and merges the project lead's branch into
 # the project's main branch.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "PRD proposed for approval" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "PRD proposed for approval" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Fernleaf is ready: the site, the copy and the PRD are in.", coverage = [{ requirement = "Launch Fernleaf", spec = "specs/brief.md#launch", met = true, how = "Reviewed the site, launch copy and proposed PRD." }] } } },
@@ -245,7 +245,7 @@ steps = [
 
 # Each morning's smoke tests, a fresh task each time.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Run the smoke tests" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Run the smoke tests" }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Smoke tests pass." } } },
@@ -253,7 +253,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Smoke tests pass." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Smoke tests pass." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -262,6 +262,6 @@ steps = [
 
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nhi" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nhi" }
 repeat = true
 steps = [{ call = { post = { to = "lead", text = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } }]

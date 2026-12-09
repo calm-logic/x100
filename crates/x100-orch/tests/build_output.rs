@@ -28,7 +28,7 @@ fn builds(role: &str, kib: usize, tracked: bool) -> String {
     format!(
         r#"
 [[turn]]
-when = {{ start_pack_contains = "ROLE: {role}\n", input_contains = "Task: " }}
+when = {{ start_pack_contains = "NAME: {role}\n", input_contains = "Task: " }}
 steps = [
 {ignore}  {{ write = "target/CACHEDIR.TAG", content = "{TAG}" }},
   {{ write = "target/debug/.fingerprint/mark", content = "m" }},
@@ -44,7 +44,7 @@ steps = [
 
 const LEAD: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { team_leads = [
       { role = "Alpha", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 },
@@ -55,7 +55,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { to = { child = "{{team.Beta}}" }, task = { new = { title = "beta-work", ask = "Build.", attachments = [] } }, effort = "low" } }, save = "b" },
@@ -63,7 +63,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -71,7 +71,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n" }
+when = { start_pack_contains = "NAME: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 "#;
@@ -80,7 +80,7 @@ fn rebuilds(role: &str, kib: usize) -> String {
     format!(
         r#"
 [[turn]]
-when = {{ start_pack_contains = "ROLE: {role}\n", input_contains = "build again" }}
+when = {{ start_pack_contains = "NAME: {role}\n", input_contains = "build again" }}
 repeat = true
 steps = [
   {{ write = "target/CACHEDIR.TAG", content = "{TAG}" }},
@@ -108,7 +108,7 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 1.0, output = 5.0 }}
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Alpha\n", input_contains = "please stall" }}
+when = {{ start_pack_contains = "NAME: Alpha\n", input_contains = "please stall" }}
 steps = [{{ text = "Building." }}, {{ stall = true }}]
 
 [[turn]]
@@ -117,12 +117,12 @@ repeat = true
 steps = [{{ write = "told.txt", content = "{{{{input}}}}" }}, {{ text = "Noted." }}]
 {rebuild_alpha}{rebuild_beta}{alpha}{beta}
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Alpha\n" }}
+when = {{ start_pack_contains = "NAME: Alpha\n" }}
 repeat = true
 steps = [{{ text = "Resting." }}]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Beta\n" }}
+when = {{ start_pack_contains = "NAME: Beta\n" }}
 repeat = true
 steps = [{{ text = "Resting." }}]
 {LEAD}"#,

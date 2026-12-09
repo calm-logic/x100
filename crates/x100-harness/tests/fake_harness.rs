@@ -143,11 +143,11 @@ async fn the_fake_replays_a_script_deterministically() {
 
 const BRANCHING: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead", input_contains = "brief" }
+when = { start_pack_contains = "NAME: Lead", input_contains = "brief" }
 steps = [{ text = "the project lead read the brief" }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: lead" }
+when = { start_pack_contains = "NAME: lead" }
 repeat = true
 steps = [{ text = "the lead got: {{input}}" }]
 
@@ -170,7 +170,7 @@ fn texts(outputs: &[ConnectionOutput]) -> Vec<String> {
 async fn a_script_branches_on_markers_in_the_start_pack_and_the_input() {
     let s = setup(BRANCHING);
     let mut lead_spec = spec_in(&s.work);
-    lead_spec.start_pack = "ROLE: Lead of the project".into();
+    lead_spec.start_pack = "NAME: Lead of the project".into();
     let mut lead = s.harness.start(lead_spec).await.unwrap();
     lead.turn("the report from a lead").await.unwrap();
     assert_eq!(texts(&until_end(&mut lead).await), ["a report arrived"]);
@@ -191,7 +191,7 @@ async fn a_script_branches_on_markers_in_the_start_pack_and_the_input() {
     }
 
     let mut team_lead_spec = spec(2, &s.work, "fake-small", Effort::Low);
-    team_lead_spec.start_pack = "ROLE: lead, design".into();
+    team_lead_spec.start_pack = "NAME: lead, design".into();
     let mut team_lead = s.harness.start(team_lead_spec).await.unwrap();
     for input in ["first task", "second task"] {
         team_lead.turn(input).await.unwrap();
@@ -218,7 +218,7 @@ steps = [
 async fn a_script_reads_labelled_lines_of_its_input_and_start_pack() {
     let s = setup(LOOKING_UP);
     let mut lookup_spec = spec_in(&s.work);
-    lookup_spec.start_pack = "ROLE: Tech\nYour id: agt_7\n\nCHARTER:\nBuild.\n".into();
+    lookup_spec.start_pack = "NAME: Tech\nYour id: agt_7\n\nCHARTER:\nBuild.\n".into();
     let mut handle = s.harness.start(lookup_spec).await.unwrap();
     handle
         .turn("A task for you.\n  Task: tsk_3 (Build the site)\nDelegated by: agt_1 (Project lead)\nTask: tsk_9")

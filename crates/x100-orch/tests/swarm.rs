@@ -22,7 +22,7 @@ price = { input = 1.0, output = 5.0 }
 # Project lead registers local + Homebox environments, forms Tech, and delegates the optimization
 # task linked to the latency heading of the builder's spec file.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Optimize the query engine" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Optimize the query engine" }
 steps = [
   { call = { upsert_environment = { name = "local-bench", kind = { local = {} }, purpose = "compute", status = "active" } }, save = "env_local" },
   { call = { upsert_environment = { name = "staging-homebox", kind = { homebox = { instance = "https://hb.example", project_id = "hb_1", project_name = "query-engine", environment = "staging" } }, purpose = "staging", url = "https://staging.hb.example", status = "active" } }, save = "env_hb" },
@@ -34,7 +34,7 @@ steps = [
 # Tech creates one durable Optimizer worker with
 # max_concurrency = 3, and delegates 3 competing strategies concurrently to that single worker.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Optimize query engine" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Optimize query engine" }
 steps = [
   { call = { create_worker = { role = "Optimizer", charter = "Implements and benchmarks one query optimization strategy per task.", manager = false, max_concurrency = 3 } }, save = "opt" },
   { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { title = "Strategy A: index scan", ask = "Implement strategy_a.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "a" },
@@ -45,7 +45,7 @@ steps = [
 
 # Three concurrent copies of Optimizer, each in its own branch and sandbox.
 [[turn]]
-when = { start_pack_contains = "ROLE: Optimizer\n", input_contains = "Strategy A: index scan" }
+when = { start_pack_contains = "NAME: Optimizer\n", input_contains = "Strategy A: index scan" }
 steps = [
   { sleep_ms = 120 },
   { write = "strategy_a.rs", content = "pub fn run() -> u32 { 42 }\n" },
@@ -55,7 +55,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Optimizer\n", input_contains = "Strategy B: vectorized hash" }
+when = { start_pack_contains = "NAME: Optimizer\n", input_contains = "Strategy B: vectorized hash" }
 steps = [
   { sleep_ms = 120 },
   { write = "strategy_b.rs", content = "pub fn run() -> u32 { 11 }\n" },
@@ -64,7 +64,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Optimizer\n", input_contains = "Strategy C: bloom filter" }
+when = { start_pack_contains = "NAME: Optimizer\n", input_contains = "Strategy C: bloom filter" }
 steps = [
   { sleep_ms = 120 },
   { write = "strategy_c.rs", content = "pub fn run() -> u32 { 68 }\n" },
@@ -74,21 +74,21 @@ steps = [
 
 # Tech reviews each strategy as reports arrive: accept B (winner), discard A and C.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Strategy A benchmarked" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Strategy A benchmarked" }
 steps = [
   { call = { review = { task = "{{a.task}}", verdict = { discard = { reason = "Slower than vectorized hash (42ms vs 11ms)." } } } } },
   { call = { update_task = { task = "{{input:Current task}}", progress = { note = "Discarded Strategy A.", done = 60 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Strategy C benchmarked" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Strategy C benchmarked" }
 steps = [
   { call = { review = { task = "{{c.task}}", verdict = { discard = { reason = "Slower than vectorized hash (68ms vs 11ms)." } } } } },
   { call = { update_task = { task = "{{input:Current task}}", progress = { note = "Discarded Strategy C.", done = 75 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Strategy B benchmarked" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Strategy B benchmarked" }
 steps = [
   { call = { review = { task = "{{b.task}}", verdict = "accept" } } },
   { call = { update_task = { task = "{{input:Current task}}", progress = { note = "Accepted Strategy B.", done = 85 } } } },
@@ -97,7 +97,7 @@ steps = [
 # Once Tech has reviewed all three reports (in any arrival order under concurrency), a nudge or
 # follow-up turn reports the winning strategy to project lead.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "ended with your task neither reported nor waited on" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "ended with your task neither reported nor waited on" }
 repeat = true
 steps = [
   { call = { review = { task = "{{a.task}}", verdict = { discard = { reason = "Slower than vectorized hash (42ms vs 11ms)." } } } } },
@@ -107,7 +107,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Strategy B won" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Strategy B won" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Vectorized hash optimization landed (11ms p99)." } } },

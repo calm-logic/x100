@@ -20,7 +20,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship two features" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship two features" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship two features", ask = "Ship features A and B.", attachments = [] } }, effort = "medium" } }, save = "epic" },
@@ -29,7 +29,7 @@ steps = [
 
 # Tech makes Platform, a manager that runs two tasks at once, and gives it Feature A.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Ship two features" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship two features" }
 steps = [
   { call = { create_worker = { role = "Platform", charter = "Runs features, two at once.", manager = true, max_concurrency = 2 } }, save = "p" },
   { call = { delegate = { to = { child = "{{p.agent}}" }, task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
@@ -39,7 +39,7 @@ steps = [
 # Back with Platform after its merge: Platform reports it to Tech. First, so the task coming back
 # is not taken for the task arriving.
 [[turn]]
-when = { start_pack_contains = "ROLE: Platform\n", input_contains = "it is back with you" }
+when = { start_pack_contains = "NAME: Platform\n", input_contains = "it is back with you" }
 repeat = true
 steps = [
   # Long enough for both of Coder's landings to reach main first, so a landing that carries
@@ -50,7 +50,7 @@ steps = [
 
 # Platform starts A itself, makes Coder, says who it is, and hands A on whole.
 [[turn]]
-when = { start_pack_contains = "ROLE: Platform\n", input_contains = "A task for you: Feature A" }
+when = { start_pack_contains = "NAME: Platform\n", input_contains = "A task for you: Feature A" }
 steps = [
   { write = "a_platform.txt", content = "A, begun by Platform\n" },
   { call = { create_worker = { role = "Coder", charter = "Writes features, two at once.", manager = false, max_concurrency = 2 } }, save = "c" },
@@ -61,14 +61,14 @@ steps = [
 
 # Tech gives Platform Feature B, naming Coder in its ask.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder is ready." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder is ready." }
 steps = [
   { call = { delegate = { to = { child = "{{p.agent}}" }, task = { new = { title = "Feature B", ask = "Build feature B.\nCoder: {{input:Coder}}", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Platform has A and B.", done = 30 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Platform\n", input_contains = "A task for you: Feature B" }
+when = { start_pack_contains = "NAME: Platform\n", input_contains = "A task for you: Feature B" }
 steps = [
   { write = "b_platform.txt", content = "B, begun by Platform\n" },
   { call = { delegate = { to = { child = "{{input:Coder}}" }, task = { held = "{{input:Task}}" }, effort = "low" } } },
@@ -76,7 +76,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Feature A" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature A" }
 steps = [
   { sleep_ms = 100 },
   { write = "a_coder.txt", content = "A, finished by Coder\n" },
@@ -84,7 +84,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Feature B" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature B" }
 steps = [
   { sleep_ms = 100 },
   { write = "b_coder.txt", content = "B, finished by Coder\n" },
@@ -92,7 +92,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Platform\n", input_contains = "Coder finished" }
+when = { start_pack_contains = "NAME: Platform\n", input_contains = "Coder finished" }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -100,7 +100,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Platform ships it." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Platform ships it." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },

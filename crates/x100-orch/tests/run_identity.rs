@@ -19,7 +19,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Fix the defects" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Fix the defects" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Fix the defects", ask = "Fix them all.", attachments = [] } }, effort = "medium" } } },
@@ -27,14 +27,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Implementer\n", input_contains = "A task for you: Fix D5-D9" }
+when = { start_pack_contains = "NAME: Implementer\n", input_contains = "A task for you: Fix D5-D9" }
 steps = [
   { text = "on D5-D9" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Fixed D5-D9." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Implementer\n", input_contains = "Start D5 with the parser." }
+when = { start_pack_contains = "NAME: Implementer\n", input_contains = "Start D5 with the parser." }
 steps = [
   { usage = { input = 5000, output = 500 } },
   { text = "noted, with no task in hand" },
@@ -43,7 +43,7 @@ steps = [
 
 const AFTER_A_TASK: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Fix the defects" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Fix the defects" }
 steps = [
   { call = { create_worker = { role = "Implementer", charter = "Fixes defects." } }, save = "i" },
   { call = { delegate = { to = { child = "{{i.agent}}" }, task = { new = { title = "Fix D1-D4", ask = "Fix defects D1 to D4.", attachments = [] } }, effort = "low" } } },
@@ -51,14 +51,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Implementer\n", input_contains = "A task for you: Fix D1-D4" }
+when = { start_pack_contains = "NAME: Implementer\n", input_contains = "A task for you: Fix D1-D4" }
 steps = [
   { usage = { input = 1000, output = 100 } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Fixed D1-D4." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Fixed D1-D4." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Fixed D1-D4." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { message = { to = { agent = "{{input:From}}" }, body = "Start D5 with the parser.", attachments = [] } } },
@@ -67,7 +67,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Fixed D5-D9." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Fixed D5-D9." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Both are in.", done = 90 } } } },
@@ -76,7 +76,7 @@ steps = [
 
 const AFTER_NO_TASK: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Fix the defects" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Fix the defects" }
 steps = [
   { call = { create_worker = { role = "Implementer", charter = "Fixes defects." } }, save = "i" },
   { call = { message = { to = { agent = "{{i.agent}}" }, body = "Read the code first.", attachments = [] } } },
@@ -84,13 +84,13 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Implementer\n", input_contains = "Read the code first." }
+when = { start_pack_contains = "NAME: Implementer\n", input_contains = "Read the code first." }
 steps = [
   { call = { message = { to = { agent = "{{input:From}}" }, body = "I have read the code.", attachments = [] } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "I have read the code." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "I have read the code." }
 steps = [
   { call = { delegate = { to = { child = "{{input:From}}" }, task = { new = { title = "Fix D5-D9", ask = "Fix defects D5 to D9.", attachments = [] } }, effort = "low" } } },
   { call = { message = { to = { agent = "{{input:From}}" }, body = "Start D5 with the parser.", attachments = [] } } },
@@ -98,7 +98,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Fixed D5-D9." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Fixed D5-D9." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Both are in.", done = 90 } } } },

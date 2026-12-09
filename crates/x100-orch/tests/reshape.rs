@@ -266,14 +266,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Code it" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Code it" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Coder", charter = "Writes the code." } }, task = { new = { title = "Write it", ask = "Write it.", attachments = [] } }, effort = "low" } }, save = "write" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Coder.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n" }
+when = { start_pack_contains = "NAME: Coder\n" }
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Written." } } },
 ]
@@ -366,7 +366,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Scribe\n" }
+when = { start_pack_contains = "NAME: Scribe\n" }
 steps = [
   { write = "scouted.md", content = "Found it." },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Written down." } } },

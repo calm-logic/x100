@@ -81,7 +81,7 @@ when = {{ input_contains = "Start: steer-read" }}
 steps = [{look}, {wait_flag}, {look}, {{ text = "Turn over." }}]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Start: steer-closed" }}
+when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "Start: steer-closed" }}
 steps = [
   {{ call = {{ form_team = {{ team_leads = [{{ role = "Tech", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Steer-closed work", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }} }},
@@ -89,7 +89,7 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Current task: " }}
+when = {{ start_pack_contains = "NAME: Tech\n", input_contains = "Current task: " }}
 steps = [{started}, {wait_flag}, {post_unreported}, {wait_closed}, {{ text = "Turn over." }}]
 {TAIL}"#
     )

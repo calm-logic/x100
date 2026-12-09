@@ -107,7 +107,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Built." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Built." }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
@@ -118,7 +118,7 @@ steps = [
 # The leads. Each hands its task to a new developer, and accepts what comes back.
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the books" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the books" }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
@@ -127,7 +127,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Raise the score from 8" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Raise the score from 8" }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
@@ -136,7 +136,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Product\n", input_contains = "A task for you: Raise the score from 15" }
+when = { start_pack_contains = "NAME: Product\n", input_contains = "A task for you: Raise the score from 15" }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
@@ -145,7 +145,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Product\n", input_contains = "A task for you: Raise the score from 21" }
+when = { start_pack_contains = "NAME: Product\n", input_contains = "A task for you: Raise the score from 21" }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },

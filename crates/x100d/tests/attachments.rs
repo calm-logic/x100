@@ -22,7 +22,7 @@ price = { input = 1.0, output = 5.0 }
 
 # The project lead's copy of the builder's message, sent back to the builder whole.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }
 steps = [
   { call = { raise_task = { title = "SHIP", ask = "Read the plan.", attachments = ["{{input:Attached}}"], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
@@ -33,7 +33,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A report on Read the plan" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A report on Read the plan" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   # The merge lands in the accept, so the report goes up in the same turn.
@@ -42,7 +42,7 @@ steps = [
 
 # The builder's comment on the finished task, sent back to the builder whole.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A comment from the builder" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A comment from the builder" }
 repeat = true
 steps = [
   { call = { post = { to = "lead", text = "{{input}}", attachments = [] } } },
@@ -51,7 +51,7 @@ steps = [
 # Tech reads the file by the id its own task item gave it, reports what it read, and passes the
 # id on as evidence.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Read the plan" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Read the plan" }
 steps = [
   { call = { read_file = { file = "{{input:Attached}}" } }, save = "read" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "{{read}}", evidence = [{ kind = { artifact = { media_type = "text/plain" } }, file = "{{input:Attached}}", summary = "The plan I read" }] } } },

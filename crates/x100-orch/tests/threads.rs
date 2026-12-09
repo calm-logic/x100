@@ -23,7 +23,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the waitlist" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the waitlist" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low" } }, save = "story" },
@@ -31,28 +31,28 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Waitlist form" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Waitlist form" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes pages." } }, task = { new = { title = "Write the form", ask = "Name and email.", attachments = [] } }, effort = "low" } }, save = "form" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With UI.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: UI\n", input_contains = "A task for you: Write the form" }
+when = { start_pack_contains = "NAME: UI\n", input_contains = "A task for you: Write the form" }
 steps = [
   { write = "index.html", content = "<form><input name=name><input name=email></form>\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The form asks for a name and an email.", no_evidence = "This test has no browser." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The form asks for a name and an email." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The form asks for a name and an email." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist form is in." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A report on Waitlist form" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A report on Waitlist form" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist is live." } } },
@@ -61,7 +61,7 @@ steps = [
 # The builder's comment on the finished story reaches Tech, which owns it. The change it asks for
 # is new work, so Tech raises it under the story and says so in the thread.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Ask for the email only" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Ask for the email only" }
 steps = [
   { call = { raise_task = { title = "Email only", ask = "Drop the name field: ask for the email only.", attachments = [], parent = "{{input:On}}" } }, save = "change" },
   { call = { post = { to = "{{input:On}}", text = "That form is finished, so this is new work: raised as {{change.task}} for the project lead.", in_reply_to = "{{input:Comment}}" } } },
@@ -69,7 +69,7 @@ steps = [
 
 # The raised change reaches the project lead, which takes it up for the builder and hands it to Tech.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A task was raised for you to hand out: Email only" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A task was raised for you to hand out: Email only" }
 steps = [
   { call = { start_task = { task = "{{input:Task}}" } } },
   { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Make the form email-only", ask = "Drop the name field.", attachments = [], parent = "{{input:Task}}" } }, effort = "low" } }, save = "fix" },
@@ -78,34 +78,34 @@ steps = [
 
 # Supervisor alert when Tech replies on the story thread: noted without ping-ponging.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "That form is finished, so this is new work" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "That form is finished, so this is new work" }
 steps = [
   { text = "Noted Tech's reply." },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Make the form email-only" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Make the form email-only" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Forms", charter = "Changes forms." } }, task = { new = { title = "Drop the name field", ask = "Email only.", attachments = [] } }, effort = "low" } }, save = "drop" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "With Forms.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Forms\n", input_contains = "A task for you: Drop the name field" }
+when = { start_pack_contains = "NAME: Forms\n", input_contains = "A task for you: Drop the name field" }
 steps = [
   { write = "index.html", content = "<form><input name=email></form>\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The form takes the email only.", no_evidence = "This test has no browser." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The form takes the email only." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The form takes the email only." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Email only now." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Email only now." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Email only now." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The form asks for the email only." } } },

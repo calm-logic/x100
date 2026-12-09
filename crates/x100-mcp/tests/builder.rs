@@ -30,7 +30,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the MCP demo" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the MCP demo" }
 steps = [
   { text = "The builder wants a demo." },
   { call = { post = { to = "lead", text = "A demo it is. Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
@@ -46,7 +46,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Green." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Green." }
 steps = [
   { call = { post = { to = "lead", text = "Green it is.", attachments = [] } } },
 ]
@@ -1350,7 +1350,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ask me three things" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ask me three things" }
 steps = [
   { call = { post = { to = "lead", text = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { write = "specs/request.md", content = "# Request\n\n## Request\nWhat the builder asked for.\n" },
@@ -1723,11 +1723,11 @@ fn dump(client: &Client, project: x100_core::id::ProjectId) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn mcp_pages_keep_a_runs_reference_and_increase_its_count() {
     let beginning = SCRIPT
-        .find("[[turn]]\nwhen = { start_pack_contains = \"ROLE: Lead")
+        .find("[[turn]]\nwhen = { start_pack_contains = \"NAME: Lead")
         .unwrap();
     let ending = SCRIPT[beginning..]
         .find(
-            "[[turn]]\nwhen = { start_pack_contains = \"ROLE: Lead\\n\", input_contains = \"Green.",
+            "[[turn]]\nwhen = { start_pack_contains = \"NAME: Lead\\n\", input_contains = \"Green.",
         )
         .unwrap()
         + beginning;
@@ -1735,7 +1735,7 @@ async fn mcp_pages_keep_a_runs_reference_and_increase_its_count() {
         .collect::<Vec<_>>()
         .join("\n");
     let script = format!(
-        "{}[[turn]]\nwhen = {{ start_pack_contains = \"ROLE: Lead\\n\", input_contains = \"Build the MCP demo\" }}\nsteps = [\n{steps}\n]\n\n{}",
+        "{}[[turn]]\nwhen = {{ start_pack_contains = \"NAME: Lead\\n\", input_contains = \"Build the MCP demo\" }}\nsteps = [\n{steps}\n]\n\n{}",
         &SCRIPT[..beginning],
         &SCRIPT[ending..]
     );
@@ -2256,7 +2256,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nShow a thread" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nShow a thread" }
 steps = [
   { call = { raise_task = { title = "Show a thread", ask = "Show a thread.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
@@ -2265,7 +2265,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nInspect the task" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nInspect the task" }
 steps = [
   { thinking = "Is a helper worth it here?", source = "t-1" },
   { run = "true" },

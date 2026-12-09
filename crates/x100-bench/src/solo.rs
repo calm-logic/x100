@@ -30,7 +30,7 @@ pub const EFFORT: Effort = Effort::Medium;
 
 fn start_pack(brief: &str) -> String {
     format!(
-        "ROLE: Developer\nYou are one coding agent working alone in this repository, with no \
+        "NAME: Developer\nYou are one coding agent working alone in this repository, with no \
          team. The builder's brief follows.\n\n{brief}\n\nYou work in rounds. Each round you are \
          told the score so far; do what you judge will raise it most, and end your turn when \
          the round's work is done. Your work is committed after each turn and scored on a \

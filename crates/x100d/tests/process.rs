@@ -417,7 +417,7 @@ async fn the_thread_subscription_delivers_a_turns_entries_in_order() {
                 ..
             } => {
                 assert!(
-                    text.starts_with("PROJECT:") && text.contains("ROLE: Lead\n"),
+                    text.starts_with("PROJECT:") && text.contains("NAME: Lead\n"),
                     "{text}"
                 );
                 Some("start_pack")

@@ -18,7 +18,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Try two strategies" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Try two strategies" }
 steps = [
   { call = { raise_task = { title = "Compare A and B", ask = "Compare A and B.", attachments = [], specs = ["specs/request.md#request"] } }, save = "setup" },
   { call = { start_task = { task = "{{setup.task}}" } } },
@@ -28,7 +28,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Try two strategies" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Try two strategies" }
 steps = [
   { call = { create_worker = { role = "Optimizer", charter = "Tries one strategy.", manager = false, max_concurrency = 2 } }, save = "w" },
   { call = { delegate = { to = { child = "{{w.agent}}" }, task = { new = { title = "Strategy A", ask = "Try A.", attachments = [] } }, effort = "low" } }, save = "a" },
@@ -37,7 +37,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Optimizer\n", input_contains = "A task for you: Strategy A" }
+when = { start_pack_contains = "NAME: Optimizer\n", input_contains = "A task for you: Strategy A" }
 steps = [
   { thinking = "Weighing index scans against a hash." },
   { child = "toolu_a", start = "Explore", detail = "look at the index" },
@@ -48,7 +48,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Optimizer\n", input_contains = "A task for you: Strategy B" }
+when = { start_pack_contains = "NAME: Optimizer\n", input_contains = "A task for you: Strategy B" }
 steps = [
   { child = "toolu_b", start = "Explore", detail = "look at the hash" },
   { child = "toolu_b", say = "The hash is on the email column." },

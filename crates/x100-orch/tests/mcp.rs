@@ -24,7 +24,7 @@ price = { input = 1.0, output = 5.0 }
 
 # The project lead forms a team of one lead, gives it a task and waits on the report.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Two at once" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Two at once" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "max" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build it", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "job" },

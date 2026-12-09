@@ -20,7 +20,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build feature R" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build feature R" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Feature R", ask = "Build R in three parts.", attachments = [] } }, effort = "medium" } }, save = "r" },
@@ -29,28 +29,28 @@ steps = [
 
 # The first report on R is sent back for a follow-up; the second is accepted.
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Feature R is done." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Feature R is done." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "X needs a follow-up part." } } } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "R is back with Tech.", done = 50 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Feature R is done." }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Feature R is done." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
 ]
 
 # R is back with Tech: it raises X' under R.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "X needs a follow-up part." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "X needs a follow-up part." }
 steps = [
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Part X follow-up", ask = "Finish X.", attachments = [] } }, effort = "low" } }, save = "x2" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder follows X up.", done = 80 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Feature R" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Feature R" }
 steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes parts.", manager = false, max_concurrency = 3 } }, save = "c" },
   { call = { post = { to = "{{input:Task}}", text = "Coder is on it.\nCoder: {{c.agent}}" } } },
@@ -61,7 +61,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Part Z, first try." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Part Z, first try." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "Z needs polish." } } } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder polishes Z.", done = 60 } } } },
@@ -70,7 +70,7 @@ steps = [
 # Each finished part is accepted, which lands it on main, and R is reported once nothing under it
 # is open: refused until then.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder: done." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder: done." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -80,28 +80,28 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "Z needs polish." }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "Z needs polish." }
 steps = [
   { write = "z.txt", content = "Z, polished\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part Z polished. Coder: done." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Part X follow-up" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Part X follow-up" }
 steps = [
   { write = "x2.txt", content = "X, followed up\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part X follow-up. Coder: done." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Part X" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Part X" }
 steps = [
   { write = "x.txt", content = "X\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part X. Coder: done." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Part Y" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Part Y" }
 steps = [
   { sleep_ms = 300 },
   { write = "y.txt", content = "Y\n" },
@@ -110,7 +110,7 @@ steps = [
 
 # Z reports after X and Y have landed, so its send-back finds main moved on from its start.
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Part Z" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Part Z" }
 steps = [
   { sleep_ms = 2500 },
   { write = "z.txt", content = "Z\n" },
@@ -305,7 +305,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship it" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship it" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship it", ask = "Ship it.", attachments = [] } }, effort = "medium" } }, save = "r" },
@@ -313,7 +313,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Ship it" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship it" }
 steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes code.", manager = false, max_concurrency = 1 } }, save = "c" },
   { call = { post = { to = "{{input:Task}}", text = "Coder: {{c.agent}}" } } },
@@ -323,7 +323,7 @@ steps = [
 
 # Once the list has landed, the second task goes out, so its branch starts from main with it.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The list is added." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The list is added." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Change the list", ask = "@ASK@", attachments = [] } }, effort = "low" } }, save = "b" },
@@ -331,20 +331,20 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The list is changed." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The list is changed." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Add the list" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Add the list" }
 steps = [
   { write = "list.txt", content = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The list is added." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Change the list" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Change the list" }
 steps = [
   { write = "list.txt", content = "@LIST@" },
   { write = "other.txt", content = "other\n" },
@@ -447,7 +447,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship both" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship both" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship both", ask = "Ship both.", attachments = [] } }, effort = "medium" } }, save = "r" },
@@ -455,7 +455,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Ship both" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship both" }
 steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes code.", manager = false, max_concurrency = 2 } }, save = "c" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "First colour", ask = "Red.", attachments = [] } }, effort = "low" } } },
@@ -464,21 +464,21 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Colour picked." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Colour picked." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: First colour" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: First colour" }
 steps = [
   { write = "colour.txt", content = "red\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Colour picked." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Second colour" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Second colour" }
 steps = [
   { sleep_ms = 1500 },
   { write = "colour.txt", content = "blue\n" },

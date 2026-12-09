@@ -37,7 +37,7 @@ steps = [
 # The project lead hands the greeting to a Greetings lead, which hands it to a worker under the title the
 # reflection replays; each reports once it accepts the report from below.
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Greeter\n", input_contains = "A task for you: Write the greeting" }}
+when = {{ start_pack_contains = "NAME: Greeter\n", input_contains = "A task for you: Write the greeting" }}
 repeat = true
 steps = [
   {{ write = "greeting.txt", content = "hello" }},
@@ -45,7 +45,7 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Greetings\n", input_contains = "A task for you: Greet the builder" }}
+when = {{ start_pack_contains = "NAME: Greetings\n", input_contains = "A task for you: Greet the builder" }}
 repeat = true
 steps = [
   {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Greeter", charter = "Writes greetings." }} }}, task = {{ new = {{ title = "Write the greeting", ask = "greeting.txt, saying hello.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
@@ -53,7 +53,7 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Greetings\n", input_contains = "Greeting written." }}
+when = {{ start_pack_contains = "NAME: Greetings\n", input_contains = "Greeting written." }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},

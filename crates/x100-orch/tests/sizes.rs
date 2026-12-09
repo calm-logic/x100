@@ -20,7 +20,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the waitlist" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the waitlist" }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low", size = 3 } }, save = "story" },
@@ -55,7 +55,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A report on Waitlist form" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A report on Waitlist form" }
 steps = [
   { call = { set_task_size = { task = "{{input:Report on}}", size = 4, why = "It took two areas." } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },

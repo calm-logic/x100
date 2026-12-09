@@ -30,7 +30,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Launch Fernleaf" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Launch Fernleaf" }
 steps = [
   { call = { post = { to = "lead", text = "Note 1 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { call = { post = { to = "lead", text = "Note 2 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
@@ -60,7 +60,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Launch Fernleaf" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Launch Fernleaf" }
 steps = [
   { call = { post = { to = "lead", text = "Fernleaf it is: a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { call = { raise_task = { title = "Launch Fernleaf", ask = "A waitlist page.", attachments = [], specs = ["specs/request.md#request"] } } },

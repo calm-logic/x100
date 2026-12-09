@@ -23,7 +23,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { team_leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "plan", ask = "Hand out the work.", attachments = [] } }, effort = "low" } } },
@@ -31,17 +31,17 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
 repeat = true
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n" }
+when = { start_pack_contains = "NAME: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n", input_contains = "Hand out the work." }
+when = { start_pack_contains = "NAME: Dev\n", input_contains = "Hand out the work." }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Long", charter = "Builds." } }, task = { new = { title = "long-one", ask = "Build it.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { new_worker = { role = "Later", charter = "Builds." } }, task = { new = { title = "w-later", ask = "Build it.", attachments = [] } }, effort = "low", priority = "later" } } },
@@ -51,12 +51,12 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Dev\n", input_contains = "Report on: " }
 repeat = true
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n" }
+when = { start_pack_contains = "NAME: Dev\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 
