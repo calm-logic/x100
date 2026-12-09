@@ -163,6 +163,39 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
 }
 
 #[test]
+fn a_run_row_that_moves_while_it_is_pressed_still_opens_its_agent() {
+    let mut run = Run::start();
+    let (client, project, window, mut vcx) = started(&mut run);
+    run.settle(&client, project);
+    pump_until(&mut vcx, "Research is listed", |vcx| {
+        bounds(vcx, "agent-Research").is_some()
+    });
+    let at = bounds(&mut vcx, "agent-Research").unwrap().center();
+    vcx.simulate_event(gpui::MouseDownEvent {
+        position: at,
+        modifiers: gpui::Modifiers::none(),
+        button: gpui::MouseButton::Left,
+        click_count: 1,
+        first_mouse: false,
+    });
+    vcx.update(|_, cx| zoom::set(cx, 2.0));
+    vcx.run_until_parked();
+    assert!(
+        bounds(&mut vcx, "agent-Research").is_none_or(|b| !b.contains(&at)),
+        "the row moved from under the pointer while it was pressed"
+    );
+    vcx.simulate_event(gpui::MouseUpEvent {
+        position: at,
+        modifiers: gpui::Modifiers::none(),
+        button: gpui::MouseButton::Left,
+        click_count: 1,
+    });
+    let research = role(&state(&client, project), "Research");
+    let team = team(window, &vcx, project);
+    assert_eq!(vcx.read(|cx| team.read(cx).focus()), Some(research));
+}
+
+#[test]
 fn research_carries_on_in_the_same_run_after_a_change_of_connection() {
     let mut run = Run::start();
     let (client, project, window, mut vcx) = started(&mut run);

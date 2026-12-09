@@ -78,6 +78,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     x100-mcp, x100-bench and x100-app ran again (613 of 613). The Stateright models (26), the protocol document's tests (6) and the stored-log round trip pass. None
     was skipped through `X100_SKIP`. The orchestrator's full run of ce18a745 passed 1,896 of 1,896 before the
     repair; a full run of the repair is still to do. Not verified on macOS.
+  - A flaky open in the app (x100-app `output`, from 5d4c4362). The Team table lists runs and hides closed ones,
+    so it moves as runs close; a press on a row, or on its `…`, that moved before the release was dropped by gpui
+    and opened nothing (Research's row was pressed at y 293.5 and released over it at y 149.5). Ten runs each of the
+    `output` tests: 807c519a 10 of 10, ce18a745 7 of 10, ef27f8b3 9 of 10. The rows and the `…` now act when
+    pressed; a new test presses Research's row, zooms the window so the row moves, releases, and finds Research
+    open (it failed before the change). After it, the `output` tests passed 20 runs of 20 and x100-app 151 of 151.
   - Left for K5b2: `delegate { reuse }` of a finished run and its wording in the guide and skills, discovery of
     child runs through `thread { kind: subagent }`, the admission bounds `max_delegation_depth` and
     `max_open_children`, `runs.list`'s "whether a parent could reuse it", and keying dispatch by run, since a

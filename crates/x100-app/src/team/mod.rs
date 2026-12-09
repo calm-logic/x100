@@ -3,7 +3,9 @@ mod row;
 mod threads;
 
 use crate::zoom::px;
-use gpui::{AnyElement, Context, Entity, FontWeight, Subscription, Window, div, prelude::*};
+use gpui::{
+    AnyElement, Context, Entity, FontWeight, MouseButton, Subscription, Window, div, prelude::*,
+};
 use x100_client::Change;
 use x100_core::fold::{ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
@@ -302,7 +304,10 @@ impl TeamView {
                             .child(row.name),
                     )
                     .child(status)
-                    .on_click(cx.listener(move |this, _, _, cx| this.open(Some(agent), cx)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| this.open(Some(agent), cx)),
+                    )
             }))
             .when(more, |d| {
                 d.child(
@@ -315,10 +320,13 @@ impl TeamView {
                         } else {
                             "…"
                         })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.idle_expanded = !this.idle_expanded;
-                            cx.notify();
-                        })),
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.idle_expanded = !this.idle_expanded;
+                                cx.notify();
+                            }),
+                        ),
                 )
             })
             .into_any_element()

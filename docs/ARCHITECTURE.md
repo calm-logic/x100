@@ -4298,7 +4298,7 @@ the model picker and chat thought headers, sidebar items, tab bar items, left-dr
 secondary actions) use `widgets::clickable` / `widgets::clickable_active`, resting at
 `theme::INTERACTIVE_IDLE_OPACITY` and brightening to full white on hover. The sidebar is resizable by dragging
 between it and the chat panel, shows each project's agent count as a number beside an agent icon, and opens
-Settings for every project from a gear icon in its bottom-left corner. The Team tab reads its rows from `x100_client::team_view`: the lineage of runs from the project lead, one indented row per run, named by its task's title (the project's name for a run that holds none). Worker and project lead
+Settings for every project from a gear icon in its bottom-left corner. The Team tab reads its rows from `x100_client::team_view`: the lineage of runs from the project lead, one indented row per run, named by its task's title (the project's name for a run that holds none). A row, and the `…` that shows the closed runs, act when pressed rather than on release: the list moves as runs open and close, and gpui drops a click whose element moved between press and release. Worker and project lead
 conversations assemble run blocks and project messages with `x100_client::thread_view`. Task
 discussions use the same message block and scrolling list in the app. The worker header opens Skills
 and Events beside the thread, keeping the reader's place. A task link stays above the scrolling area.
