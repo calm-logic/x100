@@ -1131,7 +1131,7 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
 - **Nothing is lost on retirement.** Anything the agent must keep is written to its progress note
   before a connection is retired. A warm connection needs no extra turn for this: an idle agent has reported its task,
   and a waiting one wrote its progress note when it called `wait`.
-- **Observability.** `BudgetView` derives project-wide and per-role (Project lead, Leads, Workers) prompt cache hit
+- **Observability.** `BudgetView` derives project-wide and per-group (the project lead and other agents) prompt cache hit
   ratios (`cache_read / all_input`), warm-reused turns vs total turns, and cold vs resumed lease starts directly
   from the event log, shown in the Budget tab of both interfaces and in `x100-bench` reports.
 

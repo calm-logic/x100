@@ -447,8 +447,10 @@ Each item is tagged:
   30 days or the project's whole life, the bar's length following the range. The agents' `search_tasks` and the
   builder's MCP `tasks` take the same filter (owner: "give task filter and free-form search functionality to agents
   in both MCPs"), and MCP `tasks_over_time` reads the chart's numbers.
-- **v1** The project lead and leads raise tasks with `raise_task`. The builder can also create tasks directly over MCP or ask the project lead through project chat. Workers do not raise tasks either: their own structured progress goes to
-  `update_task` (text-only progress notes become a task `post`), and bugs or follow-ups they discover go to their lead via `message`, `post` or their `report`.
+- **v1** Every agent raises tasks with `raise_task`. The builder can also create tasks directly over MCP or ask the
+  project lead through project chat. An agent's own structured progress goes to `update_task` (text-only progress
+  notes become a task `post`), and a bug or follow-up it finds goes into a task it raises or to its delegator via
+  `message`, `post` or its `report`.
 - **v1** Use `search_tasks` with `status: ["open"]` to find a planned task's roadmap number and id, and
   `search_tasks` again to check for a duplicate before raising one: it filters by words (in the title,
   description and comments), status, assignees, parent, any task above, spec, priorities, sizes, levels and when a
