@@ -310,6 +310,7 @@ impl Env {
         options.startup_timeout = STARTUP;
         let client = Client::connect(options).await.expect("the daemon answers");
         uncontained_if_no_sandbox(&client).await;
+        without_host_room_floors(&client).await;
         client
     }
 
@@ -384,6 +385,18 @@ pub async fn uncontained_if_no_sandbox(client: &Client) {
         })
         .await
         .expect("the setting is taken");
+}
+
+pub async fn without_host_room_floors(client: &Client) {
+    for setting in [
+        x100_core::settings::DaemonSetting::MemoryFloor(x100_core::capacity::ByteCount(0)),
+        x100_core::settings::DaemonSetting::DiskFloor(x100_core::capacity::ByteCount(0)),
+    ] {
+        client
+            .request(x100_proto::SetDaemonSetting { setting })
+            .await
+            .expect("the setting is taken");
+    }
 }
 
 pub struct DaemonProc {
@@ -493,6 +506,7 @@ impl DaemonProc {
             }
         }
         uncontained_if_no_sandbox(&client).await;
+        without_host_room_floors(&client).await;
         client
     }
 
