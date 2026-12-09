@@ -777,3 +777,79 @@ fn with_specs_off_the_specs_tab_is_hidden_and_on_shows_it_again() {
     });
     assert!(!o.state().project().unwrap().settings.specs);
 }
+
+#[test]
+fn a_tasks_link_opens_its_heading_shows_missing_and_hides_with_specs_off() {
+    let mut o = script();
+    let launch = o
+        .state()
+        .tasks()
+        .find(|t| t.task.title == "Launch Fernleaf")
+        .expect("the lead raised the launch")
+        .task
+        .id;
+    let dir = o.run.rt.block_on(code_dir(&o.client, o.project));
+    let preamble: String = (1..=60)
+        .map(|n| format!("Line {n} of the preamble.\n\n"))
+        .collect();
+    let long = format!(
+        "# Brief\n\n{preamble}## Launch\nA waitlist page for Fernleaf.\n\n{preamble}## Later\nMore.\n"
+    );
+    commit_files(&dir, &[("specs/brief.md", &long)], "A longer brief");
+    let set = |o: &Open, on: bool| {
+        o.run
+            .rt
+            .block_on(
+                o.client
+                    .change_setting(o.project, x100_core::project::SettingChange::Specs(on)),
+            )
+            .expect("the setting is taken");
+    };
+    let open_launch = |o: &mut Open| {
+        let main = o.main();
+        o.vcx
+            .update(|_, cx| main.update(cx, |m, cx| m.open_task(launch, cx)));
+    };
+
+    open_launch(&mut o);
+    o.pump_until("the task shows its link", |vcx| {
+        bounds(vcx, "task-spec-link-0").is_some()
+    });
+    assert!(bounds(&mut o.vcx, "task-spec-missing-0").is_none());
+    set(&o, false);
+    o.pump_until("specs off hides the link", |vcx| {
+        bounds(vcx, "task-spec-link-0").is_none()
+    });
+    set(&o, true);
+    o.pump_until("specs on shows the link again", |vcx| {
+        bounds(vcx, "task-spec-link-0").is_some()
+    });
+
+    o.click("task-spec-link-0".into());
+    let main = o.main();
+    o.pump_until("the file opens scrolled to the heading", |vcx| {
+        let shown = vcx.read(|cx| {
+            main.read(cx)
+                .tab_view::<SpecsView>(Tab::Specs)
+                .and_then(|s| s.read(cx).shown().cloned())
+        });
+        let (Some(Ok(text)), Some(view), Some(at)) =
+            (shown, bounds(vcx, "spec-text"), bounds(vcx, "spec-file-at"))
+        else {
+            return false;
+        };
+        text.path == "specs/brief.md" && (at.top() - view.top()).abs() < gpui::px(60.)
+    });
+
+    commit_files(
+        &dir,
+        &[("specs/brief.md", "# Brief\n\n## Opening\nRenamed.\n")],
+        "The heading is renamed",
+    );
+    o.open::<TasksView>(Tab::Tasks);
+    o.click("thread-close".into());
+    open_launch(&mut o);
+    o.pump_until("the link is marked missing", |vcx| {
+        bounds(vcx, "task-spec-missing-0").is_some()
+    });
+}

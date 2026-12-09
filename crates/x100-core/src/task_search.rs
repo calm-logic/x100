@@ -283,7 +283,11 @@ impl Matcher {
             parent: task(&filter.parent)?,
             under: task(&filter.under)?,
             assignees,
-            spec: filter.spec.as_deref().map(SpecMatch::new),
+            spec: filter
+                .spec
+                .as_deref()
+                .filter(|_| state.specs_on())
+                .map(SpecMatch::new),
             query: filter
                 .query
                 .as_deref()
@@ -337,7 +341,7 @@ impl Matcher {
             return false;
         }
         if let Some(q) = &self.query
-            && !words_in(numbered, q)
+            && !words_in(state, numbered, q)
         {
             return false;
         }
@@ -393,7 +397,7 @@ impl SpecMatch {
     }
 }
 
-fn words_in(numbered: Numbered<'_>, query: &str) -> bool {
+fn words_in(state: &ProjectState, numbered: Numbered<'_>, query: &str) -> bool {
     let task = numbered.task;
     let mut text = format!(
         "{} {} {} {}",
@@ -402,7 +406,7 @@ fn words_in(numbered: Numbered<'_>, query: &str) -> bool {
         task.task.title,
         task.task.ask
     );
-    for link in &task.task.specs {
+    for link in state.shown_specs(task) {
         text.push(' ');
         text.push_str(link.as_str());
     }

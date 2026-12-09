@@ -48,7 +48,7 @@ fn main() {
 
                 remote_repo: false,
                 specs: true,
-                spec_dir: "specs".into(),
+                spec_dir: x100_core::spec::SPEC_DIR.into(),
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),

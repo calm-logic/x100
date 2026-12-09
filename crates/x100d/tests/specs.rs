@@ -1,8 +1,5 @@
 mod common;
 
-use std::path::Path;
-use std::process::Command;
-
 use common::*;
 use x100_client::{Client, ClientError, Options};
 use x100_core::id::{ProjectId, TaskId};
@@ -12,26 +9,6 @@ use x100_proto::*;
 
 const PRODUCT: &str =
     "# Product\n\n## Signup\nA form that takes an email.\n\n## PRD-12: Billing\nBy card.\n";
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .current_dir(dir)
-        .args([
-            "-c",
-            "user.name=Builder",
-            "-c",
-            "user.email=b@example.invalid",
-        ])
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?} failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap().trim().into()
-}
 
 struct Opened {
     env: Env,
@@ -55,6 +32,9 @@ async fn open() -> Opened {
         ],
         "The specs",
     );
+    std::os::unix::fs::symlink("../docs/notes.md", dir.join("specs/notes.md")).unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "A link in the spec folder"]);
     git(&dir, &["checkout", "-qb", "side"]);
     commit_files(
         &dir,
@@ -184,7 +164,7 @@ async fn the_list_is_mains_spec_files_and_headings_with_the_tasks_that_link_them
             .map(|f| f.path.as_str())
             .collect::<Vec<_>>(),
         ["specs/product.md"],
-        "docs/ is not the spec folder and specs/side.md is only on a branch"
+        "docs/ is not the spec folder, specs/side.md is only on a branch and specs/notes.md is a symlink"
     );
     let product = &list.files[0];
     assert_eq!(
@@ -260,6 +240,28 @@ async fn the_list_is_mains_spec_files_and_headings_with_the_tasks_that_link_them
             .collect::<Vec<_>>(),
         [(task, SpecLink::parse("specs/product.md#signup").unwrap())],
         "a heading that went is shown as missing"
+    );
+    let cancelled = o
+        .client
+        .request(UpdateTasks {
+            project: o.project,
+            items: vec![serde_json::json!({
+                "task": task,
+                "state": "cancel",
+                "reason": "Dropped for now",
+            })],
+        })
+        .await
+        .unwrap();
+    assert!(
+        matches!(&cancelled[0], TaskEditResult::Applied(_)),
+        "{cancelled:?}"
+    );
+    let list = o.list().await.unwrap();
+    assert!(
+        list.missing.is_empty(),
+        "a cancelled task's links are not listed as missing: {:?}",
+        list.missing
     );
     o.finish().await;
 }

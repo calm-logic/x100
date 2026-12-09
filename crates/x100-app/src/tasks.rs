@@ -161,10 +161,6 @@ impl Render for TaskRow {
             None => div().flex_none().w(px(14.)).into_any_element(),
         };
         let mut about = vec![m.code(), m.level.label().to_owned()];
-        if !m.specs.is_empty() {
-            let anchors: Vec<String> = m.specs.iter().map(|a| format!("#{a}")).collect();
-            about.push(anchors.join(", "));
-        }
         if m.raised_by != "-" {
             about.push(format!("raised by {}", m.raised_by));
         }
@@ -175,6 +171,9 @@ impl Render for TaskRow {
             0 => {}
             1 => about.push("1 comment".into()),
             n => about.push(format!("{n} comments")),
+        }
+        if !m.specs.is_empty() {
+            about.push(m.specs.join(", "));
         }
         let task = div()
             .flex()
@@ -853,6 +852,7 @@ impl TasksView {
             let listing = matches!(self.menu, Some(Menu::Fields | Menu::Field(_)));
             let words: Vec<(Field, String)> = self.with_project(cx, |p| {
                 set.iter()
+                    .filter(|f| f.offered(p))
                     .map(|f| (*f, f.summary(p, &self.folding.filter, now)))
                     .collect()
             });
@@ -987,6 +987,7 @@ impl TasksView {
         let summaries: Vec<(Field, Option<String>)> = self.with_project(cx, |p| {
             Field::EVERY
                 .into_iter()
+                .filter(|f| f.offered(p))
                 .map(|f| {
                     let set = f.is_set(&self.folding.filter);
                     (f, set.then(|| f.summary(p, &self.folding.filter, now)))
@@ -1189,11 +1190,18 @@ impl TasksView {
                 }))
             })
             .when(open, |d| {
-                let body = div().flex().flex_col().gap(px(12.)).children(
+                let offered: Vec<Field> = self.with_project(cx, |p| {
                     column
                         .fields()
                         .iter()
-                        .map(|f| self.field_menu(*f, false, cx).into_any_element())
+                        .copied()
+                        .filter(|f| f.offered(p))
+                        .collect()
+                });
+                let body = div().flex().flex_col().gap(px(12.)).children(
+                    offered
+                        .into_iter()
+                        .map(|f| self.field_menu(f, false, cx).into_any_element())
                         .collect::<Vec<_>>(),
                 );
                 let anchor = if column == Column::Task {

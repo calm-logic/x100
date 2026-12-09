@@ -384,7 +384,7 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
             extra.push(n);
         }
         if !r.specs.is_empty() {
-            extra.push(format!("specs {}", r.specs.join(", ")));
+            extra.push(r.specs.join(", "));
         }
         if let Some(task) = p.task(r.id) {
             if task.assigned_to_builder {

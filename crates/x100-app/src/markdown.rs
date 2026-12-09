@@ -390,23 +390,48 @@ impl Markdown {
         self.draw(id, Some(on_ref), list_item)
     }
 
+    pub fn render_blocks(&self, id: &SharedString) -> Vec<AnyElement> {
+        self.elements(id, None, list_item)
+    }
+
+    pub fn heading_block(&self, nth: usize) -> Option<usize> {
+        self.blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| matches!(b, Block::Heading(..)))
+            .nth(nth)
+            .map(|(i, _)| i)
+    }
+
     fn draw(
         &self,
         id: &SharedString,
         on_ref: Option<OnRef>,
-        mut render_item: impl FnMut(usize, usize, &str, &Inline, AnyElement) -> AnyElement,
+        render_item: impl FnMut(usize, usize, &str, &Inline, AnyElement) -> AnyElement,
     ) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .children(self.elements(id, on_ref, render_item))
+            .into_any_element()
+    }
+
+    fn elements(
+        &self,
+        id: &SharedString,
+        on_ref: Option<OnRef>,
+        mut render_item: impl FnMut(usize, usize, &str, &Inline, AnyElement) -> AnyElement,
+    ) -> Vec<AnyElement> {
         let mut n = 0u64;
         let mut item_idx = 0usize;
         let mut next = || {
             n += 1;
             ElementId::NamedInteger(id.clone(), n)
         };
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .children(self.blocks.iter().map(|block| -> AnyElement {
+        self.blocks
+            .iter()
+            .map(|block| -> AnyElement {
                 match block {
                     Block::Heading(level, body) => div()
                         .mt(px(4.))
@@ -478,8 +503,8 @@ impl Markdown {
                     }
                     Block::Rule => div().h(px(1.)).bg(theme::line()).into_any_element(),
                 }
-            }))
-            .into_any_element()
+            })
+            .collect()
     }
 }
 

@@ -273,7 +273,7 @@ impl MainPanel {
         self.open(Tab::Specs, cx);
         let view = self.view(Tab::Specs, cx);
         if let Ok(view) = view.downcast::<SpecsView>() {
-            view.update(cx, |s, cx| s.open_file(link.path().to_owned(), cx));
+            view.update(cx, |s, cx| s.open_link(link, cx));
         }
     }
 

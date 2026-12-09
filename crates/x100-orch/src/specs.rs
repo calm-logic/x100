@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use x100_core::id::{AgentId, TaskId};
 use x100_core::project::Settings;
 use x100_core::spec::{self, SpecLink, SpecList, SpecText};
+use x100_core::task::TaskState;
 use x100_store::Git;
 
 use crate::Refused;
@@ -113,6 +114,7 @@ pub(crate) fn list(ctx: &ProjectCtx) -> Result<SpecList, Refused> {
         }
         let links: Vec<_> = s
             .tasks()
+            .filter(|t| !matches!(t.state, TaskState::Cancelled(..)))
             .flat_map(|t| t.task.specs.iter().map(|l| (t.task.id, l.clone())))
             .collect();
         Ok((

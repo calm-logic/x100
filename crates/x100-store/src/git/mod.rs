@@ -215,15 +215,12 @@ impl Git {
         self.sync_in();
         name_ok(rev)?;
         name_ok(dir)?;
-        let listed = out(
-            &self.project,
-            ["ls-tree", "-r", "-z", "--name-only", rev, "--", dir],
-            &[],
-        )?;
+        let listed = out(&self.project, ["ls-tree", "-r", "-z", rev, "--", dir], &[])?;
         Ok(listed
             .split('\0')
-            .filter(|p| !p.is_empty())
-            .map(str::to_owned)
+            .filter_map(|entry| entry.split_once('\t'))
+            .filter(|(meta, _)| meta.starts_with("100644 ") || meta.starts_with("100755 "))
+            .map(|(_, path)| path.to_owned())
             .collect())
     }
 

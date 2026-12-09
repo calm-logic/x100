@@ -397,8 +397,8 @@ impl Tool {
                  failed into `InReview`, the project lead can also call `report` on it directly once the \
                  work is ready. A completed report opens the task's merge request: its branch's \
                  diff against main, for its delegator to accept (land on main as one commit) or \
-                 send back. Completed work gives `coverage`: each requirement of the ask, and \
-                 every spec heading the task links, by its `path#anchor` in `spec` (a report \
+                 send back. Completed work gives `coverage`: each requirement of the ask, and while specs \
+                 are on every spec heading the task links, by its `path#anchor` in `spec` (a report \
                  that leaves one out is refused), met \
                  or not, how you checked it with inputs of your own and not only the happy path, \
                  and what shows it: `evi_` ids from `add_evidence` or `record_evidence`, or a \

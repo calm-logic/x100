@@ -36,12 +36,18 @@ fn covered(requirement: &str, spec: Option<&str>, met: bool) -> Covered {
 }
 
 fn linked(s: &mut Scene) {
+    linked_to(
+        s,
+        vec![
+            link("specs/export.md#prd-3"),
+            link("specs/export.md#prd-4-tables-kept"),
+        ],
+    );
+}
+
+fn linked_to(s: &mut Scene, links: Vec<x100_core::spec::SpecLink>) {
     let mut state = s.state.clone();
     let mut seq = state.seq().unwrap().0;
-    let links = vec![
-        link("specs/export.md#prd-3"),
-        link("specs/export.md#prd-4-tables-kept"),
-    ];
     s.append(
         &mut state,
         &mut seq,
@@ -83,7 +89,7 @@ fn a_report_that_leaves_out_a_linked_spec_item_is_refused_naming_it() {
     assert!(one.contains("specs/export.md#prd-4-tables-kept"), "{one}");
     let both = vec![
         covered("Non-Latin text", Some("specs/export.md#prd-3"), true),
-        covered("Tables", Some("#PRD-4-tables-kept"), false),
+        covered("Tables", Some("specs/export.md#PRD-4-tables-kept"), false),
     ];
     s.call(backend, &report(api, both.clone()))
         .expect("every linked item is covered");
@@ -102,6 +108,78 @@ fn a_report_that_leaves_out_a_linked_spec_item_is_refused_naming_it() {
         coverage: vec![],
     };
     s.call(backend, &failed).expect("a failed report goes");
+}
+
+#[test]
+fn a_bare_anchor_covers_no_link_and_two_files_sharing_an_anchor_each_need_their_own_entry() {
+    let mut s = scene();
+    let (web, api_spec) = (
+        "specs/web.md#acceptance-criteria",
+        "specs/api.md#acceptance-criteria",
+    );
+    linked_to(&mut s, vec![link(web), link(api_spec)]);
+    let (backend, api) = (s.f.backend, s.f.api);
+    for bare in ["acceptance-criteria", "#acceptance-criteria"] {
+        let refused = s.refused(
+            backend,
+            &report(api, vec![covered("Both", Some(bare), true)]),
+        );
+        assert!(
+            refused.contains(&format!("`{bare}`")) && refused.contains("path#anchor"),
+            "{refused}"
+        );
+    }
+    let one = s.refused(backend, &report(api, vec![covered("Web", Some(web), true)]));
+    assert!(
+        one.contains(&format!("\"{api_spec}\"")) && !one.contains(&format!("\"{web}\"")),
+        "{one}"
+    );
+    s.call(
+        backend,
+        &report(
+            api,
+            vec![
+                covered("Web", Some(web), true),
+                covered("API", Some(api_spec), true),
+            ],
+        ),
+    )
+    .expect("each file's heading has its own entry");
+}
+
+#[test]
+fn an_entry_covers_a_link_that_resolves_to_the_same_heading() {
+    let mut s = scene();
+    linked_to(&mut s, vec![link("specs/export.md#PRD-3")]);
+    s.with_spec(
+        "specs/export.md",
+        "# Export\n## PRD-3: Non-Latin text\n## PRD-4: Tables kept\n",
+    );
+    let (backend, api) = (s.f.backend, s.f.api);
+    s.call(
+        backend,
+        &report(
+            api,
+            vec![covered(
+                "Text",
+                Some("specs/export.md#prd-3-non-latin-text"),
+                true,
+            )],
+        ),
+    )
+    .expect("the entry names the heading the link resolves to");
+    let other = s.refused(
+        backend,
+        &report(
+            api,
+            vec![covered(
+                "Tables",
+                Some("specs/export.md#prd-4-tables-kept"),
+                true,
+            )],
+        ),
+    );
+    assert!(other.contains("\"specs/export.md#PRD-3\""), "{other}");
 }
 
 #[test]

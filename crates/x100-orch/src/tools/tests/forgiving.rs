@@ -251,10 +251,10 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
     };
     for who in [lead, tech, platform] {
         assert!(s.state.task(story).is_some());
-        assert!(s.watches(who, story), "{who} watches the story");
+        assert!(s.observes(who, story), "{who} watches the story");
     }
-    assert!(!s.watches(s.f.product, story));
-    assert!(!s.watches(s.f.frontend, story));
+    assert!(!s.observes(s.f.product, story));
+    assert!(!s.observes(s.f.frontend, story));
     s.refused(migrator, &review(Verdict::Accept));
     for not_the_reviewer in [lead, tech] {
         let why = s.refused(not_the_reviewer, &review(Verdict::Accept));
@@ -296,7 +296,7 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
 }
 
 impl Scene {
-    fn watches(&self, agent: AgentId, task: TaskId) -> bool {
+    fn observes(&self, agent: AgentId, task: TaskId) -> bool {
         let held = self
             .state
             .agent(agent)

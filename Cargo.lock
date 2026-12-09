@@ -9026,11 +9026,13 @@ version = "0.1.0-dev"
 dependencies = [
  "base64 0.22.1",
  "proptest",
+ "pulldown-cmark",
  "serde",
  "serde_json",
  "stateright",
  "thiserror 2.0.21",
  "ulid",
+ "unicode-general-category",
  "x100-core",
 ]
 

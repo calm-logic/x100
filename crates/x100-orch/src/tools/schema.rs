@@ -119,8 +119,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     array(
                         covered(),
                         "For completed work: each requirement of the ask as you break it down, \
-                         and every spec heading the task links, with whether it is met, how you \
-                         checked it and what shows it.",
+                         with whether it is met, how you checked it and what shows it.",
                     ),
                 ),
             ],
@@ -173,7 +172,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     "query",
                     text(
                         "Words that must all appear, ignoring case, in a task's number, id, \
-                         title, ask (its description), comments or spec links.",
+                         title, ask (its description) or comments.",
                     ),
                 ),
                 (
@@ -204,7 +203,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     "spec",
                     text(
                         "Only tasks linking this spec heading: a link (`specs/product.md#signup`), \
-                         a spec file, or an anchor.",
+                         a spec file, or an anchor. `query` searches the links too.",
                     ),
                 ),
                 (
@@ -1458,8 +1457,9 @@ fn covered() -> Value {
             (
                 "spec",
                 text(
-                    "The spec heading it is, as the task links it (`specs/product.md#signup`). \
-                     Every one the task links must be given.",
+                    "The spec heading it is, as `path#anchor` with its file \
+                     (`specs/product.md#signup`), never a bare anchor. Every heading the task \
+                     links needs an entry of its own.",
                 ),
             ),
             (

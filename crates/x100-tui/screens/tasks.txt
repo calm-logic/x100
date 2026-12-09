@@ -4,7 +4,7 @@ In progress and planned. 5 finished tasks: f shows them.
 Enter thread · c comment · Space ← → fold · f finished
 TASK                                                                                                            STATUS
 ▾   Launch Fernleaf                                                                                             In progress
-    Needs you · T-001 · Epic · launch · by Lead · 5 of 7 done
+    Needs you · T-001 · Epic · by Lead · 5 of 7 done · specs/brief.md#launch
   ▾   Write the PRD                                                                                             In progress
       T-003 · Story · by Lead · 0 of 1 done · 2 comments
         Research competitors                                                                                    In progress

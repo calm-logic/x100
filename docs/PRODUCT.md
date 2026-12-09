@@ -132,7 +132,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    once the work it delegated under it is in: while a task under it is queued, in progress or waits for its
    review, a completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
    can always give up.
-9. An agent may message its immediate manager or any agent below it for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder in the lead thread with `post { to: "lead" }` (including question cards). Task and specification discussions stay on their threads via `post`, which carries zero state changes. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07.
+9. An agent may message its immediate manager or any agent below it for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder in the lead thread with `post { to: "lead" }` (including question cards). Task discussions stay on their threads via `post`, which carries zero state changes. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).
 10. No agent is tied to a connection or a provider. A task runs within its assignee's effort range. New leaf workers
     default to Low through High when the project lead supplies no range. Manager workers inherit their parent's range
     by default. The router can choose a different harness for each task and switch providers after a failure.
@@ -389,13 +389,15 @@ Each item is tagged:
   repository and write project-level specs as ordinary work.
 - **v1** The Specs tab, in the app and in the terminal interface, lists the spec files at main's head with their
   headings, each heading's anchor and the tasks that link it, and links main does not have under their task. A
-  file opens rendered as Markdown. A task's links open there. The builder's MCP has one read-only `specs` tool over
-  the same list and text.
+  file opens rendered as Markdown in the app and as text with its headings marked in the terminal. A task's links
+  open there, at the linked heading, and a task marks a link whose heading main does not have. The builder's MCP
+  has one read-only `specs` tool over the same list and text.
 - **v1** Discussion of a spec happens on a task that serves it or in the project lead's chat; a spec has no thread
   of its own. **(Owner, 2026-12-08, Q7.)**
 - **v1** The project's `specs` setting turns specs off. Then the Specs tab and task links are hidden, a task takes
-  no links, a top-level task needs none, and the files stay as they are in the repository. Turning it on again
-  shows them as before.
+  no links, a top-level task needs none, and the files stay as they are in the repository. A task keeps its links
+  while they are hidden. Turning it on again shows them as before. A change reaches each agent's tools at its next
+  lease, and both clients' settings say so.
 - **later** The builder edits a spec directly in the app.
 
 ### Tasks

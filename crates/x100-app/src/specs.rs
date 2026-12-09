@@ -1,13 +1,13 @@
 use crate::zoom::px;
 use gpui::{
-    Context, Entity, EventEmitter, FontWeight, SharedString, Subscription, Task, Window, div,
-    prelude::*,
+    Context, Entity, EventEmitter, FontWeight, ScrollHandle, SharedString, Subscription, Task,
+    Window, div, prelude::*,
 };
 use x100_client::Change;
 use x100_client::roadmap;
 use x100_core::fold::ProjectPart;
 use x100_core::id::{ProjectId, TaskId};
-use x100_core::spec::{SpecList, SpecText};
+use x100_core::spec::{self, SpecLink, SpecList, SpecText};
 use x100_proto::{ListSpecs, ReadSpec};
 
 use crate::markdown::Markdown;
@@ -20,6 +20,10 @@ pub struct SpecsView {
     project: ProjectId,
     list: Option<Result<SpecList, String>>,
     open: Option<String>,
+    at: Option<String>,
+    heading: Option<usize>,
+    unscrolled: bool,
+    scroll: ScrollHandle,
     text: Option<Result<SpecText, String>>,
     parsed: Option<(SpecText, Markdown)>,
     _list: Option<Task<()>>,
@@ -52,6 +56,10 @@ impl SpecsView {
             project,
             list: None,
             open: None,
+            at: None,
+            heading: None,
+            unscrolled: false,
+            scroll: ScrollHandle::new(),
             text: None,
             parsed: None,
             _list: None,
@@ -71,7 +79,19 @@ impl SpecsView {
     }
 
     pub fn open_file(&mut self, path: String, cx: &mut Context<Self>) {
+        self.open_at(path, None, cx);
+    }
+
+    pub fn open_link(&mut self, link: &SpecLink, cx: &mut Context<Self>) {
+        self.open_at(link.path().to_owned(), Some(link.anchor().to_owned()), cx);
+    }
+
+    fn open_at(&mut self, path: String, at: Option<String>, cx: &mut Context<Self>) {
         self.open = Some(path);
+        self.at = at;
+        self.heading = None;
+        self.unscrolled = false;
+        self.scroll.set_offset(gpui::Point::default());
         self.read(cx);
         cx.notify();
     }
@@ -267,42 +287,59 @@ impl SpecsView {
         column.into_any_element()
     }
 
-    fn file(&mut self) -> gpui::AnyElement {
+    fn scroll_to_heading(&mut self, cx: &mut Context<Self>) {
+        let Some(block) = self.heading.filter(|_| self.unscrolled) else {
+            return;
+        };
+        if self.scroll.bounds().size.height <= gpui::px(0.) {
+            let view = cx.entity();
+            return cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
+        }
+        self.scroll.scroll_to_top_of_item(block + 1);
+        self.unscrolled = false;
+    }
+
+    fn file(&mut self) -> Result<Vec<gpui::AnyElement>, gpui::AnyElement> {
         let text = match (&self.open, &self.text) {
             (Some(path), Some(Ok(text))) if text.path == *path => text.clone(),
-            (Some(path), Some(Err(e))) => return note(format!("Could not read {path}: {e}")),
-            (Some(path), _) => return note(format!("Reading {path} on main\u{2026}")),
-            (None, _) => return note("Choose a file to read it.".into()),
+            (Some(path), Some(Err(e))) => return Err(note(format!("Could not read {path}: {e}"))),
+            (Some(path), _) => return Err(note(format!("Reading {path} on main\u{2026}"))),
+            (None, _) => return Err(note("Choose a file to read it.".into())),
         };
         let id: SharedString = format!("spec-file-{}", text.path).into();
-        let body = self.markdown(&text).render(&id);
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .p(px(20.))
-            .rounded(px(14.))
-            .bg(theme::raised())
-            .child(
-                div()
-                    .debug_selector(|| "spec-file-title".into())
-                    .text_size(px(theme::SMALL))
-                    .text_color(theme::muted())
-                    .child(select::text(format!(
-                        "{} \u{b7} main at {}",
-                        text.path,
-                        short(&text.commit.0)
-                    ))),
-            )
-            .child(
-                div()
-                    .debug_selector(|| "spec-file-body".into())
-                    .text_size(px(theme::TEXT))
-                    .text_color(theme::body())
-                    .child(body),
-            )
-            .into_any_element()
+        let nth = self
+            .at
+            .take()
+            .map(|anchor| spec::heading_index(&text.text, &anchor));
+        if let Some(nth) = nth {
+            let block = nth.and_then(|nth| self.markdown(&text).heading_block(nth));
+            self.heading = block;
+            self.unscrolled = block.is_some();
+        }
+        let blocks = self.markdown(&text).render_blocks(&id);
+        let at = self.heading;
+        let title = div()
+            .debug_selector(|| "spec-file-title".into())
+            .pb(px(6.))
+            .text_size(px(theme::SMALL))
+            .text_color(theme::muted())
+            .child(select::text(format!(
+                "{} \u{b7} main at {}",
+                text.path,
+                short(&text.commit.0)
+            )))
+            .into_any_element();
+        let marked = blocks
+            .into_iter()
+            .enumerate()
+            .map(|(i, b)| match Some(i) == at {
+                true => div()
+                    .debug_selector(|| "spec-file-at".into())
+                    .child(b)
+                    .into_any_element(),
+                false => b,
+            });
+        Ok(std::iter::once(title).chain(marked).collect())
     }
 }
 
@@ -331,6 +368,8 @@ impl Render for SpecsView {
             Some(Err(e)) => note(format!("Could not list the specs: {e}")),
             None => note("Reading the specs on main\u{2026}".into()),
         };
+        let shown = self.file();
+        self.scroll_to_heading(cx);
         div()
             .size_full()
             .flex()
@@ -344,15 +383,32 @@ impl Render for SpecsView {
                     .p(px(16.))
                     .child(files),
             )
-            .child(
-                div()
+            .child(match shown {
+                Ok(blocks) => div()
                     .id("spec-text")
+                    .debug_selector(|| "spec-text".into())
+                    .track_scroll(&self.scroll)
                     .flex_1()
                     .min_w_0()
                     .h_full()
                     .overflow_y_scroll()
+                    .m(px(16.))
+                    .p(px(20.))
+                    .rounded(px(14.))
+                    .bg(theme::raised())
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .text_size(px(theme::TEXT))
+                    .text_color(theme::body())
+                    .children(blocks)
+                    .into_any_element(),
+                Err(note) => div()
+                    .flex_1()
+                    .min_w_0()
                     .p(px(16.))
-                    .child(self.file()),
-            )
+                    .child(note)
+                    .into_any_element(),
+            })
     }
 }

@@ -156,6 +156,10 @@ impl Field {
             .expect("every field has a column")
     }
 
+    pub fn offered(self, p: &ProjectState) -> bool {
+        self != Field::Spec || p.specs_on()
+    }
+
     pub fn takes_many(self) -> bool {
         !matches!(self, Field::Under | Field::Spec | Field::Opened)
     }
@@ -258,7 +262,7 @@ impl Field {
             Field::Spec => {
                 let mut named: Vec<String> = Vec::new();
                 for t in p.opened_tasks() {
-                    for link in &t.task.specs {
+                    for link in p.shown_specs(t) {
                         let n = link.as_str().to_owned();
                         if !named.contains(&n) {
                             named.push(n);

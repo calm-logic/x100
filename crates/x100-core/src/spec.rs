@@ -1,4 +1,6 @@
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
+use unicode_general_category::{GeneralCategory, get_general_category};
 
 use crate::git::CommitId;
 use crate::id::TaskId;
@@ -101,110 +103,119 @@ pub struct Heading {
     pub level: u8,
     pub text: String,
     pub anchor: String,
+    pub line: usize,
 }
 
 pub fn headings(markdown: &str) -> Vec<Heading> {
     let mut out: Vec<Heading> = Vec::new();
-    let mut fence: Option<char> = None;
-    for line in markdown.lines() {
-        let trimmed = line.trim_start();
-        if let Some(mark) = fence_mark(trimmed) {
-            fence = match fence {
-                Some(open) if open == mark => None,
-                None => Some(mark),
-                open => open,
-            };
-            continue;
+    let mut open: Option<(u8, usize, String)> = None;
+    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES;
+    for (event, at) in Parser::new_ext(markdown, options).into_offset_iter() {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => {
+                let line = markdown[..at.start].matches('\n').count();
+                open = Some((level as u8, line, String::new()));
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                if let Some((level, line, text)) = open.take() {
+                    push_heading(&mut out, level, line, text.trim());
+                }
+            }
+            Event::Text(t) | Event::Code(t) => {
+                if let Some((.., text)) = open.as_mut() {
+                    text.push_str(&t);
+                }
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                if let Some((.., text)) = open.as_mut() {
+                    text.push(' ');
+                }
+            }
+            _ => {}
         }
-        if fence.is_some() || line.len() - trimmed.len() > 3 {
-            continue;
-        }
-        let Some((level, text)) = heading(trimmed) else {
-            continue;
-        };
-        let base = slug(text);
-        let taken = |a: &str| out.iter().any(|h| h.anchor == a);
-        let anchor = match taken(&base) {
-            false => base,
-            true => (1..)
-                .map(|n| format!("{base}-{n}"))
-                .find(|a| !taken(a))
-                .expect("a free number"),
-        };
-        out.push(Heading {
-            level,
-            text: text.to_owned(),
-            anchor,
-        });
     }
     out
 }
 
-fn fence_mark(trimmed: &str) -> Option<char> {
-    ['`', '~']
-        .into_iter()
-        .find(|c| trimmed.starts_with(&String::from(*c).repeat(3)))
-}
-
-fn heading(trimmed: &str) -> Option<(u8, &str)> {
-    let hashes = trimmed.bytes().take_while(|b| *b == b'#').count();
-    if !(1..=6).contains(&hashes) {
-        return None;
-    }
-    let rest = &trimmed[hashes..];
-    if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
-        return None;
-    }
-    let text = rest.trim().trim_end_matches('#').trim_end();
-    (!text.is_empty()).then_some((hashes as u8, text))
+fn push_heading(out: &mut Vec<Heading>, level: u8, line: usize, text: &str) {
+    let base = slug(text);
+    let taken = |a: &str| out.iter().any(|h| h.anchor == a);
+    let anchor = match taken(&base) {
+        false => base,
+        true => (1..)
+            .map(|n| format!("{base}-{n}"))
+            .find(|a| !taken(a))
+            .expect("a free number"),
+    };
+    out.push(Heading {
+        level,
+        text: text.to_owned(),
+        anchor,
+        line,
+    });
 }
 
 pub fn slug(text: &str) -> String {
-    plain(text)
-        .to_lowercase()
+    text.to_lowercase()
         .chars()
         .filter_map(|c| match c {
             ' ' => Some('-'),
-            c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
+            '-' => Some('-'),
+            c if kept(c) => Some(c),
             _ => None,
         })
         .collect()
 }
 
-fn plain(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(open) = rest.find('[') {
-        out.push_str(&rest[..open]);
-        let after = &rest[open + 1..];
-        match after.find("](").zip(after.find(')')) {
-            Some((close, end)) if close < end => {
-                out.push_str(&after[..close]);
-                rest = &after[end + 1..];
-            }
-            _ => {
-                out.push('[');
-                rest = after;
-            }
-        }
-    }
-    out.push_str(rest);
-    out.replace(['*', '`'], "")
+fn kept(c: char) -> bool {
+    use GeneralCategory as G;
+    matches!(
+        get_general_category(c),
+        G::UppercaseLetter
+            | G::LowercaseLetter
+            | G::TitlecaseLetter
+            | G::ModifierLetter
+            | G::OtherLetter
+            | G::NonspacingMark
+            | G::SpacingMark
+            | G::EnclosingMark
+            | G::DecimalNumber
+            | G::LetterNumber
+            | G::OtherNumber
+            | G::ConnectorPunctuation
+    )
 }
 
 pub fn find<'a>(headings: &'a [Heading], anchor: &str) -> Option<&'a Heading> {
     let wanted = anchor.to_lowercase();
+    if let Some(exact) = headings.iter().find(|h| h.anchor == wanted) {
+        return Some(exact);
+    }
+    match code_matches(headings, &wanted)[..] {
+        [one] => Some(one),
+        _ => None,
+    }
+}
+
+pub fn heading_index(markdown: &str, anchor: &str) -> Option<usize> {
+    let all = headings(markdown);
+    let found = find(&all, anchor)?;
+    all.iter().position(|h| h == found)
+}
+
+pub fn code_matches<'a>(headings: &'a [Heading], anchor: &str) -> Vec<&'a Heading> {
+    let wanted = anchor.to_lowercase();
     headings
         .iter()
-        .find(|h| h.anchor == wanted)
-        .or_else(|| headings.iter().find(|h| starts_with_code(&h.text, &wanted)))
+        .filter(|h| starts_with_code(&h.text, &wanted))
+        .collect()
 }
 
 fn starts_with_code(text: &str, code: &str) -> bool {
     if !is_code(code) {
         return false;
     }
-    let text = plain(text).to_lowercase();
+    let text = text.to_lowercase();
     let Some(after) = text.trim_start().strip_prefix(code) else {
         return false;
     };
@@ -256,6 +267,18 @@ fn distance(a: &[char], b: &[char]) -> usize {
 }
 
 pub fn offered(headings: &[Heading], anchor: &str) -> String {
+    let shared = code_matches(headings, anchor);
+    if shared.len() > 1 {
+        let named: Vec<String> = shared
+            .iter()
+            .map(|h| format!("`#{}` ({})", h.anchor, h.text))
+            .collect();
+        return format!(
+            "`#{anchor}` begins {} headings: {}. Link one by its whole anchor.",
+            shared.len(),
+            named.join(", ")
+        );
+    }
     let near: Vec<String> = nearest(headings, anchor)
         .into_iter()
         .map(|h| format!("`#{}` ({})", h.anchor, h.text))
@@ -299,6 +322,14 @@ pub struct SpecText {
     pub path: String,
     pub commit: CommitId,
     pub text: String,
+}
+
+impl SpecList {
+    pub fn is_missing(&self, task: TaskId, link: &SpecLink) -> bool {
+        self.missing
+            .iter()
+            .any(|m| m.task == task && m.link == *link)
+    }
 }
 
 pub fn listed<'a>(

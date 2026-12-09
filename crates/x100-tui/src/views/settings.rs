@@ -212,6 +212,20 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         ]),
         Target::Setting(Setting::RemoteRepo),
     );
+    page.row(
+        spans(vec![
+            span(cell("  Specs", 28), Default::default()),
+            span(if s.specs { "On" } else { "Off" }, BOLD),
+            span(
+                format!(
+                    "  {}/ on main · off hides it and task links · takes effect at each agent's next lease",
+                    s.spec_dir
+                ),
+                DIM,
+            ),
+        ]),
+        Target::Setting(Setting::Specs),
+    );
     review(&mut page, s);
     page.blank().heading("Environment HTTP");
     for env in c.p.environments() {

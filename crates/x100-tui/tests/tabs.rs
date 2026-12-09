@@ -475,3 +475,95 @@ fn with_specs_off_the_specs_tab_is_hidden_and_on_shows_it_again() {
     o.screen.press(KeyCode::Char('3'));
     assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Specs);
 }
+
+#[test]
+fn a_tasks_link_opens_its_heading_shows_missing_and_hides_with_the_specs_toggle() {
+    use x100_tui::page::{Setting, Target};
+    let mut o = script();
+    let launch = o
+        .state()
+        .tasks()
+        .find(|t| t.task.title == "Launch Fernleaf")
+        .expect("the lead raised the launch")
+        .task
+        .id;
+    let link = x100_core::spec::SpecLink::parse("specs/brief.md#launch").unwrap();
+    let dir = o.run.rt.block_on(code_dir(&o.run.client, o.project));
+    let preamble: String = (1..=60)
+        .map(|n| format!("Line {n} of the preamble.\n\n"))
+        .collect();
+    let long = format!(
+        "# Brief\n\n{preamble}## Launch\nA waitlist page for Fernleaf.\n\n## Later\n\n{preamble}"
+    );
+    commit_files(&dir, &[("specs/brief.md", &long)], "A longer brief");
+
+    o.tab(Tab::Tasks);
+    assert!(o.screen.select(&Target::Task(launch)));
+    o.screen.press(KeyCode::Enter);
+    let text = o.wait("the task shows its link", |s| {
+        s.contains("Spec specs/brief.md#launch")
+    });
+    assert!(
+        !text.contains("specs specs/"),
+        "the link is shown once: {text}"
+    );
+    assert!(o.screen.select(&Target::SpecLink(link.clone())));
+
+    let toggle = |o: &mut Open, on: bool| {
+        let settings = o.tab(Tab::Settings);
+        shows(&settings, "next lease");
+        assert!(o.screen.select(&Target::Setting(Setting::Specs)));
+        o.screen.press(KeyCode::Enter);
+        let client = o.run.client.clone();
+        let project = o.project;
+        o.wait("the toggle reaches the daemon", |_| {
+            client
+                .project(project)
+                .and_then(|p| p.project().map(|p| p.settings.specs))
+                == Some(on)
+        });
+        o.tab(Tab::Tasks)
+    };
+    let off = toggle(&mut o, false);
+    assert!(!off.contains("Spec specs/brief.md#launch"), "{off}");
+    assert!(!o.screen.select(&Target::SpecLink(link.clone())));
+    let on = toggle(&mut o, true);
+    shows(&on, "Spec specs/brief.md#launch");
+
+    assert!(o.screen.select(&Target::SpecLink(link.clone())));
+    o.screen.press(KeyCode::Enter);
+    let text = o.wait("the file opens at the heading", |s| {
+        s.contains("## Launch") && !s.contains("specs/brief.md on main at")
+    });
+    capture("spec-link-opened", &text);
+    let first = text
+        .lines()
+        .skip(2)
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or_default();
+    assert_eq!(
+        first.trim(),
+        "## Launch",
+        "the heading is at the top: {text}"
+    );
+    assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Specs);
+    assert_eq!(
+        o.screen.tui.app.selected(),
+        Some(Target::SpecLink(link.clone()))
+    );
+
+    commit_files(
+        &dir,
+        &[("specs/brief.md", "# Brief\n\n## Opening\nRenamed.\n")],
+        "The heading is renamed",
+    );
+    o.screen.press(KeyCode::Esc);
+    o.tab(Tab::Tasks);
+    o.screen.press(KeyCode::Esc);
+    assert!(o.screen.select(&Target::Task(launch)));
+    o.screen.press(KeyCode::Enter);
+    let text = o.wait("the link is marked missing", |s| {
+        s.contains("specs/brief.md#launch  main has no such heading")
+    });
+    capture("spec-link-missing", &text);
+}

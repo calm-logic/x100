@@ -514,11 +514,11 @@ impl App {
             }
             KeyCode::Char('c') => self.ask_comment(on),
             KeyCode::Char('y') => self.copy_selected(),
-            KeyCode::Enter => {
-                if let Some(Target::Run(key)) = self.selected() {
-                    self.open_run(key);
-                }
-            }
+            KeyCode::Enter => match self.selected() {
+                Some(Target::Run(key)) => self.open_run(key),
+                Some(Target::SpecLink(link)) => self.open_spec_link(&link),
+                _ => {}
+            },
             KeyCode::Char('r') => match on {
                 x100_core::comment::Target::Task(task)
                     if self
@@ -549,6 +549,12 @@ impl App {
         }
         if let Some(task) = task {
             self.list_task_runs(task);
+        }
+        if let Some(project) = self.project_ui().map(|ui| ui.id)
+            && task.is_some()
+            && self.specs_on(project)
+        {
+            self.load_specs(project);
         }
     }
 

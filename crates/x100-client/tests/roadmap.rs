@@ -810,16 +810,50 @@ fn a_task_shows_its_specs_as_written_in_its_row_and_thread() {
     });
 
     let map = Roadmap::read(&log.state, &Folding::default());
-    assert_eq!(row(&map, epic).specs, vec!["prd-1", "append-only-log"]);
+    assert_eq!(
+        row(&map, epic).specs,
+        vec!["specs/product.md#prd-1", "specs/tech.md#append-only-log"]
+    );
     let thread = Thread::read(&log.state, Target::Task(epic)).unwrap();
     assert_eq!(thread.specs, links);
     assert!(
-        thread
-            .about
-            .ends_with("specs specs/product.md#prd-1, specs/tech.md#append-only-log"),
-        "{}",
+        !thread.about.contains("specs/"),
+        "the links show once, apart from the about line: {}",
         thread.about
     );
+    let spec_choices = |state: &ProjectState| {
+        Field::Spec
+            .choices(state, &TaskFilter::default(), later_now(&log))
+            .len()
+    };
+    assert_eq!(spec_choices(&log.state), 2);
+
+    let specs = |on, n: u64| Envelope {
+        seq: Seq(log.seq + n),
+        at: Timestamp::from_millis(1_000 * (log.seq + n)),
+        by: Actor::Builder,
+        event: ProjectEvent::SettingChanged(x100_core::project::SettingChange::Specs(on)),
+    };
+    let mut off = log.state.clone();
+    off.apply(&specs(false, 1))
+        .expect("the builder turns specs off");
+    let map = Roadmap::read(&off, &Folding::default());
+    assert!(row(&map, epic).specs.is_empty());
+    assert!(
+        Thread::read(&off, Target::Task(epic))
+            .unwrap()
+            .specs
+            .is_empty()
+    );
+    assert!(!Field::Spec.offered(&off) && spec_choices(&off) == 0);
+    assert_eq!(
+        off.task(epic).unwrap().task.specs,
+        links,
+        "the links are kept"
+    );
+    off.apply(&specs(true, 2)).expect("and on again");
+    assert_eq!(Thread::read(&off, Target::Task(epic)).unwrap().specs, links);
+    assert!(Field::Spec.offered(&off));
 }
 
 fn later_now(log: &Log) -> Timestamp {

@@ -1,5 +1,5 @@
 use x100_client::roadmap;
-use x100_core::spec::{SpecList, SpecText};
+use x100_core::spec::{self, SpecLink, SpecList, SpecText};
 
 use super::Ctx;
 use crate::app::SpecsUi;
@@ -99,11 +99,14 @@ fn file(page: &mut Page, c: &Ctx, text: &SpecText) {
         BOLD,
     );
     page.blank();
-    for line in text.text.lines() {
-        if line.trim_start().starts_with('#') {
-            page.styled(line.to_owned(), BOLD);
+    let headings = spec::headings(&text.text);
+    for (n, line) in text.text.lines().enumerate() {
+        let Some(h) = headings.iter().find(|h| h.line == n) else {
+            page.paragraph(line, "", c.width);
             continue;
-        }
-        page.paragraph(line, "", c.width);
+        };
+        let target = SpecLink::parse(&format!("{}#{}", text.path, h.anchor))
+            .map_or_else(|_| Target::SpecFile(text.path.clone()), Target::SpecLink);
+        page.row(spans(vec![span(line.to_owned(), BOLD)]), target);
     }
 }

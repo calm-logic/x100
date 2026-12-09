@@ -51,6 +51,7 @@ impl App {
                     Setting::RemoteRepo => {
                         self.change(project, SettingChange::RemoteRepo(!settings.remote_repo))
                     }
+                    Setting::Specs => self.change(project, SettingChange::Specs(!settings.specs)),
                     Setting::ReshapeTeam => self.change(
                         project,
                         SettingChange::ReshapeTeam(!settings.reflection.reshape_team),

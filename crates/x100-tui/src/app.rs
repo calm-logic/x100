@@ -174,6 +174,7 @@ pub struct AgentUi {
 pub struct SpecsUi {
     pub list: Option<Result<SpecList, String>>,
     pub open: Option<String>,
+    pub at: Option<String>,
     pub text: Option<Result<SpecText, String>>,
 }
 

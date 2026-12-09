@@ -192,7 +192,7 @@ impl Desk {
                 let pos = s.project().and_then(|p| p.team.position(agent));
                 let lead = matches!(pos, Some(x100_core::agent::Position::Lead { .. }));
                 let manager = pos.is_some_and(x100_core::agent::Position::is_manager);
-                let specs = s.project().is_some_and(|p| p.settings.specs);
+                let specs = s.specs_on();
                 Ok(Tool::ALL
                     .into_iter()
                     .filter(|t| (lead || !t.lead_only()) && (manager || !t.manager_only()))

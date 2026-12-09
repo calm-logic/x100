@@ -37,6 +37,32 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     failed rerun after the fixes) and x100-app (152). None was skipped through `X100_SKIP`. The daemon's
     50 GB disk floor stops agents when the disk has less free, which made tests time out here until the build
     folder was swept. The orchestrator's full run is still to do.
+  - Repair after review (one round, on c1703a05). With `specs` off, a task's links are hidden everywhere they
+    showed: the app's and the terminal's task rows, thread headers and `Spec` filter field, the search's `spec`
+    filter and words, the agent's `read_task`, and the start pack's `Spec:` and epic lines
+    (`ProjectState::shown_specs`); they stay stored and show again when it is on. The thread header shows each
+    link once, as a chip or a row. The terminal's settings page has a Specs row that Enter toggles, and both
+    settings texts say a change reaches each agent at its next lease. A link opens its file at its heading: the
+    app scrolls the heading to the top, the terminal's link rows are selectable and open the file with the heading's
+    row selected at the top; both
+    task views mark a link main does not have. Headings come from `pulldown-cmark` (Setext, emphasis, fences,
+    block quotes and list items) and slugs keep GitHub's letter, mark, number and connector classes. Coverage
+    names each linked heading by `path#anchor`, matched on the resolved heading, and a bare anchor covers
+    nothing. `new_project { message }` is tested again over MCP. Also: `update_task` checks only links the task
+    does not carry, an ambiguous code anchor names every heading it begins, `missing` leaves out cancelled tasks,
+    a symlink under the spec folder is not listed, and the folder name comes from `SPEC_DIR`.
+  - Repair checks, Linux under WSL2, not verified on macOS. Each new test failed first: the orchestrator's and
+    pack tests with the gate removed, the client, terminal and app tests with the client's gate removed, the
+    heading and coverage tests on the old parser and matcher. Targeted nextest runs: x100-core, x100-orch,
+    x100-store and x100-client (998 passed; `direct_to_main`'s parent-sent-back test failed under a load average
+    of about 70 from another session's leaked loops, on main too, and passed with the machine quiet), then
+    x100-client, x100-tui, x100-app, x100-mcp, x100d and x100-bench (611: the nine that failed under that load
+    passed alone on the quiet machine, except the terminal's reshape test, which needed its row selected before
+    it is read because the Specs row pushed it below the screen, and the app's new link test, which found the
+    scroll needed the view's bounds). After the screenshots, the terminal's link test also checks that the heading is
+    the first row, and the terminal test that reads the settings page checks that the Specs row's lease note is not
+    cut off; both failed first, and x100-tui passed whole after (92). None was skipped through `X100_SKIP`. The orchestrator's full run is still
+    to do.
 
 - **K5-0, the top agent's two old titles renamed to lead (2026-12-08).** Built on `k5-0` from 275f2d1e, as a
   scripted rename with no change in behaviour, then repaired once after review. The scripts and the old-to-new

@@ -343,7 +343,7 @@ fn head_split(
                 format!("You are {}, no longer on the team.", a.role),
             ),
         };
-        let specs = state.project().is_some_and(|p| p.settings.specs);
+        let specs = state.specs_on();
         let _ = write!(sys, "\nHOW YOU WORK:\n{}", guide::guide(position, specs));
         let _ = write!(sys, "\nYOUR WORKING DIRECTORY:\n{}\n", for_.workspace);
         if position == guide::Position::Lead
@@ -671,7 +671,7 @@ fn place(state: &ProjectState, task: TaskId, git: Option<&Git>) -> String {
     let links = ancestry
         .iter()
         .filter_map(|t| state.task(*t))
-        .map(|t| &t.task.specs)
+        .map(|t| state.shown_specs(t))
         .find(|l| !l.is_empty());
     for link in links.into_iter().flatten() {
         let note = match git.map(|g| on_main(g, link)) {
@@ -771,7 +771,7 @@ fn epics(state: &ProjectState) -> String {
             Some(Phase::Planned) => "planned",
             _ => "done",
         };
-        let links = &t.task.specs;
+        let links = state.shown_specs(t);
         let serves = if links.is_empty() {
             String::new()
         } else {

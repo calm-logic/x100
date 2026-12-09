@@ -299,6 +299,15 @@ pub(crate) fn chat_pick_alone(pick: &x100_core::message::ChatPick) -> String {
     format!("{model} at {effort}")
 }
 
+pub fn specs_help(dir: &str) -> String {
+    format!(
+        "The Markdown files under {dir}/ on main. Tasks link their headings as `path#anchor` and \
+         reports answer each linked heading. Off hides the Specs tab and every task's links; the \
+         files and the links stay as they are. A change reaches each agent's tools at its next \
+         lease."
+    )
+}
+
 pub fn ask_me_about(level: AskMeAbout) -> &'static str {
     match level {
         AskMeAbout::Nothing => "Nothing",

@@ -312,3 +312,65 @@ fn search_tasks_takes_the_view_s_fields_and_free_text_as_the_model_writes_them()
         "`{word}` from the description finds it: {found}"
     );
 }
+
+#[test]
+fn with_specs_off_a_tasks_links_are_hidden_from_its_read_and_its_search_and_shown_again_when_on() {
+    let mut s = scene();
+    let site = s.f.site;
+    let set = |s: &mut Scene, event: x100_core::event::ProjectEvent| {
+        let mut state = s.state.clone();
+        let mut seq = state.seq().unwrap().0;
+        s.append(
+            &mut state,
+            &mut seq,
+            vec![(x100_core::party::Actor::Builder, event)],
+            false,
+        );
+        s.state = state;
+    };
+    set(
+        &mut s,
+        x100_core::event::ProjectEvent::Task {
+            task: site,
+            event: x100_core::task::TaskEvent::SpecsSet(vec![super::link("specs/zinnia.md#bloom")]),
+        },
+    );
+    let read = |s: &Scene| {
+        reply(
+            &s.call(
+                s.f.backend,
+                &ToolCall::ReadTask {
+                    task: site.to_string(),
+                },
+            )
+            .unwrap(),
+        )["specs"]
+            .clone()
+    };
+    let by_query = |s: &Scene| {
+        let found = reply(
+            &s.call(
+                s.f.backend,
+                &ToolCall::SearchTasks {
+                    filter: TaskFilter {
+                        query: Some("zinnia".into()),
+                        ..Default::default()
+                    },
+                },
+            )
+            .unwrap(),
+        );
+        found["total"].as_u64().unwrap()
+    };
+    assert_eq!(read(&s), serde_json::json!(["specs/zinnia.md#bloom"]));
+    assert_eq!(by_query(&s), 1);
+    let specs = |on| {
+        x100_core::event::ProjectEvent::SettingChanged(x100_core::project::SettingChange::Specs(on))
+    };
+    set(&mut s, specs(false));
+    assert_eq!(read(&s), serde_json::json!([]));
+    assert_eq!(by_query(&s), 0);
+    set(&mut s, specs(true));
+    assert_eq!(read(&s), serde_json::json!(["specs/zinnia.md#bloom"]));
+    assert_eq!(by_query(&s), 1);
+}

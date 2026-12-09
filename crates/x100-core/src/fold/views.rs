@@ -143,6 +143,17 @@ impl ProjectState {
         self.project.as_ref()
     }
 
+    pub fn specs_on(&self) -> bool {
+        self.project.as_ref().is_some_and(|p| p.settings.specs)
+    }
+
+    pub fn shown_specs<'a>(&self, task: &'a TaskRecord) -> &'a [crate::spec::SpecLink] {
+        match self.specs_on() {
+            true => &task.task.specs,
+            false => &[],
+        }
+    }
+
     pub fn spend(&self) -> &crate::ledger::Spend {
         &self.spend
     }

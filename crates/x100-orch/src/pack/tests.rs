@@ -585,10 +585,10 @@ fn with_specs_off_the_pack_names_no_specs_and_turned_on_names_them_again() {
         cap: None,
         task: None,
     };
-    let pack = |s: &ProjectState| {
+    let pack_of = |s: &ProjectState, agent| {
         let (sys, init) = head_split(
             s,
-            f.tech,
+            agent,
             &for_,
             None,
             None,
@@ -597,15 +597,30 @@ fn with_specs_off_the_pack_names_no_specs_and_turned_on_names_them_again() {
         );
         format!("{sys}\n{init}")
     };
+    let pack = |s: &ProjectState| pack_of(s, f.tech);
+    let task = linked_task(&mut s, &f, 957, &["specs/brd.md#waitlist"]);
     let on = pack(&s);
     assert!(on.contains("PROJECT SPECS") && on.contains("Specs. The project's specs"));
+    let epic = ", specs specs/brd.md#waitlist";
+    let lead_on = pack_of(&s, f.lead);
+    assert!(lead_on.contains(epic), "{lead_on}");
+    let placed = place(&s, task, Some(&repo.git));
+    assert_eq!(placed, "Spec: specs/brd.md#waitlist\n");
     let specs = |on| ProjectEvent::SettingChanged(x100_core::project::SettingChange::Specs(on));
     push(&mut s, &f, Actor::Builder, specs(false));
     let off = pack(&s);
     assert!(!off.contains("PROJECT SPECS"), "{off}");
     assert!(!off.contains("`specs`"), "{off}");
+    let lead_off = pack_of(&s, f.lead);
+    assert!(
+        lead_off.contains("(Linked work)") && !lead_off.contains("brd.md"),
+        "{lead_off}"
+    );
+    assert_eq!(place(&s, task, Some(&repo.git)), "");
     push(&mut s, &f, Actor::Builder, specs(true));
     assert_eq!(pack(&s), on);
+    assert_eq!(pack_of(&s, f.lead), lead_on);
+    assert_eq!(place(&s, task, Some(&repo.git)), placed);
 }
 
 #[test]

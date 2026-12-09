@@ -679,7 +679,7 @@ fn report_with_prefix(
         extra_recordings,
     )?;
     if completed && at.state.reflection_of(task).is_none() {
-        super::coverage::check(at.state, task, coverage)?;
+        super::coverage::check(at.state, task, coverage, at.ctx.spec_texts)?;
     }
     let report = Report {
         outcome,
@@ -1262,11 +1262,16 @@ fn relinked(
     task: TaskId,
     links: &[SpecLink],
 ) -> Result<Option<(Actor, ProjectEvent)>, Refusal> {
-    at.specs(links)?;
     let rec = at
         .state
         .task(task)
         .ok_or_else(|| format!("there is no task {task}"))?;
+    let added: Vec<SpecLink> = links
+        .iter()
+        .filter(|l| !rec.task.specs.contains(l))
+        .cloned()
+        .collect();
+    at.specs(&added)?;
     let top = rec.task.parent.is_none() && at.state.reflection_of(task).is_none();
     if top && links.is_empty() && !rec.task.specs.is_empty() {
         return Err(

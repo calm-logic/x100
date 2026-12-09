@@ -364,7 +364,11 @@ impl Walk<'_> {
                 .collect(),
             part: t.task.part.clone().unwrap_or_else(|| "-".into()),
             raised_by: party(p, t.task.raised_by),
-            specs: t.task.specs.iter().map(|l| l.anchor().to_owned()).collect(),
+            specs: p
+                .shown_specs(t)
+                .iter()
+                .map(|l| l.as_str().to_owned())
+                .collect(),
             workers,
             below: (rollup.below > 0).then_some(Below {
                 tasks: rollup.below,
@@ -538,17 +542,9 @@ impl Thread {
                 if let (TaskState::Cancelled(..), Some(reason)) = (&t.state, &t.discarded) {
                     about.push_str(&format!(" \u{b7} {reason}"));
                 }
-                let links = &t.task.specs;
-                if !links.is_empty() {
-                    let joined = links
-                        .iter()
-                        .map(SpecLink::as_str)
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    about.push_str(&format!(" \u{b7} specs {joined}"));
-                }
                 let finished = t.state.is_finished();
-                (t.task.title.clone(), about, links.clone(), finished)
+                let links = p.shown_specs(t).to_vec();
+                (t.task.title.clone(), about, links, finished)
             }
             Target::File(id) => {
                 let f = p.file(*id)?;

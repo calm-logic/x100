@@ -193,6 +193,7 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     x.send("8");
     let text = x.wait_for("the Settings tab", |s| s.contains("Ask me about"));
     capture("settings", &text);
+    assert!(text.contains("each agent's next lease"), "{text}");
 
     x.send("2");
     x.wait_for("the Team tab", |s| s.contains("Enter opens an agent."));

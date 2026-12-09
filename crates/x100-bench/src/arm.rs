@@ -72,7 +72,7 @@ impl Arm {
 
             remote_repo: false,
             specs: true,
-            spec_dir: "specs".into(),
+            spec_dir: x100_core::spec::SPEC_DIR.into(),
             after_merge: None,
             allowed: BTreeSet::from([harness]),
             reflection: self.reflection()?,

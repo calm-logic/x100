@@ -1109,11 +1109,8 @@ impl Render for SettingsView {
         let specs = ui::row(
             "help-specs",
             "Specs",
-            Some(SharedString::from(format!(
-                "The Markdown files under {}/ on main. Tasks link their headings as \
-                 `path#anchor` and reports answer each linked heading. Off hides the Specs tab \
-                 and the links; the files stay as they are.",
-                m.spec_dir
+            Some(SharedString::from(x100_client::words::specs_help(
+                &m.spec_dir,
             ))),
             div()
                 .flex()

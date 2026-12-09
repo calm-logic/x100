@@ -154,14 +154,17 @@ pub(super) fn plan(
         ),
         _ => None,
     };
-    let spec_texts = linked(call).map(|links| {
+    let links = linked(call)
+        .map(<[_]>::to_vec)
+        .or_else(|| w.read(|s| reported(s, call)));
+    let spec_texts = links.map(|links| {
         w.read(|s| {
             let git = git_of(s).ok_or("the project has no code directory yet")?;
             Ok::<_, String>((git, s.lease(*lease).and_then(|l| l.run.task)))
         })
         .and_then(|(git, task)| {
             let branch = crate::specs::caller_branch(&git, action.agent, task);
-            crate::specs::fetch(&git, Some(branch), links)
+            crate::specs::fetch(&git, Some(branch), &links)
         })
     });
     let daemon = using.shared.as_ref().map(|s| s.daemon.state());
@@ -189,6 +192,17 @@ pub(super) fn plan(
         };
         tools::plan(s, &ctx, call)
     })
+}
+
+fn reported(
+    s: &x100_core::fold::ProjectState,
+    call: &ToolCall,
+) -> Option<Vec<x100_core::spec::SpecLink>> {
+    let ToolCall::Report { task, .. } = call else {
+        return None;
+    };
+    let links = s.shown_specs(s.task(*task)?).to_vec();
+    (!links.is_empty()).then_some(links)
 }
 
 fn linked(call: &ToolCall) -> Option<&[x100_core::spec::SpecLink]> {

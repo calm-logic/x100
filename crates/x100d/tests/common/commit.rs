@@ -5,30 +5,34 @@ pub const FERNLEAF_SPEC: &str =
 
 pub const REQUEST: &str = "# Request\n\n## Request\nWhat the builder asked for.\n";
 
+pub fn git(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .current_dir(dir)
+        .args([
+            "-c",
+            "user.name=Builder",
+            "-c",
+            "user.email=b@example.invalid",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().into()
+}
+
 pub fn commit_files(dir: &std::path::Path, files: &[(&str, &str)], message: &str) {
     for (path, text) in files {
         let at = dir.join(path);
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
     }
-    for args in [&["add", "-A"][..], &["commit", "-qm", message][..]] {
-        let out = std::process::Command::new("git")
-            .current_dir(dir)
-            .args([
-                "-c",
-                "user.name=Builder",
-                "-c",
-                "user.email=b@example.invalid",
-            ])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-    }
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-qm", message]);
 }
 
 pub async fn code_dir(
@@ -36,7 +40,7 @@ pub async fn code_dir(
     project: x100_core::id::ProjectId,
 ) -> std::path::PathBuf {
     client
-        .wait_for(std::time::Duration::from_secs(60), |s| {
+        .wait_for(super::WAIT, |s| {
             s.projects.get(&project)?.project()?.code_dir.clone()
         })
         .await

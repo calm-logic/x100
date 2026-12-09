@@ -3,14 +3,14 @@ use std::collections::HashMap;
 use crate::zoom::px;
 use gpui::{
     Context, Entity, EventEmitter, Focusable, FontWeight, ListAlignment, ListState, ObjectFit,
-    SharedString, Subscription, Window, div, img, list, prelude::*,
+    SharedString, Subscription, Task, Window, div, img, list, prelude::*,
 };
 use x100_client::Change;
 use x100_client::roadmap::{AttachedEvidence, Entry, Thread, What, Who};
 use x100_core::comment::Target;
 use x100_core::fold::{ProjectPart, Record};
 use x100_core::id::{FileId, ProjectId, TaskId};
-use x100_core::spec::SpecLink;
+use x100_core::spec::{SpecLink, SpecList};
 
 use crate::chat::icons;
 use crate::input::{InputEvent, TextInput};
@@ -36,6 +36,7 @@ pub struct ThreadView {
     on: Target,
     model: Option<Thread>,
     runs: Vec<(x100_core::thread::ThreadKey, String)>,
+    specs: Option<SpecList>,
     listing: Option<bool>,
     list: ListState,
     parsed: HashMap<usize, Markdown>,
@@ -43,6 +44,7 @@ pub struct ThreadView {
     sending: Option<Outcome>,
     laid: usize,
     copied: Entity<Copied>,
+    _specs: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -72,7 +74,10 @@ impl ThreadView {
                         || changes.parts.iter().any(|p| {
                             matches!(
                                 p,
-                                ProjectPart::Files | ProjectPart::Team | ProjectPart::Looks
+                                ProjectPart::Files
+                                    | ProjectPart::Team
+                                    | ProjectPart::Looks
+                                    | ProjectPart::Specs
                             )
                         })
                     {
@@ -101,6 +106,7 @@ impl ThreadView {
             on,
             model: None,
             runs: Vec::new(),
+            specs: None,
             listing: None,
             list: new_list(),
             parsed: HashMap::new(),
@@ -108,6 +114,7 @@ impl ThreadView {
             sending: None,
             laid: 0,
             copied,
+            _specs: None,
             _subscriptions: subscriptions,
         };
         view.refresh(cx);
@@ -220,7 +227,33 @@ impl ThreadView {
             self.list.reset(after);
         }
         self.model = now;
+        self.list_specs(cx);
         cx.notify();
+    }
+
+    fn list_specs(&mut self, cx: &mut Context<Self>) {
+        if self.model.as_ref().is_none_or(|t| t.specs.is_empty()) {
+            self.specs = None;
+            return;
+        }
+        let client = self.session.read(cx).client().clone();
+        let project = self.project;
+        self._specs = Some(cx.spawn(async move |this, cx| {
+            let listed = client.request(x100_proto::ListSpecs { project }).await;
+            let _ = this.update(cx, |t, cx| {
+                t.specs = listed.ok();
+                cx.notify();
+            });
+        }));
+    }
+
+    pub fn missing(&self, link: &SpecLink) -> bool {
+        let Target::Task(task) = &self.on else {
+            return false;
+        };
+        self.specs
+            .as_ref()
+            .is_some_and(|l| l.is_missing(*task, link))
     }
 
     pub fn send(&mut self, cx: &mut Context<Self>) {
@@ -582,6 +615,7 @@ impl Render for ThreadView {
                                 d.child(div().flex().flex_wrap().gap(px(5.)).pt(px(4.)).children(
                                     t.specs.iter().enumerate().map(|(idx, link)| {
                                         let open = link.clone();
+                                        let missing = self.missing(link);
                                         widgets::clickable(("task-spec-link", idx))
                                             .debug_selector(move || format!("task-spec-link-{idx}"))
                                             .px(px(7.))
@@ -593,7 +627,21 @@ impl Render for ThreadView {
                                             .on_click(cx.listener(move |_, _, _, cx| {
                                                 cx.emit(ThreadEvent::OpenSpec(open.clone()));
                                             }))
+                                            .flex()
+                                            .gap(px(5.))
                                             .child(select::label(link.to_string()))
+                                            .when(missing, |d| {
+                                                d.child(
+                                                    div()
+                                                        .debug_selector(move || {
+                                                            format!("task-spec-missing-{idx}")
+                                                        })
+                                                        .text_color(theme::ask())
+                                                        .child(select::label(
+                                                            "main has no such heading",
+                                                        )),
+                                                )
+                                            })
                                     }),
                                 ))
                             })

@@ -1,6 +1,6 @@
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
-use x100_core::spec::{SpecList, SpecText};
+use x100_core::spec::{self, SpecLink, SpecList, SpecText};
 
 use crate::app::{App, Tab};
 use crate::msg::Msg;
@@ -47,9 +47,39 @@ impl App {
         project: ProjectId,
         result: Result<SpecText, x100_client::ClientError>,
     ) {
-        if let Some(ui) = self.project_ui_mut().filter(|u| u.id == project) {
-            ui.specs.text = Some(result.map_err(|e| e.to_string()));
+        let Some(ui) = self.project_ui_mut().filter(|u| u.id == project) else {
+            return;
+        };
+        let text = result.map_err(|e| e.to_string());
+        let at = ui.specs.at.take();
+        if let (Ok(text), Some(anchor)) = (&text, at)
+            && let Some(n) = spec::heading_index(&text.text, &anchor)
+        {
+            ui.sel.insert(Tab::Specs, n);
+            ui.off.insert(Tab::Specs, usize::MAX);
         }
+        ui.specs.text = Some(text);
+    }
+
+    pub(crate) fn open_spec_link(&mut self, link: &SpecLink) {
+        let Some(project) = self.project_ui().map(|ui| ui.id) else {
+            return;
+        };
+        if !self.specs_on(project) {
+            return;
+        }
+        self.set_tab(Tab::Specs);
+        if let Some(ui) = self.project_ui_mut() {
+            if ui.open_thread().is_some() {
+                ui.thread = None;
+            }
+            ui.specs.open = Some(link.path().to_owned());
+            ui.specs.at = Some(link.anchor().to_owned());
+            ui.specs.text = None;
+            ui.sel.insert(Tab::Specs, 0);
+            ui.off.insert(Tab::Specs, 0);
+        }
+        self.load_spec_file(project, link.path().to_owned());
     }
 
     pub(crate) fn specs_changed(&mut self, project: ProjectId, parts: &[ProjectPart]) {
@@ -63,6 +93,10 @@ impl App {
         let touched = parts
             .iter()
             .any(|p| matches!(p, ProjectPart::Specs | ProjectPart::Tasks));
+        let reading_a_task = matches!(ui.open_thread(), Some(x100_core::comment::Target::Task(_)));
+        if touched && reading_a_task && self.specs_on(project) {
+            return self.load_specs(project);
+        }
         if ui.tab == Tab::Specs && touched {
             self.load_specs(project);
             if let Some(path) = ui.specs.open.clone() {
@@ -82,6 +116,7 @@ impl App {
             (KeyCode::Esc, _) if ui.specs.open.is_some() => {
                 if let Some(ui) = self.project_ui_mut() {
                     ui.specs.open = None;
+                    ui.specs.at = None;
                     ui.specs.text = None;
                     ui.sel.insert(Tab::Specs, 0);
                     ui.off.insert(Tab::Specs, 0);
@@ -99,6 +134,7 @@ impl App {
             (KeyCode::Enter, Some(Target::Task(task))) => {
                 self.open_thread(x100_core::comment::Target::Task(task));
             }
+            (KeyCode::Enter, Some(Target::SpecLink(link))) => self.open_spec_link(&link),
             _ => {}
         }
     }

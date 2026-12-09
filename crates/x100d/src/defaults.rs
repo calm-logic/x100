@@ -21,7 +21,7 @@ pub fn settings(daemon: &DaemonState, scripted: bool) -> Settings {
 
         remote_repo: false,
         specs: true,
-        spec_dir: "specs".into(),
+        spec_dir: x100_core::spec::SPEC_DIR.into(),
         after_merge: None,
         reflection: x100_core::signal::ReflectionSettings::NEW_PROJECT,
         allowed: allowed(daemon, scripted),

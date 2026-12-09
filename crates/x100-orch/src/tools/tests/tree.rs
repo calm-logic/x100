@@ -507,6 +507,35 @@ fn a_manager_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progress
         why.contains("not yours") || why.contains("not in progress"),
         "{why}"
     );
+
+    s.with_spec("specs/arch.md", "# Architecture\n## ARCH-7: Event log\n");
+    let add = |links: Vec<x100_core::spec::SpecLink>| ToolCall::UpdateTask {
+        task,
+        progress: None,
+        effort: None,
+        specs: Some(links),
+    };
+    let kept = add(vec![
+        link("specs/arch.md#arch-8"),
+        link("specs/arch.md#arch-7"),
+    ]);
+    s.state = s.folds(s.f.tech, &kept);
+    assert_eq!(
+        s.state.task(task).unwrap().task.specs,
+        [link("specs/arch.md#arch-8"), link("specs/arch.md#arch-7")],
+        "a link main lost since is kept when another is added"
+    );
+    let why = s.refused(
+        s.f.tech,
+        &add(vec![
+            link("specs/arch.md#arch-8"),
+            link("specs/arch.md#arch-9"),
+        ]),
+    );
+    assert!(
+        why.contains("#arch-9"),
+        "a new link is still checked: {why}"
+    );
 }
 
 #[test]

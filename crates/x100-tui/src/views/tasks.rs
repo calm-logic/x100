@@ -85,9 +85,6 @@ fn row(page: &mut Page, width: usize, r: &Row) {
         Target::Task(r.id),
     );
     let mut about = vec![r.code(), r.level.label().to_owned()];
-    if !r.specs.is_empty() {
-        about.push(r.specs.join(", "));
-    }
     if r.raised_by != "-" {
         about.push(format!("by {}", r.raised_by));
     }
@@ -101,6 +98,9 @@ fn row(page: &mut Page, width: usize, r: &Row) {
         0 => {}
         1 => about.push("1 comment".into()),
         n => about.push(format!("{n} comments")),
+    }
+    if !r.specs.is_empty() {
+        about.push(r.specs.join(", "));
     }
     let pad = " ".repeat(lead);
     let room = width.saturating_sub(lead);
@@ -118,16 +118,32 @@ fn row(page: &mut Page, width: usize, r: &Row) {
     page.line(spans(line));
 }
 
-pub fn thread(c: &Ctx, on: On, runs: &[x100_core::thread::ThreadInfo]) -> Page {
+pub fn thread(
+    c: &Ctx,
+    on: On,
+    runs: &[x100_core::thread::ThreadInfo],
+    specs: Option<&x100_core::spec::SpecList>,
+) -> Page {
     let mut page = Page::new();
-    let Some(t) = Thread::read(c.p, on) else {
+    let Some(t) = Thread::read(c.p, on.clone()) else {
         page.text("This is gone from the project. Esc goes back.");
         return page;
     };
     page.styled(t.title.clone(), BOLD);
     page.styled(t.about.clone(), DIM);
+    let missing = |link: &x100_core::spec::SpecLink| match &on {
+        On::Task(task) => specs.is_some_and(|l| l.is_missing(*task, link)),
+        On::File(_) => false,
+    };
     for link in &t.specs {
-        page.styled(format!("  [{link}]"), DIM);
+        let mut parts = vec![span("  Spec ", DIM), span(link.to_string(), ACCENT)];
+        if missing(link) {
+            parts.push(span("  main has no such heading", WARN));
+        }
+        page.row(spans(parts), Target::SpecLink(link.clone()));
+    }
+    if !t.specs.is_empty() {
+        page.styled("  Enter on a spec opens it at its heading", DIM);
     }
     if let Some(merge) = &t.merge {
         page.styled(format!("{merge} · r reviews the change"), WARN);

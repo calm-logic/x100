@@ -7,6 +7,7 @@ THIS PROJECT
   Ask me about              High risk only
   Project budget            $100.00
   Remote repository         Off (creates private GitHub repo on enable)
+  Specs                     On  specs/ on main · off hides it and task links · takes effect at each agent's next lease
 
 REVIEW BEFORE MERGE
   Review merges before landing  as Ask me about says: off
@@ -36,5 +37,4 @@ OBJECTIVE
   Its hidden directory is made when the objective is set.
   The command runs at the end of each round in a sandbox of its own, which no agent can reach, on a clean copy of main, with a
   home of its own, the programs agents have, and no network unless you turn it on. Turned on, it shares this machine's network: it
-  can reach the internet, which it needs to install dependencies, and anything listening on this machine, such as other servers
 Enter changes or connects · c credential · v value · x remove · r range · Ctrl-G for every project  ·  Tab next · p projects · q …

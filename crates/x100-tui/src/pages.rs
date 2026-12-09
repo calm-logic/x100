@@ -98,9 +98,12 @@ impl App {
                 Tab::Tasks if ui.review.is_some() => {
                     views::review::page(&c, ui.review.as_ref().expect("open"))
                 }
-                Tab::Tasks | Tab::Specs if ui.open_thread().is_some() => {
-                    views::tasks::thread(&c, ui.open_thread().expect("open"), &ui.task_runs)
-                }
+                Tab::Tasks | Tab::Specs if ui.open_thread().is_some() => views::tasks::thread(
+                    &c,
+                    ui.open_thread().expect("open"),
+                    &ui.task_runs,
+                    ui.specs.list.as_ref().and_then(|l| l.as_ref().ok()),
+                ),
                 Tab::Specs => views::specs::page(&c, &ui.specs),
                 Tab::Tasks => {
                     views::tasks::page(&c, &self.roadmaps.get(&ui.id).cloned().unwrap_or_default())

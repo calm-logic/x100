@@ -1827,13 +1827,20 @@ async fn three_decision_cards_keep_their_options_and_answers_reach_the_lead() {
         mut server,
         mcp,
     } = session(script).await;
+    let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    std::fs::create_dir(folder.path().join("specs")).unwrap();
+    std::fs::write(folder.path().join("specs/request.md"), commit::REQUEST).unwrap();
+    let dir = folder.path().canonicalize().unwrap().display().to_string();
     let created = call(
         &mcp,
         "new_project",
-        json!({ "kind":"new", "name":"Fernleaf" }),
+        json!({ "kind":"local", "path": dir, "message": "Ask me three things" }),
     )
     .await;
-    with_request(&mcp, &daemon, "Ask me three things").await;
+    assert!(
+        created.contains("Sent the first message, msg_"),
+        "{created}"
+    );
     let project: x100_core::id::ProjectId =
         id_in(&created, "Created project", "prj_").parse().unwrap();
     let inbox = wait_for(&mcp, "inbox", "Restart on current main?").await;

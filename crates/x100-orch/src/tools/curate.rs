@@ -68,7 +68,7 @@ pub(super) fn read(at: &At, reference: &str) -> Result<Plan, Refusal> {
         "progress": task.progress,
         "parent": parent.map(|(n, p)| json!({ "number": task_code(n), "task": p.task.id })),
         "subtasks": subtasks,
-        "specs": task.task.specs,
+        "specs": at.state.shown_specs(task),
         "attachments": task.task.attachments,
         "merged": task.merged,
         "thread_ref": task.task.id.to_string(),

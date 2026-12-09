@@ -1664,7 +1664,8 @@ no task. Every task has a thread holding its comments and all the evidence agent
 comment on a task at any level, or on a file, steers the agent that owns it. The how below is **proposed**.
 
 **Events.** `Task` carries `parent` and `specs`, a list of `SpecLink`s, each `path#anchor` as written.
-`TaskEvent::SpecLinksSet` replaces a task's links after it opens, through `update_task`. A comment is
+`TaskEvent::SpecsSet` replaces a task's links after it opens, through `update_task`, which checks only the links
+the task does not already carry, so a link whose heading main has since lost is kept. A comment is
 `ProjectEvent::Commented(Comment)`: an id, its target (a task id `tsk_...` or a file id `fil_...`), its author (the builder or an agent),
 its text, and the comment it answers in the same thread, if any. The fold refuses a task under a task not in the
 log and a reply to a comment not in its thread; it refuses nothing an earlier build wrote. `ProjectJob::Delegate`
@@ -1682,7 +1683,7 @@ their report. There is no spec tool (owner's plan of record, 2026-12-05, section
 | At the top | While the project's `specs` setting is on, the project lead links at least one spec heading. The builder may create a task from a title alone. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `specs` to tie a story or worker task directly to spec headings. A raised task is delegated only by whoever holds the task above it, and one at the top only by the project lead, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
 | `set_task_size` | Project lead and leads (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
-| `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the Tasks tab's filter (see [The roadmap](#the-roadmap), "Filtering"): `query` (every word, ignoring case, in the number, id, title, ask, comments or spec links), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (agent ids or roles), `parent` (a task id or `T-` number), `under` (any task above), `spec` (a first-class spec id or code, or a heading or line item a task links to), `priority`, `size`, `level`, `opened_after` and `opened_before`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filter and reuses the same matching in `x100_core::task_search`. |
+| `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the Tasks tab's filter (see [The roadmap](#the-roadmap), "Filtering"): `query` (every word, ignoring case, in the number, id, title, ask, comments or spec links), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (agent ids or roles), `parent` (a task id or `T-` number), `under` (any task above), `spec` (a spec link as a task carries it, `path#anchor`, or its path or anchor alone; ignored while the project's `specs` setting is off), `priority`, `size`, `level`, `opened_after` and `opened_before`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filter and reuses the same matching in `x100_core::task_search`. |
 | `read_task` | Read-only (`tool.recall`), offered to every agent. Reads one task by id or `T-` number: its ask, status, requestor and owner, progress, parent and subtasks, linked specs, attachments, merge and whole thread, as the fold holds them. The MCP `task` tool reads the same record. |
 | `discard_task` | A manager closes a planned task with a nonempty reason. The project lead can discard anywhere. Other managers can discard in a branch they hold or where they hand out the task. Planned descendants are discarded in the same append. A descendant that was taken up prevents discard. Each task retains its record, comments and reason. |
 | `raise_task` | Project lead and leads only (workers are not offered `raise_task` and calls from workers are refused, directing steps to `update_task` and bugs or follow-ups to their lead). Under any existing task, or at the top for the project lead with spec links. May attach `specs` at any level. Whoever holds the task above it, or the project lead, gets `Raised` in its inbox. |
@@ -1876,9 +1877,13 @@ under their task (`missing`). `specs.read { project, path }` returns one file's 
 at (`SpecText`); a path outside `spec_dir`, or one main lacks, is `NotFound`. Both read git, not a worktree, and
 answer `WrongState` while `specs` is off. The app's Specs tab lists the files and headings with each linking
 task's code beside its heading, and renders the open file with the Markdown renderer (`x100-app/src/specs.rs`);
-the terminal's shows the same as rows and the file as text (`x100-tui/src/views/specs.rs`). A task's links, in its
-thread's header, open the file there. Both reload the list on entering the tab and when tasks or the setting
-change. The tab is hidden while `specs` is off. The builder's MCP has one read-only `specs` tool over the two
+the terminal's shows the same as rows and the file as text with its heading lines, found by the same parser, as
+rows (`x100-tui/src/views/specs.rs`). A task's links, in its thread's header, open the file there at the linked
+heading: the app scrolls the heading to the top (`SpecsView::open_link`), the terminal selects its row. Each task
+view reads `specs.list` for the task and marks a link listed under `missing`. Both reload the list on entering the
+tab and when tasks or the setting change. `missing` leaves out cancelled tasks. Only regular files are listed: a
+symlink under `spec_dir` is not a spec. The tab, every task's links and the `Spec` filter field are hidden while
+`specs` is off (`ProjectState::shown_specs`); the links stay stored and show again when it is on. The builder's MCP has one read-only `specs` tool over the two
 methods.
 
 **A recording's first frame.** GPUI decodes every frame of a GIF before it draws any: 3.7 s for the 138
@@ -1984,10 +1989,15 @@ completed report carries its merge request and its coverage, both in the `Report
   once the report's commit is made (`summarize_reports` in `desk/carry.rs`, `branches::change_of`). A failed
   report, one the daemon makes, and one that cannot be read have none; the reviewer is told to read the branch.
 - **`coverage`** (`Vec<Covered>`): each requirement of the ask as the worker breaks it down, or a spec heading
-  the task links (`spec`, the link as written, `#anchor` or the anchor alone), with `met`, `how` it was checked,
-  and what shows it: `evi_` ids (checked to exist) or a command it `ran` and its result. A completed report whose
-  coverage leaves out a heading the task links is refused naming its `path#anchor`, as a report on page work
-  with no recording is (`tools/coverage.rs`). An item not met goes through.
+  the task links (`spec`, its `path#anchor` with the file, never a bare anchor), with `met`, `how` it was
+  checked, and what shows it: `evi_` ids (checked to exist) or a command it `ran` and its result. An entry covers
+  a link in the same file whose anchor is the same, ignoring case, or resolves to the same heading on the
+  caller's branch or main, so an entry `specs/export.md#prd-3-non-latin-text` covers the link
+  `specs/export.md#PRD-3`. Each linked heading needs its own entry, and two files that share an anchor need one
+  each. While specs are on, a `spec` that is not a
+  `path#anchor` is refused. A completed report whose coverage leaves out a heading the task links is refused
+  naming its `path#anchor`, as a report on page work with no recording is (`tools/coverage.rs`). An item not met
+  goes through.
 
 Both default empty, so a log from before reads as having none. The reviewer's inbox item (`pack::items`) shows
 the merge request in a few lines and the coverage with what is not met first; for the two-file converter of
@@ -4836,4 +4846,4 @@ selected by key, the time it came on screen, the fold per item and, in the app, 
 Alt+N are ignored for one second after an item comes on screen, on the clock the tests control: the executor's in
 the app, an injected `Clock` in the terminal. Nothing else reads the stack: the Needs you list is unchanged.
 
-**Decided (owner, 2026-12-03).** Builder task edits use issue fields. The project writer applies each patch to the latest folded record under its write lock and checks an optional expected revision there. A builder creation records its client request id for replay and retries. The builder authors its own specification revisions. Person assignments prevent agent delegation. Edit notices enter the agent inbox without starting a turn or ending a wait. The daemon writes the edit summary to the thread. Reflection counts direct builder comments as steering and excludes these automatic summaries. A passive edit can join a running worker turn or a turn started by another item. It cannot wake a held wait.
+**Decided (owner, 2026-12-03; spec revisions replaced by spec files, plan of record, 2026-12-05, section 19.2).** Builder task edits use issue fields. The project writer applies each patch to the latest folded record under its write lock and checks an optional expected revision there. A builder creation records its client request id for replay and retries. The builder edits the project's spec files in the repository like any other file; x100 keeps no spec record of its own. Person assignments prevent agent delegation. Edit notices enter the agent inbox without starting a turn or ending a wait. The daemon writes the edit summary to the thread. Reflection counts direct builder comments as steering and excludes these automatic summaries. A passive edit can join a running worker turn or a turn started by another item. It cannot wake a held wait.
