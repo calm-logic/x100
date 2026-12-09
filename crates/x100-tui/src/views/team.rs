@@ -61,10 +61,10 @@ fn run_line(c: &Ctx, row: &TeamRow) -> Option<Line<'static>> {
         span(" ".repeat(indent), DIM),
         dot(&agent.state),
         span(
-            cell(&row.title, 32usize.saturating_sub(indent)),
+            format!("{} ", cell(&row.title, 31usize.saturating_sub(indent))),
             crate::page::BOLD,
         ),
-        span(cell(&row.name, 16), Default::default()),
+        span(format!("{} ", cell(&row.name, 15)), Default::default()),
         span(cell(words::agent_state(&agent.state), 17), DIM),
     ];
     if c.width >= 120 {
